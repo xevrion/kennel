@@ -15,7 +15,8 @@ use super::controls::{
 use super::marks::{self, Shape};
 use super::menu::Menu;
 use super::notes::HeaderNote;
-use super::panes::{Frame, MAP_ROOM};
+use super::panes::{DragPane, Frame, MAP_ROOM};
+use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
     H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, MEMORY_WORTH_SHOWING,
@@ -425,9 +426,13 @@ impl Workspace {
                 let map = split.then(|| {
                     let at = self.kennel.place_of(index).unwrap_or(0);
                     let tip = super::panes::map_label(&self.kennel, at, frame.hiding);
+                    // The map is the pane's handle in every header: the
+                    // rest of a top header moves the window.
                     div()
                         .id(("pane-map", id))
                         .flex_none()
+                        .cursor_grab()
+                        .on_drag(DragPane(id), |_, _, _, cx| cx.new(|_| Ghost))
                         .tooltip(tooltip(tip, None))
                         .tooltip_show_delay(TOOLTIP_DELAY)
                         .child(super::panes::layout_map(
@@ -461,6 +466,12 @@ impl Workspace {
             // Under client decorations, or with the Mac's lights in kennel's
             // headers, this header doubles as the title bar. Its buttons
             // stop the press, so only its empty parts move the window.
+            // A header that isn't the title bar is the pane's handle all
+            // along, as its map is.
+            .when(
+                !title_bar && tab.is_some() && self.kennel.places() > 1,
+                |el| el.on_drag(DragPane(id), |_, _, _, cx| cx.new(|_| Ghost)),
+            )
             .when(title_bar, |el| {
                 el.window_control_area(WindowControlArea::Drag)
                     .on_mouse_down(MouseButton::Left, |e, window, _| {

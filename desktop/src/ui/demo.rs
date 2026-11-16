@@ -715,12 +715,7 @@ impl Workspace {
                 let drag = match (what.chars().next(), index) {
                     (Some('f'), Some(f)) => self.kennel.folders.get(f).map(|folder| {
                         let grab = px(super::sidebar::FOLDER_ROW / 2.);
-                        super::sidebar::RowDrag {
-                            what: super::sidebar::Dragged::Folder(folder.id.clone()),
-                            tabs: Vec::new(),
-                            grab,
-                            y: None,
-                        }
+                        super::sidebar::RowDrag::folder(folder.id.clone(), grab)
                     }),
                     (Some('t'), Some(t)) => self.kennel.tabs.get(t).map(|tab| {
                         super::sidebar::RowDrag::tab(
@@ -755,11 +750,64 @@ impl Workspace {
             // go of it where it is held.
             "drag-cancel" => {
                 HOLD_DRAG.store(false, std::sync::atomic::Ordering::Relaxed);
+                self.panes.held = None;
                 self.sidebar.cancel_drag(window, cx);
             }
             "drag-drop" => {
                 HOLD_DRAG.store(false, std::sync::atomic::Ordering::Relaxed);
-                self.drop_row(cx);
+                if self.panes.held.as_ref().is_some_and(|h| h.aim().is_some()) {
+                    self.let_go(window, cx);
+                } else {
+                    self.drop_row(cx);
+                }
+            }
+            // drag-tab=N picks up the tab at place N of the list out of the
+            // sidebar, or drag-tab=selected the selection, and drag-pane=N
+            // the pane at place N by its header; over=X:Y then holds it at
+            // X% across and Y% down the pane area, or over=list over the
+            // sidebar's list, and drag-drop lets go there. KENNEL_SLOW=10
+            // catches the preview's cards halfway between two overs.
+            "drag-tab" => {
+                let tabs = match arg {
+                    "selected" => self.selected_tabs(),
+                    _ => (arg.parse::<usize>().ok())
+                        .and_then(|i| self.kennel.tabs.get(i))
+                        .map(|t| vec![t.id])
+                        .unwrap_or_default(),
+                };
+                if let Some(&id) = tabs.first() {
+                    HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
+                    let grab = px(super::sidebar::ROW / 2.);
+                    let mut drag = super::sidebar::RowDrag::tab(id, tabs.clone(), grab);
+                    drag.out = true;
+                    self.sidebar.drag = Some(drag);
+                    self.demo_hold(tabs, false, window, cx);
+                }
+            }
+            "drag-pane" => {
+                let place = arg.parse::<usize>().ok();
+                let shown = self.kennel.shown();
+                let index = place.and_then(|p| shown?.shown.get(p).copied());
+                if let Some(tab) = index.and_then(|i| self.kennel.tabs.get(i)) {
+                    HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
+                    self.demo_hold(vec![tab.id], true, window, cx);
+                }
+            }
+            "over" => {
+                let at = match arg {
+                    "list" => self.sidebar.list.get().map(|b| b.center()),
+                    _ => {
+                        let (x, y) = arg.split_once(':').unwrap_or((arg, "50"));
+                        let share = |s: &str| s.parse::<f32>().unwrap_or(50.) / 100.;
+                        self.panes.area.get().map(|b| {
+                            b.origin + point(b.size.width * share(x), b.size.height * share(y))
+                        })
+                    }
+                };
+                let held = self.panes.held.as_ref().map(|h| (h.tabs.clone(), h.pane));
+                if let (Some(at), Some((tabs, pane))) = (at, held) {
+                    self.held_moved(tabs, pane, at, Bounds::default(), window, cx);
+                }
             }
             // drop-over draws the pane as if files were dragged over it,
             // which a headless compositor can't do for real.
@@ -1260,6 +1308,32 @@ impl Workspace {
             }
             _ => eprintln!("kennel-desktop: unknown demo step {name}"),
         }
+    }
+
+    // Picks `tabs` up as a drag would, over neither the list nor the
+    // panes until an over step puts it somewhere; the chip shows at the
+    // middle of the pane area meanwhile.
+    fn demo_hold(
+        &mut self,
+        tabs: Vec<u64>,
+        pane: bool,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.panes.held = Some(super::panes::Held {
+            tabs,
+            pane,
+            at: self
+                .panes
+                .area
+                .get()
+                .map(|b| b.center())
+                .unwrap_or_default(),
+            over: None,
+            in_list: false,
+        });
+        window.refresh();
+        cx.notify();
     }
 
     // A claude status line for the open tab's account, with its 5-hour

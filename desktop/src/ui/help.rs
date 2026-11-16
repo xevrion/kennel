@@ -420,10 +420,12 @@ const GROUPS: [(&str, &[Line]); 5] = [
 ];
 
 // What the mouse does that no key does.
-const MOUSE: [&str; 10] = [
+const MOUSE: [&str; 12] = [
     "Middle-click a tab to close it",
     "Right-click a folder to save its tabs as a set, which the new tab dialog opens again",
     "Drag a tab onto a folder to put it there",
+    "Drag a tab onto the terminal to show it there, or by an edge beside it",
+    "Drag a pane by the map in its header to swap or move it, or onto the list to close it",
     "Drag one of the selected tabs to move them all",
     "Hold a dragged tab over a folded folder to open it",
     "Click a folder's name to fold it open or shut",

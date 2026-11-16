@@ -233,15 +233,15 @@ impl Workspace {
         drop: Option<&Drop>,
         cx: &mut Context<Workspace>,
     ) -> Vec<AnyElement> {
-        let Some(RowDrag {
-            what,
-            tabs,
-            grab,
-            y: Some(y),
-        }) = &self.sidebar.drag
-        else {
+        let Some(drag) = &self.sidebar.drag else {
             return Vec::new();
         };
+        let Some(y) = &drag.held() else {
+            return Vec::new();
+        };
+        let RowDrag {
+            what, tabs, grab, ..
+        } = drag;
         let t = theme::tokens(cx).clone();
         let elevated = t.bg_elevated;
         let top = *y - *grab;
@@ -744,12 +744,7 @@ impl Workspace {
             .on_drag(DragFolder, move |_, offset, _, cx| {
                 let id = drag.clone();
                 let _ = weak.update(cx, |this, _| {
-                    this.sidebar.drag = Some(RowDrag {
-                        what: Dragged::Folder(id),
-                        tabs: Vec::new(),
-                        grab: offset.y,
-                        y: None,
-                    });
+                    this.sidebar.drag = Some(RowDrag::folder(id, offset.y));
                 });
                 cx.new(|_| Ghost)
             })

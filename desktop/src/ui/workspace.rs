@@ -35,7 +35,7 @@ use super::screens::Screens;
 use super::selection::Selection;
 use super::sets::SetForm;
 use super::settings::SettingsPage;
-use super::sidebar::{FOOTER, ResizeSidebar, SidebarState};
+use super::sidebar::{DragTab, FOOTER, ResizeSidebar, SidebarState};
 use super::snooze::Reminder;
 use super::style::px;
 use super::style::{Type, TypeExt, design};
@@ -1056,6 +1056,9 @@ impl Render for Workspace {
         self.sync_spin(mode, cx);
         self.sync_minute(cx);
         let sidebar = (drawn != SidebarMode::Hidden).then(|| self.render_sidebar(drawn, cx));
+        if sidebar.is_none() {
+            self.sidebar.list.set(None);
+        }
         let (docked, floating) = match drawn {
             SidebarMode::Floating => (None, sidebar.map(|s| self.float(s, &t, cx))),
             _ => (sidebar, None),
@@ -1087,6 +1090,20 @@ impl Render for Workspace {
             .on_drag_move(cx.listener(
                 |this, e: &DragMoveEvent<super::panes::ResizePane>, _, cx| {
                     this.drag_pane_line(e, cx)
+                },
+            ))
+            // A tab or pane held anywhere: over the list, the panes or
+            // neither (panes.rs). This runs before the list's own handler.
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DragTab>, window, cx| {
+                let Some(tabs) = this.sidebar.drag.as_ref().map(|d| d.tabs.clone()) else {
+                    return;
+                };
+                this.held_moved(tabs, false, e.event.position, e.bounds, window, cx);
+            }))
+            .on_drag_move(cx.listener(
+                |this, e: &DragMoveEvent<super::panes::DragPane>, window, cx| {
+                    let id = e.drag(cx).0;
+                    this.held_moved(vec![id], true, e.event.position, e.bounds, window, cx);
                 },
             ));
         // Session titles and tab names can hold emoji; draw them in color.
@@ -1120,6 +1137,7 @@ impl Render for Workspace {
             .children(docked)
             .child(self.render_panes(mode, pane_width, window, cx))
             .children(floating)
+            .children(self.render_held_chip(&t))
             .children(toast)
             .children(self.render_popover_exit(window, cx))
             .children(self.render_quicklook(window, cx))

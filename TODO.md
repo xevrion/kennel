@@ -467,10 +467,28 @@ checked 2026-10-20)
       gets its unseen mark and notification. A screen reader reading
       "Pane 2 of 3, api" and the dividers. Still to build: the "new
       output" pill in panes without the keys (only the focused pane has
-      it), the onboarding tip, dividers reached and moved from the
-      keyboard (they are a splitter role only), focus moves between panes
-      announced to a screen reader, and dragging tabs into the split with
-      a preview (stage 3 of docs/design/splits-and-workspaces.md).
+      it), dividers reached and moved from the keyboard (they are a
+      splitter role only), and focus moves between panes announced to a
+      screen reader.
+- [ ] **Dragging into the split on a real screen** (built and unit tested,
+      never seen: `KENNEL_DEMO` steps `drag-tab=N`, `drag-tab=selected`,
+      `drag-pane=N`, `over=X:Y`, `over=list`, `drag-drop`, `drag-cancel`,
+      with `KENNEL_SLOW=10` to catch the cards halfway). The feel of the
+      preview's cards gliding between zones and fading on a drop, on a
+      Mac, a Windows PC and a GNOME session, at 60 Hz and on a high
+      refresh screen, in kennel's own theme, a light one and a
+      high-contrast one. The lifted row giving way to the chip as the
+      pointer leaves the list, and coming back over it. A drop over every
+      part of a pane: the terminal, a sleeping tab's card, the "new
+      output" pill, the composer, the find bar. Dragging a pane by its
+      header's map in the top row without moving the window (the Mac's
+      lights and Windows' snap layouts too), and by a lower pane's whole
+      header. A pane dragged onto the list leaving the split. CPU while a
+      tab is held still over the panes and once the cards fade. claude's
+      screen after a drop resizes it once. Still to build: a drop line in
+      the list for a pane held over it, esc to cancel a pane's drag, the
+      preview while the floating sidebar covers the panes, and dragging a
+      tab onto a workspace's name (stage 4).
 - [ ] **Transcripts kennel hasn't checked, the rest**: edits.rs and share.rs
       count the records they can't read and leave a session from a version
       past `formats::CLAUDE` / `CODEX` unread (why, Who wrote this?, lsp,

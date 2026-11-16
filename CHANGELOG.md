@@ -39,6 +39,17 @@ The first release. Everything below is new.
   tabs on screen are never slept for being idle. `kennel-desktop tabs --json` gains
   `shown`, `pane` and `workspace`. An older kennel opening the file keeps every tab and
   forgets the split.
+- Drag a tab from the sidebar onto the terminal and, before you let go, the pane area shows
+  the layout you will get: a card for each pane where it will be, the tab you hold in the
+  accent. The cards glide as you move between a pane's middle (show the tab there) and its
+  outer thirds (a new pane on that side), and the far edges add a column. Two to four
+  selected tabs dropped there show side by side. Drag a pane by the map in its header, or
+  by a lower pane's whole header, onto another pane to swap them, onto an edge to move it,
+  or onto the sidebar's list to take it out of the split; its tab keeps running. Outside
+  the list a chip with the tab's name follows the pointer. A drop that would change
+  nothing shows nothing, and with reduced motion the cards jump into place. With three
+  agents running and no split yet, a one-time tip says you can drag a tab onto the
+  terminal.
 - `alt+g` opens any Claude or Codex session on disk, including ones started in another
   terminal, and `tab` in there searches inside all of them. Under the list, the highlighted
   session's first prompt and last four messages show as plain lines, read from the start

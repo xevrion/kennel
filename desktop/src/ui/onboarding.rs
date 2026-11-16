@@ -359,11 +359,12 @@ enum TipKind {
     Copy,
     Brake,
     Sleep,
+    Split,
 }
 
 impl TipKind {
     #[cfg(debug_assertions)]
-    const ALL: [TipKind; 9] = [
+    const ALL: [TipKind; 10] = [
         TipKind::Waiting,
         TipKind::Finished,
         TipKind::Asleep,
@@ -373,6 +374,7 @@ impl TipKind {
         TipKind::Copy,
         TipKind::Brake,
         TipKind::Sleep,
+        TipKind::Split,
     ];
 
     // As prefs::TIPS has them.
@@ -387,6 +389,7 @@ impl TipKind {
             TipKind::Copy => "copy",
             TipKind::Brake => "brake",
             TipKind::Sleep => "sleep",
+            TipKind::Split => "split",
         }
     }
 
@@ -414,6 +417,7 @@ impl TipKind {
                 let words = "Right-click it and pick Set a brake to stop it at a share you choose";
                 return (None, words.into());
             }
+            TipKind::Split => ("split-pane", "splits the pane you are in".into()),
         };
         (Some(keys::key(id)), does)
     }
@@ -494,7 +498,7 @@ fn tip_ended(tip: &Tip, frame: &Frame, folders: bool, woke: bool) -> bool {
         TipKind::Sessions | TipKind::Copy => tab.is_none_or(|(id, _)| !on(id)),
         TipKind::Brake => tab.is_none(),
         // These end when what they explain is used (found_out).
-        TipKind::Switcher | TipKind::Sleep => false,
+        TipKind::Switcher | TipKind::Sleep | TipKind::Split => false,
     }
 }
 
@@ -563,6 +567,7 @@ impl Tip {
                 self.name, self.count
             ),
             TipKind::Sleep => "Tabs you're not using can sleep".into(),
+            TipKind::Split => "Drag a tab onto the terminal to see two at once".into(),
         };
         let bold = match self.kind {
             TipKind::Waiting | TipKind::Finished | TipKind::Brake => 0..name,
@@ -602,6 +607,8 @@ struct Frame {
     order: Vec<TabId>,
     tabs: HashMap<TabId, Seen>,
     new_tab_open: bool,
+    // The panes of the workspace on screen.
+    places: usize,
 }
 
 // One tab as a frame saw it: its mark, whether it has a brake, its share of
@@ -693,6 +700,13 @@ fn changes(before: &Frame, after: &Frame) -> Changes {
     }
     if crowded(after) {
         later.push(Tip::new(TipKind::Sleep));
+    }
+    // Enough agents at once that watching two is worth knowing, for
+    // someone who has never shown two: a split, ever, makes it needless.
+    if after.places > 1 {
+        c.found.push(TipKind::Split);
+    } else if crowded(after) {
+        later.push(Tip::new(TipKind::Split));
     }
     c.offers.extend(later);
     c
@@ -1085,6 +1099,7 @@ impl Workspace {
                 })
                 .collect(),
             new_tab_open: matches!(self.overlay, Some(Overlay::NewTab(_))),
+            places: self.kennel.places(),
         }
     }
 
@@ -1762,6 +1777,9 @@ impl Workspace {
             TipKind::Copy => icon(TIMELINE_ICON, ICON, t.text_muted).into_any_element(),
             TipKind::Brake => icon("icons/pause.svg", ICON, t.text_muted).into_any_element(),
             TipKind::Sleep => marks::status(Shape::Sleeping, t),
+            TipKind::Split => {
+                icon(IconName::PanelRight.path(), ICON, t.text_muted).into_any_element()
+            }
         };
         let (line, name) = tip.line();
         let bold = HighlightStyle {
@@ -2184,6 +2202,7 @@ mod tests {
             order: tabs.iter().map(|(id, _)| *id).collect(),
             tabs: tabs.into_iter().collect(),
             new_tab_open: false,
+            places: 1,
         }
     }
 
@@ -2608,8 +2627,19 @@ mod tests {
                 (TipKind::Waiting, Some(3)),
                 (TipKind::Brake, Some(2)),
                 (TipKind::Sleep, None),
+                (TipKind::Split, None),
             ]
         );
+        // With two panes on screen, splitting needs no tip, ever.
+        let split = Frame {
+            places: 2,
+            ..frame(vec![(1, running(Shape::Working, None))])
+        };
+        let c = changes(&after, &split);
+        assert!(c.found.contains(&TipKind::Split));
+        let mut busy = frame(after.tabs.clone().into_iter().collect());
+        busy.places = 2;
+        assert!(!kinds(&changes(&after, &busy).offers).contains(&(TipKind::Split, None)));
         let brake = &changes(&before, &after).offers[1];
         assert_eq!(brake.count, 22);
         // Two running: no sleep tip.

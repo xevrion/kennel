@@ -14,21 +14,23 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kennel::spaces::{self, Column, Line, MAX_PANES, Rect, Side};
+use kennel::spaces::{self, Column, Layout, Line, MAX_PANES, Rect, Side};
 
-use super::controls::{Kind, Size, button_sized};
+use super::controls::{Kind, Size, Tone, badge, button_sized, popover_surface};
 use super::fx;
 use super::marks::{self, Shape};
 use super::sidebar::Ghost;
 use super::style::px;
-use super::style::{ICON_SM, S2, S6, S8, S24, Type, TypeExt, design, hairline, stroke};
+use super::style::{
+    ICON_SM, R_MD, S2, S4, S6, S8, S12, S24, Type, TypeExt, design, hairline, stroke,
+};
 use super::switcher::Switcher;
-use super::theme::{self, Tokens};
+use super::theme::{self, Elevation, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{
     ClosePane, FocusPaneDown, FocusPaneLeft, FocusPaneRight, FocusPaneUp, SplitPane, ZoomPane,
 };
-use crate::app::{Kennel, Status};
+use crate::app::{Aim, Kennel, Status};
 use crate::terminal::TerminalView;
 
 // A pane needs room to be useful: its header and about eight rows. Below
@@ -44,6 +46,8 @@ const MAP_W: f32 = ICON_SM + S2;
 const MAP_H: f32 = ICON_SM - S2;
 // What the map takes in a header, with its gap.
 pub const MAP_ROOM: f32 = MAP_W + S8;
+// The widest the chip at the pointer gets before the name truncates.
+const CHIP_W: f32 = 240.;
 
 // Where one pane sits: its size, which window edges it touches, and
 // whether the pane area shows fewer panes than the layout has.
@@ -63,8 +67,12 @@ pub struct Panes {
     pub frame: Option<Frame>,
     // A divider is held; the layout is saved once it is let go.
     resizing: bool,
-    // The pane area as last laid out, for the dividers.
-    area: Rc<Cell<Option<Bounds<Pixels>>>>,
+    // The pane area as last laid out, for the dividers and drops.
+    pub(super) area: Rc<Cell<Option<Bounds<Pixels>>>>,
+    // A tab or pane being dragged, and the tabs the preview last lit, kept
+    // while its cards fade.
+    pub held: Option<Held>,
+    lit: Vec<u64>,
     // Where each pane's close button was drawn, by its tab: a press there
     // leaves the keys where they are (render_side_pane).
     pub(super) closes: Rc<RefCell<HashMap<u64, Bounds<Pixels>>>>,
@@ -73,6 +81,43 @@ pub struct Panes {
 // What a divider's drag carries: the line it moves.
 #[derive(Clone, Copy)]
 pub struct ResizePane(Line);
+
+// What a pane dragged by its header carries: the tab it shows.
+#[derive(Clone, Copy)]
+pub struct DragPane(pub u64);
+
+// A tab from the sidebar, or a pane by its header, held while it is
+// dragged. `at` is the pointer from the window's top left, where its chip
+// follows it; `over` is the pane area and the pointer in it, in design px,
+// while it is over the panes, and `in_list` while it is over the
+// sidebar's list. The preview and the drop both go by this.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held {
+    pub tabs: Vec<u64>,
+    pub pane: bool,
+    pub at: Point<Pixels>,
+    pub over: Option<(Rect, (f32, f32))>,
+    pub in_list: bool,
+}
+
+impl Held {
+    // Where letting go now would land it, if anywhere: a pane over the
+    // list leaves the split, and a tab over the list goes where the list's
+    // own drop line says (sidebar.rs).
+    pub fn aim(&self) -> Option<Aim> {
+        match self.over {
+            Some((area, at)) => Some(Aim::Panes { area, at }),
+            None if self.pane && self.in_list => Some(Aim::Sidebar),
+            None => None,
+        }
+    }
+
+    // The chip follows the pointer wherever the list doesn't draw the
+    // lifted row itself.
+    pub fn chip(&self) -> bool {
+        self.pane || !self.in_list
+    }
+}
 
 impl Workspace {
     // The whole pane area as one pane's frame.
@@ -88,8 +133,9 @@ impl Workspace {
         }
     }
 
-    // One pane as it always was, or the split. `width` fixes the pane
-    // area's width while the sidebar slides.
+    // One pane as it always was, or the split, with a held tab's preview
+    // over them. `width` fixes the pane area's width while the sidebar
+    // slides.
     pub(super) fn render_panes(
         &mut self,
         mode: SidebarMode,
@@ -101,14 +147,10 @@ impl Workspace {
             self.panes.resizing = false;
             self.save(cx);
         }
+        if !holding(cx) {
+            self.panes.held = None;
+        }
         self.panes.frame = None;
-        let Some(layout) = self.kennel.shown().filter(|l| l.places() > 1) else {
-            self.kennel.zoomed = false;
-            self.fx.drop_ring();
-            self.panes.closes.borrow_mut().clear();
-            self.kennel.drawn = self.kennel.tab().map(|t| vec![t.id]).unwrap_or_default();
-            return self.render_pane(mode, width, window, cx).into_any_element();
-        };
         let t = theme::tokens(cx).clone();
         let whole = self.whole_frame(mode, window);
         let area = Rect {
@@ -117,6 +159,55 @@ impl Workspace {
             w: design(width.unwrap_or(whole.w)),
             h: design(whole.h),
         };
+        let (panes, drawn) = match self.kennel.shown().filter(|l| l.places() > 1) {
+            Some(layout) => self.render_split(layout, mode, area, window, &t, cx),
+            None => {
+                self.kennel.zoomed = false;
+                self.fx.drop_ring();
+                self.panes.closes.borrow_mut().clear();
+                self.kennel.drawn = self.kennel.tab().map(|t| vec![t.id]).unwrap_or_default();
+                let one = self.render_pane(mode, width, window, cx);
+                let drawn = self.kennel.drawn.iter().map(|&id| (id, to_fx(area)));
+                (vec![one.into_any_element()], drawn.collect())
+            }
+        };
+        let preview = self.render_preview(area, &drawn, &t, window, cx);
+        let let_go = self.panes.held.as_ref().map(|_| self.let_go_watch(cx));
+        let bounds = self.panes.area.clone();
+        div()
+            .flex()
+            .map(|el| match width {
+                Some(width) => el.flex_none().w(width),
+                None => el.flex_1(),
+            })
+            .min_w_0()
+            .h_full()
+            .on_children_prepainted(move |children, _, _| bounds.set(children.first().copied()))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .size_full()
+                    .bg(t.bg_pane)
+                    .children(panes)
+                    .children(preview)
+                    .children(let_go),
+            )
+            .into_any_element()
+    }
+
+    // The split's panes, dividers and focus ring, and where each tab is
+    // drawn, for the preview's cards to start from.
+    fn render_split(
+        &mut self,
+        layout: Layout<usize>,
+        mode: SidebarMode,
+        area: Rect,
+        window: &mut Window,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> (Vec<AnyElement>, Vec<(u64, fx::Rect)>) {
+        let t = t.clone();
         let focus = self.kennel.focused_place();
         let shown = spaces::fitted(
             &layout.columns,
@@ -221,26 +312,248 @@ impl Workspace {
                 .border_color(color)
         });
         let ring = ring.filter(|_| shown.len() > 1);
-        let bounds = self.panes.area.clone();
-        div()
-            .flex()
-            .map(|el| match width {
-                Some(width) => el.flex_none().w(width),
-                None => el.flex_1(),
-            })
-            .min_w_0()
-            .h_full()
-            .on_children_prepainted(move |children, _, _| bounds.set(children.first().copied()))
-            .child(
-                div()
-                    .relative()
-                    .size_full()
-                    .bg(t.bg_pane)
-                    .children(panes)
-                    .children(dividers)
-                    .children(ring),
-            )
-            .into_any_element()
+        let drawn = (shown.iter().zip(&self.kennel.drawn))
+            .map(|(&(_, r), &id)| (id, to_fx(r)))
+            .collect();
+        let mut out: Vec<AnyElement> = panes
+            .into_iter()
+            .map(IntoElement::into_any_element)
+            .collect();
+        out.extend(dividers.into_iter().map(IntoElement::into_any_element));
+        out.extend(ring.map(IntoElement::into_any_element));
+        (out, drawn)
+    }
+
+    // The layout letting go would leave, as Kennel::land would make it.
+    fn landing(&self) -> Option<Layout<usize>> {
+        let held = self.panes.held.as_ref()?;
+        self.kennel.landing(&self.held_tabs_of(held), held.aim()?)
+    }
+
+    // While a tab or pane is held over the panes, they stay where they are
+    // and a preview of the layout letting go would leave is drawn over
+    // them: a scrim, and a card for each pane at its final place, the held
+    // tab's lit. The cards glide between layouts as the pointer moves
+    // between zones (Fx::cards), so you see the room being made. Moving
+    // the real terminals instead would resize their programs on every
+    // move. `drawn` is where each tab is on screen now, where its card
+    // starts.
+    fn render_preview(
+        &mut self,
+        area: Rect,
+        drawn: &[(u64, fx::Rect)],
+        t: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Option<Div> {
+        let calm = self.calm(cx);
+        match self.landing() {
+            Some(after) => {
+                let to: Vec<(u64, fx::Rect)> = (spaces::rects(&after.columns, area).into_iter())
+                    .zip(&after.shown)
+                    .map(|(r, &i)| (self.kennel.tabs[i].id, to_fx(r)))
+                    .collect();
+                self.fx.cards(&to, drawn, calm);
+                self.panes.lit = self
+                    .panes
+                    .held
+                    .as_ref()
+                    .map_or_else(Vec::new, |h| h.tabs.clone());
+            }
+            None => self.fx.cards_away(calm),
+        }
+        if self.fx.cards_moving() {
+            window.request_animation_frame();
+        }
+        let (cards, shown) = self.fx.cards_now();
+        if cards.is_empty() || shown <= 0. {
+            return None;
+        }
+        let cards = cards
+            .into_iter()
+            .filter_map(|(id, r)| self.render_card_of(id, r, self.panes.lit.contains(&id), t));
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .opacity(shown)
+                .child(div().absolute().inset_0().bg(t.bg_scrim))
+                .children(cards),
+        )
+    }
+
+    // One pane of the preview: the tab's mark and name on a card, inset
+    // from the pane's edges; the one the held tab would take is ringed in
+    // the accent, as a pane with files held over it is.
+    fn render_card_of(&self, id: u64, r: fx::Rect, lit: bool, t: &Tokens) -> Option<Div> {
+        let tab = self.kennel.by_id(id)?;
+        let (fill, edge, width) = match lit {
+            true => (t.bg_elevated.blend(t.accent_soft), t.accent, 2.),
+            false => (t.bg_elevated, t.border_float, 1.),
+        };
+        Some(
+            div()
+                .absolute()
+                .left(px(r.x + S4))
+                .top(px(r.y + S4))
+                .w(px((r.w - 2. * S4).max(0.)))
+                .h(px((r.h - 2. * S4).max(0.)))
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(S8))
+                .px(px(S12))
+                .overflow_hidden()
+                .rounded(px(R_MD))
+                .bg(fill)
+                .border(stroke(width))
+                .border_color(edge)
+                .shadow(t.shadow(Elevation::Raised))
+                .child(marks::status(Shape::of(tab), t))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .typ(Type::BodyStrong)
+                        .text_color(t.text_primary)
+                        .child(tab.name()),
+                ),
+        )
+    }
+
+    // While something is held, a listener for the button coming up,
+    // wherever it does: an element's own drop handler would miss a release
+    // over a part of a pane that takes the mouse for itself.
+    fn let_go_watch(&self, cx: &mut Context<Workspace>) -> AnyElement {
+        let this = cx.entity().downgrade();
+        canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let this = this.clone();
+                window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Capture {
+                        let _ = this.update(cx, |this, cx| this.let_go(window, cx));
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
+        .into_any_element()
+    }
+
+    // A tab from the sidebar or a pane by its header moved: whether it is
+    // over the list or the panes, and where. A floating sidebar covers the
+    // panes with its scrim, so only a docked or hidden one leaves them
+    // open to a drop.
+    pub(super) fn held_moved(
+        &mut self,
+        tabs: Vec<u64>,
+        pane: bool,
+        at: Point<Pixels>,
+        root: Bounds<Pixels>,
+        window: &Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let mode = self.sidebar_mode(window);
+        let list = self
+            .sidebar
+            .list
+            .get()
+            .filter(|_| mode != SidebarMode::Hidden);
+        let in_list = list.is_some_and(|b| b.contains(&at));
+        let area = self.panes.area.get();
+        let over = area
+            .filter(|b| !in_list && mode != SidebarMode::Floating && b.contains(&at))
+            .map(|b| {
+                let area = Rect {
+                    x: 0.,
+                    y: 0.,
+                    w: design(b.size.width),
+                    h: design(b.size.height),
+                };
+                (area, (design(at.x - b.left()), design(at.y - b.top())))
+            });
+        if !pane && let Some(drag) = &mut self.sidebar.drag {
+            drag.out = !in_list;
+        }
+        let held = Held {
+            tabs,
+            pane,
+            at: at - root.origin,
+            over,
+            in_list,
+        };
+        if self.panes.held.as_ref() != Some(&held) {
+            self.panes.held = Some(held);
+            cx.notify();
+        }
+    }
+
+    // The button came up with something held: it lands where the preview
+    // said. A tab over the list is the list's to drop (drop_row).
+    pub(super) fn let_go(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(held) = self.panes.held.take() else {
+            return;
+        };
+        let picked = self.held_tabs_of(&held);
+        if let Some(aim) = held.aim() {
+            let before = self.view_now();
+            if self.kennel.land(&picked, aim) {
+                if !held.pane {
+                    self.sidebar.drag = None;
+                }
+                self.after_layout(before, window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    // The tabs held, by index, in sidebar order.
+    fn held_tabs_of(&self, held: &Held) -> Vec<usize> {
+        (held.tabs.iter())
+            .filter_map(|&id| self.kennel.index_of(id))
+            .collect()
+    }
+
+    // What follows the pointer outside the list: the tab's mark and name on
+    // a popover's surface, with how many tabs move on its corner.
+    pub(super) fn render_held_chip(&self, t: &Tokens) -> Option<Div> {
+        let held = self.panes.held.as_ref().filter(|h| h.chip())?;
+        let tab = self.kennel.by_id(*held.tabs.first()?)?;
+        let count = held.tabs.len();
+        Some(
+            div()
+                .absolute()
+                .left(held.at.x + px(S12))
+                .top(held.at.y + px(S8))
+                .child(
+                    popover_surface(t)
+                        .flex_row()
+                        .items_center()
+                        .gap(px(S6))
+                        .px(px(S8))
+                        .max_w(px(CHIP_W))
+                        .child(marks::status(Shape::of(tab), t))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .typ(Type::Small)
+                                .text_color(t.text_primary)
+                                .child(tab.name()),
+                        ),
+                )
+                // Outside the surface, which clips what it holds.
+                .when(count > 1, |el| {
+                    el.child(
+                        badge(count.to_string(), Tone::Accent, t)
+                            .absolute()
+                            .top(px(-S6))
+                            .right(px(-S6)),
+                    )
+                }),
+        )
     }
 
     // A pane that doesn't have the keys: its header, quieter, over its
@@ -691,6 +1004,25 @@ impl Workspace {
     }
 }
 
+fn to_fx(r: Rect) -> fx::Rect {
+    fx::Rect {
+        x: r.x,
+        y: r.y,
+        w: r.w,
+        h: r.h,
+    }
+}
+
+// A drag is under way, or the demo holds one, which has no real one behind
+// it.
+fn holding(cx: &App) -> bool {
+    #[cfg(debug_assertions)]
+    if super::demo::HOLD_DRAG.load(std::sync::atomic::Ordering::Relaxed) {
+        return true;
+    }
+    cx.has_active_drag()
+}
+
 // Whether a press at `at` in a pane without the keys gives it them: not
 // on one of the `spared` buttons, which do their own thing with the keys.
 fn press_takes_keys(at: Point<Pixels>, spared: &[Option<Bounds<Pixels>>]) -> bool {
@@ -750,7 +1082,55 @@ pub(super) fn layout_map(columns: &[Column], place: usize, focus: usize, t: &Tok
 mod tests {
     use gpui_kit::{Bounds, point, px, size};
 
-    use super::press_takes_keys;
+    use super::{Held, press_takes_keys};
+    use crate::app::Aim;
+    use kennel::spaces::Rect;
+
+    #[test]
+    fn what_is_held_lands_on_the_panes_or_as_a_pane_on_the_list() {
+        let area = Rect {
+            x: 0.,
+            y: 0.,
+            w: 800.,
+            h: 600.,
+        };
+        let tab = Held {
+            tabs: vec![7],
+            pane: false,
+            at: point(px(400.), px(300.)),
+            over: Some((area, (400., 300.))),
+            in_list: false,
+        };
+        assert_eq!(
+            tab.aim(),
+            Some(Aim::Panes {
+                area,
+                at: (400., 300.)
+            })
+        );
+        assert!(tab.chip());
+        // Over the list a tab is the list's to place, with its own lifted
+        // row and drop line; a pane there leaves the split.
+        let in_list = Held {
+            over: None,
+            in_list: true,
+            ..tab.clone()
+        };
+        assert_eq!(in_list.aim(), None);
+        assert!(!in_list.chip());
+        let pane = Held {
+            pane: true,
+            ..in_list.clone()
+        };
+        assert_eq!(pane.aim(), Some(Aim::Sidebar));
+        assert!(pane.chip());
+        // Over neither, letting go does nothing.
+        let nowhere = Held {
+            in_list: false,
+            ..pane
+        };
+        assert_eq!(nowhere.aim(), None);
+    }
 
     #[test]
     fn a_press_on_a_spared_button_leaves_the_keys_alone() {
@@ -814,8 +1194,23 @@ mod tests {
                 "{name} no longer passes the key on"
             );
         }
+        // The preview draws what letting go does: both ask Kennel with the
+        // same tabs and aim, and the release is caught wherever it lands.
+        assert!(
+            body(code, "fn landing(")
+                .contains("self.kennel.landing(&self.held_tabs_of(held), held.aim()?)")
+        );
+        assert!(body(code, "fn render_preview(").contains("match self.landing() {"));
+        let go = body(code, "pub(super) fn let_go(");
+        assert!(go.contains("let picked = self.held_tabs_of(&held);"));
+        assert!(go.contains("if let Some(aim) = held.aim() {"));
+        assert!(go.contains("self.kennel.land(&picked, aim)"));
+        assert!(body(code, "fn let_go_watch(").contains("phase == DispatchPhase::Capture"));
+        assert!(body(code, "pub(super) fn render_panes(").contains("self.let_go_watch(cx)"));
         // What is seen goes by what is drawn, not by what is in the layout.
         let workspace = read("workspace.rs");
+        assert!(workspace.contains("this.held_moved(tabs, false, e.event.position, e.bounds"));
+        assert!(workspace.contains("this.held_moved(vec![id], true, e.event.position, e.bounds"));
         assert!(workspace.contains("let on_screen = self.kennel.tabs_in_sight();"));
         let tabs = read("tabs.rs");
         assert!(

@@ -1,3 +1,5 @@
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconNamed;
@@ -163,12 +165,15 @@ pub enum Dragged {
 // A row being dragged to a new place. `y` is the pointer in list content
 // coordinates, `grab` where on the row it was picked up. `tabs` is every
 // tab that moves, in sidebar order: the one grabbed, or with it the rest of
-// the selection it is in.
+// the selection it is in. `out` is a tab held outside the list, over the
+// panes (panes.rs): the rows close up behind it and nothing in the list
+// says where it lands.
 pub struct RowDrag {
     pub what: Dragged,
     pub tabs: Vec<u64>,
     pub grab: Pixels,
     pub y: Option<Pixels>,
+    pub out: bool,
 }
 
 impl RowDrag {
@@ -178,7 +183,23 @@ impl RowDrag {
             tabs,
             grab,
             y: None,
+            out: false,
         }
+    }
+
+    pub fn folder(id: String, grab: Pixels) -> RowDrag {
+        RowDrag {
+            what: Dragged::Folder(id),
+            tabs: Vec::new(),
+            grab,
+            y: None,
+            out: false,
+        }
+    }
+
+    // Lifted out of the list and drawn at the pointer.
+    pub fn held(&self) -> Option<Pixels> {
+        self.y.filter(|_| !self.out)
     }
 
     pub fn lifted(&self, what: &Dragged) -> bool {
@@ -186,7 +207,7 @@ impl RowDrag {
             Dragged::Tab(id) => self.tabs.contains(id),
             Dragged::Folder(_) => self.what == *what,
         };
-        self.y.is_some() && moving
+        self.held().is_some() && moving
     }
 }
 
@@ -269,6 +290,9 @@ pub struct SidebarState {
     // tab lands in one.
     spring: Option<(String, Task<()>)>,
     sprung: Vec<String>,
+    // Where the list was painted last, while the sidebar shows: a tab or
+    // pane held over it is over the sidebar, not the panes.
+    pub list: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 impl SidebarState {
@@ -284,6 +308,7 @@ impl SidebarState {
             peek_wait: None,
             spring: None,
             sprung: Vec::new(),
+            list: Rc::default(),
         }
     }
 
@@ -366,7 +391,7 @@ impl Workspace {
     pub(super) fn rows(&self) -> Vec<Placed> {
         let k = &self.kennel;
         let lifted = match &self.sidebar.drag {
-            Some(drag) if drag.y.is_some() => match &drag.what {
+            Some(drag) if drag.held().is_some() => match &drag.what {
                 Dragged::Folder(id) => k.folder_index(id),
                 Dragged::Tab(_) => None,
             },
@@ -545,7 +570,7 @@ impl Workspace {
 
     pub(super) fn drop_target(&self, rows: &[Placed]) -> Option<Drop> {
         let drag = self.sidebar.drag.as_ref()?;
-        let y = drag.y?;
+        let y = drag.held()?;
         match &drag.what {
             Dragged::Tab(_) => self.tab_drop(&drag.tabs, y - drag.grab + px(ROW / 2.), rows),
             Dragged::Folder(id) => self.folder_drop(id, y - drag.grab + px(FOLDER_ROW / 2.), rows),
@@ -788,7 +813,9 @@ impl Workspace {
         // Slid out by the part not yet shown. Docked, the negative margin
         // pulls the pane along with it.
         let out = -(px(self.sidebar.width) + hairline()) * (1. - self.motion.sidebar.value);
+        let list = self.sidebar.list.clone();
         let panel = div()
+            .on_children_prepainted(move |children, _, _| list.set(children.get(1).copied()))
             .flex()
             .flex_col()
             .flex_none()

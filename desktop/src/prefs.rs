@@ -368,8 +368,9 @@ fn lenient_list<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Lis
 }
 
 // The one-time tips, by the ids `seen` keeps.
-pub const TIPS: [&str; 9] = [
+pub const TIPS: [&str; 10] = [
     "waiting", "finished", "asleep", "folders", "switcher", "sessions", "copy", "brake", "sleep",
+    "split",
 ];
 
 // What someone new to kennel has learned so far: the getting started list

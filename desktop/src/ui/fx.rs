@@ -380,6 +380,11 @@ pub struct Fx {
     ring: Option<[Spring; 4]>,
     // The tab whose pane the ring was last around, and that pane's place.
     ring_holder: (TabId, usize),
+    // A drag's preview over the panes (panes.rs): one card per pane of
+    // the layout a drop would leave, by the tab it shows, each gliding to
+    // its pane's rectangle, and how much the preview shows.
+    cards: Vec<(TabId, [Spring; 4])>,
+    cards_shown: Spring,
 }
 
 impl Fx {
@@ -404,7 +409,64 @@ impl Fx {
             chips: Presence::new(0., 0.).paced(QUICK, QUICK_FROM),
             ring: None,
             ring_holder: (TabId::default(), 0),
+            cards: Vec::new(),
+            cards_shown: Spring::new(0., super::style::FADE, 1.),
         }
+    }
+
+    // Where each card of the drag's preview is this frame, heading for
+    // `to`, the panes of the layout a drop would leave. A card already
+    // shown glides on from where it is, so the cards make room as the
+    // pointer moves between zones; a new one starts where its tab's pane
+    // is now (`from`), or at its place when its tab is off screen. Calm
+    // puts each one in its place.
+    pub fn cards(&mut self, to: &[(TabId, Rect)], from: &[(TabId, Rect)], calm: bool) {
+        let spring = |v: f32| Spring::new(v, super::style::OPEN, 1.);
+        let mut next = Vec::with_capacity(to.len());
+        for &(id, r) in to {
+            let start = from.iter().find(|(i, _)| *i == id).map_or(r, |&(_, s)| s);
+            let mut springs = match self.cards.iter().find(|(i, _)| *i == id) {
+                Some(&(_, springs)) => springs,
+                None => [start.x, start.y, start.w, start.h].map(spring),
+            };
+            for (s, v) in springs.iter_mut().zip([r.x, r.y, r.w, r.h]) {
+                s.set_target(v);
+                if calm {
+                    s.snap();
+                }
+            }
+            next.push((id, springs));
+        }
+        self.cards = next;
+        self.cards_shown.set_target(1.);
+        if calm {
+            self.cards_shown.snap();
+        }
+    }
+
+    // The preview goes: the cards fade where they are, which after a drop
+    // is over the panes they turned into. Once faded they are forgotten,
+    // so the next drag's cards start from the panes again.
+    pub fn cards_away(&mut self, calm: bool) {
+        self.cards_shown.set_target(0.);
+        if calm {
+            self.cards_shown.snap();
+            self.cards.clear();
+        }
+    }
+
+    // The cards to draw this frame and how opaque the preview is.
+    pub fn cards_now(&self) -> (Vec<(TabId, Rect)>, f32) {
+        let cards = self.cards.iter().map(|(id, s)| {
+            let [x, y, w, h] = s.map(|s| s.value);
+            (*id, Rect { x, y, w, h })
+        });
+        (cards.collect(), self.cards_shown.value.clamp(0., 1.))
+    }
+
+    pub fn cards_moving(&self) -> bool {
+        !self.cards_shown.is_settled()
+            || (self.cards.iter()).any(|(_, s)| s.iter().any(|s| !s.is_settled()))
     }
 
     // Where the focus ring is this frame, heading for `to`, the pane of the
@@ -497,6 +559,13 @@ impl Fx {
         for spring in self.ring.iter_mut().flatten() {
             spring.step(dt);
         }
+        self.cards_shown.step(dt);
+        for spring in self.cards.iter_mut().flat_map(|(_, s)| s.iter_mut()) {
+            spring.step(dt);
+        }
+        if self.cards_shown.target() == 0. && self.cards_shown.is_settled() {
+            self.cards.clear();
+        }
     }
 
     // Whether another frame is needed.
@@ -516,6 +585,7 @@ impl Fx {
             || self.new_output.moving()
             || self.chips.moving()
             || self.ring.iter().flatten().any(|s| !s.is_settled())
+            || self.cards_moving()
     }
 
     fn halo_for(&self) -> Duration {
@@ -681,6 +751,50 @@ mod tests {
         // there too.
         assert_eq!(fx.ring((1, 1), right, false).x, 0.);
         assert!(fx.ring_moving());
+    }
+
+    #[test]
+    fn the_preview_cards_glide_make_room_fade_and_rest() {
+        let mut fx = Fx::new();
+        let whole = Rect {
+            x: 0.,
+            y: 0.,
+            w: 800.,
+            h: 600.,
+        };
+        let left = Rect { w: 400., ..whole };
+        let right = Rect { x: 400., ..left };
+        // Tab 1 is on screen in the whole area; held over its right, tab 2
+        // would come in beside it. 1's card starts at its pane and glides
+        // to the left half; 2's is in its place at once, fading in.
+        fx.cards(&[(1, left), (2, right)], &[(1, whole)], false);
+        let (cards, shown) = fx.cards_now();
+        assert_eq!(cards, [(1, whole), (2, right)]);
+        assert_eq!(shown, 0.);
+        assert!(fx.cards_moving() && fx.moving());
+        for _ in 0..120 {
+            fx.step(FRAME, Instant::now(), false);
+        }
+        assert_eq!(fx.cards_now(), (vec![(1, left), (2, right)], 1.));
+        assert!(!fx.cards_moving());
+        // Over another zone the same cards glide on from where they are.
+        fx.cards(&[(2, left), (1, right)], &[(1, whole)], false);
+        assert_eq!(fx.cards_now().0, [(2, right), (1, left)]);
+        assert!(fx.cards_moving());
+        // Let go: they fade where they are heading, then are forgotten and
+        // nothing asks for a frame.
+        fx.cards_away(false);
+        for _ in 0..120 {
+            fx.step(FRAME, Instant::now(), false);
+        }
+        assert_eq!(fx.cards_now(), (Vec::new(), 0.));
+        assert!(!fx.cards_moving() && !fx.moving());
+        // Calm: in place and fully shown at once, and gone at once.
+        fx.cards(&[(1, left), (2, right)], &[(1, whole)], true);
+        assert_eq!(fx.cards_now(), (vec![(1, left), (2, right)], 1.));
+        assert!(!fx.cards_moving());
+        fx.cards_away(true);
+        assert_eq!(fx.cards_now(), (Vec::new(), 0.));
     }
 
     #[test]

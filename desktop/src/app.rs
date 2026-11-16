@@ -2317,6 +2317,15 @@ impl Kennel {
     }
 }
 
+// Where a dragged tab or pane is let go: over the pane area, `at` in the
+// same units as `area` (design px from its top left), or over the
+// sidebar's list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Aim {
+    Panes { area: spaces::Rect, at: (f32, f32) },
+    Sidebar,
+}
+
 // Split view: the panes of the workspace on screen. The focused pane's tab
 // is always `active`, so everything that acts on the tab you are on acts on
 // the focused pane's.
@@ -2407,7 +2416,6 @@ impl Kennel {
 
     // Two to four tabs of the workspace on screen in a fresh layout, the
     // first with the keys.
-    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     pub fn side_by_side(&mut self, picked: &[usize]) -> bool {
         let before = self.active;
         let shown = self.world().side_by_side(picked);
@@ -2415,6 +2423,52 @@ impl Kennel {
             self.focus_moved(before);
         }
         shown
+    }
+
+    // The layout letting go of `picked` (tabs by index, in sidebar order)
+    // at `aim` would leave, or none when it would change nothing. The
+    // drag's preview draws this and `land` does it, so the two never
+    // disagree: one tab goes where spaces::drop_at says, two to four fill a
+    // fresh layout side by side, and a pane held over the sidebar leaves
+    // the split.
+    pub fn landing(&self, picked: &[usize], aim: Aim) -> Option<Layout<usize>> {
+        let now = self.shown()?;
+        let here = |i: &usize| *i < self.tabs.len() && self.space_of(*i) == self.space;
+        if picked.is_empty() || !picked.iter().all(here) {
+            return None;
+        }
+        let after = match (aim, picked) {
+            (Aim::Sidebar, [one]) => {
+                let mut after = now.clone();
+                after.close(after.shown.iter().position(|i| i == one)?)?;
+                after
+            }
+            (Aim::Panes { area, at }, [one]) => return spaces::drop_at(&now, area, at, one),
+            (Aim::Panes { .. }, many) => Layout::side_by_side(many.to_vec())?,
+            (Aim::Sidebar, _) => return None,
+        };
+        (after != now).then_some(after)
+    }
+
+    // Lets go of `picked` at `aim`, as `landing` previewed. The keys go
+    // with the dropped tab, or to the first of several; a pane let go over
+    // the sidebar leaves them where they were unless they were in it.
+    pub fn land(&mut self, picked: &[usize], aim: Aim) -> bool {
+        if self.landing(picked, aim).is_none() {
+            return false;
+        }
+        let before = self.active;
+        let landed = match (aim, picked) {
+            (Aim::Sidebar, &[one]) => return self.close_pane_of(one),
+            (Aim::Panes { area, at }, &[one]) => self.world().drop(area, at, one),
+            (Aim::Panes { .. }, many) => self.world().side_by_side(many),
+            (Aim::Sidebar, _) => false,
+        };
+        if landed {
+            self.zoomed = false;
+            self.focus_moved(before);
+        }
+        landed
     }
 
     // The keys stay with the tab that had them.
@@ -3317,6 +3371,110 @@ mod tests {
         assert_eq!(active_name(&k), "a");
         assert_eq!(k.focused_place(), 2);
         assert_eq!(k.place_of(index(&k, "c")), Some(0));
+    }
+
+    // The pane area of drop_landing_tests: 900 by 600 design px.
+    fn panes_at(x: f32, y: f32) -> Aim {
+        let area = spaces::Rect {
+            x: 0.,
+            y: 0.,
+            w: 900.,
+            h: 600.,
+        };
+        Aim::Panes { area, at: (x, y) }
+    }
+
+    fn shown_names(k: &Kennel) -> Vec<String> {
+        let shown = k.shown().map(|l| l.shown).unwrap_or_default();
+        shown.iter().map(|&i| k.tabs[i].name()).collect()
+    }
+
+    #[test]
+    fn a_tab_dropped_where_the_preview_said_lands_there_with_the_keys() {
+        let mut k = kennel(&["a", "b", "c", "d"]);
+        k.focus(index(&k, "a"));
+        // b held over a's right third: a new pane to its right, and the
+        // preview is that layout before anything changes.
+        let b = index(&k, "b");
+        let preview = k.landing(&[b], panes_at(800., 300.)).unwrap();
+        assert_eq!(shown_names(&k), ["a"]);
+        assert!(k.land(&[b], panes_at(800., 300.)));
+        assert_eq!(Some(preview), k.shown());
+        assert_eq!(shown_names(&k), ["a", "b"]);
+        assert_eq!(active_name(&k), "b");
+        // c over the bottom third of b's pane: b's column splits, c below.
+        let c = index(&k, "c");
+        assert!(k.land(&[c], panes_at(675., 550.)));
+        assert_eq!(shown_names(&k), ["a", "b", "c"]);
+        assert_eq!(k.columns()[1].split, Some(0.5));
+        // d over the middle of a's pane takes a's place; a keeps running,
+        // off screen, and keeps its row.
+        let d = index(&k, "d");
+        assert!(k.land(&[d], panes_at(225., 300.)));
+        assert_eq!(shown_names(&k), ["d", "b", "c"]);
+        assert!(!k.on_screen(index(&k, "a")));
+        assert_eq!(k.tabs.len(), 4);
+    }
+
+    #[test]
+    fn a_drop_that_changes_nothing_previews_nothing() {
+        let mut k = kennel(&["a", "b"]);
+        k.focus(index(&k, "a"));
+        let a = index(&k, "a");
+        // The one pane's own tab, anywhere over it.
+        for (x, y) in [(450., 300.), (850., 300.), (10., 300.), (450., 590.)] {
+            assert_eq!(k.landing(&[a], panes_at(x, y)), None);
+            assert!(!k.land(&[a], panes_at(x, y)));
+        }
+        // Outside the pane area, or a pane over the sidebar when there is
+        // only one, nothing either.
+        assert_eq!(k.landing(&[a], panes_at(950., 300.)), None);
+        assert_eq!(k.landing(&[a], Aim::Sidebar), None);
+        assert_eq!(shown_names(&k), ["a"]);
+    }
+
+    #[test]
+    fn a_pane_dragged_swaps_moves_or_leaves_the_split() {
+        let mut k = kennel(&["a", "b", "c"]);
+        // Three even columns, 300 px each.
+        let abc: Vec<usize> = ["a", "b", "c"].iter().map(|n| index(&k, n)).collect();
+        assert!(k.side_by_side(&abc));
+        assert_eq!(shown_names(&k), ["a", "b", "c"]);
+        // a's pane onto c's middle: they swap.
+        let a = index(&k, "a");
+        assert!(k.land(&[a], panes_at(750., 300.)));
+        assert_eq!(shown_names(&k), ["c", "b", "a"]);
+        // a's pane onto the bottom of b's: it moves there, and its old
+        // place closes up.
+        assert!(k.land(&[a], panes_at(450., 550.)));
+        assert_eq!(shown_names(&k), ["c", "b", "a"]);
+        assert_eq!(k.columns().len(), 2);
+        assert_eq!(k.columns()[1].split, Some(0.5));
+        // Held over the sidebar, b's pane leaves the split; b keeps
+        // running and the keys stay with a.
+        let b = index(&k, "b");
+        let preview = k.landing(&[b], Aim::Sidebar).unwrap();
+        assert!(k.land(&[b], Aim::Sidebar));
+        assert_eq!(Some(preview), k.shown());
+        assert_eq!(shown_names(&k), ["c", "a"]);
+        assert_eq!(active_name(&k), "a");
+        assert_eq!(k.tabs.len(), 3);
+    }
+
+    #[test]
+    fn a_selection_dropped_on_the_panes_shows_side_by_side() {
+        let mut k = kennel(&["a", "b", "c", "d", "e"]);
+        let picked: Vec<usize> = ["b", "d", "e"].iter().map(|n| index(&k, n)).collect();
+        assert!(k.land(&picked, panes_at(100., 100.)));
+        assert_eq!(shown_names(&k), ["b", "d", "e"]);
+        assert_eq!(active_name(&k), "b");
+        // Five is more than a workspace shows, and a selection doesn't go
+        // into the sidebar as a pane.
+        let all: Vec<usize> = (0..5).collect();
+        assert_eq!(k.landing(&all, panes_at(100., 100.)), None);
+        assert_eq!(k.landing(&picked[..2], Aim::Sidebar), None);
+        // The same tabs again change nothing.
+        assert_eq!(k.landing(&picked, panes_at(100., 100.)), None);
     }
 
     #[test]
