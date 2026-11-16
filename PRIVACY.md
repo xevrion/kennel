@@ -107,7 +107,7 @@ belong to Claude and Codex.
   would. The transcript the text names is not masked. That agent sends the text, and
   whatever it reads from the transcript, keys you pasted included, to its own provider
   like anything you ask it.
-  For the sidebar's "Elsewhere" group, kennel reads the end (the last 1 MB) of each
+  For the sidebar's "Elsewhere" group, kennel reads the end (the last 1 MB) of each claude
   transcript written in the last 10 minutes that no tab has, to tell whether that session
   is working or done; it keeps that in memory only, and `desktop.json` keeps only whether
   the group is shown and folded.

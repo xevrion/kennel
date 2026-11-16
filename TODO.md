@@ -828,7 +828,8 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       tried on a real screen): a claude or codex session written in another
       terminal or editor in the last 10 minutes, that no tab has, shows dimmed
       under "Elsewhere" at the foot of the sidebar with its folder and, when
-      the transcript marks it, working or done. A click opens it on its exact
+      a claude transcript marks it and every record read names a version
+      kennel was checked on, working or done. A click opens it on its exact
       session only when the process list (`platform::holder`) shows no claude
       or codex may have it, counting any in its folder whatever id its command
       line names, any codex, a claude in another worktree of the repository,
@@ -862,7 +863,13 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       whose session another terminal resumed, start kennel on a session
       while the offer of yesterday's sessions comes up, and open a session
       a tab's claude started with `--resume` (the tab should show, or the
-      toast name it); a key path to the sidebar rows. Later: a line in the
+      toast name it); a key path to the sidebar rows. Codex rows show neither
+      working nor done: a resumed codex appends to its rollout without a new
+      `session_meta` (checked in codex's rollout recorder), so nothing names
+      the version that wrote its end; tell codex turns again once kennel has a
+      sure way to know that version. The same gap reaches the version check
+      in `edits.rs` and `share.rs` for a codex resumed after an update, which
+      reads it from that first record. Later: a line in the
       usage popover for what sessions outside kennel spent of the 5-hour
       window, which no brake can stop.
 - [ ] **One history for every agent**: opencode, gemini and other CLIs that

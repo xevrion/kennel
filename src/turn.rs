@@ -12,7 +12,8 @@
 //! that ended by the CLI's own mark for that. A tool call that may be
 //! running or may be waiting for you to allow it, or text that may be
 //! followed by more, is no answer, since a wrong state is worse than none,
-//! and so is a session from a CLI version kennel wasn't checked on.
+//! and so is a turn whose records come from a CLI version kennel wasn't
+//! checked on, or name none.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -157,51 +158,33 @@ pub fn ending(provider: Provider, path: &Path) -> Ending {
 // written nothing for sessions::LIVE may have been killed in the middle of
 // it, so it is no longer said to be working. Only the CLI's own end of a
 // turn, or you stopping it, is done: text alone can be a note before a slow
-// tool call, and an open call may be waiting for you to allow it. A
-// session from a CLI version kennel wasn't checked on, or that names none,
-// tells nothing: the marks read here may mean something else there
-// (formats.rs).
+// tool call, and an open call may be waiting for you to allow it.
+//
+// The marks read here may mean something else in a CLI version kennel
+// wasn't checked on (formats.rs), so a record that counts and comes from
+// such a version, or names none, makes the answer none. That is the
+// version on each record, not the one the session started on: a session
+// resumed after the CLI updated goes on in the same transcript. Claude
+// names its version on every record. Codex names it only in the rollout's
+// first record, and a resumed codex appends to the same file without a new
+// one (its rollout recorder opens the file to append and writes no
+// session_meta), so what a codex wrote since is from a version nothing
+// names, and a codex session tells no turn.
 pub fn turn(session: &Session, now: SystemTime) -> Option<Turn> {
-    let version = session.version.as_deref()?;
-    if !formats::checked(session.provider, version) {
-        return None;
-    }
     let last = match session.provider {
         Provider::Claude => {
             let tail = read(&session.path)?;
-            if !tail.open.is_empty() {
+            if !tail.open.is_empty() || tail.unchecked {
                 return None;
             }
             tail.last
         }
-        Provider::Codex => {
-            let bytes = tail(&session.path)?;
-            lines(&bytes).rev().find_map(codex)?
-        }
-        Provider::Shell => return None,
+        Provider::Codex | Provider::Shell => return None,
     };
     let fresh = now.duration_since(session.modified).unwrap_or_default() < sessions::LIVE;
     match last {
         Last::Ended | Last::Stopped => Some(Turn::Done),
         Last::Prompt | Last::Result | Last::Thinking if fresh => Some(Turn::Working),
-        _ => None,
-    }
-}
-
-// Codex marks where each turn starts and ends, and writes tool calls, their
-// output and its reasoning in between. Only its end marks say a turn is
-// over: an agent_message is often a note before more work.
-fn codex(line: &[u8]) -> Option<Last> {
-    let r: Value = serde_json::from_slice(line).ok()?;
-    match (r["type"].as_str()?, r["payload"]["type"].as_str()?) {
-        ("event_msg", "task_started" | "user_message") => Some(Last::Prompt),
-        ("event_msg", "agent_reasoning") | ("response_item", "reasoning") => Some(Last::Thinking),
-        ("event_msg", "task_complete" | "turn_aborted") => Some(Last::Ended),
-        ("event_msg", "agent_message") => Some(Last::Said),
-        ("response_item", "function_call" | "custom_tool_call" | "local_shell_call") => {
-            Some(Last::Call)
-        }
-        ("response_item", "function_call_output" | "custom_tool_call_output") => Some(Last::Result),
         _ => None,
     }
 }
@@ -238,6 +221,9 @@ struct Tail {
     // Tool calls of the open turn with no result yet, oldest first.
     open: Vec<Open>,
     last: Last,
+    // A record that counts was written by a claude version kennel wasn't
+    // checked on, or names none (see `turn`).
+    unchecked: bool,
 }
 
 // A claude transcript's last turn, from its tail.
@@ -246,6 +232,7 @@ fn read(path: &Path) -> Option<Tail> {
     let mut tail = Tail {
         open: Vec::new(),
         last: Last::Nothing,
+        unchecked: false,
     };
     for line in lines(&bytes) {
         tail.feed(line);
@@ -294,6 +281,7 @@ struct Record {
     #[serde(default)]
     is_compact_summary: bool,
     timestamp: Option<String>,
+    version: Option<String>,
     message: Option<Message>,
 }
 
@@ -317,6 +305,11 @@ impl Tail {
         if record.is_sidechain || record.is_meta {
             return;
         }
+        let checked = record
+            .version
+            .as_deref()
+            .is_some_and(|v| formats::checked(Provider::Claude, v));
+        self.unchecked |= !checked;
         let at = record.timestamp.as_deref().and_then(parse_iso);
         let (content, stop) = record
             .message
@@ -493,27 +486,32 @@ mod tests {
         )
     }
 
+    // A claude version kennel was checked on, as claude writes on every
+    // record.
+    const CHECKED: &str = "2.1.3";
+
     fn prompt(text: &str) -> Value {
-        json!({"type": "user", "timestamp": stamp(100), "message": {"role": "user", "content": text}})
+        json!({"type": "user", "timestamp": stamp(100), "version": CHECKED,
+            "message": {"role": "user", "content": text}})
     }
 
     fn said(text: &str) -> Value {
-        json!({"type": "assistant", "timestamp": stamp(90),
+        json!({"type": "assistant", "timestamp": stamp(90), "version": CHECKED,
             "message": {"content": [{"type": "text", "text": text}]}})
     }
 
     fn thought() -> Value {
-        json!({"type": "assistant", "timestamp": stamp(90),
+        json!({"type": "assistant", "timestamp": stamp(90), "version": CHECKED,
             "message": {"content": [{"type": "thinking", "thinking": "hmm", "signature": "x"}]}})
     }
 
     fn tool(id: &str, name: &str, input: Value, ago: i64) -> Value {
-        json!({"type": "assistant", "timestamp": stamp(ago), "message": {"content": [
-            {"type": "tool_use", "id": id, "name": name, "input": input}]}})
+        json!({"type": "assistant", "timestamp": stamp(ago), "version": CHECKED,
+            "message": {"content": [{"type": "tool_use", "id": id, "name": name, "input": input}]}})
     }
 
     fn result(id: &str) -> Value {
-        json!({"type": "user", "timestamp": stamp(5), "message": {"content": [
+        json!({"type": "user", "timestamp": stamp(5), "version": CHECKED, "message": {"content": [
             {"type": "tool_result", "tool_use_id": id, "content": "ok \"type\":\"assistant\""}]}})
     }
 
@@ -943,9 +941,19 @@ mod tests {
         (dir, session)
     }
 
+    // `record` as written by claude `version`, or naming none.
+    fn by(version: Option<&str>, mut record: Value) -> Value {
+        match version {
+            Some(v) => record["version"] = json!(v),
+            None => {
+                record.as_object_mut().unwrap().remove("version");
+            }
+        }
+        record
+    }
+
     #[test]
-    fn a_session_from_a_cli_version_kennel_was_not_checked_on_tells_no_turn() {
-        let lines = [prompt("fix it"), ended("Done.")];
+    fn a_turn_from_a_cli_version_kennel_was_not_checked_on_tells_nothing() {
         for (version, want) in [
             (Some("2.1.3"), Some(Turn::Done)),
             (Some("1.0.40"), Some(Turn::Done)),
@@ -954,24 +962,51 @@ mod tests {
             (Some("next"), None),
             (None, None),
         ] {
-            let (_dir, mut s) = outside(Provider::Claude, &lines, 2);
-            s.version = version.map(String::from);
-            assert_eq!(turn(&s, SystemTime::now()), want, "claude {version:?}");
+            let lines = [by(version, prompt("fix it")), by(version, ended("Done."))];
+            assert_eq!(claude_turn(&lines, 2), want, "claude {version:?}");
         }
-        let lines = [
-            rollout("event_msg", "task_started"),
-            rollout("event_msg", "task_complete"),
+    }
+
+    #[test]
+    fn a_session_resumed_on_a_newer_claude_tells_nothing() {
+        // Started on a version kennel knows, then resumed after claude
+        // updated: the records that say how the turn stands are the new
+        // version's, whatever the session started on.
+        let resumed = [
+            prompt("fix it"),
+            ended("Done."),
+            by(Some("3.0.0"), prompt("and the docs")),
+            by(Some("3.0.0"), ended("Done.")),
         ];
-        for (version, want) in [
-            (Some("0.60.0"), Some(Turn::Done)),
-            (Some("0.30.2"), Some(Turn::Done)),
-            (Some("0.61.0"), None),
-            (None, None),
-        ] {
-            let (_dir, mut s) = outside(Provider::Codex, &lines, 2);
-            s.version = version.map(String::from);
-            assert_eq!(turn(&s, SystemTime::now()), want, "codex {version:?}");
-        }
+        assert_eq!(claude_turn(&resumed, 2), None);
+        // Only the last record from the new version is enough to say nothing.
+        let last = [prompt("fix it"), by(Some("3.0.0"), ended("Done."))];
+        assert_eq!(claude_turn(&last, 2), None);
+        // So is one that names no version.
+        let nameless = [prompt("fix it"), by(None, thought())];
+        assert_eq!(claude_turn(&nameless, 2), None);
+        // Records that don't count (a subagent's, claude's own notes) don't
+        // change the answer, whatever version they name.
+        let side = json!({"type": "user", "isSidechain": true, "version": "3.0.0",
+            "message": {"content": "look around"}});
+        let note = json!({"type": "system", "version": "3.0.0", "subtype": "x"});
+        let quiet = [prompt("fix it"), ended("Done."), side, note];
+        assert_eq!(claude_turn(&quiet, 2), Some(Turn::Done));
+    }
+
+    #[test]
+    fn a_codex_session_tells_no_turn_since_a_resumed_rollout_names_no_new_version() {
+        // A resumed codex appends to the rollout with no new session_meta,
+        // so the version its first record names may not be the one that
+        // wrote the end.
+        let lines = [
+            json!({"type": "session_meta", "payload": {"id": "s", "cwd": "/work/app",
+                "cli_version": formats::CODEX.1}}),
+            json!({"type": "event_msg", "payload": {"type": "task_started"}}),
+            json!({"type": "event_msg", "payload": {"type": "task_complete"}}),
+        ];
+        let (_dir, s) = outside(Provider::Codex, &lines, 2);
+        assert_eq!(turn(&s, SystemTime::now()), None);
     }
 
     fn claude_turn(lines: &[Value], age: u64) -> Option<Turn> {
@@ -979,18 +1014,9 @@ mod tests {
         turn(&s, SystemTime::now())
     }
 
-    fn codex_turn(lines: &[Value], age: u64) -> Option<Turn> {
-        let (_dir, s) = outside(Provider::Codex, lines, age);
-        turn(&s, SystemTime::now())
-    }
-
     fn ended(text: &str) -> Value {
-        json!({"type": "assistant", "message": {"role": "assistant",
+        json!({"type": "assistant", "version": CHECKED, "message": {"role": "assistant",
             "content": [{"type": "text", "text": text}], "stop_reason": "end_turn"}})
-    }
-
-    fn rollout(kind: &str, payload: &str) -> Value {
-        json!({"type": kind, "payload": {"type": payload}})
     }
 
     #[test]
@@ -1082,59 +1108,9 @@ mod tests {
     }
 
     #[test]
-    fn codex_says_where_its_turns_start_and_end() {
-        let started = [
-            rollout("event_msg", "task_started"),
-            rollout("event_msg", "user_message"),
-        ];
-        assert_eq!(codex_turn(&started, 3), Some(Turn::Working));
-        let tool = [
-            rollout("event_msg", "task_started"),
-            rollout("response_item", "function_call"),
-            rollout("event_msg", "token_count"),
-        ];
-        assert_eq!(codex_turn(&tool, 3), None);
-        let output = [
-            rollout("response_item", "function_call"),
-            rollout("response_item", "function_call_output"),
-        ];
-        assert_eq!(codex_turn(&output, 3), Some(Turn::Working));
-        let done = [
-            rollout("event_msg", "agent_message"),
-            rollout("event_msg", "task_complete"),
-        ];
-        assert_eq!(codex_turn(&done, 3), Some(Turn::Done));
-        let aborted = [rollout("event_msg", "turn_aborted")];
-        assert_eq!(codex_turn(&aborted, 3), Some(Turn::Done));
-    }
-
-    #[test]
-    fn a_codex_message_in_the_middle_of_a_turn_is_not_its_end() {
-        // A preamble, then a long think: still the same turn.
-        let said = [
-            rollout("event_msg", "task_started"),
-            rollout("event_msg", "agent_message"),
-        ];
-        assert_eq!(codex_turn(&said, 3), None);
-        assert_eq!(codex_turn(&said, 600), None);
-        let thinking = [
-            rollout("event_msg", "agent_message"),
-            rollout("response_item", "reasoning"),
-            rollout("event_msg", "agent_reasoning"),
-        ];
-        assert_eq!(codex_turn(&thinking, 40), Some(Turn::Working));
-        assert_eq!(codex_turn(&thinking, 600), None);
-    }
-
-    #[test]
     fn only_whole_lines_at_the_end_of_a_big_transcript_say_what_it_does() {
         let big = "x".repeat(TAIL as usize);
         let lines = [prompt(&big), prompt("fix it"), ended("Done.")];
         assert_eq!(claude_turn(&lines, 2), Some(Turn::Done));
-        let rollouts = [
-            rollout("event_msg", &big),
-            rollout("event_msg", "task_complete"),
-        ];
-        assert_eq!(codex_turn(&rollouts, 2), Some(Turn::Done));
     }
 }

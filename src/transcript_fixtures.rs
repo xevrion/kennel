@@ -776,37 +776,41 @@ fn turn_of(provider: Provider, bytes: &[u8]) -> Option<Turn> {
 #[test]
 fn a_turn_is_told_only_for_a_cli_version_kennel_was_checked_on() {
     let h = Home::new();
-    // Each ends on a tool's output, so its turn is at work while written.
-    for (provider, name) in [
-        (Provider::Claude, "claude/deletes.jsonl"),
-        (Provider::Codex, "codex/function-call.jsonl"),
-    ] {
-        assert_eq!(turn_of(provider, &h.fixture(name)), Some(Turn::Working));
-    }
+    // It ends on a tool's output, so its turn is at work while written.
+    let deletes = h.fixture("claude/deletes.jsonl");
+    assert_eq!(turn_of(Provider::Claude, &deletes), Some(Turn::Working));
     // From a version past the range, the same records tell nothing, since
     // the marks they are read by may mean something else there.
-    for (provider, name, from, checked) in [
-        (
-            Provider::Claude,
-            "claude/newer-format.jsonl",
-            "3.0.0",
-            "2.1.3",
-        ),
-        (
-            Provider::Codex,
-            "codex/newer-format.jsonl",
-            "9.0.0",
-            "0.60.0",
-        ),
-    ] {
-        let text = h.fixture(name);
-        assert_eq!(turn_of(provider, &text), None, "{name}");
-        assert_eq!(
-            turn_of(provider, &as_version(&text, from, checked)),
-            Some(Turn::Working),
-            "{name} as {checked}"
-        );
+    let text = h.fixture("claude/newer-format.jsonl");
+    assert_eq!(turn_of(Provider::Claude, &text), None);
+    assert_eq!(
+        turn_of(Provider::Claude, &as_version(&text, "3.0.0", "2.1.3")),
+        Some(Turn::Working)
+    );
+    // A codex rollout names its version only in its first record, which a
+    // resumed codex doesn't write again, so none tells a turn.
+    for name in ["codex/function-call.jsonl", "codex/newer-format.jsonl"] {
+        assert_eq!(turn_of(Provider::Codex, &h.fixture(name)), None, "{name}");
     }
+}
+
+#[test]
+fn a_session_resumed_on_a_claude_kennel_was_not_checked_on_tells_no_turn() {
+    // Started on 2.1.3, kennel's range, and resumed after claude updated
+    // to 3.0.0: the session's head names 2.1.3, but the records that say
+    // how its turn stands are 3.0.0's.
+    let h = Home::new();
+    let text = h.fixture("claude/newer-format.jsonl");
+    let first = memchr::memchr(b'\n', &text).unwrap() + 1;
+    let mixed = [
+        as_version(&text[..first], "3.0.0", "2.1.3"),
+        text[first..].to_vec(),
+    ]
+    .concat();
+    h.claude("x", &mixed);
+    let found = sessions::scan(&h.roots());
+    assert_eq!(found[0].version.as_deref(), Some("2.1.3"));
+    assert_eq!(turn_of(Provider::Claude, &mixed), None);
 }
 
 // What edits took out of `file`, newest first: the prompt, the lines, the
