@@ -30,7 +30,6 @@ use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -463,24 +462,20 @@ impl Store {
     // by restore, whatever room the disk has left: a restore never runs
     // without one.
     pub fn take(&self, label: Label, options: &Options) -> Result<Taken, Error> {
-        self.take_before(label, options, &AtomicBool::new(false))
+        self.take_before(&Mutex::new(label), options)
     }
 
     // A copy for an agent that waits for it to start (the desktop's undo.rs).
-    // If `started` turns true before the copy has read the whole folder, the
-    // agent was let go early and may have changed files the copy had not
-    // reached yet, so the copy says it is late.
-    pub fn take_before(
-        &self,
-        label: Label,
-        options: &Options,
-        started: &AtomicBool,
-    ) -> Result<Taken, Error> {
+    // The label is read only once the copy has read the whole folder, so it
+    // says what happened while it read: the agent let go early, which may
+    // have changed files the copy had not reached yet (`late`), or the tab
+    // it was for put to sleep, leaving it to another tab.
+    pub fn take_before(&self, label: &Mutex<Label>, options: &Options) -> Result<Taken, Error> {
         let _lock = self.lock()?;
         if platform::free_space(&self.root).is_some_and(|free| free < options.min_free) {
             return Err(Error::LowDisk(options.min_free));
         }
-        let taken = self.take_locked(label, options, &[], started)?;
+        let taken = self.take_locked(label, options, &[])?;
         // The snapshot is kept either way; a prune that fails (a damaged
         // listing it can't read) only means nothing old went this time.
         if matches!(taken, Taken::New(_)) {
@@ -493,13 +488,12 @@ impl Store {
     // rules would say about them.
     fn take_locked(
         &self,
-        label: Label,
+        label: &Mutex<Label>,
         options: &Options,
         extra: &[String],
-        started: &AtomicBool,
     ) -> Result<Taken, Error> {
         let mut written = Written::default();
-        let taken = self.take_into(label, options, extra, started, &mut written);
+        let taken = self.take_into(label, options, extra, &mut written);
         // What a snapshot that failed (a full disk) wrote is named by no
         // record, so it goes at once: on a full disk it is the room the
         // next try needs.
@@ -513,10 +507,9 @@ impl Store {
 
     fn take_into(
         &self,
-        mut label: Label,
+        label: &Mutex<Label>,
         options: &Options,
         extra: &[String],
-        started: &AtomicBool,
         written: &mut Written,
     ) -> Result<Taken, Error> {
         if !self.folder.is_dir() {
@@ -535,10 +528,9 @@ impl Store {
                 walk::force(&self.folder, path, before, &mut keep, &mut walked)?;
             }
         }
-        // Read whole by now, so nothing the agent does from here on is in it.
-        if started.load(Ordering::Acquire) {
-            label.late = true;
-        }
+        // Read whole by now, so nothing the agent does from here on is in
+        // it, and what the label says from here on is too late to matter.
+        let label = label.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let content = tree::content(&walked.files);
         // The same files as the newest are no new snapshot, unless this one
         // marks something the newest doesn't (a restore's own, an agent's

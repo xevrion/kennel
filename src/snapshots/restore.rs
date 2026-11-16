@@ -19,7 +19,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
@@ -322,7 +322,7 @@ impl Store {
         // Deleted whole: made again, empty, which the snapshot taken first
         // keeps as it is, for the undo.
         fs::create_dir_all(&self.folder).map_err(failed("make the folder again"))?;
-        let kept = self.take_locked(label, options, &touched, &AtomicBool::new(false))?;
+        let kept = self.take_locked(&Mutex::new(label), options, &touched)?;
         let undo_to = before.unwrap_or_else(|| kept.snapshot().id.clone());
         restored.before = undo_to.clone();
         let journal = Journal {

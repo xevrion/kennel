@@ -13,7 +13,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -69,8 +68,6 @@ pub enum Asked {
 
 struct Waiting {
     job: Job,
-    // Set when a tab waiting on the copy was started anyway.
-    started: Arc<AtomicBool>,
     // The copy asked for as an agent went to work that a held one also
     // serves, with its label and when it was asked: what it goes back to
     // if the tabs waiting on it sleep or close (`cancel`).
@@ -78,13 +75,38 @@ struct Waiting {
 }
 
 // The copy being taken now. `starts` when it says "Before ... started",
-// `holds` when a tab waited on it as it began.
+// `holds` when a tab waited on it as it began. `said` is its label, which
+// the thread reads only once the copy has read the folder
+// (Store::take_before), so a tab started early (`rush`) or one put to
+// sleep (`cancel`) while it reads still changes what it says. `tab` is
+// the tab that label names.
 struct Copying {
     folder: PathBuf,
     began: Instant,
-    started: Arc<AtomicBool>,
+    tab: u64,
+    said: Arc<Mutex<Label>>,
     starts: bool,
     holds: bool,
+}
+
+impl Copying {
+    // The tab it was for no longer waits: it speaks for `heir` from now on,
+    // and stays late if it was.
+    fn speak_for(&mut self, (tab, label): (u64, Label)) {
+        self.tab = tab;
+        let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+        *said = Label {
+            late: said.late,
+            ..label
+        };
+    }
+
+    fn mark_late(&self) {
+        self.said
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .late = true;
+    }
 }
 
 // A tab whose agent waits for a copy of its folder: when it asked, and the
@@ -194,24 +216,12 @@ impl Keeper {
             .spawn(move || {
                 // Kept open, so each knows how big it is without counting.
                 let mut stores: HashMap<PathBuf, Store> = HashMap::new();
-                while let Some((waiting, began)) = next(&shared) {
+                while let Some((waiting, said, began)) = next(&shared) {
                     let background = runs_in_background(&waiting.job);
-                    let Waiting { job, started, .. } = waiting;
                     let Job {
-                        folder,
-                        mut label,
-                        options,
-                        asked,
-                        holds,
-                        ..
-                    } = job;
-                    // A held agent hasn't started, however long its copy
-                    // waited; one that went to work already has, and keeps
-                    // its mark when a held tab joined its copy.
-                    if !(holds && label.why == Why::Started) {
-                        label.late = label.why.starts_turn() && asked.elapsed() > LATE;
-                    }
-                    let work = || take(&mut stores, &state, &folder, &options, label, &started);
+                        folder, options, ..
+                    } = waiting.job;
+                    let mut work = || take(&mut stores, &state, &folder, &options, &said);
                     // A copy a tab waits on runs at the usual priority, so
                     // the tab starts as soon as it can; the rest in the
                     // background (`lower`). A copy that panics still
@@ -274,11 +284,7 @@ impl Keeper {
             }
             return Asked::Joined;
         }
-        let waiting = Waiting {
-            job,
-            started: Arc::default(),
-            besides: None,
-        };
+        let waiting = Waiting { job, besides: None };
         match waiting.job.holds {
             true => ahead(&mut queue.jobs, waiting),
             false => queue.jobs.push_back(waiting),
@@ -335,39 +341,41 @@ impl Keeper {
 
     // A held tab you started anyway. The copy that would say "Before ...
     // started" of it no longer shows the folder as its agent found it: it
-    // says so (`late`), unless another tab still waits on it, which a
-    // queued one then speaks for instead. One being taken keeps its label
-    // and is marked once the last tab waiting on it starts. A copy taken as
-    // another agent went to work keeps its label, which is about that agent.
+    // says so (`late`), unless another tab still waits on it, which then
+    // speaks for it instead, queued or being taken. A copy taken as another
+    // agent went to work keeps its label, which is about that agent.
     pub fn rush(&mut self, tab: u64) {
         let mut queue = lock(&self.queue);
+        let queue = &mut *queue;
         let Some(rushed) = queue.held.remove(&tab) else {
             return;
         };
-        let others: Vec<(u64, Instant, Label)> = (queue.held.iter())
-            .filter(|(_, held)| held.folder == rushed.folder)
-            .map(|(id, held)| (*id, held.asked, held.label.clone()))
-            .collect();
+        let folder = &rushed.folder;
+        let began = (queue.copying.as_ref())
+            .filter(|c| c.folder == *folder && c.holds)
+            .map(|c| c.began);
         // The copy being taken speaks for the tab only if the tab asked
         // before it began; otherwise the tab waited on a later one.
-        if let Some(copying) = (queue.copying.as_ref())
-            .filter(|c| c.folder == rushed.folder && c.starts && c.holds && rushed.asked <= c.began)
+        if let Some(copying) = (queue.copying.as_mut())
+            .filter(|c| c.folder == *folder && c.starts && c.holds && rushed.asked <= c.began)
         {
-            let serves = others.iter().any(|(_, asked, _)| *asked <= copying.began);
-            if !serves {
-                copying.started.store(true, Ordering::Release);
+            let began = copying.began;
+            match heir(&queue.held, folder, |asked| asked <= began) {
+                Some(heir) if copying.tab == tab => copying.speak_for(heir),
+                Some(_) => {}
+                None => copying.mark_late(),
             }
         }
         let queued = (queue.jobs.iter_mut()).find(|w| {
-            w.job.folder == rushed.folder && w.job.tab == tab && w.job.label.why == Why::Started
+            w.job.folder == *folder && w.job.tab == tab && w.job.label.why == Why::Started
         });
         if let Some(waiting) = queued {
-            match others.into_iter().min_by_key(|(id, _, _)| *id) {
-                Some((id, _, label)) => {
+            match heir(&queue.held, folder, |asked| began.is_none_or(|b| asked > b)) {
+                Some((id, label)) => {
                     waiting.job.tab = id;
                     waiting.job.label = label;
                 }
-                None => waiting.started.store(true, Ordering::Release),
+                None => waiting.job.label.late = true,
             }
         }
     }
@@ -400,8 +408,9 @@ impl Keeper {
 // went to work goes back to being that. Another tab waiting on the folder
 // keeps the queued copy only if it needs it: one that asked before the
 // folder's copy now running began is let go by that one (`released`). A
-// copy kept that spoke for this tab speaks for the earliest of them from
-// then on, as in `rush`, so starting that one early marks it late.
+// copy, queued or being taken, that spoke for this tab speaks for the one
+// of them that asked first from then on (`heir`), as in `rush`, so
+// starting that one early marks it late.
 fn cancel(queue: &mut Queue, tab: u64) {
     let Some(Held { folder, .. }) = queue.held.remove(&tab) else {
         return;
@@ -409,10 +418,17 @@ fn cancel(queue: &mut Queue, tab: u64) {
     let began = (queue.copying.as_ref())
         .filter(|c| c.folder == folder && c.holds)
         .map(|c| c.began);
-    let heir = (queue.held.iter())
-        .filter(|(_, held)| held.folder == folder && began.is_none_or(|began| held.asked > began))
-        .min_by_key(|(id, _)| **id)
-        .map(|(id, held)| (*id, held.label.clone()));
+    if let Some(copying) = (queue.copying.as_mut())
+        .filter(|c| c.folder == folder && c.starts && c.holds && c.tab == tab)
+    {
+        let began = copying.began;
+        if let Some(heir) = heir(&queue.held, &folder, |asked| asked <= began) {
+            copying.speak_for(heir);
+        }
+    }
+    let heir = heir(&queue.held, &folder, |asked| {
+        began.is_none_or(|b| asked > b)
+    });
     if let Some((id, label)) = heir {
         let queued = (queue.jobs.iter_mut()).find(|w| {
             w.job.folder == folder && w.job.tab == tab && w.job.label.why == Why::Started
@@ -435,6 +451,20 @@ fn cancel(queue: &mut Queue, tab: u64) {
     }
 }
 
+// Of the tabs still waiting on a copy of `folder` that it `serves` (by
+// when each asked), the one that asked first, with the label a copy for
+// it carries: who a copy speaks for once its own tab no longer waits.
+fn heir(
+    held: &HashMap<u64, Held>,
+    folder: &Path,
+    serves: impl Fn(Instant) -> bool,
+) -> Option<(u64, Label)> {
+    (held.iter())
+        .filter(|(_, held)| held.folder == folder && serves(held.asked))
+        .min_by_key(|(id, held)| (held.asked, **id))
+        .map(|(id, held)| (*id, held.label.clone()))
+}
+
 impl Drop for Keeper {
     fn drop(&mut self) {
         lock(&self.queue).closed = true;
@@ -445,7 +475,9 @@ impl Drop for Keeper {
 // The next job, as it begins, once there is one; None once the keeper is
 // gone. It leaves the queue under the same lock a tab asking for a copy
 // takes, so a tab that joined it asked before `began`.
-fn next(shared: &Shared) -> Option<(Waiting, Instant)> {
+// With it comes the label the copy says, which can change until the copy
+// has read the folder (Copying::said).
+fn next(shared: &Shared) -> Option<(Waiting, Arc<Mutex<Label>>, Instant)> {
     let mut queue = lock(shared);
     loop {
         if queue.closed {
@@ -453,14 +485,24 @@ fn next(shared: &Shared) -> Option<(Waiting, Instant)> {
         }
         if let Some(waiting) = queue.jobs.pop_front() {
             let began = Instant::now();
+            let job = &waiting.job;
+            let mut label = job.label.clone();
+            // A held agent hasn't started, however long its copy waited;
+            // one that went to work already has, and keeps its mark when a
+            // held tab joined its copy.
+            if !(job.holds && label.why == Why::Started) {
+                label.late = label.why.starts_turn() && job.asked.elapsed() > LATE;
+            }
+            let said = Arc::new(Mutex::new(label));
             queue.copying = Some(Copying {
-                folder: waiting.job.folder.clone(),
+                folder: job.folder.clone(),
                 began,
-                started: waiting.started.clone(),
-                starts: waiting.job.label.why == Why::Started,
-                holds: waiting.job.holds,
+                tab: job.tab,
+                said: said.clone(),
+                starts: job.label.why == Why::Started,
+                holds: job.holds,
             });
-            return Some((waiting, began));
+            return Some((waiting, said, began));
         }
         queue = shared.1.wait(queue).unwrap_or_else(PoisonError::into_inner);
     }
@@ -496,14 +538,13 @@ fn take(
     state: &Path,
     folder: &Path,
     options: &Options,
-    label: Label,
-    started: &AtomicBool,
+    said: &Mutex<Label>,
 ) -> Result<Taken, Error> {
     if let Some(store) = stores.get(folder) {
-        return store.take_before(label, options, started);
+        return store.take_before(said, options);
     }
     let store = Store::open(state, folder)?;
-    let taken = store.take_before(label, options, started);
+    let taken = store.take_before(said, options);
     stores.insert(folder.to_path_buf(), store);
     taken
 }
@@ -765,22 +806,31 @@ mod tests {
         Keeper::new().0
     }
 
-    // A copy a tab waits on, being taken as it would be after `next`.
-    fn copying(keeper: &Keeper, folder: &Path, began: Instant) {
+    // A copy tab `tab` waits on, being taken as it would be after `next`.
+    fn copying(keeper: &Keeper, tab: u64, folder: &Path, began: Instant) {
         lock(&keeper.queue).copying = Some(Copying {
             folder: folder.to_path_buf(),
             began,
-            started: Arc::default(),
+            tab,
+            said: Arc::new(Mutex::new(started(tab, folder).label)),
             starts: true,
             holds: true,
         });
+    }
+
+    // What the copy being taken says now.
+    fn said(keeper: &Keeper) -> Label {
+        let queue = lock(&keeper.queue);
+        let said = &queue.copying.as_ref().expect("no copy is being taken").said;
+        said.lock().unwrap().clone()
     }
 
     // The job the thread would take next, as it begins. `next` waits for
     // one, so with none queued the test fails here instead of hanging.
     fn next_job(keeper: &Keeper) -> (Waiting, Instant) {
         assert!(!lock(&keeper.queue).jobs.is_empty(), "no copy is queued");
-        next(&keeper.queue).unwrap()
+        let (waiting, _, began) = next(&keeper.queue).unwrap();
+        (waiting, began)
     }
 
     // What the thread hands back for a copy a tab waited on, of `folder`,
@@ -870,7 +920,7 @@ mod tests {
         let started_flag = |keeper: &Keeper, folder: &Path| {
             let queue = lock(&keeper.queue);
             let waiting = queue.jobs.iter().find(|w| w.job.folder == folder).unwrap();
-            (waiting.started.load(Ordering::Acquire), waiting.job.tab)
+            (waiting.job.label.late, waiting.job.tab)
         };
         assert!(keeper.hold(started(1, shared)));
         assert!(keeper.hold(started(2, shared)));
@@ -889,13 +939,7 @@ mod tests {
         // The copy running now, too: tab 7 still waits on it.
         let mut keeper = idle();
         let began = Instant::now();
-        lock(&keeper.queue).copying = Some(Copying {
-            folder: shared.to_path_buf(),
-            began,
-            started: Arc::default(),
-            starts: true,
-            holds: true,
-        });
+        copying(&keeper, 6, shared, began);
         let mut six = started(6, shared);
         six.asked = began - Duration::from_secs(1);
         let mut seven = started(7, shared);
@@ -903,19 +947,14 @@ mod tests {
         assert!(keeper.hold(six));
         assert!(keeper.hold(seven));
         let running = |keeper: &Keeper| {
-            let queue = lock(&keeper.queue);
-            queue
-                .copying
-                .as_ref()
-                .unwrap()
-                .started
-                .load(Ordering::Acquire)
+            let said = said(keeper);
+            (said.late, said.tab)
         };
         keeper.rush(6);
-        assert!(!running(&keeper));
+        assert_eq!(running(&keeper), (false, Some("tab 7".into())));
         // Once no tab waits on it, it is from after they started.
         keeper.rush(7);
-        assert!(running(&keeper));
+        assert_eq!(running(&keeper), (true, Some("tab 7".into())));
     }
 
     // Two tabs share a queued copy; the one it was asked for sleeps. The
@@ -934,7 +973,7 @@ mod tests {
         let waiting = queue.jobs.iter().find(|w| w.job.folder == folder).unwrap();
         assert_eq!(waiting.job.tab, 3);
         assert_eq!(waiting.job.label.tab.as_deref(), Some("tab 3"));
-        assert!(waiting.started.load(Ordering::Acquire), "not marked late");
+        assert!(waiting.job.label.late, "not marked late");
     }
 
     // The same, as the thread takes the copies.
@@ -961,6 +1000,74 @@ mod tests {
         assert_eq!(describe(late.snapshot()), "After claude in tab 3 started");
     }
 
+    // The same with the copy already reading the folder when the first tab
+    // sleeps: from then on it speaks for the tab left waiting, so it never
+    // names a tab whose agent never ran. Holding the store's lock keeps
+    // the copy from reading until the test has done both.
+    #[test]
+    fn a_running_copy_whose_first_tab_slept_speaks_for_the_one_left() {
+        let folder = project(10);
+        for rushed in [false, true] {
+            let state = tempfile::tempdir().unwrap();
+            let store = Store::open(state.path(), folder.path()).unwrap();
+            let reading = store.lock().unwrap();
+            let mut keeper = Keeper::start(state.path().to_path_buf());
+            assert!(keeper.hold(started(2, folder.path())));
+            assert!(keeper.hold(started(3, folder.path())));
+            let until = Instant::now() + Duration::from_secs(30);
+            while lock(&keeper.queue).copying.is_none() {
+                assert!(Instant::now() < until, "the copy never began");
+                thread::sleep(Duration::from_millis(1));
+            }
+            keeper.cancel(2);
+            if rushed {
+                keeper.rush(3);
+            }
+            drop(reading);
+            let kept = next_kept(&keeper);
+            let released = keeper.released(&kept);
+            assert_eq!(released, if rushed { vec![] } else { vec![3] });
+            let said = match rushed {
+                true => "After claude in tab 3 started",
+                false => "Before claude in tab 3 started",
+            };
+            assert_eq!(describe(kept.result.unwrap().snapshot()), said);
+        }
+    }
+
+    // The tab a shared copy passes to is the one that asked first, not the
+    // one with the lowest id.
+    #[test]
+    fn a_shared_copy_passes_to_the_tab_that_asked_first() {
+        let folder = Path::new("/p");
+        let now = Instant::now();
+        let asked = |tab: u64, ago: u64| {
+            let mut job = started(tab, folder);
+            job.asked = now - Duration::from_secs(ago);
+            job
+        };
+        let mut keeper = idle();
+        assert!(keeper.hold(asked(5, 3)));
+        assert!(keeper.hold(asked(2, 1)));
+        assert!(keeper.hold(asked(4, 2)));
+        keeper.cancel(5);
+        let tab = |keeper: &Keeper| lock(&keeper.queue).jobs[0].job.tab;
+        assert_eq!(tab(&keeper), 4);
+        keeper.rush(4);
+        assert_eq!(tab(&keeper), 2);
+        // The copy being taken passes on the same way.
+        let mut keeper = idle();
+        assert!(keeper.hold(asked(5, 3)));
+        assert!(keeper.hold(asked(2, 1)));
+        assert!(keeper.hold(asked(4, 2)));
+        next_job(&keeper);
+        keeper.cancel(5);
+        assert_eq!(said(&keeper).tab.as_deref(), Some("tab 4"));
+        keeper.rush(4);
+        let said = said(&keeper);
+        assert_eq!((said.tab.as_deref(), said.late), (Some("tab 2"), false));
+    }
+
     // Tab 1 waits on the copy running now, which lets it go; tab 2 asked
     // after it began, so it waits on a second one. When tab 2 sleeps, the
     // second copy has no one to wait for it.
@@ -969,7 +1076,7 @@ mod tests {
         let folder = Path::new("/p");
         let mut keeper = idle();
         let began = Instant::now() - Duration::from_secs(1);
-        copying(&keeper, folder, began);
+        copying(&keeper, 1, folder, began);
         let mut first = started(1, folder);
         first.asked = began - Duration::from_secs(1);
         assert!(keeper.hold(first));
@@ -1159,8 +1266,8 @@ mod tests {
         assert_eq!(cleared.launch().cwd, folder);
         assert!(!tab.holding());
         assert_eq!(keeper.wait(1), None);
-        let (waiting, _) = next_job(&keeper);
-        assert!(waiting.started.load(Ordering::Acquire));
+        next_job(&keeper);
+        assert!(said(&keeper).late);
         assert!(start_now(&mut keeper, &mut tab).is_none());
     }
 
@@ -1345,7 +1452,7 @@ mod tests {
         let folder = Path::new("/p");
         let mut keeper = idle();
         let began = Instant::now() - Duration::from_secs(1);
-        copying(&keeper, folder, began);
+        copying(&keeper, 1, folder, began);
         // Tab 1 asked before the copy running now began, so it joins it.
         let mut first = started(1, folder);
         first.asked = began - Duration::from_secs(1);

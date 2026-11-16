@@ -319,24 +319,33 @@ fn nothing_changed_keeps_no_new_snapshot() {
 }
 
 #[test]
-fn a_copy_whose_agent_was_let_go_before_it_was_whole_says_it_is_late() {
+fn a_copy_says_what_its_label_says_once_it_has_read_the_folder() {
     let s = Setup::new();
     project(&s);
     let store = s.store();
     let options = Options::default();
-    let waiting = AtomicBool::new(false);
-    let first = store
-        .take_before(label(Why::Started), &options, &waiting)
-        .unwrap();
+    let waiting = Mutex::new(label(Why::Started));
+    let first = store.take_before(&waiting, &options).unwrap();
     assert!(!first.snapshot().label.late);
-    // Started anyway while the copy still read the folder: what it found
-    // may already be the agent's doing.
+    // Started anyway while the copy still read the folder, which the lock
+    // held here keeps it from finishing: what it found may already be the
+    // agent's doing. The tab it was for slept meanwhile, so it is another
+    // tab's now.
     write(s.folder(), "README.md", b"# api, changed\n");
-    let started = AtomicBool::new(true);
-    let late = store
-        .take_before(label(Why::Started), &options, &started)
-        .unwrap();
+    let reading = store.lock().unwrap();
+    let said = Mutex::new(label(Why::Started));
+    let late = std::thread::scope(|scope| {
+        let copy = scope.spawn(|| store.take_before(&said, &options));
+        std::thread::sleep(Duration::from_millis(50));
+        let mut label = said.lock().unwrap();
+        label.late = true;
+        label.tab = Some("tab 3".into());
+        drop(label);
+        drop(reading);
+        copy.join().unwrap().unwrap()
+    });
     assert!(matches!(&late, Taken::New(s) if s.label.late));
+    assert_eq!(late.snapshot().label.tab.as_deref(), Some("tab 3"));
 }
 
 #[test]
@@ -858,12 +867,7 @@ fn a_restore_cut_short_is_finished_next_time() {
     let plan = store.plan(&first.id, &Pick::All, false, &options).unwrap();
     let paths: Vec<String> = plan.changes.iter().map(|c| c.path.clone()).collect();
     let kept = store
-        .take_locked(
-            label(Why::BeforeRestore),
-            &options,
-            &paths,
-            &AtomicBool::new(false),
-        )
+        .take_locked(&Mutex::new(label(Why::BeforeRestore)), &options, &paths)
         .unwrap();
     let journal = restore::Journal {
         snapshot: first.id.clone(),
