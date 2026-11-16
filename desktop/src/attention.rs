@@ -257,18 +257,23 @@ impl Attention {
 // before "until I open it".
 pub const SNOOZES: [Duration; 2] = [Duration::from_secs(30 * 60), Duration::from_secs(60 * 60)];
 
-// Until when a snoozed tab keeps quiet.
+// Until when a snoozed tab keeps quiet. A wall clock time, since an
+// Instant stops while the machine sleeps and the snooze would outlast the
+// time its toast promised.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Until {
-    At(Instant),
+    At(SystemTime),
     // Until you next switch to the tab.
     Opened,
 }
 
-// A tab that waits on you: since when, and whether its one reminder went.
+// A tab that waits on you: since when, which tells one wait from the
+// next, the wall clock time it began, which its reminder counts from, and
+// whether its one reminder went.
 #[derive(Clone, Copy, Debug)]
 struct Wait {
     since: Instant,
+    start: SystemTime,
     reminded: bool,
 }
 
@@ -289,14 +294,19 @@ impl Nudges {
         self.after = after;
     }
 
-    // The tab waits on you, since `since`. A new `since` is a new wait,
-    // which gets a reminder of its own.
-    pub fn waiting(&mut self, tab: u64, since: Instant) {
+    // The tab waits on you, since `since`, which was `start` on the wall
+    // clock. A new `since` is a new wait, which gets a reminder of its own.
+    pub fn waiting(&mut self, tab: u64, since: Instant, start: SystemTime) {
         if self.waits.get(&tab).is_some_and(|w| w.since == since) {
             return;
         }
         let reminded = false;
-        self.waits.insert(tab, Wait { since, reminded });
+        let wait = Wait {
+            since,
+            start,
+            reminded,
+        };
+        self.waits.insert(tab, wait);
     }
 
     // The tab stopped waiting: answered, asleep or ended. Its snooze stays.
@@ -331,7 +341,7 @@ impl Nudges {
     }
 
     // Until when the tab is snoozed, if it is.
-    pub fn snoozed(&self, tab: u64, now: Instant) -> Option<Until> {
+    pub fn snoozed(&self, tab: u64, now: SystemTime) -> Option<Until> {
         match self.snoozed.get(&tab)? {
             Until::At(at) if *at <= now => None,
             until => Some(*until),
@@ -341,11 +351,11 @@ impl Nudges {
     // When a wait's reminder is due: once it has waited `after`, and not
     // before its snooze ends. None once it went, while the setting is off,
     // or while it is snoozed until you open it.
-    fn deadline(&self, tab: u64, wait: &Wait) -> Option<Instant> {
+    fn deadline(&self, tab: u64, wait: &Wait) -> Option<SystemTime> {
         if wait.reminded {
             return None;
         }
-        let due = wait.since + self.after?;
+        let due = wait.start + self.after?;
         match self.snoozed.get(&tab) {
             Some(Until::Opened) => None,
             Some(Until::At(at)) => Some(due.max(*at)),
@@ -356,7 +366,7 @@ impl Nudges {
     // The tabs whose reminder is due at `now`, each with how long it has
     // waited, by tab id. Each wait is reminded of once. Snoozes that ended
     // go.
-    pub fn due(&mut self, now: Instant) -> Vec<(u64, Duration)> {
+    pub fn due(&mut self, now: SystemTime) -> Vec<(u64, Duration)> {
         self.snoozed
             .retain(|_, until| !matches!(until, Until::At(at) if *at <= now));
         let mut due: Vec<u64> = self
@@ -370,7 +380,7 @@ impl Nudges {
             .filter_map(|tab| {
                 let wait = self.waits.get_mut(&tab)?;
                 wait.reminded = true;
-                Some((tab, now.saturating_duration_since(wait.since)))
+                Some((tab, now.duration_since(wait.start).unwrap_or_default()))
             })
             .collect()
     }
@@ -378,7 +388,7 @@ impl Nudges {
     // The next moment something changes: a reminder falls due or a snooze
     // ends. None while nothing waits or is snoozed for a time, so no timer
     // is set.
-    pub fn next_deadline(&self) -> Option<Instant> {
+    pub fn next_deadline(&self) -> Option<SystemTime> {
         let reminders = self
             .waits
             .iter()
@@ -393,21 +403,16 @@ impl Nudges {
 
 // The snooze key's next step from what the tab has now: 30 minutes, an
 // hour, until you open it, then not snoozed.
-pub fn cycle(now_snoozed: Option<Until>, now: Instant) -> Option<Until> {
+pub fn cycle(now_snoozed: Option<Until>, now: SystemTime) -> Option<Until> {
     let [short, long] = SNOOZES;
     match now_snoozed {
         None => Some(Until::At(now + short)),
-        Some(Until::At(at)) if at.saturating_duration_since(now) <= short => {
+        Some(Until::At(at)) if at.duration_since(now).unwrap_or_default() <= short => {
             Some(Until::At(now + long))
         }
         Some(Until::At(_)) => Some(Until::Opened),
         Some(Until::Opened) => None,
     }
-}
-
-// The wall clock time of an instant `at` or after `now`.
-pub fn wall_ahead(at: Instant, now: Instant, wall_now: SystemTime) -> SystemTime {
-    wall_now + at.saturating_duration_since(now)
 }
 
 // "20 min" under an hour, then as `ago` says it: how long a reminder says
@@ -559,7 +564,7 @@ mod tests {
         assert_eq!(next_minute([now - secs(60)], now), Some(now + secs(60)));
     }
 
-    fn at(base: Instant, s: u64) -> Instant {
+    fn at<T: std::ops::Add<Duration, Output = T>>(base: T, s: u64) -> T {
         base + secs(s)
     }
 
@@ -700,12 +705,38 @@ mod tests {
         nudges
     }
 
+    // The book's clock is the wall's; a wait is also told apart by its
+    // Instant, which goes with it here.
+    fn wall0() -> SystemTime {
+        SystemTime::UNIX_EPOCH + secs(1_000_000)
+    }
+
+    fn wait(n: &mut Nudges, tab: u64, start: SystemTime) {
+        static T0: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+        let since = *T0 + start.duration_since(wall0()).unwrap();
+        n.waiting(tab, since, start);
+    }
+
+    #[test]
+    fn a_snooze_ends_when_its_toast_said_though_the_machine_slept() {
+        let t0 = wall0();
+        let mut n = book(20);
+        wait(&mut n, 1, t0);
+        let snooze = cycle(None, t0);
+        assert_eq!(snooze, Some(Until::At(at(t0, 30 * MIN))));
+        n.snooze(1, snooze.unwrap());
+        // Asleep from 5 minutes in till three hours later: the snooze ended
+        // and the reminder went due while the lid was shut.
+        assert_eq!(n.snoozed(1, at(t0, 180 * MIN)), None);
+        assert_eq!(n.due(at(t0, 180 * MIN)), [(1, secs(180 * MIN))]);
+    }
+
     #[test]
     fn a_tab_that_waits_long_enough_is_reminded_once_per_wait() {
-        let t0 = Instant::now();
+        let t0 = wall0();
         let mut n = book(20);
         assert_eq!(n.next_deadline(), None);
-        n.waiting(1, t0);
+        wait(&mut n, 1, t0);
         assert_eq!(n.next_deadline(), Some(at(t0, 20 * MIN)));
         assert!(n.due(at(t0, 19 * MIN)).is_empty());
         assert_eq!(n.due(at(t0, 20 * MIN)), [(1, secs(20 * MIN))]);
@@ -713,20 +744,20 @@ mod tests {
         assert!(n.due(at(t0, 90 * MIN)).is_empty());
         assert_eq!(n.next_deadline(), None);
         // Heard about again with the same start, it is the same wait.
-        n.waiting(1, t0);
+        wait(&mut n, 1, t0);
         assert!(n.due(at(t0, 91 * MIN)).is_empty());
         // Asking again is a new wait, with a reminder of its own.
-        n.waiting(1, at(t0, 100 * MIN));
+        wait(&mut n, 1, at(t0, 100 * MIN));
         assert_eq!(n.next_deadline(), Some(at(t0, 120 * MIN)));
         assert_eq!(n.due(at(t0, 125 * MIN)), [(1, secs(25 * MIN))]);
     }
 
     #[test]
     fn an_answered_tab_is_not_reminded() {
-        let t0 = Instant::now();
+        let t0 = wall0();
         let mut n = book(10);
-        n.waiting(1, t0);
-        n.waiting(2, t0);
+        wait(&mut n, 1, t0);
+        wait(&mut n, 2, t0);
         n.clear(1);
         assert_eq!(n.due(at(t0, 10 * MIN)), [(2, secs(10 * MIN))]);
         assert_eq!(n.next_deadline(), None);
@@ -738,9 +769,9 @@ mod tests {
 
     #[test]
     fn reminders_are_off_without_the_setting() {
-        let t0 = Instant::now();
+        let t0 = wall0();
         let mut n = Nudges::default();
-        n.waiting(1, t0);
+        wait(&mut n, 1, t0);
         assert_eq!(n.next_deadline(), None);
         assert!(n.due(at(t0, 1000 * MIN)).is_empty());
         // Turned on later, a tab waiting long since is reminded at once.
@@ -750,9 +781,9 @@ mod tests {
 
     #[test]
     fn a_snooze_holds_the_reminder_until_it_ends() {
-        let t0 = Instant::now();
+        let t0 = wall0();
         let mut n = book(20);
-        n.waiting(1, t0);
+        wait(&mut n, 1, t0);
         n.snooze(1, Until::At(at(t0, 30 * MIN)));
         assert_eq!(
             n.snoozed(1, at(t0, 29 * MIN)),
@@ -768,9 +799,9 @@ mod tests {
 
     #[test]
     fn a_snooze_shorter_than_the_wait_keeps_the_usual_deadline() {
-        let t0 = Instant::now();
+        let t0 = wall0();
         let mut n = book(30);
-        n.waiting(1, t0);
+        wait(&mut n, 1, t0);
         n.snooze(1, Until::At(at(t0, 5 * MIN)));
         // The snooze ends first, which the rows redraw for.
         assert_eq!(n.next_deadline(), Some(at(t0, 5 * MIN)));
@@ -784,9 +815,9 @@ mod tests {
 
     #[test]
     fn a_tab_snoozed_until_opened_waits_for_you_to_open_it() {
-        let t0 = Instant::now();
+        let t0 = wall0();
         let mut n = book(10);
-        n.waiting(1, t0);
+        wait(&mut n, 1, t0);
         n.snooze(1, Until::Opened);
         assert_eq!(n.next_deadline(), None);
         assert!(n.due(at(t0, 600 * MIN)).is_empty());
@@ -809,7 +840,7 @@ mod tests {
 
     #[test]
     fn the_snooze_key_steps_through_the_choices_and_back_to_none() {
-        let t0 = Instant::now();
+        let t0 = wall0();
         let step = cycle(None, t0);
         assert_eq!(step, Some(Until::At(at(t0, 30 * MIN))));
         let step = cycle(step, at(t0, 5 * MIN));
@@ -823,11 +854,6 @@ mod tests {
     fn a_reminder_says_minutes_under_an_hour() {
         assert_eq!(waited(secs(20 * MIN + 30)), "20 min");
         assert_eq!(waited(secs(65 * MIN)), "1h 5m");
-        let (now, wall) = (Instant::now(), SystemTime::UNIX_EPOCH + secs(1000));
-        assert_eq!(
-            wall_ahead(now + secs(90), now, wall),
-            SystemTime::UNIX_EPOCH + secs(1090)
-        );
     }
 
     #[test]

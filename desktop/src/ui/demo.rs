@@ -498,7 +498,7 @@ impl Workspace {
                     .ok()
                     .and_then(|i| self.kennel.tabs.get(i))
                     .map(|t| t.id);
-                let now = std::time::Instant::now();
+                let now = std::time::SystemTime::now();
                 let until = match how {
                     "open" => Some(crate::attention::Until::Opened),
                     "off" => None,

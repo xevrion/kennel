@@ -3,8 +3,9 @@
 // book itself is attention::Nudges, held by the Kennel; this sets its one
 // timer, sends the reminders and draws "snoozed till 15:40" on the row.
 
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
+use futures_lite::StreamExt;
 use gpui_kit::*;
 
 use super::controls::{TOOLTIP_DELAY, tooltip};
@@ -18,14 +19,17 @@ use crate::attention::{self, Until};
 use crate::clock::clock;
 use crate::keys;
 use crate::notify::{self, News};
+use crate::platform::power;
 
 // The timer for the book's next deadline: a reminder falling due or a
 // snooze ending. Set only while a tab waits or is snoozed for a time, and
 // never periodic.
 #[derive(Default)]
 pub struct Reminder {
-    due: Option<Instant>,
+    due: Option<SystemTime>,
     _task: Option<Task<()>>,
+    // Listens for the machine waking from sleep while the timer is set.
+    wakes: Option<Task<()>>,
 }
 
 impl Workspace {
@@ -40,8 +44,7 @@ impl Workspace {
             .map(|minutes| Duration::from_secs(u64::from(minutes) * 60));
         self.kennel.nudges.set_after(after);
         self.kennel.note_waits();
-        let now = Instant::now();
-        for (id, waited) in self.kennel.nudges.due(now) {
+        for (id, waited) in self.kennel.nudges.due(SystemTime::now()) {
             self.remind(id, waited, cx);
         }
         let due = self.kennel.nudges.next_deadline();
@@ -51,7 +54,7 @@ impl Workspace {
         self.reminder.due = due;
         self.reminder._task = due.map(|due| {
             cx.spawn(async move |this, cx| {
-                let wait = due.saturating_duration_since(Instant::now());
+                let wait = due.duration_since(SystemTime::now()).unwrap_or_default();
                 cx.background_executor().timer(wait).await;
                 let _ = this.update(cx, |this, cx| {
                     this.reminder.due = None;
@@ -61,6 +64,32 @@ impl Workspace {
                 });
             })
         });
+        match (due, &self.reminder.wakes) {
+            (Some(_), None) => self.reminder.wakes = Some(Self::watch_nudge_wakes(cx)),
+            (None, Some(_)) => self.reminder.wakes = None,
+            _ => {}
+        }
+    }
+
+    // The timer counts only the time the machine is awake, so after a sleep
+    // it would go off late by the whole sleep. Each wake sets it again from
+    // the wall clock, which also sends what fell due meanwhile.
+    fn watch_nudge_wakes(cx: &mut Context<Workspace>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            let Some(mut wakes) = power::wakes().await else {
+                return;
+            };
+            while wakes.next().await.is_some() {
+                let woke = this.update(cx, |this, cx| {
+                    this.reminder.due = None;
+                    this.sync_nudges(cx);
+                    cx.notify();
+                });
+                if woke.is_err() {
+                    break;
+                }
+            }
+        })
     }
 
     // One more notification for a tab that has waited `waited`, saying what
@@ -125,7 +154,7 @@ impl Workspace {
     }
 
     fn cycle_snooze(&mut self, id: u64, cx: &mut Context<Self>) {
-        let now = Instant::now();
+        let now = SystemTime::now();
         let next = attention::cycle(self.kennel.nudges.snoozed(id, now), now);
         self.set_snooze(id, next, cx);
     }
@@ -134,7 +163,7 @@ impl Workspace {
     // place of its timer, muted: the tab asks nothing of you till then. The
     // tooltip says how to end it. Comes with the px it takes, gap and all.
     pub(super) fn row_snooze(&self, tab: &Tab, muted: Hsla) -> Option<(Stateful<Div>, Pixels)> {
-        let until = self.kennel.nudges.snoozed(tab.id, Instant::now())?;
+        let until = self.kennel.nudges.snoozed(tab.id, SystemTime::now())?;
         let label = format!("snoozed {}", till(until, true));
         let width = px(MONO_12 * label.chars().count() as f32 + S8);
         let tip = keys::fill("Snoozed[. {snooze-tab} steps to the next snooze, then off]");
@@ -152,7 +181,7 @@ impl Workspace {
 
     // ", snoozed till 15:40" after an inbox row's words, for a snoozed tab.
     pub(super) fn snooze_note(&self, id: u64) -> Option<String> {
-        let until = self.kennel.nudges.snoozed(id, Instant::now())?;
+        let until = self.kennel.nudges.snoozed(id, SystemTime::now())?;
         Some(format!(", snoozed {}", till(until, true)))
     }
 }
@@ -161,11 +190,7 @@ impl Workspace {
 // short, on a row, and "till you open it" in a toast.
 fn till(until: Until, short: bool) -> String {
     match until {
-        Until::At(at) => {
-            let (now, wall_now) = (Instant::now(), SystemTime::now());
-            let wall = attention::wall_ahead(at, now, wall_now);
-            format!("till {}", clock(wall, wall_now))
-        }
+        Until::At(at) => format!("till {}", clock(at, SystemTime::now())),
         Until::Opened if short => "till opened".to_string(),
         Until::Opened => "till you open it".to_string(),
     }

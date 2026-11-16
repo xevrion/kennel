@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use futures_lite::StreamExt;
 use gpui_kit::*;
@@ -366,7 +366,7 @@ impl Workspace {
         if !notify::wanted(self.prefs.notify, id, active, focused) {
             return;
         }
-        let snoozed = self.kennel.nudges.snoozed(id, Instant::now()).is_some();
+        let snoozed = self.kennel.nudges.snoozed(id, SystemTime::now()).is_some();
         if snoozed && !matches!(news, News::Braked | News::Runaway) {
             return;
         }

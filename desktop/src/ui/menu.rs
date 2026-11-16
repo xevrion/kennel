@@ -1,6 +1,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -265,7 +265,7 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
         entries.push(Some((Item::HandOff, tab.spec.session.is_some())));
     }
     // Only a running tab has anything to say, or a snooze to end.
-    let snoozed = kennel.nudges.snoozed(tab.id, Instant::now()).is_some();
+    let snoozed = kennel.nudges.snoozed(tab.id, SystemTime::now()).is_some();
     if tab.running() || snoozed {
         entries.push(Some((Item::SnoozeMenu(snoozed), true)));
     }
@@ -904,7 +904,7 @@ impl Workspace {
             Item::SnoozeFor(i) => {
                 let until = attention::SNOOZES
                     .get(i)
-                    .map(|d| Until::At(Instant::now() + *d));
+                    .map(|d| Until::At(SystemTime::now() + *d));
                 if until.is_some() {
                     self.set_snooze(id, until, cx);
                 }

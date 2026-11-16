@@ -16,7 +16,7 @@ use kennel::signs::Source;
 use kennel::state::{self, State, TabSpec};
 use kennel::term::Activity;
 
-use crate::attention::Nudges;
+use crate::attention::{self, Nudges};
 use crate::notify::News;
 use crate::prefs::{self, Prefs};
 use crate::procs;
@@ -1222,7 +1222,7 @@ impl Kennel {
     // Snoozed tabs are passed by.
     pub fn needing_you(&self) -> Vec<usize> {
         let tabs = &self.tabs;
-        let now = Instant::now();
+        let now = SystemTime::now();
         let loud = |i: usize| self.nudges.snoozed(tabs[i].id, now).is_none();
         let mut waiting: Vec<usize> = (0..tabs.len())
             .filter(|&i| tabs[i].activity == Activity::Blocked && loud(i))
@@ -1253,9 +1253,11 @@ impl Kennel {
     // (attention::Nudges). Called whenever a tab's activity may have
     // changed (ui/snooze.rs).
     pub fn note_waits(&mut self) {
+        let (now, wall_now) = (Instant::now(), SystemTime::now());
         for tab in &self.tabs {
+            let start = attention::wall_of(tab.changed, now, wall_now);
             match tab.activity {
-                Activity::Blocked => self.nudges.waiting(tab.id, tab.changed),
+                Activity::Blocked => self.nudges.waiting(tab.id, tab.changed, start),
                 _ => self.nudges.clear(tab.id),
             }
         }
@@ -2501,11 +2503,11 @@ mod tests {
         let (a, c) = (id_of(&k, "a"), id_of(&k, "c"));
         k.nudges.snooze(a, Until::Opened);
         k.nudges
-            .snooze(c, Until::At(Instant::now() + Duration::from_secs(1800)));
+            .snooze(c, Until::At(SystemTime::now() + Duration::from_secs(1800)));
         assert_eq!(names(&k), ["b"]);
         // A snooze that ended counts for nothing.
         k.nudges
-            .snooze(c, Until::At(Instant::now() - Duration::from_secs(1)));
+            .snooze(c, Until::At(SystemTime::now() - Duration::from_secs(1)));
         assert_eq!(names(&k), ["b", "c"]);
         // Opening a tab ends its snooze until you did.
         let at = k.index_of(a).unwrap();
@@ -2514,7 +2516,7 @@ mod tests {
         // A closed tab leaves the book.
         k.nudges.snooze(c, Until::Opened);
         k.remove(c);
-        assert_eq!(k.nudges.snoozed(c, Instant::now()), None);
+        assert_eq!(k.nudges.snoozed(c, SystemTime::now()), None);
     }
 
     #[test]
@@ -2525,7 +2527,12 @@ mod tests {
         needs(&mut k, "b", Activity::Blocked, 5 * 60);
         k.note_waits();
         let (a, b) = (id_of(&k, "a"), id_of(&k, "b"));
-        let due: Vec<u64> = k.nudges.due(Instant::now()).iter().map(|d| d.0).collect();
+        let due: Vec<u64> = k
+            .nudges
+            .due(SystemTime::now())
+            .iter()
+            .map(|d| d.0)
+            .collect();
         assert_eq!(due, [a]);
         // Answered: b's reminder goes with its wait.
         k.set_activity(b, Activity::Working);

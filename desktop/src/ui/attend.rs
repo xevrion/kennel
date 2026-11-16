@@ -84,12 +84,12 @@ impl Workspace {
 
     // Snoozed tabs are left out of it, waits and events alike.
     fn say_while_away(&mut self, since: Instant, now: Instant, cx: &mut Context<Workspace>) {
-        let nudges = &self.kennel.nudges;
+        let (nudges, wall_now) = (&self.kennel.nudges, SystemTime::now());
         let (quiet, loud): (Vec<&Tab>, Vec<&Tab>) = self
             .kennel
             .tabs
             .iter()
-            .partition(|tab| nudges.snoozed(tab.id, now).is_some());
+            .partition(|tab| nudges.snoozed(tab.id, wall_now).is_some());
         let waits: Vec<Duration> = loud
             .iter()
             .filter(|tab| tab.running() && tab.activity == Activity::Blocked)
