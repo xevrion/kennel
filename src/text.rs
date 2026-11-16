@@ -317,10 +317,10 @@ impl Masker {
         // secret itself, while `"$(cat pw)"` names where it is.
         let opening = &word[..word.len() - word.trim_start_matches(around).len()];
         let literal = open_quote(opening) == Some('\'');
-        // A single-quoted value ends at its closing quote, so what follows
-        // (`'x'"$(rm -rf ~)"`) is not hidden with it.
+        // A single-quoted value ends at its closing quote, so a substitution
+        // after it (`'x'"$(rm -rf ~)"`) is not hidden with it.
         let core = match literal {
-            true => core.split('\'').next().unwrap_or(core),
+            true => quoted_value(core),
             false => core,
         };
         // The token comes after it.
@@ -348,10 +348,10 @@ impl Masker {
             // what the value is.
             let quote = &value[..value.len() - value.trim_start_matches(['"', '\'']).len()];
             let quoted = &value[quote.len()..];
-            // A single-quoted value ends at its closing quote, and what
-            // follows it (`'x'"$(rm -rf ~)"`) is shown.
+            // A single-quoted value ends at its closing quote, and a
+            // substitution after it (`'x'"$(rm -rf ~)"`) is shown.
             let value = match open_quote(quote) == Some('\'') {
-                true => quoted.split('\'').next().unwrap_or(quoted),
+                true => quoted_value(quoted),
                 false => quoted,
             };
             let after = &quoted[value.len()..];
@@ -385,6 +385,23 @@ impl Masker {
             Some(masked) => format!("{}{masked}{}", &word[..start], &word[start + core.len()..]),
             None => word.to_string(),
         })
+    }
+}
+
+// A single-quoted secret, from after its opening quote: up to its closing
+// quote when a substitution follows (`x'"$(rm -rf ~)"`), which is shown, or
+// else the whole word, since `ab'"'"'cd` and `ghp_'abc` are one secret to
+// the shell.
+fn quoted_value(text: &str) -> &str {
+    match text.split_once('\'') {
+        Some((value, after))
+            if ["\"$", "\"`", "$(", "${", "`"]
+                .iter()
+                .any(|s| after.starts_with(s)) =>
+        {
+            value
+        }
+        _ => text,
     }
 }
 
@@ -599,12 +616,11 @@ fn key_len(text: &str, loose: bool) -> Option<usize> {
 // OpenSSH key), and only the last is shorter. So a line that key_line says
 // could run is still the key's when it is as wide as the first, 40 or more,
 // which no program's name is, or when it is the last line, after lines all
-// that wide, and ends the base64 at a multiple of 4 characters, as a real
-// key's does, with three of upper case, lower case, digits and `+` or `/`,
-// or both cases in 16 or more (not `halt`, `Reboot` or `Python3`), and from
-// `/` only with a `+` in 16 or more (not `/Usr/Bin/Python3` or
-// `/Usr/Bin/G++`). A real key's last line is often short, or has a `/` or
-// no digit, and is then still masked.
+// that wide, and ends the base64 at a multiple of 4 characters, as every
+// real key's does. Such a last line can't be told from a real key's (about
+// one in a hundred starts with `/`, and some have no digit), so it is
+// masked with the rest, while `reboot` or `/Usr/Bin/Python` after a key's
+// lines, which leave the base64 short, are shown.
 fn key_shape(parts: &[(usize, &str)], mut kinds: Vec<bool>) -> Vec<bool> {
     let base64 = |w: &str| {
         !w.is_empty()
@@ -623,29 +639,12 @@ fn key_shape(parts: &[(usize, &str)], mut kinds: Vec<bool>) -> Vec<bool> {
         kinds[i] |= parts[i].1.len() == width;
     }
     let &last = data.last().unwrap_or(&first);
-    let text = parts[last].1;
     let rest_empty = parts[last + 1..].iter().all(|(_, t)| t.is_empty());
     let full = data[..data.len() - 1]
         .iter()
         .all(|&i| parts[i].1.len() == width);
     let total: usize = data.iter().map(|&i| parts[i].1.len()).sum();
-    let kinds_of = [
-        text.contains(|c: char| c.is_ascii_uppercase()),
-        text.contains(|c: char| c.is_ascii_lowercase()),
-        text.contains(|c: char| c.is_ascii_digit()),
-        text.contains(['+', '/']),
-    ];
-    let random = kinds_of.iter().filter(|&&k| k).count() >= 3
-        || (text.len() >= 16 && kinds_of[0] && kinds_of[1]);
-    let long = text.len() >= 16;
-    if last != first
-        && rest_empty
-        && full
-        && text.len() < width
-        && total.is_multiple_of(4)
-        && random
-        && (!text.starts_with('/') || (long && text.contains('+')))
-    {
+    if last != first && rest_empty && full && total.is_multiple_of(4) {
         kinds[last] = true;
     }
     kinds
@@ -668,15 +667,40 @@ fn key_line(line: &str, loose: bool, block: bool) -> Option<bool> {
             true => &["Version", "Comment", "Hash", "Charset", "MessageID"],
             false => &["Proc-Type", "DEK-Info"],
         };
-        names.contains(&name)
-            && value
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || " ,.+/=()-".contains(c))
+        names.contains(&name) && (loose || header_value(value, block))
     });
     if line.is_empty() || header || (loose && line.split(' ').all(base64)) {
         return Some(true);
     }
     base64(line).then(|| key_data(line))
+}
+
+// The value of a key's header, in a command, with nothing in it that the
+// shell would act on, since its first word only ends in a colon. A PGP
+// block's `Comment:` may also have `:`, `@` and the like (`Comment:
+// https://gpgtools.org`) and end in an address (`me <a@b.c>`), whose `<`
+// and `>` the shell takes for a mistake, running nothing. A quote, `;`, `&`,
+// `|`, `$`, a backtick or any other `<` or `>` is not a key's.
+fn header_value(value: &str, block: bool) -> bool {
+    let value = match block {
+        true => value
+            .strip_suffix('>')
+            .and_then(|v| v.rsplit_once('<'))
+            .filter(|(_, address)| {
+                address.contains('@')
+                    && address
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "@.-_+".contains(c))
+            })
+            .map_or(value, |(before, _)| before),
+        false => value,
+    };
+    let more = if block { ":@_~#%?!*[]" } else { "" };
+    value.chars().all(|c| {
+        c.is_ascii_alphanumeric()
+            || " ,.+/=()-".contains(c)
+            || (block && (c.is_alphanumeric() || more.contains(c)))
+    })
 }
 
 // A base64 line that is surely a key's, as a shell line it could run
@@ -1360,9 +1384,18 @@ mod tests {
             ),
             (
                 format!(
-                    "echo '-----BEGIN PRIVATE KEY-----\\n{KEY_LINE}\\n/Usr/Bin/Python3\\n-----END PRIVATE KEY-----' | sh"
+                    "echo '-----BEGIN PRIVATE KEY-----\\n{KEY_LINE}\\n/Usr/Bin/Python\\n-----END PRIVATE KEY-----' | sh"
                 ),
-                "echo '[secret]\\n/Usr/Bin/Python3\\n-----END PRIVATE KEY-----' | sh".to_string(),
+                "echo '[secret]\\n/Usr/Bin/Python\\n-----END PRIVATE KEY-----' | sh".to_string(),
+            ),
+            // Before the last line it is never a key's, whatever its width.
+            (
+                format!(
+                    "sh <<E\n-----BEGIN PRIVATE KEY-----\n{KEY_LINE}\n/Usr/Bin/Python3\n{KEY_LINE}\n-----END PRIVATE KEY-----\nE"
+                ),
+                format!(
+                    "sh <<E\n[secret]\n/Usr/Bin/Python3\n{KEY_LINE}\n-----END PRIVATE KEY-----\nE"
+                ),
             ),
             (
                 format!(
@@ -1411,6 +1444,20 @@ mod tests {
                 "-----BEGIN PRIVATE KEY-----\n{KEY_LINE}\n{}\n{KEY_LINE}\n-----END PRIVATE KEY-----",
                 KEY_LINE.replace(|c: char| c.is_ascii_digit(), "Q")
             ),
+            // Short last lines that start with a slash and have no `+`, from
+            // real OpenSSH and RSA keys, and one shaped like them, which
+            // can't be told from a key's.
+            format!(
+                "-----BEGIN OPENSSH PRIVATE KEY-----\n{KEY_LINE}\n/79IEePOlCYi6K0AAAAAAQID\n-----END OPENSSH PRIVATE KEY-----"
+            ),
+            format!(
+                "-----BEGIN PRIVATE KEY-----\n{KEY_LINE}\n{KEY_LINE}\n/kvDEEVhtcMWoIQ2\n-----END PRIVATE KEY-----"
+            ),
+            format!(
+                "-----BEGIN PRIVATE KEY-----\n{KEY_LINE}\n/Usr/Bin/Python3\n-----END PRIVATE KEY-----"
+            ),
+            // A short last line with no digit or no upper case.
+            format!("-----BEGIN PRIVATE KEY-----\n{KEY_LINE}\nhalt\n-----END PRIVATE KEY-----"),
             // A line that starts with a slash, and a padded last line.
             format!(
                 "-----BEGIN RSA PRIVATE KEY-----\n{KEY_LINE}\n{slash}\nAg==\n-----END RSA PRIVATE KEY-----"
@@ -1431,6 +1478,35 @@ mod tests {
                 "{key}"
             );
             assert_eq!(mask_secrets(&format!("a {key} b")), "a [secret] b");
+        }
+    }
+
+    #[test]
+    fn a_pgp_key_with_an_address_or_a_link_in_its_comment_is_masked_whole() {
+        for comment in [
+            "me <a@b.c>",
+            "https://gpgtools.org",
+            "A Tester <a.tester+gpg@example.com>",
+        ] {
+            let key = format!(
+                "-----BEGIN PGP PRIVATE KEY BLOCK-----\nComment: {comment}\n\n{KEY_LINE}\n=Xk9a\n-----END PGP PRIVATE KEY BLOCK-----"
+            );
+            assert_eq!(
+                mask_command(&format!("cat > k <<E\n{key}\nE")),
+                "cat > k <<E\n[secret]\nE"
+            );
+            assert_eq!(
+                mask_command(&format!("printf '{}' > k", key.replace('\n', "\\n"))),
+                "printf '[secret]' > k"
+            );
+            assert_eq!(mask_secrets(&format!("a {key} b")), "a [secret] b");
+        }
+        // A comment the shell would act on is not a key's, in a command.
+        for comment in ["x; rm -rf ~", "x > ~/.zshrc", "$(rm -rf ~)", "it's mine"] {
+            let command = format!(
+                "sh <<E\n-----BEGIN PGP PRIVATE KEY BLOCK-----\nComment: {comment}\n\n{KEY_LINE}\n=Xk9a\n-----END PGP PRIVATE KEY BLOCK-----\nE"
+            );
+            assert!(mask_command(&command).contains(comment), "{command}");
         }
     }
 
@@ -1521,6 +1597,33 @@ mod tests {
             (
                 "PGPASSWORD='$x'\"$(rm -rf ~)\" psql",
                 "PGPASSWORD='[secret]'\"$(rm -rf ~)\" psql",
+            ),
+        ] {
+            assert_eq!(mask_command(command), masked);
+        }
+        // Anything else after the closing quote is still the secret, as the
+        // shell joins it on: `shlex.quote` writes a `'` in a password as
+        // `'"'"'`.
+        for (command, masked) in [
+            (
+                "TOKEN='ghp_'abcdefghijklmnopqrstuvwxyz0123456789 gh",
+                "TOKEN='[secret] gh",
+            ),
+            (
+                "run --password 'hunter'2xyz ok",
+                "run --password '[secret] ok",
+            ),
+            (
+                "run --password 'p@ss'\"word\" ok",
+                "run --password '[secret]\" ok",
+            ),
+            (
+                "PGPASSWORD='ab'\"'\"'cdSecret' psql",
+                "PGPASSWORD='[secret]' psql",
+            ),
+            (
+                "PGPASSWORD='ab'$'\\x27'cd psql",
+                "PGPASSWORD='[secret] psql",
             ),
         ] {
             assert_eq!(mask_command(command), masked);
