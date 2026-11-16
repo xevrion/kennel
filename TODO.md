@@ -1174,7 +1174,10 @@ before it is built.
       beside "Copy id" in the picker, the toast) and against a real
       claude and codex session, on Linux, macOS and Windows, including
       whether codex writes an image-only prompt as an empty user_message
-      with `images` or `local_images`, as the fixture guesses; whether
+      with `images` or `local_images`, and claude as a user record with
+      only an image block, as the fixtures guess (a prompt that is only
+      another kind of attachment, such as a PDF, starts no turn of its
+      own, so its answer is joined to the turn before's); whether
       `shift+cmd+y` reaches kennel on a Mac with the Stickies service on,
       and `ctrl+shift+insert` on Windows.
 - [ ] **Pick the account per tab** (M): Start one tab on your work account

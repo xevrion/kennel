@@ -337,6 +337,7 @@ struct Finders {
     assistant: Finder<'static>,
     tool_result: Finder<'static>,
     text: Finder<'static>,
+    image: Finder<'static>,
     user_message: Finder<'static>,
     agent_message: Finder<'static>,
     calls: [Finder<'static>; 3],
@@ -365,6 +366,7 @@ impl Reader {
                 assistant: Finder::new(br#""type":"assistant""#),
                 tool_result: Finder::new(br#""tool_result""#),
                 text: Finder::new(br#""type":"text""#),
+                image: Finder::new(br#""type":"image""#),
                 user_message: Finder::new(br#""user_message""#),
                 agent_message: Finder::new(br#""agent_message""#),
                 calls: [
@@ -484,13 +486,15 @@ impl Reader {
             };
             // A new turn starts at whatever claude goes on to answer, which
             // is more than what you typed: a prompt that is only an image
-            // (no text blocks, and no tool output), or a background task's
+            // (an image block and no text blocks), or a background task's
             // report. Without that, its reply is joined to the turn before.
-            let tool_output = parts.is_empty() && self.find.tool_result.find(line).is_some();
-            let answered = parts.is_empty() || parts.iter().any(|p| answered(p));
+            // A record with neither, of a kind not seen yet, starts none, nor
+            // does a tool's output with an image in it.
+            let image = parts.is_empty()
+                && self.find.image.find(line).is_some()
+                && self.find.tool_result.find(line).is_none();
             if !head
-                && !tool_output
-                && answered
+                && (image || parts.iter().any(|p| answered(p)))
                 && let Some(answers) = &mut self.answers
             {
                 answers.prompt();
@@ -1510,6 +1514,33 @@ mod tests {
             (a.text.as_str(), a.earlier_turn),
             ("That screenshot shows an error.", false)
         );
+    }
+
+    #[test]
+    fn a_user_record_with_no_text_and_no_image_starts_no_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines = vec![
+            claude_prompt("first", "2026-10-17T10:00:00.000Z"),
+            claude_text("Looking.", "2026-10-17T10:00:01.000Z"),
+            // Nothing claude answers: no blocks, or one of a kind not seen.
+            json!({"type": "user", "timestamp": "2026-10-17T10:00:02.000Z",
+                "message": {"content": []}}),
+            json!({"type": "user", "timestamp": "2026-10-17T10:00:03.000Z",
+                "message": {"content": [{"type": "something_new"}]}}),
+            // A tool's output that is a screenshot.
+            claude_tool("Screenshot", "2026-10-17T10:00:04.000Z"),
+            json!({"type": "user", "timestamp": "2026-10-17T10:00:05.000Z", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "t1", "content": [
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}
+                ]}
+            ]}}),
+            claude_text("Done.", "2026-10-17T10:00:06.000Z"),
+        ];
+        let path = write(dir.path(), "s.jsonl", &lines);
+        // Still one turn, still going: the turn before has no answer.
+        assert_eq!(answer(Provider::Claude, &path, true), None);
+        let a = answer(Provider::Claude, &path, false).unwrap();
+        assert_eq!((a.text.as_str(), a.earlier_turn), ("Done.", false));
     }
 
     #[test]
