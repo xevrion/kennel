@@ -926,8 +926,14 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       `new_tab_exact` line or the `prompts_ready` call).
 - [ ] **Links that open a session** (S): A link in your notes opens that exact
       session in kennel.
-- [ ] **Earlier sessions of a tab** (S): Get back to the session a tab ran
-      before you typed /clear.
+- [x] **Earlier sessions of a tab** (S): Get back to the session a tab ran
+      before you typed /clear. Built: "Earlier sessions" in a claude tab's
+      menu (resume or fork), and "Continued from" / "Continued in" links in
+      the library, read from the continued-in records in the transcripts'
+      tails, tested on fixtures. Left: a look on a screen (KENNEL_DEMO step
+      `earlier`), and confirming on a real claude that every version from
+      1.0 to 2.1 writes the continued-in record and resumes the old session
+      after it.
 
 ### Wave C, before launch
 

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
@@ -18,6 +18,8 @@ use crate::text;
 
 const TAIL_BYTES: u64 = 256 * 1024;
 const MAX_HOPS: usize = 64;
+// How far back a tab's menu lists the sessions before its /clears.
+const EARLIER_STEPS: usize = 20;
 const META_LIMIT: u64 = 1024 * 1024;
 
 // Markers that describe the terminal or agent session kennel was started from,
@@ -399,6 +401,96 @@ pub fn claude_latest(roots: &Roots, id: &str) -> String {
         }
     }
     current
+}
+
+// A claude launch from `resume` that followed /clear on to `latest`, aimed
+// back at `id` itself: for a tab opened on an earlier session while another
+// tab runs the one it went on in. `id`'s transcript is there, since the
+// record that pointed on was read from it, so it is still --resume.
+// The other tab's session may have no transcript yet, which made the flag
+// --session-id; `id` has one either way.
+pub fn hold_back(launch: &mut Launch, latest: &str, id: &str) {
+    for at in 0..launch.args.len() {
+        if launch.args[at] == latest {
+            launch.args[at] = id.to_string();
+            if at > 0 && launch.args[at - 1] == "--session-id" {
+                launch.args[at - 1] = "--resume".to_string();
+            }
+        }
+    }
+}
+
+// The sessions a claude session went through before each /clear, newest
+// first: claude_latest's chain walked back from `id`. claude writes the
+// continued-in record into the old session's transcript, so this reads the
+// tail of each transcript in the project folder `id` is in, as
+// continued_in does, and nothing else. A session in another project never
+// continued in this one, and a gap in the chain (a transcript deleted
+// since) ends it there. A big project folder takes a moment, so callers run
+// it off the UI thread.
+pub fn claude_earlier(roots: &Roots, id: &str) -> Vec<String> {
+    match claude_transcript(roots, id).and_then(|path| path.parent().map(Path::to_owned)) {
+        Some(dir) => earlier_in(&dir, id, EARLIER_STEPS),
+        None => Vec::new(),
+    }
+}
+
+// The session a claude transcript continued from before a /clear, and the
+// one it went on in after one, as the library's detail links them: one
+// step of claude_earlier back and of claude_next forward, from the
+// transcript's own path. Off the UI thread, as claude_earlier is.
+pub fn claude_around(transcript: &Path) -> (Option<String>, Option<String>) {
+    let Some(id) = transcript
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|id| is_session_id(id))
+    else {
+        return (None, None);
+    };
+    let from = transcript
+        .parent()
+        .and_then(|dir| earlier_in(dir, id, 1).pop());
+    let into = continued_in(transcript).filter(|next| is_session_id(next) && next != id);
+    (from, into)
+}
+
+// claude_earlier's walk, at most `steps` back, over the transcripts in `dir`.
+fn earlier_in(dir: &Path, id: &str, steps: usize) -> Vec<String> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "jsonl") && path.is_file())
+        .collect();
+    // Two sessions that both say they went on in one would be a claude bug;
+    // sorted, the same one wins every time.
+    paths.sort();
+    let mut before: HashMap<String, String> = HashMap::new();
+    for path in paths {
+        let Some(old) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if !is_session_id(old) {
+            continue;
+        }
+        if let Some(next) = continued_in(&path).filter(|next| is_session_id(next)) {
+            before.entry(next).or_insert_with(|| old.to_string());
+        }
+    }
+    let mut earlier = Vec::new();
+    let mut seen = HashSet::from([id.to_string()]);
+    let mut current = id;
+    while earlier.len() < steps {
+        match before.get(current) {
+            Some(prev) if seen.insert(prev.clone()) => {
+                earlier.push(prev.clone());
+                current = prev;
+            }
+            _ => break,
+        }
+    }
+    earlier
 }
 
 // The session a codex tab started in `cwd` at `since` writes, once there is
@@ -933,6 +1025,169 @@ mod tests {
         let home = TempDir::new().unwrap();
         write_claude(home.path(), A, &[user(A), cont(A, B)]);
         assert_eq!(claude_latest(home.path(), A), B);
+    }
+
+    fn claude_earlier(home: &Path, id: &str) -> Vec<String> {
+        super::claude_earlier(&Roots::home(home), id)
+    }
+
+    #[test]
+    fn earlier_walks_three_clears_back_newest_first() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[user(A), cont(A, B), cost(A)]);
+        write_claude(home.path(), B, &[user(B), cont(B, C)]);
+        write_claude(home.path(), C, &[user(C), cont(C, D)]);
+        write_claude(home.path(), D, &[user(D)]);
+        assert_eq!(claude_earlier(home.path(), D), [C, B, A]);
+        assert_eq!(claude_earlier(home.path(), B), [A]);
+        assert!(claude_earlier(home.path(), A).is_empty());
+    }
+
+    #[test]
+    fn earlier_reads_the_folder_claude_config_dir_names() {
+        let home = TempDir::new().unwrap();
+        let config = home.path().join("work-account");
+        let dir = config.join("projects/-home-me-proj");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(format!("{A}.jsonl")), cont(A, B) + "\n").unwrap();
+        fs::write(dir.join(format!("{B}.jsonl")), user(B) + "\n").unwrap();
+        let vars = [(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            config.display().to_string(),
+        )];
+        assert_eq!(
+            super::claude_earlier(&Roots::new(home.path(), &vars), B),
+            [A]
+        );
+        assert!(claude_earlier(home.path(), B).is_empty());
+    }
+
+    #[test]
+    fn earlier_drops_a_session_resumed_and_used_after_its_clear() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[user(A), cont(A, B)]);
+        write_claude(home.path(), B, &[user(B), cont(B, C), user(B)]);
+        write_claude(home.path(), C, &[user(C)]);
+        // B was used again after its /clear, so C did not come from it, and
+        // B still came from A.
+        assert!(claude_earlier(home.path(), C).is_empty());
+        assert_eq!(claude_earlier(home.path(), B), [A]);
+    }
+
+    #[test]
+    fn earlier_stops_at_a_cycle() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[cont(A, B)]);
+        write_claude(home.path(), B, &[cont(B, C)]);
+        write_claude(home.path(), C, &[cont(C, A)]);
+        assert_eq!(claude_earlier(home.path(), A), [C, B]);
+        assert_eq!(claude_earlier(home.path(), C), [B, A]);
+    }
+
+    #[test]
+    fn earlier_ends_at_a_deleted_transcript() {
+        let home = TempDir::new().unwrap();
+        // B's transcript, which said it went on in C, is gone.
+        write_claude(home.path(), A, &[user(A), cont(A, B)]);
+        write_claude(home.path(), C, &[user(C)]);
+        assert!(claude_earlier(home.path(), C).is_empty());
+        assert!(claude_earlier(home.path(), B).is_empty());
+    }
+
+    #[test]
+    fn earlier_never_matches_a_session_in_another_project() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), B, &[user(B)]);
+        // The same id prefix, and even the same id, in another project.
+        let other = home.path().join(".claude/projects/-home-me-proj-two");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join(format!("{A}.jsonl")), cont(A, B) + "\n").unwrap();
+        let twin = "bbbbbbbb-0000-4000-8000-000000000009";
+        fs::write(other.join(format!("{twin}.jsonl")), cont(twin, B) + "\n").unwrap();
+        assert!(claude_earlier(home.path(), B).is_empty());
+    }
+
+    #[test]
+    fn earlier_finds_the_record_in_the_tail_of_a_long_transcript() {
+        let home = TempDir::new().unwrap();
+        let filler = format!(
+            r#"{{"type":"user","sessionId":"{A}","message":{{"content":"{}"}}}}"#,
+            "x".repeat(4096)
+        );
+        let mut lines = vec![filler; (TAIL_BYTES as usize / 4096) * 3];
+        lines.push(cont(A, B));
+        write_claude(home.path(), A, &lines);
+        write_claude(home.path(), B, &[user(B)]);
+        let size = fs::metadata(claude_transcript(home.path(), A).unwrap())
+            .unwrap()
+            .len();
+        assert!(size > TAIL_BYTES * 2);
+        assert_eq!(claude_earlier(home.path(), B), [A]);
+    }
+
+    #[test]
+    fn earlier_takes_only_session_ids() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[user(A)]);
+        write_claude(home.path(), "notes", &[cont("notes", A)]);
+        write_claude(home.path(), B, &[cont(B, "../../etc")]);
+        assert!(claude_earlier(home.path(), A).is_empty());
+        assert!(claude_earlier(home.path(), "../-home-me-proj/x").is_empty());
+    }
+
+    #[test]
+    fn earlier_stops_after_twenty_steps() {
+        let home = TempDir::new().unwrap();
+        let ids: Vec<String> = (0..30)
+            .map(|i| format!("{i:08x}-0000-4000-8000-000000000000"))
+            .collect();
+        for pair in ids.windows(2) {
+            write_claude(home.path(), &pair[0], &[cont(&pair[0], &pair[1])]);
+        }
+        write_claude(home.path(), &ids[29], &[user(&ids[29])]);
+        let earlier = claude_earlier(home.path(), &ids[29]);
+        assert_eq!(earlier.len(), EARLIER_STEPS);
+        assert_eq!(earlier[0], ids[28]);
+        assert_eq!(earlier[19], ids[9]);
+    }
+
+    #[test]
+    fn holding_back_resumes_the_session_itself_and_not_the_one_after_its_clear() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[user(A), cont(A, B)]);
+        write_claude(home.path(), B, &[user(B)]);
+        let (mut launch, id) = resume(Provider::Claude, Path::new("/w"), Some(A), home.path());
+        assert_eq!(id.as_deref(), Some(B));
+        hold_back(&mut launch, B, A);
+        assert_eq!(launch.args, ["--resume", A]);
+    }
+
+    #[test]
+    fn holding_back_resumes_even_when_the_session_after_has_no_transcript_yet() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[user(A), cont(A, B)]);
+        let (mut launch, id) = resume(Provider::Claude, Path::new("/w"), Some(A), home.path());
+        assert_eq!(id.as_deref(), Some(B));
+        assert_eq!(launch.args, ["--session-id", B]);
+        hold_back(&mut launch, B, A);
+        assert_eq!(launch.args, ["--resume", A]);
+    }
+
+    #[test]
+    fn around_is_one_step_back_and_one_step_forward() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[user(A), cont(A, B)]);
+        write_claude(home.path(), B, &[user(B), cont(B, C)]);
+        write_claude(home.path(), C, &[user(C), cont(C, D), user(C)]);
+        let at = |id| super::claude_around(&claude_transcript(home.path(), id).unwrap());
+        assert_eq!(at(A), (None, Some(B.to_string())));
+        assert_eq!(at(B), (Some(A.to_string()), Some(C.to_string())));
+        // C was used again after its /clear: it went on in nothing.
+        assert_eq!(at(C), (Some(B.to_string()), None));
+        assert_eq!(
+            super::claude_around(Path::new("/nowhere/notes.jsonl")),
+            (None, None)
+        );
     }
 
     #[test]

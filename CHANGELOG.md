@@ -27,6 +27,12 @@ The first release. Everything below is new.
   terminal is probably still writing it; until claude has written the fork, waking its tab
   forks again instead of starting an empty session. `alt+shift+c` copies a session's id and
   `alt+shift+p` its transcript's path.
+- "Earlier sessions" in a claude tab's menu lists the sessions it ran before each `/clear`,
+  newest first, with their titles, when they ended and how many turns they had. Picking one
+  resumes it in a new tab; holding `alt` (`option` on a Mac) or choosing "Fork instead"
+  forks it. In the library, a claude session says "Continued from" and "Continued in" the
+  sessions on either side of a `/clear`, each a link to it. Read from the transcripts each
+  time, nothing stored.
 - "Continue in…" (`alt+shift+n` on a tab or the highlighted session in the picker or the
   library, in the tab menu, beside "Fork" in the library and on the toast when a tab stops
   at its usage limit) opens the new tab dialog for the other agent (a codex tab beside a

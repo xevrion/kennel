@@ -893,12 +893,15 @@ impl Workspace {
 
     pub(super) fn open_overlay(
         &mut self,
-        overlay: Overlay,
+        mut overlay: Overlay,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
         self.commit_rename(cx);
         self.end_preview(window, cx);
+        if let Overlay::Menu(menu) = &mut overlay {
+            self.read_earlier(menu, cx);
+        }
         if matches!(overlay, Overlay::Settings(_)) {
             self.reload_agents(cx);
             self.reread_keys(cx);

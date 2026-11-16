@@ -1,12 +1,14 @@
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::AtomicBool;
 
 use gpui_kit::{Entity, Subscription};
 use kennel::agents::{self, Agent};
 use kennel::closed::{self, Closed};
+use kennel::facts;
 use kennel::folders::{self, Folder, FolderAt, Group, Top, group};
 use kennel::launch::{self, Launch, Roots};
 use kennel::paths::{folder_name, tilde};
@@ -391,6 +393,10 @@ pub struct Kennel {
     pub prefs_unread: bool,
     state_dir: PathBuf,
     next_id: u64,
+    // Each claude tab's sessions before its /clears, by tab id, with the
+    // session they were read back from: in memory only, and read again
+    // once the tab's session moves on (Kennel::earlier).
+    earlier: HashMap<u64, (String, Vec<Earlier>)>,
 }
 
 impl Kennel {
@@ -419,6 +425,7 @@ impl Kennel {
             prefs_unread: false,
             state_dir,
             next_id: 0,
+            earlier: HashMap::new(),
         };
         let now = Instant::now();
         for spec in saved.tabs {
@@ -552,6 +559,13 @@ impl Kennel {
 
     pub fn by_id_mut(&mut self, id: u64) -> Option<&mut Tab> {
         self.tabs.iter_mut().find(|t| t.id == id)
+    }
+
+    // Whether a tab other than `tab` runs the session `id`.
+    fn held_elsewhere(&self, tab: u64, id: &str) -> bool {
+        self.tabs
+            .iter()
+            .any(|t| t.id != tab && t.spec.session.as_deref() == Some(id))
     }
 
     pub fn with_session(&self, id: &str) -> Option<usize> {
@@ -1322,8 +1336,24 @@ impl Kennel {
         if fresh || launch::fork_pending(&tab.spec, &roots).is_none() {
             tab.spec.forked_from = None;
         }
+        let id = tab.id;
+        let asked = tab.spec.session.clone();
+        let claude = tab.spec.provider == Provider::Claude && tab.spec.agent.is_none();
         match launch::for_tab(&tab.spec, &self.agents, &vars, &home, fresh) {
-            Ok((launch, session)) => {
+            Ok((mut launch, mut session)) => {
+                // A session opened from "Earlier sessions" went on after its
+                // /clear in the session another tab runs. Following it there
+                // would put two claude on one transcript, so it resumes as
+                // itself (open_earlier).
+                if let (true, false, Some(asked), Some(latest)) =
+                    (claude, fresh, asked.as_ref(), session.as_ref())
+                    && asked != latest
+                    && self.held_elsewhere(id, latest)
+                {
+                    launch::hold_back(&mut launch, latest, asked);
+                    session = Some(asked.clone());
+                }
+                let tab = self.by_id_mut(id)?;
                 tab.spec.session = session;
                 Some(launch)
             }
@@ -1472,6 +1502,87 @@ impl Kennel {
         self.insert(spec, Some(session.title.clone()))
     }
 
+    // An earlier session of a claude tab, from before one of its /clears,
+    // resumed in a new tab that becomes active. It is opened by its own id:
+    // opening it as the picker would finds the tab it went on in and only
+    // switches there. Launching it does not follow /clear on into the
+    // session that tab runs (Kennel::launch). Its own tab, if it has one
+    // already, is shown instead.
+    pub fn open_earlier(&mut self, session: &Session, wanted: Option<String>) -> (usize, bool) {
+        if let Some(index) = self.with_session(&session.id) {
+            return (index, false);
+        }
+        let spec = TabSpec {
+            name: None,
+            cwd: session.cwd.clone(),
+            provider: Provider::Claude,
+            session: Some(session.id.clone()),
+            folder: self.folder_for(session, wanted),
+            above: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+            not_run: None,
+        };
+        (self.insert(spec, Some(session.title.clone())), true)
+    }
+
+    // Whether a tab can have sessions from before a /clear that kennel can
+    // find: a claude tab with a session. Codex writes no record of a
+    // /clear, and an agent of your own may not be claude at all.
+    pub fn has_earlier(&self, index: usize) -> bool {
+        self.tabs.get(index).is_some_and(|tab| {
+            tab.spec.provider == Provider::Claude
+                && tab.spec.agent.is_none()
+                && tab.spec.session.is_some()
+        })
+    }
+
+    // The tab's sessions before its /clears, newest first, as last read for
+    // the session it runs now; None until they are read for it.
+    pub fn earlier(&self, index: usize) -> Option<&[Earlier]> {
+        let tab = self.tabs.get(index)?;
+        let (session, list) = self.earlier.get(&tab.id)?;
+        (tab.spec.session.as_ref() == Some(session)).then_some(list.as_slice())
+    }
+
+    // What reading them needs, when they aren't read yet for the tab's
+    // session. The caller runs it off the UI thread and hands the result to
+    // learn_earlier.
+    pub fn earlier_lookup(&self, index: usize) -> Option<EarlierLookup> {
+        if !self.has_earlier(index) || self.earlier(index).is_some() {
+            return None;
+        }
+        let tab = &self.tabs[index];
+        Some(EarlierLookup {
+            tab: tab.id,
+            session: tab.spec.session.clone()?,
+            roots: self.roots(tab.spec.folder.as_deref()).at(&tab.spec.cwd),
+        })
+    }
+
+    // Keeps what was read, unless the tab moved on to another session
+    // while it was read. Returns whether it was kept.
+    pub fn learn_earlier(&mut self, found: EarlierFound) -> bool {
+        let tabs: HashSet<u64> = self.tabs.iter().map(|t| t.id).collect();
+        self.earlier.retain(|id, _| tabs.contains(id));
+        let current = self
+            .by_id(found.tab)
+            .is_some_and(|tab| tab.spec.session.as_ref() == Some(&found.session));
+        if current {
+            self.earlier.insert(found.tab, (found.session, found.list));
+        }
+        current
+    }
+
+    // What was read for tab `tab` turned out stale: read it again next time.
+    pub fn forget_earlier(&mut self, tab: u64) {
+        self.earlier.remove(&tab);
+    }
+
     pub fn deadline(&self) -> Option<Instant> {
         self.tabs
             .iter()
@@ -1533,6 +1644,16 @@ impl Kennel {
     pub fn learn(&mut self, found: Vec<Found>, now: Instant) -> bool {
         let mut learned = false;
         for found in found {
+            // A tab opened on an earlier session follows /clear on only
+            // into a session no other tab runs, as launching it does: the
+            // title read is that other session's too.
+            if found
+                .session
+                .as_deref()
+                .is_some_and(|id| self.held_elsewhere(found.tab, id))
+            {
+                continue;
+            }
             let Some(tab) = self
                 .by_id_mut(found.tab)
                 .filter(|t| t.spec.session == found.asked)
@@ -1637,6 +1758,65 @@ struct Job {
     follow: bool,
     // Look for a new codex tab's rollout written since then.
     codex: Option<SystemTime>,
+}
+
+// A session a claude tab ran before one of its /clears, as its menu's
+// "Earlier sessions" lists it.
+#[derive(Clone, Debug)]
+pub struct Earlier {
+    pub session: Session,
+    // The prompts you typed in it; counted from its end only, and so at
+    // least this many, when it was too big to read whole.
+    pub turns: usize,
+    pub partial: bool,
+    // When it last wrote: the /clear that ended it, give or take.
+    pub ended: SystemTime,
+}
+
+// A tab's earlier sessions to read, off the UI thread (Kennel::earlier_lookup).
+pub struct EarlierLookup {
+    tab: u64,
+    session: String,
+    roots: Roots,
+}
+
+pub struct EarlierFound {
+    tab: u64,
+    session: String,
+    list: Vec<Earlier>,
+}
+
+impl EarlierLookup {
+    // The chain comes from the tails of the project's transcripts
+    // (launch::claude_earlier); each session found is then read as the
+    // library reads it, for its turns. One whose transcript can't be read
+    // is left out, as the picker would leave it out.
+    pub fn run(self) -> EarlierFound {
+        let stop = AtomicBool::new(false);
+        let list = launch::claude_earlier(&self.roots, &self.session)
+            .iter()
+            .filter_map(|id| sessions::find(&self.roots, Provider::Claude, id))
+            .map(|session| {
+                let facts = facts::read(Provider::Claude, &session.path, &stop);
+                let ended = facts
+                    .as_ref()
+                    .and_then(|f| f.ended)
+                    .and_then(|at| u64::try_from(at).ok())
+                    .map_or(session.modified, |at| UNIX_EPOCH + Duration::from_secs(at));
+                Earlier {
+                    turns: facts.as_ref().map_or(0, |f| f.turns),
+                    partial: facts.as_ref().is_some_and(|f| f.partial),
+                    ended,
+                    session,
+                }
+            })
+            .collect();
+        EarlierFound {
+            tab: self.tab,
+            session: self.session,
+            list,
+        }
+    }
 }
 
 pub struct Found {
@@ -3179,5 +3359,153 @@ mod tests {
             !names.iter().any(|n| n.to_string_lossy().ends_with(".tmp")),
             "{names:?}"
         );
+    }
+
+    const BEFORE: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+    const AFTER: &str = "bbbbbbbb-0000-4000-8000-000000000002";
+    const LATER: &str = "cccccccc-0000-4000-8000-000000000003";
+
+    // A kennel with one folder whose account is a fake claude folder in
+    // `tmp`, where BEFORE went on in AFTER after a /clear, and a claude tab
+    // in that folder running AFTER.
+    fn cleared(tmp: &Path) -> (Kennel, String) {
+        let claude = tmp.join("claude");
+        let project = claude.join("projects/-work");
+        fs::create_dir_all(&project).unwrap();
+        let user = |id: &str| {
+            format!(
+                r#"{{"type":"user","sessionId":"{id}","cwd":"{}","message":{{"role":"user","content":"fix the parser"}}}}"#,
+                tmp.display()
+            )
+        };
+        let cont = format!(
+            r#"{{"type":"continued-in","sessionId":"{BEFORE}","continuedInSessionId":"{AFTER}"}}"#
+        );
+        fs::write(
+            project.join(format!("{BEFORE}.jsonl")),
+            format!("{}\n{}\n{cont}\n", user(BEFORE), user(BEFORE)),
+        )
+        .unwrap();
+        fs::write(project.join(format!("{AFTER}.jsonl")), user(AFTER) + "\n").unwrap();
+        let mut k = kennel(&[]);
+        let work = k.new_folder("work");
+        let mut env = BTreeMap::new();
+        env.insert(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            claude.display().to_string(),
+        );
+        k.set_folder_env(&work, env);
+        let mut tab = spec("after");
+        tab.cwd = tmp.into();
+        tab.provider = Provider::Claude;
+        tab.session = Some(AFTER.into());
+        tab.folder = Some(work.clone());
+        k.insert(tab, None);
+        (k, work)
+    }
+
+    #[test]
+    fn a_claude_tab_reads_its_earlier_sessions_with_their_turns() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (k, _) = cleared(tmp.path());
+        assert!(k.has_earlier(0));
+        assert!(k.earlier(0).is_none());
+        let found = k.earlier_lookup(0).unwrap().run();
+        let mut k = k;
+        assert!(k.learn_earlier(found));
+        let earlier = k.earlier(0).unwrap();
+        assert_eq!(earlier.len(), 1);
+        assert_eq!(earlier[0].session.id, BEFORE);
+        assert_eq!(earlier[0].turns, 2);
+        // Read once for this session, it isn't read again.
+        assert!(k.earlier_lookup(0).is_none());
+    }
+
+    #[test]
+    fn a_tab_whose_session_moves_on_through_follow_gets_a_fresh_list() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut k, _) = cleared(tmp.path());
+        let found = k.earlier_lookup(0).unwrap().run();
+        k.learn_earlier(found);
+        assert!(k.earlier(0).is_some());
+        // A /clear in the tab, as the title lookup follows it.
+        let moved = Found {
+            tab: k.tabs[0].id,
+            asked: Some(AFTER.into()),
+            session: Some(LATER.into()),
+            discovered: false,
+            title: None,
+        };
+        assert!(k.learn(vec![moved], Instant::now()));
+        assert!(k.earlier(0).is_none());
+        let lookup = k.earlier_lookup(0).unwrap();
+        assert_eq!(lookup.session, LATER);
+        // A list read for the old session while it moved on is dropped.
+        let stale = EarlierFound {
+            tab: k.tabs[0].id,
+            session: AFTER.into(),
+            list: Vec::new(),
+        };
+        assert!(!k.learn_earlier(stale));
+        assert!(k.earlier(0).is_none());
+    }
+
+    #[test]
+    fn codex_shells_and_your_own_agents_have_no_earlier_sessions() {
+        let mut k = kennel(&["shell"]);
+        let mut codex = spec("codex");
+        codex.provider = Provider::Codex;
+        codex.session = Some(AFTER.into());
+        k.insert(codex, None);
+        let mut agent = spec("agent");
+        agent.provider = Provider::Claude;
+        agent.session = Some(AFTER.into());
+        agent.agent = Some("mine".into());
+        k.insert(agent, None);
+        let mut fresh = spec("new claude");
+        fresh.provider = Provider::Claude;
+        k.insert(fresh, None);
+        for index in 0..k.tabs.len() {
+            assert!(!k.has_earlier(index), "{:?}", k.tabs[index].spec.name);
+            assert!(k.earlier_lookup(index).is_none());
+        }
+    }
+
+    #[test]
+    fn an_earlier_session_resumes_as_itself_while_another_tab_runs_the_one_after_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut k, work) = cleared(tmp.path());
+        let found = k.earlier_lookup(0).unwrap().run();
+        k.learn_earlier(found);
+        let before = k.earlier(0).unwrap()[0].session.clone();
+        let (index, new) = k.open_earlier(&before, Some(work));
+        assert!(new);
+        assert_eq!(k.active, index);
+        assert_eq!(k.tabs[index].spec.session.as_deref(), Some(BEFORE));
+        let launch = k.launch(index, false).unwrap();
+        assert_eq!(launch.args, ["--resume", BEFORE]);
+        assert_eq!(k.tabs[index].spec.session.as_deref(), Some(BEFORE));
+        // Its title lookup doesn't move it on to the other tab's session.
+        let follow = Found {
+            tab: k.tabs[index].id,
+            asked: Some(BEFORE.into()),
+            session: Some(AFTER.into()),
+            discovered: false,
+            title: Some("the other tab's title".into()),
+        };
+        assert!(!k.learn(vec![follow], Instant::now()));
+        assert_eq!(k.tabs[index].spec.session.as_deref(), Some(BEFORE));
+        // Opened again, its own tab is shown.
+        assert_eq!(k.open_earlier(&before, None), (index, false));
+    }
+
+    #[test]
+    fn with_no_tab_on_the_session_after_it_an_earlier_one_follows_its_clear() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut k, _) = cleared(tmp.path());
+        k.tabs[0].spec.session = Some(BEFORE.into());
+        let launch = k.launch(0, false).unwrap();
+        assert_eq!(launch.args, ["--resume", AFTER]);
+        assert_eq!(k.tabs[0].spec.session.as_deref(), Some(AFTER));
     }
 }

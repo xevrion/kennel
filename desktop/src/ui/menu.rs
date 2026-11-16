@@ -16,7 +16,7 @@ use super::tab_row::Renaming;
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{MENU, OVERLAY};
-use crate::app::{Confirm, Kennel, Tab};
+use crate::app::{Confirm, Earlier, Kennel, Tab};
 use crate::assets;
 use crate::attention::{self, Until};
 use crate::brake;
@@ -43,6 +43,15 @@ enum Item {
     // "Continue in...": the session in a new tab of another agent or
     // account (ui/hand_off.rs).
     HandOff,
+    // A claude tab's sessions before each /clear, which opens them as a
+    // submenu; then each by its place in Kennel::earlier, newest first,
+    // the line that turns picking one into forking it and back, and what
+    // the submenu says while it reads them or when there are none.
+    EarlierMenu,
+    EarlierAt(usize),
+    EarlierFork(bool),
+    EarlierReading,
+    EarlierNone,
     OpenFolder,
     CopyPath,
     CopyResume,
@@ -111,6 +120,14 @@ impl Item {
             Item::TakeOut => "Take out of the folder".into(),
             Item::Timeline => "Undo changes…".into(),
             Item::HandOff => "Continue in…".into(),
+            Item::EarlierMenu => "Earlier sessions".into(),
+            // The session's own title, with when it ended and its turns
+            // beside it (earlier_lines).
+            Item::EarlierAt(_) => String::new(),
+            Item::EarlierFork(false) => "Fork instead".into(),
+            Item::EarlierFork(true) => "Resume instead".into(),
+            Item::EarlierReading => "Reading…".into(),
+            Item::EarlierNone => "No earlier sessions".into(),
             Item::OpenFolder => crate::platform::show_folder(crate::platform::SYSTEM)
                 .unwrap_or("Open folder")
                 .into(),
@@ -154,7 +171,7 @@ impl Item {
     fn opens_sub(self) -> bool {
         matches!(
             self,
-            Item::MoveMenu | Item::BrakeMenu(_) | Item::SnoozeMenu(_)
+            Item::MoveMenu | Item::BrakeMenu(_) | Item::SnoozeMenu(_) | Item::EarlierMenu
         )
     }
 
@@ -189,6 +206,10 @@ impl Item {
             Item::TakeOut => assets::FOLDER_OUTPUT,
             Item::Timeline => super::timeline::ICON,
             Item::HandOff => "icons/arrow-right.svg",
+            Item::EarlierMenu | Item::EarlierReading | Item::EarlierNone => assets::HISTORY,
+            Item::EarlierAt(_) => "icons/rotate-cw.svg",
+            Item::EarlierFork(false) => assets::GIT_BRANCH,
+            Item::EarlierFork(true) => "icons/rotate-cw.svg",
             Item::OpenFolder => "icons/folder-open.svg",
             Item::CopyPath => "icons/copy.svg",
             Item::CopyResume => "icons/square-terminal.svg",
@@ -292,9 +313,12 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     if tab.spec.folder.is_some() && !tab.spec.pinned {
         entries.push(Some((Item::TakeOut, true)));
     }
+    entries.extend([None, Some((Item::Timeline, true))]);
+    // Claude only: codex writes no record of a /clear to walk back.
+    if kennel.has_earlier(index) {
+        entries.push(Some((Item::EarlierMenu, true)));
+    }
     entries.extend([
-        None,
-        Some((Item::Timeline, true)),
         Some((Item::OpenFolder, tab.spec.cwd.is_dir())),
         Some((Item::CopyPath, true)),
     ]);
@@ -352,6 +376,23 @@ fn brake_entries(now: Option<u8>) -> Vec<Entry> {
         entries.extend([None, Some((Item::BrakeOff, true))]);
     }
     entries
+}
+
+// The tab's sessions before its /clears, newest first, then the line that
+// turns picking one into forking it; or what it says while they are read,
+// or that there are none.
+fn earlier_entries(kennel: &Kennel, index: usize, fork: bool) -> Vec<Entry> {
+    match kennel.earlier(index) {
+        None => vec![Some((Item::EarlierReading, false))],
+        Some([]) => vec![Some((Item::EarlierNone, false))],
+        Some(list) => {
+            let mut entries: Vec<Entry> = (0..list.len())
+                .map(|i| Some((Item::EarlierAt(i), true)))
+                .collect();
+            entries.extend([None, Some((Item::EarlierFork(fork), true))]);
+            entries
+        }
+    }
 }
 
 // Each snooze, then none when the tab has one.
@@ -482,6 +523,11 @@ pub struct Menu {
     // The submenu as last drawn open, and which one it was, so it can fade
     // out once it closes (render_menu).
     sub_last: Option<(Item, usize, Vec<Line>)>,
+    // "Fork instead" was picked in "Earlier sessions": its sessions fork.
+    earlier_fork: bool,
+    // Reading the tab's earlier sessions, from when the menu opened
+    // (Workspace::read_earlier).
+    _earlier: Task<()>,
 }
 
 // Where the open submenu was drawn, noted after layout (draw_menu).
@@ -537,6 +583,8 @@ impl Menu {
             crossing: None,
             _rest: Task::ready(()),
             sub_last: None,
+            earlier_fork: false,
+            _earlier: Task::ready(()),
         }
     }
 
@@ -605,6 +653,15 @@ impl Menu {
         }
         if let Item::SnoozeMenu(snoozed) = self.sub_of {
             return snooze_entries(snoozed);
+        }
+        if self.sub_of == Item::EarlierMenu {
+            return match &self.target {
+                Target::Tab(id) => kennel
+                    .index_of(*id)
+                    .map(|index| earlier_entries(kennel, index, self.earlier_fork))
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            };
         }
         let mut entries = match &self.target {
             Target::Tab(id) => match kennel.index_of(*id) {
@@ -733,8 +790,44 @@ struct Line {
     label: String,
     // The key that does the same, or "".
     keys: String,
+    // Quieter words at its end, such as an earlier session's age and
+    // turns, or "".
+    detail: String,
     enabled: bool,
     selected: bool,
+}
+
+// The longest an earlier session's title is in its submenu, in characters.
+const EARLIER_TITLE: usize = 40;
+
+// Each earlier session's line says its title, and beside it when it ended
+// and how many turns it had; picking it forks it when `fork` is on.
+fn earlier_lines(lines: &mut [Line], list: &[Earlier], fork: bool, now: SystemTime) {
+    for line in lines {
+        let Some(Item::EarlierAt(i)) = line.item else {
+            continue;
+        };
+        let Some(earlier) = list.get(i) else {
+            continue;
+        };
+        let title = fit(&earlier.session.title, EARLIER_TITLE);
+        line.label = if fork { format!("Fork {title}") } else { title };
+        line.detail = earlier_detail(earlier, now);
+    }
+}
+
+// "3h ago · 12 turns", "now · 1 turn", "2d ago · 900+ turns".
+fn earlier_detail(earlier: &Earlier, now: SystemTime) -> String {
+    let age = match attention::ago(now.duration_since(earlier.ended).unwrap_or_default()) {
+        now if now == "now" => now,
+        age => format!("{age} ago"),
+    };
+    let turns = match (earlier.turns, earlier.partial) {
+        (1, false) => "1 turn".to_string(),
+        (n, false) => format!("{n} turns"),
+        (n, true) => format!("{n}+ turns"),
+    };
+    format!("{age} · {turns}")
 }
 
 // The keys act on the active tab, so a menu shows them only when that is
@@ -754,6 +847,7 @@ fn lines(
                 item: Some(*item),
                 label: item.label(kennel, sub),
                 keys: if keys { item.keys() } else { String::new() },
+                detail: String::new(),
                 enabled: *enabled,
                 selected: selected == Some(i),
             },
@@ -761,6 +855,7 @@ fn lines(
                 item: None,
                 label: String::new(),
                 keys: String::new(),
+                detail: String::new(),
                 enabled: false,
                 selected: false,
             },
@@ -801,15 +896,132 @@ impl Workspace {
             cx.notify();
             return;
         }
+        // "Fork instead" turns the earlier sessions' lines into forks, and
+        // back, with the submenu still open.
+        if let Some((Item::EarlierFork(fork), _)) = item {
+            menu.earlier_fork = !fork;
+            self.overlay = Some(Overlay::Menu(menu));
+            cx.notify();
+            return;
+        }
         self.close_overlay(window, cx);
         if let Some((item, _)) = item {
             match menu.target {
+                Target::Tab(id) if matches!(item, Item::EarlierAt(_)) => {
+                    // Held alt (option on a Mac) forks it too.
+                    let fork = menu.earlier_fork || window.modifiers().alt;
+                    self.pick_earlier(id, item, fork, window, cx);
+                }
                 Target::Tab(id) => self.run_item(id, item, window, cx),
                 Target::Tabs(ids) => self.run_picked_item(ids, item, window, cx),
                 Target::Folder(id) => self.run_folder_item(id, item, window, cx),
                 Target::File(tab, place) => self.run_file_item(tab, place, item, window, cx),
             }
         }
+    }
+
+    // A tab's menu reads its earlier sessions as it opens, off the UI
+    // thread, unless they are read already for the session it runs now.
+    // The submenu says "Reading…" until they land.
+    pub(super) fn read_earlier(&self, menu: &mut Menu, cx: &mut Context<Workspace>) {
+        let Target::Tab(id) = menu.target else {
+            return;
+        };
+        let Some(lookup) = self
+            .kennel
+            .index_of(id)
+            .and_then(|index| self.kennel.earlier_lookup(index))
+        else {
+            return;
+        };
+        menu._earlier = cx.spawn(async move |this, cx| {
+            let found = cx.background_spawn(async move { lookup.run() }).await;
+            let _ = this.update(cx, |this, cx| {
+                if !this.kennel.learn_earlier(found) {
+                    return;
+                }
+                // Opened while "Reading…" had nothing to highlight: the
+                // keys find the first session now.
+                if let Some(Overlay::Menu(menu)) = &mut this.overlay
+                    && menu.sub_open
+                    && menu.sub_of == Item::EarlierMenu
+                    && menu.sub_selected.is_none()
+                {
+                    menu.open_sub(Item::EarlierMenu, &this.kennel);
+                }
+                cx.notify();
+            });
+        });
+    }
+
+    // The demo step `earlier`: the active tab's menu with "Earlier
+    // sessions" open, for screenshots.
+    pub(super) fn demo_earlier(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let mut menu = Menu::new(id, point(px(180.), px(120.)));
+        if self
+            .kennel
+            .index_of(id)
+            .is_some_and(|i| self.kennel.has_earlier(i))
+        {
+            menu.open_sub(Item::EarlierMenu, &self.kennel);
+        }
+        self.open_overlay(Overlay::Menu(menu), window, cx);
+    }
+
+    // An earlier session picked in a tab's menu: resumed in a new tab, or
+    // forked through the fork path (ask_fork). One whose folder is gone is
+    // refused, as the picker would. The picker's "written in the last 2
+    // minutes" test would refuse every session just after its /clear, since
+    // writing the record is what claude did last; a session in the list
+    // ended with that record, so one written to since it was read is the
+    // one another terminal may have taken up.
+    fn pick_earlier(
+        &mut self,
+        id: u64,
+        item: Item,
+        fork: bool,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Item::EarlierAt(at) = item else {
+            return;
+        };
+        let Some(session) = self
+            .kennel
+            .index_of(id)
+            .and_then(|index| self.kennel.earlier(index)?.get(at))
+            .map(|earlier| earlier.session.clone())
+        else {
+            return;
+        };
+        if fork {
+            self.ask_fork(session, window, cx);
+            return;
+        }
+        if !session.cwd.is_dir() {
+            let folder = kennel::paths::tilde(&session.cwd, &self.kennel.home);
+            self.toast(format!("{folder} isn't there any more"), true, cx);
+            return;
+        }
+        let written = std::fs::metadata(&session.path).and_then(|m| m.modified());
+        if self.kennel.with_session(&session.id).is_none()
+            && written.map_or(true, |at| at != session.modified)
+        {
+            // The list is out of date too: the menu reads it again next time.
+            self.kennel.forget_earlier(id);
+            self.toast(
+                "It may be open in another terminal. Fork it instead".into(),
+                false,
+                cx,
+            );
+            return;
+        }
+        self.open_earlier(&session, window, cx);
     }
 
     fn run_file_item(
@@ -1075,10 +1287,16 @@ impl Workspace {
                     .iter()
                     .position(|e| e.is_some_and(|(item, _)| item == menu.sub_of))?;
                 let sub = menu.sub_entries(&self.kennel);
-                Some((
-                    at,
-                    lines(&sub, menu.sub_selected, true, false, &self.kennel),
-                ))
+                let mut sub_lines = lines(&sub, menu.sub_selected, true, false, &self.kennel);
+                if let (Item::EarlierMenu, Target::Tab(id)) = (menu.sub_of, &menu.target)
+                    && let Some(list) = self
+                        .kennel
+                        .index_of(*id)
+                        .and_then(|index| self.kennel.earlier(index))
+                {
+                    earlier_lines(&mut sub_lines, list, menu.earlier_fork, SystemTime::now());
+                }
+                Some((at, sub_lines))
             })
             .flatten();
         let sub_bounds = menu.sub_bounds.clone();
@@ -1365,6 +1583,20 @@ fn draw_line(
                 .pr(px(S8))
                 .child(line.label.clone()),
         )
+        .when(!line.detail.is_empty(), |el| {
+            let color = if lit && line.enabled {
+                text
+            } else {
+                t.text_muted
+            };
+            el.child(
+                div()
+                    .flex_none()
+                    .typ(Type::Small)
+                    .text_color(color)
+                    .child(line.detail.clone()),
+            )
+        })
         .when(!keys.is_empty(), |el| {
             // On the lit line they take its own color, as the icon does:
             // muted text loses too much on the highlight.

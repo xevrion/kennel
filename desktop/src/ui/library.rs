@@ -14,6 +14,8 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::facts::{self, Facts};
+use kennel::git::Checkout;
+use kennel::launch;
 use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::search::{self, End, Hit, Index};
@@ -190,6 +192,17 @@ pub struct Shelf {
     usage_days: i64,
     // The project each folder sessions ran in belongs to (project_of).
     projects: HashMap<PathBuf, PathBuf>,
+    // For a claude transcript, by its path and the time it was written:
+    // the session it continued from before a /clear and the one it went on
+    // in after one (launch::claude_around). Read for the selected session
+    // only, since it reads the tails of its whole project folder.
+    chains: HashMap<PathBuf, (SystemTime, Chain)>,
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct Chain {
+    from: Option<String>,
+    into: Option<String>,
 }
 
 struct Shelved {
@@ -280,6 +293,13 @@ impl Shelf {
             *narrowed = project.clone();
         }
         widened || within(self, narrowed) != was
+    }
+
+    fn chain(&self, s: &Session) -> Option<&Chain> {
+        self.chains
+            .get(&s.path)
+            .filter(|(modified, _)| *modified == s.modified)
+            .map(|(_, chain)| chain)
     }
 
     fn facts(&self, s: &Session) -> Option<&Facts> {
@@ -419,6 +439,9 @@ pub struct Library {
     // Working out the projects of folders not seen before.
     finding: Option<Task<()>>,
     usage: Usage,
+    // Reading the selected claude session's chain, and for which
+    // transcript (want_chain).
+    chain_read: Option<(PathBuf, Task<()>)>,
     stop: Stop,
     _changes: Subscription,
 }
@@ -482,6 +505,7 @@ impl Library {
                 days,
                 ..Usage::default()
             },
+            chain_read: None,
             stop: Stop(Arc::default()),
             _changes: changes,
         }
@@ -1565,6 +1589,76 @@ impl Workspace {
         }));
     }
 
+    // The selected claude session's chain through /clear, read off the UI
+    // thread once per transcript and time written. Selecting another
+    // session drops a read still going for the one before.
+    fn want_chain(&mut self, s: &Session, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Library(library)) = &mut self.overlay else {
+            return;
+        };
+        let reading = library.chain_read.as_ref().map(|(path, _)| path);
+        if s.provider != Provider::Claude
+            || self.shelf.chain(s).is_some()
+            || reading == Some(&s.path)
+        {
+            return;
+        }
+        let (path, modified) = (s.path.clone(), s.modified);
+        let read = path.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let (from, into) = cx
+                .background_spawn(async move { launch::claude_around(&read) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.shelf.chains.len() >= SHELVED {
+                    this.shelf.chains.clear();
+                }
+                let chain = Chain { from, into };
+                this.shelf.chains.insert(path, (modified, chain));
+                if let Some(Overlay::Library(library)) = &mut this.overlay {
+                    library.chain_read = None;
+                }
+                cx.notify();
+            });
+        });
+        library.chain_read = Some((s.path.clone(), task));
+    }
+
+    // A "Continued from" or "Continued in" link: the selection moves to
+    // that session, its project's whole list shown if it was folded away,
+    // and a search or agent that hid it cleared.
+    fn library_goto(&mut self, id: &str, window: &mut Window, cx: &mut Context<Workspace>) {
+        let list = self.sessions.as_deref().unwrap_or_default();
+        let Some(at) = list.iter().position(|s| s.id == id) else {
+            return;
+        };
+        let project = self.shelf.project(&list[at].cwd).to_path_buf();
+        let Some(Overlay::Library(library)) = &mut self.overlay else {
+            return;
+        };
+        library.chosen = true;
+        if let Some(line) = library.lines.iter().position(|l| *l == Line::Session(at)) {
+            library.keep = None;
+            library.select(line);
+            cx.notify();
+            return;
+        }
+        let query = library.query.clone();
+        if !library.query(cx).is_empty() {
+            // Setting the value is not typing: no change event comes.
+            query.update(cx, |query, cx| query.set_value("", window, cx));
+        }
+        if library.inside {
+            library.inside = false;
+            query.update(cx, |query, cx| query.set_placeholder(TITLES, window, cx));
+        }
+        library.agent = None;
+        library.folder = Some(project);
+        library.keep = Some(id.to_string());
+        self.refilter_library(cx);
+        cx.notify();
+    }
+
     pub(super) fn library_keys(&self, el: Div, cx: &mut Context<Workspace>) -> Div {
         self.session_keys(el, cx)
             .on_action(cx.listener(|this, _: &ByDay, _, cx| this.library_view(None, cx)))
@@ -2025,6 +2119,15 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
+        let selected = match &self.overlay {
+            Some(Overlay::Library(library)) => library
+                .selected_session()
+                .and_then(|i| self.sessions.as_ref()?.get(i).cloned()),
+            _ => None,
+        };
+        if let Some(s) = &selected {
+            self.want_chain(s, cx);
+        }
         let list = self.sessions.as_deref().unwrap_or_default();
         let Some(Overlay::Library(library)) = &mut self.overlay else {
             return Empty.into_any_element();
@@ -2131,6 +2234,7 @@ impl Workspace {
             .gap(px(S4))
             .ml(px(-S10))
             .children(more);
+        let chain = self.chain_links(s, list, t, cx);
         let known = self.shelf.get(s).cloned();
         let said = match known {
             Some(Known::Read(facts)) => self.facts_blocks(s, &facts, now, t, cx),
@@ -2175,10 +2279,74 @@ impl Workspace {
                     .child(meta)
                     .child(actions)
                     .child(more)
+                    .children(chain)
                     .children(said),
             )
             .vertical_scrollbar(&scroll)
             .into_any_element()
+    }
+
+    // "Continued from" the session before its /clear and "Continued in" the
+    // one after, each a link that selects it. A session not on disk (the
+    // one after a /clear before you typed in it) gets no line.
+    fn chain_links(
+        &self,
+        s: &Session,
+        list: &[Session],
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Option<Div> {
+        let chain = self.shelf.chain(s)?;
+        let link = |words: &'static str, id: &Option<String>, cx: &mut Context<Workspace>| {
+            let target = list.iter().find(|o| Some(&o.id) == id.as_ref())?;
+            let title = self.kennel.label(target).to_string();
+            let id = target.id.clone();
+            let (hover, pressed) = (t.hover, t.pressed);
+            let label = format!("{words} {title}");
+            Some(
+                ringed(
+                    div().id(SharedString::from(format!("library-{words}"))),
+                    Role::Link,
+                    label,
+                    t,
+                )
+                .flex()
+                .items_center()
+                .gap(px(S6))
+                .h(px(22.))
+                .px(px(S4))
+                .mx(px(-S4))
+                .rounded(px(R_SM))
+                .typ(Type::Small)
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(pressed))
+                .child(div().flex_none().text_color(t.text_muted).child(words))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(t.accent_text)
+                        .child(title),
+                )
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.library_goto(&id, window, cx)),
+                ),
+            )
+        };
+        let from = link("Continued from", &chain.from, cx);
+        let into = link("Continued in", &chain.into, cx);
+        if from.is_none() && into.is_none() {
+            return None;
+        }
+        Some(
+            div()
+                .mt(px(S12))
+                .flex()
+                .flex_col()
+                .children(from)
+                .children(into),
+        )
     }
 
     // When it ran, what you asked first, how it ended, the files it changed

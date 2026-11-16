@@ -186,6 +186,13 @@ impl Workspace {
                     self.open_overlay(Overlay::Menu(menu), window, cx);
                 }
             }
+            // The active tab's menu with "Earlier sessions" open: a claude
+            // tab whose fixture transcripts went through a /clear lists them.
+            "earlier" => {
+                if let Some(id) = active {
+                    self.demo_earlier(id, window, cx);
+                }
+            }
             // more-menu opens the active tab's menu from the pane header's
             // more button, hanging from it as a click there does.
             "more-menu" => {

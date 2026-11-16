@@ -757,6 +757,27 @@ impl Workspace {
         self.open_looked(session, None, window, cx);
     }
 
+    // A session from before one of a tab's /clears, resumed in a new tab
+    // of its own (Kennel::open_earlier), or shown if it has one.
+    pub(super) fn open_earlier(
+        &mut self,
+        session: &Session,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.onboarding_reopened();
+        let wanted = self.new_folder_for_tab();
+        self.report_blur(cx);
+        let (index, new) = self.kennel.open_earlier(session, wanted);
+        if new {
+            self.start(index, false, window, cx);
+            self.read_branches(cx);
+            self.locate_active();
+        } else {
+            self.show(index, window, cx);
+        }
+    }
+
     // Fork, asked for in the picker or the library while it is open: a
     // session that can't be forked says why and leaves it open, and one
     // another terminal is probably still writing asks first, as opening it
