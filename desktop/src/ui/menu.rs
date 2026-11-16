@@ -53,6 +53,8 @@ enum Item {
     EarlierFork(bool),
     EarlierReading,
     EarlierNone,
+    // The agent's last answer onto the clipboard (ui/answer.rs).
+    CopyAnswer,
     OpenFolder,
     CopyPath,
     CopyResume,
@@ -133,6 +135,7 @@ impl Item {
             Item::EarlierFork(true) => "Resume instead".into(),
             Item::EarlierReading => "Reading…".into(),
             Item::EarlierNone => "No earlier sessions".into(),
+            Item::CopyAnswer => "Copy last answer".into(),
             Item::OpenFolder => crate::platform::show_folder(crate::platform::SYSTEM)
                 .unwrap_or("Open folder")
                 .into(),
@@ -195,6 +198,7 @@ impl Item {
             Item::Timeline => "timeline",
             Item::HandOff => "hand-off",
             Item::SnoozeMenu(_) => "snooze-tab",
+            Item::CopyAnswer => "copy-answer",
             _ => return String::new(),
         };
         keys::key(id)
@@ -217,6 +221,7 @@ impl Item {
             Item::EarlierAt(_) => "icons/rotate-cw.svg",
             Item::EarlierFork(false) => assets::GIT_BRANCH,
             Item::EarlierFork(true) => "icons/rotate-cw.svg",
+            Item::CopyAnswer => "icons/copy.svg",
             Item::OpenFolder => "icons/folder-open.svg",
             Item::CopyPath => "icons/copy.svg",
             Item::CopyResume => "icons/square-terminal.svg",
@@ -240,6 +245,15 @@ impl Item {
                 "icons/alarm-clock.svg"
             }
             Item::SnoozeOff => "icons/alarm-clock-off.svg",
+        }
+    }
+
+    // Said in place of the key on a line that is greyed out, when why is
+    // not plain from the menu itself.
+    fn why_off(self) -> &'static str {
+        match self {
+            Item::CopyAnswer => super::answer::ONLY,
+            _ => "",
         }
     }
 
@@ -329,6 +343,11 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     // Claude only: codex writes no record of a /clear to walk back.
     if kennel.has_earlier(index) {
         entries.push(Some((Item::EarlierMenu, true)));
+    }
+    // An agent of your own may run claude or codex, but kennel can't tell
+    // which session is its.
+    if !tab.spec.is_shell() {
+        entries.push(Some((Item::CopyAnswer, launch::takes_task(&tab.spec))));
     }
     entries.extend([
         Some((Item::OpenFolder, tab.spec.cwd.is_dir())),
@@ -810,6 +829,8 @@ struct Line {
     // Quieter words at its end, such as an earlier session's age and
     // turns, or "".
     detail: String,
+    // Why it is greyed out, shown instead of the key, or "".
+    why_off: &'static str,
     enabled: bool,
     selected: bool,
 }
@@ -865,6 +886,7 @@ fn lines(
                 label: item.label(kennel, sub),
                 keys: if keys { item.keys() } else { String::new() },
                 detail: String::new(),
+                why_off: if *enabled { "" } else { item.why_off() },
                 enabled: *enabled,
                 selected: selected == Some(i),
             },
@@ -873,6 +895,7 @@ fn lines(
                 label: String::new(),
                 keys: String::new(),
                 detail: String::new(),
+                why_off: "",
                 enabled: false,
                 selected: false,
             },
@@ -1092,6 +1115,7 @@ impl Workspace {
             Item::TakeOut if self.kennel.place(id, Group::Loose(None), None) => self.save(cx),
             Item::Timeline => self.open_timeline(id, window, cx),
             Item::HandOff => self.hand_off_tab(id, window, cx),
+            Item::CopyAnswer => self.copy_tab_answer(id, cx),
             Item::OpenFolder => cx.open_with_system(&cwd),
             Item::CopyPath => {
                 cx.write_to_clipboard(ClipboardItem::new_string(cwd.display().to_string()));
@@ -1610,7 +1634,16 @@ fn draw_line(
                     .child(line.detail.clone()),
             )
         })
-        .when(!keys.is_empty(), |el| {
+        .when(!line.why_off.is_empty(), |el| {
+            el.child(
+                div()
+                    .flex_none()
+                    .typ(Type::Small)
+                    .text_color(t.text_disabled)
+                    .child(line.why_off),
+            )
+        })
+        .when(!keys.is_empty() && line.why_off.is_empty(), |el| {
             // On the lit line they take its own color, as the icon does:
             // muted text loses too much on the highlight.
             let color = match (line.enabled, lit) {
@@ -1714,7 +1747,10 @@ fn quote(word: &str) -> String {
 mod tests {
     use gpui_kit::{Edges, point, px};
 
-    use super::{Branches, Entry, Item, Kennel, Menu, clear_of, in_triangle, next_usable, quote};
+    use super::{
+        Branches, Entry, Item, Kennel, Menu, clear_of, in_triangle, lines, next_usable, quote,
+        tab_entries,
+    };
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
 
@@ -1777,6 +1813,61 @@ mod tests {
         assert_eq!(label(&menu, &kennel), "Copy folder path");
         assert!(!menu.jump('q', &kennel, &branches));
         assert_eq!(label(&menu, &kennel), "Copy folder path");
+    }
+
+    #[test]
+    fn copying_the_last_answer_is_for_claude_and_codex_tabs_and_greyed_for_other_agents() {
+        let missing = "/nonexistent/kennel-state".into();
+        let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let spec = |provider, agent: Option<&str>| TabSpec {
+            name: None,
+            cwd: "/".into(),
+            provider,
+            session: None,
+            folder: None,
+            above: None,
+            agent: agent.map(str::to_string),
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+        };
+        for s in [
+            spec(Provider::Claude, None),
+            spec(Provider::Codex, None),
+            spec(Provider::Shell, None),
+            spec(Provider::Shell, Some("my-agent")),
+        ] {
+            kennel.insert(s, None);
+        }
+        let branches = Branches::default();
+        let line = |index: usize| {
+            let entries = tab_entries(&kennel, index, &branches);
+            lines(&entries, None, false, false, &kennel)
+                .into_iter()
+                .find(|l| l.item == Some(Item::CopyAnswer))
+                .map(|l| (l.label, l.enabled, l.why_off))
+        };
+        let by = |provider: Provider, agent: bool| {
+            let at = kennel
+                .tabs
+                .iter()
+                .position(|t| t.spec.provider == provider && t.spec.agent.is_some() == agent);
+            line(at.unwrap())
+        };
+        let on = Some(("Copy last answer".to_string(), true, ""));
+        assert_eq!(by(Provider::Claude, false), on);
+        assert_eq!(by(Provider::Codex, false), on);
+        assert_eq!(by(Provider::Shell, false), None);
+        assert_eq!(
+            by(Provider::Shell, true),
+            Some((
+                "Copy last answer".to_string(),
+                false,
+                "Only claude and codex tabs"
+            ))
+        );
     }
 
     #[test]

@@ -1163,8 +1163,18 @@ before it is built.
       'waiting on CI' apart from 'stalled'.
 - [ ] **Saved prompts** (S): Reuse 'run the tests and fix them' or '/compact'
       in any tab with two keys.
-- [ ] **Copy the last answer** (S): Copy the agent's latest reply as clean
-      text, without box drawing or wrapped lines.
+- [x] **Copy the last answer** (M): Copy the agent's latest reply as the
+      model wrote it, Markdown and code fences intact, from any claude or
+      codex tab, awake or asleep, and from the picker and the library.
+      Read from the transcript (facts::last_answer), tested on fixtures:
+      an answer split around tool calls, a turn still going, codex's
+      agent_message, a tail cut in the middle of a record, a 4 MB
+      transcript, and the text byte for byte. Still left: a try on a real
+      screen (the menu line greyed out with its reason, the fourth button
+      beside "Copy id" in the picker, the toast) and against a real
+      claude and codex session, on Linux, macOS and Windows; whether
+      `shift+cmd+y` reaches kennel on a Mac with the Stickies service on,
+      and `ctrl+shift+insert` on Windows.
 - [ ] **Pick the account per tab** (M): Start one tab on your work account
       without moving it to another folder.
 - [ ] **Branch a worktree from any ref** (S): Start a worktree from

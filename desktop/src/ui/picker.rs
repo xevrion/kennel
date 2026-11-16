@@ -38,7 +38,7 @@ use super::style::{
 };
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
-use crate::actions::{CopySessionId, CopyTranscriptPath, ForkSession, HandOffSession};
+use crate::actions::{CopyAnswer, CopySessionId, CopyTranscriptPath, ForkSession, HandOffSession};
 use crate::app::{Kennel, Status, Tab};
 use crate::keys;
 
@@ -983,11 +983,18 @@ impl Workspace {
     }
 
     // The keys that act on the highlighted session, in the picker and the
-    // library alike. Without one they do nothing.
+    // library alike. Without one they do nothing. The key that copies the
+    // last answer is the window's, and copies this session's here instead
+    // of the active tab's.
     pub(super) fn session_keys(&self, el: Div, cx: &mut Context<Workspace>) -> Div {
         el.on_action(cx.listener(|this, _: &ForkSession, window, cx| {
             if let Some(session) = this.highlighted_session() {
                 this.ask_fork(session, window, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &CopyAnswer, _, cx| {
+            if let Some(session) = this.highlighted_session() {
+                this.copy_session_answer(&session, cx);
             }
         }))
         .on_action(cx.listener(|this, _: &CopySessionId, _, cx| {
@@ -1007,8 +1014,8 @@ impl Workspace {
         }))
     }
 
-    // Fork, copy id and copy path, as buttons for the mouse, each with its
-    // key in its tooltip. Fork only when `fork`: claude is the one agent
+    // Fork, copy answer, copy id and copy path, as buttons for the mouse,
+    // each with its key in its tooltip. Fork only when `fork`: claude is the one agent
     // kennel forks.
     pub(super) fn session_buttons(
         &self,
@@ -1037,6 +1044,17 @@ impl Workspace {
                 }))
                 .into_any_element()
         });
+        let answer = ghost(
+            "copy-answer",
+            "Copy answer",
+            "Copy the agent's last answer",
+            "copy-answer",
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(session) = this.highlighted_session() {
+                this.copy_session_answer(&session, cx);
+            }
+        }));
         let id = ghost(
             "copy-id",
             "Copy id",
@@ -1060,7 +1078,11 @@ impl Workspace {
             }
         }));
         fork.into_iter()
-            .chain([id.into_any_element(), path.into_any_element()])
+            .chain([
+                answer.into_any_element(),
+                id.into_any_element(),
+                path.into_any_element(),
+            ])
             .collect()
     }
 

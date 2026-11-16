@@ -277,6 +277,8 @@ kennel/desktop/packaging/install.sh
   report themselves.
 
 **A real terminal**
+- `alt+shift+a` copies the agent's last answer as the model wrote it, Markdown and code fences
+  intact, with no box drawing or wrapped lines, even from a tab that is asleep.
 - Click `src/main.rs:42` in an agent's output to open your editor at that line. Hover an image
   path, or Claude's `[Image #1]`, to see it, without opening a photo viewer.
 - A sleeping tab shows the last screen it had, so you know what each agent was doing.

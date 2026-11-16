@@ -130,6 +130,10 @@ impl Workspace {
             // straight to who-file=PATH:LINE (from the open tab's folder),
             // and enter.
             "who" => self.who_wrote(&crate::actions::WhoWrote, window, cx),
+            // The key that copies the last answer: the picker's or the
+            // library's highlighted session when one is open, else the
+            // active tab's. The toast says what was copied.
+            "copy-answer" => window.dispatch_action(Box::new(crate::actions::CopyAnswer), cx),
             "who-query" => {
                 if let Some(Overlay::Who(view)) = &self.overlay {
                     let query = view.query.clone();

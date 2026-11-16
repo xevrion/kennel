@@ -83,6 +83,7 @@ gpui_kit::actions!(
         ShowTimeline,
         FocusControls,
         SnoozeTab,
+        CopyAnswer,
     ]
 );
 

@@ -120,6 +120,8 @@ belong to Claude and Codex.
   transcript in that session's project folder, when the menu opens or a session is
   selected in the library, for the records claude writes at a `/clear`; it keeps the
   sessions it found in memory only and writes nothing.
+  "Copy last answer" reads the session's transcript as the library does, and puts the agent's last
+  answer on your clipboard only when you ask for it; kennel keeps no copy of it.
 - **The programs running on your computer**, when you open a session no tab has (from the
   sidebar's "Elsewhere" group, the picker, the library, the welcome, "Who wrote this?",
   `why --open`, "Earlier sessions" in a tab's menu or the session kennel is started with),

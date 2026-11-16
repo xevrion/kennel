@@ -192,6 +192,11 @@ const TABS: [Line; 30] = [
         Keys::Main(&["who-wrote"]),
         RUNS,
     ),
+    Line::on_tab(
+        "Copy the agent's last answer, as it wrote it",
+        Keys::Main(&["copy-answer"]),
+        RUNS,
+    ),
     Line::new(
         "Go to a tab or folder by name",
         Keys::Main(&["quick-switch"]),
@@ -963,6 +968,10 @@ mod tests {
                 &["alt+shift+c", "alt+shift+p"],
             ),
             ("Who wrote a line, and ask that agent why", &["alt+shift+y"]),
+            (
+                "Copy the agent's last answer, as it wrote it",
+                &["alt+shift+a"],
+            ),
             ("Go to a tab or folder by name", &["ctrl+shift+k"]),
             ("Go to the tab that needs you", &["alt+u"]),
             ("Inbox: what finished, asked or exited", &["alt+i"]),

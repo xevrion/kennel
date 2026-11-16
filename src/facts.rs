@@ -166,10 +166,119 @@ fn preview_capped(provider: Provider, path: &Path, stop: &AtomicBool, cap: u64) 
     })
 }
 
+// The agent's latest reply as the model wrote it, for "Copy the last
+// answer": the final text of the last turn, every byte of it, Markdown and
+// code fences as they are, with nothing the terminal drew around it. A turn
+// that is still going (`working`, or a tool call after its last words) has
+// no answer yet, so the turn before gives it. Read like a preview, from the
+// head and the last PREVIEW_TAIL; only when that end holds no answer, as
+// when one turn's tool output alone is bigger, is it read again up to
+// FILE_CAP. None when `stop` was set first, the file can't be read, or no
+// turn has answered yet.
+pub fn last_answer(
+    provider: Provider,
+    path: &Path,
+    stop: &AtomicBool,
+    working: bool,
+) -> Option<Answer> {
+    let len = std::fs::metadata(path).ok()?.len();
+    answer_capped(provider, path, stop, working, PREVIEW_TAIL).or_else(|| {
+        if len > PREVIEW_TAIL {
+            answer_capped(provider, path, stop, working, FILE_CAP)
+        } else {
+            None
+        }
+    })
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answer {
+    pub text: String,
+    // The time of the record its last words were in, in unix milliseconds.
+    pub at: Option<i64>,
+    // From the turn before the last one, which is still going or ended
+    // without an answer.
+    pub earlier_turn: bool,
+}
+
+fn answer_capped(
+    provider: Provider,
+    path: &Path,
+    stop: &AtomicBool,
+    working: bool,
+    cap: u64,
+) -> Option<Answer> {
+    let mut reader = Reader::new(provider);
+    reader.answers = Some(Answers::default());
+    feed_capped(&mut reader, path, stop, cap)?;
+    reader.answers?.pick(working)
+}
+
+// The final text of each turn, kept whole, for `last_answer`.
+#[derive(Default)]
+struct Answers {
+    // What the turn being read said since its last tool call, its blocks
+    // apart by a blank line, and the time of the last one.
+    text: String,
+    at: Option<i64>,
+    // A tool call came after that text, so it was the agent narrating ("Let
+    // me look at the tests."), not its answer.
+    called: bool,
+    // The answer of the latest turn before this one that had one.
+    before: Option<(String, Option<i64>)>,
+}
+
+impl Answers {
+    fn prompt(&mut self) {
+        let before = self.done().or(self.before.take());
+        *self = Answers {
+            before,
+            ..Answers::default()
+        };
+    }
+
+    fn said(&mut self, text: &str, at: Option<i64>) {
+        if text.trim().is_empty() {
+            return;
+        }
+        if self.called {
+            self.text.clear();
+            self.called = false;
+        }
+        if !self.text.is_empty() {
+            self.text.push_str("\n\n");
+        }
+        self.text.push_str(text);
+        self.at = at;
+    }
+
+    fn done(&self) -> Option<(String, Option<i64>)> {
+        (!self.called && !self.text.is_empty()).then(|| (self.text.clone(), self.at))
+    }
+
+    fn pick(self, working: bool) -> Option<Answer> {
+        let last = if working { None } else { self.done() };
+        let earlier_turn = last.is_none();
+        let (text, at) = last.or(self.before)?;
+        Some(Answer {
+            text,
+            at,
+            earlier_turn,
+        })
+    }
+}
+
 fn read_capped(provider: Provider, path: &Path, stop: &AtomicBool, cap: u64) -> Option<Facts> {
+    let mut reader = Reader::new(provider);
+    feed_capped(&mut reader, path, stop, cap)?;
+    Some(reader.finish())
+}
+
+// The whole file, or past `cap` its head up to the first prompt and its
+// last `cap` bytes. None when stopped or cut short.
+fn feed_capped(reader: &mut Reader, path: &Path, stop: &AtomicBool, cap: u64) -> Option<()> {
     let mut file = File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
-    let mut reader = Reader::new(provider);
     if len > cap {
         reader.facts.partial = true;
         let head = BufReader::new(file.by_ref().take(HEAD_CAP.min(cap)));
@@ -186,7 +295,7 @@ fn read_capped(provider: Provider, path: &Path, stop: &AtomicBool, cap: u64) -> 
     } else if !reader.feed(BufReader::with_capacity(256 * 1024, file), stop, false) {
         return None;
     }
-    Some(reader.finish())
+    Some(())
 }
 
 struct Reader {
@@ -208,6 +317,8 @@ struct Reader {
     sidechain: bool,
     // The id of the tool call being read.
     call: Option<String>,
+    // Each turn's final text, when `last_answer` asked for it.
+    answers: Option<Answers>,
     find: Finders,
 }
 
@@ -239,6 +350,7 @@ impl Reader {
             first: None,
             sidechain: false,
             call: None,
+            answers: None,
             find: Finders {
                 stamp: Finder::new(STAMP),
                 user: Finder::new(br#""type":"user""#),
@@ -363,6 +475,12 @@ impl Reader {
                 return;
             };
             let typed: Vec<String> = parts.iter().filter_map(|p| typed(p)).collect();
+            if !head
+                && !typed.is_empty()
+                && let Some(answers) = &mut self.answers
+            {
+                answers.prompt();
+            }
             self.said(true, &typed.join(" "), head);
         } else if !head && self.find.assistant.find(line).is_some() {
             let Ok(r) = serde_json::from_slice::<ClaudeAssistant>(line) else {
@@ -376,10 +494,24 @@ impl Reader {
             {
                 return;
             }
-            let Some(Parts(parts)) = r.message.and_then(|m| m.content) else {
+            let Some(AssistantMessage {
+                content: Some(Parts(parts)),
+                ..
+            }) = r.message
+            else {
                 return;
             };
             self.sidechain = r.is_sidechain;
+            let answers = self.answers.as_mut().filter(|_| !r.is_sidechain);
+            if let Some(answers) = answers {
+                for part in &parts {
+                    match part.kind.as_deref() {
+                        Some("text") => answers.said(part.text.as_deref().unwrap_or(""), self.now),
+                        Some("tool_use") => answers.called = true,
+                        _ => {}
+                    }
+                }
+            }
             let mut text = Vec::new();
             for part in parts {
                 self.call = part.id.clone();
@@ -449,6 +581,13 @@ impl Reader {
                 _ => return,
             };
             if let Some(message) = r.payload.message {
+                if !head && let Some(answers) = &mut self.answers {
+                    match user {
+                        true if !message.trim().is_empty() => answers.prompt(),
+                        true => {}
+                        false => answers.said(&message, self.now),
+                    }
+                }
                 self.said(user, &message, head);
             }
         } else if !head && self.find.calls.iter().any(|f| f.find(line).is_some()) {
@@ -456,6 +595,9 @@ impl Reader {
                 return;
             };
             if r.kind == "response_item" {
+                if let Some(answers) = &mut self.answers {
+                    answers.called = true;
+                }
                 self.codex_call(r.payload);
             }
         }
@@ -1192,6 +1334,209 @@ mod tests {
         );
         fs::write(&path, "{\"type\":\"user\",\n\u{0}\n{not json\n").unwrap();
         assert_eq!(facts(Provider::Claude, &path), Facts::default());
+    }
+
+    // An answer with everything a terminal would redraw: a fence, a table,
+    // a long line, trailing spaces, tabs, unicode and a CRLF.
+    const MARKDOWN: &str = "Fixed it.\n\n```rust\nfn main() {\n\tprintln!(\"hi\");  \n}\n```\n\n| a | b |\n|---|---|\n| é | 🐕 |\n\nA line long enough to wrap in any terminal pane, and then some more words after it.\r\n";
+
+    fn answer(provider: Provider, path: &Path, working: bool) -> Option<Answer> {
+        last_answer(provider, path, &AtomicBool::new(false), working)
+    }
+
+    fn claude_text(text: &str, at: &str) -> Value {
+        json!({"type": "assistant", "timestamp": at,
+            "message": {"content": [{"type": "text", "text": text}]}})
+    }
+
+    fn claude_tool(name: &str, at: &str) -> Value {
+        json!({"type": "assistant", "timestamp": at, "message": {"content": [
+            {"type": "tool_use", "id": "t1", "name": name, "input": {"command": "cargo test"}}
+        ]}})
+    }
+
+    fn claude_result(at: &str) -> Value {
+        json!({"type": "user", "timestamp": at, "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "ok"}
+        ]}})
+    }
+
+    fn claude_prompt(text: &str, at: &str) -> Value {
+        json!({"type": "user", "timestamp": at, "message": {"content": text}})
+    }
+
+    #[test]
+    fn the_answer_is_copied_byte_for_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines = vec![
+            claude_prompt("fix it", "2026-10-17T10:00:00.000Z"),
+            claude_text(MARKDOWN, "2026-10-17T10:00:05.000Z"),
+        ];
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let a = answer(Provider::Claude, &path, false).unwrap();
+        assert_eq!(a.text.as_bytes(), MARKDOWN.as_bytes());
+        assert!(!a.earlier_turn);
+        assert_eq!(a.at, parse_iso_ms("2026-10-17T10:00:05.000Z"));
+    }
+
+    #[test]
+    fn an_answer_split_around_tool_calls_is_only_what_came_after_the_last() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines = vec![
+            claude_prompt("fix the tests", "2026-10-17T10:00:00.000Z"),
+            claude_text("Let me look at the tests.", "2026-10-17T10:00:01.000Z"),
+            claude_tool("Bash", "2026-10-17T10:00:02.000Z"),
+            claude_result("2026-10-17T10:00:03.000Z"),
+            // Thinking, then text and a call in one record: still narration.
+            json!({"type": "assistant", "timestamp": "2026-10-17T10:00:04.000Z", "message": {"content": [
+                {"type": "thinking", "thinking": "secret"},
+                {"type": "text", "text": "Now the fix."},
+                {"type": "tool_use", "id": "t2", "name": "Edit", "input": {"file_path": "/w/a.rs"}}
+            ]}}),
+            claude_result("2026-10-17T10:00:05.000Z"),
+            // A subagent's words and an error Claude Code wrote are not it.
+            json!({"type": "assistant", "isSidechain": true, "timestamp": "2026-10-17T10:00:06.000Z",
+                "message": {"content": [{"type": "text", "text": "sub says"}]}}),
+            claude_text(
+                "## Done\n\n```sh\ncargo test\n```",
+                "2026-10-17T10:00:07.000Z",
+            ),
+            claude_text("All green.", "2026-10-17T10:00:08.000Z"),
+            json!({"type": "assistant", "timestamp": "2026-10-17T10:00:09.000Z",
+                "message": {"model": "<synthetic>", "content": [{"type": "text", "text": "API Error"}]}}),
+        ];
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let a = answer(Provider::Claude, &path, false).unwrap();
+        assert_eq!(a.text, "## Done\n\n```sh\ncargo test\n```\n\nAll green.");
+        assert_eq!(a.at, parse_iso_ms("2026-10-17T10:00:08.000Z"));
+        assert!(!a.earlier_turn);
+    }
+
+    #[test]
+    fn a_turn_still_going_gives_the_answer_from_the_turn_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lines = vec![
+            claude_prompt("first", "2026-10-17T10:00:00.000Z"),
+            claude_text("First answer.", "2026-10-17T10:00:01.000Z"),
+            claude_prompt("second", "2026-10-17T10:01:00.000Z"),
+            claude_text("Looking.", "2026-10-17T10:01:01.000Z"),
+            claude_tool("Bash", "2026-10-17T10:01:02.000Z"),
+        ];
+        let path = write(dir.path(), "s.jsonl", &lines);
+        // A call with no words after it: the turn has no answer yet.
+        let a = answer(Provider::Claude, &path, false).unwrap();
+        assert_eq!(a.text, "First answer.");
+        assert!(a.earlier_turn);
+        // Words after the call, but the tab says it is still working.
+        lines.push(claude_result("2026-10-17T10:01:03.000Z"));
+        lines.push(claude_text("Second answer.", "2026-10-17T10:01:04.000Z"));
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let a = answer(Provider::Claude, &path, true).unwrap();
+        assert_eq!((a.text.as_str(), a.earlier_turn), ("First answer.", true));
+        let a = answer(Provider::Claude, &path, false).unwrap();
+        assert_eq!((a.text.as_str(), a.earlier_turn), ("Second answer.", false));
+        // A prompt with nothing after it yet, while working.
+        lines.push(claude_prompt("third", "2026-10-17T10:02:00.000Z"));
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let a = answer(Provider::Claude, &path, true).unwrap();
+        assert_eq!((a.text.as_str(), a.earlier_turn), ("Second answer.", true));
+    }
+
+    #[test]
+    fn no_answer_yet_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(
+            dir.path(),
+            "s.jsonl",
+            &[claude_prompt("hello", "2026-10-17T10:00:00.000Z")],
+        );
+        assert_eq!(answer(Provider::Claude, &path, false), None);
+        assert_eq!(
+            answer(Provider::Claude, &dir.path().join("gone"), false),
+            None
+        );
+        let text = claude_text("Hi.", "2026-10-17T10:00:01.000Z");
+        let path = write(dir.path(), "s.jsonl", &[text]);
+        assert!(last_answer(Provider::Claude, &path, &AtomicBool::new(true), false).is_none());
+    }
+
+    #[test]
+    fn a_codex_answer_is_its_last_agent_message_after_its_calls() {
+        let dir = tempfile::tempdir().unwrap();
+        let event = |kind: &str, message: &str| json!({"type": "event_msg", "timestamp": "2026-10-17T10:00:00.000Z", "payload": {"type": kind, "message": message}});
+        let lines = vec![
+            json!({"type": "session_meta", "payload": {"id": "019a", "cwd": "/w"}}),
+            event("user_message", "rename the flag"),
+            event("agent_message", "Looking for it."),
+            json!({"type": "response_item", "payload": {"type": "function_call", "name": "shell",
+                "call_id": "c1", "arguments": "{\"command\":[\"rg\",\"flag\"]}"}}),
+            json!({"type": "response_item", "payload": {"type": "function_call_output", "call_id": "c1", "output": "a.rs"}}),
+            // The same answer again as a response item, which is skipped.
+            json!({"type": "response_item", "payload": {"type": "message", "role": "assistant",
+                "content": [{"type": "output_text", "text": MARKDOWN}]}}),
+            event("agent_message", MARKDOWN),
+        ];
+        let path = write(dir.path(), "rollout.jsonl", &lines);
+        let a = answer(Provider::Codex, &path, false).unwrap();
+        assert_eq!(a.text.as_bytes(), MARKDOWN.as_bytes());
+        assert!(!a.earlier_turn);
+        let a = answer(Provider::Codex, &path, true);
+        assert_eq!(a, None);
+    }
+
+    #[test]
+    fn a_tail_cut_in_the_middle_of_a_record_skips_only_that_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = "x".repeat(4000);
+        let lines = vec![
+            claude_prompt("start", "2026-10-17T10:00:00.000Z"),
+            claude_text("Old answer.", "2026-10-17T10:00:01.000Z"),
+            claude_prompt("again", "2026-10-17T10:01:00.000Z"),
+            claude_text(&big, "2026-10-17T10:01:01.000Z"),
+            claude_tool("Bash", "2026-10-17T10:01:02.000Z"),
+            claude_result("2026-10-17T10:01:03.000Z"),
+            claude_text(MARKDOWN, "2026-10-17T10:01:04.000Z"),
+        ];
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let stop = AtomicBool::new(false);
+        // The cut falls inside the long narration, half a record of JSON.
+        let tail = (MARKDOWN.len() + big.len() / 2 + 600) as u64;
+        let a = answer_capped(Provider::Claude, &path, &stop, false, tail).unwrap();
+        assert_eq!(a.text.as_bytes(), MARKDOWN.as_bytes());
+        // Working, the turn before is not in that tail, so nothing comes of
+        // it; last_answer would read further back then.
+        assert_eq!(
+            answer_capped(Provider::Claude, &path, &stop, true, tail),
+            None
+        );
+    }
+
+    #[test]
+    fn a_huge_transcript_reads_only_its_end_unless_the_turn_is_longer() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = "y".repeat(64 * 1024);
+        let mut lines = vec![
+            claude_prompt("start", "2026-10-17T10:00:00.000Z"),
+            claude_text("Before the long turn.", "2026-10-17T10:00:01.000Z"),
+            claude_prompt("go", "2026-10-17T10:00:02.000Z"),
+        ];
+        // About 4 MB of tool output in one turn, over the 2 MB tail.
+        for _ in 0..64 {
+            lines.push(claude_tool("Bash", "2026-10-17T10:00:03.000Z"));
+            lines.push(json!({"type": "user", "timestamp": "2026-10-17T10:00:04.000Z", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "t1", "content": output}
+            ]}}));
+        }
+        lines.push(claude_text(MARKDOWN, "2026-10-17T10:00:05.000Z"));
+        let path = write(dir.path(), "s.jsonl", &lines);
+        assert!(fs::metadata(&path).unwrap().len() > 2 * PREVIEW_TAIL);
+        let a = answer(Provider::Claude, &path, false).unwrap();
+        assert_eq!(a.text.as_bytes(), MARKDOWN.as_bytes());
+        // Working, the turn before starts outside the tail: read again
+        // from further back, it is found.
+        let a = answer(Provider::Claude, &path, true).unwrap();
+        assert_eq!(a.text, "Before the long turn.");
+        assert!(a.earlier_turn);
     }
 
     #[test]

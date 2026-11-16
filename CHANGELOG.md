@@ -52,6 +52,13 @@ The first release. Everything below is new.
 - A new tab's task that Windows would change on its way to an npm install of claude or codex
   (a quote, a line break or one of `% & | < > ^ ( )`) is typed into the tab once the agent is
   ready, instead of left out. Not tried on a Windows PC yet.
+- `alt+shift+a` (`shift+cmd+y` on a Mac, `ctrl+shift+insert` on Windows), or "Copy last
+  answer" in the tab menu, copies the agent's latest reply exactly as the model wrote it,
+  Markdown and code fences intact, with no box drawing, wrapped lines or gutter. It is read
+  from the transcript, so it works in any claude or codex tab, awake or asleep, even after
+  the reply has scrolled away; while the tab works it copies the turn before's answer and
+  says so. "Copy answer" in the picker and the library does the same for any session.
+  Tested on hand-written transcripts, not yet on a screen or with a real claude or codex.
 - The session library (`alt+shift+g`): every Claude and Codex session by project or by day,
   with what the selected one did (its first prompt, where it stopped, the files it changed
   and the commands it ran; a block you pasted into a prompt reads as `[pasted text]`, in

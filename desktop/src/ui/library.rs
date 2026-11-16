@@ -2261,7 +2261,7 @@ impl Workspace {
                 .child(marks::status(Shape::of(tab), t))
                 .child(Shape::describe(tab))
         });
-        // Fork, continue elsewhere, copy id and copy path, quieter than
+        // Fork, continue elsewhere, copy answer, copy id and copy path, quieter than
         // opening it. A fork and a new tab need the folder too.
         let fork = s.provider == Provider::Claude && !gone;
         let mut more = self.session_buttons(fork, "library", t, cx);

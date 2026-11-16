@@ -20,13 +20,14 @@ use gpui_kit::{
 };
 
 use crate::actions::{
-    ByDay, CARD, CONTEXT, CloseTab, CloseWindow, CopySessionId, CopyTranscriptPath, ENV,
-    FocusControls, FocusTask, ForkSession, HandOffSession, Help, HideSleeping, InterfaceBigger,
-    InterfaceReset, InterfaceSmaller, LIBRARY, LIST, MoreAgents, MoveTabDown, MoveTabUp, NEW_TAB,
-    NeedsYou, NewFolder, NewTab, NextAgent, NextSpan, NextTab, NoteTab, OpenLibrary, OpenSession,
-    PICKER, PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab, SelectTab,
-    Settings, ShowInbox, ShowTimeline, ShowUsage, SleepIdle, SleepTab, SnoozeTab, Submit,
-    ThisFolder, ToggleSidebar, ToggleWorktree, WakeTab, WhoWrote, ZoomIn, ZoomOut, ZoomReset,
+    ByDay, CARD, CONTEXT, CloseTab, CloseWindow, CopyAnswer, CopySessionId, CopyTranscriptPath,
+    ENV, FocusControls, FocusTask, ForkSession, HandOffSession, Help, HideSleeping,
+    InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY, LIST, MoreAgents, MoveTabDown,
+    MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextSpan, NextTab, NoteTab,
+    OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab,
+    ReopenTab, RetryTab, SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage, SleepIdle,
+    SleepTab, SnoozeTab, Submit, ThisFolder, ToggleSidebar, ToggleWorktree, WakeTab, WhoWrote,
+    ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::System;
@@ -95,6 +96,13 @@ pub const ENTRIES: &[Entry] = &[
         id: "who-wrote",
         name: "Who wrote a line of a file",
         binds: &[(CONTEXT, &WhoWrote)],
+    },
+    // In the picker and the library it copies the highlighted session's
+    // answer (picker.rs, session_keys).
+    Entry {
+        id: "copy-answer",
+        name: "Copy the agent's last answer",
+        binds: &[(CONTEXT, &CopyAnswer)],
     },
     Entry {
         id: "quick-switch",
@@ -423,6 +431,9 @@ const LINUX: Table = &[
     ("library", &["alt+shift+g"]),
     // y for why. Not alt+y, which the shell's line editor yanks with.
     ("who-wrote", &["alt+shift+y"]),
+    // a for answer. Not alt+y, which the shell's line editor yanks with,
+    // nor alt+a, which queues a message.
+    ("copy-answer", &["alt+shift+a"]),
     // Not ctrl+k: claude, codex and the shell all kill to the end of the
     // line with it, and alt+k is the previous tab.
     ("quick-switch", &["ctrl+shift+k"]),
@@ -550,6 +561,9 @@ const WINDOWS: Table = &[
     ("library", &["ctrl+shift+a"]),
     // The one letter left free; y, for why, is the tab that needs you.
     ("who-wrote", &["ctrl+shift+j"]),
+    // A bigger copy than ctrl+insert, as the Windows console copies. No
+    // ctrl+shift letter is left: ctrl+shift+l is a recorder's.
+    ("copy-answer", &["ctrl+shift+insert"]),
     ("quick-switch", &["ctrl+shift+k"]),
     // y for you.
     ("needs-you", &["ctrl+shift+y"]),
@@ -650,6 +664,8 @@ const MAC: Table = &[
     ("library", &["shift+cmd+o"]),
     // y for why.
     ("who-wrote", &["cmd+y"]),
+    // Beside cmd+y, which says who wrote a line.
+    ("copy-answer", &["shift+cmd+y"]),
     ("quick-switch", &["cmd+p"]),
     ("needs-you", &["cmd+u"]),
     ("inbox", &["cmd+i"]),
@@ -1734,6 +1750,7 @@ mod tests {
             "Library alt-shift-n kennel::HandOffSession",
             "Kennel alt-shift-g kennel::OpenLibrary",
             "Kennel alt-shift-y kennel::WhoWrote",
+            "Kennel alt-shift-a kennel::CopyAnswer",
             "Library alt-d library::ByDay",
             "Library alt-f library::ThisFolder",
             "Library alt-c library::NextAgent",
