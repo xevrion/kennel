@@ -636,6 +636,24 @@ mod tests {
     }
 
     #[test]
+    fn another_user_sending_more_than_the_socket_holds_still_hears_why() {
+        let tmp = tempfile::tempdir().unwrap();
+        let address = super::super::address(tmp.path());
+        let _holder = serve_for(tmp.path(), address, |_| false).unwrap().unwrap();
+        // The holder hangs up without reading, so writing a request this big
+        // fails partway.
+        let spawn = Spawn {
+            id: "t1".into(),
+            program: "sh".into(),
+            args: Vec::new(),
+            cwd: tmp.path().to_path_buf(),
+            env: vec![("BIG".into(), "x".repeat(1 << 20))],
+            size: Size::default(),
+        };
+        assert_eq!(client::spawn(tmp.path(), &spawn), Err(NOT_YOURS.into()));
+    }
+
+    #[test]
     fn the_holder_listens_where_only_you_can_reach_it() {
         let tmp = tempfile::tempdir().unwrap();
         let _holder = serve(tmp.path()).unwrap().unwrap();

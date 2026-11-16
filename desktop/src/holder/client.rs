@@ -43,11 +43,24 @@ fn ask(state_dir: &Path, request: &Frame, ours: Ours) -> Result<Frame, String> {
     let stream = connect(state_dir, ours)?;
     let _ = stream.set_read_timeout(Some(ANSWER_WAIT));
     let _ = stream.set_write_timeout(Some(ANSWER_WAIT));
-    write_frame(&stream, request).map_err(|e| format!("could not ask the holder: {e}"))?;
+    send(&stream, request)?;
     match read_frame(&stream) {
         Ok(Some(frame)) if frame.kind == Kind::Refused => Err(frame.text()),
         Ok(Some(frame)) => Ok(frame),
         Ok(None) | Err(_) => Err("the holder did not answer".into()),
+    }
+}
+
+// A holder that won't answer this user says why and hangs up without
+// reading, which can break the request partway (serve.rs); the reason is
+// still there to read.
+fn send(stream: &Stream, request: &Frame) -> Result<(), String> {
+    let Err(e) = write_frame(stream, request) else {
+        return Ok(());
+    };
+    match read_frame(stream) {
+        Ok(Some(frame)) if frame.kind == Kind::Refused => Err(frame.text()),
+        _ => Err(format!("could not ask the holder: {e}")),
     }
 }
 
@@ -176,8 +189,7 @@ fn attach_as(
         since,
         size,
     };
-    write_frame(&stream, &Frame::json(Kind::Attach, &request))
-        .map_err(|e| format!("could not ask the holder: {e}"))?;
+    send(&stream, &Frame::json(Kind::Attach, &request))?;
     let attached: Attached = match read_frame(&stream) {
         Ok(Some(frame)) if frame.kind == Kind::Attached => frame.read_json()?,
         Ok(Some(frame)) if frame.kind == Kind::Refused => return Err(frame.text()),
