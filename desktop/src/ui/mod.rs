@@ -48,6 +48,7 @@ mod pick_up;
 mod picker;
 mod pins;
 pub mod quicklook;
+mod receipts;
 mod resume;
 mod runaway;
 mod screens;

@@ -2404,3 +2404,175 @@ fn restore_bench() {
         );
     }
 }
+
+// A copy for one session's turn: `who` names the session and the tab.
+fn turn_label(who: &str, why: Why) -> Label {
+    Label {
+        why,
+        tab: Some(format!("tab {who}")),
+        agent: Some("claude".into()),
+        session: Some(format!("session {who}")),
+        late: false,
+        command: None,
+    }
+}
+
+fn take_for(store: &Store, who: &str, why: Why) -> Snapshot {
+    store
+        .take(turn_label(who, why), &Options::default())
+        .unwrap()
+        .snapshot()
+        .clone()
+}
+
+#[test]
+fn undo_this_turn_takes_back_only_the_turn_and_keeps_what_changed_since() {
+    let s = Setup::new();
+    let f = s.folder();
+    project(&s);
+    let store = s.store();
+    let options = Options::default();
+    let start = take_for(&store, "A", Why::Working);
+    write(f, "src/main.rs", b"fn main() { turn(); }\n");
+    write(f, "src/turn.rs", b"pub fn turn() {}\n");
+    write(f, "README.md", b"# api, by the turn\n");
+    fs::remove_file(f.join("notes/with space.txt")).unwrap();
+    let end = take_for(&store, "A", Why::TurnEnded);
+    assert_eq!(store.turn_start(&end).unwrap().id, start.id);
+    let turn = store.turn_diff(&start, &end).unwrap();
+    assert_eq!(
+        (turn.changed.len(), turn.added.len(), turn.deleted.len()),
+        (2, 1, 1)
+    );
+    // After the turn you edit README.md yourself and another file the turn
+    // never touched.
+    write(f, "README.md", b"# api, by you\n");
+    write(f, "src/lib/util.rs", b"pub fn util() { yours(); }\n");
+    let before = disk(f);
+    let planned = store.turn_plan(&start.id, &end.id, &options).unwrap();
+    assert_eq!(planned.changed_since, vec!["README.md".to_string()]);
+    assert!(
+        planned
+            .plan
+            .blocked
+            .contains(&("README.md".to_string(), CHANGED_SINCE.to_string()))
+    );
+    let done = store
+        .restore(&planned.plan, label(Why::BeforeRestore), &options)
+        .unwrap();
+    let after = disk(f);
+    assert_eq!(
+        after["src/main.rs"],
+        Thing::File(b"fn main() {}\n".to_vec(), false)
+    );
+    assert!(!after.contains_key("src/turn.rs"));
+    assert!(after.contains_key("notes/with space.txt"));
+    assert_eq!(after["README.md"], before["README.md"]);
+    assert_eq!(after["src/lib/util.rs"], before["src/lib/util.rs"]);
+    // And undoing that puts the folder back as it was just before.
+    undo(&store, &done);
+    assert_eq!(disk(f), before);
+    check_store(&store);
+}
+
+#[test]
+fn each_session_has_its_own_turn_copies_though_the_files_are_the_same() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let a = take_for(&store, "A", Why::Working);
+    let b = take_for(&store, "B", Why::Working);
+    assert_ne!(a.id, b.id);
+    let b_end = take_for(&store, "B", Why::TurnEnded);
+    let a_end = take_for(&store, "A", Why::TurnEnded);
+    assert_ne!(b_end.id, a_end.id);
+    assert_eq!(store.turn_start(&a_end).unwrap().id, a.id);
+    assert_eq!(store.turn_start(&b_end).unwrap().id, b.id);
+    // The same session ending again with nothing changed adds nothing, and
+    // a turn whose first copy is missing has no start.
+    let again = store.take(turn_label("A", Why::TurnEnded), &Options::default());
+    assert!(matches!(again.unwrap(), Taken::Unchanged(s) if s.id == a_end.id));
+    write(s.folder(), "x", b"x");
+    let c_end = take_for(&store, "C", Why::TurnEnded);
+    assert!(store.turn_start(&c_end).is_none());
+}
+
+// Two sessions take turns in one folder, interleaved at random, with edits
+// and deletes during and after: undoing A's turn puts back, from A's first
+// copy, exactly the paths that differ between A's two copies and are still
+// as A's turn left them, leaves every other path as it was, and is itself
+// undone whole.
+#[test]
+fn undoing_one_of_two_interleaved_turns_takes_back_only_what_it_left() {
+    let names = ["a", "b.txt", "d/e", "d/f", "g/h/i", "spa ce", "x"];
+    for seed in 1..=16u64 {
+        let s = Setup::new();
+        let f = s.folder();
+        let store = s.store();
+        let options = Options::default();
+        let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        for name in names {
+            if rng.below(2) == 0 {
+                write(f, name, &rng.bytes());
+            }
+        }
+        let edit = |rng: &mut Rng| {
+            let name = names[rng.below(names.len())];
+            match rng.below(3) {
+                0 | 1 => write(f, name, &rng.bytes()),
+                _ => {
+                    let _ = fs::remove_file(walk::join(f, name));
+                }
+            }
+        };
+        let a_start = take_for(&store, "A", Why::Working);
+        for _ in 0..rng.below(6) {
+            edit(&mut rng);
+        }
+        if rng.below(2) == 0 {
+            take_for(&store, "B", Why::Working);
+            for _ in 0..rng.below(4) {
+                edit(&mut rng);
+            }
+            take_for(&store, "B", Why::TurnEnded);
+        }
+        for _ in 0..rng.below(6) {
+            edit(&mut rng);
+        }
+        let a_end = take_for(&store, "A", Why::TurnEnded);
+        for _ in 0..rng.below(5) {
+            edit(&mut rng);
+        }
+        assert_eq!(
+            store.turn_start(&a_end).unwrap().id,
+            a_start.id,
+            "seed {seed}"
+        );
+        let then = disk_of(&store, &a_start.id);
+        let left = disk_of(&store, &a_end.id);
+        let before = disk(f);
+        let planned = store.turn_plan(&a_start.id, &a_end.id, &options).unwrap();
+        let done = store
+            .restore(&planned.plan, label(Why::BeforeRestore), &options)
+            .unwrap();
+        let after = disk(f);
+        let mut paths: Vec<&String> = (then.keys())
+            .chain(left.keys())
+            .chain(before.keys())
+            .chain(after.keys())
+            .collect();
+        paths.sort();
+        paths.dedup();
+        for path in paths {
+            let turned = then.get(path) != left.get(path);
+            let as_left = left.get(path) == before.get(path);
+            let want = match turned && as_left {
+                true => then.get(path),
+                false => before.get(path),
+            };
+            assert_eq!(after.get(path), want, "seed {seed}, {path}");
+        }
+        undo(&store, &done);
+        assert_eq!(disk(f), before, "seed {seed}");
+    }
+}

@@ -24,6 +24,7 @@ mod objects;
 pub mod refs;
 mod restore;
 mod tree;
+mod turns;
 mod walk;
 
 use std::collections::{HashMap, HashSet};
@@ -38,6 +39,7 @@ use serde::{Deserialize, Serialize};
 
 pub use objects::Hash;
 pub use restore::{Change, ChangeKind, Pick, Plan, Restored};
+pub use turns::{CHANGED_SINCE, TurnPlan};
 pub use walk::{Entry, Files, Kind, Left, Skipped};
 
 use objects::{Objects, Written};
@@ -113,6 +115,9 @@ pub enum Why {
     // An agent queued a command that can destroy files (kennel::risk), and
     // this was taken before it ran, unless `late` says it ran meanwhile.
     BeforeCommand,
+    // An agent's turn ended: what the turn left, for its receipt and for
+    // undoing only that turn (turns.rs).
+    TurnEnded,
     // From a newer kennel.
     #[default]
     #[serde(other)]
@@ -157,12 +162,14 @@ fn is_false(b: &bool) -> bool {
 
 impl Label {
     // Kept a day whatever else is near it (see `doomed`): a restore's own,
-    // the folder as a tab or a turn found it, and as it was just before a
-    // command that can destroy files.
+    // the folder as a tab or a turn found it, as it was just before a
+    // command that can destroy files, and as a turn left it, which undoing
+    // only that turn needs.
     fn marks(&self) -> bool {
         self.why.restores()
             || (self.why.starts_turn() && !self.late)
             || (self.why == Why::BeforeCommand && !self.late)
+            || self.why == Why::TurnEnded
     }
 }
 
@@ -813,9 +820,24 @@ impl Store {
 // Whether a snapshot taken for `new` needs a record of its own when the
 // newest, taken for `newest`, has the same files: a restore's undo needs a
 // restore point, and an agent's turn the folder as it found it, which a
-// copy taken while an agent worked would not keep a day.
+// copy taken while an agent worked would not keep a day. A turn's first
+// and last copies are each session's own (turns.rs finds a turn by them),
+// so another session's mark, or the other end of a turn, doesn't stand in
+// for one.
 fn marks_more(new: &Label, newest: &Label) -> bool {
-    (new.why.restores() && !newest.why.restores()) || (new.marks() && !newest.marks())
+    let turn_end = |l: &Label| l.why == Why::TurnEnded;
+    let ends = (new.why.starts_turn() || turn_end(new))
+        && !new.late
+        && (turn_end(new) != turn_end(newest) || !same_owner(new, newest));
+    (new.why.restores() && !newest.why.restores()) || (new.marks() && !newest.marks()) || ends
+}
+
+// Taken for the same session, or with none named, the same tab.
+fn same_owner(a: &Label, b: &Label) -> bool {
+    match (&a.session, &b.session) {
+        (Some(x), Some(y)) => x == y,
+        _ => a.tab == b.tab,
+    }
 }
 
 // Which snapshots to let go of, `list` newest first: the newest always

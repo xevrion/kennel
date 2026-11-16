@@ -232,6 +232,9 @@ pub struct Workspace {
     // transcripts, and the reads while one works (ui/tripwire.rs).
     pub(super) tripwire: crate::tripwire::Tripwire,
     pub(super) tripping: Option<Task<()>>,
+    // Each turn's receipt, by the id of the copy that ended it
+    // (ui/receipts.rs), in memory only.
+    pub(super) receipts: HashMap<String, String>,
     // What all the copies take on disk, once the settings have counted it,
     // and the settings field for what they leave out.
     pub(super) undo_size: CopiesSize,
@@ -404,6 +407,7 @@ impl Workspace {
             keeping: None,
             tripwire: Default::default(),
             tripping: None,
+            receipts: HashMap::new(),
             undo_size: CopiesSize::Unknown,
             exclude_field: None,
             _kept: kept,

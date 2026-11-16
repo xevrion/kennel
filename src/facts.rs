@@ -141,6 +141,52 @@ pub fn commands(provider: Provider, path: &Path, stop: &AtomicBool) -> Option<Co
     })
 }
 
+// What one turn did, for its receipt (undo's turn copies): what you asked
+// last before it ended, and the commands it ran, in order.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Turn {
+    pub prompt: Option<String>,
+    pub commands: Vec<String>,
+}
+
+// A turn's records are near the end of its transcript: only this much of
+// it is read.
+const TURN_TAIL: u64 = 8 * 1024 * 1024;
+
+// The turn from `from` to `to` (unix milliseconds) in the transcript at
+// `path`. None when `stop` was set first or the file can't be read.
+pub fn turn(
+    provider: Provider,
+    path: &Path,
+    from: i64,
+    to: i64,
+    stop: &AtomicBool,
+) -> Option<Turn> {
+    let mut file = File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let start = len.saturating_sub(TURN_TAIL);
+    file.seek(SeekFrom::Start(start.saturating_sub(1))).ok()?;
+    let mut lines = BufReader::with_capacity(256 * 1024, file);
+    // One byte early, so a line that starts right at the cut is kept.
+    if start > 0 {
+        lines.read_until(b'\n', &mut Vec::new()).ok()?;
+    }
+    let mut reader = Reader::new(provider);
+    reader.every = Some(Vec::new());
+    reader.prompts = Some(Vec::new());
+    if !reader.feed(lines, stop, false) {
+        return None;
+    }
+    let prompt = (reader.prompts.take().unwrap_or_default().into_iter())
+        .rfind(|(at, _)| at.is_some_and(|at| at <= to))
+        .map(|(_, text)| text);
+    let commands = (reader.every.take().unwrap_or_default().into_iter())
+        .filter(|ran| !ran.typed && ran.at.is_some_and(|at| at >= from && at <= to))
+        .map(|ran| ran.what)
+        .collect();
+    Some(Turn { prompt, commands })
+}
+
 // What the picker shows of the session its highlight is on: the first
 // prompt and the last few messages, nothing counted. Only the head, up to
 // that first prompt, and the last PREVIEW_TAIL are read, so a session of a
@@ -314,6 +360,8 @@ struct Reader {
     commands: Tally,
     // Every command, when `commands` asked for them.
     every: Option<Vec<Ran>>,
+    // Every prompt with its time, when `turn` asked for them.
+    prompts: Option<Vec<(Option<i64>, String)>>,
     // The latest record's time so far, which the next one's gap is
     // measured from.
     latest: Option<i64>,
@@ -354,6 +402,7 @@ impl Reader {
             files: Tally::default(),
             commands: Tally::default(),
             every: None,
+            prompts: None,
             latest: None,
             now: None,
             first: None,
@@ -450,6 +499,9 @@ impl Reader {
         }
         if user {
             self.facts.turns += 1;
+            if let Some(prompts) = &mut self.prompts {
+                prompts.push((self.now, text.clone()));
+            }
         }
         // An answer comes in several records, and an agent narrates before
         // its tool calls ("Let me look at the tests."): only the last thing
@@ -1090,6 +1142,37 @@ mod tests {
             whats(&facts(Provider::Claude, &path).commands),
             [("cargo test login", 2), ("git status", 1)]
         );
+    }
+
+    #[test]
+    fn a_turn_says_what_you_asked_last_and_the_commands_it_ran() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), "s.jsonl", &claude_fixture());
+        let at = |t: &str| parse_iso_ms(t).unwrap();
+        let stop = AtomicBool::new(false);
+        let second = turn(
+            Provider::Claude,
+            &path,
+            at("2026-10-17T11:03:00.000Z"),
+            at("2026-10-17T11:06:00.000Z"),
+            &stop,
+        )
+        .unwrap();
+        assert_eq!(second.prompt.as_deref(), Some("now the tests"));
+        assert_eq!(second.commands, ["git status", "cargo test login"]);
+        let first = turn(
+            Provider::Claude,
+            &path,
+            at("2026-10-17T10:00:00.000Z"),
+            at("2026-10-17T10:30:00.000Z"),
+            &stop,
+        )
+        .unwrap();
+        assert_eq!(first.prompt.as_deref(), Some("fix the login bug"));
+        // An agent the session started is part of its turn.
+        assert_eq!(first.commands, ["cargo test\n  login", "rm -rf sub"]);
+        stop.store(true, Ordering::Relaxed);
+        assert_eq!(turn(Provider::Claude, &path, 0, i64::MAX, &stop), None);
     }
 
     #[test]

@@ -16,7 +16,7 @@ use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::risk::{self, Kind, Queued, Risk};
 use kennel::snapshots::{Diff, Entry, Files};
-use kennel::text::{fit, mask_secrets};
+use kennel::text::{fit, mask_command};
 
 // Files deleted or emptied by a turn the tripwire saw before kennel says so.
 pub const ALARM: u32 = 50;
@@ -94,8 +94,9 @@ pub fn outside(hit: &Hit, cwd: &Path, home: &Path) -> Option<String> {
 // A command as a toast or a timeline row shows it: secrets masked, on one
 // line, cut short.
 pub fn shown(command: &str) -> String {
-    let one_line = command.split_whitespace().collect::<Vec<_>>().join(" ");
-    fit(&mask_secrets(&one_line), SHOWN)
+    let masked = mask_command(command);
+    let one_line = masked.split_whitespace().collect::<Vec<_>>().join(" ");
+    fit(&one_line, SHOWN)
 }
 
 // What a turn did to the files the copy before its command had: deleted,

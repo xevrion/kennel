@@ -232,6 +232,11 @@ The first release. Everything below is new.
   usual priority, and after 1.5 s "Start now" (`enter`) starts the agent anyway. A new session
   put to sleep while it waits, or left waiting when kennel quits, starts new with the task
   typed for it when you wake it.
+- Each claude or codex turn ends with an undo copy, and its inbox row and that copy in the
+  timeline say what it did: "3 added, 2 changed, 1,204 deleted · ran cargo test and 4 more ·
+  14 min · you asked "clean up the tests"". "Undo this turn…" on that copy puts back only what
+  the turn changed and is still as the turn left it, keeping what you or another agent changed
+  since, with a preview first and an Undo after.
 - Undo's copies note where the repository's branches and stash pointed, so the timeline lists
   a branch an agent moved back (`git reset --hard HEAD~3`, a rebase) with how many commits it
   left behind, a branch it deleted and a stash entry it dropped, and "Bring back" puts the old

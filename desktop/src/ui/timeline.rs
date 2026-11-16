@@ -77,6 +77,9 @@ pub struct Timeline {
     // For each copy, in the list's order, the branches and stash entries
     // lost since (kennel::snapshots::refs).
     git: Vec<Vec<RefChange>>,
+    // The preview is of undoing only the turn the selected copy ended
+    // (Store::turn_plan), not of restoring that copy.
+    undoing_turn: bool,
 }
 
 enum Load {
@@ -317,6 +320,7 @@ impl Workspace {
             serial: self.opened + 1,
             wanted,
             git: Vec::new(),
+            undoing_turn: false,
         };
         self.open_overlay(Overlay::Timeline(Box::new(timeline)), window, cx);
         self.read_timeline(cx);
@@ -418,6 +422,7 @@ impl Workspace {
         let (pick, remove) = (timeline.pick(), timeline.remove);
         let (serial, folder) = (timeline.serial, timeline.folder.clone());
         timeline.preview = Some(Preview::Planning);
+        timeline.undoing_turn = false;
         let state = self.kennel.state_dir().to_path_buf();
         let options = self.prefs.undo_options();
         cx.spawn(async move |this, cx| {
@@ -511,6 +516,59 @@ impl Workspace {
             true => agent,
             false => format!("{agent} in {name}"),
         })
+    }
+
+    // "Undo this turn" on the copy that ended a turn: a preview of putting
+    // back, from the turn's first copy, only what the turn changed and is
+    // still as it left it. `enter` then restores it like any other plan,
+    // with its own copy first, so it can be undone from the toast.
+    fn plan_turn(&mut self, cx: &mut Context<Self>) {
+        let Some(Overlay::Timeline(timeline)) = &mut self.overlay else {
+            return;
+        };
+        let Some(moment) = timeline.moment() else {
+            return;
+        };
+        if moment.snapshot.label.why != Why::TurnEnded {
+            return;
+        }
+        let end = moment.snapshot.clone();
+        let (serial, folder) = (timeline.serial, timeline.folder.clone());
+        timeline.preview = Some(Preview::Planning);
+        timeline.undoing_turn = true;
+        let state = self.kennel.state_dir().to_path_buf();
+        let options = self.prefs.undo_options();
+        cx.spawn(async move |this, cx| {
+            let planned = cx
+                .background_spawn(async move {
+                    let store = Store::open(&state, &folder)?;
+                    let start = store.turn_start(&end).ok_or_else(|| {
+                        snapshots::Error::Blocked(
+                            "the copy from when this turn began is gone".into(),
+                        )
+                    })?;
+                    store
+                        .turn_plan(&start.id, &end.id, &options)
+                        .map(|t| t.plan)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(Overlay::Timeline(timeline)) = &mut this.overlay else {
+                    return;
+                };
+                if timeline.serial != serial || !matches!(timeline.preview, Some(Preview::Planning))
+                {
+                    return;
+                }
+                timeline.preview = Some(match planned {
+                    Ok(plan) => Preview::Ready(plan),
+                    Err(err) => Preview::Failed(err.to_string(), None),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     // "Bring back" on a branch or stash entry lost since the copy: a new
@@ -740,7 +798,22 @@ impl Workspace {
             .pt(px(S12))
             .pb(px(S8))
             .child(title)
-            .child(div().typ(Type::Small).text_color(t.text_muted).child(kept));
+            .child(div().typ(Type::Small).text_color(t.text_muted).child(kept))
+            .children(self.receipts.get(&snapshot.id).map(|receipt| {
+                div()
+                    .typ(Type::Small)
+                    .text_color(t.text_secondary)
+                    .child(receipt.clone())
+            }));
+        let ends_turn = snapshot.label.why == Why::TurnEnded;
+        let undo_turn = button_sized(
+            "timeline-undo-turn",
+            "Undo this turn…",
+            Kind::Secondary,
+            Size::Lg,
+            t,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.plan_turn(cx)));
         let count = since_count(moment);
         let remove = timeline.remove;
         let any_new = !moment.since.added.is_empty();
@@ -856,6 +929,7 @@ impl Workspace {
             .h(px(FOOTER))
             .px(px(S16))
             .child(div().flex_1().min_w_0().children(remove_box))
+            .when(ends_turn, |el| el.child(undo_turn))
             .when(count > 0, |el| el.child(restore));
         div()
             .flex()
@@ -880,7 +954,10 @@ impl Workspace {
             return div();
         };
         let now = SystemTime::now();
-        let title = format!("Restore to {}", clock(wall(moment.snapshot.at), now));
+        let title = match timeline.undoing_turn {
+            true => "Undo this turn".to_string(),
+            false => format!("Restore to {}", clock(wall(moment.snapshot.at), now)),
+        };
         let top = div()
             .flex()
             .flex_col()

@@ -173,7 +173,7 @@ impl Store {
         self.plan_locked(snapshot, pick, remove, options)
     }
 
-    fn plan_locked(
+    pub(super) fn plan_locked(
         &self,
         id: &str,
         pick: &Pick,

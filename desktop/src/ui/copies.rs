@@ -115,6 +115,7 @@ impl Workspace {
             Ok(taken) => {
                 self.keeper.failing.remove(&kept.folder);
                 self.tripwire_kept(&kept.folder, kept.began, taken.snapshot(), cx);
+                self.receipt_kept(&kept.folder, taken.snapshot(), cx);
                 let new = matches!(taken, Taken::New(_));
                 // The first copy kept gets a tip; the next frame shows it.
                 self.onboarding_kept(new, &kept.folder);

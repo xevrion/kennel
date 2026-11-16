@@ -95,6 +95,8 @@ impl Event {
         match (self.what, &self.detail) {
             (What::Waiting, Some(asks)) => asks.clone(),
             (What::CutOff, Some(doing)) => format!("cut off while {doing}"),
+            // The turn's receipt (receipt.rs).
+            (What::Finished, Some(receipt)) => format!("finished: {receipt}"),
             (what, _) => what.label(),
         }
     }
@@ -878,6 +880,18 @@ mod tests {
         a.detail(3, What::CutOff, "running cargo test".into());
         assert_eq!(a.listed()[0].label(), "cut off while running cargo test");
         assert_eq!(a.unread(), 3);
+        // A finished turn's receipt follows once its copies are compared.
+        a.detail(
+            1,
+            What::Finished,
+            "2 changed · ran cargo test · 3 min".into(),
+        );
+        let listed = a.listed();
+        let finished = listed.iter().find(|e| e.what == What::Finished).unwrap();
+        assert_eq!(
+            finished.label(),
+            "finished: 2 changed · ran cargo test · 3 min"
+        );
     }
 
     #[test]

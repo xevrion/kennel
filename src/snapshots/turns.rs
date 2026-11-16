@@ -1,0 +1,93 @@
+//! One agent turn, between the copy taken as it went to work and the one
+//! taken as it ended (Why::TurnEnded): what it changed, for the turn's
+//! receipt, and undoing only that. "Undo this turn" puts back, from the
+//! turn's first copy, only the paths that differ between the two copies,
+//! and of those only the ones still as the turn left them. A path changed
+//! again since, by you or another agent, is listed and left alone. What
+//! another tab changed in the same folder during the turn is in the turn's
+//! copies too, so it counts as the turn's: the copies can't tell who wrote
+//! a file.
+
+use super::restore::Pick;
+use super::walk::Files;
+use super::{Diff, Error, Options, Plan, Snapshot, Store, Why, diff};
+
+pub struct TurnPlan {
+    // A restore from the turn's first copy of only what the turn changed.
+    pub plan: Plan,
+    // What the turn changed, its first copy to its last.
+    pub turn: Diff,
+    // Paths the turn changed that changed again since.
+    pub changed_since: Vec<String>,
+}
+
+// Why a path the turn changed is left out of its undo.
+pub const CHANGED_SINCE: &str = "changed since the turn ended";
+
+impl Store {
+    // The copy the turn that `end` ended began from: the newest older copy
+    // taken as the same session (or, with none, the same tab) started or
+    // went to work. None when the turn's first copy is gone, or another
+    // turn of that session ended in between, which means it was never
+    // taken.
+    pub fn turn_start(&self, end: &Snapshot) -> Option<Snapshot> {
+        let ours = |s: &Snapshot| match (&end.label.session, &s.label.session) {
+            (Some(a), Some(b)) => a == b,
+            _ => end.label.tab.is_some() && s.label.tab == end.label.tab,
+        };
+        let list = self.list();
+        let at = list.iter().position(|s| s.id == end.id)?;
+        for s in &list[at + 1..] {
+            if !ours(s) {
+                continue;
+            }
+            if s.label.why == Why::TurnEnded {
+                return None;
+            }
+            if s.label.why.starts_turn() {
+                return Some(s.clone());
+            }
+        }
+        None
+    }
+
+    // What changed from copy `start` to copy `end`.
+    pub fn turn_diff(&self, start: &Snapshot, end: &Snapshot) -> Result<Diff, Error> {
+        Ok(diff(&self.files(start)?, &self.files(end)?))
+    }
+
+    // What undoing the turn from copy `start` to copy `end` does: a plan
+    // to restore from `start` the paths the turn changed that are still as
+    // `end` has them, removing those it added. The others are in the
+    // plan's `blocked`, with CHANGED_SINCE.
+    pub fn turn_plan(&self, start: &str, end: &str, options: &Options) -> Result<TurnPlan, Error> {
+        let _lock = self.lock()?;
+        let before = self.files(&self.get(start)?)?;
+        let after = self.files(&self.get(end)?)?;
+        let turn = diff(&before, &after);
+        let now: Files = match self.folder.is_dir() {
+            true => self.current_locked(options)?.files,
+            false => Files::new(),
+        };
+        let (mut undo, mut since) = (Vec::new(), Vec::new());
+        for path in turn.changed.iter().chain(&turn.added).chain(&turn.deleted) {
+            let same = match (after.get(path), now.get(path)) {
+                (Some(then), Some(now)) => then.same(now),
+                (None, None) => true,
+                _ => false,
+            };
+            match same {
+                true => undo.push(path.clone()),
+                false => since.push(path.clone()),
+            }
+        }
+        let mut plan = self.plan_locked(start, &Pick::Paths(undo), true, options)?;
+        plan.blocked
+            .extend(since.iter().map(|p| (p.clone(), CHANGED_SINCE.to_string())));
+        Ok(TurnPlan {
+            plan,
+            turn,
+            changed_since: since,
+        })
+    }
+}

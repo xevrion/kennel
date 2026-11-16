@@ -28,6 +28,7 @@ mod procs;
 mod profile;
 mod pty;
 mod queue;
+mod receipt;
 mod resume_at;
 mod runaway;
 mod spend;

@@ -274,6 +274,14 @@ impl Keeper {
             let there_holds = there.job.holds;
             if !job.holds && there.job.holds && there.besides.is_none() {
                 there.besides = Some((job.label, job.asked));
+            } else if job.label.why == Why::TurnEnded
+                && !there_holds
+                && there.job.label.why == Why::StillWorking
+            {
+                // Not begun yet, so it will see the folder as the turn left
+                // it: it marks the turn's end instead.
+                there.job.label = job.label;
+                there.job.asked = job.asked;
             } else if urgent(&job)
                 && !there_holds
                 && let Some(mut waiting) = queue.jobs.remove(at)
@@ -684,14 +692,18 @@ pub fn covers(tab: &Tab, home: &Path) -> bool {
 }
 
 // The copy a tab's status going from `before` to `now` asks for: one as
-// its agent goes to work. Read from its output (kennel::signs), a turn is
-// known only seconds after it began, so that copy is the folder while it
-// worked, not before.
+// its agent goes to work, and one as it stops, for the turn's receipt and
+// its undo (kennel::snapshots::turns). Read from its output
+// (kennel::signs), a turn is known only seconds after it began, so that
+// copy is the folder while it worked, not before.
 pub fn turn_copy(before: Activity, now: Told) -> Option<Why> {
     match now {
         (Activity::Working, _) if before == Activity::Working => None,
         (Activity::Working, None) => Some(Why::Working),
         (Activity::Working, Some(_)) => Some(Why::StillWorking),
+        // Only a turn the CLI reported itself has a first copy from before
+        // it, which its receipt and undo start from.
+        (_, None) if before == Activity::Working => Some(Why::TurnEnded),
         _ => None,
     }
 }
@@ -712,16 +724,10 @@ pub fn label(tab: &Tab, why: Why) -> Label {
 pub fn before_command(tab: &Tab, command: &str, ran: bool) -> Label {
     Label {
         late: ran,
-        command: Some(kennel::text::fit(
-            &kennel::text::mask_secrets(command),
-            COMMAND_CHARS,
-        )),
+        command: Some(crate::tripwire::shown(command)),
         ..label(tab, Why::BeforeCommand)
     }
 }
-
-// How much of a command a copy's label keeps.
-const COMMAND_CHARS: usize = 80;
 
 // "Before claude in api-fix started", for the timeline.
 pub fn describe(snapshot: &Snapshot) -> String {
@@ -740,6 +746,7 @@ pub fn describe(snapshot: &Snapshot) -> String {
         Why::StillWorking => format!("While {who} worked"),
         Why::BeforeRestore => "Before a restore".into(),
         Why::BeforeUndo => "Before undoing a restore".into(),
+        Why::TurnEnded => format!("After {who} finished a turn"),
         Why::BeforeCommand => {
             let command = label.command.as_deref().unwrap_or("a command");
             match label.late {
@@ -960,6 +967,29 @@ mod tests {
             (first.job.folder.as_path(), first.job.label.why),
             (b, Why::Working)
         );
+    }
+
+    #[test]
+    fn a_turn_ending_while_a_working_copy_waits_makes_that_copy_its_end() {
+        let (a, b) = (Path::new("/a"), Path::new("/b"));
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(1, a)), Asked::Queued);
+        let mut still = working(2, b);
+        still.label.why = Why::StillWorking;
+        assert_eq!(keeper.keep(still), Asked::Queued);
+        let mut ended = working(2, b);
+        ended.label.why = Why::TurnEnded;
+        assert_eq!(keeper.keep(ended), Asked::Joined);
+        let (_, _) = next_job(&keeper);
+        let (second, _) = next_job(&keeper);
+        assert_eq!(second.job.label.why, Why::TurnEnded);
+        // Another agent's turn mark keeps its own.
+        let mut keeper = idle();
+        assert_eq!(keeper.keep(working(1, a)), Asked::Queued);
+        let mut ended = working(2, a);
+        ended.label.why = Why::TurnEnded;
+        assert_eq!(keeper.keep(ended), Asked::Joined);
+        assert_eq!(next_job(&keeper).0.job.label.why, Why::Working);
     }
 
     #[test]
@@ -1863,10 +1893,14 @@ mod tests {
             turn_copy(Idle, (Working, Some(Source::Output))),
             Some(Why::StillWorking)
         );
-        // Only going to work asks for one.
+        // Read from output, only going to work asks for one.
         assert_eq!(turn_copy(Working, (Working, Some(Source::Output))), None);
         assert_eq!(turn_copy(Working, (Idle, Some(Source::Output))), None);
         assert_eq!(turn_copy(Idle, (Blocked, Some(Source::Bell))), None);
+        // A turn the CLI reported ends with a copy of its own.
+        assert_eq!(turn_copy(Working, (Idle, None)), Some(Why::TurnEnded));
+        assert_eq!(turn_copy(Working, (Blocked, None)), Some(Why::TurnEnded));
+        assert_eq!(turn_copy(Idle, (Blocked, None)), None);
     }
 
     #[test]

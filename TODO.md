@@ -366,6 +366,21 @@ checked 2026-10-20)
       and runs (`scripts/check.sh --all`); undo's full disk and case-blind
       tests on Linux, since the copy goes through the keeper's queue; how
       often the half-second reads cost CPU with ten tabs at work.
+- [ ] **Turn receipts, the rest** (M): built on a branch
+      (snapshots/turns.rs, receipt.rs, ui/receipts.rs): a copy as each
+      claude or codex turn ends, a receipt on the inbox row and the copy, and
+      "Undo this turn…" in the timeline. Tested on a Mac: the turn's plan
+      and restore in throwaway folders, a property test of two sessions
+      interleaving turns in one folder, facts::turn on a fixture. Left: the
+      turn's share of the 5-hour window in the receipt (the design asked for
+      it; share::Book::spent_by is the place); the start-up digest and
+      grouping the timeline's copies by turn; a key for "Undo this turn"
+      (a click only now) and screenshots of the receipt, the button and the
+      preview; a real claude and codex turn, a turn that asks for permission
+      mid-way (each stop starts a new turn now); Linux and Windows runs;
+      undo's full disk and case-blind tests on Linux with the new copy at
+      each turn's end; whether a copy at every turn's end costs too much on
+      a big folder with many short turns.
 - [ ] **Git refs in undo, the rest** (S): built on a branch
       (src/snapshots/refs.rs): each copy notes the branches and the stash,
       the timeline lists what moved back, was deleted or dropped, and "Bring
