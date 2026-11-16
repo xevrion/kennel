@@ -35,7 +35,7 @@ const THREE = [
     keys: null,
     title: "Brake the tab eating your limit",
     Scene: BrakeScene,
-    text: "See each tab's share of your usage, and stop it when it hits the cap you set.",
+    text: "See each tab's share of your usage, and stop it when it hits the cap you set. Experimental: tested with stand-in agents, not yet on a real claude run.",
   },
 ] as const;
 

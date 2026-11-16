@@ -41,7 +41,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "Can the brake stop a tab before the window runs out?",
-        a: "A tab's brake stops it at its share of the window: esc first, then sleep. While an agent works, the forecast says when your 5-hour window runs out at the pace of the last 15 minutes, once the percentage has grown at least 3 points, if that is before it resets. The forecast only says so; it never stops a tab. Two settings, off unless you turn them on, do stop tabs: one keeps the end of the window for the tab you're in, and one stops a tab whose agent fails the same call the same way in 8 turns in a row with nothing else between, never one that sleeps between tries. Those two are tested on hand-written transcripts and the forecast only in unit tests, not yet on a running agent.",
+        a: "The brake is experimental: it is tested with stand-in agents that burn tokens on a schedule, not yet on a real claude run. A tab's brake stops it at its share of the window: esc first, then sleep. While an agent works, the forecast says when your 5-hour window runs out at the pace of the last 15 minutes, once the percentage has grown at least 3 points, if that is before it resets. The forecast only says so; it never stops a tab. Two settings, off unless you turn them on, do stop tabs: one keeps the end of the window for the tab you're in, and one stops a tab whose agent fails the same call the same way in 8 turns in a row with nothing else between, never one that sleeps between tries. Those two are tested on hand-written transcripts and the forecast only in unit tests, not yet on a running agent.",
     },
     {
         q: "Which agents does it work with?",

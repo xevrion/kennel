@@ -33,7 +33,7 @@
   <img src="docs/undo.gif" alt="An agent in a kennel tab runs rm -rf src and the folder is gone; alt+shift+u shows what changed and restores all 22 files" width="100%" />
   <p align="center">
     <sub>An agent ran <code>rm -rf src</code>. <code>alt+shift+u</code> shows what changed since kennel's
-    last copy, previews the restore, and brings every file back.</sub>
+    last copy, previews the restore, and brings all 22 files back.</sub>
   </p>
 </div>
 
@@ -86,8 +86,10 @@ did. Three things stand on that, with no hooks and nothing installed into your a
   lists them under "Removed or changed here".
   `kennel-desktop log` lists what every session did in a project, newest first, like
   `git log`.
-- **Brake the tab eating your limit** (the tab menu). Every claude and codex tab shows its share
-  of your 5-hour and weekly use, worked out from the token counts in its own session file.
+- **Brake the tab eating your limit** (experimental, the tab menu). So far it is tested with
+  stand-in agents that burn tokens on a schedule, not yet on a real claude run. Every claude
+  and codex tab shows its share of your 5-hour and weekly use, worked out from the token
+  counts in its own session file.
   Set a brake on a tab ("stop at 20% of my window"), or one for while you're away, and kennel
   stops that tab at its share: esc first, then sleep. Waking it resumes the same session. A
   session from a version whose token counts kennel can't fully read gets no share, rather
