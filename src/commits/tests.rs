@@ -1122,6 +1122,79 @@ fn your_deletion_of_a_copy_beside_a_line_a_session_changed_stays_yours() {
 }
 
 #[test]
+fn your_deletion_of_a_line_a_session_took_out_and_put_back_never_goes_in_its_commit() {
+    let mut f = Fixture::new();
+    let base = "a\nB\nc\n";
+    let Some(repo) = repo(&f, &[("a.rs", base)]) else {
+        return;
+    };
+    let versions = [base, "a\nc\n", base, "a\nB\nX\nc\n"];
+    turns(&mut f, &repo, "aaaa-0001", "add x", "a.rs", &versions);
+    // You took `B` out by hand, so Git sees `B` turned into `X`.
+    write(&repo, "a.rs", "a\nX\nc\n");
+    let err = planned(&f, &repo).unwrap_err();
+    let Problem::Tangled(t) = &err else {
+        panic!("{err:?}");
+    };
+    assert_eq!((t[0].path.as_str(), t[0].line), ("a.rs", 2));
+    assert_eq!(t[0].authors, ["claude aaaa-000", "no session"]);
+    assert_eq!(subjects(&repo), ["base"]);
+}
+
+#[test]
+fn a_session_that_took_out_one_of_two_equal_lines_gets_the_change_git_lines_up_on_the_other() {
+    let mut f = Fixture::new();
+    let base = "a\n}\n}\n";
+    let Some(repo) = repo(&f, &[("a.rs", base)]) else {
+        return;
+    };
+    let done = "a\nX\n}\n";
+    let versions = [base, "a\nX\n}\n}\n", done];
+    turns(&mut f, &repo, "aaaa-0001", "add x", "a.rs", &versions);
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(shape(&plan), [(Some("aaaa-0001"), vec!["a.rs"])]);
+    commit(&plan, None).unwrap();
+    assert_eq!(out(&repo, &["show", "HEAD:a.rs"]), done);
+    assert_eq!(subjects(&repo), ["Add x", "base"]);
+}
+
+#[test]
+fn a_sessions_deletion_of_a_repeated_line_goes_in_its_commit() {
+    let mut f = Fixture::new();
+    let base = "fn a() {\n    x();\n}\n}\n";
+    let Some(repo) = repo(&f, &[("a.rs", base)]) else {
+        return;
+    };
+    let done = "fn a() {\n    y();\n}\n";
+    let versions = [base, "fn a() {\n    y();\n}\n}\n", done];
+    turns(&mut f, &repo, "aaaa-0001", "call y", "a.rs", &versions);
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(shape(&plan), [(Some("aaaa-0001"), vec!["a.rs"])]);
+    commit(&plan, None).unwrap();
+    assert_eq!(out(&repo, &["show", "HEAD:a.rs"]), done);
+    assert_eq!(subjects(&repo), ["Call y", "base"]);
+}
+
+#[test]
+fn your_deletion_of_a_repeated_line_beside_a_sessions_change_stays_yours() {
+    let mut f = Fixture::new();
+    let base = "fn a() {\n    x();\n}\n}\n";
+    let Some(repo) = repo(&f, &[("a.rs", base)]) else {
+        return;
+    };
+    let mine = "fn a() {\n    y();\n}\n}\n";
+    turns(&mut f, &repo, "aaaa-0001", "call y", "a.rs", &[base, mine]);
+    write(&repo, "a.rs", "fn a() {\n    y();\n}\n");
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(
+        shape(&plan),
+        [(Some("aaaa-0001"), vec!["a.rs"]), (None, vec!["a.rs"])]
+    );
+    commit(&plan, None).unwrap();
+    assert_eq!(out(&repo, &["show", "HEAD~1:a.rs"]), mine);
+}
+
+#[test]
 fn a_tangle_names_the_session_that_took_the_line_out() {
     let mut f = Fixture::new();
     let base = "x\ny\nz\n";

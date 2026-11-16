@@ -313,8 +313,20 @@ fn plan_with(
         let mut pieces = Vec::new();
         // Asked of git only for a file with lines taken out.
         let mut from: Option<i64> = None;
-        for (range, at) in hunks(&old, &now) {
+        let changes = hunks(&old, &now);
+        for (i, (range, at)) in changes.iter().cloned().enumerate() {
+            let before = i.checked_sub(1).map(|j| &changes[j]);
+            let after = changes.get(i + 1);
             let taken = Taken {
+                now: &now,
+                old_around: (
+                    before.map_or(0, |(r, _)| r.end),
+                    after.map_or(old.len(), |(r, _)| r.start),
+                ),
+                new_around: (
+                    before.map_or(0, |(_, a)| a.end),
+                    after.map_or(now.len(), |(_, a)| a.start),
+                ),
                 lines: &old[range.clone()],
                 put: &now[at.clone()],
                 within: &old,
@@ -706,6 +718,12 @@ struct Taken<'a> {
     start: usize,
     // Edits from before this, in unix milliseconds, may be in HEAD already.
     since: i64,
+    // All of the file as it is now, and the lines from the hunk before to
+    // the hunk after, in HEAD's file and in this one: Git may line a change
+    // up against any of the equal lines there.
+    now: &'a [String],
+    old_around: (usize, usize),
+    new_around: (usize, usize),
 }
 
 // One author's share of a hunk: the lines it takes out and the lines it
@@ -863,7 +881,21 @@ fn deletion(index: &Index, file: &Path, taken: Taken, old: Range<usize>) -> Part
         put: &[],
         ..taken
     };
-    let who = taker(index, file, alone, false);
+    // A line that is in HEAD's file more than once, a second `}`, is still
+    // the session's to take out when its edits, replayed, took out just the
+    // lines this hunk does (see `took_all`).
+    let who = taker(index, file, alone, false).or_else(|| {
+        if old.len() < taken.lines.len() {
+            return None;
+        }
+        let (top, rel) = index.place(file)?;
+        let mut sessions = (index.edits().iter())
+            .filter(|e| e.rel == rel && e.top == top && !e.carried() && e.at >= taken.since)
+            .map(|e| e.session)
+            .collect::<BTreeSet<usize>>()
+            .into_iter();
+        sessions.find(|&s| took_all(index, file, taken, s))
+    });
     Part {
         who,
         edit: who.and_then(|s| last_edit(index, s, file)),
@@ -931,9 +963,9 @@ fn taker(index: &Index, file: &Path, taken: Taken, beside: bool) -> Option<usize
     (who.len() == 1).then(|| who.into_iter().next()).flatten()
 }
 
-// Whether session `s`'s edits, taken together, took out each of the lines:
-// the very lines of HEAD's file the hunk takes out, not other copies of
-// them. Two edits of neighbouring lines, or a line it changed and then
+// Whether session `s`'s edits, taken together, made the change the hunk
+// makes: they took out lines of HEAD's file there, not other copies of
+// them, and left those lines just as they are now. Two edits of neighbouring lines, or a line it changed and then
 // changed again, show up in Git as one change that no single edit made.
 // The edits of this checkout after the file's last commit are replayed on
 // HEAD's file, which follows each of its lines by place, so a line put in
@@ -997,7 +1029,68 @@ fn took_all(index: &Index, file: &Path, taken: Taken, s: usize) -> bool {
             _ => return false,
         }
     }
-    (taken.start..taken.start + taken.lines.len()).all(|n| by[n] == Some(s))
+    // What the edits left has to be the file as it is now from the hunk
+    // before to the hunk after: a line the session put back and you took
+    // out again would otherwise leave its own change looking like the one
+    // Git shows. Every line of HEAD's file there that the edits took out
+    // has to be the session's. Which of two equal lines went is the edits'
+    // say, not Git's: a `}` taken out below another is the same change as
+    // the one above it.
+    let (from, to) = taken.old_around;
+    let Some(left) = left_as_now(&copy, taken.now, taken.new_around) else {
+        return false;
+    };
+    let kept: BTreeSet<usize> = copy[left].iter().filter_map(|(_, n)| *n).collect();
+    kept.iter().all(|n| (from..to).contains(n))
+        && (from..to).all(|n| kept.contains(&n) || by[n] == Some(s))
+}
+
+// Where the lines `around` of the file as it is now are in `copy`, what
+// the replay in `took_all` left, when they are all there, together and
+// unchanged, and reach an end of `copy` when they reach that end of the
+// file.
+fn left_as_now(
+    copy: &[(&str, Option<usize>)],
+    now: &[String],
+    (from, to): (usize, usize),
+) -> Option<Range<usize>> {
+    let bare = |l: &str| l.trim_end_matches(['\n', '\r']).to_string();
+    let left: Vec<String> = copy.iter().map(|(l, _)| bare(l)).collect();
+    let now: Vec<String> = now.iter().map(|l| bare(l)).collect();
+    if from == to {
+        return (left.is_empty() && now.is_empty()).then_some(0..0);
+    }
+    let deadline = std::time::Instant::now() + DIFF_TIME;
+    let mut found: Option<Range<usize>> = None;
+    let ops = similar::capture_diff_slices_deadline(Algorithm::Myers, &left, &now, Some(deadline));
+    for op in ops {
+        let (tag, a, b) = op.as_tag_tuple();
+        // Lines only `copy` has touch `around` when they are between two of
+        // its lines.
+        let touches = if b.is_empty() {
+            from < b.start && b.start < to
+        } else {
+            b.start < to && b.end > from
+        };
+        if !touches {
+            continue;
+        }
+        if tag != DiffTag::Equal {
+            return None;
+        }
+        let start = a.start + from.max(b.start) - b.start;
+        let end = a.start + to.min(b.end) - b.start;
+        match &mut found {
+            Some(r) if r.end == start => r.end = end,
+            Some(_) => return None,
+            None => found = Some(start..end),
+        }
+    }
+    let found = found?;
+    let whole = found.len() == to - from
+        && (from > 0 || found.start == 0)
+        && (to < now.len() || found.end == left.len());
+    whole.then_some(found)
 }
 
 fn holds(lines: &[&str], run: &[&str]) -> bool {

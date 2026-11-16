@@ -211,11 +211,13 @@ The first release. Everything below is new.
   didn't take out went (other than beside the ones it replaced), it commits nothing and says
   where, naming the session that took them out if one did. A session's lines go in its commit
   with the lines they replaced when one edit put them in their place, or when its edits, one
-  or several, took out those very lines, not other copies of them, after the file's last
-  commit, each edit made on the file just as the edits before it left it, as Claude recorded
-  it, so nothing was changed by hand between them. A line taken out on its own goes to a
-  session only when it took that line out after the file's last commit, no edit put it back
-  since, and the line is in the committed file once. Commits are signed when `commit.gpgsign` is
+  or several, took out those very lines (or an equal one beside them), not other copies of
+  them, after the file's last commit, and left the lines there just as they are now, each edit
+  made on the file just as the edits before it left it, as Claude recorded it, so nothing was
+  changed by hand between them or after. A line taken out on its own goes to a session only
+  when it took that line out after the file's last commit, no edit put it back since, and the
+  line is in the committed file once, or when its edits, checked the same way, took out just
+  that line there. Commits are signed when `commit.gpgsign` is
   set, and while another Git command holds the index nothing is committed. `--dry-run` only
   shows the plan. Tried only on a Mac, in throwaway repositories, so far.
 - `kennel-desktop lsp` is a language server: hover a line to see which session wrote it and
