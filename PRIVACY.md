@@ -299,9 +299,9 @@ belong to Claude and Codex.
   time Settings › Editor opens. The answers stay in memory only, and kennel never lists what
   else is installed. The editor's command you pick is saved in `desktop.json`.
 - **The files a codex tab's programs hold open, on Linux and macOS**: the paths only, read
-  from the system for the tab's own processes, a few times while a new codex tab looks for its
-  session and once each time a codex tab starts working, to find the rollout its codex
-  writes. Everything but that rollout's path is dropped at once; nothing is stored but the
+  from the system for the tab's own processes, every 2 seconds for up to 30 seconds while a
+  new codex tab looks for its session, and for a codex tab that has one, at most once every
+  2 seconds while codex says it is working, to find the rollout its codex writes. Everything but that rollout's path is dropped at once; nothing is stored but the
   session id it names.
 
 kennel never writes to `~/.claude`, `~/.codex` or any other tool's files, never installs

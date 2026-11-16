@@ -1481,13 +1481,11 @@ impl Workspace {
     }
 
     // What you would type in another terminal to get this session back,
-    // with the folder's variables in front.
+    // with the folder's variables, or the session's account, in front
+    // (Kennel::resume_elsewhere).
     fn resume_command(&self, index: usize) -> String {
         let spec = &self.kennel.tabs[index].spec;
-        let vars = self.kennel.vars(spec.folder.as_deref());
-        let Ok((launch, _)) =
-            launch::for_tab(spec, &self.kennel.agents, &vars, &self.kennel.home, false)
-        else {
+        let Some((vars, launch)) = self.kennel.resume_elsewhere(index) else {
             return String::new();
         };
         let mut words: Vec<String> = vars

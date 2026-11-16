@@ -40,19 +40,15 @@ pub struct Run {
     // What the view's output is watched for (ui/watch.rs), said here for
     // the row and the menu. It goes with the run, as the view's watch does.
     pub watching: Option<Watching>,
-    // The tab's program, whose open files say which rollout a codex tab
-    // writes (Lookups::look_up).
-    pub pid: Option<u32>,
     _events: Subscription,
 }
 
 impl Run {
-    pub fn new(view: Entity<TerminalView>, events: Subscription, pid: Option<u32>) -> Run {
+    pub fn new(view: Entity<TerminalView>, events: Subscription) -> Run {
         Run {
             view,
             started: false,
             watching: None,
-            pid,
             _events: events,
         }
     }
@@ -211,6 +207,10 @@ pub struct Tab {
     // its codex holds open, which /new and /resume change: once, soon after
     // each time it starts working (look_again).
     recheck: Option<Instant>,
+    // Its running program, whose open files say which rollout a codex tab
+    // writes (Lookups::look_up). Only while it runs: launched sets it and
+    // stop clears it.
+    pid: Option<u32>,
     title_due: Option<Instant>,
     // Why it failed to start, when that is its session being under another
     // account than its folder gives it now (Kennel::launch).
@@ -256,6 +256,7 @@ impl Tab {
             grid: None,
             discovery: None,
             recheck: None,
+            pid: None,
             title_due: None,
             moved: None,
         }
@@ -348,8 +349,15 @@ impl Tab {
         }
     }
 
-    pub fn launched(&mut self, run: Run, now: Instant) {
+    pub fn launched(&mut self, run: Run, pid: Option<u32>, now: Instant) {
         self.status = Status::Running(run);
+        self.began(pid, now);
+    }
+
+    // What starting its program sets besides the terminal view, apart so
+    // the tests can start a tab without a window.
+    fn began(&mut self, pid: Option<u32>, now: Instant) {
+        self.pid = pid;
         self.quiet_since = now;
         self.slept = None;
         self.title_due = Some(now);
@@ -370,6 +378,7 @@ impl Tab {
         self.asked = None;
         self.discovery = None;
         self.recheck = None;
+        self.pid = None;
         self.title_due = None;
     }
 }
@@ -611,6 +620,10 @@ impl Kennel {
             tab.title_due = Some(now);
             kennel.tabs.push(tab);
         }
+        // Tabs already off their account when kennel last stopped were
+        // said to be then, and their cards say it again when they wake;
+        // the first save must not say they just moved.
+        kennel.newly_off_account();
         // Several files can be broken at once, and each warning says where
         // its file went.
         let warnings: Vec<String> = warning
@@ -649,6 +662,24 @@ impl Kennel {
         })
     }
 
+    // The command that resumes the tab in another terminal, with the
+    // variables to put in front of it (ui/menu.rs, resume_command): its
+    // folder's, but for a tab moved off its session's account, that
+    // account's. With the folder's alone, claude would start a blank
+    // session under the same id, which the tab would then resume in place
+    // of its conversation.
+    pub fn resume_elsewhere(&self, index: usize) -> Option<(Vec<(String, String)>, Launch)> {
+        let spec = &self.tabs.get(index)?.spec;
+        let mut vars = self.vars(spec.folder.as_deref());
+        if let Some(moved) = self.moved(index) {
+            let var = account_var(spec.provider);
+            vars.retain(|(key, _)| key != var);
+            vars.push((var.to_string(), moved.account.display().to_string()));
+        }
+        let (launch, _) = launch::for_tab(spec, &self.agents, &vars, &self.home, false).ok()?;
+        Some((vars, launch))
+    }
+
     // The first place in the sidebar whose tabs run under `account`.
     fn account_place(&self, provider: Provider, account: &Path) -> Option<Group> {
         let fits = |folder: Option<&str>| {
@@ -666,7 +697,10 @@ impl Kennel {
     // What a tab moved off its session's account says when it won't wake.
     fn moved_text(&self, index: usize, moved: &Moved) -> String {
         let at = tilde(&moved.account, &self.home);
-        let codex = self.tabs.get(index).map(|t| t.spec.provider) == Some(Provider::Codex);
+        let provider = self
+            .tabs
+            .get(index)
+            .map_or(Provider::Claude, |t| t.spec.provider);
         match &moved.back {
             Some(Group::In(id)) => {
                 let name = self.folder(id).map(|f| f.name.clone()).unwrap_or_default();
@@ -678,11 +712,7 @@ impl Kennel {
                 "This session is in {at}. Move the tab out of its folder, or start a new session."
             ),
             None => {
-                let var = if codex {
-                    "CODEX_HOME"
-                } else {
-                    "CLAUDE_CONFIG_DIR"
-                };
+                let var = account_var(provider);
                 format!(
                     "This session is in {at}, and no folder points there now. Set a folder's {var} to it and move the tab there, or start a new session."
                 )
@@ -2233,9 +2263,11 @@ impl Kennel {
         else {
             return false;
         };
+        // The look reads its codex's open files, so it needs a program to
+        // read them from, which only a running tab has.
         let follows = tab.spec.provider == Provider::Codex
             && tab.spec.session.is_some()
-            && tab.running()
+            && tab.pid.is_some()
             && tab.recheck.is_none();
         match &mut tab.discovery {
             Some(d) if !d.looking() => {
@@ -2469,7 +2501,7 @@ impl Kennel {
                     hold,
                     codex,
                     recheck,
-                    pid: tab.run().and_then(|run| run.pid),
+                    pid: tab.pid,
                 });
             }
         }
@@ -2575,6 +2607,14 @@ fn placed(
         .unwrap_or_else(|| placed.iter().filter(|s| rank(s) <= goal).count());
     placed.insert(at, spot);
     placed
+}
+
+// The variable that points claude or codex at an account (launch::Roots).
+fn account_var(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Codex => "CODEX_HOME",
+        _ => "CLAUDE_CONFIG_DIR",
+    }
 }
 
 pub struct Lookups {
@@ -2686,10 +2726,13 @@ impl Lookups {
     // open. A codex tab's own codex holds its rollout open, which tells it
     // apart from one another tab or a terminal started in the same folder
     // at the same moment; only where that can't be read does a new tab go
-    // by time (launch::discover_codex). Every tab's own rollout is taken
-    // first, so the ones left to go by time have fewer to choose from.
+    // by time (launch::discover_codex). A tab whose files could be read but
+    // that holds no rollout yet waits for its codex to open one: by time,
+    // with the other tabs' rollouts taken, a codex in a terminal there
+    // could look like its only match.
     fn look_up_with(mut self, open_files: impl Fn(u32) -> Option<Vec<PathBuf>>) -> Vec<Found> {
         let mut held: HashMap<u64, String> = HashMap::new();
+        let mut read: HashSet<u64> = HashSet::new();
         for job in &self.jobs {
             if job.provider != Provider::Codex || (job.codex.is_none() && !job.recheck) {
                 continue;
@@ -2697,6 +2740,7 @@ impl Lookups {
             let Some(open) = job.pid.and_then(&open_files) else {
                 continue;
             };
+            read.insert(job.tab);
             if let Some(id) = launch::codex_held(&job.roots, &open, &self.taken) {
                 self.taken.push(id.clone());
                 held.insert(job.tab, id);
@@ -2711,6 +2755,7 @@ impl Lookups {
                 session = Some(id);
                 discovered = true;
             } else if let Some(since) = job.codex
+                && !read.contains(&job.tab)
                 && let Some(id) = launch::discover_codex(roots, &job.cwd, since, &self.taken)
             {
                 self.taken.push(id.clone());
@@ -6216,5 +6261,139 @@ mod tests {
             k.tabs[0].spec.session.as_deref(),
             Some("c0dec0de-0000-4000-8000-000000000003")
         );
+    }
+
+    #[test]
+    fn a_moved_tabs_resume_command_resumes_it_in_the_account_its_session_is_in() {
+        let home = tempfile::tempdir().unwrap();
+        let (mut k, folder, id) = acme(home.path());
+        let account = home.path().join(".claude-acme").display().to_string();
+        let var = |vars: &[(String, String)]| -> Vec<String> {
+            (vars.iter())
+                .filter(|(key, _)| key == "CLAUDE_CONFIG_DIR")
+                .map(|(_, value)| value.clone())
+                .collect()
+        };
+        assert!(k.place(id, Group::Loose(None), None));
+        let (vars, launch) = k.resume_elsewhere(k.index_of(id).unwrap()).unwrap();
+        assert_eq!(var(&vars), std::slice::from_ref(&account));
+        assert_eq!(launch.args, ["--resume", ACME_ID]);
+        // Back in its folder, the folder's own variable, said once.
+        k.place(id, Group::In(folder), None);
+        let (vars, launch) = k.resume_elsewhere(k.index_of(id).unwrap()).unwrap();
+        assert_eq!(var(&vars), [account]);
+        assert_eq!(launch.args, ["--resume", ACME_ID]);
+    }
+
+    #[test]
+    fn a_tab_already_off_its_account_when_kennel_starts_is_not_said_to_have_just_moved() {
+        let home = tempfile::tempdir().unwrap();
+        let (mut k, _, id) = acme(home.path());
+        assert!(k.place(id, Group::Loose(None), None));
+        assert_eq!(k.newly_off_account(), 1);
+        k.save().unwrap();
+        let state = home.path().join("no-state");
+        let (mut k, _) = Kennel::load(state, home.path().into(), "/".into());
+        assert_eq!(k.newly_off_account(), 0);
+        // It still fails with the way back when it wakes.
+        let id = k.tabs[0].id;
+        assert!(wake(&mut k, id).unwrap_err().contains(".claude-acme"));
+    }
+
+    // Two codex tabs started in one folder, their programs `pid` 1 and 2.
+    fn two_codex(home: &Path, work: &Path, now: Instant) -> Kennel {
+        let missing = home.join("no-state");
+        let (mut k, _) = Kennel::load(missing, home.into(), "/".into());
+        for (name, pid) in [("one", 1), ("two", 2)] {
+            let mut tab = spec(name);
+            tab.cwd = work.into();
+            tab.provider = Provider::Codex;
+            k.insert(tab, None);
+            let index = k.tabs.len() - 1;
+            k.tabs[index].began(Some(pid), now);
+        }
+        k
+    }
+
+    // Every tab starts working, and the lookups that are due then run.
+    fn work_and_look(
+        k: &mut Kennel,
+        now: Instant,
+        open: impl Fn(u32) -> Option<Vec<PathBuf>>,
+    ) -> bool {
+        let ids: Vec<u64> = k.tabs.iter().map(|t| t.id).collect();
+        for id in ids {
+            k.set_activity(id, Activity::Idle);
+            k.set_activity(id, Activity::Working);
+            k.look_again(id, now);
+        }
+        let found = k.due(now + DISCOVER_EVERY).look_up_with(open);
+        k.learn(found, now + DISCOVER_EVERY)
+    }
+
+    #[test]
+    fn running_codex_tabs_learn_and_follow_the_rollouts_their_own_programs_hold() {
+        let home = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let now = Instant::now();
+        let mut k = two_codex(home.path(), work.path(), now);
+        let codex = home.path().join(".codex");
+        let stamp = |secs| format!("2999-01-01T00:00:0{secs}.000Z");
+        let one = "c0dec0de-0000-4000-8000-000000000001";
+        let two = "c0dec0de-0000-4000-8000-000000000002";
+        let first = held_rollout(&codex, one, work.path(), &stamp(3));
+        let second = held_rollout(&codex, two, work.path(), &stamp(2));
+        // By time alone the two are one rollout too many for either tab.
+        let open = |pid| match pid {
+            1 => Some(vec![first.clone()]),
+            2 => Some(vec![second.clone()]),
+            _ => None,
+        };
+        assert!(work_and_look(&mut k, now, open));
+        let sessions: Vec<Option<&str>> =
+            (k.tabs.iter()).map(|t| t.spec.session.as_deref()).collect();
+        assert_eq!(sessions, [Some(one), Some(two)]);
+        // After /resume in the first tab, its codex holds another rollout,
+        // and the tab follows it the next time it works.
+        let three = "c0dec0de-0000-4000-8000-000000000003";
+        let resumed = held_rollout(&codex, three, work.path(), &stamp(0));
+        let later = now + Duration::from_secs(10);
+        let open = |pid| match pid {
+            1 => Some(vec![resumed.clone()]),
+            2 => Some(vec![second.clone()]),
+            _ => None,
+        };
+        assert!(work_and_look(&mut k, later, open));
+        assert_eq!(k.tabs[0].spec.session.as_deref(), Some(three));
+        assert_eq!(k.tabs[1].spec.session.as_deref(), Some(two));
+        // A stopped tab has no program to read, so it doesn't look.
+        k.tabs[0].stop();
+        k.tabs[0].activity = Activity::Working;
+        assert!(!k.look_again(k.tabs[0].id, later));
+    }
+
+    #[test]
+    fn a_codex_tab_whose_files_can_be_read_never_takes_a_rollout_by_time() {
+        let home = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let now = Instant::now();
+        let mut k = two_codex(home.path(), work.path(), now);
+        k.remove(k.tabs[1].id);
+        // A codex started in a terminal in the same folder; the tab's own
+        // has opened no rollout yet.
+        let theirs = "c0dec0de-0000-4000-8000-00000000000f";
+        held_rollout(
+            &home.path().join(".codex"),
+            theirs,
+            work.path(),
+            "2999-01-01T00:00:01.000Z",
+        );
+        let nothing = |_| Some(vec![PathBuf::from("/dev/null")]);
+        assert!(!work_and_look(&mut k, now, nothing));
+        assert_eq!(k.tabs[0].spec.session, None);
+        // Where the files can't be read, time is all there is to go by.
+        let later = now + Duration::from_secs(5);
+        assert!(work_and_look(&mut k, later, |_| None));
+        assert_eq!(k.tabs[0].spec.session.as_deref(), Some(theirs));
     }
 }

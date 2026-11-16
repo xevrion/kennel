@@ -627,6 +627,11 @@ commit once it lands and is tried on a real screen.
       it started, so it starts a new session on its next wake and says so.
       Filling `open_files` there needs the process's handle table
       (NtQuerySystemInformation) or the Restart Manager, tried on a PC.
+      The Linux side (`platform/linux/process.rs`, `linux/memory.rs`) has
+      never been built: run `scripts/check.sh` and its test
+      `a_file_a_child_holds_open_is_the_tabs` on Linux, and
+      `desktop/packaging/windows/build.sh clippy` for the Windows stub,
+      before this ships.
 - [ ] **Tasks for an npm claude or codex on Windows refuse too much**: any
       `(` or `)` leaves the task out, so plain ones like "rename foo() to
       bar" have to be typed in the tab. Quoting for cmd's own rules would let

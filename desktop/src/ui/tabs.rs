@@ -205,7 +205,7 @@ impl Workspace {
                     this.on_terminal(id, event, cx);
                 });
                 let pid = view.read(cx).pid();
-                tab.launched(Run::new(view, events, pid), Instant::now());
+                tab.launched(Run::new(view, events), pid, Instant::now());
                 if let Some(screen) = held {
                     self.hold_screen(id, screen, cx);
                 }
