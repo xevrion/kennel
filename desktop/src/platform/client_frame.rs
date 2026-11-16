@@ -44,6 +44,9 @@ pub fn frame(window: &mut Window, look: FrameLook, content: AnyElement) -> AnyEl
         .when(!tiling.bottom, |el| el.pb(inset))
         .when(!tiling.left, |el| el.pl(inset))
         .when(!tiling.right, |el| el.pr(inset))
+        // Moves over the content bubble up to here too, so the one that
+        // leaves a zone redraws and the arrow goes. Nothing inside may stop
+        // them, or the arrow stays over the content until the next redraw.
         .on_mouse_move(move |e, window, cx| {
             let edge = edge_at(e.position, window);
             if cx.try_global::<UnderPointer>().map(|under| under.0) != Some(edge) {
@@ -64,9 +67,6 @@ pub fn frame(window: &mut Window, look: FrameLook, content: AnyElement) -> AnyEl
                 .when(!tiling.left, |el| el.border_l_1())
                 .when(!tiling.right, |el| el.border_r_1())
                 .when(!tiling.is_tiled(), |el| el.shadow(look.shadow))
-                // Inside the window the pointer is the content's, never a
-                // resize arrow.
-                .on_mouse_move(|_, _, cx| cx.stop_propagation())
                 .child(content),
         )
         .child(
