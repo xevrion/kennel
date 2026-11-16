@@ -306,6 +306,11 @@ The first release. Everything below is new.
   that line there. Commits are signed when `commit.gpgsign` is
   set, and while another Git command holds the index nothing is committed. `--dry-run` only
   shows the plan. Tried only on a Mac, in throwaway repositories, so far.
+- `kennel-desktop recover FOLDER` rebuilds files Claude sessions wrote in a project that are
+  gone or differ now, from what each session recorded with its last edit, and only when that
+  checks out byte for byte; the rest are listed with why. They go into a new folder beside the
+  project (`api.recovered-<time>`), never into the project, so it works even where undo kept
+  no copy. Tested on hand-written transcripts on a Mac, not yet on real ones.
 - `kennel-desktop lsp` is a language server: hover a line to see which session wrote it and
   what you had asked, or "unknown" when kennel isn't sure, and open that session in kennel
   from the code lens above it. It is tested by scripted sessions over pipes on a Mac, not yet

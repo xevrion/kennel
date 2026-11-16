@@ -366,6 +366,19 @@ checked 2026-10-20)
       and runs (`scripts/check.sh --all`); undo's full disk and case-blind
       tests on Linux, since the copy goes through the keeper's queue; how
       often the half-second reads cost CPU with ten tabs at work.
+- [ ] **Rebuild from the transcripts, the rest** (M): `kennel-desktop
+      recover FOLDER` built on a branch (edits::Index::rebuild,
+      desktop/src/recover.rs), writing only into a new folder beside the
+      project. Tested on hand-written transcripts and a property test of
+      random edits with damaged records. Left: real claude transcripts of
+      Edit, MultiEdit and Write from several versions, above all whether
+      MultiEdit's outcome logs `edits` and `originalFile` as read here (a
+      MultiEdit without them is refused now); whether Write's logged content
+      is byte for byte what landed on disk (line endings on Windows); the
+      timeline's "12 files newer than this copy can be rebuilt" with a
+      preview, going through restore with its own copy first, which waits
+      for undo's full test bar and a review that tries to break it; Linux
+      and Windows runs; a big history's speed.
 - [ ] **Turn receipts, the rest** (M): built on a branch
       (snapshots/turns.rs, receipt.rs, ui/receipts.rs): a copy as each
       claude or codex turn ends, a receipt on the inbox row and the copy, and

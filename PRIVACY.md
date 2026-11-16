@@ -169,6 +169,11 @@ belong to Claude and Codex.
   it keeps that and what the transcripts said in memory only while the editor runs it, and
   opens no socket and no network connection. Opening a session from it asks the running
   kennel through its doorbell, as `why --open` does.
+- **The same, for `kennel-desktop recover`.** It reads the edits your Claude sessions recorded
+  in the project you name, and for the last edit to each file, the line its outcome is on
+  again, with the whole file in it. It reads the project's files to leave out those that are
+  as rebuilt, and writes only into the new `<folder>.recovered-<time>` folder it makes beside
+  the project, never into the project or the transcripts.
 - **The end of a claude tab's transcript**, its last megabyte at most: when the tab starts
   waiting on you, for the tool call it waits on (the command, the file, the address or the
   question, with anything that looks like a key, a token or a password masked by its

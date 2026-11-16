@@ -85,7 +85,9 @@ did. Three things stand on that, with no hooks and nothing installed into your a
   guard clause held included, with the session and prompt behind each, and "Who wrote this?"
   lists them under "Removed or changed here".
   `kennel-desktop log` lists what every session did in a project, newest first, like
-  `git log`.
+  `git log`, and `kennel-desktop recover FOLDER` rebuilds files claude sessions wrote there
+  that are gone, byte for byte from what they recorded or not at all, into a new folder beside
+  the project.
 - **Brake the tab eating your limit** (the tab menu). Every claude and codex tab shows its share
   of your 5-hour and weekly use, worked out from the token counts in its own session file.
   Set a brake on a tab ("stop at 20% of my window"), or one for while you're away, and kennel

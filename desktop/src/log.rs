@@ -92,7 +92,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> 
 // `--since` as unix milliseconds: a span back from `now`, or the start of a
 // local day. `midnight` turns a day into its first second, by the system's
 // clock rules.
-fn since(
+pub(crate) fn since(
     text: &str,
     now: i64,
     midnight: impl Fn(i32, i32, i32) -> Option<i64>,
@@ -286,7 +286,7 @@ fn resolved(file: &Path) -> PathBuf {
     }
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     ms(SystemTime::now())
 }
 
@@ -703,7 +703,7 @@ fn change(c: &Changed) -> String {
 }
 
 // A time on the local clock, the way a person reads one.
-fn local(ms: i64) -> String {
+pub(crate) fn local(ms: i64) -> String {
     match platform::time::local(ms.div_euclid(1000)) {
         Some(t) => format!(
             "{:04}-{:02}-{:02} {:02}:{:02}",

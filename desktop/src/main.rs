@@ -29,6 +29,7 @@ mod profile;
 mod pty;
 mod queue;
 mod receipt;
+mod recover;
 mod resume_at;
 mod runaway;
 mod spend;
@@ -71,6 +72,7 @@ usage: kennel-desktop [DIR]
        kennel-desktop log [FOLDER] [--since TIME] [--file FILE] [--json]
        kennel-desktop usage [FOLDER] [--since 7d|14d|30d] [--by project|session|day] [--json]
        kennel-desktop commits [FOLDER] [--dry-run]
+       kennel-desktop recover FOLDER [--since TIME]
        kennel-desktop lsp
        kennel-desktop tabs | waiting | events [--json]
 
@@ -101,6 +103,10 @@ commits splits the uncommitted changes in FOLDER's Git checkout into one commit
 per session that made them, and one for the lines no session wrote. It shows
 the plan and commits only when you say yes; nothing is pushed (kennel-desktop
 commits --help says more).
+
+recover rebuilds files claude sessions wrote in FOLDER's project that are gone
+or differ now, byte for byte from what the sessions recorded, into a new folder
+beside it, never into FOLDER (kennel-desktop recover --help says more).
 
 lsp is a language server for editors: hover a line to see which session wrote
 it. The editor starts it; it talks over its standard input and output.
@@ -203,6 +209,10 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some(spend::ARG) {
         console::attach_parent_console();
         return spend::main(std::env::args().skip(2));
+    }
+    if std::env::args().nth(1).as_deref() == Some(recover::ARG) {
+        console::attach_parent_console();
+        return recover::main(std::env::args().skip(2));
     }
     // `tabs`, `waiting` and `events` only read, print and exit, and are
     // quick enough for a status bar to run every few seconds.
