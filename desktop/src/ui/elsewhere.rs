@@ -270,6 +270,7 @@ fn put_back(roots: &Roots, provider: Provider, id: String, cwd: PathBuf, title: 
         config: PathBuf::new(),
         path: PathBuf::new(),
         headless: false,
+        version: None,
     })
 }
 
@@ -1063,6 +1064,7 @@ mod tests {
             config: "/tmp/.claude".into(),
             path: "/tmp/none.jsonl".into(),
             headless: false,
+            version: None,
         }
     }
 

@@ -925,6 +925,7 @@ mod tests {
             config: dir.path().to_path_buf(),
             path,
             headless: false,
+            version: None,
         };
         (dir, session)
     }
