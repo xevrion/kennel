@@ -285,10 +285,7 @@ mod tests {
         assert!(super::in_background(background));
         assert!(!background());
     }
-}
 
-#[cfg(test)]
-mod tests {
     #[test]
     fn our_own_process_is_listed_with_its_command_line_and_folder() {
         let running = super::running().unwrap();
