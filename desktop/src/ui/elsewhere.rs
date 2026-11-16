@@ -245,6 +245,34 @@ pub(super) fn keep_free(
     sessions.retain(|s| holder_among(running, tabs, s) == Holder::Free);
 }
 
+// What a click's look finds: the session as its transcript says now, since
+// the row or the picker may have read it minutes ago and one written
+// moments ago asks first; who may have it open (`holder`, holder_of
+// outside the tests); and whether its folder is still there. Off the UI
+// thread.
+fn look_now(session: Session, holder: impl FnOnce(&Session) -> Holder) -> (Session, Holder, bool) {
+    let session = fresh(session);
+    let holder = holder(&session);
+    let there = session.cwd.is_dir();
+    (session, holder, there)
+}
+
+// The session a closed tab put back would resume, as its transcript says
+// now, so one written moments ago asks first. Never written, it is looked
+// for by its id and folder alone, and isn't live. Off the UI thread.
+fn put_back(roots: &Roots, provider: Provider, id: String, cwd: PathBuf, title: String) -> Session {
+    sessions::find(roots, provider, &id).unwrap_or(Session {
+        provider,
+        id,
+        cwd,
+        title,
+        modified: SystemTime::UNIX_EPOCH,
+        config: PathBuf::new(),
+        path: PathBuf::new(),
+        headless: false,
+    })
+}
+
 // What runs once a checked session opened without a question.
 pub(super) type Then = Box<dyn FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
 
@@ -531,12 +559,7 @@ impl Workspace {
         let tabs = self.own_tabs(cx);
         cx.spawn(async move |this, cx| {
             let (session, holder, there) = cx
-                .background_spawn(async move {
-                    let session = fresh(session);
-                    let holder = holder_of(&session, &tabs);
-                    let there = session.cwd.is_dir();
-                    (session, holder, there)
-                })
+                .background_spawn(async move { look_now(session, |s| holder_of(s, &tabs)) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.if_shown(cx, move |this, window, cx| {
@@ -647,18 +670,7 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let (session, holder) = cx
                 .background_spawn(async move {
-                    // Never written, it is looked for by its id and folder
-                    // alone, and isn't live.
-                    let session = sessions::find(&roots, provider, &id).unwrap_or(Session {
-                        provider,
-                        id,
-                        cwd,
-                        title,
-                        modified: SystemTime::UNIX_EPOCH,
-                        config: PathBuf::new(),
-                        path: PathBuf::new(),
-                        headless: false,
-                    });
+                    let session = put_back(&roots, provider, id, cwd, title);
                     let holder = holder_of(&session, &tabs);
                     (session, holder)
                 })
@@ -1324,6 +1336,104 @@ mod tests {
         assert_eq!(held(&apart), Holder::Free);
     }
 
+    #[test]
+    fn a_claude_in_the_folder_by_another_path_counts() {
+        let root = tempfile::tempdir().unwrap();
+        let app = root.path().join("app");
+        fs::create_dir_all(app.join("sub")).unwrap();
+        // The transcript's folder written one way, the process's another
+        // (on a Mac, /tmp and /private/tmp), both leading to the same place.
+        let s = session(
+            "s",
+            Provider::Claude,
+            &app.join("sub/..").to_string_lossy(),
+            5,
+        );
+        let real = fs::canonicalize(&app).unwrap();
+        let running = [agent(30, 1, "claude", &real.to_string_lossy())];
+        let tabs = OwnTabs {
+            kennel: 10,
+            ..OwnTabs::default()
+        };
+        let held = super::holder_among(Some(&running), &tabs, &s);
+        assert!(
+            matches!(held, Holder::Folder(ref h) if h.pid == 30),
+            "{held:?}"
+        );
+    }
+
+    #[test]
+    fn a_click_asks_about_a_session_written_since_the_row_was_read() {
+        let dir = tempfile::tempdir().unwrap();
+        // The row read it an hour ago; something kennel doesn't know wrote
+        // it a moment ago.
+        let mut s = session("s", Provider::Claude, &dir.path().to_string_lossy(), 3600);
+        s.path = dir.path().join("s.jsonl");
+        fs::write(&s.path, "{}\n").unwrap();
+        let mut seen = None;
+        let (now, holder, there) = super::look_now(s, |s| {
+            seen = Some(s.modified);
+            Holder::Free
+        });
+        assert!(now.is_live());
+        assert_eq!(
+            seen,
+            Some(now.modified),
+            "the holder saw the session as of now"
+        );
+        assert!(there);
+        let checked = Checked {
+            session: now,
+            holder,
+            there,
+            clicked: Instant::now(),
+            check: 1,
+        };
+        assert_eq!(
+            settle(&checked, 1, None, false),
+            Some(Step::Ask(Holder::Free))
+        );
+        // Its folder gone while kennel looked.
+        let gone = session("g", Provider::Claude, "/nowhere/kennel-test", 3600);
+        assert!(!super::look_now(gone, |_| Holder::Free).2);
+    }
+
+    #[test]
+    fn a_closed_tab_put_back_asks_about_a_session_written_moments_ago() {
+        let home = tempfile::tempdir().unwrap();
+        let project = home.path().join("app");
+        fs::create_dir_all(&project).unwrap();
+        let roots = Roots::home(home.path());
+        let put_back = |id: &str| {
+            let title = "fix the login".to_string();
+            super::put_back(&roots, Provider::Claude, id.into(), project.clone(), title)
+        };
+        let id = "0a1b2c3d-0000-4000-8000-000000000001";
+        transcript(home.path(), id, &project, "cli", 5);
+        let written = put_back(id);
+        assert_eq!(
+            written.path,
+            home.path()
+                .join(format!(".claude/projects/-app/{id}.jsonl"))
+        );
+        assert!(written.is_live());
+        assert_eq!(
+            start_step(false, Holder::Free, written.is_live(), false),
+            Some(Step::Ask(Holder::Free))
+        );
+        // Written long ago, it starts.
+        transcript(home.path(), id, &project, "cli", 3600);
+        assert_eq!(
+            start_step(false, Holder::Free, put_back(id).is_live(), false),
+            Some(Step::Open)
+        );
+        // Never written: by its id and folder alone, not live.
+        let never = put_back("0a1b2c3d-0000-4000-8000-000000000002");
+        assert_eq!(never.cwd, project);
+        assert_eq!(never.modified, SystemTime::UNIX_EPOCH);
+        assert!(!never.is_live());
+    }
+
     fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
@@ -1387,18 +1497,23 @@ mod tests {
         let main = fs::read_to_string(src.join("main.rs")).unwrap();
         assert_eq!(main.matches("this.open_asked(session").count(), 2);
         let tabs = fs::read_to_string(ui.join("tabs.rs")).unwrap();
-        let asked = tabs.split("pub fn open_asked(").nth(1).unwrap();
-        let body = &asked[..asked.find("\n    }\n").unwrap()];
-        assert!(body.contains("self.open_looked(session, None, window, cx)"));
+        let asked = body(&tabs, "pub fn open_asked(");
+        assert!(asked.contains("self.open_looked(session, None, window, cx)"));
         // A closed tab put back starts its session only after the look too.
-        let reopen = tabs.split("fn reopen_closed(").nth(1).unwrap();
-        let body = &reopen[..reopen.find("\n    }\n").unwrap()];
-        assert!(body.contains("self.start_looked(index, window, cx)"));
-        assert!(!body.contains("self.start("));
+        let reopen = body(&tabs, "fn reopen_closed(");
+        assert!(reopen.contains("self.start_looked(index, window, cx)"));
+        assert!(!reopen.contains("self.start("));
+        // The offer lists only what offerable leaves, and enter brings back
+        // only what still_free leaves, looked at again since the offer may
+        // have waited.
         let pick_up = fs::read_to_string(ui.join("pick_up.rs")).unwrap();
-        assert!(pick_up.contains("keep_free(&mut found"));
-        // Looked at again when you take the offer, which may have waited.
-        assert!(pick_up.contains("keep_free(&mut free"));
+        let offer = body(&pick_up, "pub(super) fn offer_pick_up(");
+        assert!(offer.contains("offerable(found, platform::process::running, &tabs)"));
+        assert!(offer.contains("this.show_pick_up(found, today, true, cx);"));
+        let all = body(&pick_up, "pub(super) fn pick_up_all(");
+        assert!(all.contains("still_free(sessions, running.as_deref(), &tabs)"));
+        assert!(all.contains("this.bring_back(free, left_out, cx);"));
+        assert_eq!(all.matches("bring_back(").count(), 1);
     }
 
     // What the look and its answer do is in pure functions with tests of
@@ -1415,15 +1530,23 @@ mod tests {
             "if self.kennel.with_session(&session.id).is_none() {\n            \
              self.open_checked(session, then, cx);\n            return;\n        }"
         ));
-        // Both looks read the processes, and nothing counts as free
-        // without that.
-        for sig in ["fn open_checked(", "pub(super) fn start_looked("] {
-            let look = body(&text, sig);
+        // Both looks read the processes and the transcript as it is now
+        // (look_now, put_back), and nothing counts as free without that.
+        let click = body(&text, "fn open_checked(");
+        assert!(click.contains("look_now(session, |s| holder_of(s, &tabs))"));
+        let start = body(&text, "pub(super) fn start_looked(");
+        assert!(start.contains("let session = put_back(&roots, provider, id, cwd, title);"));
+        assert!(start.contains("let holder = holder_of(&session, &tabs);"));
+        for (sig, look) in [("open_checked", click), ("start_looked", start)] {
+            assert!(!look.contains("Holder::Free"), "{sig}");
+            assert!(!look.contains("Session {"), "{sig}");
+        }
+        // Both answers know whether you went on since the click.
+        for sig in ["fn checked_elsewhere(", "fn looked_before_start("] {
             assert!(
-                look.contains("let holder = holder_of(&session, &tabs);"),
+                body(&text, sig).contains("let moved_on = went_on(self.input_since("),
                 "{sig}"
             );
-            assert!(!look.contains("Holder::Free"), "{sig}");
         }
         assert!(body(&text, "fn open_checked(").contains("this.checked_elsewhere(checked,"));
         assert!(body(&text, "pub(super) fn start_looked(").contains("this.looked_before_start("));

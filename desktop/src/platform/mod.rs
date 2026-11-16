@@ -1775,6 +1775,9 @@ mod tests {
         buf.extend_from_slice(b"/usr/local/bin/node\0\0\0\0node\0cli.js\0--resume\0PATH=/bin\0");
         assert_eq!(mac_args(&buf).unwrap(), ["node", "cli.js", "--resume"]);
         assert_eq!(mac_args(&buf[..10]), None);
+        // Cut off before the last argument: two words where it says three.
+        let cut = buf.len() - "\0--resume\0PATH=/bin\0".len();
+        assert_eq!(mac_args(&buf[..cut]), None);
         assert_eq!(
             windows_args(r#""C:\Program Files\nodejs\node.exe" C:\npm\codex.js resume "" x"#),
             [

@@ -92,18 +92,10 @@ impl Workspace {
         let accounts = self.kennel.accounts();
         let tabs = self.own_tabs(cx);
         cx.spawn(async move |this, cx| {
-            // A session whose folder is gone can't start again, and one
-            // another claude or codex may have open would end up with two
-            // writers, so neither is offered.
             let found = cx
                 .background_spawn(async move {
-                    let mut found = sessions::scan_since(&accounts, since);
-                    found.retain(|s| s.cwd.is_dir());
-                    if !found.is_empty() {
-                        let running = crate::platform::process::running();
-                        super::elsewhere::keep_free(&mut found, running.as_deref(), &tabs);
-                    }
-                    found
+                    let found = sessions::scan_since(&accounts, since);
+                    offerable(found, platform::process::running, &tabs)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -473,6 +465,25 @@ fn window_start(now: SystemTime, last_run: u64) -> Option<SystemTime> {
     Some(UNIX_EPOCH + Duration::from_secs(start as u64))
 }
 
+// What the offer may list of the sessions `found` since its window starts.
+// A session whose folder is gone can't start again, and one another claude
+// or codex may have open would end up with two writers, so neither is
+// offered. The processes (`running`, platform::process::running outside
+// the tests) are read only when something is left to look at. Off the UI
+// thread.
+fn offerable(
+    mut found: Vec<Session>,
+    running: impl FnOnce() -> Option<Vec<platform::Running>>,
+    tabs: &platform::OwnTabs,
+) -> Vec<Session> {
+    found.retain(|s| s.cwd.is_dir());
+    if !found.is_empty() {
+        let running = running();
+        super::elsewhere::keep_free(&mut found, running.as_deref(), tabs);
+    }
+    found
+}
+
 // What enter brings back of the offered `sessions`: the ones nothing wrote
 // to since sessions::LIVE ago, as their transcripts say now, and that no
 // claude or codex in `running` may have open. Off the UI thread: it stats
@@ -530,7 +541,7 @@ fn said(ages: &[i64], oldest_weekday: &str, count: usize) -> String {
 mod tests {
     use super::super::elsewhere::went_on;
     use super::super::workspace::Overlay;
-    use super::{BACK, PickUp, brought_back, left_off, said, still_free, window_start};
+    use super::{BACK, PickUp, brought_back, left_off, offerable, said, still_free, window_start};
 
     #[test]
     fn the_toast_says_how_many_came_back_and_how_many_were_left_out() {
@@ -635,6 +646,44 @@ mod tests {
             .map(|s| s.id)
             .collect();
         assert_eq!(ids, ["quiet"]);
+    }
+
+    #[test]
+    fn the_offer_leaves_out_what_another_program_may_have_or_a_folder_that_went() {
+        let root = tempfile::tempdir().unwrap();
+        let (app, web) = (root.path().join("app"), root.path().join("web"));
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::create_dir_all(&web).unwrap();
+        let at = |id: &str, cwd: &std::path::Path| Session {
+            cwd: cwd.into(),
+            ..session(id, 5)
+        };
+        let found = vec![
+            at("held", &app),
+            at("free", &web),
+            at("gone", &root.path().join("gone")),
+        ];
+        let tabs = platform::OwnTabs {
+            kennel: 10,
+            on: Default::default(),
+        };
+        let claude = platform::Running {
+            pid: 30,
+            ppid: 1,
+            name: "claude".into(),
+            args: Some(vec!["claude".into()]),
+            cwd: Some(app.clone()),
+        };
+        let ids: Vec<_> = offerable(found, || Some(vec![claude]), &tabs)
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(ids, ["free"]);
+        // Without the list of processes nothing is offered.
+        assert!(offerable(vec![at("free", &web)], || None, &tabs).is_empty());
+        // Nothing left once the folders are looked at: no process is read.
+        let gone = vec![at("gone", &root.path().join("gone"))];
+        assert!(offerable(gone, || panic!("read the processes"), &tabs).is_empty());
     }
 
     #[test]
