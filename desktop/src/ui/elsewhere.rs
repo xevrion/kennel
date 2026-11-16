@@ -364,9 +364,14 @@ fn capitalized(text: &str) -> String {
         .unwrap_or_default()
 }
 
-// The toast for a session one of kennel's tabs has open.
-fn in_tab_text(session: &Session) -> String {
-    format!("“{}” is open in a tab already", fit(&session.title, 30))
+// The toast for a session one of kennel's tabs has open, by the tab's
+// name, or None when that tab closed or slept while kennel looked.
+fn in_tab_text(session: &Session, tab: Option<&str>) -> String {
+    let title = fit(&session.title, 30);
+    match tab {
+        Some(tab) => format!("“{title}” is open in “{}” already", fit(tab, 30)),
+        None => format!("“{title}” was open in a tab that just closed or slept: try again"),
+    }
 }
 
 impl Workspace {
@@ -544,20 +549,10 @@ impl Workspace {
             }
             Step::Ask(holder) => self.ask_open(session, holder, window, cx),
             Step::InTab(first) => {
-                let index = self.kennel.tabs.iter().position(|tab| {
-                    tab.view()
-                        .is_some_and(|view| view.read(cx).pid() == Some(first))
-                });
-                match index {
-                    Some(index) if !moved_on => {
-                        self.show(index, window, cx);
-                        if let Some(then) = then {
-                            then(self, window, cx);
-                        }
-                    }
-                    // You went on while kennel looked, so the keys stay
-                    // where they are; or the tab closed or slept.
-                    _ => self.toast(in_tab_text(&session), false, cx),
+                if self.show_holding_tab(first, &session, moved_on, window, cx)
+                    && let Some(then) = then
+                {
+                    then(self, window, cx);
                 }
             }
             Step::Gone => {
@@ -673,12 +668,44 @@ impl Workspace {
         match step(holder, session.is_live(), true, moved_on) {
             Step::Open | Step::Gone => self.start(index, false, window, cx),
             Step::Ask(holder) => self.ask_open(session, holder, window, cx),
-            Step::InTab(_) => self.toast(in_tab_text(&session), false, cx),
+            Step::InTab(first) => {
+                self.show_holding_tab(first, &session, moved_on, window, cx);
+            }
             Step::Later => self.toast(
                 format!("“{name}” is back asleep since you went on"),
                 false,
                 cx,
             ),
+        }
+    }
+
+    // The tab whose first process is `first`, which has `session` open by
+    // its own report or a child's command line: shown, and true, unless you
+    // went on while kennel looked, when the toast names it instead. A tab
+    // that closed or slept since is said to, and nothing opens: look again
+    // by opening it again.
+    fn show_holding_tab(
+        &mut self,
+        first: u32,
+        session: &Session,
+        moved_on: bool,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> bool {
+        let index = self.kennel.tabs.iter().position(|tab| {
+            tab.view()
+                .is_some_and(|view| view.read(cx).pid() == Some(first))
+        });
+        let tab = index.map(|i| self.kennel.tabs[i].name());
+        match index {
+            Some(index) if !moved_on => {
+                self.show(index, window, cx);
+                true
+            }
+            _ => {
+                self.toast(in_tab_text(session, tab.as_deref()), false, cx);
+                false
+            }
         }
     }
 
@@ -1400,7 +1427,16 @@ mod tests {
              repository, may have it open: claude's /resume may list that repository's \
              sessions."
         );
-        assert_eq!(in_tab_text(&s), "“fix the login” is open in a tab already");
+        // The toast names the tab, so you can find it when kennel didn't
+        // show it.
+        assert_eq!(
+            in_tab_text(&s, Some("api")),
+            "“fix the login” is open in “api” already"
+        );
+        assert_eq!(
+            in_tab_text(&s, None),
+            "“fix the login” was open in a tab that just closed or slept: try again"
+        );
     }
 
     #[test]

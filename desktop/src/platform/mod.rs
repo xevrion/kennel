@@ -1658,6 +1658,12 @@ mod tests {
             who(held_with("claude", &running, &reports)),
             Holder::Named(in_tab(21))
         );
+        // Listed before its parent, the child still doesn't take the report.
+        let child_first: Vec<Running> = running.iter().rev().cloned().collect();
+        assert_eq!(
+            who(held_with("claude", &child_first, &reports)),
+            Holder::Named(in_tab(21))
+        );
         assert_eq!(
             who(held_with("claude", &running[..2], &on)),
             Holder::Folder(in_tab(21))
