@@ -5,18 +5,20 @@
 //! gutter in it. The tab menu, the key and the picker's and the library's
 //! "Copy answer" all end in `read_answer`, which reads off the UI thread.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
+use std::time::SystemTime;
 
 use gpui_kit::*;
 use kennel::facts::{self, Answer};
-use kennel::launch::{self, Roots};
+use kennel::launch::{self, Hold, Roots};
 use kennel::provider::Provider;
 use kennel::sessions::{self, Session};
 use kennel::state::TabSpec;
 use kennel::term::Activity;
-use kennel::turn;
+use kennel::turn::{self, Turn};
 
+use super::elsewhere;
 use super::workspace::Workspace;
 use crate::actions::CopyAnswer;
 use crate::app::Tab;
@@ -26,19 +28,37 @@ use crate::app::Tab;
 pub(super) const ONLY: &str = "Only claude and codex tabs";
 
 // Which transcript to read: a tab's, found the way resuming finds it (the
-// newest after a /clear), with whether its turn is still going, or a
-// session's from the picker or the library.
+// newest after a /clear, unless the tab is held on its own), with whether
+// its turn is still going, or a session's from the picker or the library.
 enum From {
-    Tab(Roots, String, bool),
-    File(PathBuf),
+    Tab(Roots, String, Hold, bool),
+    Session(Session),
 }
 
 // A tab that may write the session asked for: its account, the session it
-// names, and whether its own turn is going now.
+// names, what holds it on that one, and whether its own turn is going now.
 struct Writer {
     roots: Roots,
     session: String,
+    hold: Hold,
     working: bool,
+}
+
+// Counts "Copy answer" presses. A long transcript can take a while to read,
+// and only the latest press's answer is copied: one pressed in another tab
+// meanwhile must not be overwritten by the first tab's.
+#[derive(Default)]
+pub(super) struct Presses(u64);
+
+impl Presses {
+    fn start(&mut self) -> u64 {
+        self.0 += 1;
+        self.0
+    }
+
+    fn is_latest(&self, press: u64) -> bool {
+        self.0 == press
+    }
 }
 
 impl Workspace {
@@ -66,7 +86,7 @@ impl Workspace {
             return;
         };
         let roots = self.kennel.roots(tab.spec.folder.as_deref());
-        let from = From::Tab(roots, session, working);
+        let from = From::Tab(roots, session, self.kennel.hold(id), working);
         self.read_answer(provider, from, Vec::new(), cx);
     }
 
@@ -75,11 +95,15 @@ impl Workspace {
         // /clear it still names the old one while it writes to a newer
         // transcript, so which tab writes this one is looked up off the UI
         // thread, rather than trusting the name.
-        let tabs = self.kennel.tabs.iter().map(|t| (&t.spec, own_turn(t, cx)));
+        let tabs = self
+            .kennel
+            .tabs
+            .iter()
+            .map(|t| (&t.spec, self.kennel.hold(t.id), own_turn(t, cx)));
         let writers = writers(tabs, session.provider, |spec| {
             self.kennel.roots(spec.folder.as_deref())
         });
-        let from = From::File(session.path.clone());
+        let from = From::Session(session.clone());
         self.read_answer(session.provider, from, writers, cx);
     }
 
@@ -90,17 +114,13 @@ impl Workspace {
         writers: Vec<Writer>,
         cx: &mut Context<Self>,
     ) {
-        // A long transcript can take a while to read. Only the latest
-        // press's answer is copied: one pressed in another tab meanwhile
-        // must not be overwritten by the first tab's.
-        self.answer_press += 1;
-        let press = self.answer_press;
+        let press = self.answer_presses.start();
         cx.spawn(async move |this, cx| {
             let found = cx
                 .background_spawn(async move { find(provider, from, &writers) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.answer_press != press {
+                if !this.answer_presses.is_latest(press) {
                     return;
                 }
                 match found {
@@ -121,8 +141,15 @@ impl Workspace {
 // ask after its answer is written, which keeps the tab at work but leaves
 // that answer the last one. A tab that isn't running has only its status.
 fn own_turn(tab: &Tab, cx: &App) -> Activity {
-    tab.view()
-        .map_or(tab.activity, |view| view.read(cx).own_turn())
+    own_or_status(
+        tab.view().map(|view| view.read(cx).own_turn()),
+        tab.activity,
+    )
+}
+
+// The running program's own turn when there is one, else the tab's status.
+fn own_or_status(own: Option<Activity>, status: Activity) -> Activity {
+    own.unwrap_or(status)
 }
 
 // A turn is still going while the agent works, and also while it waits for
@@ -131,18 +158,20 @@ fn mid_turn(activity: Activity) -> bool {
     matches!(activity, Activity::Working | Activity::Blocked)
 }
 
-// The tabs of `provider` that name a session, with their own turn's
-// activity, as `find` looks among them for the one writing a session.
+// The tabs of `provider` that name a session, with what holds each on its
+// own and their own turn's activity, as `find` looks among them for the one
+// writing a session.
 fn writers<'a>(
-    tabs: impl Iterator<Item = (&'a TabSpec, Activity)>,
+    tabs: impl Iterator<Item = (&'a TabSpec, Hold, Activity)>,
     provider: Provider,
     roots: impl Fn(&TabSpec) -> Roots,
 ) -> Vec<Writer> {
-    tabs.filter(|(spec, _)| spec.provider == provider)
-        .filter_map(|(spec, own)| {
+    tabs.filter(|(spec, _, _)| spec.provider == provider)
+        .filter_map(|(spec, hold, own)| {
             Some(Writer {
                 roots: roots(spec),
                 session: spec.session.clone()?,
+                hold,
                 working: mid_turn(own),
             })
         })
@@ -152,22 +181,20 @@ fn writers<'a>(
 // What `read_answer` copies, read off the UI thread.
 fn find(provider: Provider, from: From, writers: &[Writer]) -> Found {
     let (path, working, elsewhere) = match from {
-        From::Tab(roots, session, working) => {
-            let Some(path) = turn::transcript(&roots, provider, &session) else {
+        From::Tab(roots, session, hold, working) => {
+            let Some(path) = turn::transcript(&roots, provider, &session, &hold) else {
                 return Found::Nothing;
             };
             (path, working, false)
         }
         // The picker and the library list what they found when they
         // opened; it may have been deleted since.
-        From::File(path) if !path.is_file() => return Found::Gone,
-        From::File(path) => match writing(&path, writers, provider) {
-            Some(working) => (path, working, false),
-            // No tab writes it, yet something did a moment ago: another
-            // terminal, as forking asks about (sessions::LIVE).
+        From::Session(session) if !session.path.is_file() => return Found::Gone,
+        From::Session(session) => match writing(&session.path, writers, provider) {
+            Some(working) => (session.path, working, false),
             None => {
-                let elsewhere = written_lately(&path);
-                (path, false, elsewhere)
+                let (working, elsewhere) = outside(&session, SystemTime::now());
+                (session.path, working, elsewhere)
             }
         },
     };
@@ -194,11 +221,26 @@ const GONE: &str = "That session's transcript isn't there any more";
 // its session leads to after a /clear, as resuming finds it, and if so
 // whether one that does is at work. None when no tab writes it.
 fn writing(path: &Path, writers: &[Writer], provider: Provider) -> Option<bool> {
-    let mut mine = writers
-        .iter()
-        .filter(|w| turn::transcript(&w.roots, provider, &w.session).as_deref() == Some(path));
+    let mut mine = writers.iter().filter(|w| {
+        turn::transcript(&w.roots, provider, &w.session, &w.hold).as_deref() == Some(path)
+    });
     let first = mine.next()?;
     Some(first.working || mine.any(|w| w.working))
+}
+
+// For a session no tab writes, whether its turn is still going and whether
+// another terminal may still be writing it, as of `now`. A claude
+// transcript tells its turn the way the sidebar's Elsewhere group reads it
+// (turn::turn): at work gives the turn before's answer, done its last. When
+// it doesn't tell, as for codex or a claude version kennel wasn't checked
+// on, a session written a moment ago may still be going (sessions::LIVE).
+fn outside(session: &Session, now: SystemTime) -> (bool, bool) {
+    let session = elsewhere::fresh(session.clone());
+    match turn::turn(&session, now) {
+        Some(Turn::Working) => (true, false),
+        Some(Turn::Done) => (false, false),
+        None => (false, written_lately(&session.path)),
+    }
 }
 
 fn written_lately(path: &Path) -> bool {
@@ -233,15 +275,17 @@ fn nothing(provider: Provider) -> String {
 #[cfg(test)]
 mod tests {
     use std::fs::{self, File};
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::time::{Duration, SystemTime};
 
-    use kennel::launch::Roots;
+    use kennel::launch::{Hold, Roots};
+    use kennel::sessions::Session;
     use kennel::state::TabSpec;
     use kennel::term::Activity;
 
     use super::{
-        Answer, Found, From, Provider, Writer, copied, find, mid_turn, nothing, writers, writing,
+        Answer, Found, From, Presses, Provider, Writer, copied, find, mid_turn, nothing,
+        own_or_status, writers, writing,
     };
 
     fn answer(text: &str, earlier_turn: bool) -> Answer {
@@ -266,15 +310,38 @@ mod tests {
             screen: None,
             brake: None,
             forked_from: None,
+            not_run: None,
+        }
+    }
+
+    // The session the picker or the library lists for the transcript at
+    // `path`.
+    fn listed(path: &Path, id: &str) -> Session {
+        Session {
+            provider: Provider::Claude,
+            id: id.into(),
+            cwd: "/home/me/proj".into(),
+            title: "first".into(),
+            modified: SystemTime::UNIX_EPOCH,
+            config: "/home/me/.claude".into(),
+            path: path.to_path_buf(),
+            headless: false,
+            version: None,
+        }
+    }
+
+    fn writer(roots: Roots, session: &str, working: bool) -> Writer {
+        Writer {
+            roots,
+            session: session.into(),
+            hold: Hold::default(),
+            working,
         }
     }
 
     // A claude transcript in a fake home: a finished turn, then one whose
     // narration came last. Returns its path.
-    fn transcript(home: &Path, id: &str) -> std::path::PathBuf {
-        let dir = home.join(".claude/projects/-home-me-proj");
-        fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(format!("{id}.jsonl"));
+    fn transcript(home: &Path, id: &str) -> PathBuf {
         let user = |text: &str| {
             format!(r#"{{"type":"user","sessionId":"{id}","message":{{"content":"{text}"}}}}"#)
         };
@@ -289,8 +356,47 @@ mod tests {
             user("second"),
             said("Looking."),
         ];
+        write_transcript(home, id, &lines)
+    }
+
+    fn write_transcript(home: &Path, id: &str, lines: &[String]) -> PathBuf {
+        let dir = home.join(".claude/projects/-home-me-proj");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{id}.jsonl"));
         fs::write(&path, lines.join("\n") + "\n").unwrap();
         path
+    }
+
+    // A claude transcript from a version kennel was checked on, so its turn
+    // can be told: `thinking` after the narration means claude is still at
+    // work on the second turn, else the first turn ended and that is all.
+    fn checked_transcript(home: &Path, id: &str, thinking: bool) -> PathBuf {
+        let record = |kind: &str, message: &str| {
+            format!(
+                r#"{{"type":"{kind}","sessionId":"{id}","version":"2.1.3","message":{message}}}"#
+            )
+        };
+        let mut lines = vec![
+            record("user", r#"{"role":"user","content":"first"}"#),
+            record(
+                "assistant",
+                r#"{"content":[{"type":"text","text":"First answer."}],"stop_reason":"end_turn"}"#,
+            ),
+        ];
+        if thinking {
+            lines.extend([
+                record("user", r#"{"role":"user","content":"second"}"#),
+                record(
+                    "assistant",
+                    r#"{"content":[{"type":"text","text":"Looking."}]}"#,
+                ),
+                record(
+                    "assistant",
+                    r#"{"content":[{"type":"thinking","thinking":"Which test?"}]}"#,
+                ),
+            ]);
+        }
+        write_transcript(home, id, &lines)
     }
 
     fn found(found: Found) -> (String, bool, bool) {
@@ -300,11 +406,12 @@ mod tests {
         (answer.text, answer.earlier_turn, elsewhere)
     }
 
-    fn age(path: &Path, secs: u64) {
+    fn age(file: &Path, secs: u64) {
         let at = SystemTime::now() - Duration::from_secs(secs);
+        let path = file.to_path_buf();
         File::options()
             .write(true)
-            .open(path)
+            .open(&path)
             .unwrap()
             .set_modified(at)
             .unwrap();
@@ -321,7 +428,34 @@ mod tests {
     fn a_session_listed_and_then_deleted_says_it_is_gone() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gone.jsonl");
-        assert_eq!(find(Provider::Claude, From::File(path), &[]), Found::Gone);
+        let session = From::Session(listed(&path, "gone"));
+        assert_eq!(find(Provider::Claude, session, &[]), Found::Gone);
+    }
+
+    #[test]
+    fn only_the_latest_press_copies() {
+        let mut presses = Presses::default();
+        let first = presses.start();
+        assert!(presses.is_latest(first));
+        // A second press while the first one's transcript is still read.
+        let second = presses.start();
+        assert!(!presses.is_latest(first));
+        assert!(presses.is_latest(second));
+    }
+
+    #[test]
+    fn a_running_tabs_own_turn_counts_over_its_status() {
+        // Its background agent keeps the tab at work after the answer.
+        assert_eq!(
+            own_or_status(Some(Activity::Idle), Activity::Working),
+            Activity::Idle
+        );
+        assert_eq!(
+            own_or_status(Some(Activity::Blocked), Activity::Idle),
+            Activity::Blocked
+        );
+        // A tab that isn't running has only its status.
+        assert_eq!(own_or_status(None, Activity::Working), Activity::Working);
     }
 
     #[test]
@@ -329,7 +463,14 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let id = "0b5a8a5e-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
         transcript(home.path(), id);
-        let tab = |working| From::Tab(Roots::home(home.path()), id.into(), working);
+        let tab = |working| {
+            From::Tab(
+                Roots::home(home.path()),
+                id.into(),
+                Hold::default(),
+                working,
+            )
+        };
         let got = found(find(Provider::Claude, tab(false), &[]));
         assert_eq!(got, ("Looking.".into(), false, false));
         let got = found(find(Provider::Claude, tab(true), &[]));
@@ -341,12 +482,8 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let id = "0b5a8a5e-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
         let path = transcript(home.path(), id);
-        let file = || From::File(path.clone());
-        let writer = |working| Writer {
-            roots: Roots::home(home.path()),
-            session: id.into(),
-            working,
-        };
+        let file = || From::Session(listed(&path, id));
+        let writer = |working| writer(Roots::home(home.path()), id, working);
         // A tab whose turn is over writes it: the narration is the last
         // answer, and nothing else may still be writing it.
         let got = found(find(Provider::Claude, file(), &[writer(false)]));
@@ -365,13 +502,44 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let id = "0b5a8a5e-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
         let path = transcript(home.path(), id);
-        // Written a moment ago, by no tab of kennel's.
-        let got = found(find(Provider::Claude, From::File(path.clone()), &[]));
+        let session = || From::Session(listed(&path, id));
+        // Written a moment ago, by no tab of kennel's, and by a claude
+        // version that names none, so the transcript doesn't tell its turn.
+        let got = found(find(Provider::Claude, session(), &[]));
         assert_eq!(got, ("Looking.".into(), false, true));
         // Written long enough ago that it is over.
         age(&path, 600);
-        let got = found(find(Provider::Claude, From::File(path), &[]));
+        let got = found(find(Provider::Claude, session(), &[]));
         assert_eq!(got, ("Looking.".into(), false, false));
+    }
+
+    #[test]
+    fn a_claude_at_work_in_another_terminal_gives_the_turn_before() {
+        let home = tempfile::tempdir().unwrap();
+        let id = "0b5a8a5e-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
+        let path = checked_transcript(home.path(), id, true);
+        let session = || From::Session(listed(&path, id));
+        let got = found(find(Provider::Claude, session(), &[]));
+        assert_eq!(got, ("First answer.".into(), true, false));
+        // Silent for longer than sessions::LIVE, it may have been killed in
+        // the middle of the turn: its transcript no longer says.
+        age(&path, 600);
+        let got = found(find(Provider::Claude, session(), &[]));
+        assert_eq!(got, ("Looking.".into(), false, false));
+    }
+
+    #[test]
+    fn a_claude_that_finished_its_turn_in_another_terminal_needs_no_warning() {
+        let home = tempfile::tempdir().unwrap();
+        let id = "0b5a8a5e-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
+        // Written a moment ago, but its transcript says the turn ended.
+        let path = checked_transcript(home.path(), id, false);
+        let got = found(find(
+            Provider::Claude,
+            From::Session(listed(&path, id)),
+            &[],
+        ));
+        assert_eq!(got, ("First answer.".into(), false, false));
     }
 
     #[test]
@@ -402,7 +570,7 @@ mod tests {
             (spec(Provider::Claude, None), Activity::Working),
             (spec(Provider::Codex, Some("d")), Activity::Working),
         ];
-        let tabs = tabs.iter().map(|(spec, own)| (spec, *own));
+        let tabs = tabs.iter().map(|(spec, own)| (spec, Hold::default(), *own));
         let found = writers(tabs, Provider::Claude, |_| Roots::home(home.path()));
         let found: Vec<_> = found
             .iter()
@@ -437,16 +605,24 @@ mod tests {
         fs::write(dir.join(format!("{other}.jsonl")), user(other) + "\n").unwrap();
         let roots = Roots::home(home.path());
         let path = |id: &str| dir.join(format!("{id}.jsonl"));
-        let writer = |session: &str, working| Writer {
-            roots: roots.clone(),
-            session: session.into(),
-            working,
-        };
+        let writer = |session: &str, working| writer(roots.clone(), session, working);
         // The tab at work still names the old session.
         let tabs = [writer(old, true)];
         assert_eq!(writing(&path(old), &tabs, Provider::Claude), None);
         assert_eq!(writing(&path(new), &tabs, Provider::Claude), Some(true));
         assert_eq!(writing(&path(other), &tabs, Provider::Claude), None);
+        // A tab opened on the old session while another runs the new one
+        // is held on its own (launch::Hold), so it writes the old one.
+        let held = Writer {
+            hold: Hold {
+                from: Some(new.into()),
+                others: Vec::new(),
+            },
+            ..writer(old, true)
+        };
+        let tabs = [held];
+        assert_eq!(writing(&path(old), &tabs, Provider::Claude), Some(true));
+        assert_eq!(writing(&path(new), &tabs, Provider::Claude), None);
         // A tab that never ran /clear writes the file it names.
         let tabs = [writer(other, false)];
         assert_eq!(writing(&path(other), &tabs, Provider::Claude), Some(false));

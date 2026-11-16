@@ -58,8 +58,9 @@ The first release. Everything below is new.
   from the transcript, so it works in any claude or codex tab, awake or asleep, even after
   the reply has scrolled away; while the tab works or waits for your approval it copies the
   turn before's answer and says so (a background agent still at work doesn't count). "Copy
-  answer" in the picker and the library does the same for any session, and says when
-  another terminal may still be writing it.
+  answer" in the picker and the library does the same for any session, a claude at work in
+  another terminal included, and says when another terminal may still be writing one whose
+  transcript doesn't tell.
   Tested on hand-written transcripts, not yet on a screen or with a real claude or codex.
 - The session library (`alt+shift+g`): every Claude and Codex session by project or by day,
   with what the selected one did (its first prompt, where it stopped, the files it changed

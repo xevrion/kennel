@@ -218,9 +218,9 @@ pub struct Workspace {
     // A key was pressed since kennel started; the pick-up offer then stays
     // away, as you are already at work.
     pub(super) typed: bool,
-    // Counts "Copy answer" presses (ui/answer.rs): a read off the UI thread
-    // that a later press overtook puts nothing on the clipboard.
-    pub(super) answer_press: u64,
+    // "Copy answer" presses (ui/answer.rs): a read off the UI thread that a
+    // later press overtook puts nothing on the clipboard.
+    pub(super) answer_presses: super::answer::Presses,
     // The pick-up offer, made while the window was in the background, until
     // you come to it.
     pub(super) waiting_offer: Option<PickUp>,
@@ -394,7 +394,7 @@ impl Workspace {
             cut_left: Vec::new(),
             asks: HashMap::new(),
             typed: false,
-            answer_press: 0,
+            answer_presses: Default::default(),
             waiting_offer: None,
             keeper,
             keeping: None,

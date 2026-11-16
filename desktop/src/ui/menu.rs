@@ -1832,6 +1832,7 @@ mod tests {
             screen: None,
             brake: None,
             forked_from: None,
+            not_run: None,
         };
         for s in [
             spec(Provider::Claude, None),
