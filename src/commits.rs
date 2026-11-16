@@ -1239,14 +1239,27 @@ fn status(
     let mut child = cmd
         .spawn()
         .map_err(|e| Problem::Git(format!("could not run Git: {e}")))?;
-    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
-        stdin
-            .write_all(input)
-            .map_err(|e| Problem::Git(format!("could not talk to Git: {e}")))?;
+    // The input goes in from a thread of its own while this one reads what
+    // comes out: check-attr answers each path as it reads it, so with
+    // thousands of paths both pipes fill and each side would wait on the
+    // other for good.
+    let stdin = child.stdin.take();
+    let (out, wrote) = std::thread::scope(|scope| {
+        let writer = input
+            .zip(stdin)
+            .map(|(input, mut stdin)| scope.spawn(move || stdin.write_all(input)));
+        let out = child.wait_with_output();
+        let wrote = writer.map_or(Ok(()), |w| w.join().unwrap_or(Ok(())));
+        (out, wrote)
+    });
+    let out = out.map_err(|e| Problem::Git(format!("could not run Git: {e}")))?;
+    // A Git that quit before reading it all says why in its own output.
+    match wrote {
+        Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
+            return Err(Problem::Git(format!("could not talk to Git: {e}")));
+        }
+        _ => {}
     }
-    let out = child
-        .wait_with_output()
-        .map_err(|e| Problem::Git(format!("could not run Git: {e}")))?;
     Ok((
         out.status.success(),
         out.stdout,

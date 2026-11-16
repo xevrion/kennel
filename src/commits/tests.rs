@@ -1395,3 +1395,23 @@ fn what_a_session_took_out_in_another_worktree_is_not_its_here() {
     let plan = planned(&f, &wt).unwrap();
     assert_eq!(shape(&plan), [(Some("aaaa-0001"), vec!["a.rs"])]);
 }
+
+#[test]
+fn thousands_of_changed_files_are_asked_about_without_git_and_kennel_waiting_on_each_other() {
+    let f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "a\n")]) else {
+        return;
+    };
+    // Far more than a pipe holds, both ways: git answers each path as it
+    // reads it, so kennel has to read while it writes.
+    let names: Vec<String> = (0..20_000)
+        .map(|i| format!("src/components/widgets/file{i:05}.tsx"))
+        .collect();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let paths: Vec<&str> = names.iter().map(String::as_str).collect();
+        let _ = tx.send(filtered(&repo, &paths).map(|f| f.len()));
+    });
+    let found = rx.recv_timeout(Duration::from_secs(60)).expect("git hung");
+    assert_eq!(found.unwrap(), 0);
+}
