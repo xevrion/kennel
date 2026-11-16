@@ -38,6 +38,7 @@ impl Workspace {
                 t.spec.provider,
                 session,
                 self.kennel.roots(t.spec.folder.as_deref()),
+                self.kennel.hold(t.id),
             ))
         });
         let state = self.kennel.state_dir().to_path_buf();
@@ -50,8 +51,8 @@ impl Workspace {
                     let end = store.get(&end).ok()?;
                     let start = store.turn_start(&end).ok()?;
                     let diff = store.turn_diff(&start, &end).ok()?;
-                    let facts = read.and_then(|(provider, session, roots)| {
-                        let path = turn::transcript(&roots, provider, &session)?;
+                    let facts = read.and_then(|(provider, session, roots, hold)| {
+                        let path = turn::transcript(&roots, provider, &session, &hold)?;
                         let (from, to) = (start.at as i64, end.at as i64);
                         facts::turn(provider, &path, from, to, &AtomicBool::new(false))
                     });

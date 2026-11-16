@@ -9,7 +9,7 @@
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
-use kennel::launch::Roots;
+use kennel::launch::{Hold, Roots};
 use kennel::provider::Provider;
 use kennel::snapshots::{Store, Why, now_ms};
 use kennel::term::Activity;
@@ -28,7 +28,7 @@ const READ_EVERY: Duration = Duration::from_millis(500);
 const FIRST_LOOK: u64 = 64 * 1024;
 
 // One tab's read: what to read, and what the tripwire knew as it began.
-type Look = (u64, Provider, String, Roots, Option<Watch>, Mark);
+type Look = (u64, Provider, String, (Roots, Hold), Option<Watch>, Mark);
 
 impl Workspace {
     // A tab's status changed (ui/copies.rs passes it on): a new turn
@@ -96,6 +96,7 @@ impl Workspace {
             .filter_map(|tab| {
                 let session = tab.spec.session.clone()?;
                 let roots = self.kennel.roots(tab.spec.folder.as_deref());
+                let roots = (roots, self.kennel.hold(tab.id));
                 let watch = self.tripwire.watches.get(&tab.id).cloned();
                 let mark = self.tripwire.mark(tab.id);
                 Some((tab.id, tab.spec.provider, session, roots, watch, mark))
@@ -111,8 +112,8 @@ impl Workspace {
             let read = cx
                 .background_spawn(async move {
                     (looks.into_iter())
-                        .filter_map(|(id, provider, session, roots, watch, mark)| {
-                            let path = turn::transcript(&roots, provider, &session)?;
+                        .filter_map(|(id, provider, session, (roots, hold), watch, mark)| {
+                            let path = turn::transcript(&roots, provider, &session, &hold)?;
                             let from = watch.filter(|w| w.path == path).and_then(|w| w.offset);
                             let first = from.is_none();
                             let from = match from {
