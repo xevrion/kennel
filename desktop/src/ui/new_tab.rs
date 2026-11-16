@@ -13,6 +13,7 @@ use kennel::paths::{self, expand_home, tilde};
 use kennel::platform;
 use kennel::provider::Provider;
 use kennel::sessions::Session;
+use kennel::text::fit;
 
 use super::controls::{
     Kind, Slide, TOOLTIP_DELAY, bare_input, divider, hint, icon, icon_button, input_frame,
@@ -31,6 +32,7 @@ use super::theme::{self, Tokens, mono};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::MoreAgents;
 use crate::app::Kennel;
+use crate::assets::USER;
 use crate::keys;
 use crate::procs;
 
@@ -1365,7 +1367,8 @@ impl Workspace {
                         )
                     })),
             )
-            .child(wake_note(&program, &offered, &t));
+            .child(wake_note(&program, &offered, &t))
+            .children(self.account_note(dialog, &home, &t));
         let targets = super::hand_off::targets_section(dialog, &t, cx);
         let task = super::task::section(dialog, &t, window, cx);
         // Handing a session on, the task goes on in its own folder.
@@ -1424,6 +1427,32 @@ impl Workspace {
             dialog.toggle_more(window, cx);
             cx.notify();
         }
+    }
+
+    // Under the wake note, once folders give claude or codex more than one
+    // account: which one the new tab will use, from the folder it goes in.
+    // Handing a session on, the places list says it instead (hand_off.rs).
+    fn account_note(&self, dialog: &NewTab, home: &Path, t: &Tokens) -> Option<Div> {
+        let Program::Builtin(provider) = dialog.program else {
+            return None;
+        };
+        if dialog.handoff.is_some() {
+            return None;
+        }
+        let folder = self.next_tab_folder();
+        let label = self.kennel.account_label(folder.as_deref(), provider)?;
+        let dir = tilde(&label.dir, home);
+        Some(
+            div()
+                .mt(px(S6))
+                .flex()
+                .items_center()
+                .gap(px(S6))
+                .typ(Type::Prose)
+                .text_color(t.text_muted)
+                .child(icon(USER, ICON_SM, t.text_muted))
+                .child(account_line(provider, &label.name, &dir)),
+        )
     }
 
     // The run choice's row: the built-ins and one agent, in equal cells.
@@ -1485,6 +1514,15 @@ fn wake_note(program: &Program, agents: &[Agent], t: &Tokens) -> Div {
         .typ(Type::Prose)
         .text_color(t.text_muted)
         .child(text)
+}
+
+// What the new tab dialog says about the account a new tab starts on.
+fn account_line(provider: Provider, name: &str, dir: &str) -> String {
+    format!(
+        "{} will run on the {} account, in {dir}",
+        provider.label(),
+        fit(name, 24)
+    )
 }
 
 // One of the run choice's segments: the segmented control's look at a

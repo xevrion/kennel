@@ -370,6 +370,12 @@ impl Workspace {
                     form.set(&arg.replace('|', "\n"), window, cx);
                 }
             }
+            // env-account=NAME types the name the folder's account goes by.
+            "env-account" => {
+                if let Some(Overlay::Env(form)) = &self.overlay {
+                    form.set_account(arg, window, cx);
+                }
+            }
             "env-save" => {
                 if let Some(Overlay::Env(form)) = self.overlay.take() {
                     self.submit_env(form, window, cx);

@@ -85,22 +85,50 @@ impl AgentForm {
 pub struct EnvForm {
     pub folder: String,
     pub input: Entity<TextareaState>,
+    // What the account the variables set goes by on the folder's tabs;
+    // empty goes by the folder's name (folders::account_label).
+    pub account: Entity<InputState>,
     error: Option<String>,
 }
 
 impl EnvForm {
-    pub fn new(folder: String, text: String, window: &mut Window, cx: &mut App) -> EnvForm {
+    pub fn new(
+        folder: String,
+        text: String,
+        account: String,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> EnvForm {
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(4, 10)
                 .placeholder("CLAUDE_CONFIG_DIR=~/.claude-work\nCODEX_HOME=~/.codex-work")
                 .default_value(text)
         });
+        let account = cx.new(|cx| {
+            let mut input = InputState::new(window, cx).placeholder("The folder's name");
+            input.set_value(account, window, cx);
+            input
+        });
         EnvForm {
             folder,
             input,
+            account,
             error: None,
         }
+    }
+
+    // Tab goes from the variables to the account name and on to the
+    // buttons (keyboard.rs).
+    pub fn make_tab_stops(&self, cx: &App) {
+        let _ = self.account.focus_handle(cx).tab_stop(true);
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn set_account(&self, text: &str, window: &mut Window, cx: &mut App) {
+        self.account.update(cx, |input, cx| {
+            input.set_value(text.to_string(), window, cx)
+        });
     }
 
     #[cfg(debug_assertions)]
@@ -146,10 +174,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let Some(env) = self.kennel.folder(&folder).map(|f| env_text(&f.env)) else {
+        let Some((env, account)) = self
+            .kennel
+            .folder(&folder)
+            .map(|f| (env_text(&f.env), f.account.clone().unwrap_or_default()))
+        else {
             return;
         };
-        let form = EnvForm::new(folder, env, window, cx);
+        let form = EnvForm::new(folder, env, account, window, cx);
         self.open_overlay(Overlay::Env(form), window, cx);
     }
 
@@ -165,6 +197,8 @@ impl Workspace {
             Ok(env) => {
                 let count = env.len();
                 self.kennel.set_folder_env(&form.folder, env);
+                let account = form.account.read(cx).value().to_string();
+                self.kennel.set_folder_account(&form.folder, &account);
                 self.save(cx);
                 // Back in its place, so it fades out like any dialog.
                 self.overlay = Some(Overlay::Env(form));
@@ -271,6 +305,21 @@ impl Workspace {
                     .py_0()
                     .text_size(px(12.)),
             );
+        // The name the account goes by on the folder's tabs, which matters
+        // only once the variables point claude or codex elsewhere.
+        let account_focused = form.account.focus_handle(cx).is_focused(window);
+        let account = div()
+            .mt(px(S16))
+            .flex()
+            .flex_col()
+            .child(
+                field_label("Account name", &t).flex().gap(px(S4)).child(
+                    div()
+                        .text_color(t.text_muted)
+                        .child("· optional, shown on the folder's tabs"),
+                ),
+            )
+            .child(input_frame(&t, account_focused).child(bare_input(&form.account, 13., 30.)));
         div()
             .key_context(ENV)
             .child(
@@ -281,6 +330,7 @@ impl Workspace {
                 )
                 .child(div().mt(px(S20)).child(field))
                 .children(form.error.clone().map(|err| field_error(err, &t)))
+                .child(account)
                 .child(
                     dialog_footer()
                         .child(

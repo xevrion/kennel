@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -9,7 +10,7 @@ use gpui_kit::{Entity, Subscription};
 use kennel::agents::{self, Agent};
 use kennel::closed::{self, Closed};
 use kennel::facts;
-use kennel::folders::{self, Folder, FolderAt, Group, Top, group};
+use kennel::folders::{self, AccountLabel, AccountLabels, Folder, FolderAt, Group, Top, group};
 use kennel::launch::{self, Hold, Launch, Roots};
 use kennel::paths::{folder_name, tilde};
 use kennel::provider::Provider;
@@ -422,6 +423,10 @@ pub struct Kennel {
     // session they were read back from: in memory only, and read again
     // once the tab's session moves on (Kennel::earlier).
     earlier: HashMap<u64, (String, Vec<Earlier>)>,
+    // The account labels for the folders as they were when last worked
+    // out, so rows drawn many times a second don't look at every folder
+    // each time (account_label).
+    labels: RefCell<(Vec<Folder>, AccountLabels)>,
 }
 
 impl Kennel {
@@ -453,6 +458,7 @@ impl Kennel {
             state_dir,
             next_id: 0,
             earlier: HashMap::new(),
+            labels: RefCell::default(),
         };
         let now = Instant::now();
         for spec in saved.tabs {
@@ -533,6 +539,38 @@ impl Kennel {
         if let Some(folder) = self.folder_mut(id) {
             folder.env = env;
         }
+    }
+
+    // What the folder's account goes by; empty goes back to the folder's
+    // name.
+    pub fn set_folder_account(&mut self, id: &str, name: &str) {
+        if let Some(folder) = self.folder_mut(id) {
+            let name = name.trim();
+            folder.account = (!name.is_empty()).then(|| name.to_string());
+        }
+    }
+
+    // The account a tab of `provider` in `folder` runs on, once folders
+    // give that agent more than one (folders::account_label). Worked out
+    // again only when the folders have changed.
+    pub fn account_label(&self, folder: Option<&str>, provider: Provider) -> Option<AccountLabel> {
+        let mut labels = self.labels.borrow_mut();
+        if labels.0 != self.folders {
+            *labels = (
+                self.folders.clone(),
+                AccountLabels::new(&self.folders, &self.home),
+            );
+        }
+        labels.1.get(folder, provider).cloned()
+    }
+
+    // The account the tab's agent runs on. A custom agent's is its own
+    // business, so it has none.
+    pub fn tab_account(&self, tab: &Tab) -> Option<AccountLabel> {
+        if tab.spec.agent.is_some() {
+            return None;
+        }
+        self.account_label(tab.spec.folder.as_deref(), tab.spec.provider)
     }
 
     pub fn agent(&self, name: &str) -> Option<&Agent> {
@@ -2120,6 +2158,38 @@ mod tests {
             modified: SystemTime::now() - Duration::from_secs(3600),
             ..session(Provider::Claude, &config.to_string_lossy())
         }
+    }
+
+    #[test]
+    fn a_tab_says_its_account_once_a_folder_sets_another() {
+        let mut k = kennel(&["loose"]);
+        let work = k.new_folder("work");
+        let claude = |k: &Kennel, folder: Option<&str>| {
+            let mut spec = spec("t");
+            spec.provider = Provider::Claude;
+            spec.folder = folder.map(str::to_string);
+            k.tab_account(&Tab::new(0, spec)).map(|l| (l.name, l.own))
+        };
+        assert_eq!(claude(&k, Some(&work)), None);
+        let mut env = BTreeMap::new();
+        env.insert(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            "/srv/claude-work".to_string(),
+        );
+        k.set_folder_env(&work, env);
+        // The labels follow the folders without being told.
+        assert_eq!(claude(&k, Some(&work)), Some(("work".into(), false)));
+        assert_eq!(claude(&k, None), Some(("default".into(), true)));
+        k.set_folder_account(&work, "  acme ");
+        assert_eq!(claude(&k, Some(&work)), Some(("acme".into(), false)));
+        k.set_folder_account(&work, " ");
+        assert_eq!(claude(&k, Some(&work)), Some(("work".into(), false)));
+        // A shell or a custom agent has no account to show.
+        assert_eq!(k.tab_account(&k.tabs[0]), None);
+        let mut custom = spec("c");
+        custom.agent = Some("my-agent".into());
+        custom.folder = Some(work.clone());
+        assert_eq!(k.tab_account(&Tab::new(1, custom)), None);
     }
 
     #[test]

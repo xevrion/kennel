@@ -28,6 +28,7 @@ pub const PIN_OFF: &str = "kennel/pin-off.svg";
 pub const NOTE: &str = "kennel/sticky-note.svg";
 pub const POWER: &str = "kennel/power.svg";
 pub const CODE: &str = "kennel/code.svg";
+pub const USER: &str = "kennel/user-round.svg";
 
 // kennel's own marks are drawn on the pixel grid of the size they are shown
 // at, so their strokes stay 1.5 px. Everything else is gpui-kit's lucide set.
@@ -61,6 +62,7 @@ const OWN: &[(&str, &[u8])] = &[
     (NOTE, include_bytes!("../assets/icons/sticky-note.svg")),
     (POWER, include_bytes!("../assets/icons/power.svg")),
     (CODE, include_bytes!("../assets/icons/code.svg")),
+    (USER, include_bytes!("../assets/icons/user-round.svg")),
 ];
 
 // The color emoji family names and titles fall back to: on Linux kennel's

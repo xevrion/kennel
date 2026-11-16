@@ -10,6 +10,11 @@ The first release. Everything below is new.
 
 ### Added
 
+- Once a folder points claude or codex at another account (`CLAUDE_CONFIG_DIR` or
+  `CODEX_HOME` in its environment), a tab's row says which account it is on, the pane header
+  says it for every claude and codex tab ("default" for kennel's own), and the new tab
+  dialog says which account the tab will use before it starts. An account goes by its
+  folder's name, or by a name you give it in the folder environment dialog.
 - A sidebar of named tabs, each running the real `claude`, `codex`, your shell or any other
   agent CLI. Every tab comes back after a restart; claude and codex tabs resume their exact
   session.

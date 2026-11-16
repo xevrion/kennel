@@ -1,4 +1,5 @@
 use std::f32::consts::FRAC_PI_2;
+use std::path::Path;
 use std::time::Instant;
 
 use gpui_kit::assets::IconNamed;
@@ -6,7 +7,9 @@ use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use kennel::folders::AccountLabel;
 use kennel::git::Head;
+use kennel::paths::tilde;
 use kennel::text::{fit, short_path};
 
 use super::controls::{
@@ -30,7 +33,7 @@ use super::watch::{WATCH_MARK, watch_mark};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
 use crate::app::{Status, Tab};
-use crate::assets::GIT_BRANCH;
+use crate::assets::{GIT_BRANCH, USER};
 use crate::{platform, procs};
 
 // A row's right padding, and how far its second line sits in: past the
@@ -53,6 +56,16 @@ const BRANCH_GAP: f32 = 6.;
 const BRANCH_EXTRA: usize = 3;
 // Less path than this says nothing, so the branch gets the whole line.
 const MIN_PATH: usize = 10;
+// The most of an account's name a row shows; the tooltip has all of it.
+const ACCOUNT_CHARS: usize = 12;
+
+// What the account mark on a row or in the pane header says on hover:
+// which agent, which account, and where it keeps its sessions.
+pub(super) fn account_tip(tab: &Tab, label: &AccountLabel, home: &Path) -> String {
+    let agent = tab.spec.provider.label();
+    let dir = tilde(&label.dir, home);
+    format!("{agent} runs on the {} account, in {dir}", label.name)
+}
 
 // How a row's second line splits its room, in characters, between the
 // branch and the path: the branch comes first and the path gives way to it,
@@ -393,6 +406,30 @@ impl Workspace {
             .or_else(|| self.row_timer(tab, muted, &t))
             .map_or((None, px(0.)), |(timer, room)| (Some(timer), room));
         let line_chars = ((row_room - memory_room - timer_room) / px(MONO_12)).floor() as usize;
+        // A tab on another account than kennel's own says which first, so
+        // two tabs in one project on two accounts read apart. It goes on a
+        // sidebar too narrow to leave the branch or path some room.
+        let account = self.kennel.tab_account(tab).filter(|a| !a.own);
+        let account_chars = account
+            .as_ref()
+            .map_or(0, |a| a.name.chars().count().min(ACCOUNT_CHARS));
+        let account = account.filter(|_| line_chars >= account_chars + BRANCH_EXTRA + MIN_PATH);
+        let line_chars = match account {
+            Some(_) => line_chars - account_chars - BRANCH_EXTRA,
+            None => line_chars,
+        };
+        let account = account.map(|label| {
+            div()
+                .id(("row-account", id))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(S4))
+                .tooltip(tooltip(account_tip(tab, &label, &self.kennel.home), None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .child(icon(USER, ICON_SM, muted))
+                .child(fit(&label.name, account_chars))
+        });
         // main and master go without saying; a worktree always says which.
         let branch = self.branches.of(tab).and_then(|place| {
             let label = place.head.label();
@@ -554,6 +591,7 @@ impl Workspace {
                             .min_w_0()
                             .overflow_hidden()
                             .gap(px(BRANCH_GAP))
+                            .children(account)
                             .children(branch)
                             .children(path)
                             .children(note),

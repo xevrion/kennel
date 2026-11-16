@@ -29,8 +29,8 @@ users already. In it:
 - `tabs.json`: each tab's name, folder and place in the sidebar, program, session id, note,
   its brake if you set one, the name of the file that holds its last screen, and for a
   forked tab whose fork claude hasn't written yet, the id of the session it was forked from;
-  and your folders, with the folder each one sits in and the environment variables you gave
-  it, values included, as you typed them. Those can be secrets, such as an API key for a
+  and your folders, with the folder each one sits in, the account name you gave it if any,
+  and the environment variables you gave it, values included, as you typed them. Those can be secrets, such as an API key for a
   second account. For qwen, pi and goose tabs the session id is one kennel made and gave the
   agent when the tab started; kennel reads none of their files. A new session that was still
   waiting for undo's first copy when it slept or kennel quit also keeps the task you typed for

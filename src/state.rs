@@ -468,6 +468,7 @@ mod tests {
             collapsed: false,
             env: [("ANTHROPIC_API_KEY".into(), "sk-ant-secret".into())].into(),
             parent: None,
+            account: None,
         });
         state
     }

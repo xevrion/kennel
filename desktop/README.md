@@ -263,7 +263,7 @@ On a Mac, Option types characters (é, ü, and `@` on many layouts) as it does i
 
 Closing a tab never deletes its session, so it can come back: `ctrl+shift+t` reopens the tab you closed last exactly as it was, with its name, folder and path, resuming the same session (`claude --resume <id>`, `codex resume <id>`), and pressing it again goes further back. The picker (`alt+g`) lists the last 20 closed tabs under "Recently closed", shells and other agents included. A tab whose session is open again by then is switched to instead of opened twice, and opening its session another way takes it off the list. A claude or codex tab put back this way, from the key, the picker or the closed tabs' "Undo", comes back asleep and starts once kennel has looked through the programs running now, as for a session from elsewhere (see "Sessions running elsewhere"): when another claude or codex may have its session open, kennel asks first and the tab stays asleep unless you open it anyway. The list lives in `closed.json` next to `tabs.json`.
 
-In the new tab dialog, `up` / `down` pick what the tab runs from its row of four (claude, codex, a shell and one other agent), `ctrl+1` to `ctrl+4` pick one of the four directly, `alt+m` opens "More agents" (see "Other coding agents") and `alt+b` turns "In a new worktree" on or off (see below). In the folder environment dialog `enter` starts a new line and `ctrl+s` saves; in the add-agent form `tab` moves to the next field and on to the buttons.
+In the new tab dialog, `up` / `down` pick what the tab runs from its row of four (claude, codex, a shell and one other agent), `ctrl+1` to `ctrl+4` pick one of the four directly, `alt+m` opens "More agents" (see "Other coding agents") and `alt+b` turns "In a new worktree" on or off (see below). In the folder environment dialog `enter` starts a new line, `tab` moves on to the account name, and `ctrl+s` saves; in the add-agent form `tab` moves to the next field and on to the buttons.
 
 ### Without a mouse
 
@@ -569,6 +569,8 @@ CODEX_HOME=~/.codex-work
 ```
 
 Everything kennel reads about sessions follows those two variables, from its own environment and from the folder: resuming, tab titles, finding a new codex session, and the picker, which lists every account's sessions and opens each one in a folder of its account.
+
+Once a folder sends claude or codex to another account, kennel shows which account each tab is on. A claude or codex tab on another account than kennel's own has the account's name at the start of its row's second line, after a person mark; the pane header shows the name in a badge for every claude and codex tab, "default" for kennel's own; and the new tab dialog says, under what the tab runs, "claude will run on the work account, in ~/.claude-work" before the tab starts. Hovering the row's or the header's name says where that account keeps its sessions. An account goes by the name you type under "Account name" in the folder environment dialog, else by the name of the folder that sets it; folders that point at the same folder share the name one of them was given, and a folder that points at kennel's own account can name it too. Tabs running a custom agent and shells show no account, since kennel can't tell what they use. Tested in the app's unit tests on a Mac; the row, header and dialog have not yet been checked on the real screen.
 
 ## Project sets
 

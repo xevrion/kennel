@@ -951,6 +951,9 @@ impl Workspace {
         if let Overlay::Agent(form) = &overlay {
             form.make_tab_stops(cx);
         }
+        if let Overlay::Env(form) = &overlay {
+            form.make_tab_stops(cx);
+        }
         // Tab comes back round to it after the dialog's buttons.
         let focus = self.overlay_home(&overlay, cx).tab_stop(true);
         self.present(&overlay, cx);

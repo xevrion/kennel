@@ -1277,6 +1277,13 @@ before it is built.
       on; whether
       `shift+cmd+y` reaches kennel on a Mac with the Stickies service on,
       and `ctrl+shift+insert` on Windows.
+- [x] **Show which account each tab runs on** (S): Once a folder sets
+      `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, the row and pane header name the
+      tab's account, and the new tab dialog names the one a new tab will
+      use. Named for the folder or by "Account name" in the folder
+      environment dialog (`folders::account_label`). Unit tests for the
+      names and old `tabs.json` files, on a Mac. Left: a look at the row,
+      header and dialog on the real screen, dark and light, on every system.
 - [ ] **Pick the account per tab** (M): Start one tab on your work account
       without moving it to another folder.
 - [ ] **Branch a worktree from any ref** (S): Start a worktree from

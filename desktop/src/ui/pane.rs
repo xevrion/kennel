@@ -5,11 +5,12 @@ use gpui_kit::component::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
+use kennel::text::fit;
 
 use super::cards::{CARD as CARD_W, WELCOME_HEIGHT, card_height, missing_program};
 use super::controls::{
-    Kind, TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, action_tooltip, caption_button, icon, icon_button,
-    key_button, popover_surface, ringed, start, tooltip,
+    Kind, TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, caption_button, icon,
+    icon_button, key_button, popover_surface, ringed, start, tooltip,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
@@ -19,9 +20,9 @@ use super::style::{
     H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, MEMORY_WORTH_SHOWING,
     R_XS, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, hairline,
 };
-use super::tab_row::Renaming;
+use super::tab_row::{Renaming, account_tip};
 use super::tabs::{HeldKey, held_key, offers_start_now};
-use super::theme::{self, MONO_12, Tokens, UI_13};
+use super::theme::{self, MONO_11, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{CARD, WakeTab};
 use crate::app::{Status, Tab};
@@ -54,6 +55,8 @@ const CHECK: f32 = ICON_SM;
 // The path's hover fill reaches this far past its text on either side,
 // pulled back by as much so the text stays where it was.
 const PATH_PAD: f32 = S4;
+// The most of an account's name the header's badge shows.
+const ACCOUNT_CHARS: usize = 20;
 
 impl Workspace {
     // `width` fixes the pane's width while the sidebar slides; otherwise it
@@ -379,12 +382,17 @@ impl Workspace {
                 let usage = self.tab_usage(tab);
                 let copied = self.fx.copied.as_ref().is_some_and(|(id, _)| *id == tab.id);
                 let note = self.header_note(tab, mode, t);
+                let account = self.kennel.tab_account(tab).map(|label| {
+                    let tip = account_tip(tab, &label, &self.kennel.home);
+                    (label.name, tip)
+                });
                 let place = Place {
                     room,
                     memory,
                     usage,
                     copied,
                     note,
+                    account,
                     front: self.front,
                 };
                 // The marks and buttons keep a right click from the window
@@ -671,6 +679,9 @@ struct Place {
     copied: bool,
     // The tab's note, beside its name; it gives way after the path.
     note: Option<HeaderNote>,
+    // The account the tab's agent runs on and what its tooltip says, once
+    // folders give that agent more than one (Kennel::tab_account).
+    account: Option<(String, String)>,
     // The window is in front; behind another app the name goes quieter, as
     // a native title does.
     front: bool,
@@ -694,6 +705,7 @@ fn tab_heading(
         usage,
         copied,
         note,
+        account,
         front,
     } = place;
     let id = tab.id;
@@ -710,6 +722,12 @@ fn tab_heading(
     let memory_width = memory
         .as_ref()
         .map_or(px(0.), |m| px(MONO_12) * m.len() as f32 + px(S8));
+    // The account stays whole: it says which plan the tab spends.
+    let account = account.map(|(name, tip)| (fit(&name, ACCOUNT_CHARS), tip));
+    let account_width = account.as_ref().map_or(px(0.), |(name, _)| {
+        px(MONO_11 * name.chars().count() as f32 + 2. * S6 + S8)
+    });
+    let name_width = name_width + account_width;
     // In a narrow pane the note gives way too, after the path.
     let note_room = room - name_width - px(S8) - says_width - memory_width - px(S8);
     let (note, note_width) = note.and_then(|n| n.fit(note_room)).unzip();
@@ -820,6 +838,14 @@ fn tab_heading(
         .items_baseline()
         .gap(px(S8))
         .child(title)
+        .children(account.map(|(name, tip)| {
+            badge(name, Tone::Neutral, t)
+                .id("pane-account")
+                .tooltip(tooltip(tip, None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        }))
         .children(note)
         .child(copy);
     div()

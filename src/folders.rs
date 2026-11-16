@@ -7,12 +7,13 @@
 //! keys walk the sidebar from top to bottom.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::launch::Roots;
 use crate::paths::expand_home;
+use crate::provider::Provider;
 use crate::state::TabSpec;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +30,10 @@ pub struct Folder {
     // folders shows every folder at the top.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    // What the account the folder's environment sets goes by on its tabs'
+    // rows (account_label). None goes by the folder's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 impl Folder {
@@ -39,6 +44,7 @@ impl Folder {
             collapsed: false,
             env: BTreeMap::new(),
             parent: None,
+            account: None,
         }
     }
 }
@@ -488,6 +494,123 @@ pub fn accounts(folders: &[Folder], tabs: &[&TabSpec], home: &Path) -> Vec<Roots
     out
 }
 
+// The name kennel's own account goes by, once a folder points an agent at
+// another one.
+pub const OWN_ACCOUNT: &str = "default";
+
+// Which account a tab's agent runs on, named so it can be told from the
+// others.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountLabel {
+    pub name: String,
+    // kennel's own, the one tabs in no folder use.
+    pub own: bool,
+    // Where the agent keeps its sessions on it.
+    pub dir: PathBuf,
+}
+
+fn account_key(provider: Provider) -> Option<&'static str> {
+    match provider {
+        Provider::Claude => Some("CLAUDE_CONFIG_DIR"),
+        Provider::Codex => Some("CODEX_HOME"),
+        Provider::Shell => None,
+    }
+}
+
+// The account a tab of `provider` in `folder` runs on, or None while every
+// folder leaves that agent on kennel's own, when there is nothing to tell
+// apart. An account goes by a name set on a folder that points at it (the
+// tab's own folder's first), else by the name of the folder that sets it
+// for the tab; kennel's own, with no name set, goes by OWN_ACCOUNT.
+pub fn account_label(
+    folders: &[Folder],
+    folder: Option<&str>,
+    provider: Provider,
+    home: &Path,
+) -> Option<AccountLabel> {
+    let key = account_key(provider)?;
+    let dir_of = |id: Option<&str>| {
+        Roots::new(home, &env_of(folders, id, home))
+            .dir(provider)
+            .map(Path::to_path_buf)
+    };
+    let own = dir_of(None)?;
+    let dir = dir_of(folder)?;
+    if folders
+        .iter()
+        .all(|f| dir_of(Some(&f.id)).as_ref() == Some(&own))
+    {
+        return None;
+    }
+    // The folder whose variable the tab gets: its own, or the nearest one
+    // it sits in.
+    let setter = folder
+        .and_then(|id| index_of(folders, id))
+        .and_then(|i| {
+            ancestry(folders, i)
+                .into_iter()
+                .find(|&a| folders[a].env.contains_key(key))
+        })
+        .map(|i| &folders[i]);
+    let named = |f: &Folder| {
+        f.account
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(str::to_string)
+    };
+    let elsewhere = || {
+        folders
+            .iter()
+            .filter(|f| f.env.contains_key(key) && dir_of(Some(&f.id)).as_ref() == Some(&dir))
+            .find_map(named)
+    };
+    let own_account = dir == own;
+    let name = setter
+        .and_then(named)
+        .or_else(elsewhere)
+        .or_else(|| match setter {
+            Some(f) if !own_account => Some(f.name.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| OWN_ACCOUNT.to_string());
+    Some(AccountLabel {
+        name,
+        own: own_account,
+        dir,
+    })
+}
+
+// Every folder's labels, and those of tabs in no folder, for one set of
+// folders: the sidebar draws its rows many times a second while something
+// moves, and each label looks at every folder.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AccountLabels {
+    of: Vec<(Option<String>, Provider, AccountLabel)>,
+}
+
+impl AccountLabels {
+    pub fn new(folders: &[Folder], home: &Path) -> AccountLabels {
+        let places = std::iter::once(None).chain(folders.iter().map(|f| Some(f.id.as_str())));
+        let mut of = Vec::new();
+        for place in places {
+            for provider in [Provider::Claude, Provider::Codex] {
+                if let Some(label) = account_label(folders, place, provider, home) {
+                    of.push((place.map(str::to_string), provider, label));
+                }
+            }
+        }
+        AccountLabels { of }
+    }
+
+    pub fn get(&self, folder: Option<&str>, provider: Provider) -> Option<&AccountLabel> {
+        self.of
+            .iter()
+            .find(|(f, p, _)| f.as_deref() == folder && *p == provider)
+            .map(|(.., label)| label)
+    }
+}
+
 // The place of a tab's group in the sidebar, top to bottom (see outline).
 pub fn group(folders: &[Folder], spec: &TabSpec) -> usize {
     rank_of(&groups(folders), &group_of(folders, spec))
@@ -931,6 +1054,100 @@ mod tests {
         assert_eq!(env_of(&folders, Some("work"), home).len(), 2);
         // One account, however many folders lead to it.
         assert_eq!(accounts(&folders, &[], home).len(), 2);
+    }
+
+    #[test]
+    fn one_account_needs_no_label() {
+        let home = Path::new("/home/me");
+        let mut notes = folder("notes");
+        notes.env = parse_env("A=b").unwrap();
+        let folders = [notes, folder("plain")];
+        for id in [None, Some("notes"), Some("plain")] {
+            assert_eq!(account_label(&folders, id, Provider::Claude, home), None);
+        }
+        assert_eq!(AccountLabels::new(&folders, home), AccountLabels::default());
+    }
+
+    #[test]
+    fn a_folder_that_sets_an_account_names_it() {
+        let home = Path::new("/home/me");
+        let mut work = folder("work");
+        work.env = parse_env("CLAUDE_CONFIG_DIR=/srv/claude-work").unwrap();
+        let folders = [work, inside("api", "work"), folder("plain")];
+        let label = |id, provider| account_label(&folders, id, provider, home);
+        let work = label(Some("work"), Provider::Claude).unwrap();
+        assert_eq!((work.name.as_str(), work.own), ("work", false));
+        assert_eq!(work.dir, Path::new("/srv/claude-work"));
+        // A folder inside it is on the same account, named for the one
+        // that sets it.
+        assert_eq!(label(Some("api"), Provider::Claude), Some(work));
+        // Everywhere else claude is on kennel's own, which now says so.
+        let own = label(Some("plain"), Provider::Claude).unwrap();
+        assert_eq!((own.name.as_str(), own.own), (OWN_ACCOUNT, true));
+        assert_eq!(label(None, Provider::Claude), Some(own));
+        // codex has one account still, and a shell none.
+        assert_eq!(label(Some("work"), Provider::Codex), None);
+        assert_eq!(label(Some("work"), Provider::Shell), None);
+        let labels = AccountLabels::new(&folders, home);
+        assert_eq!(
+            labels.get(Some("api"), Provider::Claude).unwrap().name,
+            "work"
+        );
+        assert_eq!(labels.get(Some("api"), Provider::Codex), None);
+    }
+
+    #[test]
+    fn a_name_set_on_a_folder_goes_with_its_account() {
+        let home = Path::new("/home/me");
+        let mut acme = folder("acme-api");
+        acme.env = parse_env("CODEX_HOME=~/.codex-acme").unwrap();
+        let mut web = folder("acme-web");
+        web.env = parse_env("CODEX_HOME=~/.codex-acme").unwrap();
+        web.account = Some("  acme  ".into());
+        // Pointing at kennel's own account by hand, with a name for it.
+        let mut mine = folder("mine");
+        mine.env = parse_env("CODEX_HOME=~/.codex").unwrap();
+        mine.account = Some("personal".into());
+        let blank = Folder {
+            account: Some(" ".into()),
+            ..folder("blank")
+        };
+        let folders = [acme, web, mine, blank];
+        let name = |id| {
+            account_label(&folders, id, Provider::Codex, home)
+                .unwrap()
+                .name
+        };
+        // The same account reads the same in both folders.
+        assert_eq!(name(Some("acme-api")), "acme");
+        assert_eq!(name(Some("acme-web")), "acme");
+        // kennel's own takes the name a folder that sets it gives,
+        // everywhere it is used; a blank name is no name.
+        assert_eq!(name(Some("mine")), "personal");
+        assert_eq!(name(None), "personal");
+        assert_eq!(name(Some("blank")), "personal");
+        let folders = [folders[0].clone(), folders[3].clone()];
+        let name = |id| {
+            account_label(&folders, id, Provider::Codex, home)
+                .unwrap()
+                .name
+        };
+        assert_eq!(name(None), OWN_ACCOUNT);
+        assert_eq!(name(Some("blank")), OWN_ACCOUNT);
+    }
+
+    #[test]
+    fn a_folder_from_before_account_names_loads_and_saves_without_one() {
+        let old = r#"{"id":"w","name":"work","env":{"CODEX_HOME":"~/.codex-work"}}"#;
+        let folder: Folder = serde_json::from_str(old).unwrap();
+        assert_eq!(folder.account, None);
+        assert!(!serde_json::to_string(&folder).unwrap().contains("account"));
+        let named = Folder {
+            account: Some("work".into()),
+            ..folder
+        };
+        let back: Folder = serde_json::from_str(&serde_json::to_string(&named).unwrap()).unwrap();
+        assert_eq!(back, named);
     }
 
     fn moved(folders: &mut Vec<Folder>, tabs: &mut Vec<TabSpec>, id: &str, at: FolderAt) {

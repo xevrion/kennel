@@ -730,6 +730,19 @@ impl Workspace {
         folder_for_tab(asked, exact, |f| self.kennel.folder(f).is_some(), active)
     }
 
+    // The folder the next new tab goes in, as new_folder_for_tab will pick
+    // it, without taking the + button's ask: the new tab dialog says which
+    // account that folder gives before the tab starts.
+    pub(super) fn next_tab_folder(&self) -> Option<String> {
+        let active = self.kennel.tab().and_then(|t| t.spec.folder.clone());
+        folder_for_tab(
+            self.new_tab_folder.clone(),
+            self.new_tab_exact,
+            |f| self.kennel.folder(f).is_some(),
+            active,
+        )
+    }
+
     // A session that already has a tab switches to it instead of opening a
     // second copy that would write the same transcript.
     pub fn open(&mut self, session: &Session, window: &mut Window, cx: &mut Context<Workspace>) {

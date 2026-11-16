@@ -197,6 +197,7 @@ mod tests {
             collapsed: false,
             env: Default::default(),
             parent: None,
+            account: None,
         });
         for name in names {
             let spec = TabSpec {
