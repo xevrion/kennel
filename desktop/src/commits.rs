@@ -95,7 +95,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
     let plan = match commits::plan(&roots, &folder, &Cache::default(), &Progress::default()) {
         Ok(plan) => plan,
         Err(problem) => {
-            refused(&problem);
+            eprint!("{}", refused(&problem));
             return ExitCode::FAILURE;
         }
     };
