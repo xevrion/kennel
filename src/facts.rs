@@ -201,6 +201,14 @@ pub struct Answer {
     pub earlier_turn: bool,
 }
 
+// A user block claude replies to: what you typed, or a background task's
+// report, which claude starts a turn of its own to tell you about. Local
+// commands, shell escapes and the interrupt marker get no reply, so the
+// answer before them is still the last one.
+fn answered(text: &str) -> bool {
+    typed(text).is_some() || text.trim_start().starts_with("<task-notification>")
+}
+
 fn answer_capped(
     provider: Provider,
     path: &Path,
@@ -474,13 +482,20 @@ impl Reader {
             let Some(Texts(parts)) = r.message.and_then(|m| m.content) else {
                 return;
             };
-            let typed: Vec<String> = parts.iter().filter_map(|p| typed(p)).collect();
+            // A new turn starts at whatever claude goes on to answer, which
+            // is more than what you typed: a prompt that is only an image
+            // (no text blocks, and no tool output), or a background task's
+            // report. Without that, its reply is joined to the turn before.
+            let tool_output = parts.is_empty() && self.find.tool_result.find(line).is_some();
+            let answered = parts.is_empty() || parts.iter().any(|p| answered(p));
             if !head
-                && !typed.is_empty()
+                && !tool_output
+                && answered
                 && let Some(answers) = &mut self.answers
             {
                 answers.prompt();
             }
+            let typed: Vec<String> = parts.iter().filter_map(|p| typed(p)).collect();
             self.said(true, &typed.join(" "), head);
         } else if !head && self.find.assistant.find(line).is_some() {
             let Ok(r) = serde_json::from_slice::<ClaudeAssistant>(line) else {
@@ -1440,6 +1455,78 @@ mod tests {
         let path = write(dir.path(), "s.jsonl", &lines);
         let a = answer(Provider::Claude, &path, true).unwrap();
         assert_eq!((a.text.as_str(), a.earlier_turn), ("Second answer.", true));
+    }
+
+    #[test]
+    fn a_background_task_report_starts_a_turn_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut lines = vec![
+            claude_prompt("run it in the background", "2026-10-17T10:00:00.000Z"),
+            claude_text("Started it.", "2026-10-17T10:00:01.000Z"),
+            claude_prompt(
+                "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>",
+                "2026-10-17T10:05:00.000Z",
+            ),
+        ];
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let a = answer(Provider::Claude, &path, true).unwrap();
+        assert_eq!((a.text.as_str(), a.earlier_turn), ("Started it.", true));
+        lines.push(claude_text(
+            "The background run passed.",
+            "2026-10-17T10:05:01.000Z",
+        ));
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let a = answer(Provider::Claude, &path, false).unwrap();
+        assert_eq!(
+            (a.text.as_str(), a.earlier_turn),
+            ("The background run passed.", false)
+        );
+    }
+
+    #[test]
+    fn a_prompt_that_is_only_an_image_starts_a_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines = vec![
+            claude_prompt("first", "2026-10-17T10:00:00.000Z"),
+            claude_text("First answer.", "2026-10-17T10:00:01.000Z"),
+            json!({"type": "user", "timestamp": "2026-10-17T10:01:00.000Z", "message": {"content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}
+            ]}}),
+            claude_text(
+                "That screenshot shows an error.",
+                "2026-10-17T10:01:01.000Z",
+            ),
+        ];
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let a = answer(Provider::Claude, &path, false).unwrap();
+        assert_eq!(
+            (a.text.as_str(), a.earlier_turn),
+            ("That screenshot shows an error.", false)
+        );
+    }
+
+    #[test]
+    fn records_claude_does_not_reply_to_leave_the_last_answer_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines = vec![
+            claude_prompt("first", "2026-10-17T10:00:00.000Z"),
+            claude_text("First answer.", "2026-10-17T10:00:01.000Z"),
+            json!({"type": "user", "isMeta": true, "timestamp": "2026-10-17T10:01:00.000Z",
+                "message": {"content": "<local-command-caveat>Caveat</local-command-caveat>"}}),
+            claude_prompt(
+                "<command-name>/model</command-name>",
+                "2026-10-17T10:01:00.000Z",
+            ),
+            claude_prompt(
+                "<local-command-stdout>Set model</local-command-stdout>",
+                "2026-10-17T10:01:01.000Z",
+            ),
+            claude_prompt("<bash-input>ls</bash-input>", "2026-10-17T10:01:02.000Z"),
+            claude_result("2026-10-17T10:01:03.000Z"),
+        ];
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let a = answer(Provider::Claude, &path, false).unwrap();
+        assert_eq!((a.text.as_str(), a.earlier_turn), ("First answer.", false));
     }
 
     #[test]

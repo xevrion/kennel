@@ -29,6 +29,7 @@ kennel knows what every agent did, and can take it back: it reads every Claude C
 - Folders with their own environment (for example two accounts side by side), git branches and worktrees, 33 themes (one of them true black), and every key can be changed.
 - A real terminal: click a path like src/main.rs:42 to open your editor there; a `file://` link opens the same way and is never handed to the system to run. While you drag the window's edge, the open tab's text follows at once and its program hears a new size at most every 100 ms and once when you stop.
 - Keyboard hints (alt+h): every file path, URL, git hash and session id on screen gets a short label; typing it opens or copies that thing. Tried in tests, not yet on a screen.
+- Copy the agent's last answer (alt+shift+a; shift+cmd+y on a Mac, ctrl+shift+insert on Windows): the final text of the last turn of any Claude Code or Codex tab, awake or asleep, exactly as the model wrote it, Markdown and code fences intact, read from the session's transcript rather than the screen. Tested on hand-written transcripts, not yet on a screen.
 - Settings › About has a footprint card: kennel's own memory and CPU, how long it took to start and each running tab's memory, with "Copy as Markdown" for a table that names tabs by their program, never by their name. It passes its tests but has not been tried on a screen yet.
 
 ## Facts
