@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -346,6 +347,61 @@ fn a_copy_says_what_its_label_says_once_it_has_read_the_folder() {
     });
     assert!(matches!(&late, Taken::New(s) if s.label.late));
     assert_eq!(late.snapshot().label.tab.as_deref(), Some("tab 3"));
+}
+
+// Copies that stop once they have stored a given file, until the test
+// lets them go on: for changing things while a copy is part-way through
+// the folder. Keyed by the file's full path, so tests running at the same
+// time never stop each other's copies.
+type Pause = (PathBuf, mpsc::Sender<()>, mpsc::Receiver<()>);
+static PAUSES: Mutex<Vec<Pause>> = Mutex::new(Vec::new());
+
+// Called by the walk after it stores each file.
+pub(super) fn stored(path: &Path) {
+    let pause = {
+        let mut pauses = PAUSES.lock().unwrap_or_else(PoisonError::into_inner);
+        let at = pauses.iter().position(|(p, ..)| p == path);
+        at.map(|at| pauses.swap_remove(at))
+    };
+    if let Some((_, reached, go)) = pause {
+        let _ = reached.send(());
+        let _ = go.recv_timeout(Duration::from_secs(30));
+    }
+}
+
+// The copy that stores `path` next stops there: the first channel says it
+// got there, and a send on the second lets it go on.
+fn pause_after(path: PathBuf) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (reached_tx, reached) = mpsc::channel();
+    let (go, go_rx) = mpsc::channel();
+    PAUSES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push((path, reached_tx, go_rx));
+    (reached, go)
+}
+
+#[test]
+fn a_first_copy_says_after_when_the_agent_starts_while_it_reads_the_folder() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    let options = Options::default();
+    let said = Mutex::new(label(Why::Started));
+    // The store's lock is free the whole time: the copy has it, and is
+    // part-way through the folder when the tab starts anyway ("Start now"
+    // during a big first copy), so the rest it reads may be the agent's.
+    let (reached, go) = pause_after(store.folder.join("README.md"));
+    let taken = std::thread::scope(|scope| {
+        let copy = scope.spawn(|| store.take_before(&said, &options));
+        reached
+            .recv_timeout(Duration::from_secs(30))
+            .expect("the copy never stored README.md");
+        said.lock().unwrap().late = true;
+        go.send(()).unwrap();
+        copy.join().unwrap().unwrap()
+    });
+    assert!(matches!(&taken, Taken::New(s) if s.label.late));
 }
 
 #[test]

@@ -370,7 +370,12 @@ fn read_one(
     let read = match known {
         Some(hash) => Ok(Some((hash, size))),
         None => match keep {
-            Keep::Store(objects, written) => objects.put_file(&full, limit, written),
+            Keep::Store(objects, written) => {
+                let stored = objects.put_file(&full, limit, written);
+                #[cfg(test)]
+                super::tests::stored(&full);
+                stored
+            }
             Keep::Look => look(&full, limit),
             Keep::List => Ok(Some((Hash::new(), size))),
         },
