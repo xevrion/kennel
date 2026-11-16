@@ -35,6 +35,11 @@ pub fn title_inset(_: &Window) -> Pixels {
     px(0.)
 }
 
+// Windows draws the window's edge, shadow and corners.
+pub fn frame(_: &mut Window, _: crate::platform::FrameLook, content: AnyElement) -> AnyElement {
+    content
+}
+
 // Windows takes a press in a drag area as one on the caption, double
 // clicks included, and maximizes or restores by itself.
 pub fn double_click_title(_: &Window) {}

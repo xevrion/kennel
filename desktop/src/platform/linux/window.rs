@@ -1,4 +1,5 @@
-//! The window: the compositor draws its frame, and `app_id` matches
+//! The window: the compositor draws its frame where it will, kennel draws
+//! one where it won't (client_frame.rs), and `app_id` matches
 //! kennel.desktop so the desktop shows kennel's name and icon for it.
 
 use gpui_kit::*;
@@ -35,6 +36,16 @@ pub fn title_inset(_: &Window) -> Pixels {
 // desktop's own setting for it is not one GPUI reads.
 pub fn double_click_title(window: &Window) {
     window.zoom_window();
+}
+
+// GNOME on Wayland refuses to draw the frame kennel asks for, so kennel
+// draws its own there; KDE and the others draw theirs.
+pub fn frame(
+    window: &mut Window,
+    look: crate::platform::FrameLook,
+    content: AnyElement,
+) -> AnyElement {
+    super::super::client_frame::frame(window, look, content)
 }
 
 // No menu bar: everything is in the window, the tray and the keys.

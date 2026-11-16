@@ -56,6 +56,11 @@ pub fn title_inset(window: &Window) -> Pixels {
     }
 }
 
+// AppKit draws the window's edge, shadow and corners.
+pub fn frame(_: &mut Window, _: crate::platform::FrameLook, content: AnyElement) -> AnyElement {
+    content
+}
+
 // A double click on the header does what the user picked for title bars
 // in System Settings: zoom, minimize or nothing.
 pub fn double_click_title(window: &Window) {

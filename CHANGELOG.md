@@ -297,6 +297,11 @@ The first release. Everything below is new.
 - On Windows 11 the window's one-pixel edge takes the theme's border color instead of the
   system's gray or accent, and the title bar's text turns gray while another window is in
   front, as the system's own do.
+- Where the desktop leaves the window's frame to kennel, as GNOME on Wayland does, kennel
+  draws one: a shadow and a one-pixel edge, with every edge and corner resizing the window
+  and none while it is maximized or tiled. Its window buttons are round, follow the desktop's
+  layout (only close, or on the left, if that is how it is set) and show restore while the
+  window is maximized, and a right click on the header opens the desktop's window menu.
 - The open tab's name keeps its weight, so it no longer shifts as you move between tabs, and
   its sleep and close buttons show only under the pointer, over the end of its name, like
   every other row's. The picked section in settings keeps its weight too. Everything on a

@@ -234,6 +234,7 @@ pub struct Workspace {
     // The room the system's window buttons take at the left of the header
     // under them (platform::window::title_inset), as of this render.
     pub(super) title_inset: Pixels,
+    pub(super) caption: Caption,
     ticker: Option<Task<()>>,
     looking: Option<Task<()>>,
     spin: Option<Task<()>>,
@@ -247,6 +248,30 @@ pub struct Workspace {
 
 // Where a window opens and how it is framed differ by system.
 pub use crate::platform::window::window_options;
+
+// The window buttons kennel draws itself, at the headers' start and end,
+// which it does only where the compositor leaves the frame to it.
+#[derive(Default)]
+pub(super) struct Caption {
+    pub start: Vec<WindowButton>,
+    pub end: Vec<WindowButton>,
+    pub maximized: bool,
+}
+
+impl Caption {
+    fn of(window: &Window, cx: &App) -> Caption {
+        if !matches!(window.window_decorations(), Decorations::Client { .. }) {
+            return Caption::default();
+        }
+        let (start, end) =
+            crate::platform::client_buttons(cx.button_layout(), window.window_controls());
+        Caption {
+            start,
+            end,
+            maximized: window.is_maximized(),
+        }
+    }
+}
 
 impl Workspace {
     // `open` is a tab asked for by `kennel-desktop open`; it starts instead
@@ -354,6 +379,7 @@ impl Workspace {
             front: true,
             more_button: Default::default(),
             title_inset: crate::platform::window::title_inset(window),
+            caption: Caption::default(),
             ticker: None,
             looking: None,
             spin: None,
@@ -943,6 +969,7 @@ impl Render for Workspace {
         self.front = window.is_window_active()
             && !super::demo::BACKGROUND.load(std::sync::atomic::Ordering::Relaxed);
         self.title_inset = crate::platform::window::title_inset(window);
+        self.caption = Caption::of(window, cx);
         self.update_title(window);
         self.keep_selection(window, cx);
         self.sidebar.forget_finished_drag(cx);
@@ -1010,14 +1037,22 @@ impl Render for Workspace {
                 .child(stack)
         });
         let root = self.watch_lessons(root, window, cx);
-        self.register_actions(root, cx)
+        let content = self
+            .register_actions(root, cx)
             .children(docked)
             .child(self.render_pane(mode, pane_width, window, cx))
             .children(floating)
             .children(toast)
             .children(self.render_popover_exit(window, cx))
             .children(self.render_quicklook(window, cx))
-            .children(self.render_overlay(window, cx))
+            .children(self.render_overlay(window, cx));
+        // Where the compositor leaves the frame to kennel, a dialog's edge
+        // and lift go round the window.
+        let look = crate::platform::FrameLook {
+            edge: t.border_float,
+            shadow: t.shadow(theme::Elevation::Modal),
+        };
+        crate::platform::window::frame(window, look, content.into_any_element())
     }
 }
 

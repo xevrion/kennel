@@ -546,6 +546,24 @@ checked 2026-10-20)
       `Tokens::window_edge`) in a dark, a light and a high-contrast theme,
       the caption's text going gray when another window comes in front and
       back when kennel does, and on Windows 10 that nothing changes.
+- [ ] Build on Linux (`scripts/check.sh`; written on a Mac, where
+      `platform/client_frame.rs` compiles and its tests pass but
+      `platform/linux/window.rs` was not built), then check GNOME on
+      Wayland (not seen yet): the 10 px margin with the modal shadow and
+      the 1 px `border_float` edge; every edge and corner resizes, with
+      the right arrow under the pointer and the terminal's own pointer
+      inside; maximized and tiled (super+left) drop the margin, edge and
+      shadow on those sides; the window buttons follow GNOME's layout
+      (`gsettings set org.gnome.desktop.wm.preferences button-layout
+      'close:'` puts close at the sidebar header's start, where it takes
+      the "kennel" wordmark's place), show restore while maximized, and
+      have a hover and a press; a right click on either header opens the
+      window menu; menus, toasts and dialogs land where they should inside
+      the margin. Not done yet: rounded corners, since GPUI clips only to
+      rectangles and the sidebar, the pane and the terminal would each
+      have to round their own corner; and the header's room for the name
+      still counts the margin as pane (`pane_width` reads the viewport,
+      20 px wider than the pane). KDE should show its own frame as before.
 - [ ] Check the Mac's title bar on a real Mac (not seen yet): the traffic
       lights sit in the sidebar's header, centered in its 40 px at
       interface size 1.0 (they are placed at 14, 13; try 14 if they sit

@@ -8,16 +8,16 @@ use kennel::paths::tilde;
 
 use super::cards::{WELCOME_HEIGHT, card_height, missing_program};
 use super::controls::{
-    TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, action_tooltip, icon, icon_button, popover_surface,
-    ringed, start, tooltip,
+    TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, action_tooltip, caption_button, icon, icon_button,
+    popover_surface, ringed, start, tooltip,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
 use super::notes::HeaderNote;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON, ICON_LG, ICON_SM, INSET_X,
-    MEMORY_WORTH_SHOWING, R_SM, R_XS, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, hairline,
+    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, MEMORY_WORTH_SHOWING,
+    R_XS, S2, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, hairline,
 };
 use super::tab_row::Renaming;
 use super::theme::{self, MONO_12, Tokens, UI_13};
@@ -290,6 +290,15 @@ impl Workspace {
         let lights = lights.filter(|inset| *inset > Pixels::ZERO);
         // With nothing of the system's above it, the header is the title bar.
         let title_bar = csd || self.title_inset > Pixels::ZERO;
+        // The buttons kennel draws under client decorations: those the
+        // desktop puts first sit at the window's top left too, so here only
+        // while the sidebar isn't docked there.
+        let caption = &self.caption;
+        let start: &[WindowButton] = match mode {
+            SidebarMode::Docked => &[],
+            _ => &caption.start,
+        };
+        let end = &caption.end;
         let tab = self.kennel.tab();
         div()
             .id("pane-header")
@@ -307,6 +316,9 @@ impl Workspace {
             .pr(px(S8))
             // With no tab the header is only a title bar over the welcome.
             .when(tab.is_some(), |el| el.border_b_1().border_color(t.divider))
+            .when(!start.is_empty(), |el| {
+                el.child(window_buttons(start, caption.maximized, t))
+            })
             .when(hidden, |el| {
                 el.child(
                     icon_button(
@@ -325,7 +337,16 @@ impl Workspace {
                 // server decorations, the window's own.
                 let taken = 2. * BUTTON
                     + S4
-                    + if csd { 3. * 28. + 2. * S4 + S8 } else { 0. }
+                    + if end.is_empty() {
+                        0.
+                    } else {
+                        window_buttons_width(end.len()) + S8
+                    }
+                    + if start.is_empty() {
+                        0.
+                    } else {
+                        window_buttons_width(start.len()) + S8
+                    }
                     + if hidden { BUTTON + S8 } else { 0. };
                 let room = self.pane_width(mode, window)
                     - px(INSET_X + S8 + S8 + taken)
@@ -363,7 +384,21 @@ impl Workspace {
                         }
                     })
             })
-            .when(csd, |el| el.child(window_controls(t)))
+            // A right click on a title bar kennel draws opens the window
+            // menu the compositor's own bars have (move, resize, always on
+            // top). Where the system draws the bar, it has that menu.
+            .when(csd && window.window_controls().window_menu, |el| {
+                el.on_mouse_down(MouseButton::Right, |e, window, _| {
+                    window.show_window_menu(e.position)
+                })
+            })
+            .when(!end.is_empty(), |el| {
+                el.child(div().flex_none().ml(px(S8)).child(window_buttons(
+                    end,
+                    caption.maximized,
+                    t,
+                )))
+            })
     }
 
     // The whole path, not the shortened one the header shows. The header
@@ -692,55 +727,47 @@ fn tab_heading(
         }))
 }
 
-fn window_controls(t: &Tokens) -> Div {
-    let button = |id: &'static str, path: IconName, area: WindowControlArea| {
-        let (hover, pressed) = (t.hover, t.pressed);
-        let label = match area {
-            WindowControlArea::Min => "Minimize",
-            WindowControlArea::Max => "Maximize",
-            _ => "Close the window",
-        };
-        ringed(div().id(id), Role::Button, label, t)
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(px(28.))
-            .rounded(px(R_SM))
-            .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
-            .window_control_area(area)
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(icon(path.path(), ICON, t.text_secondary))
-    };
+// The window buttons kennel draws under client decorations, in the order
+// the desktop's layout gives (platform::client_buttons). Maximize shows
+// restore while the window fills the screen.
+pub(super) fn window_buttons(buttons: &[WindowButton], maximized: bool, t: &Tokens) -> Div {
     div()
         .flex()
         .flex_none()
-        .gap(px(S4))
-        .ml(px(S8))
-        .child(
-            button(
-                "window-min",
-                IconName::WindowMinimize,
-                WindowControlArea::Min,
-            )
-            .on_click(|_, window, _| window.minimize_window()),
-        )
-        .child(
-            button(
-                "window-max",
-                IconName::WindowMaximize,
-                WindowControlArea::Max,
-            )
-            .on_click(|_, window, _| window.zoom_window()),
-        )
-        .child(
-            button(
-                "window-close",
-                IconName::WindowClose,
-                WindowControlArea::Close,
-            )
-            .on_click(|_, window, cx| {
-                window.dispatch_action(Box::new(crate::actions::CloseWindow), cx)
-            }),
-        )
+        .items_center()
+        .gap(px(S2))
+        .children(buttons.iter().map(|button| {
+            match button {
+                WindowButton::Minimize => {
+                    caption_button("window-min", IconName::WindowMinimize.path(), t)
+                        .window_control_area(WindowControlArea::Min)
+                        .on_click(|_, window, _| window.minimize_window())
+                }
+                WindowButton::Maximize => {
+                    let glyph = if maximized {
+                        IconName::WindowRestore
+                    } else {
+                        IconName::WindowMaximize
+                    };
+                    caption_button("window-max", glyph.path(), t)
+                        .window_control_area(WindowControlArea::Max)
+                        .on_click(|_, window, _| window.zoom_window())
+                }
+                WindowButton::Close => {
+                    caption_button("window-close", IconName::WindowClose.path(), t)
+                        .window_control_area(WindowControlArea::Close)
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(Box::new(crate::actions::CloseWindow), cx)
+                        })
+                }
+            }
+        }))
+}
+
+// The width `count` window buttons take, for the header's sums.
+pub(super) fn window_buttons_width(count: usize) -> f32 {
+    match count {
+        0 => 0.,
+        n => n as f32 * BUTTON + (n - 1) as f32 * S2,
+    }
 }

@@ -18,7 +18,7 @@
 //! | memory: what a tab's programs use and their CPU time, whether it is busy, kennel's own CPU time | `/proc`, PSS, `getrusage` | libproc, the physical footprint, `getrusage` | the tab's job object and Toolhelp, the private working set, `GetProcessTimes` |
 //! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from kennel.app only | gpui's toasts, under kennel's AppUserModelID |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
-//! | window: how the window opens, its menus, its title bar's colors, dialog button order | server-side decorations, `app_id` kennel, main button last | the traffic lights in kennel's header, the app menu, main button last | the native title bar and the window's edge, tinted to the theme through DWM, main button first |
+//! | window: how the window opens, its menus, its title bar's colors, its frame, dialog button order | server-side decorations, else kennel's own frame and buttons (client_frame.rs), `app_id` kennel, main button last | the traffic lights in kennel's header, the app menu, main button last | the native title bar and the window's edge, tinted to the theme through DWM, main button first |
 //! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
 //! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
 //! | env: the environment tabs start with | kennel's own | the login shell's, when opened from Finder or the Dock | kennel's own |
@@ -43,6 +43,12 @@ mod tree;
 // too, for its tests.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 mod gpui_notify;
+// The frame and window buttons kennel draws where the compositor leaves
+// them to the app, which only happens on Linux. Built everywhere, for its
+// tests and since the views ask it which buttons to draw.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod client_frame;
+pub use client_frame::{FrameLook, buttons as client_buttons};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -198,6 +204,9 @@ pub use imp::clipboard;
 //   which sit in kennel's header). Zero where they are elsewhere.
 // - `double_click_title(window)`: what a double click on the header's
 //   empty part does, as one on the system's title bar would.
+// - `frame(window, FrameLook, content)`: the window's content inside the
+//   frame kennel draws where the compositor asks it to (client_frame.rs),
+//   or as it is where the system draws one.
 pub use imp::window;
 
 // What a title bar the system draws takes from the theme, as colors so

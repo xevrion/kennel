@@ -657,6 +657,42 @@ pub fn icon_button_tinted(
         )
 }
 
+// A window button kennel draws where the compositor leaves them to it: a
+// 24 px circle with a faint fill even at rest, as the desktop's own are on
+// GNOME, in the 28 px hit area of an icon button.
+pub fn caption_button(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (rest, hover, pressed, lit) = (t.hover, t.pressed, t.selected_pressed, t.text_primary);
+    div()
+        .id(id)
+        .group(ICON_BUTTON)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(H_ICON_BUTTON + 4.))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(
+            div()
+                .id("face")
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(H_ICON_BUTTON))
+                .rounded_full()
+                .bg(rest)
+                .group_hover(ICON_BUTTON, move |s| s.bg(hover))
+                .group_active(ICON_BUTTON, move |s| s.bg(pressed))
+                .child(
+                    icon(path, ICON, t.text_secondary)
+                        .group_hover(ICON_BUTTON, move |s| s.text_color(lit)),
+                ),
+        )
+}
+
 // A list row, `height` tall (H_ROW unless the list has its own): the base
 // of palette rows, file lists and the settings nav. Pair it with accent_bar
 // for the keyboard cursor.

@@ -12,6 +12,7 @@ use super::controls::{
 };
 use super::marks::{self, Shape};
 use super::motion::{CLOSE, Enter, OPEN};
+use super::pane::window_buttons;
 use super::style::px;
 use super::style::{
     H_FOLDER_ROW, H_PANE_HEADER, H_TAB_ROW, ICON, ICON_SM, R_SM, S2, S4, S6, S8, S12, Type,
@@ -746,17 +747,22 @@ impl Workspace {
         } else {
             (t.text_muted, t.text_muted)
         };
-        // Where the system's window buttons sit in this header (the Mac's
-        // traffic lights) they take the wordmark's place: the window's name
-        // is in the menu bar there, and the header has no room for both.
+        // Where the window's buttons sit in this header (the Mac's traffic
+        // lights, or the ones kennel draws where the desktop puts them
+        // first) they take the wordmark's place: the header has no room for
+        // both at the sidebar's narrowest.
         let lights = self.title_inset > Pixels::ZERO;
+        let start = &self.caption.start;
+        let wordmark_shown = !lights && start.is_empty();
         div()
             .flex()
             .flex_none()
             .items_center()
             .h(px(H_PANE_HEADER))
-            .when(!lights, |el| el.pl(px(EDGE_X)))
-            // The buttons' faces end 8 px from the edge, inside their hit area.
+            .when(wordmark_shown, |el| el.pl(px(EDGE_X)))
+            // The buttons' faces sit 8 px from the edge, inside their hit
+            // area.
+            .when(!start.is_empty(), |el| el.pl(px(S6)))
             .pr(px(S6))
             .border_b_1()
             .border_color(if scrolled { t.divider } else { t.bg_chrome })
@@ -768,7 +774,11 @@ impl Workspace {
                         .h_full(),
                 )
             })
-            .when(!lights, |el| {
+            .when(!start.is_empty(), |el| {
+                el.child(window_buttons(start, self.caption.maximized, t))
+                    .child(drag_area("sidebar-after-buttons").w(px(S8)).h_full())
+            })
+            .when(wordmark_shown, |el| {
                 el.child(
                     drag_area("sidebar-wordmark")
                         .typ(Type::BodyStrong)
@@ -1250,8 +1260,10 @@ fn upper_third(row: &Placed, middle: Pixels) -> bool {
 // The header's empty part moves the window, as a title bar does. Only the
 // parts with nothing to click: on Windows the system takes every press in
 // a drag area, so one under the buttons would swallow their clicks there.
-// A double click does what one on the system's title bar does.
-pub(super) fn drag_area(id: &'static str) -> Stateful<Div> {
+// A double click does what one on the system's title bar does, and under
+// client decorations a right click opens the compositor's window menu, as
+// on the pane's header.
+fn drag_area(id: &'static str) -> Stateful<Div> {
     div()
         .id(id)
         .window_control_area(WindowControlArea::Drag)
@@ -1260,6 +1272,12 @@ pub(super) fn drag_area(id: &'static str) -> Stateful<Div> {
                 crate::platform::window::double_click_title(window);
             } else {
                 window.start_window_move();
+            }
+        })
+        .on_mouse_down(MouseButton::Right, |e, window, _| {
+            let csd = matches!(window.window_decorations(), Decorations::Client { .. });
+            if csd && window.window_controls().window_menu {
+                window.show_window_menu(e.position);
             }
         })
 }
