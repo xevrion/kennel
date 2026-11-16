@@ -338,7 +338,7 @@ fn print_gone(index: &Index, file: &Path, home: &Path, gone: &[Gone], lines: usi
         let session = &index.sessions()[edit.session].session;
         let prompt = index
             .prompt(edit)
-            .map(|p| format!("  \"{}\"", text::fit(&mask_secrets(p), PROMPT)))
+            .map(|p| format!("  \"{}\"", quoted(p)))
             .unwrap_or_default();
         // With lines put in their place, they were changed, not only
         // taken out.
@@ -356,13 +356,14 @@ fn print_gone(index: &Index, file: &Path, home: &Path, gone: &[Gone], lines: usi
             session.provider.label(),
             ago(edit.at, now),
             g.confidence.label(),
-            session.id,
+            text::visible(&session.id),
         );
+        // A line of code is from a transcript too (see `quoted`).
         for line in g.lines.iter().take(TAKEN) {
             println!(
                 "  {:width$}  - {}",
                 "",
-                text::fit(&mask_line(line), TAKEN_CHARS)
+                text::fit(&text::visible(&mask_line(line)), TAKEN_CHARS)
             );
         }
         if g.lines.len() > TAKEN {

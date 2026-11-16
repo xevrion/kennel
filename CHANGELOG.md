@@ -165,9 +165,9 @@ The first release. Everything below is new.
   and what you had asked it, from the sessions on your machine (a second account a folder
   points to included); `--open` wakes that session in a tab so you can ask the agent that
   wrote it, and on text several sessions wrote it opens none and lists the sessions that
-  edited the file. `--json` is for editors. An escape or other control character in a prompt
-  or session title prints as `^[` and so on, so it can't write your clipboard or retitle
-  the terminal.
+  edited the file. `--json` is for editors. An escape or other control character in a prompt,
+  a session title or a line `--was` lists prints as `^[` and so on, so it can't write your
+  clipboard or retitle the terminal.
 - `kennel-desktop why --was FILE:LINE` shows what sessions took out at those lines that the
   file no longer has: the lines, where they were, the agent, when, what you had asked it and
   how sure kennel is (`exact`, `likely` or `unknown`, as for `why`). Lines with others put in
