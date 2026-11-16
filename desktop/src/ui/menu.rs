@@ -55,6 +55,8 @@ enum Item {
     EarlierNone,
     // The agent's last answer onto the clipboard (ui/answer.rs).
     CopyAnswer,
+    // The tab's folder in your editor (open_file::folder_plan).
+    OpenInEditor,
     OpenFolder,
     CopyPath,
     CopyResume,
@@ -82,6 +84,8 @@ enum Item {
     CloseTabs(usize),
     // For a file path printed in a tab.
     OpenFile,
+    // The file picked out in the file manager.
+    RevealFile,
     WhoWrote,
     CopyFilePath,
     // The tab's brake (brake.rs), as it is now, which opens the choices as
@@ -140,6 +144,7 @@ impl Item {
             Item::EarlierReading => "Reading…".into(),
             Item::EarlierNone => "No earlier sessions".into(),
             Item::CopyAnswer => "Copy last answer".into(),
+            Item::OpenInEditor => "Open in editor".into(),
             Item::OpenFolder => crate::platform::show_folder(crate::platform::SYSTEM)
                 .unwrap_or("Open folder")
                 .into(),
@@ -163,6 +168,7 @@ impl Item {
             Item::WakeTabs(n) => format!("Wake {}", tabs(n)),
             Item::CloseTabs(n) => format!("Close {}", tabs(n)),
             Item::OpenFile => "Open".into(),
+            Item::RevealFile => crate::platform::show_file(crate::platform::SYSTEM).into(),
             Item::WhoWrote => "Who wrote this?".into(),
             Item::CopyFilePath => "Copy path".into(),
             Item::BrakeMenu(None) => "Set a brake".into(),
@@ -207,6 +213,7 @@ impl Item {
             Item::SnoozeMenu(_) => "snooze-tab",
             Item::CopyAnswer => "copy-answer",
             Item::Watch(_) => "watch-tab",
+            Item::OpenInEditor => "open-in-editor",
             _ => return String::new(),
         };
         keys::key(id)
@@ -230,7 +237,8 @@ impl Item {
             Item::EarlierFork(false) => assets::GIT_BRANCH,
             Item::EarlierFork(true) => "icons/rotate-cw.svg",
             Item::CopyAnswer => "icons/copy.svg",
-            Item::OpenFolder => "icons/folder-open.svg",
+            Item::OpenInEditor => assets::CODE,
+            Item::OpenFolder | Item::RevealFile => "icons/folder-open.svg",
             Item::CopyPath => "icons/copy.svg",
             Item::CopyResume => "icons/square-terminal.svg",
             Item::NewWorktreeTab => assets::GIT_BRANCH,
@@ -367,8 +375,10 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     if !tab.spec.is_shell() {
         entries.push(Some((Item::CopyAnswer, launch::takes_task(&tab.spec))));
     }
+    let there = tab.spec.cwd.is_dir();
     entries.extend([
-        Some((Item::OpenFolder, tab.spec.cwd.is_dir())),
+        Some((Item::OpenInEditor, there)),
+        Some((Item::OpenFolder, there)),
         Some((Item::CopyPath, true)),
     ]);
     if resumes {
@@ -545,6 +555,7 @@ enum Target {
 fn file_entries() -> Vec<Entry> {
     vec![
         Some((Item::OpenFile, true)),
+        Some((Item::RevealFile, true)),
         Some((Item::WhoWrote, true)),
         None,
         Some((Item::CopyFilePath, true)),
@@ -1080,6 +1091,7 @@ impl Workspace {
     ) {
         match item {
             Item::OpenFile => self.open_target(tab, ClickTarget::File(place), window, cx),
+            Item::RevealFile => self.reveal_file(&place.path, cx),
             Item::WhoWrote => {
                 let line = place.line.map(|l| l as usize);
                 self.show_who(place.path, line, window, cx);
@@ -1134,6 +1146,7 @@ impl Workspace {
             Item::Timeline => self.open_timeline(id, window, cx),
             Item::HandOff => self.hand_off_tab(id, window, cx),
             Item::CopyAnswer => self.copy_tab_answer(id, cx),
+            Item::OpenInEditor => self.open_folder_in_editor(id, window, cx),
             Item::OpenFolder => cx.open_with_system(&cwd),
             Item::CopyPath => {
                 cx.write_to_clipboard(ClipboardItem::new_string(cwd.display().to_string()));

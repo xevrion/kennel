@@ -27,6 +27,7 @@ use super::style::px;
 use super::style::{H_PANE_HEADER, RISE_DIALOG, S6, S8, S16, S24, S40, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;
+use crate::actions::OpenInEditor;
 use crate::images::{self, Fit, Loaded, Picture};
 use crate::open_file::{self, How};
 use crate::platform;
@@ -194,6 +195,74 @@ impl Workspace {
             }
             Target::Image(_) | Target::Pasted(_) => self.look_at(&view, Some(target), window, cx),
             Target::Url(url) => cx.open_url(&url),
+        }
+    }
+
+    // The key: the open tab's folder in your editor.
+    pub(super) fn open_in_editor(
+        &mut self,
+        _: &OpenInEditor,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.overlay.is_some() {
+            return;
+        }
+        if let Some(id) = self.kennel.tab().map(|t| t.id) {
+            self.open_folder_in_editor(id, window, cx);
+        }
+    }
+
+    // Tab `id`'s folder in the editor a click on a file would open
+    // (open_file::folder_plan), from the key, the tab menu or the pane
+    // header's button.
+    pub(super) fn open_folder_in_editor(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(cwd) = self.kennel.by_id(id).map(|t| t.spec.cwd.clone()) else {
+            return;
+        };
+        if !cwd.is_dir() {
+            self.toast(format!("{} isn't there any more", cwd.display()), true, cx);
+            return;
+        }
+        let plan = open_file::folder_plan_here(&self.prefs.editor, &cwd);
+        match plan.how {
+            How::Window { program, args } => match open_file::spawn(&program, &args, &cwd) {
+                Ok(()) => {
+                    let folder = cwd
+                        .file_name()
+                        .map_or_else(|| cwd.display().to_string(), |n| n.to_string_lossy().into());
+                    self.toast(format!("Opening {folder} in {}", plan.name), false, cx);
+                }
+                Err(err) => self.toast(err, true, cx),
+            },
+            How::Tab { words } => self.edit_in_tab(id, &plan.name, words, window, cx),
+            How::Default => self.toast(
+                "No editor found. Choose one in settings, under Editor".into(),
+                true,
+                cx,
+            ),
+        }
+    }
+
+    // A file in the file manager, picked out in its folder where the system
+    // can do that, else its folder.
+    pub(super) fn reveal_file(&mut self, path: &std::path::Path, cx: &mut Context<Workspace>) {
+        match platform::files::reveal(path) {
+            Some(command) => {
+                if let Err(err) = open_file::start(command) {
+                    self.toast(format!("Could not show the file: {err}"), true, cx);
+                }
+            }
+            None => {
+                if let Some(folder) = path.parent() {
+                    cx.open_with_system(folder);
+                }
+            }
         }
     }
 

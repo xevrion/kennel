@@ -13,6 +13,11 @@ The first release. Everything below is new.
 - A sidebar of named tabs, each running the real `claude`, `codex`, your shell or any other
   agent CLI. Every tab comes back after a restart; claude and codex tabs resume their exact
   session.
+- "Open in editor" in the tab menu, the pane header's `</>` button and `alt+shift+d`
+  (`alt+cmd+e` on a Mac, `ctrl+shift+home` on Windows) open the tab's folder in your editor
+  or IDE. On a Mac, editors installed as apps are found even when their command isn't on
+  `PATH`. Settings › Editor lists the editors kennel found to pick one, and a path's menu in
+  a tab has "Show in Finder" ("Show in File Explorer" on Windows, "Show in folder" on Linux).
 - `alt+g` opens any Claude or Codex session on disk, including ones started in another
   terminal, and `tab` in there searches inside all of them. Under the list, the highlighted
   session's first prompt and last four messages show as plain lines, read from the start

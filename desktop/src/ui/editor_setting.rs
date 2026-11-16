@@ -1,6 +1,8 @@
-// The settings field for the command a click on src/foo.rs:42 runs. Empty,
-// it shows what kennel picked on its own. What you type takes effect at
-// once and is saved once you stop typing.
+// The settings field for the command a click on src/foo.rs:42 runs, and
+// opening a tab's folder. Empty, it shows what kennel picked on its own.
+// What you type takes effect at once and is saved once you stop typing.
+// Under it, a chip for each editor kennel found fills the field in, and
+// "Automatic" empties it.
 
 use std::time::Duration;
 
@@ -8,7 +10,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{bare_input, input_frame};
+use super::controls::{bare_input, chip, chip_lit, input_frame};
 use super::style::px;
 use super::style::{S4, Type, TypeExt};
 use super::theme::{Tokens, mono};
@@ -27,6 +29,9 @@ pub struct EditorField {
     _changes: Subscription,
     // Dropped, and so cancelled, by the next keystroke.
     save: Option<Task<()>>,
+    // The editors found when the sheet opened, looked for once per opening
+    // rather than on every draw.
+    choices: Vec<open_file::Choice>,
 }
 
 impl Workspace {
@@ -49,6 +54,25 @@ impl Workspace {
         let focused = field.input.focus_handle(cx).is_focused(window);
         // A half typed command isn't used: say so, and what is used instead.
         let broken = kennel::agents::words(self.prefs.editor.trim()).is_none();
+        let current = self.prefs.editor.clone();
+        let automatic = open_file::Choice {
+            name: "Automatic".into(),
+            command: String::new(),
+        };
+        let chips = std::iter::once(automatic)
+            .chain(field.choices.iter().cloned())
+            .enumerate()
+            .map(|(i, choice)| {
+                let id = ElementId::Name(format!("editor-choice-{i}").into());
+                let chip = match choice.command == current {
+                    true => chip_lit(id, choice.name, t),
+                    false => chip(id, choice.name, None, t),
+                };
+                chip.on_click(cx.listener(move |this, _, window, cx| {
+                    this.choose_editor(&choice.command, window, cx)
+                }))
+            })
+            .collect::<Vec<_>>();
         div()
             .flex()
             .flex_col()
@@ -68,7 +92,23 @@ impl Workspace {
                         .child("Unclosed quote, so not used yet"),
                 )
             })
+            .child(div().flex().flex_wrap().gap(px(S4)).children(chips))
             .into_any_element()
+    }
+
+    // A chip: its command in the field, used and saved at once.
+    fn choose_editor(&mut self, command: &str, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(field) = &mut self.editor_field {
+            field.save = None;
+            let input = field.input.clone();
+            input.update(cx, |input, cx| {
+                input.set_value(command.to_string(), window, cx)
+            });
+        }
+        self.prefs.editor = command.to_string();
+        self.share_editor_setting(cx);
+        self.save_prefs();
+        cx.notify();
     }
 
     fn new_editor_field(&self, window: &mut Window, cx: &mut Context<Workspace>) -> EditorField {
@@ -100,6 +140,7 @@ impl Workspace {
             opened: self.opened,
             _changes: changes,
             save: None,
+            choices: open_file::choices_here(),
         }
     }
 }

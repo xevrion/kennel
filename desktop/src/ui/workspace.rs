@@ -1302,6 +1302,7 @@ impl Workspace {
             .on_action(cx.listener(Self::show_timeline))
             .on_action(cx.listener(Self::copy_answer))
             .on_action(cx.listener(Self::copy_receipt))
+            .on_action(cx.listener(Self::open_in_editor))
             .on_action(cx.listener(Self::pick_sessions))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" && this.sidebar.cancel_drag(window, cx) {

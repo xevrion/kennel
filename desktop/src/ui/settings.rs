@@ -331,9 +331,9 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Editor,
         section: Section::Tabs,
-        label: "Open files in",
-        description: "The command a click on src/foo.rs:42 runs. {file} {line} {col} are filled in",
-        keywords: "editor path line click code zed nvim vim visual",
+        label: "Editor",
+        description: "Opens a click on src/foo.rs:42 and the tab's folder. {file} {line} {col} are filled in",
+        keywords: "editor ide open files folder path line click code cursor zed sublime jetbrains idea xcode nvim vim visual",
     },
     // The description names this system's link click when drawn
     // (plain_click_description); the keywords find it by either.

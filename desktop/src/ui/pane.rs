@@ -25,6 +25,7 @@ use super::theme::{self, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{CARD, WakeTab};
 use crate::app::{Status, Tab};
+use crate::assets;
 use crate::keys;
 use crate::procs;
 use crate::terminal::TerminalView;
@@ -355,8 +356,9 @@ impl Workspace {
             .when_some(tab, |el, tab| {
                 // Everything but the heading: the buttons and, without
                 // server decorations, the window's own.
-                let taken = 2. * BUTTON
-                    + S4
+                // Three of them (tab_buttons), S4 apart.
+                let taken = 3. * BUTTON
+                    + 2. * S4
                     + if end.is_empty() {
                         0.
                     } else {
@@ -494,14 +496,22 @@ impl Workspace {
                 };
                 this.open_overlay(Overlay::Menu(menu), window, cx);
             }));
+        let editor = icon_button("pane-editor", assets::CODE, "Open in editor", t)
+            .tooltip(action_tooltip("Open in editor", "open-in-editor"))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.open_folder_in_editor(id, window, cx)),
+            );
         let drawn = self.more_button.clone();
+        // The more button is the last, which its menu opens under.
         div()
             .flex()
             .flex_none()
             .gap(px(S4))
+            .child(editor)
             .child(toggle.tooltip_show_delay(TOOLTIP_DELAY))
             .child(more)
-            .on_children_prepainted(move |children, _, _| drawn.set(children.get(1).copied()))
+            .on_children_prepainted(move |children, _, _| drawn.set(children.last().copied()))
     }
 
     // A tab whose agent waits for undo's copy of its folder (start in

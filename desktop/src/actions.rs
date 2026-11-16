@@ -87,6 +87,7 @@ gpui_kit::actions!(
         SnoozeTab,
         CopyAnswer,
         WatchTab,
+        OpenInEditor,
     ]
 );
 

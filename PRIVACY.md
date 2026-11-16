@@ -278,6 +278,12 @@ belong to Claude and Codex.
 - **Your login shell's environment, on a Mac**, when kennel is opened from Finder or the Dock:
   it runs your shell once at start and keeps the variables it ends up with (your `PATH`, so
   `claude` and `codex` are found) in memory for the tabs, as a terminal would.
+- **Which editors are installed**, to open a file or a tab's folder in one: whether the
+  editors kennel knows by name are in a folder on your `PATH`, asked when a click, a path's
+  hover card or "Open in editor" needs it, and on a Mac whether each editor app it knows has
+  its command line program in `/Applications` or `~/Applications`, asked once a run and each
+  time Settings › Editor opens. The answers stay in memory only, and kennel never lists what
+  else is installed. The editor's command you pick is saved in `desktop.json`.
 
 kennel never writes to `~/.claude`, `~/.codex` or any other tool's files, never installs
 hooks or plugins, and never reads your Claude or Codex login.

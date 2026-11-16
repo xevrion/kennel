@@ -24,10 +24,10 @@ use crate::actions::{
     CopyTranscriptPath, ENV, FocusControls, FocusTask, ForkSession, HandOffSession, Help,
     HideSleeping, INBOX, InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY, LIST,
     MoreAgents, MoveTabDown, MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextSpan,
-    NextTab, NoteTab, OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage, QuickSwitch, Quit,
-    RenameTab, ReopenTab, RetryTab, SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage,
-    SleepIdle, SleepTab, SnoozeTab, Submit, TIMELINE, ThisFolder, ToggleSidebar, ToggleWorktree,
-    WakeTab, WatchTab, WhoWrote, ZoomIn, ZoomOut, ZoomReset,
+    NextTab, NoteTab, OpenInEditor, OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage,
+    QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab, SelectTab, Settings, ShowInbox,
+    ShowTimeline, ShowUsage, SleepIdle, SleepTab, SnoozeTab, Submit, TIMELINE, ThisFolder,
+    ToggleSidebar, ToggleWorktree, WakeTab, WatchTab, WhoWrote, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::System;
@@ -103,6 +103,11 @@ pub const ENTRIES: &[Entry] = &[
         id: "copy-answer",
         name: "Copy the agent's last answer",
         binds: &[(CONTEXT, &CopyAnswer)],
+    },
+    Entry {
+        id: "open-in-editor",
+        name: "Open the tab's folder in your editor",
+        binds: &[(CONTEXT, &OpenInEditor)],
     },
     Entry {
         id: "quick-switch",
@@ -444,6 +449,9 @@ const LINUX: Table = &[
     ("who-wrote", &["alt+shift+y"]),
     // a for answer. Not alt+a, which queues a message.
     ("copy-answer", &["alt+shift+a"]),
+    // d for directory, with shift: claude and codex take alt+d, and
+    // alt+shift+o watches the tab.
+    ("open-in-editor", &["alt+shift+d"]),
     // Not ctrl+k: claude, codex and the shell all kill to the end of the
     // line with it, and alt+k is the previous tab.
     ("quick-switch", &["ctrl+shift+k"]),
@@ -580,6 +588,9 @@ const WINDOWS: Table = &[
     // A bigger copy than ctrl+insert, as the Windows console copies. No
     // ctrl+shift letter is left: ctrl+shift+l is a recorder's.
     ("copy-answer", &["ctrl+shift+insert"]),
+    // Every ctrl+shift letter is taken or a recorder's, o among them, so
+    // home, as in the project's home, beside end, which snoozes.
+    ("open-in-editor", &["ctrl+shift+home"]),
     ("quick-switch", &["ctrl+shift+k"]),
     // y for you.
     ("needs-you", &["ctrl+shift+y"]),
@@ -686,6 +697,9 @@ const MAC: Table = &[
     ("who-wrote", &["cmd+y"]),
     // Beside cmd+y, which says who wrote a line.
     ("copy-answer", &["shift+cmd+y"]),
+    // e for editor, with option: cmd+e renames and shift+cmd+e notes the
+    // tab, and alt+cmd+o watches it.
+    ("open-in-editor", &["alt+cmd+e"]),
     ("quick-switch", &["cmd+p"]),
     ("needs-you", &["cmd+u"]),
     ("inbox", &["cmd+i"]),
@@ -1770,6 +1784,7 @@ mod tests {
             "Kennel alt-shift-e kennel::NoteTab",
             "Kennel alt-shift-o kennel::WatchTab",
             "Kennel alt-a kennel::QueueMessage",
+            "Kennel alt-shift-d kennel::OpenInEditor",
             "Kennel alt-shift-n kennel::HandOffSession",
             "Library alt-shift-n kennel::HandOffSession",
             "Kennel alt-shift-g kennel::OpenLibrary",

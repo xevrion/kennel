@@ -124,7 +124,7 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 33] = [
+const TABS: [Line; 34] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     Line::new(
         "New tab in a Git worktree",
@@ -195,6 +195,11 @@ const TABS: [Line; 33] = [
     Line::on_tab(
         "Copy the agent's last answer, as it wrote it",
         Keys::Main(&["copy-answer"]),
+        RUNS,
+    ),
+    Line::on_tab(
+        "Open the tab's folder in your editor",
+        Keys::Main(&["open-in-editor"]),
         RUNS,
     ),
     Line::new(
@@ -929,11 +934,15 @@ mod tests {
         assert_eq!(found("ALT+SHIFT+Z"), ["Sleep every idle tab but this one"]);
         assert_eq!(
             found("folder"),
-            ["Go to a tab or folder by name", "New folder"]
+            [
+                "Open the tab's folder in your editor",
+                "Go to a tab or folder by name",
+                "New folder"
+            ]
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 50);
+        assert_eq!(found("  ").len(), 51);
     }
 
     // The sheet as it was written by hand before the keys came from
@@ -945,7 +954,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 50] = [
+        let before: [(&str, &[&str]); 51] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
@@ -982,6 +991,7 @@ mod tests {
                 "Copy the agent's last answer, as it wrote it",
                 &["alt+shift+a"],
             ),
+            ("Open the tab's folder in your editor", &["alt+shift+d"]),
             ("Go to a tab or folder by name", &["ctrl+shift+k"]),
             ("Go to the tab that needs you", &["alt+u"]),
             ("Inbox: what finished, asked or exited", &["alt+i"]),

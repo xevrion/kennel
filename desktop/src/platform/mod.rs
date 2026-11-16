@@ -24,6 +24,7 @@
 //! | env: the environment tabs start with | kennel's own | the login shell's, when opened from Finder or the Dock | kennel's own |
 //! | power: staying awake while agents work, hearing the machine wake, whether the screen is locked | logind, its LockedHint | an IOKit power assertion, IOKit's system power notifications, not read | `SetThreadExecutionState`, suspend and resume notifications, not read |
 //! | time: the local wall clock | the C library | the C library | the C runtime |
+//! | files: editors installed as apps, showing a file in its folder | PATH only, the folder | the editors' bundles in `/Applications` and `~/Applications`, `open -R` | PATH only, `explorer /select,` |
 //! | `uri_path`: the file an editor's `file:` URI names (lsp.rs) | the path, no other host | the same | a drive (`file:///C:/a`) or a share (`file://host/share`) |
 //! | `SYSTEM`: whose default keys and key labels keys.rs uses | `System::Linux` | `System::Mac` | `System::Windows` |
 //!
@@ -274,6 +275,16 @@ pub use imp::power;
 // the month's end rolls over into the next, as C's mktime does.
 pub use imp::time;
 
+// Files and folders in the user's other apps.
+//
+// - `editor_apps() -> Vec<EditorApp>`: the editors installed as apps whose
+//   command line program is not on PATH, for open_file.rs to choose from.
+//   Empty where editors are found on PATH alone.
+// - `reveal(path) -> Option<Command>`: the command that shows `path` in the
+//   file manager, picked out in its folder. None where there is no one way
+//   to (Linux), and the caller opens the folder it is in instead.
+pub use imp::files;
+
 // Which system this is, for what keys.rs keeps as plain data for all three:
 // the default keys, how a key is written, and the keys the system takes for
 // itself. Kept as data there, rather than a table per folder here, so the
@@ -299,6 +310,184 @@ pub fn show_folder(system: System) -> Option<&'static str> {
         System::Windows => Some("Open in File Explorer"),
         System::Linux => None,
     }
+}
+
+// What the menu line that shows a file in its folder says. Linux's file
+// managers differ by desktop, so there it says what it does.
+pub fn show_file(system: System) -> &'static str {
+    match system {
+        System::Mac => "Show in Finder",
+        System::Windows => "Show in File Explorer",
+        System::Linux => "Show in folder",
+    }
+}
+
+// An editor installed as an app, where a system keeps its apps in folders
+// of their own (the Mac's .app bundles), found by `files::editor_apps`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditorApp {
+    // The bundle's name, "Visual Studio Code".
+    pub name: String,
+    // The command that opens a file at a line, with {file}, {line} and {col}
+    // still in it; the first word is the program inside the bundle.
+    pub words: Vec<String>,
+    // The name the same editor's command has on PATH when it is installed
+    // there too, which is then used instead.
+    pub on_path: &'static str,
+}
+
+// The arguments the editors in MAC_EDITORS take, as open_file.rs's KNOWN
+// has them for the same programs.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const VS_CODE: &[&str] = &["-g", "{file}:{line}:{col}"];
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const AT_LINE: &[&str] = &["{file}:{line}:{col}"];
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const JETBRAINS: &[&str] = &["--line", "{line}", "--column", "{col}", "{file}"];
+
+// The editors kennel looks for in a Mac's application folders: the bundle,
+// its command line program inside, that program's arguments, and its name
+// on PATH. In the order a click prefers them when nothing names an editor.
+// Xcode comes last, since it is there on many Macs only for its tools.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const MAC_EDITORS: &[(&str, &str, &[&str], &str)] = &[
+    ("Zed.app", "Contents/MacOS/cli", AT_LINE, "zed"),
+    ("Zed Preview.app", "Contents/MacOS/cli", AT_LINE, "zed"),
+    (
+        "Visual Studio Code.app",
+        "Contents/Resources/app/bin/code",
+        VS_CODE,
+        "code",
+    ),
+    (
+        "Visual Studio Code - Insiders.app",
+        "Contents/Resources/app/bin/code-insiders",
+        VS_CODE,
+        "code-insiders",
+    ),
+    (
+        "Cursor.app",
+        "Contents/Resources/app/bin/cursor",
+        VS_CODE,
+        "cursor",
+    ),
+    (
+        "VSCodium.app",
+        "Contents/Resources/app/bin/codium",
+        VS_CODE,
+        "codium",
+    ),
+    (
+        "Windsurf.app",
+        "Contents/Resources/app/bin/windsurf",
+        VS_CODE,
+        "windsurf",
+    ),
+    (
+        "Sublime Text.app",
+        "Contents/SharedSupport/bin/subl",
+        AT_LINE,
+        "subl",
+    ),
+    (
+        "IntelliJ IDEA.app",
+        "Contents/MacOS/idea",
+        JETBRAINS,
+        "idea",
+    ),
+    (
+        "IntelliJ IDEA Ultimate.app",
+        "Contents/MacOS/idea",
+        JETBRAINS,
+        "idea",
+    ),
+    (
+        "IntelliJ IDEA CE.app",
+        "Contents/MacOS/idea",
+        JETBRAINS,
+        "idea",
+    ),
+    (
+        "PyCharm.app",
+        "Contents/MacOS/pycharm",
+        JETBRAINS,
+        "pycharm",
+    ),
+    (
+        "PyCharm CE.app",
+        "Contents/MacOS/pycharm",
+        JETBRAINS,
+        "pycharm",
+    ),
+    (
+        "WebStorm.app",
+        "Contents/MacOS/webstorm",
+        JETBRAINS,
+        "webstorm",
+    ),
+    (
+        "RustRover.app",
+        "Contents/MacOS/rustrover",
+        JETBRAINS,
+        "rustrover",
+    ),
+    ("GoLand.app", "Contents/MacOS/goland", JETBRAINS, "goland"),
+    ("CLion.app", "Contents/MacOS/clion", JETBRAINS, "clion"),
+    (
+        "PhpStorm.app",
+        "Contents/MacOS/phpstorm",
+        JETBRAINS,
+        "phpstorm",
+    ),
+    (
+        "RubyMine.app",
+        "Contents/MacOS/rubymine",
+        JETBRAINS,
+        "rubymine",
+    ),
+    ("Rider.app", "Contents/MacOS/rider", JETBRAINS, "rider"),
+    (
+        "Android Studio.app",
+        "Contents/MacOS/studio",
+        JETBRAINS,
+        "studio",
+    ),
+    (
+        "Xcode.app",
+        "Contents/Developer/usr/bin/xed",
+        &["--line", "{line}", "{file}"],
+        "xed",
+    ),
+];
+
+// The editors of MAC_EDITORS installed in `folders` (/Applications and
+// ~/Applications), first folder first. `is_program` says whether the
+// command line program inside a bundle is there to run; a bundle without
+// it (an old or broken install) is left out.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn mac_editor_apps(
+    folders: &[PathBuf],
+    is_program: impl Fn(&Path) -> bool,
+) -> Vec<EditorApp> {
+    let mut found = Vec::new();
+    for &(bundle, program, args, on_path) in MAC_EDITORS {
+        let Some(path) = folders
+            .iter()
+            .map(|folder| folder.join(bundle).join(program))
+            .find(|path| is_program(path))
+        else {
+            continue;
+        };
+        let words = std::iter::once(path.to_string_lossy().into_owned())
+            .chain(args.iter().map(|a| a.to_string()))
+            .collect();
+        found.push(EditorApp {
+            name: bundle.trim_end_matches(".app").to_string(),
+            words,
+            on_path,
+        });
+    }
+    found
 }
 
 // How claude's status line command names `kennel-desktop statusline`.
@@ -1111,6 +1300,44 @@ mod tests {
         assert_eq!(show_folder(System::Mac), Some("Show in Finder"));
         assert_eq!(show_folder(System::Windows), Some("Open in File Explorer"));
         assert_eq!(show_folder(System::Linux), None);
+    }
+
+    #[test]
+    fn files_show_in_the_systems_own_file_manager_by_name() {
+        assert_eq!(show_file(System::Mac), "Show in Finder");
+        assert_eq!(show_file(System::Windows), "Show in File Explorer");
+        assert_eq!(show_file(System::Linux), "Show in folder");
+    }
+
+    #[test]
+    fn mac_editors_are_found_by_the_program_inside_their_bundle() {
+        let folders = [
+            PathBuf::from("/Applications"),
+            PathBuf::from("/Users/u/Applications"),
+        ];
+        let there = [
+            "/Users/u/Applications/Zed.app/Contents/MacOS/cli",
+            "/Applications/Zed.app/Contents/MacOS/cli",
+            "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code",
+            "/Users/u/Applications/RustRover.app/Contents/MacOS/rustrover",
+            "/Applications/Xcode.app/Contents/Developer/usr/bin/xed",
+        ];
+        let found = mac_editor_apps(&folders, |p| there.iter().any(|t| Path::new(t) == p));
+        let names: Vec<&str> = found.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Zed", "Visual Studio Code", "RustRover", "Xcode"]);
+        // /Applications comes first, once for each editor.
+        assert_eq!(
+            found[0].words,
+            [
+                "/Applications/Zed.app/Contents/MacOS/cli",
+                "{file}:{line}:{col}"
+            ]
+        );
+        assert_eq!(found[1].words[1..], ["-g", "{file}:{line}:{col}"]);
+        assert_eq!(found[1].on_path, "code");
+        assert_eq!(found[3].words[1..], ["--line", "{line}", "{file}"]);
+        // A bundle without its command line program is not an editor here.
+        assert!(mac_editor_apps(&folders, |_| false).is_empty());
     }
 
     #[test]

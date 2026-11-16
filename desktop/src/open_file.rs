@@ -1,13 +1,19 @@
-// Opening a file a tab printed, at its line, in your editor: the command
-// from the settings, else $VISUAL or $EDITOR, else the first editor kennel
-// knows on PATH, else the file's folder in the file manager. Nothing here
-// runs on hover; only a click opens.
+// Opening a file a tab printed, at its line, or a tab's folder, in your
+// editor: the command from the settings, else $VISUAL or $EDITOR, else the
+// first windowed editor kennel knows on PATH, else one installed as an app
+// (platform::files), else a terminal editor on PATH. A file with none of
+// those goes to its folder in the file manager. Nothing here runs on hover;
+// only a click opens, and always as a program with its arguments, never a
+// line a shell reads.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 use gpui_kit::{App, Global};
 use kennel::agents;
+
+use crate::platform::{self, EditorApp};
 
 // The editor command from the settings, kept where the terminal can read
 // it when it says which editor a click would open. Empty picks one.
@@ -101,6 +107,7 @@ const KNOWN: &[(&[&str], bool, &[&str])] = &[
         &["--", "+call cursor({line},{col})", "{file}"],
     ),
     (&["emacsclient"], false, &["-n", "+{line}:{col}", "{file}"]),
+    (&["xed"], false, &["--line", "{line}", "{file}"]),
     (
         &["nvim", "vim"],
         true,
@@ -112,10 +119,24 @@ const KNOWN: &[(&[&str], bool, &[&str])] = &[
     (&["kak"], true, &["+{line}:{col}", "{file}"]),
 ];
 
-// Looked for on PATH when nothing names an editor: the windowed ones first.
-const PROBE: [&str; 11] = [
-    "zed", "zeditor", "code", "cursor", "codium", "subl", "nvim", "vim", "hx", "micro", "nano",
+// Looked for on PATH when nothing names an editor: the windowed ones, then
+// the apps found, then the ones that run in a terminal. A Mac has vim and
+// nano always, so they come after any editor you installed.
+const WINDOWED: [&str; 12] = [
+    "zed",
+    "zeditor",
+    "code",
+    "cursor",
+    "codium",
+    "subl",
+    "idea",
+    "pycharm",
+    "webstorm",
+    "rustrover",
+    "goland",
+    "clion",
 ];
+const IN_TERMINAL: [&str; 5] = ["nvim", "vim", "hx", "micro", "nano"];
 
 // The editor a click opens and how. `setting` is the command from the
 // settings, `visual` and `editor` the variables, and `on_path` says whether
@@ -125,9 +146,10 @@ pub fn plan(
     visual: Option<&str>,
     editor: Option<&str>,
     on_path: impl Fn(&str) -> bool,
+    apps: &[EditorApp],
     place: &Place,
 ) -> Plan {
-    let Some(template) = template(setting, visual, editor, on_path) else {
+    let Some(template) = template(setting, visual, editor, on_path, apps) else {
         return Plan {
             name: "your file manager".into(),
             how: How::Default,
@@ -151,6 +173,46 @@ pub fn plan(
     }
 }
 
+// What opening a tab's folder does: the editor a click on a file would
+// open, given the folder in place of the file. The words that point at a
+// line ({file}, {line} and {col}, and a known editor's own flags for them,
+// like code's -g) are left out, and the folder goes last.
+pub fn folder_plan(
+    setting: &str,
+    visual: Option<&str>,
+    editor: Option<&str>,
+    on_path: impl Fn(&str) -> bool,
+    apps: &[EditorApp],
+    folder: &Path,
+) -> Plan {
+    let Some(template) = template(setting, visual, editor, on_path, apps) else {
+        return Plan {
+            name: "your file manager".into(),
+            how: How::Default,
+        };
+    };
+    let mut words: Vec<String> = template.words[..1].to_vec();
+    words.extend(
+        template.words[1..]
+            .iter()
+            .filter(|w| !w.contains('{') && !template.own.contains(&w.as_str()))
+            .cloned(),
+    );
+    words.push(folder.to_string_lossy().into_owned());
+    let how = if template.terminal {
+        How::Tab { words }
+    } else {
+        How::Window {
+            program: words.remove(0),
+            args: words,
+        }
+    };
+    Plan {
+        name: template.name,
+        how,
+    }
+}
+
 // What the settings field shows when it is empty: the command kennel picked
 // on its own, placeholders and all, or None when there is none.
 pub fn detected() -> Option<String> {
@@ -160,23 +222,71 @@ pub fn detected() -> Option<String> {
         var("VISUAL").as_deref(),
         var("EDITOR").as_deref(),
         on_path,
+        installed(),
     )?;
-    let words: Vec<String> = template
-        .words
+    Some(typed(&template.words))
+}
+
+// The words as one line the settings field takes back: quoted where a
+// word has a space, as agents::words reads them.
+fn typed(words: &[String]) -> String {
+    let words: Vec<String> = words
         .iter()
         .map(|w| match w.contains(char::is_whitespace) {
             true => format!("'{w}'"),
             false => w.clone(),
         })
         .collect();
-    Some(words.join(" "))
+    words.join(" ")
 }
 
-// An editor's command with {file}, {line} and {col} still in it.
+// An editor to pick in the settings: its name and the command that goes
+// in the field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub name: String,
+    pub command: String,
+}
+
+// Every editor kennel finds: the windowed ones on PATH, the apps whose
+// command isn't also on PATH, then the terminal ones on PATH.
+pub fn choices(on_path: impl Fn(&str) -> bool, apps: &[EditorApp]) -> Vec<Choice> {
+    let by_name = |name: &str| Choice {
+        name: name.to_string(),
+        command: name.to_string(),
+    };
+    let mut found: Vec<Choice> = WINDOWED
+        .into_iter()
+        .filter(|p| on_path(p))
+        .map(by_name)
+        .collect();
+    found.extend(
+        apps.iter()
+            .filter(|app| !on_path(app.on_path))
+            .map(|app| Choice {
+                name: app.name.clone(),
+                command: typed(&app.words),
+            }),
+    );
+    found.extend(IN_TERMINAL.into_iter().filter(|p| on_path(p)).map(by_name));
+    found
+}
+
+// The editors installed as apps, looked for once: a click on a file asks
+// on every hover card, and an app installed while kennel runs is found
+// next time it starts. The settings look again each time they open.
+fn installed() -> &'static [EditorApp] {
+    static APPS: OnceLock<Vec<EditorApp>> = OnceLock::new();
+    APPS.get_or_init(platform::files::editor_apps)
+}
+
+// An editor's command with {file}, {line} and {col} still in it, and the
+// arguments kennel adds for it when it is a known one.
 struct Template {
     name: String,
     terminal: bool,
     words: Vec<String>,
+    own: &'static [&'static str],
 }
 
 fn template(
@@ -184,6 +294,7 @@ fn template(
     visual: Option<&str>,
     editor: Option<&str>,
     on_path: impl Fn(&str) -> bool,
+    apps: &[EditorApp],
 ) -> Option<Template> {
     let chosen = [(setting, false), (visual.unwrap_or(""), false)]
         .into_iter()
@@ -195,7 +306,15 @@ fn template(
     if let Some((words, terminal_if_unknown)) = chosen {
         return Some(command(words, terminal_if_unknown));
     }
-    let program = PROBE.into_iter().find(|p| on_path(p))?;
+    if let Some(program) = WINDOWED.into_iter().find(|p| on_path(p)) {
+        return Some(command(vec![program.to_string()], true));
+    }
+    if let Some(app) = apps.first() {
+        let mut found = command(app.words.clone(), false);
+        found.name = app.name.clone();
+        return Some(found);
+    }
+    let program = IN_TERMINAL.into_iter().find(|p| on_path(p))?;
     Some(command(vec![program.to_string()], true))
 }
 
@@ -204,6 +323,7 @@ fn template(
 // any the words carry, and an unknown one just the file.
 fn command(mut words: Vec<String>, terminal_if_unknown: bool) -> Template {
     let name = base_name(&words[0]);
+    let shown = shown_name(&words[0]);
     let known = KNOWN
         .iter()
         .find(|(names, _, _)| names.contains(&name.as_str()));
@@ -219,9 +339,10 @@ fn command(mut words: Vec<String>, terminal_if_unknown: bool) -> Template {
         }
     }
     Template {
-        name,
+        name: shown,
         terminal,
         words,
+        own: known.map_or(&[], |(_, _, own)| *own),
     }
 }
 
@@ -235,6 +356,18 @@ fn base_name(program: &str) -> String {
     Path::new(program)
         .file_name()
         .map_or_else(|| program.to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+// The name toasts and the hover card say: the program's, or for one inside
+// a Mac app the app's, "Zed" for /Applications/Zed.app/Contents/MacOS/cli.
+// A known editor is still found by the program's own name (code inside its
+// bundle).
+fn shown_name(program: &str) -> String {
+    Path::new(program)
+        .components()
+        .filter_map(|c| c.as_os_str().to_str()?.strip_suffix(".app"))
+        .next()
+        .map_or_else(|| base_name(program), str::to_string)
 }
 
 // What the hover card says a click does: "open in zed at line 42".
@@ -266,9 +399,10 @@ pub fn short_place(place: &Place) -> String {
     }
 }
 
+// Found the way the system would start it, so on Windows through PATHEXT
+// (code.cmd).
 pub fn on_path(program: &str) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
+    kennel::platform::find_program(program).is_some()
 }
 
 // The plan for this machine, from the settings and kennel's environment.
@@ -279,18 +413,50 @@ pub fn plan_here(setting: &str, place: &Place) -> Plan {
         var("VISUAL").as_deref(),
         var("EDITOR").as_deref(),
         on_path,
+        installed(),
         place,
     )
+}
+
+// The same for opening a tab's folder.
+pub fn folder_plan_here(setting: &str, folder: &Path) -> Plan {
+    let var = |key: &str| std::env::var(key).ok();
+    folder_plan(
+        setting,
+        var("VISUAL").as_deref(),
+        var("EDITOR").as_deref(),
+        on_path,
+        installed(),
+        folder,
+    )
+}
+
+// The editors to pick from in the settings, looked for afresh.
+pub fn choices_here() -> Vec<Choice> {
+    choices(on_path, &platform::files::editor_apps())
 }
 
 // Starts a windowed editor in `cwd` and leaves it running; a thread waits
 // for it so it never lingers as a zombie. The variables kennel strips from
 // its tabs are stripped here too.
+// A bare name is looked up first, so on Windows code.cmd starts too.
 pub fn spawn(program: &str, args: &[String], cwd: &Path) -> Result<(), String> {
-    let mut cmd = Command::new(program);
-    cmd.args(args)
-        .current_dir(cwd)
-        .stdin(Stdio::null())
+    let found = match kennel::platform::names_a_path(program) {
+        true => None,
+        false => kennel::platform::find_program(program),
+    };
+    let mut cmd = Command::new(found.as_deref().unwrap_or(Path::new(program)));
+    cmd.args(args).current_dir(cwd);
+    start(cmd).map_err(|err| match err.kind() {
+        std::io::ErrorKind::NotFound => format!("{program} isn't on your PATH"),
+        _ => format!("Could not start {program}: {err}"),
+    })
+}
+
+// Starts `cmd` with nothing to read or write and leaves it running, as
+// spawn does: the file manager that shows a file (platform::files::reveal).
+pub fn start(mut cmd: Command) -> std::io::Result<()> {
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     let keys: Vec<String> = std::env::vars_os()
@@ -299,10 +465,7 @@ pub fn spawn(program: &str, args: &[String], cwd: &Path) -> Result<(), String> {
     for key in kennel::launch::outer(&keys) {
         cmd.env_remove(key);
     }
-    let mut child = cmd.spawn().map_err(|err| match err.kind() {
-        std::io::ErrorKind::NotFound => format!("{program} isn't on your PATH"),
-        _ => format!("Could not start {program}: {err}"),
-    })?;
+    let mut child = cmd.spawn()?;
     std::thread::spawn(move || {
         let _ = child.wait();
     });
@@ -338,7 +501,7 @@ mod tests {
     fn known_editors_get_their_own_line_arguments() {
         let none = |_: &str| false;
         let p = place();
-        let how = |visual: &str| plan("", Some(visual), None, none, &p).how;
+        let how = |visual: &str| plan("", Some(visual), None, none, &[], &p).how;
         assert_eq!(how("code"), window("code", &["-g", "/w/src/main.rs:42:7"]));
         assert_eq!(
             how("/usr/bin/zed"),
@@ -372,6 +535,7 @@ mod tests {
             Some("code"),
             Some("vim"),
             |_| true,
+            &[],
             &p,
         );
         assert_eq!(plan.name, "my-editor");
@@ -386,16 +550,16 @@ mod tests {
         let p = place();
         let none = |_: &str| false;
         assert_eq!(
-            plan("", Some("ed2"), None, none, &p).how,
+            plan("", Some("ed2"), None, none, &[], &p).how,
             window("ed2", &["/w/src/main.rs"])
         );
         assert_eq!(
-            plan("", None, Some("ed2"), none, &p).how,
+            plan("", None, Some("ed2"), none, &[], &p).how,
             tab(&["ed2", "/w/src/main.rs"])
         );
         // An empty variable is as good as unset.
         assert_eq!(
-            plan(" ", Some(""), Some("nano"), none, &p).how,
+            plan(" ", Some(""), Some("nano"), none, &[], &p).how,
             tab(&["nano", "+42,7", "/w/src/main.rs"])
         );
     }
@@ -408,7 +572,14 @@ mod tests {
             ..place()
         };
         let plan_with = |installed: &'static [&'static str]| {
-            plan("", None, None, |name: &str| installed.contains(&name), &p)
+            plan(
+                "",
+                None,
+                None,
+                |name: &str| installed.contains(&name),
+                &[],
+                &p,
+            )
         };
         assert_eq!(
             plan_with(&["vim", "code"]).how,
@@ -423,32 +594,117 @@ mod tests {
 
     #[test]
     fn the_setting_shows_what_kennel_picked() {
-        let words =
-            |visual: &str| template("", Some(visual), None, |_| false).map(|t| t.words.join(" "));
+        let words = |visual: &str| {
+            template("", Some(visual), None, |_| false, &[]).map(|t| t.words.join(" "))
+        };
         assert_eq!(
             words("code").as_deref(),
             Some("code -g {file}:{line}:{col}")
         );
         assert_eq!(words("ed2").as_deref(), Some("ed2 {file}"));
-        assert!(template("", None, None, |_| false).is_none());
+        assert!(template("", None, None, |_| false, &[]).is_none());
     }
 
     #[test]
     fn the_card_says_what_a_click_does() {
         let p = place();
-        let zed = plan("zed", None, None, |_| false, &p);
+        let zed = plan("zed", None, None, |_| false, &[], &p);
         assert_eq!(describe(&zed, &p), "open in zed at line 42");
-        let nvim = plan("nvim", None, None, |_| false, &p);
+        let nvim = plan("nvim", None, None, |_| false, &[], &p);
         assert_eq!(describe(&nvim, &p), "open in nvim at line 42 in a new tab");
-        let default = plan("", None, None, |_| false, &p);
+        let default = plan("", None, None, |_| false, &[], &p);
         assert_eq!(describe(&default, &p), "show in folder (no editor found)");
         assert_eq!(short_place(&p), "main.rs:42");
+    }
+
+    fn zed_app() -> EditorApp {
+        EditorApp {
+            name: "Zed".into(),
+            words: vec![
+                "/Applications/Zed.app/Contents/MacOS/cli".into(),
+                "{file}:{line}:{col}".into(),
+            ],
+            on_path: "zed",
+        }
+    }
+
+    #[test]
+    fn folders_open_in_the_same_editor_without_a_line() {
+        let dir = Path::new("/w/my app");
+        let none = |_: &str| false;
+        let how = |setting: &str| folder_plan(setting, None, None, none, &[], dir).how;
+        assert_eq!(how("code"), window("code", &["/w/my app"]));
+        assert_eq!(how("code -g {file}:{line}"), window("code", &["/w/my app"]));
+        assert_eq!(
+            how("code --new-window"),
+            window("code", &["--new-window", "/w/my app"])
+        );
+        assert_eq!(how("idea"), window("idea", &["/w/my app"]));
+        assert_eq!(how("xed"), window("xed", &["/w/my app"]));
+        assert_eq!(how("nvim"), tab(&["nvim", "/w/my app"]));
+        assert_eq!(
+            how("my-editor --goto {file}:{line}"),
+            window("my-editor", &["--goto", "/w/my app"])
+        );
+        assert_eq!(how(""), How::Default);
+    }
+
+    #[test]
+    fn an_app_comes_after_windowed_editors_on_path_and_before_terminal_ones() {
+        let p = place();
+        let apps = [zed_app()];
+        let with = |installed: &'static [&'static str]| {
+            plan("", None, None, |n: &str| installed.contains(&n), &apps, &p)
+        };
+        let zed = with(&["vim"]);
+        assert_eq!(zed.name, "Zed");
+        assert_eq!(
+            zed.how,
+            window(
+                "/Applications/Zed.app/Contents/MacOS/cli",
+                &["/w/src/main.rs:42:7"]
+            )
+        );
+        assert_eq!(with(&["code", "vim"]).name, "code");
+        let folder = folder_plan("", None, None, |_| false, &apps, Path::new("/w"));
+        assert_eq!(
+            folder.how,
+            window("/Applications/Zed.app/Contents/MacOS/cli", &["/w"])
+        );
+        // Picked in the settings, the app's command says its name too.
+        let typed = "'/Applications/Zed.app/Contents/MacOS/cli' {file}:{line}:{col}";
+        assert_eq!(plan(typed, None, None, |_| false, &[], &p).name, "Zed");
+    }
+
+    #[test]
+    fn the_settings_offer_every_editor_found_once() {
+        let apps = [zed_app()];
+        let names = |installed: &'static [&'static str]| {
+            choices(|n: &str| installed.contains(&n), &apps)
+                .into_iter()
+                .map(|c| (c.name, c.command))
+                .collect::<Vec<_>>()
+        };
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(
+            names(&["vim", "code"]),
+            [
+                pair("code", "code"),
+                pair(
+                    "Zed",
+                    "/Applications/Zed.app/Contents/MacOS/cli {file}:{line}:{col}"
+                ),
+                pair("vim", "vim"),
+            ]
+        );
+        // zed on PATH is the same editor as the app.
+        assert_eq!(names(&["zed"]), [pair("zed", "zed")]);
     }
 
     #[test]
     fn graphical_vims_go_to_the_column_too() {
         let p = place();
-        let how = |visual: &str| plan("", Some(visual), None, |_| false, &p).how;
+        let how = |visual: &str| plan("", Some(visual), None, |_| false, &[], &p).how;
         assert_eq!(
             how("gvim"),
             window("gvim", &["+call cursor(42,7)", "/w/src/main.rs"])

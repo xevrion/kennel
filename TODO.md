@@ -1283,8 +1283,11 @@ before it is built.
       origin/main or any branch, not only what the folder has checked out.
 - [ ] **Worktree cleanup view** (M): See every worktree with its size, state
       and age, and remove the ones you tick.
-- [ ] **Open in your editor** (S): Open the tab's folder in VS Code, Zed or
-      $EDITOR from the tab menu.
+- [x] **Open in your editor** (S): The tab's folder in your editor from the
+      tab menu, the pane header and `alt+shift+d`; Mac editor apps found in
+      their bundles; editors to pick in settings; "Show in Finder" for a path.
+      Left: trying it on a Mac with each editor app (unit tests only so far),
+      and Windows' `explorer /select,` and code.cmd on a Windows PC.
 - [ ] **Ports per tab** (M): See ':3000' on the row of the tab whose dev
       server holds it, and click to open it.
 - [x] **Select several tabs** (M, e96d6a1): Sleep, close, move or mark read many tabs
