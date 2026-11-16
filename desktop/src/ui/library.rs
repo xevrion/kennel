@@ -14,7 +14,6 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::facts::{self, Facts};
-use kennel::git::Checkout;
 use kennel::launch;
 use kennel::paths::tilde;
 use kennel::provider::Provider;
