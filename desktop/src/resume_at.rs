@@ -57,8 +57,11 @@ pub struct Stall {
     // When kennel looks at it next: a little after the reset, later when
     // it was busy or held by a brake then.
     due_at: i64,
-    // A brake held it at its reset; said once.
+    // A brake holds it at its reset. Cleared when the brake lets go, so a
+    // later brake change doesn't cut short a wait for something else.
     held: bool,
+    // The hold was said, once per stop.
+    told: bool,
     // How many times it was found busy at its reset.
     busy: u8,
 }
@@ -359,6 +362,7 @@ impl Stalls {
             handed_on,
             due_at: resets_at + GRACE,
             held: false,
+            told: false,
             busy: 0,
         };
         self.stalls.insert(tab, stall);
@@ -442,7 +446,8 @@ impl Stalls {
             return false;
         };
         stall.due_at = until;
-        !std::mem::replace(&mut stall.held, true)
+        stall.held = true;
+        !std::mem::replace(&mut stall.told, true)
     }
 
     // The tabs a brake held, to look at again when the brakes change.
@@ -455,15 +460,17 @@ impl Stalls {
         held
     }
 
-    // A held tab whose brake let go is due now.
+    // A held tab whose brake let go is due now, and held no more: once it
+    // is found busy, its minute's wait (busy) is not cut short again.
     pub fn let_go(&mut self, tab: u64, now: i64) -> bool {
-        match self.stalls.get_mut(&tab) {
-            Some(stall) if stall.held && stall.due_at > now => {
-                stall.due_at = now;
-                true
-            }
-            _ => false,
+        let Some(stall) = self.stalls.get_mut(&tab) else {
+            return false;
+        };
+        if !std::mem::replace(&mut stall.held, false) || stall.due_at <= now {
+            return false;
         }
+        stall.due_at = now;
+        true
     }
 
     // The tab was busy at its reset: looked at again a little later, a few
@@ -989,6 +996,41 @@ mod tests {
         assert_eq!(stalls.due(now + 60), [1, 3]);
         // Already due: nothing more to do.
         assert!(!stalls.brakes_changed(now + 60, |tab| tab == 2));
+    }
+
+    #[test]
+    fn a_busy_tab_its_brake_let_go_still_waits_a_minute_each_try() {
+        let mut stalls = Stalls::default();
+        stalls.stalled(1, 100, true);
+        let start = 100 + GRACE;
+        assert_eq!(
+            stalls.look(1, start, Some(None), true),
+            Look::Held { say: true }
+        );
+        assert!(stalls.brakes_changed(start + 1, |_| false));
+        assert_eq!(stalls.held_tabs(), Vec::<u64>::new());
+        // Usage is read every second while a tab works; none of those
+        // reads may bring the busy tab due before its minute is up.
+        let mut looks = 0;
+        let mut now = start + 1;
+        while stalls.get(1).is_some() {
+            stalls.brakes_changed(now, |_| false);
+            if stalls.due(now).contains(&1) {
+                looks += 1;
+                stalls.look(1, now, None, false);
+            }
+            now += 1;
+        }
+        assert_eq!(looks, usize::from(BUSY_TRIES) + 1);
+        assert!(now - start >= i64::from(BUSY_TRIES) * BUSY_WAIT);
+        // Held again later, the hold is not said a second time.
+        stalls.stalled(2, 100, true);
+        stalls.look(2, start, Some(None), true);
+        stalls.brakes_changed(start + 1, |_| false);
+        assert_eq!(
+            stalls.look(2, start + 1, Some(None), true),
+            Look::Held { say: false }
+        );
     }
 
     #[test]
