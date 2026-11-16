@@ -15,6 +15,7 @@ pub mod file_links;
 pub mod folders;
 pub mod git;
 pub mod handoff;
+pub mod hints;
 pub mod keys;
 pub mod launch;
 pub mod paths;

@@ -449,7 +449,7 @@ impl TerminalView {
 
     // Where a path written in the tab may be relative to: the folder the
     // program is in now, then the one the tab started in.
-    fn folders(&self, now: Option<PathBuf>) -> Vec<PathBuf> {
+    pub(super) fn folders(&self, now: Option<PathBuf>) -> Vec<PathBuf> {
         now.into_iter()
             .chain(std::iter::once(self.links.cwd.clone()))
             .collect()
@@ -716,7 +716,7 @@ fn demo_mods(text: &str) -> (&str, Modifiers) {
 // The file a path names, from the first of `folders` that has it, as
 // something to open. It goes to the disk, so it runs off the UI thread
 // (see look_up). A pasted image is never a file.
-fn resolve_file(spot: Spot, folders: &[PathBuf], home: &Path) -> Option<Target> {
+pub(super) fn resolve_file(spot: Spot, folders: &[PathBuf], home: &Path) -> Option<Target> {
     let Spot::File { path, line, col } = spot else {
         return None;
     };
@@ -804,7 +804,7 @@ fn image_spots(lines: &[String], windows: bool) -> Vec<Spot> {
 
 // A hyperlink to a file:// address as the path it names, with no line, so
 // it opens like a bare file name; any other link opens as a URL.
-fn link_spot(url: &str, system: platform::System) -> Option<Spot> {
+pub(super) fn link_spot(url: &str, system: platform::System) -> Option<Spot> {
     let path = file_links::path_of_url(url, system == platform::System::Windows)?;
     Some(Spot::File {
         path,
@@ -816,7 +816,7 @@ fn link_spot(url: &str, system: platform::System) -> Option<Spot> {
 // A link link_spot found no file in opens as a URL, unless it is a
 // file:// one that names no path, which opens nothing
 // (file_links::is_file_url).
-fn url_target(url: &str) -> Option<Target> {
+pub(super) fn url_target(url: &str) -> Option<Target> {
     (!file_links::is_file_url(url)).then(|| Target::Url(url.to_string()))
 }
 
@@ -840,7 +840,7 @@ fn card_text(says: String, target: &Target, from_link: bool) -> String {
 }
 
 // Inverted like a tooltip: it says what a click does.
-fn file_chip(text: String, t: &theme::Tokens) -> AnyElement {
+pub(super) fn file_chip(text: String, t: &theme::Tokens) -> AnyElement {
     let shadow = t
         .shadow(Elevation::Popover)
         .into_iter()

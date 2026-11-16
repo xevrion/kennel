@@ -856,7 +856,18 @@ before it is built.
 - [ ] **Name shell tabs by what runs** (S): Shell tabs show 'bun run dev' or
       'nvim' instead of 'shell'.
 - [ ] **Keyboard hints** (M): Grab a path, hash or URL from the screen without
-      the mouse.
+      the mouse. Built on branch `feature-hints` (`src/hints.rs`,
+      `desktop/src/terminal/hints.rs`, key `hints`): finding targets and
+      labels have table tests, the key handling has unit tests, all on a Mac.
+      Left: the `KENNEL_DEMO` steps `hints` and `hints-pick=as` screenshotted
+      in headless weston with a stand-in agent printing paths, URLs, hashes
+      and ids; a try on a real screen (labels line up with their cells at
+      every font size, the fade, `calm` making it instant, a path opening in
+      the editor, `w` reaching "Who wrote this?", a session id switching
+      tabs); `scripts/check.sh` on Linux; on Windows, whether
+      `ctrl+shift+;` reaches kennel as written or as `ctrl+:` (both are
+      bound), since every free `ctrl+shift` letter is taken (the spec asked
+      for `ctrl+shift+e`, which the recorders take).
 - [ ] **Find with case, regex and a count** (S): Find shows '3 of 12' and can
       match case or a regex.
 - [ ] **Reset terminal** (S): Fix a tab stuck in mouse mode after a program

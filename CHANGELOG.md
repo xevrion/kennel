@@ -185,6 +185,12 @@ The first release. Everything below is new.
 - 33 themes (kennel's own brand theme first, then kennel black: true black behind the window,
   sidebar and terminal, for OLED screens), color emoji, clickable file paths and links, image previews and find in
   scrollback.
+- Keyboard hints (`alt+h`, `shift+cmd+j` on a Mac, `ctrl+shift+;` on Windows): every file path,
+  URL, git hash and session id on screen gets a one- or two-letter label, the shortest nearest
+  the prompt. Typing a label opens a path in your editor at its line, a URL in your browser and
+  a session id in its tab, and copies a hash; `shift` with a label copies it, and `w` before
+  one opens "Who wrote this?" at that file and line. Nothing is stored. Tried in tests, not yet
+  on a screen.
 - Undo's copies are readable only by you on Linux and macOS, since they can include files git
   doesn't track; a store an earlier build left readable is closed the next time it is used.
 - Searching inside always lists the newest sessions that said it, however long an older one

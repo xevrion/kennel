@@ -317,19 +317,22 @@ impl TerminalView {
         self.find.as_ref().is_some_and(|f| !f.closing)
     }
 
-    // A bar fading out already shows no matches.
+    // A bar fading out already shows no matches. The keyboard hints'
+    // targets are tinted the same way while they are up.
     pub(super) fn hits(&self) -> Vec<Hit> {
         let Some(find) = self.find.as_ref().filter(|f| !f.closing) else {
-            return Vec::new();
+            return self.hint_hits();
         };
         let (cols, rows) = self.screen.size();
-        hits(
+        let mut found = hits(
             &find.matches,
             find.current,
             self.screen.scrolled(),
             rows,
             cols,
-        )
+        );
+        found.extend(self.hint_hits());
+        found
     }
 
     // Floats 8 px under the header and 12 px in from the right, over where

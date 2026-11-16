@@ -409,6 +409,14 @@ impl Workspace {
                     view.update(cx, |view, cx| view.step_find(true, cx));
                 }
             }
+            // hints labels what the active terminal shows, as its key does;
+            // hints-pick=KEYS then types KEYS into them (as, wa, or A for
+            // shift+a to copy).
+            "hints" | "hints-pick" => {
+                if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
+                    view.update(cx, |view, cx| view.demo_hints(arg, window, cx));
+                }
+            }
             "find-close" => {
                 if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
                     view.update(cx, |view, cx| view.demo_close_find(window, cx));

@@ -2,6 +2,7 @@ mod blocks;
 mod child_size;
 mod element;
 mod find;
+mod hints;
 mod ime;
 mod input;
 mod layout;
@@ -14,6 +15,7 @@ pub use still::still;
 mod spots;
 
 pub use find::{FIND_CONTEXT, OpenFind};
+pub use hints::{Picked, ShowHints};
 pub use input::{link_click, link_held};
 pub use metrics::{family, pick_family};
 pub use spots::{CLICK_WAIT, LinkContext, Target, on_own_thread};
@@ -126,6 +128,8 @@ pub enum TerminalEvent {
     // A right click on a file path in the output, at that place in the
     // window: its menu (open it, who wrote it).
     FileMenu(Place, Point<Pixels>),
+    // A keyboard hint was picked, or found nothing to label (hints.rs).
+    Picked(hints::Picked),
 }
 
 impl TerminalEvent {
@@ -291,6 +295,10 @@ pub struct TerminalView {
     // again when it reopens.
     find: Option<find::FindBar>,
     last_query: String,
+    // The keyboard hints while they are up, and the lookup of a path
+    // picked from them.
+    hints: Option<hints::Hints>,
+    hint_lookup: Option<Task<()>>,
     bar: element::Bar,
     // Focus is watched in one window; kennel can close its window and open
     // a new one on the same tabs, and then it is watched again there.
@@ -397,6 +405,8 @@ impl TerminalView {
             focus_reported: Cell::new(false),
             find: None,
             last_query: String::new(),
+            hints: None,
+            hint_lookup: None,
             bar: element::Bar::default(),
             watching_focus: None,
             flush: None,
@@ -632,6 +642,7 @@ impl TerminalView {
         // Before the grid paints its matches: output or a resize, maybe
         // while another tab showed, may have moved them.
         self.refresh_find(cx);
+        self.refresh_hints();
         if let Some(cell) = self.screen.cursor() {
             self.ime_cell = cell;
         }
@@ -969,6 +980,10 @@ impl TerminalView {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<TerminalView>) {
+        if self.hints_key(&event.keystroke, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let option = cx.try_global::<OptionAsMeta>().copied().unwrap_or_default();
         let press = input::read(
             &event.keystroke,
@@ -1024,6 +1039,7 @@ impl Render for TerminalView {
             .on_action(cx.listener(TerminalView::copy))
             .on_action(cx.listener(TerminalView::paste))
             .on_action(cx.listener(TerminalView::open_find))
+            .on_action(cx.listener(TerminalView::show_hints))
             .child(TermElement::new(cx.entity()));
         div()
             .relative()
@@ -1031,6 +1047,7 @@ impl Render for TerminalView {
             .child(terminal)
             .children(self.render_find(window, cx))
             .children(self.render_card(window, cx))
+            .children(self.render_hints(window, cx))
     }
 }
 

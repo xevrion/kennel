@@ -452,6 +452,24 @@ impl Screen {
         Some((item, spans(&line[start..end.min(line.len())])))
     }
 
+    // Every logical line in view, top first, with wrapped rows joined: what
+    // the keyboard hints (crate::hints) label.
+    pub fn shown_lines(&self) -> Vec<ShownLine> {
+        let mut lines = Vec::new();
+        let mut row = 0;
+        while row < self.rows {
+            let cells = self.logical_line(row);
+            let last = cells.last().map_or(row, |c| c.row);
+            lines.push(ShownLine {
+                text: cells.iter().map(|c| c.c).collect(),
+                links: cells.iter().map(|c| c.link.clone()).collect(),
+                cells,
+            });
+            row = last + 1;
+        }
+        lines
+    }
+
     // The text of every logical line, the scrollback's and the screen's,
     // oldest first, with wrapped rows joined.
     pub fn all_lines(&self) -> Vec<String> {
@@ -702,6 +720,22 @@ struct LineCell {
     link: Option<String>,
 }
 
+// One logical line in view (Screen::shown_lines): its chars, the hyperlink
+// a program marked on each, and the cells they are drawn in.
+pub struct ShownLine {
+    pub text: Vec<char>,
+    pub links: Vec<Option<String>>,
+    cells: Vec<LineCell>,
+}
+
+impl ShownLine {
+    // The cells chars `start..end` of the line cover.
+    pub fn spans(&self, start: usize, end: usize) -> Spans {
+        let end = end.min(self.cells.len());
+        spans(&self.cells[start.min(end)..end])
+    }
+}
+
 // The (row, first col, last col) runs a stretch of a logical line covers.
 pub type Spans = Vec<(u16, u16, u16)>;
 
@@ -721,7 +755,7 @@ const SCHEMES: [&str; 4] = ["https://", "http://", "file://", "mailto:"];
 // Only these ever reach the browser: a program's hyperlink could name any
 // scheme, and the desktop opens whatever it is given. Compared as bytes,
 // since the program's text may have a wide char where the scheme ends.
-fn openable(url: &str) -> bool {
+pub fn openable(url: &str) -> bool {
     let url = url.as_bytes();
     SCHEMES
         .iter()
@@ -731,7 +765,7 @@ fn openable(url: &str) -> bool {
 // The URLs written in a line of text, as char ranges. A URL runs to the next
 // space or quote; trailing punctuation is the sentence's, not the URL's,
 // except a closing bracket that pairs with one inside it.
-fn find_urls(text: &[char]) -> Vec<(usize, usize)> {
+pub fn find_urls(text: &[char]) -> Vec<(usize, usize)> {
     let lower: String = text.iter().map(|c| c.to_ascii_lowercase()).collect();
     let chars: Vec<char> = lower.chars().collect();
     let mut found = Vec::new();

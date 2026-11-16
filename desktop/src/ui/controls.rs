@@ -254,6 +254,12 @@ pub fn keycap_inverted(combo: &str, t: &Tokens) -> Div {
     cap(combo, Some(t.bg_pane.opacity(0.3)), None, t.bg_pane)
 }
 
+// A keyboard hint's label over a terminal's text: filled with the accent,
+// so the text under it never shows through.
+pub fn keycap_label(label: &str, t: &Tokens) -> Div {
+    cap(label, Some(t.accent), Some(t.accent), t.accent_fg)
+}
+
 // Keys pressed one after another: alt+n then alt+b.
 pub fn chord(combos: &[&str], t: &Tokens) -> Div {
     let mut row = div().flex().flex_none().items_center().gap(px(S6));

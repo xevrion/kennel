@@ -174,7 +174,7 @@ impl Element for TermElement {
         let cursor = grid.cursor.map(|c| cursor(c, &geometry, shape_segment));
         let preedit = preedit(view, &text, &geometry);
         let badge = badge(view.screen.scrolled(), bounds, &text, view.font.get(0), cx)
-            .filter(|_| !view.find_open());
+            .filter(|_| !view.find_open() && !view.hints_open());
         let link = view
             .hover_link
             .as_ref()

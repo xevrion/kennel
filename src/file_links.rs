@@ -186,7 +186,7 @@ fn percent_decoded(text: &str) -> Vec<u8> {
     out
 }
 
-fn path_char(c: char) -> bool {
+pub(crate) fn path_char(c: char) -> bool {
     c.is_alphanumeric() || "/._-~+@".contains(c)
 }
 
@@ -231,7 +231,7 @@ fn has_extension(word: &str) -> bool {
 // The line and column written right after a path, and how many chars of
 // that belong to the link: ":42", ":42:7", "(42,7)" join it; the line in
 // `", line 42"` (Python) and " line 42" is read but stays outside.
-fn position_after(rest: &[char]) -> (Option<u32>, Option<u32>, usize) {
+pub(crate) fn position_after(rest: &[char]) -> (Option<u32>, Option<u32>, usize) {
     if rest.first() == Some(&':') {
         let (line, n) = number(&rest[1..]);
         if line.is_some() {

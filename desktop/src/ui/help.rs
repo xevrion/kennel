@@ -233,7 +233,7 @@ const TABS: [Line; 28] = [
 
 const FOLDERS: [Line; 1] = [Line::new("New folder", Keys::Main(&["new-folder"]), RUNS)];
 
-const VIEW: [Line; 9] = [
+const VIEW: [Line; 12] = [
     Line::new(
         "Show or hide the sidebar",
         Keys::Main(&["toggle-sidebar"]),
@@ -269,6 +269,21 @@ const VIEW: [Line; 9] = [
     Line::new(
         "Older and newer match",
         Keys::Fixed(&["enter", "shift+enter"]),
+        TEXT,
+    ),
+    Line::new(
+        "Label paths, links, hashes and ids to open",
+        Keys::Main(&["hints"]),
+        TEXT,
+    ),
+    Line::new(
+        "There, copy a label's instead",
+        Keys::Fixed(&["shift"]),
+        TEXT,
+    ),
+    Line::new(
+        "There, ask who wrote a labelled file",
+        Keys::Fixed(&["w"]),
         TEXT,
     ),
 ];
@@ -892,7 +907,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 42);
+        assert_eq!(found("  ").len(), 45);
     }
 
     // The sheet as it was written by hand before the keys came from
@@ -904,7 +919,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 42] = [
+        let before: [(&str, &[&str]); 45] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
@@ -967,6 +982,9 @@ mod tests {
             ("Scroll back", &["shift+pgup"]),
             ("Find in the terminal", &["ctrl+shift+f"]),
             ("Older and newer match", &["enter", "shift+enter"]),
+            ("Label paths, links, hashes and ids to open", &["alt+h"]),
+            ("There, copy a label's instead", &["shift"]),
+            ("There, ask who wrote a labelled file", &["w"]),
             ("Settings", &["ctrl+,"]),
             ("This list", &["alt+/"]),
             ("To the buttons, then tab between them", &["ctrl+f6"]),

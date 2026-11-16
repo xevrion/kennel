@@ -21,7 +21,7 @@ use crate::attention::What;
 use crate::doorbell::Open;
 use crate::keys;
 use crate::notify::{self, Heard, News};
-use crate::terminal::{TerminalEvent, TerminalView};
+use crate::terminal::{Picked, TerminalEvent, TerminalView};
 
 // Starting, stopping and switching tabs. Everything that changes a tab saves
 // tabs.json right away, so a crash loses nothing.
@@ -223,6 +223,12 @@ impl Workspace {
                         let menu = Menu::file(id, place, at);
                         this.open_overlay(Overlay::Menu(menu), window, cx);
                     }
+                });
+            }
+            TerminalEvent::Picked(picked) => {
+                let picked = picked.clone();
+                self.if_shown(cx, move |this, window, cx| {
+                    this.hint_picked(picked, window, cx)
                 });
             }
         }
@@ -679,6 +685,29 @@ impl Workspace {
     pub(super) fn copy_session_id(&mut self, session: &Session, cx: &mut Context<Workspace>) {
         cx.write_to_clipboard(ClipboardItem::new_string(session.id.clone()));
         self.done("Copied session id".into(), cx);
+    }
+
+    // What a keyboard hint picked (terminal/hints.rs). A session id opens
+    // the tab that runs it; one no tab has is copied, since finding its
+    // transcript would mean reading every session on disk.
+    fn hint_picked(&mut self, picked: Picked, window: &mut Window, cx: &mut Context<Workspace>) {
+        match picked {
+            Picked::Copied(text) => self.done(format!("Copied {}", fit(&text, 48)), cx),
+            Picked::Session(id) => match self.kennel.with_session(&id) {
+                Some(index) => self.show(index, window, cx),
+                None => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
+                    let short = fit(&id, 13);
+                    self.done(format!("No tab has session {short}. Copied its id"), cx);
+                }
+            },
+            Picked::Who(place) => {
+                let line = place.line.map(|l| l as usize);
+                self.show_who(place.path, line, window, cx);
+            }
+            Picked::Nothing => self.toast("No paths, links or ids on screen".into(), false, cx),
+            Picked::Missing(path) => self.toast(format!("Can't find {}", fit(&path, 48)), true, cx),
+        }
     }
 
     pub(super) fn copy_transcript_path(&mut self, session: &Session, cx: &mut Context<Workspace>) {

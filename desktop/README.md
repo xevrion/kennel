@@ -214,6 +214,7 @@ These are the keys on Linux. macOS uses `cmd` keys and Windows stays off `alt` (
 | `ctrl+=` / `ctrl+-` / `ctrl+0` | only the terminal font bigger / smaller / back to 14 px |
 | `shift+pgup` / `shift+pgdn`, or the wheel | scroll back |
 | `ctrl+shift+f` | find in the tab's scrollback: `enter` / `shift+enter` (or `up` / `down`) for the older / newer match, `esc` to close |
+| `alt+h` | keyboard hints: label every path, link, git hash and session id on screen, then type a label to open it; `shift` with a label copies it, `w` before a label asks who wrote that file (see [keyboard hints](#keyboard-hints)) |
 | `ctrl+shift+c` / `ctrl+shift+v` | copy / paste |
 | `alt+/` | all keys: type to filter, `enter` runs the selected one |
 | `alt+q`, `ctrl+shift+q` | quit: asks first, then stops every tab (closing the window keeps them running) |
@@ -299,6 +300,7 @@ The actions, with their keys:
 | `interface-bigger`, `interface-smaller`, `interface-reset` | interface size | `alt+=`, `alt++`, `alt+shift+=` / `alt+-` / `alt+0` | `ctrl+cmd+=`, `ctrl+cmd++` / `ctrl+cmd+-` / `ctrl+cmd+0` | `ctrl+shift+.`, `ctrl+>` / `ctrl+shift+,`, `ctrl+<` / none (settings steps it back) |
 | `copy`, `paste` | in a terminal | `ctrl+shift+c` / `ctrl+shift+v`, `shift+insert` | `cmd+c` / `cmd+v` | `ctrl+shift+c`, `ctrl+insert` / `ctrl+shift+v`, `shift+insert` |
 | `find` | find in the terminal | `ctrl+shift+f` | `cmd+f` | `ctrl+shift+f` |
+| `hints` | keyboard hints in the terminal | `alt+h` | `shift+cmd+j` | `ctrl+shift+;`, `ctrl+:` |
 | `settings` | settings | `ctrl+,` | `cmd+,` | `ctrl+,` |
 | `help` | the key sheet | `alt+/`, `alt+shift+/`, `alt+?` | `cmd+/`, `cmd+?` | `f1`, `ctrl+shift+/` |
 | `quit` | quit | `alt+q`, `ctrl+shift+q` | `cmd+q` | `ctrl+shift+q` |
@@ -375,6 +377,12 @@ kennel never deletes a worktree by itself: closing its tab leaves it on disk. Fo
 It reads the Claude and Codex sessions that worked in that project, the same way `kennel-desktop why` does (see [which agent wrote this line](#which-agent-wrote-this-line)), and shows the file's lines in runs, each under the session that wrote it: the agent, how long ago, how sure kennel is (Exact or Likely) and what you had asked it. Lines no session kennel can see wrote say so, and so does text several sessions wrote, which kennel won't guess between. Beside them are the sessions that worked on the file, the latest first. The line you asked about is highlighted, and its run is picked when a session wrote it (when none did, nothing is picked until you pick a run). `up` and `down` move between the runs a session wrote, and `enter` (or a click on a run's heading, or on a session beside them) opens that session: the tab that has it, woken if it sleeps, or a new tab that resumes it. A toast then offers "Ask why", which types "Why did you write src/app.rs:42?" into the agent's prompt without sending it, and only into a tab that still has that session (not one whose conversation was cleared since). A tab that is still starting gets it a moment after its program is up, and one waiting on a question of its own gets nothing, since what kennel types could answer that question.
 
 The first lookup in a project reads every transcript that may have edited it, off to the side, counting them as it goes; closing it or going to another file stops that read, and what it had read is kept. What they said stays in memory until kennel quits, so a later lookup reads only what was written since; the footer says how long each one took. Measured in a release build on a laptop, for a project 20 sessions with their agents worked on (311 transcripts, 1.6 GB, already in the system's file cache): 2.5 s the first time, 0.06 to 0.2 s for the next lookups in it, and about 100 MB of memory for what was kept. Files over 4 MB aren't read line by line.
+
+## Keyboard hints
+
+`alt+h` (`shift+cmd+j` on a Mac, `ctrl+shift+;` on Windows) puts a one- or two-letter label on every file path (`src/foo.rs:42`, `./a/b.ts:10:5`, `C:\x\main.rs:7`), URL, git hash (7 to 40 hex digits, lowercase, as git prints them) and session id (a UUID, as Claude and Codex name their sessions) in view, including ones that wrap onto the next row. The shortest labels go to what is nearest the prompt. Typing a label opens that target: a path in your editor at its line, the same way a click does (a `file://` link opens as the path it names), a URL in your browser, and a session id in the tab that runs it. A hash is copied, and so is a session id no tab has. Hold `shift` on a label's key to copy the target as it is written instead, and press `w` first to open "Who wrote this?" at that file and line. `backspace` takes back a key, and `esc` or `alt+h` again puts the labels away.
+
+Until you pick one or press `esc`, the keys you type go to the labels and never to the program in the tab. kennel's own keys still work, and any other key with `ctrl`, `alt` or `cmd` puts the labels away and goes to the program as usual. The labels are worked out once, when you press the key, and stay where they are while the program keeps drawing; scrolling or resizing the pane puts them away. A path is looked up on disk only once you pick it, and one that isn't there says so.
 
 ## The session library
 

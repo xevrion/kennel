@@ -30,7 +30,7 @@ use crate::actions::{
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::System;
-use crate::terminal::{CopySelection, FIND_CONTEXT, KEY_CONTEXT, OpenFind, Paste};
+use crate::terminal::{CopySelection, FIND_CONTEXT, KEY_CONTEXT, OpenFind, Paste, ShowHints};
 use crate::ui::quicklook::{CloseLook, LOOK_CONTEXT, LookAtImages};
 
 // One thing a key can do.
@@ -314,6 +314,12 @@ pub const ENTRIES: &[Entry] = &[
         name: "Find in the terminal",
         binds: &[(KEY_CONTEXT, &OpenFind), (FIND_CONTEXT, &OpenFind)],
     },
+    // Pressed again while the labels are up, it puts them away.
+    Entry {
+        id: "hints",
+        name: "Pick a path, link or id on screen by keyboard",
+        binds: &[(KEY_CONTEXT, &ShowHints)],
+    },
     Entry {
         id: "settings",
         name: "Settings",
@@ -476,6 +482,9 @@ const LINUX: Table = &[
     ("copy", &["ctrl+shift+c"]),
     ("paste", &["ctrl+shift+v", "shift+insert"]),
     ("find", &["ctrl+shift+f"]),
+    // h for hints. claude and codex leave alt+h alone; zsh has run-help
+    // on it, which keys.json can give back.
+    ("hints", &["alt+h"]),
     ("settings", &["ctrl+,"]),
     ("help", &["alt+/", "alt+shift+/", "alt+?"]),
     // As in GNOME Terminal and Konsole. Not ctrl+q, which programs in a
@@ -588,6 +597,10 @@ const WINDOWS: Table = &[
     ("copy", &["ctrl+shift+c", "ctrl+insert"]),
     ("paste", &["ctrl+shift+v", "shift+insert"]),
     ("find", &["ctrl+shift+f"]),
+    // Every free ctrl+shift letter is taken, e by the recorders, so a
+    // key beside l. Both spellings, as for > and <: shift+; is : on most
+    // layouts.
+    ("hints", &["ctrl+shift+;", "ctrl+:"]),
     ("settings", &["ctrl+,"]),
     ("help", &["f1", "ctrl+shift+/"]),
     ("quit", &["ctrl+shift+q"]),
@@ -671,6 +684,8 @@ const MAC: Table = &[
     ("copy", &["cmd+c"]),
     ("paste", &["cmd+v"]),
     ("find", &["cmd+f"]),
+    // j for jump, as cmd+j is in the library.
+    ("hints", &["shift+cmd+j"]),
     ("settings", &["cmd+,"]),
     ("help", &["cmd+/", "cmd+?"]),
     ("quit", &["cmd+q"]),
@@ -1716,6 +1731,7 @@ mod tests {
             "Terminal shift-insert terminal::Paste",
             "Terminal ctrl-shift-f terminal::OpenFind",
             "Find ctrl-shift-f terminal::OpenFind",
+            "Terminal alt-h terminal::ShowHints",
             "QuickLook alt-shift-i quicklook::CloseLook",
         ]
         .map(String::from)
