@@ -1,6 +1,6 @@
 //! A turn's receipt as Markdown, to paste into a pull request: the prompt,
 //! the files the answer added, edited and deleted, the commands it ran, how
-//! long it took and its tab's share of the usage window. Only what kennel
+//! long it took and its tab's share of the current usage window. Only what kennel
 //! read is written; anything it doesn't know says "unknown" in its place, so
 //! a receipt never reads as if nothing happened where kennel couldn't see.
 //!
@@ -36,9 +36,9 @@ pub struct Receipt {
     pub notes: Vec<String>,
 }
 
-// The tab's share of its account's 5-hour window, estimated from token
-// counts (kennel::share), for the tab's whole session so far, since the
-// window is shared by every turn in it.
+// The tab's share of its account's current 5-hour window, estimated from
+// token counts (kennel::share): the session's share of the live window
+// only, so a caller gives it only for a turn asked inside that window.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Window {
     pub percent: f64,
@@ -106,7 +106,7 @@ impl Receipt {
         facts.push(format!(
             "Usage window: {}",
             self.window.map_or(UNKNOWN.into(), |w| format!(
-                "about {}% of the 5-hour window for this tab so far, estimated from token counts",
+                "about {}%, this tab's share of the current 5-hour window, estimated from token counts",
                 percent(w.percent)
             ))
         ));
@@ -199,7 +199,10 @@ fn change(f: &File) -> String {
     };
     match f.did {
         Did::Deleted => format!("{did}{edits}"),
-        Did::Added => format!("{did}, {} lines{edits}", lines.inserted),
+        Did::Added => match lines.inserted {
+            1 => format!("{did}, 1 line{edits}"),
+            n => format!("{did}, {n} lines{edits}"),
+        },
         Did::Edited => format!("{did}, +{} -{}{edits}", lines.inserted, lines.removed),
     }
 }
@@ -248,13 +251,21 @@ fn percent(p: f64) -> String {
 }
 
 // Text that reads as itself in Markdown: on one line, its control
-// characters shown, and the characters that would start a link, a list,
-// emphasis, code or HTML escaped.
+// characters shown, the characters that would start a link, a list,
+// emphasis, code or HTML escaped, and an `@` that would mention someone
+// on a code host broken with an empty comment, which renders as nothing.
 fn inline(text: &str) -> String {
     let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let shown = visible(&one_line).into_owned();
     let mut out = String::with_capacity(shown.len());
+    let mut after: Option<char> = None;
     for (i, c) in shown.chars().enumerate() {
+        let prev = after.replace(c);
+        // `a@b.c` is an address, not a mention.
+        if c == '@' && !prev.is_some_and(char::is_alphanumeric) {
+            out.push_str("@<!-- -->");
+            continue;
+        }
         let special = matches!(
             c,
             '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '#' | '|' | '~' | '!'
@@ -360,7 +371,7 @@ mod tests {
 - Folder: `~/api`
 - Asked: 2026-11-16 14:02
 - Took: 4 min 10 s, from the prompt to its last change or command
-- Usage window: about 12% of the 5-hour window for this tab so far, estimated from token counts
+- Usage window: about 12%, this tab's share of the current 5-hour window, estimated from token counts
 
 **Prompt**
 
@@ -445,6 +456,34 @@ agent $ rg foo
             md.contains("> \\- fix \\<script\\> in \\*all\\* \\[files\\](x) \\`now\\` \\# done\n"),
             "{md}"
         );
+    }
+
+    #[test]
+    fn a_prompt_mentions_no_one_when_pasted() {
+        let r = Receipt {
+            prompt: Some("ask @devops and @org/team, mail a@b.co".into()),
+            ..full()
+        };
+        let md = r.markdown();
+        assert!(
+            md.contains("> ask @<!-- -->devops and @<!-- -->org/team, mail a@b.co\n"),
+            "{md}"
+        );
+    }
+
+    #[test]
+    fn one_line_is_not_lines() {
+        let f = |inserted| File {
+            path: "a.rs".into(),
+            did: Did::Added,
+            lines: Some(Lines {
+                inserted,
+                removed: 0,
+                edits: 1,
+            }),
+        };
+        assert_eq!(change(&f(1)), "added, 1 line");
+        assert_eq!(change(&f(2)), "added, 2 lines");
     }
 
     #[test]

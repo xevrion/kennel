@@ -443,14 +443,32 @@ fn history(
             .as_ref()
             .is_none_or(|id| index.sessions()[s].session.id == *id)
     };
+    // The sessions a filter by id names, to find their older copies of
+    // edits in.
+    let named: Vec<usize> = match &filter.session {
+        Some(_) => (0..index.sessions().len())
+            .filter(|&s| wanted_session(s))
+            .collect(),
+        None => Vec::new(),
+    };
     for edit in index.edits() {
         // What git brought in is others' work.
         if edit.carried() || edit.at < filter.from || edit.at > filter.to {
             continue;
         }
-        if !wanted_session(edit.session) {
-            continue;
-        }
+        // A turn from before a fork or a resume keeps what it changed,
+        // though the newer session holds the edit (edits::Edit::older_copy).
+        let (session, prompt) = if wanted_session(edit.session) {
+            (edit.session, edit.prompt)
+        } else {
+            let older = named
+                .iter()
+                .find_map(|&s| edit.older_copy(s).map(|p| (s, p)));
+            match older {
+                Some(older) => older,
+                None => continue,
+            }
+        };
         let wanted = match (&filter.file, &filter.under) {
             (Some(file), _) => &edit.rel == file,
             (None, Some(under)) => edit.rel.starts_with(under),
@@ -459,7 +477,7 @@ fn history(
         if !wanted {
             continue;
         }
-        let i = entry(&mut entries, edit.session, edit.prompt, edit.at);
+        let i = entry(&mut entries, session, prompt, edit.at);
         let files = &mut entries[i].files;
         let (inserted, removed) = edit.hunks.iter().fold((0, 0), |(a, r), h| {
             (a + h.inserted.len(), r + h.removed.len())
@@ -919,15 +937,18 @@ pub enum Which {
 }
 
 // The receipt for one turn of `session` in `folder`, read from the
-// transcripts the way `log` reads them, for the inbox and the timeline.
-// None when that session made no change and ran no command there.
+// transcripts the way `log` reads them, for the inbox and the timeline,
+// with when it was asked in unix milliseconds. None when that session made
+// no change and ran no command there.
 pub fn turn_receipt(
     roots: &[Roots],
     folder: &Path,
     session: &str,
     which: Which,
-) -> Option<Receipt> {
+) -> Option<(Receipt, i64)> {
     let home = launch::home();
+    // As `main` does: a tab opened on a symlinked path names it so.
+    let folder = &core::canonical(folder);
     let index = Index::build(roots, folder, &Cache::default());
     let filter = Filter {
         from: i64::MIN,
@@ -946,7 +967,7 @@ pub fn turn_receipt(
             .notes
             .push("kennel could not read all of this session, so commands may be missing".into());
     }
-    Some(receipt)
+    Some((receipt, entry.at))
 }
 
 // An agent can say it went to work a moment before its transcript has
@@ -1640,6 +1661,54 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_from_before_a_fork_keeps_its_files() {
+        let mut home = Home::new();
+        let api = home.folder("api");
+        home.claude(
+            &api,
+            "aaaa-0001",
+            &[
+                ("prompt", "add the router", ""),
+                ("write", "router.rs", "fn route() {}\n"),
+                ("bash", "make", ""),
+            ],
+        );
+        let old = home
+            .dir
+            .path()
+            .join(".claude/projects")
+            .join(sessions::project_name(&api));
+        // The fork holds the same calls, written later.
+        let text = fs::read_to_string(old.join("aaaa-0001.jsonl")).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(old.join("bbbb-0002.jsonl"), text).unwrap();
+        let index = Index::build(&home.roots(), &api, &Cache::default());
+        for id in ["aaaa-0001", "bbbb-0002"] {
+            let filter = Filter {
+                session: Some(id.into()),
+                ..everything()
+            };
+            assert_eq!(
+                run(&index, &filter),
+                [row("add the router", &["router.rs"], &["make"])],
+                "{id}"
+            );
+        }
+        // Unfiltered, each is still counted once, in the newest copy.
+        let entries = history(&index, &everything(), read_commands).entries;
+        assert_eq!(entries.len(), 1);
+        assert_eq!(index.sessions()[entries[0].session].session.id, "bbbb-0002");
+        let (receipt, _) = turn_receipt(
+            &home.roots(),
+            &api,
+            "aaaa-0001",
+            Which::Ended((START + 100) * 1000),
+        )
+        .unwrap();
+        assert_eq!(receipt.files.map(|f| f.len()), Some(1));
+    }
+
+    #[test]
     fn the_same_command_with_no_time_in_two_sessions_is_listed_in_both() {
         let home = Home::new();
         let api = home.folder("api");
@@ -1792,7 +1861,7 @@ mod tests {
         assert!(md.contains("- Session: `aaaa-0001`"), "{md}");
         assert!(md.contains("> add the router\n"), "{md}");
         assert!(md.contains("**Files:** 1 file: 1 added"), "{md}");
-        assert!(md.contains("- `router.rs` added, 1 lines"), "{md}");
+        assert!(md.contains("- `router.rs` added, 1 line\n"), "{md}");
         assert!(md.contains("```console\n$ cargo test\n```"), "{md}");
         // Asked at one tick, the command run three ticks after.
         assert!(md.contains("- Took: 3 s, from the prompt"), "{md}");
@@ -1810,18 +1879,21 @@ mod tests {
             &[
                 ("prompt", "old work", ""),
                 ("bash", "old command", ""),
+                ("write", "early.rs", "a\n"),
                 ("prompt", "new work", ""),
                 ("bash", "new command", ""),
+                ("write", "late.rs", "b\n"),
             ],
         );
         let index = Index::build(&home.roots(), &api, &Cache::default());
+        // Up to the second prompt, before its command and its file.
         let filter = Filter {
-            to: (START + 4) * 1000,
+            to: (START + 6) * 1000,
             ..everything()
         };
         assert_eq!(
             run(&index, &filter),
-            [row("old work", &[], &["old command"])]
+            [row("old work", &["early.rs"], &["old command"])]
         );
     }
 

@@ -328,8 +328,8 @@ The first release. Everything below is new.
   `m` or "Copy as Markdown" on a copy in the timeline, copies what that turn did: the prompt
   (masked as `log` masks it), the files it added, edited and deleted with their lines, every
   command it ran, how long it took from the prompt to its last change or command, and the
-  tab's share of the 5-hour window. Whatever kennel doesn't know says "unknown". A timeline
-  copy with no turn kennel can find gives the files that are different in the folder since,
+  tab's share of the current 5-hour window for a turn asked inside it. Whatever kennel doesn't know says "unknown". A timeline
+  copy with no turn kennel can find, or one a restore took, gives the files that are different in the folder since,
   and says that is all it knows. `kennel-desktop log --markdown` writes the same for a
   folder, and `--until` ends the range `--since` starts. The formatter and `log` are tested;
   the inbox and timeline parts are not yet looked at on a real screen.

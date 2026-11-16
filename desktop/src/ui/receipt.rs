@@ -12,6 +12,7 @@ use gpui_kit::*;
 use kennel::launch::{self, Roots};
 use kennel::paths::tilde;
 use kennel::receipt::{self, Did, File, Receipt};
+use kennel::share::FIVE_HOURS;
 use kennel::snapshots::{Moment, Why};
 
 use super::answer::ONLY;
@@ -26,9 +27,13 @@ struct Ask {
     roots: Roots,
     folder: PathBuf,
     session: Option<String>,
-    which: Which,
+    // None for a copy no turn was taken for: one a restore took.
+    which: Option<Which>,
     tab: Option<String>,
-    window: Option<receipt::Window>,
+    // The tab's share of the current 5-hour window, and when that window
+    // started in unix milliseconds: it is only this turn's to show when
+    // the turn is inside it.
+    window: Option<(receipt::Window, i64)>,
     // A timeline copy's own receipt, for when no turn is found.
     copy: Option<Receipt>,
 }
@@ -63,7 +68,7 @@ impl Workspace {
             roots: self.kennel.roots(tab.spec.folder.as_deref()),
             folder: tab.spec.cwd.clone(),
             session: tab.spec.session.clone(),
-            which: Which::Ended(ms(wall)),
+            which: Some(Which::Ended(ms(wall))),
             tab: Some(tab.name()),
             window: self.tab_window(id),
             copy: None,
@@ -82,9 +87,12 @@ impl Workspace {
         let folder = timeline.folder.clone();
         let snapshot = &moment.snapshot;
         let at = snapshot.at as i64;
+        // A restore's copy is of what the restore changed, not of a turn,
+        // and the turn before it may be hours older.
         let which = match snapshot.label.why {
-            Why::Started => Which::After(at),
-            _ => Which::During(at),
+            why if why.restores() => None,
+            Why::Started => Some(Which::After(at)),
+            _ => Some(Which::During(at)),
         };
         let home = self.kennel.home.clone();
         let copy = copy_receipt(moment, &tilde(&folder, &home), SystemTime::now());
@@ -107,10 +115,17 @@ impl Workspace {
         self.read_receipt(ask, cx);
     }
 
-    // The tab's share of its account's 5-hour window, as its row shows it.
-    fn tab_window(&self, id: u64) -> Option<receipt::Window> {
-        let five = self.shown_shares(id, usage::now())?.five?;
-        Some(receipt::Window { percent: five })
+    // The tab's share of its account's current 5-hour window, as its row
+    // shows it, with when that window started.
+    fn tab_window(&self, id: u64) -> Option<(receipt::Window, i64)> {
+        let shares = self.shown_shares(id, usage::now())?;
+        let start = (shares.five_until? - FIVE_HOURS) * 1000;
+        Some((
+            receipt::Window {
+                percent: shares.five?,
+            },
+            start,
+        ))
     }
 
     fn read_receipt(&mut self, ask: Ask, cx: &mut Context<Self>) {
@@ -142,15 +157,22 @@ fn find(ask: Ask) -> Option<(Receipt, bool)> {
     let turn = ask
         .session
         .as_deref()
-        .and_then(|session| log::turn_receipt(&[ask.roots], &ask.folder, session, ask.which));
+        .zip(ask.which)
+        .and_then(|(session, which)| log::turn_receipt(&[ask.roots], &ask.folder, session, which));
     match turn {
-        Some(mut receipt) => {
+        Some((mut receipt, asked)) => {
             receipt.tab = ask.tab;
-            receipt.window = ask.window;
+            receipt.window = in_window(ask.window, asked);
             Some((receipt, true))
         }
         None => ask.copy.map(|copy| (copy, false)),
     }
+}
+
+// The share, for a turn asked inside the window it is of; a turn from an
+// earlier window gets none, so it reads "unknown".
+fn in_window(window: Option<(receipt::Window, i64)>, asked: i64) -> Option<receipt::Window> {
+    window.filter(|&(_, start)| start <= asked).map(|(w, _)| w)
 }
 
 // What a timeline copy alone knows: which tab and agent it was taken for,
@@ -171,9 +193,14 @@ fn copy_receipt(moment: &Moment, folder: &str, now: SystemTime) -> Receipt {
     add(&since.added, Did::Added);
     add(&since.changed, Did::Edited);
     add(&since.deleted, Did::Deleted);
+    let why = if snapshot.label.why.restores() {
+        "A restore took this copy, not a turn"
+    } else {
+        "kennel found no turn in a transcript for this copy"
+    };
     let mut notes = vec![format!(
         "From the copy kennel kept {taken}: the files that are different in the folder now, \
-         whoever changed them. kennel found no turn in a transcript for this copy"
+         whoever changed them. {why}"
     )];
     if since.more_deleted > 0 {
         notes.push(format!(
@@ -230,7 +257,7 @@ mod tests {
 
     // Named one by one: a glob would bring in GPUI's own `test` with the
     // rest of gpui_kit, in place of the standard one.
-    use super::{copied, copy_receipt};
+    use super::{copied, copy_receipt, in_window};
 
     fn moment(why: Why, since: Diff) -> Moment {
         Moment {
@@ -278,6 +305,24 @@ mod tests {
             copied(&r, false),
             "Copied what changed since the copy as Markdown: 3 files"
         );
+    }
+
+    #[test]
+    fn a_restore_copy_says_a_restore_took_it() {
+        let now = UNIX_EPOCH + Duration::from_millis(1_790_000_600_000);
+        let md =
+            copy_receipt(&moment(Why::BeforeRestore, Diff::default()), "~/api", now).markdown();
+        assert!(md.contains("A restore took this copy, not a turn"), "{md}");
+    }
+
+    #[test]
+    fn the_share_is_given_only_for_a_turn_inside_the_current_window() {
+        let w = kennel::receipt::Window { percent: 12.0 };
+        let start = 1_790_000_000_000;
+        assert_eq!(in_window(Some((w, start)), start + 1), Some(w));
+        assert_eq!(in_window(Some((w, start)), start), Some(w));
+        assert_eq!(in_window(Some((w, start)), start - 1), None);
+        assert_eq!(in_window(None, start), None);
     }
 
     #[test]

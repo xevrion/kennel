@@ -196,8 +196,8 @@ belong to Claude and Codex.
   inbox or the timeline reads the same for one session of the tab, the one it names, from
   its transcripts and the agents' it started, off the UI thread and in memory only, and puts
   the receipt on your clipboard; nothing is written to disk. Its prompt and commands are
-  masked as `log` masks them, and it holds the tab's share of the 5-hour window kennel
-  already has. What you paste it into, a pull request say, is yours to choose.
+  masked as `log` masks them, and for a turn asked inside the current 5-hour window it holds
+  the tab's share of that window, which kennel already has. What you paste it into, a pull request say, is yours to choose.
 - **The end of a claude tab's transcript**, its last megabyte at most: when the tab starts
   waiting on you, for the tool call it waits on (the command, the file, the address or the
   question, with anything that looks like a key, a token or a password masked by its

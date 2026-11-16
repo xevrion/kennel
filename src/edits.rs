@@ -201,6 +201,9 @@ pub struct Edit {
     // The time its prompt is looked up by.
     asked: i64,
     before: Option<Before>,
+    // The same call in the older sessions this one was resumed or forked
+    // from, which are not given it: each one's session and prompt.
+    older: Vec<(usize, Option<usize>)>,
 }
 
 impl Edit {
@@ -213,6 +216,15 @@ impl Edit {
     // It made the file, so nothing was there before it.
     pub fn created(&self) -> bool {
         self.created
+    }
+
+    // Its prompt in `session` when that is an older session holding the
+    // same call, one it was resumed or forked from: Some(prompt) there.
+    pub fn older_copy(&self, session: usize) -> Option<Option<usize>> {
+        self.older
+            .iter()
+            .find(|(s, _)| *s == session)
+            .map(|(_, p)| *p)
     }
 }
 
@@ -714,11 +726,27 @@ impl Index {
             }
         }
         let mut kept: HashSet<&str> = HashSet::new();
+        // The copies left out for a newer session's, so a turn of the older
+        // session still shows what it changed (`older_copy`).
+        let mut older: HashMap<String, Vec<(usize, Option<usize>)>> = HashMap::new();
+        let prompt_in = |session: usize, asked: i64| {
+            let prompts = &sessions[session].prompts;
+            prompts
+                .partition_point(|(at, _)| *at <= asked)
+                .checked_sub(1)
+        };
         let keep: Vec<bool> = self
             .edits
             .iter()
             .map(|e| {
-                newest.get(e.call.as_str()).is_none_or(|n| n.1 == e.session) && kept.insert(&e.call)
+                let newest = newest.get(e.call.as_str()).is_none_or(|n| n.1 == e.session);
+                if !newest {
+                    let copies = older.entry(e.call.clone()).or_default();
+                    if copies.iter().all(|(s, _)| *s != e.session) {
+                        copies.push((e.session, prompt_in(e.session, e.asked)));
+                    }
+                }
+                newest && kept.insert(&e.call)
             })
             .collect();
         let mut keep = keep.into_iter();
@@ -726,9 +754,10 @@ impl Index {
         // Edits in one transcript stay in its order when their times tie.
         self.edits.sort_by_key(|e| e.at);
         for e in &mut self.edits {
-            let prompts = &sessions[e.session].prompts;
-            let n = prompts.partition_point(|(at, _)| *at <= e.asked);
-            e.prompt = n.checked_sub(1);
+            e.prompt = prompt_in(e.session, e.asked);
+            if let Some(copies) = older.remove(&e.call) {
+                e.older = copies;
+            }
         }
     }
 
@@ -1774,6 +1803,7 @@ fn claude_edit(
         asked: at,
         spot,
         before: None,
+        older: Vec::new(),
     };
     let swap = |old: &Option<String>, new: &Option<String>, all: Option<bool>| Swap {
         old: old.clone().unwrap_or_default(),
@@ -2112,6 +2142,7 @@ fn bash_results(line: &[u8], scope: &Scope, commands: &mut VecDeque<Ran>, out: &
             asked: at,
             spot: None,
             before: None,
+            older: Vec::new(),
         });
     }
 }
@@ -2511,6 +2542,7 @@ fn codex_edit(
         asked: at,
         spot: None,
         before: None,
+        older: Vec::new(),
     })
 }
 
