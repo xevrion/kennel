@@ -63,14 +63,17 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
         }
     }
     let stamp = log::local(log::now_ms()).replace([' ', ':'], "-");
-    let root = state::dir().join("drill").join(stamp);
-    if let Err(err) = fs::create_dir_all(&root) {
-        eprintln!(
-            "kennel-desktop drill: couldn't make {}: {err}",
-            root.display()
-        );
-        return ExitCode::FAILURE;
-    }
+    let state = state::dir();
+    let root = match new_folder(&state, &stamp) {
+        Ok(root) => root,
+        Err(err) => {
+            eprintln!(
+                "kennel-desktop drill: couldn't make a folder in {}: {err}",
+                state.join("drill").display()
+            );
+            return ExitCode::FAILURE;
+        }
+    };
     let report = run(&root);
     if !keep {
         clear(&root);
@@ -456,10 +459,27 @@ fn clear(root: &Path) {
     let _ = fs::remove_dir(drill);
 }
 
-// What the drill's own folder is, for its tests.
-#[cfg(test)]
-fn folder_for(state: &Path, stamp: &str) -> std::path::PathBuf {
-    state.join("drill").join(stamp)
+// The drill's own folder, new: `drill/2026-11-16-10-42` in the state
+// folder, or `-2`, `-3` and so on when a drill started in the same minute
+// has that one, so neither clears the other's.
+fn new_folder(state: &Path, stamp: &str) -> std::io::Result<std::path::PathBuf> {
+    let drill = state.join("drill");
+    fs::create_dir_all(&drill)?;
+    for n in 1..100 {
+        let name = match n {
+            1 => stamp.to_string(),
+            n => format!("{stamp}-{n}"),
+        };
+        let here = drill.join(name);
+        match fs::create_dir(&here) {
+            Ok(()) => return Ok(here),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Err(std::io::Error::other(
+        "couldn't find a new name for the folder",
+    ))
 }
 
 #[cfg(test)]
@@ -469,8 +489,7 @@ mod tests {
     #[test]
     fn the_drill_passes_in_a_throwaway_folder_and_says_so_in_markdown() {
         let state = tempfile::tempdir().unwrap();
-        let root = folder_for(state.path(), "t");
-        fs::create_dir_all(&root).unwrap();
+        let root = new_folder(state.path(), "t").unwrap();
         let report = run(&root);
         let text = report.markdown();
         assert!(report.passed(), "{text}");
@@ -478,6 +497,15 @@ mod tests {
         assert!(text.contains("- Undo: **pass**"), "{text}");
         assert!(text.contains("- Tripwire: **pass**"), "{text}");
         assert!(text.contains("- Brake: **pass**"), "{text}");
+    }
+
+    #[test]
+    fn two_drills_started_in_the_same_minute_get_folders_of_their_own() {
+        let state = tempfile::tempdir().unwrap();
+        let first = new_folder(state.path(), "2026-11-16-10-42").unwrap();
+        let second = new_folder(state.path(), "2026-11-16-10-42").unwrap();
+        assert_ne!(first, second);
+        assert_eq!(second, state.path().join("drill/2026-11-16-10-42-2"));
     }
 
     #[test]
