@@ -685,46 +685,25 @@ impl Workspace {
         // agent included. One removed from settings since the command line
         // looked (check_agent in main.rs) opens nothing rather than
         // something else.
-        let program = match open.program {
-            Some(Program::Agent(name)) if self.kennel.agent(&name).is_none() => {
-                self.toast(format!("No agent called {name} in settings"), true, cx);
+        let default = self.default_program();
+        let known = |name: &str| self.kennel.agent(name).is_some();
+        let program = match open_program(open.program.clone(), known, default) {
+            Ok(program) => program,
+            Err(says) => {
+                self.toast(says, true, cx);
                 return;
             }
-            Some(program) => program,
-            None => self.default_program(),
         };
-        let (provider, agent) = match program {
-            Program::Builtin(provider) => (provider, None),
-            Program::Agent(name) => (Provider::Shell, Some(name)),
-        };
-        let folder = open.folder.map(|name| self.kennel.folder_named(&name));
-        let spec = TabSpec {
-            name: open.name,
-            cwd: open.dir,
-            provider,
-            session: None,
-            folder,
-            above: None,
-            agent,
-            note: None,
-            pinned: false,
-            screen: None,
-            brake: None,
-            forked_from: None,
-            not_run: None,
-        };
-        // A new claude or codex session starts on the task as its first
-        // prompt (take_task); anything else gets it typed in without enter,
-        // as a project set's shell line is (Workspace::open_set).
-        let first_prompt = launch::takes_task(&spec);
-        self.next_task = open.task.clone().filter(|_| first_prompt);
-        let index = self.add(spec, window, cx);
-        let line = open
-            .task
+        let folder = open
+            .folder
             .as_deref()
-            .filter(|_| !first_prompt)
-            .and_then(queue::typed_line);
-        if let (Some(line), Some(view)) = (line, self.kennel.tabs.get(index).and_then(Tab::view)) {
+            .map(|name| self.kennel.folder_named(name));
+        let opened = opened(open, program, folder);
+        // The task is set before add, whose start hands it to take_task.
+        self.next_task = opened.first_prompt;
+        let index = self.add(opened.spec, window, cx);
+        let view = self.kennel.tabs.get(index).and_then(Tab::view);
+        if let (Some(line), Some(view)) = (opened.typed, view) {
             view.update(cx, |view, _| view.write_once_started(line));
         }
     }
@@ -1036,12 +1015,180 @@ pub(super) fn held_key(
     }
 }
 
+// What `kennel-desktop open` runs. No agent flag runs what "new tabs run"
+// in settings picked, an agent included. One removed from settings since
+// the command line looked (check_agent in main.rs) opens nothing rather
+// than something else.
+pub(super) fn open_program(
+    asked: Option<Program>,
+    known: impl Fn(&str) -> bool,
+    default: Program,
+) -> Result<Program, String> {
+    match asked {
+        Some(Program::Agent(name)) if !known(&name) => {
+            Err(format!("No agent called {name} in settings"))
+        }
+        Some(program) => Ok(program),
+        None => Ok(default),
+    }
+}
+
+pub(super) struct Opened {
+    pub spec: TabSpec,
+    // A new claude or codex session's first prompt, for next_task.
+    pub first_prompt: Option<String>,
+    // What a shell or another agent gets typed in, without enter.
+    pub typed: Option<Vec<u8>>,
+}
+
+// The tab `open` asks for, in `folder` (the sidebar folder's id). A new
+// claude or codex session starts on the task as its first prompt
+// (take_task); anything else gets it typed in without enter, as a project
+// set's shell line is (Workspace::open_set).
+pub(super) fn opened(open: Open, program: Program, folder: Option<String>) -> Opened {
+    let (provider, agent) = match program {
+        Program::Builtin(provider) => (provider, None),
+        Program::Agent(name) => (Provider::Shell, Some(name)),
+    };
+    let spec = TabSpec {
+        name: open.name,
+        cwd: open.dir,
+        provider,
+        session: None,
+        folder,
+        above: None,
+        agent,
+        note: None,
+        pinned: false,
+        screen: None,
+        brake: None,
+        forked_from: None,
+        not_run: None,
+    };
+    let first_prompt = launch::takes_task(&spec);
+    Opened {
+        first_prompt: open.task.clone().filter(|_| first_prompt),
+        typed: open
+            .task
+            .as_deref()
+            .filter(|_| !first_prompt)
+            .and_then(queue::typed_line),
+        spec,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
     use super::{HOLD_SAYS, HeldKey, Status, WakeKey, held_key, offers_start_now, put_to_sleep};
+    use super::{open_program, opened};
+    use crate::doorbell::Open;
+    use kennel::agents::Program;
+    use kennel::provider::Provider;
+
+    fn open(task: Option<&str>, folder: Option<&str>) -> Open {
+        Open {
+            dir: PathBuf::from("/p"),
+            program: None,
+            name: Some("review".to_string()),
+            folder: folder.map(str::to_string),
+            task: task.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn an_opened_claude_or_codex_starts_on_its_task() {
+        for provider in [Provider::Claude, Provider::Codex] {
+            let o = opened(
+                open(Some("fix the\nlogin test"), None),
+                Program::Builtin(provider),
+                None,
+            );
+            assert_eq!(o.first_prompt.as_deref(), Some("fix the\nlogin test"));
+            assert_eq!(o.typed, None);
+            assert_eq!(o.spec.provider, provider);
+            assert_eq!(o.spec.agent, None);
+            assert_eq!(o.spec.session, None);
+            assert_eq!(o.spec.name.as_deref(), Some("review"));
+            assert_eq!(o.spec.cwd, PathBuf::from("/p"));
+        }
+    }
+
+    #[test]
+    fn an_opened_shell_or_agent_gets_its_task_typed_without_enter() {
+        for program in [
+            Program::Builtin(Provider::Shell),
+            Program::Agent("opencode".to_string()),
+        ] {
+            let o = opened(open(Some("make test\r\n"), None), program.clone(), None);
+            assert_eq!(o.first_prompt, None, "{program:?}");
+            let typed = o.typed.expect("nothing typed");
+            assert_eq!(typed, crate::queue::typed_line("make test\r\n").unwrap());
+            assert!(!typed.contains(&b'\r') && !typed.contains(&b'\n'));
+        }
+        let o = opened(open(None, None), Program::Agent("opencode".into()), None);
+        assert_eq!(o.spec.provider, Provider::Shell);
+        assert_eq!(o.spec.agent.as_deref(), Some("opencode"));
+        assert_eq!((o.first_prompt, o.typed), (None, None));
+    }
+
+    #[test]
+    fn an_opened_tab_goes_in_its_folder() {
+        let o = opened(
+            open(None, Some("Reviews")),
+            Program::Builtin(Provider::Claude),
+            Some("f7".to_string()),
+        );
+        assert_eq!(o.spec.folder.as_deref(), Some("f7"));
+        let o = opened(open(None, None), Program::Builtin(Provider::Claude), None);
+        assert_eq!(o.spec.folder, None);
+    }
+
+    #[test]
+    fn an_agent_removed_since_the_command_line_looked_opens_nothing() {
+        let default = Program::Builtin(Provider::Claude);
+        let known = |name: &str| name == "opencode";
+        let gone = open_program(Some(Program::Agent("aider".into())), known, default.clone());
+        assert_eq!(gone, Err("No agent called aider in settings".to_string()));
+        assert_eq!(
+            open_program(
+                Some(Program::Agent("opencode".into())),
+                known,
+                default.clone()
+            ),
+            Ok(Program::Agent("opencode".into()))
+        );
+        assert_eq!(
+            open_program(
+                Some(Program::Builtin(Provider::Codex)),
+                known,
+                default.clone()
+            ),
+            Ok(Program::Builtin(Provider::Codex))
+        );
+        assert_eq!(open_program(None, known, default.clone()), Ok(default));
+    }
+
+    // open_dir hands the task on before add starts the tab, types the line
+    // in after, opens nothing when open_program refuses, and puts the tab
+    // in the folder --folder named.
+    #[test]
+    fn open_dir_uses_what_opened_says() {
+        let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+        let tabs = std::fs::read_to_string(ui.join("tabs.rs")).unwrap();
+        let at = tabs.find("pub fn open_dir(").expect("no open_dir");
+        let rest = &tabs[at..];
+        let body = &rest[..rest.find("\n    }\n").unwrap()];
+        let place = |s: &str| body.find(s).unwrap_or_else(|| panic!("open_dir: no {s}"));
+        assert!(place("Err(says)") < place("return;"));
+        assert!(place("return;") < place("self.add("));
+        assert!(place("self.kennel.folder_named(") < place("opened(open, program, folder)"));
+        assert!(place("self.next_task = opened.first_prompt") < place("self.add(opened.spec"));
+        assert!(place("self.add(opened.spec") < place("write_once_started(line)"));
+        assert!(place("(opened.typed, view)") < place("write_once_started(line)"));
+    }
     use crate::app::Tab;
     use crate::queue::Queue;
     use kennel::state::{NotRun, TabSpec};

@@ -84,13 +84,49 @@ pub fn inherited(key: &str) -> bool {
             .any(|p| key.starts_with(p))
 }
 
+// What git sets for a hook or a `!` alias, so what a kennel started from
+// one (`kennel-desktop open` in a post-commit hook) holds. In a tab they
+// would point git at that repository's index from every project, give each
+// commit the hook commit's author and date, and make `git commit` without
+// -m quit at once, since the editor is `:`.
+const GIT_HOOK: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_PREFIX",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_EXEC_PATH",
+    "GIT_AUTHOR_DATE",
+    "GIT_COMMITTER_DATE",
+    "GIT_REFLOG_ACTION",
+];
+
+// The ones of those people also set themselves, in a profile: dropped only
+// next to one of the above, when git is the one that set them.
+const GIT_HOOK_OR_YOURS: &[&str] = &[
+    "GIT_EDITOR",
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+];
+
 // The variables of kennel's own environment, `keys`, that a tab must not
 // get. GIT_ASKPASS can be yours, but next to VSCODE_GIT_ASKPASS_MAIN it is
 // the editor's script, which can't work without the VSCODE_ ones dropped.
+// A folder's own environment is set after these go, so a second account's
+// GIT_AUTHOR_NAME there still reaches its tabs.
 pub fn outer(keys: &[String]) -> Vec<&String> {
     let editors = keys.iter().any(|k| k.starts_with("VSCODE_GIT_ASKPASS"));
+    let hook = keys.iter().any(|k| GIT_HOOK.contains(&k.as_str()));
     keys.iter()
-        .filter(|k| inherited(k) || (editors && k.as_str() == "GIT_ASKPASS"))
+        .filter(|k| {
+            inherited(k)
+                || GIT_HOOK.contains(&k.as_str())
+                || (hook && GIT_HOOK_OR_YOURS.contains(&k.as_str()))
+                || (editors && k.as_str() == "GIT_ASKPASS")
+        })
         .collect()
 }
 
@@ -1005,6 +1041,54 @@ mod tests {
         // Your own askpass helper, with no editor around, stays.
         let yours = keys(&["GIT_ASKPASS", "PATH"]);
         assert!(outer(&yours).is_empty());
+    }
+
+    #[test]
+    fn a_git_hooks_variables_stay_outside() {
+        let keys = |list: &[&str]| list.iter().map(|k| k.to_string()).collect::<Vec<_>>();
+        // What git gave a post-commit hook that ran `kennel-desktop open`.
+        let hook = keys(&[
+            "GIT_INDEX_FILE",
+            "GIT_AUTHOR_DATE",
+            "GIT_AUTHOR_NAME",
+            "GIT_AUTHOR_EMAIL",
+            "GIT_EDITOR",
+            "GIT_CONFIG_PARAMETERS",
+            "GIT_PREFIX",
+            "GIT_EXEC_PATH",
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_COMMON_DIR",
+            "GIT_COMMITTER_NAME",
+            "GIT_COMMITTER_EMAIL",
+            "GIT_COMMITTER_DATE",
+            "HOME",
+            "PATH",
+        ]);
+        let dropped: Vec<&str> = outer(&hook).iter().map(|k| k.as_str()).collect();
+        assert_eq!(dropped.len(), hook.len() - 2, "{dropped:?}");
+        assert!(!dropped.contains(&"HOME") && !dropped.contains(&"PATH"));
+        // Your own editor and name, from a profile, with no hook around, stay.
+        let yours = keys(&[
+            "GIT_EDITOR",
+            "GIT_AUTHOR_NAME",
+            "GIT_COMMITTER_EMAIL",
+            "PATH",
+        ]);
+        assert!(outer(&yours).is_empty());
+    }
+
+    #[test]
+    fn a_folders_git_name_still_reaches_its_tabs() {
+        let (mut launch, _) = start(Provider::Codex, Path::new("/tmp"));
+        launch
+            .env
+            .push(("GIT_AUTHOR_NAME".to_string(), "Work".to_string()));
+        let cmd = launch.command();
+        assert_eq!(
+            cmd.get_env("GIT_AUTHOR_NAME").and_then(|v| v.to_str()),
+            Some("Work")
+        );
     }
 
     fn cost(id: &str) -> String {

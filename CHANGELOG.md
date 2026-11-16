@@ -388,7 +388,8 @@ The first release. Everything below is new.
   `--agent` picks claude, codex, shell or one of your own agents, and `--folder` puts the
   tab in a sidebar folder by name, making it when there is none. A shell or another agent
   gets the task typed in without enter. For your own scripts, editor tasks and Git hooks;
-  desktop/README.md has examples.
+  desktop/README.md has examples. A kennel a Git hook starts keeps the variables git sets
+  for hooks out of its tabs, so their commits get their own author, date and editor.
 - "Who wrote this?" (`alt+shift+y`, a right click on a file path in a tab, or a file in the
   library): find a file in the project, and see its lines grouped by the session that wrote
   them, with when, how sure kennel is and what you had asked. Pick one and its session opens
