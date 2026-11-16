@@ -482,10 +482,10 @@ checked 2026-10-20)
       Dragging the header's empty part and the "kennel" moves the window
       on a Mac, on GNOME and KDE, and on Windows with its own caption,
       where the header's buttons and awake count must still take clicks.
-      kennel does nothing of its own on a double click there, so on a Mac
-      and on Linux it should not zoom or maximize the window the way a
-      system title bar does; on Windows the system treats that part as
-      its caption and may maximize it. Check which happens on each.
+      A double click there now does what a title bar's does: on a Mac what
+      System Settings says (zoom, minimize or nothing), on Linux it zooms,
+      and on Windows kennel leaves it to the system, which treats that
+      part as its caption and should maximize once, not twice.
       The awake count's digits and word on one baseline. The settings
       nav's picked section in regular weight (`settings`).
 - [ ] Check the pane header, terminal and toast changes on a real screen
@@ -540,6 +540,20 @@ checked 2026-10-20)
       `tab` in the overlay and the confirm dialog), so moving it onto GPUI
       tab stops and `focus_visible` rings needs a design for how the two
       meet, and a real screen to try it on.
+- [ ] Check the Mac's title bar on a real Mac (not seen yet): the traffic
+      lights sit in the sidebar's header, centered in its 40 px at
+      interface size 1.0 (they are placed at 14, 13; try 14 if they sit
+      high), with no AppKit strip above it in any theme. The 80 px they
+      take leaves the awake count and the four buttons room at the
+      sidebar's 200 px minimum. With the sidebar hidden (`alt+s`) or
+      floating over a narrow window, the pane header's name or "show
+      sidebar" button starts after them instead. Dragging either header's
+      empty part moves the window, a double click does what System
+      Settings › Desktop & Dock says for title bars, and the header's
+      buttons, name, path and marks still take clicks. In full screen the
+      lights go and so does their room. At interface size 1.5 the header
+      is 60 px and the lights stay where 1.0 puts them: judge whether
+      that is enough or whether they should follow the size.
 - [ ] Check resizing on the real screen (TESTING.md 30): drag the window's
       edge for a few seconds with claude busy in the open tab and two more
       claude tabs awake, and look for copies of its screen in the

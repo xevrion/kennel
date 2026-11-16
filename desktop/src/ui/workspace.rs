@@ -231,6 +231,9 @@ pub struct Workspace {
     // Where the pane header's more button was last drawn, so its menu hangs
     // from it (tab_buttons).
     pub(super) more_button: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    // The room the system's window buttons take at the left of the header
+    // under them (platform::window::title_inset), as of this render.
+    pub(super) title_inset: Pixels,
     ticker: Option<Task<()>>,
     looking: Option<Task<()>>,
     spin: Option<Task<()>>,
@@ -350,6 +353,7 @@ impl Workspace {
             window_size: window.bounds().size,
             front: true,
             more_button: Default::default(),
+            title_inset: crate::platform::window::title_inset(window),
             ticker: None,
             looking: None,
             spin: None,
@@ -926,6 +930,7 @@ impl Render for Workspace {
         super::style::fit_rem(window);
         self.front = window.is_window_active()
             && !super::demo::BACKGROUND.load(std::sync::atomic::Ordering::Relaxed);
+        self.title_inset = crate::platform::window::title_inset(window);
         self.update_title(window);
         self.keep_selection(window, cx);
         self.sidebar.forget_finished_drag(cx);

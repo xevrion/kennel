@@ -288,8 +288,12 @@ The first release. Everything below is new.
   a dialog's title, has more room between its lines. The new tab dialog's folders are set in
   the same mono size as every other path.
 - Dragging the empty part of the sidebar's header, or the "kennel" in it, moves the window,
-  as a title bar does. While another app is in front, that name and the header's buttons
-  turn gray.
+  as a title bar does, and a double click there does what one on a title bar does. While
+  another app is in front, that name and the header's buttons turn gray.
+- On a Mac the window has one 40 px bar in the theme's colors: the traffic lights sit in the
+  sidebar's header, in place of the "kennel" there, instead of in a separate strip in the
+  system's light or dark above it. With the sidebar hidden, the pane's header makes room for
+  them and moves the window too.
 - The open tab's name keeps its weight, so it no longer shifts as you move between tabs, and
   its sleep and close buttons show only under the pointer, over the end of its name, like
   every other row's. The picked section in settings keeps its weight too. Everything on a

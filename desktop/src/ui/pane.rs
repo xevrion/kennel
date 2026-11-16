@@ -282,6 +282,14 @@ impl Workspace {
     ) -> Stateful<Div> {
         let csd = matches!(window.window_decorations(), Decorations::Client { .. });
         let hidden = mode == SidebarMode::Hidden;
+        // The system's window buttons sit at the window's top left, in the
+        // sidebar's header while it is docked and in this one otherwise. A
+        // floating sidebar covers them here, but the name stays clear of
+        // them as it slides away.
+        let lights = (mode != SidebarMode::Docked).then_some(self.title_inset);
+        let lights = lights.filter(|inset| *inset > Pixels::ZERO);
+        // With nothing of the system's above it, the header is the title bar.
+        let title_bar = csd || self.title_inset > Pixels::ZERO;
         let tab = self.kennel.tab();
         div()
             .id("pane-header")
@@ -292,7 +300,10 @@ impl Workspace {
             .h(px(HEADER))
             // The name lines up with the terminal's first column; a button
             // before it carries its own inset.
-            .pl(px(if hidden { S6 } else { INSET_X }))
+            .map(|el| match lights {
+                Some(inset) => el.pl(inset),
+                None => el.pl(px(if hidden { S6 } else { INSET_X })),
+            })
             .pr(px(S8))
             // With no tab the header is only a title bar over the welcome.
             .when(tab.is_some(), |el| el.border_b_1().border_color(t.divider))
@@ -316,7 +327,9 @@ impl Workspace {
                     + S4
                     + if csd { 3. * 28. + 2. * S4 + S8 } else { 0. }
                     + if hidden { BUTTON + S8 } else { 0. };
-                let room = self.pane_width(mode, window) - px(INSET_X + S8 + S8 + taken);
+                let room = self.pane_width(mode, window)
+                    - px(INSET_X + S8 + S8 + taken)
+                    - lights.unwrap_or_default();
                 let memory = (self.memory(tab, cx))
                     .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
                     .map(procs::size);
@@ -337,18 +350,20 @@ impl Workspace {
                     .child(self.tab_buttons(tab, t, cx))
             })
             .when(tab.is_none(), |el| el.child(div().flex_1()))
-            // Without server decorations the header doubles as the title bar.
-            .when(csd, |el| {
+            // Under client decorations, or with the Mac's lights in kennel's
+            // headers, this header doubles as the title bar. Its buttons
+            // stop the press, so only its empty parts move the window.
+            .when(title_bar, |el| {
                 el.window_control_area(WindowControlArea::Drag)
                     .on_mouse_down(MouseButton::Left, |e, window, _| {
                         if e.click_count == 2 {
-                            window.zoom_window();
+                            crate::platform::window::double_click_title(window);
                         } else {
                             window.start_window_move();
                         }
                     })
-                    .child(window_controls(t))
             })
+            .when(csd, |el| el.child(window_controls(t)))
     }
 
     // The whole path, not the shortened one the header shows. The header

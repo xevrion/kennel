@@ -28,6 +28,15 @@ pub fn window_options(saved: Size<Pixels>) -> WindowOptions {
     }
 }
 
+// The caption is Windows' own, above kennel's header, with its buttons.
+pub fn title_inset(_: &Window) -> Pixels {
+    px(0.)
+}
+
+// Windows takes a press in a drag area as one on the caption, double
+// clicks included, and maximizes or restores by itself.
+pub fn double_click_title(_: &Window) {}
+
 // Windows apps have no menu bar of the app's own.
 pub fn app_menus(_: &mut App) {}
 

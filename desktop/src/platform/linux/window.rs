@@ -25,6 +25,18 @@ pub fn window_options(saved: Size<Pixels>) -> WindowOptions {
     }
 }
 
+// No system buttons inside kennel's header: the compositor's frame has
+// them, or kennel draws its own in the header (ui/pane.rs).
+pub fn title_inset(_: &Window) -> Pixels {
+    px(0.)
+}
+
+// What a double click on a title bar does under client decorations; with
+// the compositor's frame the header is no title bar and this never runs.
+pub fn double_click_title(window: &Window) {
+    window.zoom_window();
+}
+
 // No menu bar: everything is in the window, the tray and the keys.
 pub fn app_menus(_: &mut App) {}
 

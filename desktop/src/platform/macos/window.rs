@@ -1,4 +1,4 @@
-//! The window, in macOS's own title bar with its traffic lights, and the
+//! The window, with its traffic lights in kennel's own header, and the
 //! menus every Mac app has. A Dock click on kennel while its window is
 //! closed brings it back (main.rs, through `on_reopen`).
 
@@ -15,8 +15,16 @@ gpui_kit::actions!(
 
 // A Mac dialog's default button is the last one, at the right.
 pub const PRIMARY_FIRST: bool = false;
+// The traffic lights' left edge, and their top in a 40 px header: AppKit's
+// buttons are 14 px frames (12 px lights), and GPUI centers them in a bar
+// twice this top plus their height, so 13 puts them in the middle of the
+// sidebar's and the pane's header at the designed size.
+const LIGHTS: (f32, f32) = (14., 13.);
 
 // Where a window opens: at the size it last had, never below the minimum.
+// The title bar is see-through and the lights sit in kennel's own header,
+// so the chrome is one 40 px bar in the theme's colors instead of AppKit's
+// 28 px strip, in the system's light or dark, above it.
 pub fn window_options(saved: Size<Pixels>) -> WindowOptions {
     let min = size(px(640.), px(400.));
     WindowOptions {
@@ -27,10 +35,30 @@ pub fn window_options(saved: Size<Pixels>) -> WindowOptions {
         window_min_size: Some(min),
         titlebar: Some(TitlebarOptions {
             title: Some("kennel".into()),
-            ..Default::default()
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(LIGHTS.0), px(LIGHTS.1))),
         }),
         ..Default::default()
     }
+}
+
+// The room the lights take at the header's left: their left edge, three
+// 14 px buttons 6 px apart, then 12 px before kennel's first control,
+// rounded to the 4 px grid. None in full screen, where AppKit hides them
+// with the menu bar. In window pixels, not design ones: the lights stay
+// their size at every interface size.
+pub fn title_inset(window: &Window) -> Pixels {
+    if window.is_fullscreen() {
+        px(0.)
+    } else {
+        px(80.)
+    }
+}
+
+// A double click on the header does what the user picked for title bars
+// in System Settings: zoom, minimize or nothing.
+pub fn double_click_title(window: &Window) {
+    window.titlebar_double_click();
 }
 
 // The kennel menu: about, settings, the system's services, hide and quit.
@@ -91,12 +119,11 @@ pub fn app_menus(cx: &mut App) {
     ]);
 }
 
-// The title bar follows the system's light or dark, as on every Mac app,
-// not kennel's theme. Giving the NSWindow an appearance of its own would
-// match them, but GPUI reports the window's appearance as the system's
-// (`Window::appearance`, the window's effectiveAppearance), which kennel's
-// "system" theme follows: once set, the window would report the theme back
-// as the system's and the theme would never follow a change again.
+// kennel paints the title bar itself (see window_options), so there is
+// nothing to tint. Giving the NSWindow an appearance of its own to match
+// would break the "system" theme: GPUI reports the window's appearance as
+// the system's (`Window::appearance`, the window's effectiveAppearance), so
+// once set, the theme would never follow a change again.
 pub fn match_theme(_: &mut Window, _: bool, _: Hsla, _: Hsla) {}
 
 // `[[NSApplication sharedApplication] orderFrontStandardAboutPanel:nil]`:

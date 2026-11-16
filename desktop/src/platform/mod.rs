@@ -18,7 +18,7 @@
 //! | memory: what a tab's programs use and their CPU time, whether it is busy, kennel's own CPU time | `/proc`, PSS, `getrusage` | libproc, the physical footprint, `getrusage` | the tab's job object and Toolhelp, the private working set, `GetProcessTimes` |
 //! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from kennel.app only | gpui's toasts, under kennel's AppUserModelID |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
-//! | window: how the window opens, its menus, its title bar's colors, dialog button order | server-side decorations, `app_id` kennel, main button last | the native title bar, the app menu, main button last | the native title bar, tinted to the theme through DWM, main button first |
+//! | window: how the window opens, its menus, its title bar's colors, dialog button order | server-side decorations, `app_id` kennel, main button last | the traffic lights in kennel's header, the app menu, main button last | the native title bar, tinted to the theme through DWM, main button first |
 //! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
 //! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
 //! | env: the environment tabs start with | kennel's own | the login shell's, when opened from Finder or the Dock | kennel's own |
@@ -191,6 +191,11 @@ pub use imp::clipboard;
 //   takes the theme's light or dark and, where it can, its colors.
 // - `PRIMARY_FIRST`: whether a dialog's main button comes before the others
 //   in its footer, as on Windows, or last, as on macOS and GNOME.
+// - `title_inset(window)`: the room at the header's left that the system's
+//   own window buttons take, in window pixels (the Mac's traffic lights,
+//   which sit in kennel's header). Zero where they are elsewhere.
+// - `double_click_title(window)`: what a double click on the header's
+//   empty part does, as one on the system's title bar would.
 pub use imp::window;
 
 // Keys as the system reports them: `alt_sides()`, which Alt (Option) keys
