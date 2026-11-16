@@ -1011,9 +1011,11 @@ mod tests {
             let state = tempfile::tempdir().unwrap();
             let store = Store::open(state.path(), folder.path()).unwrap();
             let reading = store.lock().unwrap();
-            let mut keeper = Keeper::start(state.path().to_path_buf());
+            // Both wait before the thread takes the copy, so it is for both.
+            let (mut keeper, tell) = Keeper::new();
             assert!(keeper.hold(started(2, folder.path())));
             assert!(keeper.hold(started(3, folder.path())));
+            assert!(keeper.run(state.path().to_path_buf(), tell));
             let until = Instant::now() + Duration::from_secs(30);
             while lock(&keeper.queue).copying.is_none() {
                 assert!(Instant::now() < until, "the copy never began");
