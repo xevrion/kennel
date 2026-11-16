@@ -1387,6 +1387,17 @@ mod tests {
             Some("/work/app"),
         );
         assert_eq!(held("claude", &[resumed]), Holder::Named(by(40)));
+        // The id given with the flag in one argument names it too, from
+        // another folder, where nothing else would.
+        let equals = format!("--resume={SESSION}");
+        let joined = proc(
+            42,
+            1,
+            "claude",
+            Some(&["claude", &equals]),
+            Some("/elsewhere"),
+        );
+        assert_eq!(held("claude", &[joined]), Holder::Named(by(42)));
         // npm's codex, a script node runs, resumed from another folder.
         let codex = proc(
             41,

@@ -93,6 +93,13 @@ impl Elsewhere {
         self.drawn = drawn;
     }
 
+    // Whether a read goes out now: none is out, the last went out EVERY ago
+    // or more, and the sidebar is drawn, since nothing is read while hidden.
+    fn due(&self) -> bool {
+        let soon = self.read_at.is_some_and(|at| at.elapsed() < EVERY);
+        !self.reading && !soon && self.drawn
+    }
+
     #[cfg(debug_assertions)]
     pub fn show(&mut self, seen: Vec<Seen>) {
         self.seen = seen;
@@ -302,6 +309,28 @@ fn settle(checked: &Checked, latest: u64, open_in: Option<usize>, moved_on: bool
     Some(step(checked.holder.clone(), live, checked.there, moved_on))
 }
 
+// What a look for a closed tab put back comes to, with `running` whether
+// the tab runs now: None when you woke it while kennel looked, since
+// starting it again could put two of its program on one session. Its
+// folder is not looked at: a tab whose folder went says so as it starts.
+fn start_step(running: bool, holder: Holder, live: bool, moved_on: bool) -> Option<Step> {
+    (!running).then(|| step(holder, live, true, moved_on))
+}
+
+// The tab to show for a session one of kennel's tabs has, at `index` when
+// one still runs that process: none once you went on, so the keys stay
+// with what you are doing.
+fn shown_tab(index: Option<usize>, moved_on: bool) -> Option<usize> {
+    index.filter(|_| !moved_on)
+}
+
+// The tab to wake once you said "Open anyway": the one that had the
+// session before the answer, `had` as its id and whether it runs, when it
+// is a closed tab put back asleep while kennel asked (start_looked).
+pub(super) fn to_wake(had: Option<(u64, bool)>) -> Option<u64> {
+    had.and_then(|(id, running)| (!running).then_some(id))
+}
+
 // "process 4312 in a terminal's name", "process 4312 in one of kennel's
 // tabs", or without the terminal where it isn't known.
 fn process(h: &Holding) -> String {
@@ -424,8 +453,7 @@ impl Workspace {
             }
             return;
         }
-        let soon = e.read_at.is_some_and(|at| at.elapsed() < EVERY);
-        if e.reading || soon || !e.drawn {
+        if !e.due() {
             return;
         }
         e.reading = true;
@@ -658,14 +686,13 @@ impl Workspace {
             return;
         };
         let tab = &self.kennel.tabs[index];
-        if tab.running() {
-            return;
-        }
+        let running = tab.running();
         let name = fit(&tab.name(), 30);
         let moved_on = went_on(self.input_since(clicked), self.overlay.as_ref());
-        // Its folder is not looked at: a tab whose folder went says so as
-        // it starts.
-        match step(holder, session.is_live(), true, moved_on) {
+        let Some(step) = start_step(running, holder, session.is_live(), moved_on) else {
+            return;
+        };
+        match step {
             Step::Open | Step::Gone => self.start(index, false, window, cx),
             Step::Ask(holder) => self.ask_open(session, holder, window, cx),
             Step::InTab(first) => {
@@ -697,12 +724,12 @@ impl Workspace {
                 .is_some_and(|view| view.read(cx).pid() == Some(first))
         });
         let tab = index.map(|i| self.kennel.tabs[i].name());
-        match index {
-            Some(index) if !moved_on => {
+        match shown_tab(index, moved_on) {
+            Some(index) => {
                 self.show(index, window, cx);
                 true
             }
-            _ => {
+            None => {
                 self.toast(in_tab_text(session, tab.as_deref()), false, cx);
                 false
             }
@@ -990,8 +1017,9 @@ mod tests {
     use kennel::turn::Turn;
 
     use super::{
-        Checked, Holder, Holding, OwnTabs, Owners, Seen, Step, UsageState, in_tab_text, keep,
-        keep_free, look, own_tabs_of, row_tip, settle, step, who_may_hold,
+        Checked, Elsewhere, Holder, Holding, OwnTabs, Owners, Seen, Step, UsageState, in_tab_text,
+        keep, keep_free, look, own_tabs_of, row_tip, settle, shown_tab, start_step, step, to_wake,
+        who_may_hold,
     };
     use crate::platform::Running;
     use crate::usage::Report;
@@ -1307,11 +1335,19 @@ mod tests {
         }
     }
 
+    // The body of the first function in `text` whose signature starts with
+    // `sig`, up to its closing brace at the method's indent.
+    fn body<'a>(text: &'a str, sig: &str) -> &'a str {
+        let after = text.split(sig).nth(1).unwrap_or_else(|| panic!("no {sig}"));
+        &after[..after.find("\n    }\n").unwrap()]
+    }
+
     // Every place that opens a session goes through open_looked, which
     // opens it in the tab that has it or looks through the processes first:
     // only elsewhere.rs opens one directly, and the "Open anyway" answer in
     // commands.rs. That takes in the session kennel is started with and
-    // the doorbell's (`why --open`), in main.rs, through open_asked.
+    // the doorbell's (`why --open`), in main.rs, through open_asked. Every
+    // file under desktop/src is read, the platform and doorbell ones too.
     #[test]
     fn sessions_open_only_after_the_look_through_the_processes() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -1319,12 +1355,16 @@ mod tests {
         let mut files = Vec::new();
         rust_files(&src, &mut files);
         assert!(files.len() > 50, "{} files", files.len());
+        for name in ["main.rs", "doorbell.rs", "app.rs", "platform/mod.rs"] {
+            assert!(files.contains(&src.join(name)), "{name}");
+        }
         // Put together, so this test's own words don't count. Any call of
-        // Workspace::open, whatever it is called on, takes a session; the
-        // editor in lsp.rs's tests and a file opened for writing don't.
-        let call = [".open", "(&"].concat();
+        // Workspace::open, whatever it is called on and however its session
+        // is passed, takes a session; the editor in lsp.rs's tests and a
+        // file opened for writing don't.
+        let call = [".open", "("].concat();
         let not_a_session = |line: &str| {
-            line.contains(&["editor", &call].concat()) || line.contains(&[&call, "path)"].concat())
+            line.contains(&["editor", &call].concat()) || line.contains(&[&call, "&path)"].concat())
         };
         for path in &files {
             let name = path.strip_prefix(&src).unwrap().to_string_lossy();
@@ -1359,6 +1399,121 @@ mod tests {
         assert!(pick_up.contains("keep_free(&mut found"));
         // Looked at again when you take the offer, which may have waited.
         assert!(pick_up.contains("keep_free(&mut free"));
+    }
+
+    // What the look and its answer do is in pure functions with tests of
+    // their own; these are the lines that hand them their work, and a break
+    // in any would start a second claude or codex on a held session.
+    #[test]
+    fn the_look_and_its_answer_are_wired_in() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+        let text = fs::read_to_string(src.join("elsewhere.rs")).unwrap();
+        // A session no tab has goes to the look, and only one a tab has
+        // is opened (shown) at once.
+        let looked = body(&text, "pub(super) fn open_looked(");
+        assert!(looked.contains(
+            "if self.kennel.with_session(&session.id).is_none() {\n            \
+             self.open_checked(session, then, cx);\n            return;\n        }"
+        ));
+        // Both looks read the processes, and nothing counts as free
+        // without that.
+        for sig in ["fn open_checked(", "pub(super) fn start_looked("] {
+            let look = body(&text, sig);
+            assert!(
+                look.contains("let holder = holder_of(&session, &tabs);"),
+                "{sig}"
+            );
+            assert!(!look.contains("Holder::Free"), "{sig}");
+        }
+        assert!(body(&text, "fn open_checked(").contains("this.checked_elsewhere(checked,"));
+        assert!(body(&text, "pub(super) fn start_looked(").contains("this.looked_before_start("));
+        // Each answer that may be held asks, and only Open opens or starts.
+        let ask = "Step::Ask(holder) => self.ask_open(session, holder, window, cx),";
+        let checked = body(&text, "fn checked_elsewhere(");
+        assert!(checked.contains("settle(&checked, self.elsewhere.checks, open_in, moved_on)"));
+        assert!(checked.contains(ask));
+        assert_eq!(checked.matches("self.bring_here(").count(), 1);
+        assert!(checked.contains("Step::Open => {\n                self.bring_here("));
+        let start = body(&text, "fn looked_before_start(");
+        assert!(start.contains("start_step(running, holder, session.is_live(), moved_on)"));
+        assert!(start.contains("let running = tab.running();"));
+        assert!(start.contains(ask));
+        assert_eq!(start.matches("self.start(").count(), 1);
+        assert!(start.contains("Step::Open | Step::Gone => self.start("));
+        let asked = body(&text, "fn ask_open(");
+        assert!(asked.contains("self.confirm(kind, window, cx)"));
+        assert!(body(&text, "fn show_holding_tab(").contains("shown_tab(index, moved_on)"));
+        assert!(body(&text, "pub(super) fn read_elsewhere(").contains("if !e.due() {"));
+        // "Open anyway" wakes the closed tab put back asleep while kennel
+        // asked.
+        let commands = fs::read_to_string(src.join("commands.rs")).unwrap();
+        let answer = body(&commands, "pub(super) fn answer(");
+        assert!(answer.contains(
+            "if let Some(id) = super::elsewhere::to_wake(had) {\n                    \
+             self.wake(id, window, cx);"
+        ));
+    }
+
+    #[test]
+    fn a_tab_woken_while_kennel_looked_is_not_started_again() {
+        let holders = [
+            Holder::Named(by(7, false, None)),
+            Holder::Folder(by(7, false, None)),
+            Holder::Unsure { maybe: None },
+            Holder::Free,
+        ];
+        for holder in holders {
+            for live in [false, true] {
+                for moved_on in [false, true] {
+                    assert_eq!(start_step(true, holder.clone(), live, moved_on), None);
+                    assert_eq!(
+                        start_step(false, holder.clone(), live, moved_on),
+                        Some(step(holder.clone(), live, true, moved_on))
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            start_step(false, Holder::Free, false, false),
+            Some(Step::Open)
+        );
+        assert_eq!(
+            start_step(false, Holder::Free, true, false),
+            Some(Step::Ask(Holder::Free))
+        );
+    }
+
+    #[test]
+    fn the_tab_that_has_it_is_shown_only_if_you_did_not_go_on() {
+        assert_eq!(shown_tab(Some(2), false), Some(2));
+        assert_eq!(shown_tab(Some(2), true), None);
+        assert_eq!(shown_tab(None, false), None);
+        assert_eq!(shown_tab(None, true), None);
+    }
+
+    #[test]
+    fn open_anyway_wakes_only_a_tab_left_asleep() {
+        assert_eq!(to_wake(Some((4, false))), Some(4));
+        assert_eq!(to_wake(Some((4, true))), None);
+        assert_eq!(to_wake(None), None);
+    }
+
+    #[test]
+    fn nothing_is_read_while_the_sidebar_is_hidden() {
+        let mut e = Elsewhere::default();
+        assert!(!e.due(), "never drawn");
+        e.drawn(true);
+        assert!(e.due());
+        e.drawn(false);
+        assert!(!e.due());
+        e.drawn(true);
+        e.reading = true;
+        assert!(!e.due(), "a read is out");
+        e.reading = false;
+        e.read_at = Some(Instant::now());
+        assert!(!e.due(), "read moments ago");
+        e.read_at = Instant::now().checked_sub(super::EVERY + Duration::from_secs(1));
+        assert!(e.due());
     }
 
     #[test]

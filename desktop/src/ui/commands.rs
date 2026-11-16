@@ -806,13 +806,13 @@ impl Workspace {
             Confirm::OpenLive(session) | Confirm::OpenElsewhere(session, _) => {
                 // A closed tab put back asleep while kennel asked
                 // (start_looked) wakes; a session no tab has opens in one.
-                let had = self.kennel.with_session(&session.id);
-                self.open(&session, window, cx);
-                if let Some(tab) = had
+                let had = self
+                    .kennel
+                    .with_session(&session.id)
                     .and_then(|index| self.kennel.tabs.get(index))
-                    .filter(|tab| !tab.running())
-                {
-                    let id = tab.id;
+                    .map(|tab| (tab.id, tab.running()));
+                self.open(&session, window, cx);
+                if let Some(id) = super::elsewhere::to_wake(had) {
                     self.wake(id, window, cx);
                 }
                 self.locate_active();
