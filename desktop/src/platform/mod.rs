@@ -490,6 +490,17 @@ pub(crate) fn mac_editor_apps(
     found
 }
 
+// A Windows path without the `\\?\` that canonicalize puts in front:
+// File Explorer opens such a path but doesn't pick the file out in it.
+// `\\?\UNC\server\share` is the share `\\server\share`.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn without_verbatim(path: &str) -> String {
+    if let Some(share) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{share}");
+    }
+    path.strip_prefix(r"\\?\").unwrap_or(path).to_string()
+}
+
 // How claude's status line command names `kennel-desktop statusline`.
 // A build makes only its own system's, and the tests not always the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1293,6 +1304,17 @@ mod tests {
         assert_eq!(linux_tight(Some(calm), None), Some(false));
         assert_eq!(linux_tight(None, None), None);
         assert_eq!(linux_tight(Some("garbage"), Some("nothing")), None);
+    }
+
+    #[test]
+    fn explorer_gets_windows_paths_without_their_verbatim_prefix() {
+        assert_eq!(without_verbatim(r"\\?\C:\w\a.rs"), r"C:\w\a.rs");
+        assert_eq!(
+            without_verbatim(r"\\?\UNC\server\share\a.rs"),
+            r"\\server\share\a.rs"
+        );
+        assert_eq!(without_verbatim(r"C:\w\a.rs"), r"C:\w\a.rs");
+        assert_eq!(without_verbatim(r"\\server\share"), r"\\server\share");
     }
 
     #[test]

@@ -14,9 +14,10 @@ pub fn editor_apps() -> Vec<EditorApp> {
 
 // explorer reads its command line itself and wants the path quoted after
 // the comma, which Rust's quoting of one argument would not do. A Windows
-// path can't hold a `"`, so the quotes can't be broken out of.
+// path can't hold a `"`, so the quotes can't be broken out of. A
+// `\\?\` path would open its folder without picking the file out.
 pub fn reveal(path: &Path) -> Option<Command> {
-    let path = path.to_str()?;
+    let path = crate::platform::without_verbatim(path.to_str()?);
     if path.contains('"') {
         return None;
     }

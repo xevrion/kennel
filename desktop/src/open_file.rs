@@ -248,8 +248,12 @@ pub struct Choice {
     pub command: String,
 }
 
-// Every editor kennel finds: the windowed ones on PATH, the apps whose
-// command isn't also on PATH, then the terminal ones on PATH.
+// Every editor kennel finds: the windowed ones on PATH, the apps, then the
+// terminal ones on PATH. An app is left out only when a button by its
+// command's name stands for it already: that name is on PATH, it is one of
+// the names listed here (xed, say, is on every Mac but listed only as
+// Xcode), and no app before it has the same name (Zed Preview stays beside
+// a zed button).
 pub fn choices(on_path: impl Fn(&str) -> bool, apps: &[EditorApp]) -> Vec<Choice> {
     let by_name = |name: &str| Choice {
         name: name.to_string(),
@@ -260,10 +264,15 @@ pub fn choices(on_path: impl Fn(&str) -> bool, apps: &[EditorApp]) -> Vec<Choice
         .filter(|p| on_path(p))
         .map(by_name)
         .collect();
+    let listed =
+        |name: &str| on_path(name) && (WINDOWED.contains(&name) || IN_TERMINAL.contains(&name));
     found.extend(
         apps.iter()
-            .filter(|app| !on_path(app.on_path))
-            .map(|app| Choice {
+            .enumerate()
+            .filter(|&(i, app)| {
+                !listed(app.on_path) || apps[..i].iter().any(|a| a.on_path == app.on_path)
+            })
+            .map(|(_, app)| Choice {
                 name: app.name.clone(),
                 command: typed(&app.words),
             }),
@@ -699,6 +708,40 @@ mod tests {
         );
         // zed on PATH is the same editor as the app.
         assert_eq!(names(&["zed"]), [pair("zed", "zed")]);
+    }
+
+    #[test]
+    fn an_app_whose_command_gets_no_button_of_its_own_stays_listed() {
+        let app = |name: &str, program: &str, on_path: &'static str| EditorApp {
+            name: name.into(),
+            words: vec![program.into(), "{file}".into()],
+            on_path,
+        };
+        let apps = [
+            app("Zed", "/z/cli", "zed"),
+            app("Zed Preview", "/zp/cli", "zed"),
+            app(
+                "Visual Studio Code - Insiders",
+                "/i/code-insiders",
+                "code-insiders",
+            ),
+            app("Xcode", "/x/xed", "xed"),
+        ];
+        // Every Mac has /usr/bin/xed, which no button by name lists.
+        let on_path = |n: &str| ["xed", "code-insiders", "zed"].contains(&n);
+        let names: Vec<String> = choices(on_path, &apps)
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "zed",
+                "Zed Preview",
+                "Visual Studio Code - Insiders",
+                "Xcode"
+            ]
+        );
     }
 
     #[test]

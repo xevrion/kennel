@@ -252,6 +252,12 @@ impl Workspace {
     // A file in the file manager, picked out in its folder where the system
     // can do that, else its folder.
     pub(super) fn reveal_file(&mut self, path: &std::path::Path, cx: &mut Context<Workspace>) {
+        // The file manager says nothing kennel hears about a file that's
+        // gone (open -R fails after it starts), so kennel looks first.
+        if !path.exists() {
+            self.toast("This file isn't there anymore".into(), true, cx);
+            return;
+        }
         match platform::files::reveal(path) {
             Some(command) => {
                 if let Err(err) = open_file::start(command) {
