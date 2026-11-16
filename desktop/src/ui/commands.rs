@@ -731,11 +731,11 @@ impl Workspace {
         self.close_overlay(window, cx);
     }
 
-    // Left: the confirm's safe answer, or out of a menu's submenu.
+    // Left: the confirm's button drawn first, or out of a menu's submenu.
     pub(super) fn prev(&mut self, _: &Prev, _: &mut Window, cx: &mut Context<Workspace>) {
         let changed = match &mut self.overlay {
             Some(Overlay::Confirm(dialog)) => {
-                dialog.focus_safe();
+                dialog.focus_first();
                 true
             }
             Some(Overlay::Menu(menu)) => menu.close_sub(),
@@ -746,11 +746,11 @@ impl Workspace {
         }
     }
 
-    // Right: the confirm's yes, or into "move to" in a menu.
+    // Right: the confirm's button drawn last, or into "move to" in a menu.
     pub(super) fn next(&mut self, _: &Next, _: &mut Window, cx: &mut Context<Workspace>) {
         let changed = match &mut self.overlay {
             Some(Overlay::Confirm(dialog)) => {
-                dialog.focus_yes();
+                dialog.focus_last();
                 true
             }
             Some(Overlay::Menu(menu)) => menu.open_sub_on_key(&self.kennel, &self.branches),

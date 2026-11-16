@@ -13,6 +13,7 @@ use super::theme;
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Kennel, Tab};
 use crate::keys;
+use crate::platform;
 
 pub struct ConfirmDialog {
     pub kind: Confirm,
@@ -69,12 +70,14 @@ impl ConfirmDialog {
         self.yes_focused
     }
 
-    pub fn focus_safe(&mut self) {
-        self.yes_focused = false;
+    // Left and shift-tab move the ring onto the button drawn first, right and
+    // tab onto the one drawn last, whichever answer the system puts there.
+    pub fn focus_first(&mut self) {
+        self.yes_focused = lands_on_yes(true, platform::window::PRIMARY_FIRST);
     }
 
-    pub fn focus_yes(&mut self) {
-        self.yes_focused = true;
+    pub fn focus_last(&mut self) {
+        self.yes_focused = lands_on_yes(false, platform::window::PRIMARY_FIRST);
     }
 
     fn wording(&self, kennel: &Kennel) -> Wording {
@@ -200,6 +203,13 @@ const UNDO: &str = "Undo on the toast that follows brings the tabs back.";
 
 // What closing a tab whose session is saved leaves: the keys that bring it
 // back, as many of them as have a key.
+// Whether a move toward the first-drawn button lands on yes. Callers add yes
+// last, and dialog_footer turns the row round where the main button comes
+// first, so yes is first exactly there.
+fn lands_on_yes(toward_first: bool, primary_first: bool) -> bool {
+    toward_first == primary_first
+}
+
 fn reopens() -> String {
     let ways: Vec<String> = ["reopen-tab", "open-session"]
         .into_iter()
@@ -256,5 +266,20 @@ impl Workspace {
         if let Some(Overlay::Confirm(dialog)) = self.overlay.take() {
             self.answer(dialog, yes, window, cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lands_on_yes;
+
+    #[test]
+    fn arrows_follow_the_order_the_buttons_are_drawn_in() {
+        // Linux and macOS draw no, yes: left is no, right is yes.
+        assert!(!lands_on_yes(true, false));
+        assert!(lands_on_yes(false, false));
+        // Windows draws yes, no: left is yes, right is no.
+        assert!(lands_on_yes(true, true));
+        assert!(!lands_on_yes(false, true));
     }
 }
