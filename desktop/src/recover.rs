@@ -225,14 +225,20 @@ fn plain(rel: &Path) -> bool {
 
 // A new folder beside `folder`, `api.recovered-2026-11-16-10-42` (with -2,
 // -3 when that is taken), with the rebuilt files in it. The folder must be
-// new, so nothing anywhere is written over.
+// new, so nothing anywhere is written over. With the folder above it gone
+// too, nothing is made outside the new folder: you make that one yourself.
 fn write(
     folder: &Path,
     stamp: &str,
     rebuilt: &[(PathBuf, Vec<u8>, String)],
 ) -> Result<PathBuf, String> {
     let parent = folder.parent().ok_or("the folder has no folder above it")?;
-    fs::create_dir_all(parent).map_err(|e| format!("couldn't reach {}: {e}", parent.display()))?;
+    if !parent.is_dir() {
+        return Err(format!(
+            "{} is gone too: make it again and run recover again",
+            parent.display()
+        ));
+    }
     let name = folder
         .file_name()
         .map_or("project".into(), |n| n.to_string_lossy().into_owned());
@@ -453,6 +459,19 @@ mod tests {
         assert!(!plain(Path::new("src/../../b.txt")));
         assert!(!plain(Path::new("/etc/hosts")));
         assert!(!plain(Path::new("./a.txt")));
+    }
+
+    // A project whose folder above is gone too: recover says so and makes
+    // no folder outside its own.
+    #[test]
+    fn recover_makes_no_folder_above_the_project_when_that_is_gone_too() {
+        let home = tempfile::tempdir().unwrap();
+        let home_path = core::canonical(home.path());
+        let project = home_path.join("gone/api");
+        let rebuilt = vec![(PathBuf::from("a.txt"), b"a\n".to_vec(), String::new())];
+        let err = write(&project, "2026-11-16-10-42", &rebuilt).unwrap_err();
+        assert!(err.contains("is gone too"), "{err}");
+        assert!(!home_path.join("gone").exists());
     }
 
     #[test]
