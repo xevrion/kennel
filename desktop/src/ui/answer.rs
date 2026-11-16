@@ -55,18 +55,33 @@ impl Workspace {
             return;
         };
         let roots = self.kennel.roots(tab.spec.folder.as_deref());
-        self.read_answer(provider, From::Tab(roots, session), working, cx);
+        self.read_answer(provider, From::Tab(roots, session), working, Vec::new(), cx);
     }
 
     pub(super) fn copy_session_answer(&mut self, session: &Session, cx: &mut Context<Self>) {
-        // Open in a tab that is at work, its last turn is still going.
-        let working = self.kennel.tabs.iter().any(|t| {
-            t.activity == Activity::Working
-                && t.spec.provider == session.provider
-                && t.spec.session.as_deref() == Some(session.id.as_str())
-        });
+        // Open in a tab that is at work, its last turn is still going. A tab
+        // names the session it started; after a /clear it writes to a newer
+        // transcript, so the tabs at work that name another one are checked
+        // off the UI thread for whether this is the file they write to now.
+        let mut working = false;
+        let mut busy = Vec::new();
+        for t in &self.kennel.tabs {
+            if t.activity != Activity::Working || t.spec.provider != session.provider {
+                continue;
+            }
+            match t.spec.session.as_deref() {
+                Some(id) if id == session.id => working = true,
+                Some(id) => {
+                    busy.push((self.kennel.roots(t.spec.folder.as_deref()), id.to_string()))
+                }
+                None => {}
+            }
+        }
+        if working {
+            busy.clear();
+        }
         let from = From::File(session.path.clone());
-        self.read_answer(session.provider, from, working, cx);
+        self.read_answer(session.provider, from, working, busy, cx);
     }
 
     fn read_answer(
@@ -74,6 +89,8 @@ impl Workspace {
         provider: Provider,
         from: From,
         working: bool,
+        // Tabs at work whose transcript now may be this one: (roots, session).
+        busy: Vec<(Roots, String)>,
         cx: &mut Context<Self>,
     ) {
         cx.spawn(async move |this, cx| {
@@ -83,6 +100,10 @@ impl Workspace {
                         From::Tab(roots, session) => turn::transcript(&roots, provider, &session)?,
                         From::File(path) => path,
                     };
+                    let working = working
+                        || busy.iter().any(|(roots, session)| {
+                            turn::transcript(roots, provider, session).as_ref() == Some(&path)
+                        });
                     facts::last_answer(provider, &path, &AtomicBool::new(false), working)
                 })
                 .await;

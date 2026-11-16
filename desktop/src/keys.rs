@@ -431,8 +431,7 @@ const LINUX: Table = &[
     ("library", &["alt+shift+g"]),
     // y for why. Not alt+y, which the shell's line editor yanks with.
     ("who-wrote", &["alt+shift+y"]),
-    // a for answer. Not alt+y, which the shell's line editor yanks with,
-    // nor alt+a, which queues a message.
+    // a for answer. Not alt+a, which queues a message.
     ("copy-answer", &["alt+shift+a"]),
     // Not ctrl+k: claude, codex and the shell all kill to the end of the
     // line with it, and alt+k is the previous tab.
