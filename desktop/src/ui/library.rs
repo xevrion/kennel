@@ -123,7 +123,7 @@ const VIEWS: [(View, &str); 3] = [
 ];
 
 // The usage view's choice of how far back, in days.
-const USAGE_DAYS: [i64; 3] = [7, 14, 30];
+const USAGE_DAYS: [i64; 3] = spend::DAYS;
 // The share column of a row in the usage view: "38%".
 const SHARE: f32 = 44.;
 
@@ -819,6 +819,56 @@ fn count_sessions(n: usize) -> String {
     }
 }
 
+// The footer's count of what `lines` lists, out of `total` sessions, or of
+// the matches a search inside found (`found`, how it ended). Elsewhere a
+// heading counts the sessions folded into its project's "more" line too,
+// but the usage view's headings count sessions that have no row or don't
+// match, and an account's heading sits over its projects, so there only
+// rows, "more" lines and project headings count.
+fn listed_count(
+    lines: &[Line],
+    view: View,
+    found: Option<End>,
+    narrowed: bool,
+    total: usize,
+) -> String {
+    let (mut sessions, mut groups, mut rows) = (0, 0, 0);
+    for line in lines {
+        match line {
+            Line::Spent { .. } => groups += 1,
+            Line::Heading { count, .. } if view != View::Usage => {
+                (sessions, groups) = (sessions + count, groups + 1)
+            }
+            Line::Heading { .. } => {}
+            Line::Session(_) => rows += 1,
+            Line::More { count, .. } if view == View::Usage => rows += count,
+            Line::More { .. } => {}
+        }
+    }
+    if view == View::Usage || groups == 0 {
+        sessions = rows;
+    }
+    if let Some(end) = found {
+        return match (end, sessions) {
+            (End::More, n) => format!("{n}+ sessions said it"),
+            // A match came from a session searched, so `of` is at least 1.
+            (End::Newest(1), _) => "Only the newest session fit, and it said it".into(),
+            (End::Newest(of), 1) => format!("1 of the newest {of} sessions said it"),
+            (End::Newest(of), n) => format!("{n} of the newest {of} sessions said it"),
+            (End::All, 1) => "1 session said it".into(),
+            (End::All, n) => format!("{n} sessions said it"),
+        };
+    }
+    if narrowed {
+        format!("{sessions} of {}", count_sessions(total))
+    } else if view != View::Days {
+        let projects = if groups == 1 { "project" } else { "projects" };
+        format!("{} · {groups} {projects}", count_sessions(sessions))
+    } else {
+        count_sessions(sessions)
+    }
+}
+
 // "42 turns · 1h 20m": what you typed, and about how long it was worked on.
 fn length(facts: &Facts) -> String {
     match worked(facts.active) {
@@ -1080,8 +1130,13 @@ impl Workspace {
             return;
         }
         let list = self.sessions.as_deref().unwrap_or_default();
+        // The usage view also has sessions the list hasn't got yet, which
+        // go under their project, as `kennel-desktop usage` puts them.
+        let used = library.usage.history.as_deref();
+        let used = used.into_iter().flat_map(|h| &h.sessions);
         let mut unknown: Vec<PathBuf> = list
             .iter()
+            .chain(used.map(|u| &u.session))
             .filter(|s| !self.shelf.projects.contains_key(&s.cwd))
             .map(|s| s.cwd.clone())
             .collect();
@@ -2291,43 +2346,14 @@ impl Workspace {
             return div();
         };
         let list = self.sessions.as_deref().unwrap_or_default();
-        // Counted from the headings, which count the sessions folded into a
-        // project's "more" line too; matches found inside have none.
-        let (mut sessions, mut groups, mut rows) = (0, 0, 0);
-        for line in &library.lines {
-            match line {
-                Line::Heading { count, .. } | Line::Spent { count, .. } => {
-                    (sessions, groups) = (sessions + count, groups + 1)
-                }
-                Line::Session(_) => rows += 1,
-                Line::More { .. } => {}
-            }
-        }
-        if groups == 0 {
-            sessions = rows;
-        }
         let narrowed =
             library.folder.is_some() || library.agent.is_some() || !query.trim().is_empty();
         // An empty list says so itself, so it has no count.
         let count = if self.sessions.is_none() || library.lines.is_empty() {
             String::new()
-        } else if library.inside {
-            match (library.end, sessions) {
-                (End::More, n) => format!("{n}+ sessions said it"),
-                // A match came from a session searched, so `of` is at least 1.
-                (End::Newest(1), _) => "Only the newest session fit, and it said it".into(),
-                (End::Newest(of), 1) => format!("1 of the newest {of} sessions said it"),
-                (End::Newest(of), n) => format!("{n} of the newest {of} sessions said it"),
-                (End::All, 1) => "1 session said it".into(),
-                (End::All, n) => format!("{n} sessions said it"),
-            }
-        } else if narrowed {
-            format!("{sessions} of {}", count_sessions(list.len()))
-        } else if library.view != View::Days {
-            let projects = if groups == 1 { "project" } else { "projects" };
-            format!("{} · {groups} {projects}", count_sessions(sessions))
         } else {
-            count_sessions(sessions)
+            let found = library.inside.then_some(library.end);
+            listed_count(&library.lines, library.view, found, narrowed, list.len())
         };
         let (hover, pressed) = (t.hover, t.pressed);
         let flip = if library.inside {
@@ -2880,8 +2906,8 @@ impl Row<'_> {
 mod tests {
     use super::{
         Known, Line, ROW_READ_CAP, SHELVED, Shelf, Spent, View, Want, arrange, arrange_usage,
-        count_sessions, day_title, length, project_of, short_file, stamp, stepped, whole_title,
-        within, worked,
+        count_sessions, day_title, length, listed_count, project_of, short_file, stamp, stepped,
+        whole_title, within, worked,
     };
     use kennel::share::{Account, History, Used};
     use std::path::PathBuf;
@@ -3341,9 +3367,9 @@ mod tests {
         assert!(none.0.is_empty());
     }
 
-    #[test]
-    fn the_usage_view_heads_each_account_and_never_adds_them_together() {
-        let home = Path::new("/home/me");
+    // used() with a codex account beside it, whose one session, in api,
+    // the list doesn't have.
+    fn two_accounts() -> History {
         let mut history = used();
         let mut codex = session("x", "/home/me/api", 0);
         codex.provider = Provider::Codex;
@@ -3361,6 +3387,13 @@ mod tests {
             calls: 4,
             by_day: vec![0., 0., 1000.],
         });
+        history
+    }
+
+    #[test]
+    fn the_usage_view_heads_each_account_and_never_adds_them_together() {
+        let home = Path::new("/home/me");
+        let history = two_accounts();
         let (lines, _) = arrange_usage(&history, place, |_| true, false, project, None, home);
         // Claude's shares are what they were alone; codex's api is all of
         // codex's, with no row since the list doesn't have it.
@@ -3375,6 +3408,31 @@ mod tests {
                 heading("Codex", Some("~/.codex"), 1),
                 spent("api", 100., [0., 0., 1.], 1),
             ]
+        );
+    }
+
+    #[test]
+    fn the_usage_views_footer_counts_its_rows_and_projects_once() {
+        let home = Path::new("/home/me");
+        let history = two_accounts();
+        let count = |lines: &[Line], narrowed| listed_count(lines, View::Usage, None, narrowed, 5);
+        // Claude's 4 listed sessions in api and web, and codex's api, whose
+        // session has no row: never an account counted as a project, nor a
+        // session under both its account and its project.
+        let (lines, _) = arrange_usage(&history, place, |_| true, false, project, None, home);
+        assert_eq!(count(&lines, false), "4 sessions · 3 projects");
+        // Folded into "more" lines, they still count.
+        let (lines, _) = arrange_usage(&history, place, |_| true, false, project, Some(1), home);
+        assert_eq!(count(&lines, false), "4 sessions · 3 projects");
+        // Typed down to c, api's heading keeps its 3 sessions, but only c
+        // matched.
+        let (lines, _) = arrange_usage(&history, place, |i| i == 2, true, project, None, home);
+        assert_eq!(count(&lines, true), "1 of 5 sessions");
+        // The other views still count from their headings.
+        let lines = [heading("api", Some("~/api"), 12), Line::Session(0)];
+        assert_eq!(
+            listed_count(&lines, View::Projects, None, false, 12),
+            "12 sessions · 1 project"
         );
     }
 

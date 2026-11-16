@@ -232,6 +232,26 @@ fn usage_text_puts_each_account_under_its_own_heading() {
     assert!(text.contains("\nclaude ~/.claude\n"), "{text}");
     assert!(text.contains("accounts aren't added together"), "{text}");
     assert!(text.contains("100%"), "{text}");
+
+    // A folder whose project used nothing says so under the headers.
+    let web = home.join("web");
+    fs::create_dir_all(&web).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_kennel-desktop"))
+        .args(["usage", "web"])
+        .current_dir(&home)
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env("CODEX_HOME", home.join(".codex"))
+        .env("KENNEL_STATE_DIR", home.join("state"))
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("No token counts for web in the last 7 days"),
+        "{text}"
+    );
+    assert!(!text.contains("claude ~/.claude"), "{text}");
 }
 
 #[test]

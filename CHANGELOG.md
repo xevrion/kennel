@@ -229,9 +229,10 @@ The first release. Everything below is new.
   their prompt, agent and model calls in those days; `enter` opens or resumes the one
   picked. Every figure is a share of one account's token counts in the transcripts on this
   machine, weighed as the brake weighs them, never a percent of your plan; each account has
-  its own heading, and Claude's and Codex's use, or two accounts', are never added together. `kennel-desktop usage [FOLDER] [--since 7d|14d|30d] [--by
-  project|session|day] [--json]` prints the same. Sessions in a format kennel can't count yet
-  are left out and said so. Not yet looked at on a real screen.
+  its own heading, and Claude's and Codex's use, or two accounts', are never added
+  together. `kennel-desktop usage [FOLDER] [--since 7d|14d|30d] [--by project|session|day]
+  [--json]` prints the same. Sessions in a format kennel can't count yet are left out and
+  said so. Not yet looked at on a real screen.
 - `kennel-desktop log [FOLDER]` lists what your Claude and Codex sessions did in a project,
   newest first like `git log`: each thing you asked, the files its answer changed and every
   command it ran, whole, the agents it started included. `--since 2d` and `--file F` narrow

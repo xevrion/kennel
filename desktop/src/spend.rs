@@ -11,7 +11,7 @@ use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
 use kennel::git::Checkout;
-use kennel::share::{self, HISTORY_DAYS, History, Project, Used};
+use kennel::share::{self, History, Project, Used};
 use kennel::text::{self, days_from_civil, mask_secrets};
 use kennel::{launch, paths, platform as core};
 use serde_json::{Value, json};
@@ -97,11 +97,15 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> 
     Ok(Some(ask))
 }
 
-// "7d" as 7: whole days, up to the longest history kept.
+// The days `usage` and the library's usage view go back, the most no more
+// than the history kept (share::HISTORY_DAYS).
+pub(crate) const DAYS: [i64; 3] = [7, 14, 30];
+
+// "7d" as 7, one of DAYS.
 fn days(text: &str) -> Result<i64, String> {
     text.strip_suffix('d')
         .and_then(|n| n.parse::<i64>().ok())
-        .filter(|n| (1..=HISTORY_DAYS).contains(n))
+        .filter(|n| DAYS.contains(n))
         .ok_or_else(|| format!("--since {text}: say 7d, 14d or 30d"))
 }
 
@@ -300,6 +304,16 @@ impl Report<'_> {
         }
         if h.sessions.is_empty() {
             return writeln!(out, "No token counts in the last {} days", h.days);
+        }
+        if let Some(folder) = &self.folder
+            && self.accounts().is_empty()
+        {
+            let name = self.printed_name(folder);
+            return writeln!(
+                out,
+                "No token counts for {name} in the last {} days",
+                h.days
+            );
         }
         let width = self
             .listed()
@@ -515,11 +529,14 @@ mod tests {
             }
         );
         assert_eq!(ask("--since=30d").unwrap().unwrap().days, 30);
+        // Never further back than the history kept.
+        assert!(DAYS.iter().all(|&d| d <= share::HISTORY_DAYS));
         assert_eq!(ask("").unwrap().unwrap().days, 7);
         assert_eq!(ask("--by day").unwrap().unwrap().by, By::Day);
         assert!(ask("--help").unwrap().is_none());
         for wrong in [
             "--since 31d",
+            "--since 3d",
             "--since 2w",
             "--since",
             "--by week",
