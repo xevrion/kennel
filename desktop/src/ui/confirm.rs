@@ -214,27 +214,14 @@ impl ConfirmDialog {
                     yes: "Delete workspace",
                 }
             }
-            Confirm::MoveFolderInstead {
-                tab,
-                folder,
-                to,
-                var,
-            } => {
-                let tab = kennel.by_id(*tab).map(|t| t.name()).unwrap_or_default();
-                let folder = kennel.folder(folder).map_or("", |f| f.name.as_str());
-                let to = (kennel.spaces.iter().find(|s| s.id == *to)).map_or("", |s| &s.name);
+            Confirm::MoveFolderInstead { asked, instead, to } => {
+                let (title, body, yes) =
+                    super::workspaces::instead_words(kennel, asked, instead, to);
                 Wording {
-                    title: format!("Move “{}” with its folder?", fit(&tab, 30)),
-                    body: format!(
-                        "The folder {} sets {var}, which says which account this tab's \
-                         session is in. Moved out of it, the tab would look for its \
-                         session under another account and not find it. Move the whole \
-                         folder to {}, with all its tabs, instead. No tab closes.",
-                        fit(folder, 24),
-                        fit(to, 24)
-                    ),
+                    title,
+                    body,
                     no: "Cancel",
-                    yes: "Move folder",
+                    yes,
                 }
             }
             Confirm::LeaveAccount { tabs, var, .. } => {

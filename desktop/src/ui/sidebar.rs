@@ -820,9 +820,15 @@ impl Workspace {
         let list = self.sidebar.list.clone();
         let list_at = 1 + usize::from(strip.is_some());
         // A workspace coming on screen: its rows slide in with its panes.
+        // Clipped to the sidebar, so the rows never spill into the panes,
+        // and measured where they land, so drops aim true mid-slide.
         let (shift, shown) = self.fx.space_shift();
         let panel = div()
-            .on_children_prepainted(move |children, _, _| list.set(children.get(list_at).copied()))
+            .on_children_prepainted(move |children, _, _| {
+                let at = children.get(list_at);
+                list.set(at.map(|&b| super::panes::unshifted(b, shift)))
+            })
+            .overflow_hidden()
             .flex()
             .flex_col()
             .flex_none()
@@ -1235,7 +1241,7 @@ impl Workspace {
             _ => None,
         };
         if let (Dragged::Tab(_), Some((group, before))) = (&drag.what, going)
-            && self.leaves_account(tabs, &group).is_some()
+            && self.kennel.place_leaves_account(tabs, &group).is_some()
         {
             if folded {
                 self.save(cx);
@@ -1281,7 +1287,7 @@ impl Workspace {
         if !self.kennel.would_place_all(&tabs, group.clone(), before) {
             return;
         }
-        if let Some(var) = self.leaves_account(&tabs, &group) {
+        if let Some(var) = self.kennel.place_leaves_account(&tabs, &group) {
             let ask = Confirm::LeaveAccount {
                 tabs,
                 group,
@@ -1293,20 +1299,6 @@ impl Workspace {
             self.save(cx);
         }
         cx.notify();
-    }
-
-    // Whether putting `tabs` in `group` takes a claude or codex tab out of
-    // the account its folder gives it; the variable that would change.
-    // Pinning keeps a tab's folder, so it never does.
-    fn leaves_account(&self, tabs: &[u64], group: &Group) -> Option<&'static str> {
-        let to = match group {
-            Group::In(folder) => Some(folder.as_str()),
-            Group::Loose(_) => None,
-            Group::Pinned => return None,
-        };
-        tabs.iter()
-            .filter_map(|&id| self.kennel.index_of(id))
-            .find_map(|i| self.kennel.account_moves(i, to))
     }
 
     // One row: a field that jumps to a tab (the switcher), then sessions,

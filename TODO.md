@@ -505,8 +505,15 @@ checked 2026-10-20)
       `alt+shift+pgdn` / `pgup` on Linux, `alt+cmd+o` and `ctrl+cmd+]` /
       `[` on a Mac, `ctrl+shift+home` and `ctrl+f12` / `ctrl+shift+f12`
       on Windows. The question for a claude tab dragged out of a folder
-      that sets `CLAUDE_CONFIG_DIR`, and for one moved to another
-      workspace. The window title naming the workspace in the taskbar,
+      that sets `CLAUDE_CONFIG_DIR`, for one moved to another workspace,
+      for several picked from two such folders, and for a folder inside
+      one moved on its own, from its menu and to a new workspace
+      (cancelling must leave no new workspace). The slide clipped to the
+      sidebar and the pane area both ways, docked and floating, and a drop
+      made mid-slide landing where the preview showed. A double-click on a
+      name you aren't on, which switches and then opens the rename.
+      `ctrl+shift+home` on Windows inside PowerShell and console programs,
+      which may read it as selecting to the start. The window title naming the workspace in the taskbar,
       the Dock and alt+tab. Still to build: holding a dragged tab over a
       name to slide that workspace in and drop there (only a drop on the
       name, which moves it without switching, is built), dragging the

@@ -393,15 +393,15 @@ pub enum Confirm {
     DeleteSet(String),
     // A workspace, by its id; its tabs and folders move, none closes.
     DeleteWorkspace(String),
-    // A claude or codex tab whose folder gives it its account, moved alone
-    // to another workspace: it would resume under another account, so the
-    // question offers to move its top folder, by id, with it instead.
-    // `var` is the variable that would change.
+    // Claude or codex tabs whose folder gives them their account, moved
+    // alone to another workspace, or a folder taken out of the one that
+    // does: they would resume under another account, so the question
+    // offers to move their top folders whole instead. Nothing moves, and
+    // no workspace is made, until you say.
     MoveFolderInstead {
-        tab: u64,
-        folder: String,
-        to: String,
-        var: &'static str,
+        asked: MoveAsked,
+        instead: Instead,
+        to: SpaceTo,
     },
     // Tabs dragged out of a folder that gives them their account, in the
     // sidebar: where they were going, and the variable that would change.
@@ -411,6 +411,48 @@ pub enum Confirm {
         before: Option<u64>,
         var: &'static str,
     },
+}
+
+// What was asked to move to another workspace: tabs, or a folder, by id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MoveAsked {
+    Tabs(Vec<u64>),
+    Folder(String),
+}
+
+// Where a move goes: a workspace by its id, or one to make with this name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SpaceTo {
+    Id(String),
+    New(String),
+}
+
+// What moves instead when a move would take a tab out of its account
+// (Kennel::tabs_instead, folder_instead).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Instead {
+    // Top folders, by id, that move whole with every folder, variable and
+    // tab inside them.
+    pub folders: Vec<String>,
+    // Tabs asked for that are in none of them, which move alone.
+    pub rest: Vec<u64>,
+    // The variable that would have changed.
+    pub var: &'static str,
+}
+
+// Would a tab started with `from`'s accounts look for its session under
+// another one with `to`'s? The variable that says so. Only a claude or
+// codex tab with a session minds.
+fn account_change(spec: &TabSpec, from: &Roots, to: &Roots) -> Option<&'static str> {
+    spec.session.as_ref()?;
+    if spec.agent.is_some() {
+        return None;
+    }
+    match spec.provider {
+        Provider::Claude if from.claude != to.claude => Some("CLAUDE_CONFIG_DIR"),
+        Provider::Codex if from.codex != to.codex => Some("CODEX_HOME"),
+        _ => None,
+    }
 }
 
 // What forking a session needs first (Kennel::fork_check).
@@ -2475,16 +2517,7 @@ impl Kennel {
     // not find it. Returns the variable that would change.
     pub fn account_moves(&self, index: usize, to: Option<&str>) -> Option<&'static str> {
         let spec = &self.tabs.get(index)?.spec;
-        spec.session.as_ref()?;
-        if spec.agent.is_some() {
-            return None;
-        }
-        let (from, to) = (self.roots(spec.folder.as_deref()), self.roots(to));
-        match spec.provider {
-            Provider::Claude if from.claude != to.claude => Some("CLAUDE_CONFIG_DIR"),
-            Provider::Codex if from.codex != to.codex => Some("CODEX_HOME"),
-            _ => None,
-        }
+        account_change(spec, &self.roots(spec.folder.as_deref()), &self.roots(to))
     }
 
     // The folder at the top of the tab's, which moves with every folder
@@ -2494,6 +2527,100 @@ impl Kennel {
         let f = self.folder_index(id)?;
         let top = *folders::ancestry(&self.folders, f).last().unwrap_or(&f);
         Some(self.folders[top].id.clone())
+    }
+
+    // Whether the folder tab `id` is in sits inside one of `tops`.
+    fn inside_any(&self, id: u64, tops: &[String]) -> bool {
+        let folder = (self.by_id(id)).and_then(|t| t.spec.folder.as_deref());
+        let Some(f) = folder.and_then(|f| self.folder_index(f)) else {
+            return false;
+        };
+        (tops.iter().filter_map(|top| self.folder_index(top)))
+            .any(|top| folders::within(&self.folders, f, top))
+    }
+
+    // Tabs about to move to another workspace, each alone: would any leave
+    // the account its folder gives it? Then every such tab's top folder
+    // moves whole instead, and the others asked for move alone with them.
+    pub fn tabs_instead(&self, ids: &[u64]) -> Option<Instead> {
+        let mut folders = Vec::new();
+        let mut var = None;
+        for &id in ids {
+            let Some(index) = self.index_of(id) else {
+                continue;
+            };
+            let (Some(v), Some(top)) = (self.account_moves(index, None), self.top_folder_of(index))
+            else {
+                continue;
+            };
+            var.get_or_insert(v);
+            if !folders.contains(&top) {
+                folders.push(top);
+            }
+        }
+        let var = var?;
+        let rest = (ids.iter().copied())
+            .filter(|&id| !self.inside_any(id, &folders))
+            .collect();
+        Some(Instead { folders, rest, var })
+    }
+
+    // A folder inside another, moved to another workspace, leaves the one
+    // it is in for the top, and with it the variables that folder gives
+    // its tabs. When that would take a claude or codex tab out of its
+    // account, its top folder moves whole instead.
+    pub fn folder_instead(&self, folder: &str) -> Option<Instead> {
+        let f = self.folder_index(folder)?;
+        self.folders[f].parent.as_ref()?;
+        let mut alone = self.folders.clone();
+        alone[f].parent = None;
+        let inside = |spec: &&TabSpec| {
+            let at = spec.folder.as_deref().and_then(|id| self.folder_index(id));
+            at.is_some_and(|i| folders::within(&self.folders, i, f))
+        };
+        let var = (self.tabs.iter().map(|t| &t.spec).filter(inside)).find_map(|spec| {
+            let env = folders::env_of(&alone, spec.folder.as_deref(), &self.home);
+            let to = Roots::new(&self.home, &env);
+            account_change(spec, &self.roots(spec.folder.as_deref()), &to)
+        })?;
+        let top = *folders::ancestry(&self.folders, f).last()?;
+        Some(Instead {
+            folders: vec![self.folders[top].id.clone()],
+            rest: Vec::new(),
+            var,
+        })
+    }
+
+    // After the question: the top folders move whole, then the tabs left
+    // over alone. Returns how many tabs moved.
+    pub fn move_instead(&mut self, instead: &Instead, space: usize) -> usize {
+        let before: Vec<usize> = (0..self.tabs.len()).map(|i| self.space_of(i)).collect();
+        let ids: Vec<u64> = self.tabs.iter().map(|t| t.id).collect();
+        for folder in &instead.folders {
+            self.move_folder_to_workspace(folder, space);
+        }
+        for &id in &instead.rest {
+            if self.space_of_id(id).is_some_and(|s| s != space) {
+                self.move_to_workspace(id, space);
+            }
+        }
+        (ids.iter().zip(before))
+            .filter(|&(&id, was)| was != space && self.space_of_id(id) == Some(space))
+            .count()
+    }
+
+    // Whether putting `tabs` in `group` from the sidebar takes a claude or
+    // codex tab out of the account its folder gives it; the variable that
+    // would change. Pinning keeps a tab's folder, so it never does.
+    pub fn place_leaves_account(&self, tabs: &[u64], group: &Group) -> Option<&'static str> {
+        let to = match group {
+            Group::In(folder) => Some(folder.as_str()),
+            Group::Loose(_) => None,
+            Group::Pinned => return None,
+        };
+        tabs.iter()
+            .filter_map(|&id| self.index_of(id))
+            .find_map(|i| self.account_moves(i, to))
     }
 
     // A tab of the workspace on screen that no pane shows, which a split
@@ -3972,6 +4099,114 @@ mod tests {
         codex.folder = Some(work.clone());
         k.insert(codex, None);
         assert_eq!(k.account_moves(index(&k, "codex"), None), None);
+    }
+
+    // A claude or codex tab with a session, in `folder`.
+    fn agent_in(k: &mut Kennel, name: &str, provider: Provider, folder: Option<&str>) -> u64 {
+        let mut s = spec(name);
+        s.provider = provider;
+        s.session = Some(format!("{name}-session"));
+        s.folder = folder.map(str::to_string);
+        k.insert(s, None);
+        id_of(k, name)
+    }
+
+    fn account_folder(k: &mut Kennel, name: &str, var: &str) -> String {
+        let id = k.new_folder(name);
+        let f = k.folder_index(&id).unwrap();
+        (k.folders[f].env).insert(var.into(), format!("~/.{name}"));
+        id
+    }
+
+    #[test]
+    fn moving_several_tabs_asks_about_every_folder_that_holds_an_account() {
+        let mut k = kennel(&["loose"]);
+        let work = account_folder(&mut k, "work", "CLAUDE_CONFIG_DIR");
+        let play = account_folder(&mut k, "play", "CODEX_HOME");
+        let a = agent_in(&mut k, "a", Provider::Claude, Some(&work));
+        let b = agent_in(&mut k, "b", Provider::Codex, Some(&play));
+        let mut sh = spec("sh");
+        sh.folder = Some(work.clone());
+        k.insert(sh, None);
+        let (sh, loose) = (id_of(&k, "sh"), id_of(&k, "loose"));
+        // Tabs that keep their account move alone, with no question.
+        assert_eq!(k.tabs_instead(&[sh, loose]), None);
+        let instead = k.tabs_instead(&[a, sh, b, loose]).unwrap();
+        assert_eq!(instead.folders, vec![work.clone(), play.clone()]);
+        // The shell goes with its folder; the loose tab moves alone.
+        assert_eq!(instead.rest, vec![loose]);
+        assert_eq!(instead.var, "CLAUDE_CONFIG_DIR");
+        let roots = (k.roots(Some(&work)), k.roots(Some(&play)));
+        let side = k.new_workspace("Side");
+        assert_eq!(k.move_instead(&instead, side), 4);
+        for name in ["a", "b", "sh", "loose"] {
+            assert_eq!(workspace_of(&k, name), "Side", "{name}");
+        }
+        // Each still resumes under its own account.
+        assert_eq!(k.by_id(a).unwrap().spec.folder.as_deref(), Some(&*work));
+        assert_eq!(k.by_id(b).unwrap().spec.folder.as_deref(), Some(&*play));
+        assert_eq!((k.roots(Some(&work)), k.roots(Some(&play))), roots);
+        assert_eq!(k.tabs.len(), 4);
+    }
+
+    #[test]
+    fn a_folder_moved_out_of_the_one_that_gives_its_account_asks_first() {
+        let mut k = kennel(&[]);
+        let outer = account_folder(&mut k, "outer", "CLAUDE_CONFIG_DIR");
+        let inner = k.new_folder("inner");
+        let quiet = k.new_folder("quiet");
+        assert!(k.place_folder(&inner, &FolderAt::Into(outer.clone())));
+        assert!(k.place_folder(&quiet, &FolderAt::Into(outer.clone())));
+        let a = agent_in(&mut k, "a", Provider::Claude, Some(&inner));
+        let mut sh = spec("sh");
+        sh.folder = Some(quiet.clone());
+        k.insert(sh, None);
+        let before = k.roots(Some(&inner));
+        // A top folder keeps every variable it has; a folder with only a
+        // shell has no session to lose.
+        assert_eq!(k.folder_instead(&outer), None);
+        assert_eq!(k.folder_instead(&quiet), None);
+        let instead = k.folder_instead(&inner).unwrap();
+        assert_eq!(instead.folders, vec![outer.clone()]);
+        assert!(instead.rest.is_empty());
+        assert_eq!(instead.var, "CLAUDE_CONFIG_DIR");
+        // A codex tab in there doesn't mind CLAUDE_CONFIG_DIR.
+        let mut only_codex = kennel(&[]);
+        let o = account_folder(&mut only_codex, "o", "CLAUDE_CONFIG_DIR");
+        let i = only_codex.new_folder("i");
+        assert!(only_codex.place_folder(&i, &FolderAt::Into(o.clone())));
+        agent_in(&mut only_codex, "c", Provider::Codex, Some(&i));
+        assert_eq!(only_codex.folder_instead(&i), None);
+        // Moving the top folder instead keeps the tab where its session is.
+        let side = k.new_workspace("Side");
+        assert_eq!(k.move_instead(&instead, side), 2);
+        assert_eq!(workspace_of(&k, "a"), "Side");
+        let f = k.folder_index(&inner).unwrap();
+        assert_eq!(k.folders[f].parent.as_deref(), Some(&*outer));
+        assert_eq!(k.roots(Some(&inner)), before);
+        assert_eq!(k.account_moves(k.index_of(a).unwrap(), Some(&inner)), None);
+    }
+
+    #[test]
+    fn a_drop_in_the_list_asks_before_a_tab_leaves_its_account() {
+        let mut k = kennel(&[]);
+        let work = account_folder(&mut k, "work", "CLAUDE_CONFIG_DIR");
+        let plain = k.new_folder("plain");
+        let a = agent_in(&mut k, "a", Provider::Claude, Some(&work));
+        let loose = Group::Loose(None);
+        assert_eq!(
+            k.place_leaves_account(&[a], &loose),
+            Some("CLAUDE_CONFIG_DIR")
+        );
+        assert_eq!(
+            k.place_leaves_account(&[a], &Group::In(plain)),
+            Some("CLAUDE_CONFIG_DIR")
+        );
+        assert_eq!(k.place_leaves_account(&[a], &Group::In(work)), None);
+        // Pinning keeps its folder.
+        assert_eq!(k.place_leaves_account(&[a], &Group::Pinned), None);
+        let free = agent_in(&mut k, "free", Provider::Claude, None);
+        assert_eq!(k.place_leaves_account(&[free], &loose), None);
     }
 
     #[test]

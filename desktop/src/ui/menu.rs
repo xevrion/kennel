@@ -1431,7 +1431,7 @@ impl Workspace {
             Item::SpaceTo(space) => {
                 let to = self.kennel.spaces.get(space).map(|s| s.id.clone());
                 if let Some(to) = to {
-                    self.move_folder_to_space(&id, &to, cx);
+                    self.move_folder_to_space(&id, &to, window, cx);
                 }
             }
             Item::SpaceNew => self.ask_new_workspace(Vec::new(), Some(id), window, cx),

@@ -177,7 +177,10 @@ impl Workspace {
                 }
                 Naming::Save { .. } | Naming::Rename { .. } => String::new(),
             };
-            self.done(said, cx);
+            // Nothing to say yet while a move asks first (make_workspace).
+            if !said.is_empty() {
+                self.done(said, cx);
+            }
             return;
         }
         let done = match &form.naming {

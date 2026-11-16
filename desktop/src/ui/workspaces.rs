@@ -29,7 +29,7 @@ use crate::actions::{
     DeleteWorkspace, NewWorkspace, NextWorkspace, PickWorkspace, PrevWorkspace, RenameWorkspace,
     ShowWorkspaces, WorkspaceDown, WorkspaceUp,
 };
-use crate::app::{Confirm, Kennel, SpaceCount};
+use crate::app::{Confirm, Instead, Kennel, MoveAsked, SpaceCount, SpaceTo};
 
 pub const ICON: &str = "icons/layers.svg";
 const ROW: f32 = H_LIST_ROW;
@@ -124,6 +124,86 @@ pub(super) fn delete_words(kennel: &Kennel, id: &str) -> (String, String) {
     )
 }
 
+// The workspace a move goes to, by name.
+fn to_name<'a>(kennel: &'a Kennel, to: &'a SpaceTo) -> &'a str {
+    match to {
+        SpaceTo::Id(id) => (kennel.spaces.iter().find(|s| s.id == *id)).map_or("", |s| &s.name),
+        SpaceTo::New(name) => name.as_str(),
+    }
+}
+
+// The question before moving whole folders instead of what was asked,
+// which would leave its account: its title, body and yes button.
+pub(super) fn instead_words(
+    kennel: &Kennel,
+    asked: &MoveAsked,
+    instead: &Instead,
+    to: &SpaceTo,
+) -> (String, String, &'static str) {
+    let var = instead.var;
+    let to = fit(to_name(kennel, to), 24);
+    let folder_name = |id: &str| {
+        kennel
+            .folder(id)
+            .map_or(String::new(), |f| fit(&f.name, 24))
+    };
+    let first = instead
+        .folders
+        .first()
+        .map_or(String::new(), |f| folder_name(f));
+    let many = instead.folders.len() > 1;
+    let yes = if many { "Move folders" } else { "Move folder" };
+    let rest = match instead.rest.len() {
+        0 => "",
+        1 => " The other tab you picked moves too.",
+        _ => " The other tabs you picked move too.",
+    };
+    let (title, body) = match asked {
+        MoveAsked::Folder(id) => (
+            format!("Move “{}” with the folder it is in?", folder_name(id)),
+            format!(
+                "A folder above it sets {var}, which says which account its tabs' \
+                 sessions are in. Moved on its own, they would look for their sessions \
+                 under another account and not find them. Move {first}, the folder it is \
+                 in, to {to} whole instead. No tab closes."
+            ),
+        ),
+        MoveAsked::Tabs(tabs) if many => (
+            format!("Move these {} tabs with their folders?", tabs.len()),
+            format!(
+                "Their folders set {var}, which says which account each tab's session \
+                 is in. Moved out of them, the tabs would look for their sessions under \
+                 another account and not find them. Move the {} folders to {to} whole, \
+                 with all their tabs, instead.{rest} No tab closes.",
+                instead.folders.len()
+            ),
+        ),
+        MoveAsked::Tabs(tabs) => {
+            let title = match tabs.as_slice() {
+                [one] => {
+                    let name = kennel.by_id(*one).map(|t| t.name()).unwrap_or_default();
+                    format!("Move “{}” with its folder?", fit(&name, 30))
+                }
+                _ => format!("Move these {} tabs with their folder?", tabs.len()),
+            };
+            let (who, what, it) = match tabs.len() {
+                1 => ("the tab", "its session", "it"),
+                _ => ("they", "their sessions", "them"),
+            };
+            (
+                title,
+                format!(
+                    "The folder {first} sets {var}, which says which account a tab's \
+                     session is in. Moved out of it, {who} would look for {what} under \
+                     another account and not find {it}. Move the whole folder to {to}, \
+                     with all its tabs, instead.{rest} No tab closes."
+                ),
+            )
+        }
+    };
+    (title, body, yes)
+}
+
 // Whether every workspace's name fits the strip side by side, in design px.
 fn strip_fits(names: &[&str], width: f32) -> bool {
     if names.len() > STRIP_MAX {
@@ -197,11 +277,27 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let before = self.kennel.tab().and_then(|t| t.view().cloned());
+        let before = self.kennel.tab().map(|t| t.id);
         if !self.kennel.switch_workspace(space) {
             return;
         }
-        if let Some(view) = before {
+        self.hand_focus(before, cx);
+        self.clear_selection(cx);
+        self.save(cx);
+        self.focus_active(window, cx);
+        cx.notify();
+    }
+
+    // The keys went from tab `before` to the one shown now, in another
+    // workspace or after one was deleted: the program in the old one hears
+    // it lost them, the new one hears it has them and counts as seen.
+    fn hand_focus(&mut self, before: Option<u64>, cx: &mut Context<Workspace>) {
+        let now = self.kennel.tab().map(|t| t.id);
+        if now == before {
+            return;
+        }
+        let old = before.and_then(|id| self.kennel.by_id(id));
+        if let Some(view) = old.and_then(|t| t.view().cloned()) {
             view.read(cx).report_focus(false);
         }
         if let Some(tab) = self.kennel.tab() {
@@ -212,10 +308,6 @@ impl Workspace {
             self.attention.seen_tab(id);
             self.shown.seen(id);
         }
-        self.clear_selection(cx);
-        self.save(cx);
-        self.focus_active(window, cx);
-        cx.notify();
     }
 
     // Called each frame before drawing: a workspace on screen that wasn't
@@ -405,16 +497,20 @@ impl Workspace {
             return;
         };
         let (name, said) = delete_words(&self.kennel, id);
+        let before = self.kennel.tab().map(|t| t.id);
         if !self.kennel.delete_workspace(space) {
             return;
         }
+        self.hand_focus(before, cx);
         self.save(cx);
         self.done(format!("Deleted {}. {said}", fit(&name, 24)), cx);
         self.focus_active(window, cx);
         cx.notify();
     }
 
-    // From the name dialog. Returns what the toast says.
+    // From the name dialog. Returns what the toast says, nothing while a
+    // move that would leave an account asks first: the workspace is made
+    // only once you say yes, so cancelling leaves none behind.
     pub(super) fn make_workspace(
         &mut self,
         name: &str,
@@ -423,11 +519,28 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> String {
+        let instead = match folder {
+            Some(folder) => self.kennel.folder_instead(folder),
+            None => self.kennel.tabs_instead(tabs),
+        };
+        if let Some(instead) = instead {
+            let asked = match folder {
+                Some(folder) => MoveAsked::Folder(folder.to_string()),
+                None => MoveAsked::Tabs(tabs.to_vec()),
+            };
+            let to = SpaceTo::New(name.trim().to_string());
+            self.confirm(
+                Confirm::MoveFolderInstead { asked, instead, to },
+                window,
+                cx,
+            );
+            return String::new();
+        }
         let space = self.kennel.new_workspace(name);
         let name = self.kennel.spaces[space].name.clone();
         let to = self.kennel.spaces[space].id.clone();
         match folder {
-            Some(folder) => self.move_folder_to_space(folder, &to, cx),
+            Some(folder) => self.move_folder_to_space(folder, &to, window, cx),
             None if !tabs.is_empty() => self.move_tabs_to_space(tabs, space, window, cx),
             None => {}
         }
@@ -439,7 +552,8 @@ impl Workspace {
     // Moves tabs to another workspace, each alone: it leaves its pane and
     // its folder and keeps running. A claude or codex tab whose folder gives
     // it its account would not find its session moved alone, so that asks
-    // to move the whole folder instead, and moves nothing until you say.
+    // to move the whole folders instead, naming every such tab's, and moves
+    // nothing until you say.
     pub(super) fn move_tabs_to_space(
         &mut self,
         ids: &[u64],
@@ -450,17 +564,11 @@ impl Workspace {
         let Some(to) = self.kennel.spaces.get(space).map(|s| s.id.clone()) else {
             return;
         };
-        let held = ids.iter().find_map(|&id| {
-            let index = self.kennel.index_of(id)?;
-            let var = self.kennel.account_moves(index, None)?;
-            Some((id, self.kennel.top_folder_of(index)?, var))
-        });
-        if let Some((tab, folder, var)) = held {
+        if let Some(instead) = self.kennel.tabs_instead(ids) {
             let ask = Confirm::MoveFolderInstead {
-                tab,
-                folder,
-                to,
-                var,
+                asked: MoveAsked::Tabs(ids.to_vec()),
+                instead,
+                to: SpaceTo::Id(to),
             };
             self.confirm(ask, window, cx);
             return;
@@ -496,11 +604,14 @@ impl Workspace {
     }
 
     // A folder, the folders inside it and all their tabs, which keep their
-    // variables and so their accounts.
+    // variables and so their accounts. A folder inside another leaves it
+    // for the top, and the variables the outer one gives: when that would
+    // take a tab out of its account, it asks to move the top folder.
     pub(super) fn move_folder_to_space(
         &mut self,
         folder: &str,
         to: &str,
+        window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
         let Some(space) = self.kennel.spaces.iter().position(|s| s.id == to) else {
@@ -509,10 +620,70 @@ impl Workspace {
         let Some(name) = self.kennel.folder(folder).map(|f| f.name.clone()) else {
             return;
         };
+        if let Some(instead) = self.kennel.folder_instead(folder) {
+            let ask = Confirm::MoveFolderInstead {
+                asked: MoveAsked::Folder(folder.to_string()),
+                instead,
+                to: SpaceTo::Id(to.to_string()),
+            };
+            self.confirm(ask, window, cx);
+            return;
+        }
+        let before = self.kennel.tab().map(|t| t.id);
         self.kennel.move_folder_to_workspace(folder, space);
         self.save(cx);
         let to = fit(&self.kennel.spaces[space].name, 24);
         self.done(format!("Moved {} to {to}", fit(&name, 24)), cx);
+        if self.kennel.tab().map(|t| t.id) != before {
+            self.focus_active(window, cx);
+        }
+        cx.notify();
+    }
+
+    // After the question: the top folders move whole, and what else was
+    // picked alone. A workspace made for the move is made now, and comes
+    // on screen.
+    pub(super) fn move_instead(
+        &mut self,
+        instead: &Instead,
+        to: SpaceTo,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let (space, made) = match &to {
+            SpaceTo::Id(id) => match self.kennel.spaces.iter().position(|s| s.id == *id) {
+                Some(space) => (space, false),
+                None => return,
+            },
+            SpaceTo::New(name) => (self.kennel.new_workspace(name), true),
+        };
+        let before = self.kennel.tab().map(|t| t.id);
+        let moved = self.kennel.move_instead(instead, space);
+        self.clear_selection(cx);
+        self.save(cx);
+        let name = fit(&self.kennel.spaces[space].name, 24);
+        let what = match instead.folders.as_slice() {
+            [one] => self
+                .kennel
+                .folder(one)
+                .map_or(String::new(), |f| fit(&f.name, 24)),
+            many => format!("{} folders", many.len()),
+        };
+        let tabs = match moved {
+            1 => "1 tab".to_string(),
+            n => format!("{n} tabs"),
+        };
+        let said = if made {
+            format!("Made the workspace {name} and moved {what} there, {tabs}")
+        } else {
+            format!("Moved {what} to {name}, {tabs}")
+        };
+        self.done(said, cx);
+        if made {
+            self.go_to_space(space, window, cx);
+        } else if self.kennel.tab().map(|t| t.id) != before {
+            self.focus_active(window, cx);
+        }
         cx.notify();
     }
 

@@ -67,8 +67,9 @@ The first release. Everything below is new.
   its workspace on screen. Deleting a workspace asks once and moves its tabs and folders
   to another; no tab closes. A claude or codex tab whose folder sets its account
   (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) is never moved out of it without a question: to
-  another workspace kennel offers to move the whole folder instead, and dragged or moved
-  out of the folder in the sidebar it asks first. The window's title names the workspace
+  another workspace kennel offers to move the whole folder instead, for every such tab
+  picked and for a folder moved out of the one that sets it, and makes no new workspace
+  until you say; dragged or moved out of the folder in the sidebar it asks first. The window's title names the workspace
   after the tab. An older kennel opening `tabs.json` shows every tab of every workspace in
   one list and forgets the workspaces when it saves; no tab is lost.
 - `alt+g` opens any Claude or Codex session on disk, including ones started in another

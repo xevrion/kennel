@@ -831,8 +831,8 @@ impl Workspace {
             Confirm::ClearCopies => self.clear_copies(cx),
             Confirm::DeleteSet(name) => self.delete_set(&name, cx),
             Confirm::DeleteWorkspace(id) => self.delete_workspace(&id, window, cx),
-            Confirm::MoveFolderInstead { folder, to, .. } => {
-                self.move_folder_to_space(&folder, &to, cx)
+            Confirm::MoveFolderInstead { instead, to, .. } => {
+                self.move_instead(&instead, to, window, cx)
             }
             Confirm::LeaveAccount {
                 tabs,

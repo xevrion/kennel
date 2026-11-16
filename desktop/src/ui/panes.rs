@@ -120,6 +120,13 @@ impl Held {
     }
 }
 
+// Where something drawn `shift` design px to its side during a workspace's
+// slide will be once it lands: what drops aim at.
+pub(super) fn unshifted(mut bounds: Bounds<Pixels>, shift: f32) -> Bounds<Pixels> {
+    bounds.origin.x -= px(shift);
+    bounds
+}
+
 impl Workspace {
     // The whole pane area as one pane's frame.
     pub(super) fn whole_frame(&self, mode: SidebarMode, window: &Window) -> Frame {
@@ -176,7 +183,9 @@ impl Workspace {
         let let_go = self.panes.held.as_ref().map(|_| self.let_go_watch(cx));
         let bounds = self.panes.area.clone();
         // A workspace coming on screen slides in with its rows, every pane
-        // at its final size, so no terminal resizes on the way.
+        // at its final size, so no terminal resizes on the way. It is
+        // clipped to the pane area, so it never draws over the sidebar, and
+        // the area is kept where it lands, so drops aim true mid-slide.
         let (shift, shown) = self.fx.space_shift();
         div()
             .flex()
@@ -186,7 +195,10 @@ impl Workspace {
             })
             .min_w_0()
             .h_full()
-            .on_children_prepainted(move |children, _, _| bounds.set(children.first().copied()))
+            .overflow_hidden()
+            .on_children_prepainted(move |children, _, _| {
+                bounds.set(children.first().map(|&b| unshifted(b, shift)))
+            })
             .child(
                 div()
                     .relative()
