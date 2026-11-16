@@ -25,16 +25,16 @@ The first release. Everything below is new.
   or IDE. On a Mac, editors installed as apps are found even when their command isn't on
   `PATH`. Settings › Editor lists the editors kennel found to pick one, and a path's menu in
   a tab has "Show in Finder" ("Show in File Explorer" on Windows, "Show in folder" on Linux).
-- Split view: up to four tabs on screen at once, in up to three columns of one pane or two
-  stacked. `ctrl+shift+\` (`cmd+\` on a Mac) splits the pane you are in and picks a tab to
-  show beside it, and the tab menu splits, swaps and closes panes. On Linux `alt+shift` and
-  an arrow moves the keys between panes, `alt+shift+w` closes a pane and `alt+shift+f`
-  shows one alone; on a Mac `alt+cmd` and an arrow, `alt+cmd+w` and `shift+cmd+enter`; on
-  Windows `ctrl+shift` and an arrow, `ctrl+f4` and `ctrl+f11`. A press on a pane's close
-  button leaves the keys where they were. A ring in the accent marks the pane with the
-  keys and glides when they move, or when a swap moves their tab; the
-  sidebar fills the rows of tabs in other panes and maps where each one is. Dragging the
-  line between panes resizes them, a double click evens them, and the layout is saved
+- Split view, in testing: up to four tabs on screen at once, in up to three columns of one
+  pane or two stacked. `ctrl+shift+\` (`cmd+\` on a Mac) splits the pane you are in and
+  picks a tab to show beside it, and the tab menu splits, swaps and closes panes. On Linux
+  `alt+shift` and an arrow moves the keys between panes, `alt+shift+w` closes a pane and
+  `alt+shift+f` shows one alone; on a Mac `alt+cmd` and an arrow, `alt+cmd+w` and
+  `shift+cmd+enter`; on Windows `ctrl+shift` and an arrow, `ctrl+f4` and `ctrl+f11`. A
+  press on a pane's close button leaves the keys where they were. A ring in the accent
+  marks the pane with the keys and glides when they move, or when a swap moves their tab;
+  the sidebar fills the rows of tabs in other panes and maps where each one is. Dragging
+  the line between panes resizes them, a double click evens them, and the layout is saved
   with the tabs. Closing a pane never stops its tab, a tab is only ever in one pane, and
   tabs on screen are never slept for being idle. `kennel-desktop tabs --json` gains
   `shown`, `pane` and `workspace`. An older kennel opening the file keeps every tab and
@@ -50,9 +50,9 @@ The first release. Everything below is new.
   nothing shows nothing, and with reduced motion the cards jump into place. With three
   agents running and no split yet, a one-time tip says you can drag a tab onto the
   terminal.
-- Workspaces: named sets of folders, tabs and a split layout, such as "Client work" and
-  "Side project". The tabs you had land in one called "Main", and with only Main nothing
-  new shows. "Move to workspace" in a tab's or folder's menu, or "Move to a new
+- Workspaces, in testing: named sets of folders, tabs and a split layout, such as "Client
+  work" and "Side project". The tabs you had land in one called "Main", and with only Main
+  nothing new shows. "Move to workspace" in a tab's or folder's menu, or "Move to a new
   workspace…", makes one; from two on, a strip under the sidebar's header names each, with
   an amber dot while a tab there waits on you, and a click on one switches. Switching moves
   the keys at once, and the sidebar's list and the panes of the one coming in slide in from
@@ -64,14 +64,18 @@ The first release. Everything below is new.
   Mac, `ctrl+f12` and `ctrl+shift+f12` on Windows). Drop a dragged tab on a name in the
   strip to move it there. Every workspace's agents keep running while you are elsewhere,
   and going to a tab by any way in (`alt+u`, the quick switcher, a notification) brings
-  its workspace on screen. Deleting a workspace asks once and moves its tabs and folders
-  to another; no tab closes. A claude or codex tab whose folder sets its account
-  (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) is never moved out of it without a question: to
-  another workspace kennel offers to move the whole folder instead, for every such tab
-  picked and for a folder moved out of the one that sets it, and makes no new workspace
-  until you say; dragged or moved out of the folder in the sidebar it asks first. The
-  window's title names the workspace after the tab. An older kennel opening `tabs.json` shows every tab of every workspace in
-  one list and forgets the workspaces when it saves; no tab is lost.
+  its workspace on screen, with every pane showing. A session opened from the picker or
+  with `kennel-desktop open` into a folder of another workspace, such as the folder that
+  sets its account, opens there and brings that workspace on screen; sessions picked up
+  after a restart leave you on the workspace and tab you were on. Deleting a workspace
+  asks once and moves its tabs and folders to another; no tab closes. A claude or codex
+  tab whose folder sets its account (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) is never moved out
+  of it without a question: to another workspace kennel offers to move the whole folder
+  instead, for every such tab picked and for a folder moved out of the one that sets it,
+  and makes no new workspace until you say; dragged or moved out of the folder in the
+  sidebar it asks first. The window's title names the workspace after the tab. An older
+  kennel opening `tabs.json` shows every tab of every workspace in one list and forgets
+  the workspaces when it saves; no tab is lost.
 - `alt+g` opens any Claude or Codex session on disk, including ones started in another
   terminal, and `tab` in there searches inside all of them. Under the list, the highlighted
   session's first prompt and last four messages show as plain lines, read from the start
