@@ -124,20 +124,25 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(problem) => {
-            refused(&problem);
+            eprint!("{}", refused(&problem));
             ExitCode::FAILURE
         }
     }
 }
 
-fn refused(problem: &Problem) {
-    eprintln!("kennel-desktop commits: {}", problem.message());
+fn refused(problem: &Problem) -> String {
+    let mut out = format!("kennel-desktop commits: {}\n", problem.message());
     if let Problem::Tangled(tangles) = problem {
         for t in tangles {
-            eprintln!("  {}:{}  {}", t.path, t.line, t.authors.join(" and "));
+            let authors = t.authors.join(" and ");
+            out.push_str(&format!("  {}:{}  {authors}\n", t.path, t.line));
         }
-        eprintln!("Commit those yourself first, or change them so each piece is one author's.");
+        out.push_str(
+            "Commit those yourself first, or change them so each piece is one author's.\n",
+        );
     }
+    // Paths and session ids, as in describe().
+    text::visible(&out).into_owned()
 }
 
 pub(crate) fn question(plan: &Plan) -> String {
@@ -268,6 +273,23 @@ mod tests {
         let shown = author(&commit, SystemTime::UNIX_EPOCH);
         assert!(!shown.chars().any(char::is_control), "{shown:?}");
         assert!(shown.contains("aaaa^[]52;c;aGk=^G"), "{shown}");
+    }
+
+    #[test]
+    fn a_refusal_shows_no_escape_sequence_from_a_path_or_session_id() {
+        let tangled = Problem::Tangled(vec![commits::Tangle {
+            path: "src/\x1b]0;x\x07.rs".into(),
+            line: 3,
+            authors: vec!["claude \x1b]0;\x07ab".into()],
+        }]);
+        let shown = refused(&tangled);
+        assert!(!shown.contains(['\x1b', '\x07']), "{shown:?}");
+        assert!(
+            shown.contains("src/^[]0;x^G.rs:3  claude ^[]0;^Gab\n"),
+            "{shown}"
+        );
+        let shown = refused(&Problem::Changed("a\x1b[2Jb".into()));
+        assert!(!shown.contains('\x1b'), "{shown:?}");
     }
 
     #[test]
