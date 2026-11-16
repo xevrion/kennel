@@ -571,6 +571,22 @@ pub struct Focus {
     views: Vec<View>,
 }
 
+impl Focus {
+    // Each of the file's edits, by its index in the Index, with the hash
+    // (see `copy_hash`) of the copy of the file it was made on, as Claude
+    // recorded it. None when the transcript holds no such copy, or when you
+    // changed the edit before it was applied, since then what it took out
+    // may be yours (`Sent::took_out`).
+    pub fn made_on(&self) -> Vec<(usize, Option<u64>)> {
+        (self.global.iter().zip(&self.edits))
+            .map(|(&i, e)| {
+                let before = e.before.as_ref().filter(|_| e.amended.is_none());
+                (i, before.map(|b| b.hash))
+            })
+            .collect()
+    }
+}
+
 // Every edit sessions made to files in one project.
 pub struct Index {
     scope: Scope,
@@ -4239,6 +4255,12 @@ fn hash_lines(lines: &[Line]) -> u64 {
     }
     h.write_usize(lines.len());
     h.finish()
+}
+
+// The hash of a copy of a file, given line by line, as `Focus::made_on`
+// gives it: spaces and line endings aside.
+pub fn copy_hash<'a>(lines: impl Iterator<Item = &'a str>) -> u64 {
+    hash_lines(&lines_of(lines, None))
 }
 
 fn trivial(text: &str) -> bool {

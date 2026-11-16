@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use similar::{Algorithm, DiffTag};
 
-use crate::edits::{Cache, Change, Confidence, Index, Origin, Progress};
+use crate::edits::{Cache, Change, Confidence, Hunk, Index, Origin, Progress, copy_hash};
 use crate::launch::Roots;
 use crate::sessions::Session;
 use crate::{git, text};
@@ -313,17 +313,12 @@ fn plan_with(
         let mut pieces = Vec::new();
         // Asked of git only for a file with lines taken out.
         let mut from: Option<i64> = None;
-        let changes = hunks(&old, &now);
-        let gone: Vec<String> = changes
-            .iter()
-            .flat_map(|(range, _)| old[range.clone()].iter().cloned())
-            .collect();
-        for (range, at) in changes {
+        for (range, at) in hunks(&old, &now) {
             let taken = Taken {
                 lines: &old[range.clone()],
                 put: &now[at.clone()],
                 within: &old,
-                gone: &gone,
+                start: range.start,
                 since: if range.is_empty() {
                     i64::MAX
                 } else {
@@ -706,10 +701,9 @@ struct Taken<'a> {
     lines: &'a [String],
     // The lines the hunk puts in their place.
     put: &'a [String],
-    // All of the file in HEAD.
+    // All of the file in HEAD, and where `lines` start in it.
     within: &'a [String],
-    // Every line the file's change takes out, in all its hunks.
-    gone: &'a [String],
+    start: usize,
     // Edits from before this, in unix milliseconds, may be in HEAD already.
     since: i64,
 }
@@ -795,6 +789,7 @@ fn split(
                 }
                 let last = Taken {
                     lines: &removed[k..],
+                    start: taken.start + k,
                     ..taken
                 };
                 if taker(index, file, last, true) == Some(s) {
@@ -864,6 +859,7 @@ fn split(
 fn deletion(index: &Index, file: &Path, taken: Taken, old: Range<usize>) -> Part {
     let alone = Taken {
         lines: &taken.lines[old.clone()],
+        start: taken.start + old.start,
         put: &[],
         ..taken
     };
@@ -935,37 +931,73 @@ fn taker(index: &Index, file: &Path, taken: Taken, beside: bool) -> Option<usize
     (who.len() == 1).then(|| who.into_iter().next()).flatten()
 }
 
-// Whether session `s`'s edits, taken together, took out every one of the
-// lines: each of them at least as many times as the file's whole change
-// takes it out, so no copy of it can be yours or another session's. Two
-// edits of neighbouring lines, or a line it changed and then changed
-// again, show up in Git as one change that no single edit made. Only
-// edits of this checkout after the file's last commit count, and an edit
-// that put the line back, by any session, takes one off.
+// Whether session `s`'s edits, taken together, took out each of the lines:
+// the very lines of HEAD's file the hunk takes out, not other copies of
+// them. Two edits of neighbouring lines, or a line it changed and then
+// changed again, show up in Git as one change that no single edit made.
+// The edits of this checkout after the file's last commit are replayed on
+// HEAD's file, which follows each of its lines by place, so a line put in
+// again later is a new one. Each edit has to have been made on just the
+// copy the replay has, as Claude recorded it: a `}` you put back by hand
+// before an edit, and another you took out, would otherwise look like the
+// one the session took out.
 fn took_all(index: &Index, file: &Path, taken: Taken, s: usize) -> bool {
-    let Some((top, rel)) = index.place(file) else {
+    let (Some((top, rel)), Some(focus)) = (index.place(file), index.focus(file)) else {
         return false;
     };
-    let count = |lines: &[String], want: &str| lines.iter().filter(|l| l.trim() == want).count();
-    taken.lines.iter().map(|l| l.trim()).all(|want| {
-        let need = count(taken.gone, want);
-        let mut had = 0;
-        for e in index
-            .edits()
-            .iter()
-            .filter(|e| e.rel == rel && e.top == top && !e.carried() && e.at >= taken.since)
-        {
-            for h in &e.hunks {
-                let (out, back) = (count(&h.removed, want), count(&h.inserted, want));
-                if out > back && e.session == s {
-                    had += out - back;
-                } else if back > out {
-                    had = usize::saturating_sub(had, back - out);
+    let made_on: HashMap<usize, Option<u64>> = focus.made_on().into_iter().collect();
+    // Each line of the copy, with its place in HEAD's file when it is from
+    // there, and who took out each line of HEAD's file.
+    let mut copy: Vec<(&str, Option<usize>)> = (taken.within.iter().enumerate())
+        .map(|(n, l)| (l.as_str(), Some(n)))
+        .collect();
+    let mut by: Vec<Option<usize>> = vec![None; taken.within.len()];
+    let edits = index.edits();
+    for (i, e) in (edits.iter().enumerate())
+        .filter(|(_, e)| e.rel == rel && e.top == top && !e.carried() && e.at >= taken.since)
+    {
+        let Some(&Some(hash)) = made_on.get(&i) else {
+            return false;
+        };
+        if copy_hash(copy.iter().map(|(l, _)| *l)) != hash {
+            return false;
+        }
+        let mut take = |lines: &[(&str, Option<usize>)]| {
+            for n in lines.iter().filter_map(|(_, n)| *n) {
+                by[n] = Some(e.session);
+            }
+        };
+        match e.change {
+            Change::Patch if !e.fragment => {
+                // Bottom up, so the places of the ones above hold.
+                let mut order: Vec<&Hunk> = e.hunks.iter().collect();
+                order.sort_by_key(|h| std::cmp::Reverse(h.at));
+                for h in order {
+                    let Some(at) = h.at else {
+                        return false;
+                    };
+                    let end = at + h.removed.len();
+                    let fits = copy.get(at..end).is_some_and(|run| {
+                        (run.iter().zip(&h.removed)).all(|((l, _), r)| l.trim() == r.trim())
+                    });
+                    if !fits {
+                        return false;
+                    }
+                    take(&copy[at..end]);
+                    let put = h.inserted.iter().map(|l| (l.as_str(), None));
+                    copy.splice(at..end, put);
                 }
             }
+            Change::Whole => {
+                take(&copy);
+                copy = (e.hunks.iter())
+                    .flat_map(|h| h.inserted.iter().map(|l| (l.as_str(), None)))
+                    .collect();
+            }
+            _ => return false,
         }
-        had >= need
-    })
+    }
+    (taken.start..taken.start + taken.lines.len()).all(|n| by[n] == Some(s))
 }
 
 fn holds(lines: &[&str], run: &[&str]) -> bool {

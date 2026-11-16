@@ -1019,11 +1019,17 @@ fn a_line_a_session_took_out_and_put_back_is_yours_to_take_out() {
 // One session's edits of `name`, one after another, each from the file as
 // it was to the next of `versions`.
 fn turns(f: &mut Fixture, repo: &Path, id: &str, asked: &str, name: &str, versions: &[&str]) {
+    let pairs: Vec<(&str, &str)> = versions.windows(2).map(|w| (w[0], w[1])).collect();
+    steps(f, repo, id, asked, name, &pairs);
+}
+
+// The same, each edit from the first of a pair to the second: the file may
+// have changed by hand between them.
+fn steps(f: &mut Fixture, repo: &Path, id: &str, asked: &str, name: &str, pairs: &[(&str, &str)]) {
     let file = repo.join(name);
     let s = f.claude(repo, id);
     let mut lines = vec![prompt(f, repo, asked)];
-    for (n, pair) in versions.windows(2).enumerate() {
-        let (old, new) = (pair[0], pair[1]);
+    for (n, &(old, new)) in pairs.iter().enumerate() {
         let call_id = format!("{id}-t{n}");
         lines.push(call(
             f,
@@ -1035,7 +1041,9 @@ fn turns(f: &mut Fixture, repo: &Path, id: &str, asked: &str, name: &str, versio
         lines.push(result(f, &call_id, outcome(&file, old, new), false));
     }
     append(&s, &lines);
-    write(repo, name, versions.last().unwrap());
+    if let Some((_, new)) = pairs.last() {
+        write(repo, name, new);
+    }
 }
 
 #[test]
@@ -1069,6 +1077,28 @@ fn a_repeated_line_a_session_changed_twice_goes_in_its_commit() {
     assert_eq!(shape(&plan), [(Some("aaaa-0001"), vec!["a.rs"])]);
     commit(&plan, None).unwrap();
     assert_eq!(out(&repo, &["show", "HEAD:a.rs"]), done);
+}
+
+#[test]
+fn your_deletion_of_a_copy_a_session_took_out_before_you_put_it_back_is_not_its() {
+    let mut f = Fixture::new();
+    let base = "a\n}\nb\n}\nc\n";
+    let Some(repo) = repo(&f, &[("a.rs", base)]) else {
+        return;
+    };
+    // The session took out the first `}`, which you put back by hand (an
+    // undo in your editor), then put `S` above the second, which you took
+    // out by hand.
+    let pairs = [(base, "a\nb\n}\nc\n"), (base, "a\n}\nb\nS\n}\nc\n")];
+    steps(&mut f, &repo, "aaaa-0001", "add s", "a.rs", &pairs);
+    write(&repo, "a.rs", "a\n}\nb\nS\nc\n");
+    let err = planned(&f, &repo).unwrap_err();
+    let Problem::Tangled(t) = &err else {
+        panic!("{err:?}");
+    };
+    assert_eq!((t[0].path.as_str(), t[0].line), ("a.rs", 4));
+    assert_eq!(t[0].authors, ["claude aaaa-000", "no session"]);
+    assert_eq!(subjects(&repo), ["base"]);
 }
 
 #[test]
