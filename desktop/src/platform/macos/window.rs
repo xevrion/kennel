@@ -33,18 +33,16 @@ pub const PRIMARY_FIRST: bool = false;
 // sidebar's and the pane's header at the designed size.
 const LIGHTS: (f32, f32) = (14., 13.);
 
-// Where a window opens: at the size it last had, never below the minimum.
-// The title bar is see-through and the lights sit in kennel's own header,
-// so the chrome is one 40 px bar in the theme's colors instead of AppKit's
-// 28 px strip, in the system's light or dark, above it.
-pub fn window_options(saved: Size<Pixels>) -> WindowOptions {
-    let min = size(px(640.), px(400.));
+// Where a window opens: where placement.rs says, on that display, and full
+// screen again if it was. The title bar is see-through and the lights sit
+// in kennel's own header, so the chrome is one 40 px bar in the theme's
+// colors instead of AppKit's 28 px strip, in the system's light or dark,
+// above it.
+pub fn window_options(place: crate::placement::Place) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds {
-            origin: point(px(0.), px(0.)),
-            size: saved.max(&min),
-        })),
-        window_min_size: Some(min),
+        window_bounds: Some(place.bounds),
+        display_id: place.display,
+        window_min_size: Some(crate::placement::min_size()),
         titlebar: Some(TitlebarOptions {
             title: Some("kennel".into()),
             appears_transparent: true,

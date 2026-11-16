@@ -535,6 +535,10 @@ The first release. Everything below is new.
 - Dragging the empty part of the sidebar's header, or the "kennel" in it, moves the window,
   as a title bar does, and a double click there does what one on a title bar does. While
   another app is in front, that name and the header's buttons turn gray.
+- The window opens where you left it, on the display it was on, and full screen or maximized
+  again if it was. When that display is unplugged, or too little of the window would be on
+  it to drag, it opens in the middle of the main display. Moving or resizing it is saved a
+  second after you stop. On Wayland the compositor still picks the place.
 - On a Mac the window has one 40 px bar in the theme's colors: the traffic lights sit in the
   sidebar's header, in place of the "kennel" there, instead of in a separate strip in the
   system's light or dark above it. With the sidebar hidden, the pane's header makes room for

@@ -367,6 +367,16 @@ fn lenient_list<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Lis
     Ok(serde_json::from_value(value).unwrap_or(ListState::Finished))
 }
 
+// How the window was shown when kennel last saved it (placement.rs).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowShown {
+    #[default]
+    Windowed,
+    Maximized,
+    Fullscreen,
+}
+
 // The one-time tips, by the ids `seen` keeps.
 pub const TIPS: [&str; 10] = [
     "waiting", "finished", "asleep", "folders", "switcher", "sessions", "copy", "brake", "sleep",
@@ -447,6 +457,18 @@ pub struct Prefs {
     pub sidebar: Option<bool>,
     pub window_width: f32,
     pub window_height: f32,
+    // Where the window's top left was, as the system gives it: from the top
+    // left of its display on a Mac, of the whole desktop elsewhere. None in
+    // a file from before kennel kept it, and the window opens in the middle
+    // of the main display (placement.rs).
+    pub window_x: Option<f32>,
+    pub window_y: Option<f32>,
+    // The display it was on, by the id the system keeps for it across
+    // restarts.
+    pub window_display: Option<String>,
+    // Whether it was maximized or full screen; the size and place above are
+    // then where it goes back to.
+    pub window_shown: WindowShown,
     pub font_size: f32,
     // The terminal's font family. Empty, or one that isn't installed, is
     // the one kennel picks (platform/*/fonts.rs MONO).
@@ -640,6 +662,10 @@ impl Default for Prefs {
             sidebar: None,
             window_width: 1280.,
             window_height: 800.,
+            window_x: None,
+            window_y: None,
+            window_display: None,
+            window_shown: WindowShown::Windowed,
             font_size: FONT_DEFAULT,
             font_family: String::new(),
             line_height: LINE_HEIGHTS[0],

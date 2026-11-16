@@ -58,6 +58,7 @@ use crate::awake::Awake;
 use crate::doorbell::{self, Open, Quitting};
 use crate::keys;
 use crate::notify;
+use crate::placement::{self, Saved};
 use crate::prefs::{self, Prefs};
 use crate::undo::Keeper;
 
@@ -131,8 +132,8 @@ pub struct Workspace {
     pub(super) welcome: Welcome,
     // The getting started list, tips and echoes while kennel runs.
     pub(super) onboarding: Guide,
-    // The settings page's values; the sidebar width and window size live in
-    // `sidebar` and `window_size` and join them when saved.
+    // The settings page's values; the sidebar width and the window's place
+    // live in `sidebar` and `window_place` and join them when saved.
     pub(super) prefs: Prefs,
     // The folder a new tab dialog was opened from, by its + button.
     pub(super) new_tab_folder: Option<String>,
@@ -255,7 +256,11 @@ pub struct Workspace {
     // and the next window shows them again.
     window: Option<WindowHandle<Workspace>>,
     title: String,
-    window_size: Size<Pixels>,
+    // Where the window is, its display and whether it is maximized or full
+    // screen, kept for the next start (placement.rs).
+    window_place: Saved,
+    // Saves the place once the window holds still (save_place_soon).
+    placing: Option<Task<()>>,
     // Whether the window is in front, as it said when this render began:
     // asking its handle fails while it draws. The sidebar's marks go quiet
     // while another app is in front.
@@ -354,6 +359,7 @@ impl Workspace {
         let welcome = Welcome::new(!kennel.tabs.is_empty());
         let keeper = Keeper::start(kennel.state_dir().to_path_buf());
         let kept = Self::listen_for_copies(keeper.kept.clone(), cx);
+        let window_place = Saved::from_prefs(&prefs);
         let mut workspace = Workspace {
             kennel,
             overlay: None,
@@ -425,7 +431,8 @@ impl Workspace {
             _kept: kept,
             window: None,
             title: String::new(),
-            window_size: window.bounds().size,
+            window_place,
+            placing: None,
             front: true,
             more_button: Default::default(),
             title_inset: crate::platform::window::title_inset(window),
@@ -494,7 +501,8 @@ impl Workspace {
         let handle = match this.read(cx).window {
             Some(handle) => handle,
             None => {
-                let options = window_options(this.read(cx).window_size);
+                let saved = this.read(cx).window_place.clone();
+                let options = window_options(placement::place(&saved, cx));
                 let opened = cx.open_window(options, |window, cx| {
                     this.update(cx, |this, cx| {
                         this.attach(window, cx);
@@ -521,8 +529,10 @@ impl Workspace {
 
     // Everything that belongs to one window, done again for each new one.
     fn attach(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        // window_place stays as saved until the window moves: one that
+        // opened in the middle because its display was unplugged goes back
+        // there next time, if it is plugged in again by then.
         self.window = window.window_handle().downcast();
-        self.window_size = window.bounds().size;
         self.title.clear();
         theme::apply(&self.prefs, window.appearance(), cx);
         let appearance = cx.observe_window_appearance(window, |this, window, cx| {
@@ -533,8 +543,9 @@ impl Workspace {
         let visibility = cx.observe_window_visibility(window, |this, visibility, _, cx| {
             this.set_meter_visible(visibility.is_visible(), cx);
         });
-        let bounds = cx.observe_window_bounds(window, |this, window, _| {
-            this.window_size = window.bounds().size;
+        let bounds = cx.observe_window_bounds(window, |this, window, cx| {
+            this.window_place = Saved::of(window, cx, &this.window_place);
+            this.save_place_soon(cx);
         });
         // A title bar the system draws follows the theme, picked or previewed,
         // and quiets its text while another window is in front.
@@ -814,11 +825,9 @@ impl Workspace {
     // Best effort: on the way out there is no window left to report a
     // failure in, and losing a setting costs little (Kennel::save_prefs).
     pub(super) fn save_prefs(&self) {
-        let prefs = Prefs {
+        let mut prefs = Prefs {
             sidebar_width: self.sidebar.width,
             sidebar: self.sidebar.pinned,
-            window_width: self.window_size.width.into(),
-            window_height: self.window_size.height.into(),
             hide_asleep: self.kennel.hide_asleep,
             // The next start offers what was worked on since (pick_up.rs).
             last_run: std::time::SystemTime::now()
@@ -827,7 +836,18 @@ impl Workspace {
                 .map(|d| d.as_secs()),
             ..self.prefs.clone()
         };
+        self.window_place.write_to(&mut prefs);
         self.kennel.save_prefs(&prefs);
+    }
+
+    // A move or resize is saved once the window has held still for a
+    // second, so a kennel that is killed still opens where it was. Quitting
+    // saves it too (on_app_quit in new).
+    fn save_place_soon(&mut self, cx: &mut Context<Workspace>) {
+        self.placing = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            let _ = this.update(cx, |this, _| this.save_prefs());
+        }));
     }
 
     // The settings every terminal shares, its font sized through the

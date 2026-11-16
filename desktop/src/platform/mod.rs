@@ -207,7 +207,7 @@ pub use imp::clipboard;
 
 // The window.
 //
-// - `window_options(saved_size)`: how it opens.
+// - `window_options(Place)`: how it opens, where placement.rs says.
 // - `app_menus(cx)`: the menu bar, where the system has one (the Mac's),
 //   with whatever its items need to work. Nothing elsewhere.
 // - `match_theme(window, TitleBar)`: a title bar the system draws takes the
