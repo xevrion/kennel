@@ -32,6 +32,8 @@ pub const COMPOSER: &str = "Composer";
 // The inbox, which has no text field, so r is free to mark everything read
 // and s to snooze the selected row's tab.
 pub const INBOX: &str = "Inbox";
+// A tab's timeline (ui/timeline.rs), which has no text field either.
+pub const TIMELINE: &str = "Timeline";
 // The session library (ui/library.rs). Its search field takes typing, so its
 // own keys come with alt; no terminal has focus there.
 pub const LIBRARY: &str = "Library";
@@ -93,6 +95,10 @@ gpui_kit::actions!(
 gpui_kit::actions!(control, [NextControl, PrevControl, LeaveControl]);
 
 gpui_kit::actions!(inbox, [MarkAllRead, SnoozeSelected]);
+
+// In the inbox and the timeline: what the selected turn did, as Markdown
+// (ui/receipt.rs).
+gpui_kit::actions!(receipt, [CopyReceipt]);
 
 gpui_kit::actions!(library, [ByDay, ThisFolder, NextAgent, NextSpan]);
 

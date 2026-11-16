@@ -124,7 +124,7 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 32] = [
+const TABS: [Line; 33] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     Line::new(
         "New tab in a Git worktree",
@@ -211,6 +211,11 @@ const TABS: [Line; 32] = [
         "Inbox: what finished, asked or exited",
         Keys::Main(&["inbox"]),
         RUNS,
+    ),
+    Line::new(
+        "Inbox and timeline: copy what the turn did as Markdown",
+        Keys::Main(&["copy-receipt"]),
+        TEXT,
     ),
     Line::on_tab(
         "Snooze the tab: 30 min, 1 hour, until you open it, off",
@@ -928,7 +933,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line.
-        assert_eq!(found("  ").len(), 49);
+        assert_eq!(found("  ").len(), 50);
     }
 
     // The sheet as it was written by hand before the keys came from
@@ -940,7 +945,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 49] = [
+        let before: [(&str, &[&str]); 50] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
@@ -980,6 +985,10 @@ mod tests {
             ("Go to a tab or folder by name", &["ctrl+shift+k"]),
             ("Go to the tab that needs you", &["alt+u"]),
             ("Inbox: what finished, asked or exited", &["alt+i"]),
+            (
+                "Inbox and timeline: copy what the turn did as Markdown",
+                &["m"],
+            ),
             (
                 "Snooze the tab: 30 min, 1 hour, until you open it, off",
                 &["alt+shift+s"],

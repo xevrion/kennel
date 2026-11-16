@@ -192,6 +192,12 @@ belong to Claude and Codex.
   again, with the whole file in it. It reads the project's files to leave out those that are
   as rebuilt, and writes only into the new `<folder>.recovered-<time>` folder it makes beside
   the project, never into the project or the transcripts.
+- **A turn's receipt.** `log --markdown` prints what `log` reads, as Markdown. `m` in the
+  inbox or the timeline reads the same for one session of the tab, the one it names, from
+  its transcripts and the agents' it started, off the UI thread and in memory only, and puts
+  the receipt on your clipboard; nothing is written to disk. Its prompt and commands are
+  masked as `log` masks them, and it holds the tab's share of the 5-hour window kennel
+  already has. What you paste it into, a pull request say, is yours to choose.
 - **The end of a claude tab's transcript**, its last megabyte at most: when the tab starts
   waiting on you, for the tool call it waits on (the command, the file, the address or the
   question, with anything that looks like a key, a token or a password masked by its

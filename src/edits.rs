@@ -209,6 +209,11 @@ impl Edit {
     pub fn carried(&self) -> bool {
         self.carried
     }
+
+    // It made the file, so nothing was there before it.
+    pub fn created(&self) -> bool {
+        self.created
+    }
 }
 
 #[derive(Clone, Debug)]

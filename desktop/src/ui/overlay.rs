@@ -19,7 +19,7 @@ use super::theme::{self, Tokens};
 use super::timeline;
 use super::who_wrote;
 use super::workspace::{Overlay, Workspace};
-use crate::actions::{CONFIRM, INBOX, LIBRARY, NEW_TAB, OVERLAY, PICK_UP, PICKER};
+use crate::actions::{CONFIRM, INBOX, LIBRARY, NEW_TAB, OVERLAY, PICK_UP, PICKER, TIMELINE};
 
 // Every modal keeps this far from the window's sides, and is never narrower
 // than MIN_WIDTH unless the window is.
@@ -348,6 +348,7 @@ impl Workspace {
             Kind::Library => format!("{OVERLAY} {LIBRARY}"),
             Kind::Picker => format!("{OVERLAY} {PICKER}"),
             Kind::PickUp => format!("{OVERLAY} {PICK_UP}"),
+            Kind::Timeline => format!("{OVERLAY} {TIMELINE}"),
             _ => OVERLAY.to_string(),
         };
         let top = (size.height * frame.top)

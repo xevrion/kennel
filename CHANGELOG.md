@@ -324,6 +324,15 @@ The first release. Everything below is new.
   newest first like `git log`: each thing you asked, the files its answer changed and every
   command it ran, whole, the agents it started included. `--since 2d` and `--file F` narrow
   it, and `--json` is for scripts. Tried only on a Mac so far.
+- A turn's receipt as Markdown, to paste into a pull request: `m` on a row in the inbox, or
+  `m` or "Copy as Markdown" on a copy in the timeline, copies what that turn did: the prompt
+  (masked as `log` masks it), the files it added, edited and deleted with their lines, every
+  command it ran, how long it took from the prompt to its last change or command, and the
+  tab's share of the 5-hour window. Whatever kennel doesn't know says "unknown". A timeline
+  copy with no turn kennel can find gives the files that are different in the folder since,
+  and says that is all it knows. `kennel-desktop log --markdown` writes the same for a
+  folder, and `--until` ends the range `--since` starts. The formatter and `log` are tested;
+  the inbox and timeline parts are not yet looked at on a real screen.
 - `kennel-desktop commits [FOLDER]`, or "Commit by session" in "Who wrote this?", splits your
   uncommitted changes into one commit per Claude or Codex session that made them, each with a
   message from what you had asked it, and one more for the lines no session wrote. It shows

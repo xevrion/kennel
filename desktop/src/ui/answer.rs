@@ -46,17 +46,18 @@ struct Writer {
 
 // Counts "Copy answer" presses. A long transcript can take a while to read,
 // and only the latest press's answer is copied: one pressed in another tab
-// meanwhile must not be overwritten by the first tab's.
+// meanwhile must not be overwritten by the first tab's. Copying a turn's
+// receipt (receipt.rs) counts here too, since both end on the clipboard.
 #[derive(Default)]
 pub(super) struct Presses(u64);
 
 impl Presses {
-    fn start(&mut self) -> u64 {
+    pub(super) fn start(&mut self) -> u64 {
         self.0 += 1;
         self.0
     }
 
-    fn is_latest(&self, press: u64) -> bool {
+    pub(super) fn is_latest(&self, press: u64) -> bool {
         self.0 == press
     }
 }

@@ -31,6 +31,7 @@ use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
 use crate::attention::ago;
 use crate::clock::clock;
+use crate::keys;
 use crate::procs;
 use crate::undo;
 
@@ -99,7 +100,7 @@ enum Preview {
 }
 
 impl Timeline {
-    fn moment(&self) -> Option<&Moment> {
+    pub(super) fn moment(&self) -> Option<&Moment> {
         match &self.load {
             Load::Ready(moments) => moments.get(self.selected),
             _ => None,
@@ -888,6 +889,15 @@ impl Workspace {
         };
         let restore = key_button("timeline-preview", &label, "enter", Kind::Primary, t)
             .on_click(cx.listener(|this, _, _, cx| this.plan_restore(cx)));
+        let copy_key = keys::key("copy-receipt");
+        let copy = key_button(
+            "timeline-receipt",
+            "Copy as Markdown",
+            &copy_key,
+            Kind::Secondary,
+            t,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.copy_moment_receipt(cx)));
         let remove_box = any_new.then(|| {
             let ticked = if remove {
                 Toggled::True
@@ -929,6 +939,7 @@ impl Workspace {
             .px(px(S16))
             .child(div().flex_1().min_w_0().children(remove_box))
             .when(ends_turn, |el| el.child(undo_turn))
+            .child(copy)
             .when(count > 0, |el| el.child(restore));
         div()
             .flex()

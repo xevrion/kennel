@@ -1570,6 +1570,11 @@ Kept from the original PRD, so new ideas stay small:
       session did in a project, newest first like `git log`, with every
       command whole, its agents' too; tested on a Mac with written
       transcripts. Left: Linux and Windows, and real histories
+- [x] A turn's receipt as Markdown for pull requests: `m` in the inbox and
+      the timeline, "Copy as Markdown" there, `log --markdown` and `--until`;
+      the formatter and log's receipts tested with written transcripts on a
+      Mac. Left: a look at the hint and the button on a real screen, Linux and
+      Windows, and a per-turn share of the window (only the tab's is known)
 - [x] `kennel-desktop lsp`: who wrote a line as a hover in any editor with
       a language client, "unknown" below why's confidence, code lenses that
       open the session; tested by scripted sessions over pipes on a Mac.

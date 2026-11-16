@@ -1,4 +1,5 @@
-// `kennel-desktop log [FOLDER] [--since 2d] [--file F] [--json]`: what the
+// `kennel-desktop log [FOLDER] [--since 2d] [--file F] [--json]`, or
+// `--markdown` for receipts to paste into a pull request: what the
 // claude and codex sessions on this machine did in a project, newest first,
 // the way `git log` lists commits. Each entry is one thing you asked a
 // session, with the files its answer changed and the commands it ran, read
@@ -19,7 +20,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use kennel::edits::{Cache, Change, Index};
 use kennel::facts::{self, Commands};
+use kennel::launch::Roots;
 use kennel::provider::Provider;
+use kennel::receipt::{self, Did, Lines, Ran, Receipt};
 use kennel::sessions;
 use kennel::text::{self, mask_command, mask_secrets};
 use kennel::{launch, paths, platform as core};
@@ -37,7 +40,8 @@ const PROMPT_LINES: usize = 3;
 const THREADS: usize = 8;
 
 pub const USAGE: &str = "\
-usage: kennel-desktop log [FOLDER] [--since TIME] [--file FILE] [--json]
+usage: kennel-desktop log [FOLDER] [--since TIME] [--until TIME] [--file FILE]
+                          [--json | --markdown]
 
 What the claude and codex sessions on this machine did in FOLDER's project
 (default: the current folder), newest first: each thing you asked a session,
@@ -46,25 +50,33 @@ sessions' transcripts; nothing is changed.
 
 --since TIME  only what happened since TIME: 90m, 6h, 2d or 1w ago, or a day
               such as 2026-11-01
+--until TIME  only what happened before TIME, said the same way; a day
+              means up to its start
 --file FILE   only the changes to FILE, which may be gone by now, and the
               commands that name it or ran in the same answer; a relative
               FILE is from FOLDER when one is given
---json        the same as JSON, for scripts and editors";
+--json        the same as JSON, for scripts and editors
+--markdown    the same as Markdown, a receipt for each thing you asked, to
+              paste into a pull request";
 
 #[derive(Debug, PartialEq)]
 struct Ask {
     folder: Option<PathBuf>,
     since: Option<String>,
+    until: Option<String>,
     file: Option<PathBuf>,
     json: bool,
+    markdown: bool,
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> {
     let mut ask = Ask {
         folder: None,
         since: None,
+        until: None,
         file: None,
         json: false,
+        markdown: false,
     };
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -79,12 +91,17 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> 
         match name {
             "-h" | "--help" => return Ok(None),
             "--json" if inline.is_none() => ask.json = true,
+            "--markdown" if inline.is_none() => ask.markdown = true,
             "--since" => ask.since = Some(value(name, inline)?),
+            "--until" => ask.until = Some(value(name, inline)?),
             "--file" => ask.file = Some(PathBuf::from(value(name, inline)?)),
             _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
             _ if ask.folder.is_some() => return Err("one folder at a time".into()),
             _ => ask.folder = Some(PathBuf::from(arg)),
         }
+    }
+    if ask.json && ask.markdown {
+        return Err("--json or --markdown, not both".into());
     }
     Ok(Some(ask))
 }
@@ -120,8 +137,11 @@ pub(crate) fn since(
 
 // What to list.
 struct Filter {
-    // Unix milliseconds; nothing before it.
+    // Unix milliseconds; nothing before `from` or after `to`.
     from: i64,
+    to: i64,
+    // One session by its id: only what it did (the desktop's receipts).
+    session: Option<String>,
     // Inside the project: the folder asked about, as a path from its
     // checkout's top, so the same folder in a worktree counts too.
     under: Option<PathBuf>,
@@ -139,6 +159,8 @@ struct Entry {
     prompt: Option<usize>,
     // When you asked, or when the first change came with no prompt.
     at: i64,
+    // The last change or command in it.
+    last: i64,
     files: Vec<Changed>,
     commands: Vec<Command>,
 }
@@ -179,6 +201,8 @@ struct Changed {
     removed: usize,
     // The last change wrote it whole or took it away.
     last: Change,
+    // The first change made it.
+    created: bool,
 }
 
 pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
@@ -203,8 +227,9 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
     }
     let folder = core::canonical(&folder);
     let now = now_ms();
+    let midnight = |y, m, d| platform::time::to_unix(y, m, d, 0, 0);
     let from = match ask.since.as_deref() {
-        Some(text) => match since(text, now, |y, m, d| platform::time::to_unix(y, m, d, 0, 0)) {
+        Some(text) => match since(text, now, midnight) {
             Ok(from) => from,
             Err(err) => {
                 eprintln!("kennel-desktop log: {err}");
@@ -212,6 +237,16 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
             }
         },
         None => i64::MIN,
+    };
+    let to = match ask.until.as_deref() {
+        Some(text) => match since(text, now, midnight) {
+            Ok(to) => to,
+            Err(err) => {
+                eprintln!("kennel-desktop log: {}", err.replace("--since", "--until"));
+                return ExitCode::FAILURE;
+            }
+        },
+        None => i64::MAX,
     };
     let roots = why::accounts(&home);
     let index = Index::build(&roots, &folder, &Cache::default());
@@ -231,6 +266,8 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
     };
     let filter = Filter {
         from,
+        to,
+        session: None,
         // The checkout's top is the whole project.
         under: index
             .place(&folder)
@@ -242,9 +279,10 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
     let history = history(&index, &filter, read_commands);
     let mut out = io::stdout().lock();
     // Output that stops being read (`| head`) ends it quietly, as `git log`.
-    let _ = match ask.json {
-        true => writeln!(out, "{}", as_json(&index, &folder, &filter, &history)),
-        false => print(
+    let _ = match (ask.json, ask.markdown) {
+        (true, _) => writeln!(out, "{}", as_json(&index, &folder, &filter, &history)),
+        (_, true) => write!(out, "{}", as_markdown(&index, &folder, &filter, &history)),
+        _ => print(
             &mut out,
             &index,
             &folder,
@@ -386,6 +424,7 @@ fn history(
                 session,
                 prompt,
                 at: asked.unwrap_or(when),
+                last: when,
                 files: Vec::new(),
                 commands: Vec::new(),
             });
@@ -395,11 +434,21 @@ fn history(
         if prompt.is_none() {
             e.at = e.at.min(when);
         }
+        e.last = e.last.max(when);
         i
+    };
+    let wanted_session = |s: usize| {
+        filter
+            .session
+            .as_ref()
+            .is_none_or(|id| index.sessions()[s].session.id == *id)
     };
     for edit in index.edits() {
         // What git brought in is others' work.
-        if edit.carried() || edit.at < filter.from {
+        if edit.carried() || edit.at < filter.from || edit.at > filter.to {
+            continue;
+        }
+        if !wanted_session(edit.session) {
             continue;
         }
         let wanted = match (&filter.file, &filter.under) {
@@ -428,6 +477,7 @@ fn history(
                 inserted,
                 removed,
                 last: edit.change,
+                created: edit.created(),
             }),
         }
     }
@@ -438,7 +488,7 @@ fn history(
     // project may have run the rest anywhere.
     let from = UNIX_EPOCH + std::time::Duration::from_millis(filter.from.max(0) as u64);
     let mut ran: Vec<usize> = (0..index.sessions().len())
-        .filter(|&i| index.sessions()[i].session.modified >= from)
+        .filter(|&i| index.sessions()[i].session.modified >= from && wanted_session(i))
         .collect();
     // A session resumed into a new id carries the old one's history, so a
     // command is counted once, in the newest copy, as its edits are
@@ -507,6 +557,9 @@ fn history(
                 Some(at) => at,
                 None => read.started.unwrap_or_else(|| ms(session.modified)),
             };
+            if when > filter.to {
+                continue;
+            }
             let anchor = asked.unwrap_or(when);
             let prompt = prompts
                 .partition_point(|(t, _)| *t <= anchor)
@@ -768,6 +821,155 @@ fn as_json(index: &Index, folder: &Path, filter: &Filter, history: &History) -> 
     })
 }
 
+// The history as receipts under one heading (kennel::receipt).
+fn as_markdown(index: &Index, folder: &Path, filter: &Filter, history: &History) -> String {
+    let home = &filter.home;
+    let mut heading = format!("What the agents did in {}", paths::tilde(folder, home));
+    if let Some(file) = &filter.file {
+        heading.push_str(&format!(", {}", file.display()));
+    }
+    match (filter.from > i64::MIN, filter.to < i64::MAX) {
+        (true, true) => {
+            heading.push_str(&format!(", {} to {}", local(filter.from), local(filter.to)))
+        }
+        (true, false) => heading.push_str(&format!(", since {}", local(filter.from))),
+        (false, true) => heading.push_str(&format!(", until {}", local(filter.to))),
+        (false, false) => {}
+    }
+    let notes: Vec<String> = history
+        .unread
+        .iter()
+        .map(|path| {
+            format!(
+                "kennel could not read {}, so what it ran is missing here",
+                paths::tilde(path, home)
+            )
+        })
+        .collect();
+    let receipts: Vec<Receipt> = history
+        .entries
+        .iter()
+        .map(|e| entry_receipt(index, folder, home, e))
+        .collect();
+    receipt::markdown(&heading, &notes, &receipts)
+}
+
+// One entry as a receipt. The prompt and the commands go in as the
+// transcript has them; kennel::receipt masks them.
+fn entry_receipt(index: &Index, folder: &Path, home: &Path, e: &Entry) -> Receipt {
+    let seen = &index.sessions()[e.session];
+    let session = &seen.session;
+    let files = e
+        .files
+        .iter()
+        .map(|c| receipt::File {
+            path: shown(&c.file, folder, home),
+            did: match (c.last, c.created) {
+                (Change::Deleted, _) => Did::Deleted,
+                (_, true) => Did::Added,
+                (_, false) => Did::Edited,
+            },
+            lines: Some(Lines {
+                inserted: c.inserted,
+                removed: c.removed,
+                edits: c.edits,
+            }),
+        })
+        .collect();
+    let commands = e
+        .commands
+        .iter()
+        .map(|c| Ran {
+            command: c.what.clone(),
+            agent: c.agent,
+            typed: c.typed,
+        })
+        .collect();
+    let id: String = session.id.chars().take(8).collect();
+    Receipt {
+        title: format!("{} {id}, {}", session.provider.label(), local(e.at)),
+        agent: Some(session.provider.label().to_string()),
+        session: Some(session.id.clone()),
+        tab: None,
+        folder: Some(paths::tilde(&session.cwd, home)),
+        asked: Some(local(e.at)),
+        prompt: e.prompt.map(|p| seen.prompts()[p].1.clone()),
+        // From asking to the last thing the transcript says it did: the
+        // answer's own words after that are not timed here.
+        took: e.prompt.map(|_| e.last - e.at).filter(|ms| *ms >= 0),
+        // `kennel-desktop usage` has the shares; one turn's is not kept.
+        window: None,
+        files: Some(files),
+        commands: Some(commands),
+        notes: Vec::new(),
+    }
+}
+
+// Which of a session's turns a receipt is for, by a time in unix
+// milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Which {
+    // The turn that had ended by then: the inbox's finish.
+    Ended(i64),
+    // The turn under way then: a copy taken as the agent went to work,
+    // which comes a moment after the prompt.
+    During(i64),
+    // The first turn after it: a copy taken as a tab started.
+    After(i64),
+}
+
+// The receipt for one turn of `session` in `folder`, read from the
+// transcripts the way `log` reads them, for the inbox and the timeline.
+// None when that session made no change and ran no command there.
+pub fn turn_receipt(
+    roots: &[Roots],
+    folder: &Path,
+    session: &str,
+    which: Which,
+) -> Option<Receipt> {
+    let home = launch::home();
+    let index = Index::build(roots, folder, &Cache::default());
+    let filter = Filter {
+        from: i64::MIN,
+        to: i64::MAX,
+        session: Some(session.to_string()),
+        under: None,
+        file: None,
+        home: home.clone(),
+    };
+    let history = history(&index, &filter, read_commands);
+    let s = history.entries.first()?.session;
+    let entry = pick(&history.entries, index.sessions()[s].prompts(), which)?;
+    let mut receipt = entry_receipt(&index, folder, &home, entry);
+    if !history.unread.is_empty() {
+        receipt
+            .notes
+            .push("kennel could not read all of this session, so commands may be missing".into());
+    }
+    Some(receipt)
+}
+
+// An agent can say it went to work a moment before its transcript has
+// the prompt, so a prompt this little after a copy is still the turn the
+// copy was taken for. Short, so a next prompt sent right after is not.
+const TAKEN_AFTER: i64 = 2_000;
+
+// The entry of the prompt `which` names, from the session's `prompts` in
+// time order. A turn that changed nothing and ran nothing has no entry, so
+// it gets no receipt rather than the one of a turn before it.
+fn pick<'a>(entries: &'a [Entry], prompts: &[(i64, String)], which: Which) -> Option<&'a Entry> {
+    let before = |at: i64| prompts.partition_point(|(t, _)| *t <= at).checked_sub(1);
+    let prompt = match which {
+        Which::Ended(at) => before(at)?,
+        Which::During(at) => before(at + TAKEN_AFTER)?,
+        Which::After(at) => {
+            let p = prompts.partition_point(|(t, _)| *t < at);
+            (p < prompts.len()).then_some(p)?
+        }
+    };
+    entries.iter().find(|e| e.prompt == Some(prompt))
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -928,6 +1130,8 @@ mod tests {
     fn everything() -> Filter {
         Filter {
             from: i64::MIN,
+            to: i64::MAX,
+            session: None,
             under: None,
             file: None,
             home: PathBuf::from("/nowhere"),
@@ -1262,8 +1466,10 @@ mod tests {
         let ask = |folder: Option<&str>, file: &str| Ask {
             folder: folder.map(PathBuf::from),
             since: None,
+            until: None,
             file: Some(PathBuf::from(file)),
             json: false,
+            markdown: false,
         };
         assert_eq!(
             places(&ask(Some("~/api"), "src/a.rs"), here, home),
@@ -1524,6 +1730,7 @@ mod tests {
             inserted,
             removed,
             last,
+            created: false,
         };
         assert_eq!(change(&c(1, 40, 0, Change::Whole)), "written, 40 lines");
         assert_eq!(change(&c(3, 12, 3, Change::Patch)), "+12 -3, 3 edits");
@@ -1550,5 +1757,119 @@ mod tests {
         let out = as_json(&index, &api, &filter, &history).to_string();
         assert!(!out.contains(key), "{out}");
         assert!(out.contains("make"));
+        let md = as_markdown(&index, &api, &filter, &history);
+        assert!(!md.contains(key), "{md}");
+        assert!(md.contains("make"));
+    }
+
+    #[test]
+    fn markdown_and_json_are_one_or_the_other() {
+        let a = ask("--markdown --until 2026-11-01").unwrap().unwrap();
+        assert!(a.markdown && !a.json);
+        assert_eq!(a.until.as_deref(), Some("2026-11-01"));
+        assert!(ask("--markdown --json").is_err());
+        assert!(ask("--markdown=yes").is_err());
+    }
+
+    #[test]
+    fn a_receipt_says_what_each_prompt_added_ran_and_how_long_it_took() {
+        let mut home = Home::new();
+        let api = home.folder("api");
+        home.claude(
+            &api,
+            "aaaa-0001",
+            &[
+                ("prompt", "add the router", ""),
+                ("write", "router.rs", "fn route() {}\n"),
+                ("bash", "cargo test", ""),
+            ],
+        );
+        let index = Index::build(&home.roots(), &api, &Cache::default());
+        let filter = everything();
+        let history = history(&index, &filter, read_commands);
+        let md = as_markdown(&index, &api, &filter, &history);
+        assert!(md.starts_with("## What the agents did in "), "{md}");
+        assert!(md.contains("- Session: `aaaa-0001`"), "{md}");
+        assert!(md.contains("> add the router\n"), "{md}");
+        assert!(md.contains("**Files:** 1 file: 1 added"), "{md}");
+        assert!(md.contains("- `router.rs` added, 1 lines"), "{md}");
+        assert!(md.contains("```console\n$ cargo test\n```"), "{md}");
+        // Asked at one tick, the command run three ticks after.
+        assert!(md.contains("- Took: 3 s, from the prompt"), "{md}");
+        // `log` keeps no share of the window for one turn.
+        assert!(md.contains("- Usage window: unknown"), "{md}");
+    }
+
+    #[test]
+    fn until_leaves_out_what_came_after_it() {
+        let mut home = Home::new();
+        let api = home.folder("api");
+        home.claude(
+            &api,
+            "aaaa-0001",
+            &[
+                ("prompt", "old work", ""),
+                ("bash", "old command", ""),
+                ("prompt", "new work", ""),
+                ("bash", "new command", ""),
+            ],
+        );
+        let index = Index::build(&home.roots(), &api, &Cache::default());
+        let filter = Filter {
+            to: (START + 4) * 1000,
+            ..everything()
+        };
+        assert_eq!(
+            run(&index, &filter),
+            [row("old work", &[], &["old command"])]
+        );
+    }
+
+    #[test]
+    fn a_receipt_is_for_the_turn_a_copy_was_taken_in_or_before() {
+        let mut home = Home::new();
+        let api = home.folder("api");
+        home.claude(
+            &api,
+            "aaaa-0001",
+            &[
+                ("prompt", "first", ""),
+                ("bash", "one", ""),
+                ("prompt", "second", ""),
+                ("bash", "two", ""),
+                ("prompt", "just explain it", ""),
+            ],
+        );
+        home.claude(
+            &api,
+            "bbbb-0002",
+            &[("prompt", "other", ""), ("bash", "x", "")],
+        );
+        let index = Index::build(&home.roots(), &api, &Cache::default());
+        let filter = Filter {
+            session: Some("aaaa-0001".into()),
+            ..everything()
+        };
+        let entries = history(&index, &filter, read_commands).entries;
+        // Only the one session's turns.
+        assert_eq!(entries.len(), 2);
+        let prompts = index.sessions()[entries[0].session].prompts();
+        let asked = |p: usize| prompts[p].0;
+        let prompt = |which| {
+            pick(&entries, prompts, which)
+                .and_then(|e| e.prompt)
+                .map(|p| prompts[p].1.clone())
+        };
+        let second = asked(1);
+        assert_eq!(prompt(Which::Ended(second + 1)).as_deref(), Some("second"));
+        // A copy taken a moment before the transcript has the prompt is
+        // still that turn's.
+        assert_eq!(prompt(Which::During(second - 1)).as_deref(), Some("second"));
+        assert_eq!(prompt(Which::After(second)).as_deref(), Some("second"));
+        assert_eq!(prompt(Which::After(0)).as_deref(), Some("first"));
+        assert_eq!(prompt(Which::Ended(asked(0) - 1)), None);
+        // The turn that only explained has nothing to show, not the one
+        // before it.
+        assert_eq!(prompt(Which::Ended(asked(2) + 1)), None);
     }
 }

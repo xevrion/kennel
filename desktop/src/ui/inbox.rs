@@ -5,7 +5,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    TOOLTIP_DELAY, accent_bar, action_tooltip, divider, empty_state, hint, icon,
+    TOOLTIP_DELAY, accent_bar, action_hint, action_tooltip, divider, empty_state, hint, icon,
     icon_button_tinted, ringed, section_label, sheet_header, tooltip,
 };
 use super::marks::{self, Shape};
@@ -74,6 +74,12 @@ impl Inbox {
     // The tab of the selected event, for s to snooze (snooze.rs).
     pub(super) fn selected_tab(&mut self, listed: &[&Event]) -> Option<u64> {
         listed.get(self.index(listed)).map(|e| e.tab)
+    }
+
+    // The selected event's tab and when it happened, for its turn's
+    // receipt (receipt.rs).
+    pub(super) fn selected_event(&mut self, listed: &[&Event]) -> Option<(u64, SystemTime)> {
+        listed.get(self.index(listed)).map(|e| (e.tab, e.wall))
     }
 
     // Back to the first row, scrolled to the top.
@@ -271,6 +277,11 @@ impl Workspace {
             .then(|| hint("enter", "Go to tab", &t))
             .into_iter()
             .chain((total > 0).then(|| hint("s", "Snooze", &t)))
+            .chain(
+                (total > 0)
+                    .then(|| action_hint("copy-receipt", "Copy as Markdown", &t))
+                    .flatten(),
+            )
             .chain((unread > 0).then(|| hint("r", "Mark all read", &t)))
             .chain([hint("esc", "Close", &t)])
             .map(IntoElement::into_any_element);

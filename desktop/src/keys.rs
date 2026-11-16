@@ -20,14 +20,14 @@ use gpui_kit::{
 };
 
 use crate::actions::{
-    ByDay, CARD, CONTEXT, CloseTab, CloseWindow, CopyAnswer, CopySessionId, CopyTranscriptPath,
-    ENV, FocusControls, FocusTask, ForkSession, HandOffSession, Help, HideSleeping,
-    InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY, LIST, MoreAgents, MoveTabDown,
-    MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextSpan, NextTab, NoteTab,
-    OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab,
-    ReopenTab, RetryTab, SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage, SleepIdle,
-    SleepTab, SnoozeTab, Submit, ThisFolder, ToggleSidebar, ToggleWorktree, WakeTab, WatchTab,
-    WhoWrote, ZoomIn, ZoomOut, ZoomReset,
+    ByDay, CARD, CONTEXT, CloseTab, CloseWindow, CopyAnswer, CopyReceipt, CopySessionId,
+    CopyTranscriptPath, ENV, FocusControls, FocusTask, ForkSession, HandOffSession, Help,
+    HideSleeping, INBOX, InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY, LIST,
+    MoreAgents, MoveTabDown, MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextSpan,
+    NextTab, NoteTab, OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage, QuickSwitch, Quit,
+    RenameTab, ReopenTab, RetryTab, SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage,
+    SleepIdle, SleepTab, SnoozeTab, Submit, TIMELINE, ThisFolder, ToggleSidebar, ToggleWorktree,
+    WakeTab, WatchTab, WhoWrote, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::System;
@@ -118,6 +118,12 @@ pub const ENTRIES: &[Entry] = &[
         id: "inbox",
         name: "Inbox",
         binds: &[(CONTEXT, &ShowInbox)],
+    },
+    // On the inbox's selected row and the timeline's selected copy.
+    Entry {
+        id: "copy-receipt",
+        name: "Inbox and timeline: copy what the turn did as Markdown",
+        binds: &[(INBOX, &CopyReceipt), (TIMELINE, &CopyReceipt)],
     },
     Entry {
         id: "snooze-tab",
@@ -539,6 +545,10 @@ const LINUX: Table = &[
     ("session-fork", &["alt+shift+b"]),
     ("session-copy-id", &["alt+shift+c"]),
     ("session-copy-path", &["alt+shift+p"]),
+    // m for Markdown. The inbox and the timeline have no text field and
+    // no terminal in focus, so a letter alone is free, as r and s are in
+    // the inbox.
+    ("copy-receipt", &["m"]),
 ];
 
 // Windows: no alt at all. Programs running in the background take alt keys
@@ -661,6 +671,7 @@ const WINDOWS: Table = &[
     ("session-fork", &["ctrl+k"]),
     ("session-copy-id", &["ctrl+shift+c"]),
     ("session-copy-path", &["ctrl+l"]),
+    ("copy-receipt", &["m"]),
 ];
 
 // The Mac's own way: cmd for the app, which a terminal never sends to the
@@ -759,6 +770,7 @@ const MAC: Table = &[
     ("session-fork", &["shift+cmd+d"]),
     ("session-copy-id", &["shift+cmd+c"]),
     ("session-copy-path", &["alt+cmd+c"]),
+    ("copy-receipt", &["m"]),
 ];
 
 // The keys an entry starts with on a system, as written in the tables.
@@ -1787,6 +1799,8 @@ mod tests {
             "Find ctrl-shift-f terminal::OpenFind",
             "Terminal alt-h terminal::ShowHints",
             "QuickLook alt-shift-i quicklook::CloseLook",
+            "Inbox m receipt::CopyReceipt",
+            "Timeline m receipt::CopyReceipt",
         ]
         .map(String::from)
         .to_vec();
