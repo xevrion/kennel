@@ -91,9 +91,9 @@ The first release. Everything below is new.
   enter. `alt+shift+z` sleeps every idle tab now. A tab armed to type "continue" when its
   usage limit resets is never slept for being idle.
 - A tab whose programs use more than 4 GB of memory, or average 80% or more of a CPU core over
-  5 minutes while nothing in the tab is at work (never dropping under 40% in that time), gets
-  its figure in the warning color on its row and one toast and notification. The toast offers
-  to sleep it only while nothing in it is at work. kennel never stops it by itself. Set the
+  5 minutes while the tab is idle (never dropping under 40% in that time), gets its figure in
+  the warning color on its row and one toast and notification. The toast offers to sleep it
+  only when the rules for sleeping idle tabs allow it. kennel never stops it by itself. Set the
   limit to 2, 8 or 16 GB, or turn it off, in Settings › Tabs.
 - A sleeping tab's card shows its last screen, dimmed. Waking the tab, or opening kennel on it,
   keeps that screen in the pane, a little dimmed and with a "Starting" badge, for at most

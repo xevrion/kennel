@@ -9,6 +9,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use kennel::term::Activity;
+
 // A tab idle at this share of one core starts a hot stretch, and the
 // stretch has to average at least this much to count...
 pub const HOT: f64 = 0.8;
@@ -24,7 +26,8 @@ const SHORTEST: Duration = Duration::from_secs(1);
 // Back under this share of the limit, the memory mark goes.
 const UNDER: f64 = 0.9;
 // With the window hidden, kennel reads for this warning only while a tab
-// came this close to the memory limit at the last reading (or was warm).
+// came this close to the memory limit at the last reading (or was warm:
+// idle at COOL or more).
 const NEAR: f64 = 0.5;
 
 // Why a tab is marked.
@@ -37,20 +40,58 @@ pub enum Flag {
     Cpu { percent: u32, minutes: u32 },
 }
 
-// Whether a tab counts as idle for the CPU rule: its agent isn't working,
-// and its process tree is known not to be busy (no job its shell runs or
-// stopped, no command its agent started). A build or a server is work and
-// is left alone, and so is a tree kennel can't tell about, as on Windows
-// for a tab without a job object.
-pub fn idle(working: bool, busy: Option<bool>) -> bool {
-    !working && busy == Some(false)
+// Whether a tab counts as idle for the CPU rule: its agent is idle, not
+// working or waiting on you, and its process tree is known not to be busy
+// (no job its shell runs or stopped, no command its agent started). A
+// build or a server is work and is left alone, and so is a tree kennel
+// can't tell about, as on Windows for a tab without a job object.
+pub fn idle(activity: Activity, busy: Option<bool>) -> bool {
+    activity == Activity::Idle && busy == Some(false)
+}
+
+// What the tab is doing, said after what it uses ("claude is using 5 GB
+// while at work"): nothing when it is idle, or when kennel can't tell.
+pub fn doing(activity: Activity, busy: Option<bool>) -> Option<&'static str> {
+    match (activity, busy) {
+        (Activity::Blocked, _) => Some("while waiting on you"),
+        (Activity::Working, _) | (_, Some(true)) => Some("while at work"),
+        _ => None,
+    }
+}
+
+// Why "Sleep it" isn't offered, or doesn't sleep the tab when clicked, by
+// the same rules idle tabs are slept by (app.rs Idle::may_sleep): an agent
+// at work or waiting on you, a command running, a tree that couldn't be
+// read, a codex tab that hasn't found its session yet (waking it would
+// resume your last one), or a tab armed to continue when its usage limit
+// resets, which asleep it would miss. None when it may sleep. Said after
+// the tab's name.
+pub fn kept(
+    activity: Activity,
+    busy: Option<bool>,
+    resumable: bool,
+    armed: bool,
+) -> Option<&'static str> {
+    if activity == Activity::Blocked {
+        Some("is waiting on you")
+    } else if activity == Activity::Working || busy == Some(true) {
+        Some("is at work")
+    } else if busy.is_none() {
+        Some("may be at work")
+    } else if armed {
+        Some("is set to continue when its limit resets")
+    } else if !resumable {
+        Some("hasn't found its session yet")
+    } else {
+        None
+    }
 }
 
 // Whether "Sleep it", offered for run `ran` of the tab's program, still
 // applies when clicked: the tab still runs that same program (not one woken
-// since), and nothing in it is at work now, which sleeping would end.
-pub fn may_sleep(ran: u32, running: Option<u32>, idle: bool) -> bool {
-    running == Some(ran) && idle
+// since), and `kept` finds nothing that keeps it awake now.
+pub fn may_sleep(ran: u32, running: Option<u32>, kept: Option<&str>) -> bool {
+    running == Some(ran) && kept.is_none()
 }
 
 // What one reading says of a running tab.
@@ -79,8 +120,9 @@ struct Watch {
     // Its CPU time at the last reading, and when that was.
     cpu: Option<(Instant, Duration)>,
     hot: Option<Hot>,
-    // The last share of a core it used, and its last memory figure.
-    share: f64,
+    // Whether the last reading found it idle at COOL or more, and its last
+    // memory figure.
+    warm: bool,
     bytes: Option<u64>,
     flag: Option<Flag>,
     // Whether kennel has said so for this process. Once only, however
@@ -94,7 +136,7 @@ impl Watch {
             pid,
             cpu: None,
             hot: None,
-            share: 0.,
+            warm: false,
             bytes: None,
             flag: None,
             told: false,
@@ -126,7 +168,7 @@ impl Watch {
         let Some(after) = seen.cpu else {
             self.cpu = None;
             self.hot = None;
-            self.share = 0.;
+            self.warm = false;
             return;
         };
         let Some((then, before)) = self.cpu else {
@@ -144,9 +186,12 @@ impl Watch {
             return;
         }
         let used = after - before;
-        self.share = used.as_secs_f64() / wall.as_secs_f64();
-        let warm = if self.hot.is_some() { COOL } else { HOT };
-        if !(seen.idle && self.share >= warm) {
+        let share = used.as_secs_f64() / wall.as_secs_f64();
+        // Only an idle tab can run away on CPU, so a turn or a build at any
+        // share keeps no readings going while the window is hidden.
+        self.warm = seen.idle && share >= COOL;
+        let enough = if self.hot.is_some() { COOL } else { HOT };
+        if !(seen.idle && share >= enough) {
             self.hot = None;
             return;
         }
@@ -170,8 +215,7 @@ impl Watch {
     // Close enough to a limit to keep reading while the window is hidden.
     fn near(&self, limit: u64) -> bool {
         self.flag.is_some()
-            || self.hot.is_some()
-            || self.share >= COOL
+            || self.warm
             || self
                 .bytes
                 .is_some_and(|bytes| bytes as f64 >= limit as f64 * NEAR)
@@ -225,8 +269,8 @@ impl Runaways {
     }
 
     // Whether the warning needs readings while the window is hidden: some
-    // tab was marked, warm, or at least half way to the memory limit at the
-    // last one. Otherwise a hidden kennel reads nothing for it.
+    // tab was marked, idle at 40% of a core or more, or at least half way
+    // to the memory limit at the last one. Otherwise a hidden kennel reads nothing for it.
     pub fn near(&self, limit: Option<u64>) -> bool {
         limit.is_some_and(|limit| self.tabs.values().any(|w| w.near(limit)))
     }
@@ -245,6 +289,12 @@ pub fn describe(flag: Flag, limit: Option<u64>, size: impl Fn(u64) -> String) ->
             format!("averaging {percent}% CPU over the last {minutes} minutes while idle")
         }
     }
+}
+
+// Whether the mark stands in for the row's memory figure, which then
+// isn't shown twice.
+pub fn replaces_figure(flag: Flag) -> bool {
+    matches!(flag, Flag::Memory(_))
 }
 
 // The mark at the end of the row's second line.
@@ -415,24 +465,64 @@ mod tests {
     }
 
     #[test]
-    fn idle_needs_no_agent_at_work_and_a_tree_known_not_busy() {
-        assert!(idle(false, Some(false)));
-        // An agent mid-turn, a build or server running, or a tree kennel
-        // can't tell about (Windows without a job object) is never idle.
-        assert!(!idle(true, Some(false)));
-        assert!(!idle(false, Some(true)));
-        assert!(!idle(false, None));
-        assert!(!idle(true, Some(true)));
+    fn idle_needs_an_idle_agent_and_a_tree_known_not_busy() {
+        use Activity::*;
+        assert!(idle(Idle, Some(false)));
+        // An agent mid-turn or waiting on you (a permission prompt), a
+        // build or server running, or a tree kennel can't tell about
+        // (Windows without a job object) is never idle.
+        assert!(!idle(Working, Some(false)));
+        assert!(!idle(Blocked, Some(false)));
+        assert!(!idle(Idle, Some(true)));
+        assert!(!idle(Idle, None));
+        assert!(!idle(Working, Some(true)));
     }
 
     #[test]
-    fn sleep_it_applies_only_to_the_same_run_still_idle() {
-        assert!(may_sleep(7, Some(7), true));
+    fn says_at_work_only_when_it_knows() {
+        use Activity::*;
+        assert_eq!(doing(Idle, Some(false)), None);
+        // Windows without a job object: kennel can't tell, so says nothing.
+        assert_eq!(doing(Idle, None), None);
+        assert_eq!(doing(Idle, Some(true)), Some("while at work"));
+        assert_eq!(doing(Working, None), Some("while at work"));
+        assert_eq!(doing(Blocked, Some(false)), Some("while waiting on you"));
+        assert_eq!(doing(Blocked, Some(true)), Some("while waiting on you"));
+    }
+
+    #[test]
+    fn sleep_it_follows_the_idle_sleep_rules() {
+        use Activity::*;
+        assert_eq!(kept(Idle, Some(false), true, false), None);
+        assert_eq!(
+            kept(Blocked, Some(false), true, false),
+            Some("is waiting on you")
+        );
+        assert_eq!(kept(Working, Some(false), true, false), Some("is at work"));
+        assert_eq!(kept(Idle, Some(true), true, false), Some("is at work"));
+        assert_eq!(kept(Idle, None, true, false), Some("may be at work"));
+        // A new codex tab without its session id: waking would resume
+        // your last session, not its own.
+        assert_eq!(
+            kept(Idle, Some(false), false, false),
+            Some("hasn't found its session yet")
+        );
+        // Armed to type continue at its limit's reset, which asleep it
+        // would miss.
+        assert_eq!(
+            kept(Idle, Some(false), true, true),
+            Some("is set to continue when its limit resets")
+        );
+    }
+
+    #[test]
+    fn sleep_it_applies_only_to_the_same_run_nothing_keeps_awake() {
+        assert!(may_sleep(7, Some(7), None));
         // At work since: sleeping would end that work.
-        assert!(!may_sleep(7, Some(7), false));
+        assert!(!may_sleep(7, Some(7), Some("is at work")));
         // Slept and woken since, or asleep now.
-        assert!(!may_sleep(7, Some(8), true));
-        assert!(!may_sleep(7, None, true));
+        assert!(!may_sleep(7, Some(8), None));
+        assert!(!may_sleep(7, None, None));
     }
 
     #[test]
@@ -480,8 +570,9 @@ mod tests {
         // and the stretch goes on.
         let lost = seen(GB, Duration::from_secs(10), true);
         assert!(r.read(&[lost], LIMIT, start + 4 * MINUTE).is_empty());
-        // Half a second later, a by-hand reading changes nothing.
-        let close = seen(GB, Duration::from_secs(40), true);
+        // Half a second later, a by-hand reading changes nothing: read as
+        // a stretch of its own, using no CPU, it would end the count.
+        let close = seen(GB, Duration::from_secs(10), true);
         r.read(
             &[close],
             LIMIT,
@@ -552,16 +643,21 @@ mod tests {
         );
         assert!(r.near(LIMIT));
         assert!(!r.near(None));
-        let warm = seen(GB, Duration::from_secs(30), false);
+        // Idle at half a core is warm; a working tab at any share isn't,
+        // since it can never get the CPU mark.
+        let warm = seen(GB, Duration::from_secs(30), true);
         r.read(&[warm], LIMIT, now + 3 * MINUTE);
         assert!(r.near(LIMIT));
-        let cold = seen(GB, Duration::from_secs(31), false);
+        let cold = seen(GB, Duration::from_secs(31), true);
         r.read(&[cold], LIMIT, now + 4 * MINUTE);
         assert!(!r.near(LIMIT));
+        let working = seen(GB, Duration::from_secs(91), false);
+        r.read(&[working], LIMIT, now + 5 * MINUTE);
+        assert!(!r.near(LIMIT));
         r.read(
-            &[seen(5 * GB, Duration::from_secs(31), false)],
+            &[seen(5 * GB, Duration::from_secs(91), false)],
             LIMIT,
-            now + 5 * MINUTE,
+            now + 6 * MINUTE,
         );
         assert!(r.near(LIMIT));
     }
@@ -575,6 +671,7 @@ mod tests {
             "using 6 GB, over your 4 GB limit"
         );
         assert_eq!(mark(memory, size), "6 GB");
+        assert!(replaces_figure(memory));
         assert_eq!(
             explain(memory, LIMIT, size),
             "Using 6 GB, over your 4 GB limit. It keeps running until you sleep it"
@@ -588,5 +685,6 @@ mod tests {
             "averaging 97% CPU over the last 6 minutes while idle"
         );
         assert_eq!(mark(cpu, size), "97% CPU");
+        assert!(!replaces_figure(cpu));
     }
 }
