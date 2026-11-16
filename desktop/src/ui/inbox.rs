@@ -474,7 +474,7 @@ impl Workspace {
 
 // The inbox with nothing in it: what will be, and the key that goes to the
 // tab that needs you.
-fn empty_line() -> String {
+pub(super) fn empty_line() -> String {
     keys::fill(
         "Finishes, questions and exits from your tabs show up here\
          [. {needs-you} goes to the tab that needs you]",

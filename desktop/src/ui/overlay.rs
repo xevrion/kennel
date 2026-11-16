@@ -433,9 +433,10 @@ pub(super) fn palette_list(
 }
 
 // What the list says when it has nothing to list, in place of it, in a
-// space of a fixed height: the switcher's with no tabs fits it with 12 px
-// above and below (see the_tallest_empty_state_fits_a_palette).
-const EMPTY_HEIGHT: f32 = 128.;
+// space of a fixed height that every palette's fits with 12 px above and
+// below, its line wrapped to three lines at most (see
+// every_empty_state_fits_a_palette).
+const EMPTY_HEIGHT: f32 = 136.;
 
 pub(super) fn palette_empty(content: impl IntoElement, t: &Tokens) -> Div {
     div().flex_none().child(divider(false, t)).child(
@@ -558,7 +559,7 @@ pub(super) fn join(mut marks: Vec<Range<usize>>) -> Vec<Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::style::{H_KEYCAP, ICON_EMPTY, S2, S12, Type};
+    use super::super::style::{H_KEYCAP, ICON_EMPTY, S2, S12, Type, W_EMPTY_LINE};
     use super::{EMPTY_HEIGHT, Kind, Pace, digit_runs, join, word_marks};
 
     #[test]
@@ -589,14 +590,57 @@ mod tests {
         );
     }
 
-    // The tallest a palette's empty state gets is the switcher's with no
-    // tabs: controls::empty_state's icon, title and line, then a row with a
-    // keycap 12 px below. It has to fit the fixed space with room to spare.
+    // A palette's empty state is controls::empty_state's icon, Heading title
+    // and Prose line (wrapped at W_EMPTY_LINE), and in the switcher with no
+    // tabs a row with a keycap 12 px below. Every one has to fit the fixed
+    // space with 12 px above and below. Lines are wrapped here at a generous
+    // 0.55 em a character, wider than the system sans' lowercase runs, so a
+    // line that grows into a third line fails here before it overflows.
     #[test]
-    fn the_tallest_empty_state_fits_a_palette() {
-        let line = |role: Type| role.metrics().1;
-        let tallest = ICON_EMPTY + S12 + line(Type::Body) + S2 + line(Type::Small) + S12 + H_KEYCAP;
-        assert!(tallest + 2. * S12 <= EMPTY_HEIGHT, "{tallest}");
+    fn every_empty_state_fits_a_palette() {
+        use super::super::picker::{no_sessions_line, searched};
+        use super::super::{inbox, switcher};
+        use kennel::search::End;
+
+        let (size, line, _) = Type::Prose.metrics();
+        let per_line = (W_EMPTY_LINE / (size * 0.55)).floor() as usize;
+        let lines = |text: &str| {
+            let mut count = 1;
+            let mut used = 0;
+            for word in text.split(' ') {
+                let need = if used == 0 {
+                    word.len()
+                } else {
+                    used + 1 + word.len()
+                };
+                if need > per_line && used > 0 {
+                    count += 1;
+                    used = word.len();
+                } else {
+                    used = need;
+                }
+            }
+            count
+        };
+        let height = |text: &str, hint: bool| {
+            let hint = if hint { S12 + H_KEYCAP } else { 0. };
+            let title = Type::Heading.metrics().1;
+            ICON_EMPTY + S12 + title + S2 + lines(text) as f32 * line + hint
+        };
+        let states = [
+            (switcher::NO_TABS_LINE.to_string(), true),
+            ("Names, folders and paths are searched".into(), false),
+            (inbox::empty_line(), false),
+            (no_sessions_line(), false),
+            (searched(End::Newest(100_000)), false),
+            (searched(End::All), false),
+            ("Type a word from the conversation".into(), false),
+            ("tab searches inside every session".into(), false),
+        ];
+        for (text, hint) in states {
+            let tallest = height(&text, hint);
+            assert!(tallest + 2. * S12 <= EMPTY_HEIGHT, "{tallest}: {text}");
+        }
     }
 
     #[test]

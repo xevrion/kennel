@@ -26,6 +26,9 @@ use crate::keys;
 
 const ROW: f32 = H_LIST_ROW;
 const MAX_ROWS: usize = 10;
+
+// The switcher with no tabs, above the new tab key.
+pub(super) const NO_TABS_LINE: &str = "Open one to jump between them";
 // The share of a row the path takes, at its right end.
 const PATH_SHARE: f32 = 0.36;
 // A folder tag longer than this ends in an ellipsis.
@@ -225,15 +228,10 @@ impl Workspace {
             );
             palette_list(list, &scroll, ROW * count.min(MAX_ROWS) as f32, &t)
         } else if self.kennel.tabs.is_empty() {
-            let empty = empty_state(
-                IconName::Plus.path(),
-                "No tabs yet",
-                "Open one to jump between them",
-                &t,
-            )
-            .children(
-                action_hint("new-tab", "New tab", &t).map(|hint| div().mt(px(S12)).child(hint)),
-            );
+            let empty = empty_state(IconName::Plus.path(), "No tabs yet", NO_TABS_LINE, &t)
+                .children(
+                    action_hint("new-tab", "New tab", &t).map(|hint| div().mt(px(S12)).child(hint)),
+                );
             palette_empty(empty, &t)
         } else {
             let title = format!("Nothing matches “{query}”");
