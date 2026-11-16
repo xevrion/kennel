@@ -1237,6 +1237,48 @@ mod tests {
         assert!(!k.starting(again, false, None).unwrap().fresh);
     }
 
+    // A new session that slept while it waited keeps its task. Woken with
+    // no copy to wait for (undo off since, a folder undo doesn't cover, or
+    // no thread to take copies), it runs at once and the task goes with
+    // it: every later wake resumes the session, never sending the task
+    // again as a new one.
+    #[test]
+    fn a_new_session_that_runs_at_once_gives_up_the_task_it_kept() {
+        let (state, home) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let folder = project(1);
+        let (mut k, _) =
+            crate::app::Kennel::load(state.path().into(), home.path().into(), "/".into());
+        let off = Prefs {
+            undo: false,
+            ..Prefs::default()
+        };
+        let on = Prefs::default();
+        let mut no_thread = idle();
+        no_thread.running = false;
+        let cases = [
+            (idle(), &off, folder.path()),
+            (idle(), &on, home.path()),
+            (no_thread, &on, folder.path()),
+        ];
+        for (i, (mut keeper, prefs, cwd)) in cases.into_iter().enumerate() {
+            let spec = kennel::state::TabSpec {
+                session: Some(format!("2f0c9a4e-1b2d-4c3e-8f90-a1b2c3d4e5f{i}")),
+                not_run: Some(NotRun {
+                    task: Some("fix the login test".into()),
+                }),
+                ..tab(0, cwd).spec
+            };
+            let index = k.insert(spec, None);
+            let woken = k.starting(index, false, None).unwrap();
+            assert!(woken.fresh, "it lost the task it kept");
+            let tab = &mut k.tabs[index];
+            assert!(begin(&mut keeper, tab, prefs, home.path(), woken).is_some());
+            assert_eq!(tab.spec.not_run, None, "it keeps a task that ran");
+            let again = k.starting(index, false, None).unwrap();
+            assert!(!again.fresh, "it would send the task again");
+        }
+    }
+
     // With no thread to take copies (Keeper::start couldn't make one), a
     // tab runs at once: no copy will come for it to wait on.
     #[test]
