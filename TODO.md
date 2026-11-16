@@ -1509,8 +1509,6 @@ before it is built.
 
 - Send a prompt to several tabs: Run /compact on every idle agent, or git pull
   in every worktree, safely.
-- Copy from programs (OSC 52): Copy commands inside codex, nvim or tmux-aware
-  tools reach your clipboard.
 - Jump between turns and prompts: Jump back to where the agent's last turn
   began, or to the previous shell prompt.
 - Open scrollback in your editor: Search or save a tab's whole output with
@@ -1762,3 +1760,7 @@ Kept from the original PRD, so new ideas stay small:
       open the session; tested by scripted sessions over pipes on a Mac.
       Left: a real editor, Linux, and Windows (stdin and stdout in a
       program with no console window of its own)
+- [x] Copy from programs (OSC 52): what codex, nvim or tmux copy reaches
+      your clipboard, up to 1 MB, with a toast and a switch in settings;
+      programs can't read it back. Tested by feeding the escape to the
+      terminal; not yet tried with real programs on a screen

@@ -666,6 +666,10 @@ The first release. Everything below is new.
   program that uses the mouse, like vim or tmux, still gets plain clicks on links in its
   text, and only the links it marks itself open on one. Settings › "Open links with a plain
   click" turns it off.
+- What a program in a tab copies (OSC 52), as vim's `"+y`, tmux and codex do, also over
+  ssh, lands on your clipboard, up to 1 MB at a time, with a toast saying how much and from
+  which tab. Programs can never read the clipboard. Settings › Tabs › "Let programs copy to
+  the clipboard" turns it off.
 - On Linux and macOS only you can open kennel's state folder and read its files, the
   variables your folders give their tabs included, and a folder an older kennel left
   readable is closed when kennel starts.

@@ -181,6 +181,7 @@ enum Setting {
     KeepScreens,
     Editor,
     PlainClick,
+    ProgramCopy,
     OptionAsMeta,
     PickUp,
     Elsewhere,
@@ -391,6 +392,13 @@ const ENTRIES: &[Entry] = &[
         label: "Open links with a plain click",
         description: "",
         keywords: "links url browser open click cmd ctrl hyperlink path mouse",
+    },
+    Entry {
+        setting: Setting::ProgramCopy,
+        section: Section::Tabs,
+        label: "Let programs copy to the clipboard",
+        description: "What vim, tmux or codex copy, also over ssh, lands on the clipboard. They can't read it",
+        keywords: "clipboard copy yank osc 52 ssh vim nvim tmux paste",
     },
     Entry {
         setting: Setting::Sets,
@@ -1187,6 +1195,7 @@ impl Workspace {
                 self.prefs.plain_click = !self.prefs.plain_click;
                 cx.set_global(crate::terminal::PlainClick(self.prefs.plain_click));
             }
+            "program-copy" => self.prefs.program_copy = !self.prefs.program_copy,
             "undo" => {
                 self.prefs.undo = !self.prefs.undo;
                 self.sync_keeping(cx);
@@ -1896,6 +1905,10 @@ impl Workspace {
             Setting::PlainClick => {
                 let on = self.prefs.plain_click;
                 knob(self, "plain-click", on)
+            }
+            Setting::ProgramCopy => {
+                let on = self.prefs.program_copy;
+                knob(self, "program-copy", on)
             }
             Setting::OptionAsMeta => {
                 let now = self.prefs.option_as_meta;

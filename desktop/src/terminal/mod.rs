@@ -31,7 +31,7 @@ use gpui_kit::*;
 use kennel::keys;
 use kennel::launch::Launch;
 use kennel::signs::{Listen, Reader, Source, Told};
-use kennel::term::{Activity, Colors, Found, Link, Screen};
+use kennel::term::{Activity, Colors, Found, Link, ProgramCopy, Screen};
 use kennel::watch::{self, Watch, Watching};
 
 use crate::open_file::Place;
@@ -152,6 +152,9 @@ pub enum TerminalEvent {
     Picked(hints::Picked),
     // New output had the text the tab is watched for (ui/watch.rs).
     Printed(Watching),
+    // The program asked to put text on the clipboard (OSC 52). Whether it
+    // goes there is the settings' call (ui/program_copy.rs).
+    Copy(ProgramCopy),
 }
 
 impl TerminalEvent {
@@ -936,6 +939,9 @@ impl TerminalView {
         self.watch_output(bytes, now, cx);
         let told = self.status.output(bytes, bells, now);
         self.heard(told, cx);
+        if let Some(copy) = self.screen.take_copy() {
+            cx.emit(TerminalEvent::Copy(copy));
+        }
         self.watch_quiet(cx);
         if !self.started {
             self.started = true;

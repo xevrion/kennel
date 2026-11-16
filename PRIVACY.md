@@ -271,6 +271,10 @@ belong to Claude and Codex.
   and session ids in view, found once when you press the key and kept in memory only until
   you pick one or put the labels away. A path you pick is looked up on disk then; what you
   copy goes only to your clipboard. Nothing is stored.
+- **What a program in a tab asks to copy** (OSC 52): kennel puts the text on your clipboard,
+  up to 1 MB, and keeps no copy of it; the toast says only its size and the tab. A program
+  can never read your clipboard through kennel. Settings › Tabs › "Let programs copy to the
+  clipboard" turns this off, and then the text is dropped as it arrives.
 - **How much memory and CPU kennel and its tabs use**, as the system reports them for your own
   processes, for the memory on each tab and Settings › About › Footprint. The readings stay in
   memory and are never stored. "Copy as Markdown" puts them on your clipboard only when you

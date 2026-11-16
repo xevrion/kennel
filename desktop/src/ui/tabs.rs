@@ -337,6 +337,7 @@ impl Workspace {
                 });
             }
             TerminalEvent::Printed(watching) => self.watch_matched(id, watching.clone(), cx),
+            TerminalEvent::Copy(copy) => self.program_copied(id, copy, cx),
         }
         // A task held back from the command line goes in at the first
         // status the agent reports itself (TerminalEvent::own_report).

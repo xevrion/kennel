@@ -530,6 +530,9 @@ pub struct Prefs {
     // tab opens it, also in programs that use the mouse. Off, only
     // ctrl+click (cmd-click on a Mac) does (terminal/mouse.rs).
     pub plain_click: bool,
+    // Whether a program in a tab may put text on the clipboard (OSC 52), as
+    // vim's "+y does over ssh (ui/program_copy.rs). Never read back.
+    pub program_copy: bool,
     // Only a Mac has the setting. Left out of the file while off, so the
     // file elsewhere stays as it was.
     #[serde(
@@ -667,6 +670,7 @@ impl Default for Prefs {
             keep_screens: true,
             editor: String::new(),
             plain_click: true,
+            program_copy: true,
             option_as_meta: OptionAsMeta::Off,
             pick_up: true,
             elsewhere: true,
@@ -1031,6 +1035,7 @@ mod tests {
         assert!(load(tmp.path()).0.keep_screens);
         assert_eq!(load(tmp.path()).0.editor, "");
         assert!(load(tmp.path()).0.plain_click);
+        assert!(load(tmp.path()).0.program_copy);
         // Nor offers yesterday's sessions before it knows when it last ran.
         assert!(load(tmp.path()).0.pick_up);
         // The sessions running elsewhere show, in an open group.

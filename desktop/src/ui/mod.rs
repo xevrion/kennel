@@ -48,6 +48,7 @@ mod panes;
 mod pick_up;
 mod picker;
 mod pins;
+mod program_copy;
 pub mod quicklook;
 mod receipt;
 mod receipts;
