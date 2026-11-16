@@ -45,6 +45,50 @@ impl Wheel {
     }
 }
 
+// A plain press on a link, which opens it if the button comes up where it
+// went down.
+pub struct LinkPress {
+    target: Target,
+    at: Point<Pixels>,
+    // In a program that uses the mouse, the press it hasn't been sent yet,
+    // as its button and report: it goes once the pointer drags, so the
+    // program still gets its drag and never a click on a link.
+    held_back: Option<(u8, Vec<u8>)>,
+}
+
+// What a plain left press does with the link hovering found under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PlainPress {
+    // Nothing to open: the press goes on as it would anywhere.
+    Pass,
+    // The selection starts as usual, and a release on the spot opens the
+    // link instead.
+    Watch,
+    // The program that uses the mouse waits for the press; a release on
+    // the spot opens the link and the program never hears of it.
+    HoldBack,
+}
+
+// `on`: settings' "Open links with a plain click". A click that only
+// brings the pane into focus opens nothing, and the second click of a
+// double click selects the word or goes to the program.
+fn plain_press(on: bool, focused: bool, clicks: usize, on_link: bool, reports: bool) -> PlainPress {
+    if !on || !focused || clicks != 1 || !on_link {
+        PlainPress::Pass
+    } else if reports {
+        PlainPress::HoldBack
+    } else {
+        PlainPress::Watch
+    }
+}
+
+// Whether the pointer stayed close enough to where it went down for the
+// press to be a click rather than a drag.
+fn stayed(from: Point<Pixels>, to: Point<Pixels>) -> bool {
+    let moved = (to.x - from.x).abs().max((to.y - from.y).abs());
+    moved < px(CLICK_SLOP)
+}
+
 // A selection being dragged out with the left button.
 pub struct Drag {
     at: Point<Pixels>,
@@ -112,8 +156,10 @@ impl TerminalView {
         self.click_link = None;
         // With the link key held a click opens what is under it, once the
         // disk says what that is (press_under). A plain click only opens
-        // what hovering already found, on release, so a click to focus the
-        // pane or start a selection never waits on the disk. A held press
+        // what hovering already found, on release (plain_press), so a click
+        // to focus the pane or start a selection never waits on the disk,
+        // and in a program that uses the mouse the press waits until it is
+        // clearly a drag or a click. A held press
         // on text that only looks like a path (foo.rs:3 with no such file)
         // is kennel's all the same: it starts no selection and a program
         // using the mouse never gets it, since by the time the disk says
@@ -129,14 +175,24 @@ impl TerminalView {
                 Pressed::Nothing => {}
             }
         }
-        // The second click of a double click selects the word.
-        if event.button == MouseButton::Left
-            && !held
-            && was_focused
-            && event.click_count == 1
-            && let Some((target, _)) = self.target_under(event.position, event.modifiers, cx)
+        let found = (event.button == MouseButton::Left && !held)
+            .then(|| self.target_under(event.position, event.modifiers, cx))
+            .flatten();
+        let press = plain_press(
+            input::plain_click(cx),
+            was_focused,
+            event.click_count,
+            found.is_some(),
+            self.reports_mouse(event.modifiers),
+        );
+        if press != PlainPress::Pass
+            && let Some((target, _)) = found
         {
-            self.click_link = Some((target, event.position));
+            self.click_link = Some(LinkPress {
+                target,
+                at: event.position,
+                held_back: None,
+            });
         }
         // A right click on a file path is its menu's, wherever the program
         // would have taken it: press_under finds none while the program
@@ -160,7 +216,14 @@ impl TerminalView {
         if self.reports_mouse(event.modifiers) {
             if let Some(code) = button_code(event.button) {
                 let mods = report_mods(event.modifiers);
-                self.write(keys::mouse_report(code, mods, col, row, false));
+                let report = keys::mouse_report(code, mods, col, row, false);
+                if press == PlainPress::HoldBack
+                    && let Some(link) = &mut self.click_link
+                {
+                    link.held_back = Some((code, report));
+                    return;
+                }
+                self.write(report);
                 self.pressed = Some(code);
                 // A click into a program that takes the mouse may answer
                 // what it asked, as a key would.
@@ -209,6 +272,16 @@ impl TerminalView {
             self.autoscroll(geometry.outside(event.position), cx);
             return;
         }
+        if let Some(link) = &self.click_link
+            && link.held_back.is_some()
+        {
+            if event.pressed_button != Some(MouseButton::Left) {
+                self.click_link = None;
+            } else if !stayed(link.at, event.position) {
+                let link = self.click_link.take();
+                self.hand_over(link, cx);
+            }
+        }
         // A tab, a folder or files from outside dragged across the pane
         // move with the button held, but that press was never the program's.
         let hovered = hovered && !cx.has_active_drag();
@@ -240,17 +313,15 @@ impl TerminalView {
 
     pub(super) fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<TerminalView>) {
         // A click, not a drag: open the link instead of selecting.
-        if let Some((target, at)) = self.click_link.take() {
-            let moved = (event.position.x - at.x)
-                .abs()
-                .max((event.position.y - at.y).abs());
-            if moved < px(CLICK_SLOP) {
+        if let Some(link) = self.click_link.take() {
+            if stayed(link.at, event.position) {
                 self.drag = None;
                 self.screen.clear_selection();
-                self.open_target(target, cx);
+                self.open_target(link.target, cx);
                 cx.notify();
                 return;
             }
+            self.hand_over(Some(link), cx);
         }
         if self.drag.is_some() {
             self.end_drag(cx);
@@ -262,6 +333,16 @@ impl TerminalView {
         let (col, row, _) = geometry.cell(event.position);
         let mods = report_mods(event.modifiers);
         self.write(keys::mouse_report(code, mods, col, row, true));
+    }
+
+    // A press on a link that turned into a drag goes to the program that
+    // uses the mouse after all, late, so its release does too.
+    fn hand_over(&mut self, link: Option<LinkPress>, cx: &mut Context<TerminalView>) {
+        if let Some((code, report)) = link.and_then(|l| l.held_back) {
+            self.write(report);
+            self.pressed = Some(code);
+            self.answered(cx);
+        }
     }
 
     pub(super) fn scroll_wheel(
@@ -372,6 +453,39 @@ mod tests {
         assert_eq!(selection_type(2), SelectionType::Semantic);
         assert_eq!(selection_type(3), SelectionType::Lines);
         assert_eq!(selection_type(4), SelectionType::Lines);
+    }
+
+    #[test]
+    fn a_plain_click_on_a_link_opens_it_where_kennel_selects() {
+        assert_eq!(plain_press(true, true, 1, true, false), PlainPress::Watch);
+        // A press and a release on the same spot is a click; a drag is not.
+        let at = gpui_kit::point(px(100.), px(40.));
+        assert!(stayed(at, at));
+        assert!(stayed(at, gpui_kit::point(px(103.), px(37.))));
+        assert!(!stayed(at, gpui_kit::point(px(104.), px(40.))));
+        assert!(!stayed(at, gpui_kit::point(px(100.), px(60.))));
+    }
+
+    #[test]
+    fn a_plain_click_on_a_link_opens_it_in_programs_that_use_the_mouse() {
+        assert_eq!(plain_press(true, true, 1, true, true), PlainPress::HoldBack);
+        // Off the link, the press is the program's as always.
+        assert_eq!(plain_press(true, true, 1, false, true), PlainPress::Pass);
+    }
+
+    #[test]
+    fn some_plain_clicks_never_open_a_link() {
+        for reports in [false, true] {
+            // Settings say only the link key opens links.
+            assert_eq!(plain_press(false, true, 1, true, reports), PlainPress::Pass);
+            // A click that brings the pane into focus.
+            assert_eq!(plain_press(true, false, 1, true, reports), PlainPress::Pass);
+            // The second and third clicks of a double or triple click.
+            assert_eq!(plain_press(true, true, 2, true, reports), PlainPress::Pass);
+            assert_eq!(plain_press(true, true, 3, true, reports), PlainPress::Pass);
+            // Nothing to open under the pointer.
+            assert_eq!(plain_press(true, true, 1, false, reports), PlainPress::Pass);
+        }
     }
 
     #[test]

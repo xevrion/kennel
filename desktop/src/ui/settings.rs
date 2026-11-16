@@ -72,7 +72,7 @@ const KEY_FOOTER: [&str; 2] = ["settings-key-first", "settings-key-second"];
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 14] = [
+pub(super) const SWITCHES: [&str; 15] = [
     "sidebar",
     "asleep",
     "confirm",
@@ -87,6 +87,7 @@ pub(super) const SWITCHES: [&str; 14] = [
     "pick-up",
     "undo",
     "loop-stop",
+    "plain-click",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -163,6 +164,7 @@ enum Setting {
     KeepAwake,
     KeepScreens,
     Editor,
+    PlainClick,
     OptionAsMeta,
     PickUp,
     Undo,
@@ -312,6 +314,15 @@ const ENTRIES: &[Entry] = &[
         label: "Open files in",
         description: "The command a click on src/foo.rs:42 runs. {file} {line} {col} are filled in",
         keywords: "editor path line click code zed nvim vim visual",
+    },
+    // The description names this system's link click when drawn
+    // (plain_click_description); the keywords find it by either.
+    Entry {
+        setting: Setting::PlainClick,
+        section: Section::Tabs,
+        label: "Open links with a plain click",
+        description: "",
+        keywords: "links url browser open click cmd ctrl hyperlink path mouse",
     },
     // Only on a Mac (see the filter in blocks).
     Entry {
@@ -1088,6 +1099,10 @@ impl Workspace {
                 self.sync_awake(cx);
             }
             "keep-screens" => return self.set_keep_screens(!self.prefs.keep_screens, cx),
+            "plain-click" => {
+                self.prefs.plain_click = !self.prefs.plain_click;
+                cx.set_global(crate::terminal::PlainClick(self.prefs.plain_click));
+            }
             "undo" => {
                 self.prefs.undo = !self.prefs.undo;
                 self.sync_keeping(cx);
@@ -1534,6 +1549,7 @@ impl Workspace {
                         let description = match setting {
                             Setting::KeepRunning => self.how_to_quit(),
                             Setting::Footprint => self.footprint_description(),
+                            Setting::PlainClick => plain_click_description(),
                             _ => entry.description(),
                         };
                         blocks.push(
@@ -1716,6 +1732,10 @@ impl Workspace {
             Setting::KeepScreens => {
                 let on = self.prefs.keep_screens;
                 knob(self, "keep-screens", on)
+            }
+            Setting::PlainClick => {
+                let on = self.prefs.plain_click;
+                knob(self, "plain-click", on)
             }
             Setting::OptionAsMeta => {
                 let now = self.prefs.option_as_meta;
@@ -2438,6 +2458,15 @@ impl SettingsPage {
 
 fn side(dark: bool) -> &'static str {
     if dark { "dark" } else { "light" }
+}
+
+// What the plain click setting does, with the click that still opens links
+// while it is off, as this system writes it.
+fn plain_click_description() -> String {
+    format!(
+        "A click opens links, files at a line and images, even in programs that use the mouse. Off, only {} does",
+        crate::terminal::link_click(platform::SYSTEM)
+    )
 }
 
 // Element ids for the switches, by their names.

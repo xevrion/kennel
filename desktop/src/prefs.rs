@@ -473,6 +473,10 @@ pub struct Prefs {
     // The command a click on src/foo.rs:42 in a tab runs, with {file},
     // {line} and {col} filled in. Empty picks one (see open_file.rs).
     pub editor: String,
+    // Whether a plain click on a link, a path with a line or an image in a
+    // tab opens it, also in programs that use the mouse. Off, only
+    // ctrl+click (cmd-click on a Mac) does (terminal/mouse.rs).
+    pub plain_click: bool,
     // Only a Mac has the setting. Left out of the file while off, so the
     // file elsewhere stays as it was.
     #[serde(
@@ -595,6 +599,7 @@ impl Default for Prefs {
             keep_awake: true,
             keep_screens: true,
             editor: String::new(),
+            plain_click: true,
             option_as_meta: OptionAsMeta::Off,
             pick_up: true,
             last_run: None,
@@ -934,6 +939,7 @@ mod tests {
         assert!(load(tmp.path()).0.keep_awake);
         assert!(load(tmp.path()).0.keep_screens);
         assert_eq!(load(tmp.path()).0.editor, "");
+        assert!(load(tmp.path()).0.plain_click);
         // Nor offers yesterday's sessions before it knows when it last ran.
         assert!(load(tmp.path()).0.pick_up);
         assert_eq!(load(tmp.path()).0.last_run, None);

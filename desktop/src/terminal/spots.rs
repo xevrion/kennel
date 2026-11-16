@@ -253,11 +253,12 @@ impl TerminalView {
 
     // What a click at `position` would open, and the cells to underline:
     // a URL first, as before, then a path or a pasted image. Like links,
-    // always with ctrl held, and on a plain click whenever the program
-    // isn't using the mouse itself. A bare path (no line) that isn't an
-    // image only with ctrl: ls and git status print them by the dozen, and
-    // a plain click on one is more often meant to select it. Shift always
-    // selects instead.
+    // always with ctrl held, and without it unless settings' "Open links
+    // with a plain click" is off, in programs that use the mouse too (see
+    // mouse::plain_press). A bare path (no line) that isn't an image only
+    // with ctrl: ls and git status print them by the dozen, and a plain
+    // click on one is more often meant to select it. Shift always selects
+    // instead.
     //
     // Mouse moves come many times a cell, so the answer for a cell is kept
     // until the pointer leaves it or output changes the screen. A path not
@@ -268,7 +269,7 @@ impl TerminalView {
         mods: Modifiers,
         cx: &mut Context<TerminalView>,
     ) -> Option<(Target, Link)> {
-        let key = self.memo_key(position, mods)?;
+        let key = self.memo_key(position, mods, input::plain_click(cx))?;
         if let Some(m) = self.hover_memo.borrow().as_ref()
             && m.key == key
             && m.fresh
@@ -296,6 +297,8 @@ impl TerminalView {
     // the answer comes back (see disk_answered). It has to open on that first
     // click: resting without ctrl looks up only paths with a line and
     // images, so ctrl+click is often the first anyone hears of a path.
+    // Without ctrl this is only a right click, which a program using the
+    // mouse keeps.
     pub(super) fn press_under(
         &mut self,
         position: Point<Pixels>,
@@ -303,7 +306,8 @@ impl TerminalView {
         click: Click,
         cx: &mut Context<TerminalView>,
     ) -> Pressed {
-        let Some(key) = self.memo_key(position, mods) else {
+        let plain = !self.reports_mouse(mods);
+        let Some(key) = self.memo_key(position, mods, plain) else {
             return Pressed::Nothing;
         };
         match self.find_target(key.col, key.row, mods, true) {
@@ -318,15 +322,16 @@ impl TerminalView {
         }
     }
 
-    // The cell under `position`, unless the program takes the mouse there.
-    fn memo_key(&self, position: Point<Pixels>, mods: Modifiers) -> Option<MemoKey> {
+    // The cell under `position`, unless only the link key would find
+    // anything there: `plain` says whether a press or hover without it may.
+    fn memo_key(&self, position: Point<Pixels>, mods: Modifiers, plain: bool) -> Option<MemoKey> {
         use alacritty_terminal::grid::Dimensions;
         let geometry = self.geometry?;
         let held = input::link_held(mods, platform::SYSTEM);
         if mods.shift && !held {
             return None;
         }
-        if !held && self.reports_mouse(mods) {
+        if !held && !plain {
             return None;
         }
         let (col, row, _) = geometry.cell(position);
@@ -590,7 +595,7 @@ impl TerminalView {
         mods: Modifiers,
         cx: &mut Context<TerminalView>,
     ) -> Option<(Target, Link)> {
-        if let Some(key) = self.memo_key(at, mods)
+        if let Some(key) = self.memo_key(at, mods, input::plain_click(cx))
             && let Under::Unknown(job) = self.find_target(key.col, key.row, mods, false)
         {
             let folders = self.folders(job.1.clone());
@@ -644,7 +649,7 @@ impl TerminalView {
         let t = theme::tokens(cx).clone();
         let start = geometry.cell_bounds(first.1, first.0, 1);
         let end = geometry.cell_bounds(last.1, last.0, 1);
-        let needs_ctrl = self.reports_mouse(Modifiers::default());
+        let needs_ctrl = !input::plain_click(cx);
         let link_click = input::link_click(platform::SYSTEM);
         let content = match &card.target {
             Target::File(place) => {

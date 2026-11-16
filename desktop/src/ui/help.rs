@@ -325,7 +325,7 @@ const GROUPS: [(&str, &[Line]); 4] = [
 ];
 
 // What the mouse does that no key does.
-const MOUSE: [&str; 9] = [
+const MOUSE: [&str; 10] = [
     "Middle-click a tab to close it",
     "Drag a tab onto a folder to put it there",
     "Drag one of the selected tabs to move them all",
@@ -334,6 +334,7 @@ const MOUSE: [&str; 9] = [
     "Double-click a tab, or its name over the pane, to rename it",
     "Click the path over the pane to copy it",
     "Drop files on a tab to paste their paths",
+    "Click a link, or a path with a line, to open it",
     "Hold shift to select text in an app that uses the mouse",
 ];
 

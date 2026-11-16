@@ -16,7 +16,7 @@ mod spots;
 
 pub use find::{FIND_CONTEXT, OpenFind};
 pub use hints::{Picked, ShowHints};
-pub use input::{link_click, link_held};
+pub use input::{PlainClick, link_click, link_held};
 pub use metrics::{family, pick_family};
 pub use spots::{CLICK_WAIT, LinkContext, Target, on_own_thread};
 
@@ -279,7 +279,7 @@ pub struct TerminalView {
     // The link under the pointer, underlined, and one pressed on: it opens
     // when the button comes up without the pointer having dragged.
     hover_link: Option<Link>,
-    click_link: Option<(Target, Point<Pixels>)>,
+    click_link: Option<mouse::LinkPress>,
     // Where the pointer is over the pane, so output can find what is under
     // it now; the card for a path resting there; what paths are relative to.
     pointer: Option<(Point<Pixels>, Modifiers)>,

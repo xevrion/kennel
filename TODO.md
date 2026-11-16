@@ -205,6 +205,14 @@ The repo goes public when every box here is ticked.
       numbers go in the README once both pass. On the Mac, check that the kennel it
       starts from a terminal keeps the stand-ins first on its `PATH` (it is given the
       terminal so it skips the login shell's), and that the warning shows without one.
+- [ ] Plain clicks on links on a real screen on each system: in a shell and in a claude
+      tab that takes the mouse, hovering a URL, an OSC 8 link and `src/foo.rs:3` shows
+      the underline and the hand with no key held, a click opens it once, a press that
+      drags selects (or reaches the program) and opens nothing, a double click on a
+      link selects the word in a shell, `⌘-click` (`ctrl+click`) still opens, and
+      Settings › "Open links with a plain click" off brings back the key. Only the
+      press, drag and double click decision (mouse::plain_press) is tested, without a
+      screen.
 - [ ] Settings › About › Footprint on a real screen on each system: the figures fill in,
       CPU shows after 5 seconds (and "Measuring…", never "Unknown", when the window
       comes back), a tab opened since the last reading says "Reading…", "Copy as

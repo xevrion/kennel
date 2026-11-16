@@ -410,6 +410,11 @@ The first release. Everything below is new.
   (`file://host/`, `file:///`), opens nothing. It is never handed to the system to open,
   which for a script or an app would run it, and on Windows would sign in to another
   computer named in it.
+- A plain click opens a link, a path with a line or an image in a tab, with the underline
+  and the hand showing on hover, also in programs that use the mouse, such as claude when
+  it takes the mouse; before, those needed `⌘-click` (`ctrl+click` elsewhere). A press that
+  drags still selects, or goes to the program, and opens nothing. Settings › "Open links
+  with a plain click" turns it off.
 - On Linux and macOS only you can open kennel's state folder and read its files, the
   variables your folders give their tabs included, and a folder an older kennel left
   readable is closed when kennel starts.

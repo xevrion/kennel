@@ -1,4 +1,4 @@
-use gpui_kit::{Global, Keystroke, Modifiers};
+use gpui_kit::{App, Global, Keystroke, Modifiers};
 use kennel::keys::{self, KeyCode, KeyEvent, KeyModifiers};
 use kennel::term::Modes;
 
@@ -77,6 +77,16 @@ fn option_is_meta(option: OptionAsMeta, sides: Option<(bool, bool)>) -> bool {
         OptionAsMeta::Left => sides.is_none_or(|(left, _)| left),
         OptionAsMeta::Right => sides.is_none_or(|(_, right)| right),
     }
+}
+
+// Settings' "Open links with a plain click", where the terminal reads it on
+// each hover and press; the workspace keeps it up to date.
+pub struct PlainClick(pub bool);
+
+impl Global for PlainClick {}
+
+pub fn plain_click(cx: &App) -> bool {
+    cx.try_global::<PlainClick>().is_none_or(|on| on.0)
 }
 
 // Whether the modifier that makes a click open a link, file or image is
