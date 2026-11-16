@@ -2209,11 +2209,10 @@ impl CodexReader {
         if ends {
             let tally = &mut self.read.tally;
             match &applied {
-                Some((call, _)) => {
-                    if self.counted.insert(call.clone()) {
-                        tally.known += 1;
-                    }
+                Some((call, _)) if self.counted.insert(call.clone()) => {
+                    tally.known += 1;
                 }
+                Some(_) => {}
                 None if patch_end(line) => {
                     if let Some(call) = loose_call_id(line)
                         && self.counted.remove(&call)

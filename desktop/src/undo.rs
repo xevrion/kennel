@@ -649,7 +649,7 @@ fn next(shared: &Shared) -> Option<(Waiting, Arc<Mutex<Label>>, Instant)> {
             // A turn's end says late only once its agent went back to work
             // (`back_at_work`).
             let keeps = matches!(label.why, Why::BeforeCommand | Why::TurnEnded);
-            if !(job.holds && label.why == Why::Started) && !keeps {
+            if !(keeps || job.holds && label.why == Why::Started) {
                 label.late = label.why.starts_turn() && job.asked.elapsed() > LATE;
             }
             let said = Arc::new(Mutex::new(label));
