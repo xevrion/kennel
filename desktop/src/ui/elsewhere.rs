@@ -1600,6 +1600,10 @@ mod tests {
         assert!(all.contains("still_free(sessions, running.as_deref(), &tabs)"));
         assert!(all.contains("this.bring_back(free, left_out, cx);"));
         assert_eq!(all.matches("bring_back(").count(), 1);
+        // Kennel adds them out of sight, where its tests check it.
+        let back = body(&pick_up, "fn bring_back(");
+        assert!(back.contains("self.kennel.bring_back(&sessions)"));
+        assert!(!back.contains("self.kennel.insert("));
     }
 
     // What the look and its answer do is in pure functions with tests of

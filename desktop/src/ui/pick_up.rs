@@ -4,7 +4,6 @@ use gpui_kit::*;
 use kennel::closed::Closed;
 use kennel::paths::tilde;
 use kennel::sessions::{self, Session};
-use kennel::state::TabSpec;
 use kennel::text::age;
 
 use super::controls::{Kind, key_button, start};
@@ -253,38 +252,11 @@ impl Workspace {
     }
 
     // The offered sessions still free, as sleeping tabs, with `left_out`
-    // the ones that weren't.
+    // the ones that weren't. You stay on the workspace and tab you were on.
     fn bring_back(&mut self, sessions: Vec<Session>, left_out: usize, cx: &mut Context<Workspace>) {
-        let active = self.kennel.tab().map(|t| t.id);
         let listed = self.kennel.closed.len();
-        let mut added = Vec::new();
-        for session in &sessions {
-            if self.kennel.with_session(&session.id).is_some() {
-                continue;
-            }
-            let spec = TabSpec {
-                name: None,
-                cwd: session.cwd.clone(),
-                provider: session.provider,
-                session: Some(session.id.clone()),
-                folder: self.kennel.folder_for(session, None),
-                above: None,
-                agent: None,
-                note: None,
-                pinned: false,
-                screen: None,
-                brake: None,
-                forked_from: None,
-                not_run: None,
-                workspace: None,
-                pane: None,
-            };
-            let at = self.kennel.insert(spec, Some(session.title.clone()));
-            added.extend(self.kennel.tabs.get(at).map(|t| t.id));
-        }
-        if let Some(index) = active.and_then(|id| self.kennel.index_of(id)) {
-            self.kennel.active = index;
-        }
+        // Out of sight, wherever their folders are (Kennel::bring_back).
+        let added = self.kennel.bring_back(&sessions);
         if self.kennel.closed.len() != listed
             && let Err(err) = self.kennel.save_closed()
         {

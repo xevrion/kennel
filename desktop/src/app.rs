@@ -1594,12 +1594,15 @@ impl Kennel {
     }
 
     // Returns whether the active tab changed. A tab of another workspace
-    // brings that one on screen.
+    // brings that one on screen, unzoomed as switch_workspace leaves it.
     pub fn focus(&mut self, index: usize) -> bool {
         if index >= self.tabs.len() || self.active_here() == Some(index) {
             return false;
         }
         self.left_active();
+        if self.space_of(index) != self.space {
+            self.zoomed = false;
+        }
         // Into its workspace and pane, or the focused pane (spaces::World::show).
         self.world().show(index);
         self.active = index;
@@ -1666,15 +1669,11 @@ impl Kennel {
         if let Some(id) = spec.session.as_deref() {
             self.closed.retain(|c| c.tab.session.as_deref() != Some(id));
         }
-        // It opens in the workspace on screen, unless its folder is in
-        // another: the folder can give it its account, so it goes with the
-        // folder, and that workspace comes on screen.
-        let space = (spec.folder.as_deref())
-            .and_then(|id| self.folder_index(id))
-            .map_or(self.space, |f| {
-                spaces::folder_space(&self.spaces, &self.folders, f)
-            });
-        self.world().switch(space);
+        let space = self.space_for(&spec);
+        if space != self.space {
+            self.world().switch(space);
+            self.zoomed = false;
+        }
         spec.workspace = spaces::id_for(&self.spaces, space);
         spec.pane = None;
         if let Some(Group::Loose(above)) = self.tab().map(|_| self.group_at(self.active))
@@ -1703,6 +1702,65 @@ impl Kennel {
             self.arrange();
         }
         self.active
+    }
+
+    // The workspace a new tab opens in: the one on screen, unless its
+    // folder is in another. The folder can give it its account, so it goes
+    // with the folder, and insert brings that workspace on screen.
+    fn space_for(&self, spec: &TabSpec) -> usize {
+        (spec.folder.as_deref())
+            .and_then(|id| self.folder_index(id))
+            .map_or(self.space, |f| {
+                spaces::folder_space(&self.spaces, &self.folders, f)
+            })
+    }
+
+    // Sessions picked up after a restart, as sleeping tabs added out of
+    // sight. Each goes where insert puts it, with its account's folder, and
+    // the workspace, the panes and the tab you are on stay as they were: one
+    // whose folder is in another workspace leaves you where you were, and
+    // the next with no folder lands here too. Returns the new tabs' ids.
+    pub fn bring_back(&mut self, sessions: &[Session]) -> Vec<u64> {
+        let home = self.space;
+        let was = self.tab().map(|t| t.id);
+        let mut added = Vec::new();
+        for session in sessions {
+            if self.with_session(&session.id).is_some() {
+                continue;
+            }
+            let spec = TabSpec {
+                name: None,
+                cwd: session.cwd.clone(),
+                provider: session.provider,
+                session: Some(session.id.clone()),
+                folder: self.folder_for(session, None),
+                above: None,
+                agent: None,
+                note: None,
+                pinned: false,
+                screen: None,
+                brake: None,
+                forked_from: None,
+                not_run: None,
+                workspace: None,
+                pane: None,
+            };
+            // Over there first, so the tab its focused pane shows is known
+            // and goes back in that pane after insert puts the new one in it.
+            let space = self.space_for(&spec);
+            self.world().switch(space);
+            let there = self.tab().map(|t| t.id);
+            let index = self.insert(spec, Some(session.title.clone()));
+            added.push(self.tabs[index].id);
+            if let Some(i) = there.and_then(|id| self.index_of(id)) {
+                self.world().show(i);
+            }
+            self.world().switch(home);
+        }
+        if let Some(i) = was.and_then(|id| self.index_of(id)) {
+            self.world().show(i);
+        }
+        added
     }
 
     // Out of its pane first, which closes up (spaces::World::unshow).
@@ -4437,6 +4495,73 @@ mod tests {
         assert_eq!(k.active, open);
         assert!(k.on_screen(open));
         assert_eq!(k.tabs.len(), 2);
+    }
+
+    // Picking up sessions after a restart (ui/pick_up.rs): one whose
+    // account's folder is in another workspace goes there, and you stay on
+    // the workspace, the panes and the tab you were on, in both workspaces.
+    #[test]
+    fn sessions_picked_up_leave_you_where_you_were() {
+        let mut k = kennel(&["a", "b"]);
+        k.focus(index(&k, "a"));
+        k.split_pane(Side::Right, index(&k, "b"));
+        let side = k.new_workspace("Side");
+        k.switch_workspace(side);
+        k.insert(spec("s"), None);
+        let work = k.new_folder("work");
+        let mut env = BTreeMap::new();
+        env.insert(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            "~/.claude-work".to_string(),
+        );
+        k.set_folder_env(&work, env);
+        k.switch_workspace(0);
+        assert_eq!(k.tab().map(|t| t.name()), Some("b".into()));
+
+        let mut theirs = session(Provider::Claude, "/home/me/.claude-work");
+        theirs.id = "w1".into();
+        let default = k.roots(None).claude;
+        let mut loose = session(Provider::Claude, &default.to_string_lossy());
+        loose.id = "l1".into();
+        let added = k.bring_back(&[theirs, loose]);
+        assert_eq!(added.len(), 2);
+
+        assert_eq!(k.space, 0, "still on Main");
+        assert_eq!(k.tab().map(|t| t.name()), Some("b".into()));
+        assert!(k.on_screen(index(&k, "a")) && k.on_screen(index(&k, "b")));
+        let space_of = |k: &Kennel, id: u64| k.space_of(k.index_of(id).unwrap());
+        assert_eq!(space_of(&k, added[0]), side, "with its account's folder");
+        assert_eq!(space_of(&k, added[1]), 0, "no folder: where you were");
+        assert!(
+            added
+                .iter()
+                .all(|&id| !k.on_screen(k.index_of(id).unwrap()))
+        );
+        // Side still shows what it showed.
+        k.switch_workspace(side);
+        assert_eq!(k.tab().map(|t| t.name()), Some("s".into()));
+        // Asked again, a session with a tab gets no second one.
+        let mut again = session(Provider::Claude, &default.to_string_lossy());
+        again.id = "l1".into();
+        assert!(k.bring_back(&[again]).is_empty());
+    }
+
+    // Going to a tab of another workspace by its row, a notification, the
+    // quick switcher or alt+u unzooms, as switching workspaces does; within
+    // one workspace the zoom stays.
+    #[test]
+    fn going_to_another_workspace_by_a_tab_unzooms() {
+        let mut k = kennel(&["a", "b", "c"]);
+        k.focus(index(&k, "a"));
+        k.split_pane(Side::Right, index(&k, "b"));
+        let side = k.new_workspace("Side");
+        k.move_to_workspace(id_of(&k, "c"), side);
+        k.zoomed = true;
+        assert!(k.focus(index(&k, "a")));
+        assert!(k.zoomed, "same workspace");
+        assert!(k.focus(index(&k, "c")));
+        assert_eq!(k.space, side);
+        assert!(!k.zoomed);
     }
 
     #[test]
