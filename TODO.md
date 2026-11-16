@@ -438,9 +438,11 @@ checked 2026-10-20)
       yet), in kennel's own theme, a light theme and a high-contrast one:
       that moving between tabs no longer shifts the open row's name (it
       stays regular weight), that the open row's sleep and close show only
-      under the pointer and its name doesn't move when they do, that a
-      row's second line (branch, path, memory, "queued", share, timer)
-      sits on one baseline in 12 px mono, and how the amber waiting pill
+      under the pointer, fading in over the end of its name as on other
+      rows, and that its name and provider mark fill the line otherwise
+      (a long name ends in "…" at the line's end, not before blank room),
+      that a row's second line (branch, path, memory, "queued", share,
+      timer) sits on one baseline in 12 px mono, and how the amber waiting pill
       looks beside the ring (`blocked=1`, `busy`). With `background` (and
       `select=1`): the open row's bar in gray, picked rows' edge in
       border_strong, the header's name and buttons in gray; and for real,
@@ -448,6 +450,10 @@ checked 2026-10-20)
       Dragging the header's empty part and the "kennel" moves the window
       on a Mac, on GNOME and KDE, and on Windows with its own caption,
       where the header's buttons and awake count must still take clicks.
+      kennel does nothing of its own on a double click there, so on a Mac
+      and on Linux it should not zoom or maximize the window the way a
+      system title bar does; on Windows the system treats that part as
+      its caption and may maximize it. Check which happens on each.
       The awake count's digits and word on one baseline. The settings
       nav's picked section in regular weight (`settings`).
 - [ ] Check resizing on the real screen (TESTING.md 30): drag the window's

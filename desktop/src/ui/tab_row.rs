@@ -23,8 +23,7 @@ use super::sidebar::{
 };
 use super::style::px;
 use super::style::{
-    H_ICON_BUTTON, H_TAB_ROW, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type,
-    TypeExt, stroke,
+    H_TAB_ROW, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type, TypeExt, stroke,
 };
 use super::theme::{self, Elevation, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, Workspace};
@@ -39,9 +38,7 @@ const PAD_RIGHT: f32 = 10.;
 const LINE_2: f32 = marks::GLYPH + S8;
 // Branches too usual to be worth a place on the row.
 const USUAL: [&str; 2] = ["main", "master"];
-// A row action's width, hit area and all, and the strip they sit in: 24 px
-// high, centered on the first line.
-const ACTION: f32 = H_ICON_BUTTON + 4.;
+// The strip a row's actions sit in: 24 px high, centered on the first line.
 const ACTIONS_TOP: f32 = 3.;
 const ACTIONS_H: f32 = 24.;
 // The rename field: a 24 px frame with 5 px inside it.
@@ -414,24 +411,12 @@ impl Workspace {
         let digit = (!lifted).then(|| self.peek_digit(index)).flatten();
         // The field gets the whole line; the actions would cover its end.
         let actions = (!lifted && renaming.is_none() && !self.sidebar.peek)
-            .then(|| self.row_actions(tab, active, hover, group.clone(), &t, cx));
+            .then(|| self.row_actions(tab, hover, group.clone(), &t, cx));
         // The active row's actions show only while you point at it, like
-        // every row's, but its first line keeps their room: the name ends in
-        // an ellipsis before them, and the provider mark they would cover is
-        // left out, so nothing moves when the pointer comes. The room stays
-        // while ctrl swaps them for the row's number too.
-        let reserved = (active && !lifted && renaming.is_none()).then(|| {
-            let buttons = if tab.running() || matches!(tab.status, Status::Sleeping) {
-                2.
-            } else {
-                1.
-            };
-            px(buttons * ACTION + S2)
-        });
-        let name_room = match reserved {
-            Some(actions_w) => row_room - (actions_w - px(PAD_RIGHT)),
-            None => row_room - px(22.),
-        };
+        // every row's, and fade in over the end of its first line the same
+        // way, so with the pointer elsewhere its name and provider mark get
+        // the whole line.
+        let name_room = row_room - px(22.);
         // The pin, after the name, stays on every row.
         let name_room = match tab.spec.pinned {
             true => name_room - px(PIN_MARK + S8),
@@ -443,23 +428,11 @@ impl Workspace {
         };
         // Finished while you were elsewhere: the unseen pip takes the
         // provider mark's place.
-        let mark = reserved.is_none().then(|| match digit {
+        let mark = match digit {
             Some(n) => keycap(&n.to_string(), &t),
             None if tab.unseen => marks::unseen(&t),
             None => marks::tab(&tab.spec, &self.kennel.agents, muted),
-        });
-        // On the active row the number sits where the actions were, lined
-        // up with the other rows' numbers.
-        let peeked = reserved.and(digit).map(|n| {
-            div()
-                .absolute()
-                .top(px(ACTIONS_TOP))
-                .right(px(PAD_RIGHT))
-                .h(px(ACTIONS_H))
-                .flex()
-                .items_center()
-                .child(keycap(&n.to_string(), &t))
-        });
+        };
         let now = Instant::now();
         let halo = self.fx.halo(id, now);
         let glyph = div()
@@ -524,11 +497,10 @@ impl Workspace {
                     .items_center()
                     .gap(px(S8))
                     .h(px(18.))
-                    .when_some(reserved, |el, actions_w| el.pr(actions_w - px(PAD_RIGHT)))
                     .child(glyph)
                     .child(name)
                     .children(pin_mark(tab, muted))
-                    .children(mark),
+                    .child(mark),
             )
             .child(
                 div()
@@ -562,7 +534,6 @@ impl Workspace {
                     .children(timer),
             )
             .children(actions)
-            .children(peeked)
             .children(note_field)
             .children(edge)
             .children(located)
@@ -574,7 +545,6 @@ impl Workspace {
     fn row_actions(
         &self,
         tab: &Tab,
-        active: bool,
         hover: Hsla,
         group: SharedString,
         t: &Tokens,
@@ -620,9 +590,8 @@ impl Workspace {
             .items_center()
             .pr(px(S2))
             .rounded(px(R_SM))
-            // The active row keeps room for them, so nothing shows through
-            // and they need no fade.
-            .when(!active, |el| el.pl(px(S20)).bg(fade(hover)))
+            .pl(px(S20))
+            .bg(fade(hover))
             .invisible()
             .group_hover(group, |s| s.visible())
             .children(toggle)
