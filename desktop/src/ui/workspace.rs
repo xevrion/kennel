@@ -1035,6 +1035,19 @@ impl Workspace {
 // taskbar, alt+tab or the overview cut a long title short, they cut off
 // the app's name, not the tab's. With more than one workspace, the one on
 // screen comes after the tab.
+// The KENNEL_DEMO step that draws the window as if another app were in
+// front. The demo steps exist only in debug builds (ui/demo.rs).
+fn demo_background() -> bool {
+    #[cfg(debug_assertions)]
+    {
+        super::demo::BACKGROUND.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        false
+    }
+}
+
 fn window_title(tab: Option<&str>, space: Option<&str>) -> String {
     let parts: Vec<&str> = tab.into_iter().chain(space).chain(["kennel"]).collect();
     parts.join(" — ")
@@ -1043,8 +1056,7 @@ fn window_title(tab: Option<&str>, space: Option<&str>) -> String {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
         super::style::fit_rem(window);
-        self.front = window.is_window_active()
-            && !super::demo::BACKGROUND.load(std::sync::atomic::Ordering::Relaxed);
+        self.front = window.is_window_active() && !demo_background();
         self.title_inset = crate::platform::window::title_inset(window);
         self.caption = Caption::of(window, cx);
         self.update_title(window);
