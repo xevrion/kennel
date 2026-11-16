@@ -380,7 +380,7 @@ fn gone_json(index: &Index, file: &Path, lines: Option<Lines>, gone: &[Gone]) ->
             let session = &index.sessions()[edit.session].session;
             json!({
                 "line": g.line,
-                "put_in": g.put,
+                "replaced_by": g.put,
                 "confidence": g.confidence.label(),
                 "text": g.lines.iter().map(|l| mask_line(l)).collect::<Vec<_>>(),
                 "agent": session.provider.label(),
@@ -540,7 +540,76 @@ pub(crate) fn iso(ms: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
+    use kennel::sessions;
+
     use super::*;
+
+    // A Claude transcript in a fake home that writes `file` whole as `v1`,
+    // then again as `v2`, with the file before it as Claude logs it.
+    fn written_twice(home: &Path, file: &Path, v1: &str, v2: &str) {
+        let cwd = file.parent().unwrap();
+        let tool = |id: &str, at: &str, content: &str| {
+            json!({"type": "assistant", "timestamp": at, "cwd": cwd,
+                "message": {"role": "assistant", "content": [{"type": "tool_use", "id": id,
+                "name": "Write", "input": {"file_path": file, "content": content}}]}})
+        };
+        let done = |id: &str, at: &str, outcome: Value| {
+            json!({"type": "user", "timestamp": at, "message": {"role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": id, "content": "ok"}]},
+                "toolUseResult": outcome})
+        };
+        let ask = |at: &str, text: &str| {
+            json!({"type": "user", "timestamp": at, "cwd": cwd,
+                "message": {"role": "user", "content": text}})
+        };
+        let lines = [
+            ask("2026-09-21T14:13:01.000Z", "write it"),
+            tool("w1", "2026-09-21T14:13:02.000Z", v1),
+            done(
+                "w1",
+                "2026-09-21T14:13:03.000Z",
+                json!({"type": "create", "filePath": file, "content": v1,
+                    "structuredPatch": [], "originalFile": null}),
+            ),
+            ask("2026-09-21T14:13:04.000Z", "rename two"),
+            tool("w2", "2026-09-21T14:13:05.000Z", v2),
+            done(
+                "w2",
+                "2026-09-21T14:13:06.000Z",
+                json!({"type": "update", "filePath": file, "content": v2,
+                    "structuredPatch": [], "originalFile": v1}),
+            ),
+        ];
+        let path = (home.join(".claude/projects"))
+            .join(sessions::project_name(cwd))
+            .join("aaaa-0001.jsonl");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text: Vec<String> = lines.iter().map(Value::to_string).collect();
+        fs::write(path, text.join("\n") + "\n").unwrap();
+    }
+
+    #[test]
+    fn the_json_names_the_lines_put_in_their_place_replaced_by() {
+        let home = tempfile::tempdir().unwrap();
+        let app = home.path().join("app");
+        fs::create_dir_all(&app).unwrap();
+        let app = kennel::platform::canonical(&app);
+        let file = app.join("a.py");
+        let (v1, v2) = ("one()\ntwo()\nthree()\n", "one()\nTWO()\nthree()\n");
+        written_twice(home.path(), &file, v1, v2);
+        fs::write(&file, v2).unwrap();
+        let roots = vec![Roots::home(home.path())];
+        let index = Index::build(&roots, &file, &Cache::default());
+        let gone = index.gone(&file).unwrap();
+        let removed = &gone_json(&index, &file, None, &gone)["removed"];
+        assert_eq!(removed.as_array().map(Vec::len), Some(1), "{removed}");
+        assert_eq!(removed[0]["replaced_by"], json!([2]));
+        assert_eq!(removed[0]["line"], json!(2));
+        assert_eq!(removed[0]["text"], json!(["two()"]));
+        assert!(removed[0].get("put_in").is_none());
+    }
 
     fn ask(line: &str) -> Result<Option<Ask>, String> {
         parse(line.split_whitespace().map(String::from))
