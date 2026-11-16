@@ -123,6 +123,96 @@ fn a_drop_shows_where_it_lands_and_never_breaks_a_limit() {
 }
 
 #[test]
+fn the_focus_keys_go_to_the_pane_that_way() {
+    // Big left beside two stacked: 0 | 1 over 2.
+    let big_left = [column(0.5, None), column(0.5, Some(0.5))];
+    assert_eq!(neighbor(&big_left, 0, Side::Right), Some(1));
+    assert_eq!(neighbor(&big_left, 1, Side::Left), Some(0));
+    assert_eq!(neighbor(&big_left, 2, Side::Left), Some(0));
+    assert_eq!(neighbor(&big_left, 1, Side::Down), Some(2));
+    assert_eq!(neighbor(&big_left, 2, Side::Up), Some(1));
+    // At the edge, nowhere.
+    assert_eq!(neighbor(&big_left, 0, Side::Left), None);
+    assert_eq!(neighbor(&big_left, 0, Side::Up), None);
+    assert_eq!(neighbor(&big_left, 2, Side::Down), None);
+    // A 2 by 2 grid whose columns split at different heights: right from
+    // the bottom left goes to the pane sharing most of its edge.
+    let grid = [column(0.5, Some(0.3)), column(0.5, Some(0.6))];
+    assert_eq!(neighbor(&grid, 1, Side::Right), Some(3));
+    assert_eq!(neighbor(&grid, 0, Side::Right), Some(2));
+    // One pane has no neighbors, and a place past the end none either.
+    assert_eq!(neighbor(&[], 0, Side::Right), None);
+    assert_eq!(neighbor(&big_left, 7, Side::Right), None);
+}
+
+#[test]
+fn dragging_a_line_keeps_every_pane_at_its_least_and_widths_whole() {
+    let mut three = vec![
+        column(1.0 / 3.0, None),
+        column(1.0 / 3.0, Some(0.5)),
+        column(1.0 / 3.0, None),
+    ];
+    assert_eq!(
+        lines(&three),
+        [Line::Between(0), Line::Between(1), Line::Across(1)]
+    );
+    drag_line(&mut three, Line::Between(0), 0.5, 0.1);
+    assert!((three[0].width - 0.5).abs() < 1e-5);
+    assert!((three[1].width - 1.0 / 6.0).abs() < 1e-5);
+    // Past the next column's least, it stops there.
+    drag_line(&mut three, Line::Between(0), 0.9, 0.1);
+    assert!((three[1].width - 0.1).abs() < 1e-5, "{three:?}");
+    let sum: f32 = three.iter().map(|c| c.width).sum();
+    assert!((sum - 1.0).abs() < 1e-5);
+    // Across a column, within the split's own range.
+    drag_line(&mut three, Line::Across(1), 0.99, 0.05);
+    assert_eq!(three[1].split, Some(0.9));
+    drag_line(&mut three, Line::Across(1), f32::NAN, 0.05);
+    assert_eq!(three[1].split, Some(0.9));
+    // A double click evens the two sides.
+    even_line(&mut three, Line::Between(0));
+    assert!((three[0].width - three[1].width).abs() < 1e-5);
+    even_line(&mut three, Line::Across(1));
+    assert_eq!(three[1].split, Some(0.5));
+    // A line that isn't there changes nothing.
+    let before = three.clone();
+    drag_line(&mut three, Line::Across(0), 0.2, 0.1);
+    drag_line(&mut three, Line::Between(2), 0.2, 0.1);
+    assert_eq!(three, before);
+}
+
+#[test]
+fn a_small_pane_area_shows_the_focused_column_or_pane() {
+    let grid = [column(0.5, Some(0.5)), column(0.5, Some(0.5))];
+    let places = |shown: Vec<(usize, Rect)>| shown.into_iter().map(|(p, _)| p).collect::<Vec<_>>();
+    // Room for all four.
+    assert_eq!(
+        places(fitted(&grid, 3, AREA, 360.0, 200.0, false)),
+        [0, 1, 2, 3]
+    );
+    // Too narrow for two columns: the focused one, at the full width.
+    let narrow = Rect { w: 600.0, ..AREA };
+    let shown = fitted(&grid, 3, narrow, 360.0, 200.0, false);
+    assert_eq!(places(shown.clone()), [2, 3]);
+    assert_eq!(shown[0].1.w, 600.0);
+    // Too short for two stacked: only the focused one of each column, or
+    // the top one where focus is elsewhere.
+    let short = Rect { h: 300.0, ..AREA };
+    assert_eq!(places(fitted(&grid, 3, short, 360.0, 200.0, false)), [0, 3]);
+    // Zoomed, the focused pane alone fills the area.
+    let zoomed = fitted(&grid, 2, AREA, 360.0, 200.0, true);
+    assert_eq!(zoomed, [(2, AREA)]);
+    // One pane is always shown, however small.
+    let tiny = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: 10.0,
+        h: 10.0,
+    };
+    assert_eq!(places(fitted(&[], 0, tiny, 360.0, 200.0, false)), [0]);
+}
+
+#[test]
 fn a_hand_edited_layout_is_tidied() {
     let parse = |json: &str| state::parse(json).unwrap();
     let tabs = |n: usize, extra: &dyn Fn(usize) -> String| {

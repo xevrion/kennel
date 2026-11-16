@@ -527,6 +527,179 @@ fn dropped<T: Clone + PartialEq>(layout: &Layout<T>, zone: Zone, dragged: &T) ->
     Some(after)
 }
 
+// ---- Moving between panes and resizing them ------------------------------
+
+fn overlap(a: f32, a_len: f32, b: f32, b_len: f32) -> f32 {
+    ((a + a_len).min(b + b_len) - a.max(b)).max(0.0)
+}
+
+// The pane next to `place` on `side`, where the focus keys go: of the panes
+// whose edge meets it on that side, the one that shares the most of that
+// edge with it, the first in reading order on a tie. None at the edge.
+pub fn neighbor(columns: &[Column], place: usize, side: Side) -> Option<usize> {
+    let unit = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: 1.0,
+        h: 1.0,
+    };
+    let rects = rects(columns, unit);
+    let from = *rects.get(place)?;
+    let meets = |a: f32, b: f32| (a - b).abs() < 1e-4;
+    let mut best: Option<(usize, f32)> = None;
+    for (i, r) in rects.iter().enumerate() {
+        let shared = match side {
+            Side::Left if meets(r.x + r.w, from.x) => overlap(r.y, r.h, from.y, from.h),
+            Side::Right if meets(from.x + from.w, r.x) => overlap(r.y, r.h, from.y, from.h),
+            Side::Up if meets(r.y + r.h, from.y) => overlap(r.x, r.w, from.x, from.w),
+            Side::Down if meets(from.y + from.h, r.y) => overlap(r.x, r.w, from.x, from.w),
+            _ => 0.0,
+        };
+        if i != place && shared > 1e-4 && best.is_none_or(|(_, most)| shared > most + 1e-4) {
+            best = Some((i, shared));
+        }
+    }
+    best.map(|(i, _)| i)
+}
+
+// A line between panes, which a divider drags: the one after column `n`,
+// or the one across column `n` between its two panes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Line {
+    Between(usize),
+    Across(usize),
+}
+
+// Every line of a layout, columns' first.
+pub fn lines(columns: &[Column]) -> Vec<Line> {
+    let n = columns.len();
+    let between = (0..n.saturating_sub(1)).map(Line::Between);
+    let across = (0..n)
+        .filter(|&c| columns[c].split.is_some())
+        .map(Line::Across);
+    between.chain(across).collect()
+}
+
+// Moves a line to `at`, a share of the pane area's width (between columns)
+// or height (across one) from its left or top, keeping every pane at least
+// `min` of it, or as near as the room allows. The widths still add up.
+pub fn drag_line(columns: &mut [Column], line: Line, at: f32, min: f32) {
+    if !at.is_finite() {
+        return;
+    }
+    match line {
+        Line::Between(c) if c + 1 < columns.len() => {
+            let start: f32 = columns[..c].iter().map(|c| c.width).sum();
+            let both = columns[c].width + columns[c + 1].width;
+            let min = min.min(both / 2.0);
+            let left = (at - start).clamp(min, both - min);
+            columns[c].width = left;
+            columns[c + 1].width = both - left;
+        }
+        Line::Across(c) if c < columns.len() && columns[c].split.is_some() => {
+            let low = min.clamp(SPLIT_MIN, 0.5);
+            let high = (1.0 - min).clamp(0.5, SPLIT_MAX);
+            columns[c].split = Some(at.clamp(low, high));
+        }
+        _ => {}
+    }
+}
+
+// A double click on a line: the panes either side of it even.
+pub fn even_line(columns: &mut [Column], line: Line) {
+    match line {
+        Line::Between(c) if c + 1 < columns.len() => {
+            let both = columns[c].width + columns[c + 1].width;
+            columns[c].width = both / 2.0;
+            columns[c + 1].width = both / 2.0;
+        }
+        Line::Across(c) if c < columns.len() && columns[c].split.is_some() => {
+            columns[c].split = Some(0.5);
+        }
+        _ => {}
+    }
+}
+
+// What a pane area of `area` shows: every pane, each at its rectangle,
+// when they all get at least `min_w` by `min_h`. Otherwise less, and the
+// saved layout stays as it is: too narrow, only the focused pane's column,
+// at the full width; a column too short for its two panes, only one of
+// them, the focused one where it is that column. `zoom` shows the focused
+// pane alone.
+pub fn fitted(
+    columns: &[Column],
+    focus: usize,
+    area: Rect,
+    min_w: f32,
+    min_h: f32,
+    zoom: bool,
+) -> Vec<(usize, Rect)> {
+    let all = rects(columns, area);
+    let focus = focus.min(all.len().saturating_sub(1));
+    if zoom {
+        return vec![(focus, area)];
+    }
+    let full = full(columns);
+    let narrow = full.iter().any(|c| c.width * area.w < min_w);
+    let (focus_column, _) = cell(columns, focus).unwrap_or((0, 0));
+    let mut out = Vec::new();
+    for (c, column) in full.iter().enumerate() {
+        if narrow && c != focus_column {
+            continue;
+        }
+        let (x, w) = if narrow {
+            (area.x, area.w)
+        } else {
+            let r = all[first_place(&full, c)];
+            (r.x, r.w)
+        };
+        let first = first_place(&full, c);
+        match column.split {
+            Some(split) if split * area.h >= min_h && (1.0 - split) * area.h >= min_h => {
+                let top = split * area.h;
+                out.push((
+                    first,
+                    Rect {
+                        x,
+                        y: area.y,
+                        w,
+                        h: top,
+                    },
+                ));
+                let below = Rect {
+                    x,
+                    y: area.y + top,
+                    w,
+                    h: area.h - top,
+                };
+                out.push((first + 1, below));
+            }
+            Some(_) => {
+                let shown = if focus == first + 1 { first + 1 } else { first };
+                out.push((
+                    shown,
+                    Rect {
+                        x,
+                        y: area.y,
+                        w,
+                        h: area.h,
+                    },
+                ));
+            }
+            None => out.push((
+                first,
+                Rect {
+                    x,
+                    y: area.y,
+                    w,
+                    h: area.h,
+                },
+            )),
+        }
+    }
+    out
+}
+
 // ---- Which workspace and pane each tab is in -----------------------------
 
 // What the workspace functions need of a tab: its spec. The desktop app's
