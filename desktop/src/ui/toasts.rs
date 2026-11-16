@@ -158,15 +158,27 @@ fn pushed_out(showing: &[Showing]) -> Option<u64> {
 }
 
 // Whether a new toast updates the newest one where it is instead of
-// stacking, each given as its text, note and whether it offers an action:
-// the same words again, or newer passing word after passing word. Passing
-// word that offers something, like "Continue in…" for a stopped tab
+// stacking, each given as its text, note and action: the same words again
+// offering the same thing, or newer passing word after passing word.
+// Passing word that offers something, like "Continue in…" for a stopped tab
 // (hand_off.rs), neither takes another's place nor gives up its own, or
-// its button would vanish or act on the wrong tab.
-fn merges(last: (&str, Note, bool), new: (&str, Note, bool)) -> bool {
+// its button would vanish or act on the wrong tab. Two untitled tabs in one
+// folder are named alike, so their offers can read the same.
+fn merges(last: (&str, Note, Option<&Act>), new: (&str, Note, Option<&Act>)) -> bool {
     let (last_text, last_note, last_act) = last;
     let (text, note, act) = new;
-    last_text == text || (note == Note::Info && last_note == Note::Info && !last_act && !act)
+    (last_text == text && same_act(last_act, act))
+        || (note == Note::Info && last_note == Note::Info && last_act.is_none() && act.is_none())
+}
+
+// Whether two actions do the same thing, so one button can stand for both.
+fn same_act(a: Option<&Act>, b: Option<&Act>) -> bool {
+    match (a, b) {
+        (None, None) | (Some(Act::Inbox), Some(Act::Inbox)) => true,
+        (Some(Act::HandOff(a)), Some(Act::HandOff(b))) => a == b,
+        (Some(Act::Sleep(a, p)), Some(Act::Sleep(b, q))) => (a, p) == (b, q),
+        _ => false,
+    }
 }
 
 // The stack, oldest first, so the newest sits at the bottom where the eye
@@ -201,8 +213,8 @@ impl Workspace {
     ) {
         if let Some(last) = self.toasts.list.iter_mut().rev().find(|t| !t.leaving)
             && merges(
-                (&last.text, last.note, last.act.is_some()),
-                (&text, note, act.is_some()),
+                (&last.text, last.note, last.act.as_ref()),
+                (&text, note, act.as_ref()),
             )
         {
             last.text = text;
@@ -692,18 +704,24 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
 
 #[cfg(test)]
 mod tests {
-    use super::{Note, Showing, merges, pushed_out, split};
+    use super::{Act, Note, Showing, merges, pushed_out, split};
 
     #[test]
     fn passing_word_never_replaces_an_offer_to_continue_elsewhere() {
-        let offer = ("api stopped at its usage limit", Note::Info, true);
-        let other = ("web stopped at its usage limit", Note::Info, true);
-        let word = ("Font size 14", Note::Info, false);
+        let (a, b) = (Act::HandOff(1), Act::HandOff(2));
+        let offer = ("api stopped at its usage limit", Note::Info, Some(&a));
+        let other = ("web stopped at its usage limit", Note::Info, Some(&b));
+        let word = ("Font size 14", Note::Info, None);
         assert!(!merges(offer, word));
         assert!(!merges(offer, other));
         assert!(!merges(word, offer));
+        // Two untitled tabs in one folder stop with the same words.
+        let twin = ("api stopped at its usage limit", Note::Info, Some(&b));
+        assert!(!merges(offer, twin));
+        // The same tab's offer again still updates in place.
+        assert!(merges(offer, offer));
         // Plain passing word still updates in place.
-        assert!(merges(word, ("Font size 15", Note::Info, false)));
+        assert!(merges(word, ("Font size 15", Note::Info, None)));
     }
 
     fn showing(list: &[(u64, bool, bool)]) -> Vec<Showing> {
