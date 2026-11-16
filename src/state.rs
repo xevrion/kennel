@@ -348,6 +348,32 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
     }
 }
 
+// The lock, for a kennel starting: tried again for a moment before another
+// kennel is taken to hold it, since `kennel-desktop tabs` and the like look
+// at it (held) for an instant, and a status bar runs those every few
+// seconds.
+pub fn lock_at_start(dir: &Path) -> io::Result<Option<Lock>> {
+    for _ in 0..5 {
+        if let Some(lock) = lock(dir)? {
+            return Ok(Some(lock));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    lock(dir)
+}
+
+// Whether a kennel holds the lock, found without taking it: a shared lock
+// keeps a starting kennel out only for as long as this takes, and no file
+// is touched. The lock file must be there already.
+pub fn held(dir: &Path) -> io::Result<bool> {
+    let file = File::open(dir.join("lock"))?;
+    match file.try_lock_shared() {
+        Ok(()) => Ok(false),
+        Err(TryLockError::WouldBlock) => Ok(true),
+        Err(TryLockError::Error(err)) => Err(err),
+    }
+}
+
 // Older kennels made the state folder and its files with the umask, often
 // readable by everyone. The folder and kennel's own files in it (each .json,
 // and the .bad and .tmp copies beside them) become yours alone; anything
@@ -900,6 +926,26 @@ mod tests {
         assert!(lock(tmp.path()).unwrap().is_none());
         drop(first);
         assert!(lock(tmp.path()).unwrap().is_some());
+    }
+
+    #[test]
+    fn looking_at_the_lock_never_keeps_a_starting_kennel_out() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        drop(lock(&dir).unwrap());
+        assert!(!held(&dir).unwrap());
+        // A probe that holds the lock for a moment as kennel starts.
+        let probe = lock(&dir).unwrap().unwrap();
+        let let_go = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            drop(probe);
+        });
+        let started = lock_at_start(&dir).unwrap();
+        let_go.join().unwrap();
+        assert!(started.is_some());
+        assert!(held(&dir).unwrap());
+        // Held by another kennel for good, it still says so.
+        assert!(lock_at_start(&dir).unwrap().is_none());
     }
 
     // The system's own folder is platform::state_dir, tested there.

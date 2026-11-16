@@ -279,7 +279,7 @@ fn main() -> ExitCode {
     };
 
     let state_dir = state::dir();
-    let lock = match state::lock(&state_dir) {
+    let lock = match state::lock_at_start(&state_dir) {
         Ok(lock) => lock,
         Err(err) => {
             console::attach_parent_console();
@@ -409,12 +409,12 @@ fn quit(force: bool) -> ExitCode {
         eprintln!("kennel is not running");
         return ExitCode::SUCCESS;
     }
-    match state::lock(&state_dir) {
-        Ok(Some(_)) => {
+    match state::held(&state_dir) {
+        Ok(false) => {
             eprintln!("kennel is not running");
             return ExitCode::SUCCESS;
         }
-        Ok(None) => {}
+        Ok(true) => {}
         Err(err) => {
             eprintln!(
                 "kennel-desktop: could not lock {}: {err}",
@@ -481,7 +481,7 @@ fn quit(force: bool) -> ExitCode {
 fn gone(state_dir: &Path) -> bool {
     let start = Instant::now();
     while start.elapsed() < QUIT_WAIT {
-        if let Ok(Some(_)) = state::lock(state_dir) {
+        if let Ok(false) = state::held(state_dir) {
             return true;
         }
         std::thread::sleep(Duration::from_millis(50));

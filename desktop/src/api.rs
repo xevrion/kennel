@@ -398,9 +398,9 @@ fn not_answering(dir: &Path) -> Result<State, ExitCode> {
     if !dir.join("lock").exists() {
         return Ok(State::Asleep);
     }
-    match state::lock(dir) {
-        Ok(Some(_)) => Ok(State::Asleep),
-        Ok(None) => Ok(State::Unknown),
+    match state::held(dir) {
+        Ok(false) => Ok(State::Asleep),
+        Ok(true) => Ok(State::Unknown),
         Err(err) => {
             eprintln!("kennel-desktop: could not lock {}: {err}", dir.display());
             Err(ExitCode::FAILURE)
