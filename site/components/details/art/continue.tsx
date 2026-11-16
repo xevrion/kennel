@@ -85,8 +85,10 @@ export function ContinueArt() {
             claude
           </tspan>
         </text>
-        <text x={0} y={24} fontSize={7} fill="var(--k-muted)">
-          {handed ? "continued in codex" : "at its limit · resets 14:00"}
+        {/* The tab's "Continue at" mark: armed (in the accent) until its task
+            goes on in the codex tab, then only offered. */}
+        <text x={0} y={24} fontSize={7} fill={handed ? "var(--k-muted)" : "var(--k-accent)"}>
+          {handed ? "Continue at 2pm" : "Continues at 2pm"}
         </text>
       </g>
 
