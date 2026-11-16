@@ -1177,7 +1177,9 @@ before it is built.
       with `images` or `local_images`, and claude as a user record with
       only an image block, as the fixtures guess (a prompt that is only
       another kind of attachment, such as a PDF, starts no turn of its
-      own, so its answer is joined to the turn before's); whether
+      own, so its answer is joined to the turn before's); that a tab
+      waiting for your approval reports itself blocked only mid-turn, as
+      the copy assumes when it gives the turn before's answer; whether
       `shift+cmd+y` reaches kennel on a Mac with the Stickies service on,
       and `ctrl+shift+insert` on Windows.
 - [ ] **Pick the account per tab** (M): Start one tab on your work account

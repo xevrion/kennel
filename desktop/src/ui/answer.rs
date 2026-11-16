@@ -49,7 +49,7 @@ impl Workspace {
             return;
         }
         let provider = tab.spec.provider;
-        let working = tab.activity == Activity::Working;
+        let working = mid_turn(tab.activity);
         let Some(session) = tab.spec.session.clone() else {
             self.toast(nothing(provider), false, cx);
             return;
@@ -68,7 +68,7 @@ impl Workspace {
             .kennel
             .tabs
             .iter()
-            .filter(|t| t.activity == Activity::Working && t.spec.provider == session.provider)
+            .filter(|t| mid_turn(t.activity) && t.spec.provider == session.provider)
             .filter_map(|t| {
                 let id = t.spec.session.clone()?;
                 Some((self.kennel.roots(t.spec.folder.as_deref()), id))
@@ -87,41 +87,60 @@ impl Workspace {
         busy: Vec<(Roots, String)>,
         cx: &mut Context<Self>,
     ) {
+        // A long transcript can take a while to read; pressing again
+        // meanwhile would only start the same read beside it.
+        if self.reading_answer {
+            return;
+        }
+        self.reading_answer = true;
         cx.spawn(async move |this, cx| {
             let found = cx
-                .background_spawn(async move {
-                    let path = match from {
-                        From::Tab(roots, session) => {
-                            let Some(path) = turn::transcript(&roots, provider, &session) else {
-                                return Found::Nothing;
-                            };
-                            path
-                        }
-                        // The picker and the library list what they found
-                        // when they opened; it may have been deleted since.
-                        From::File(path) if !path.is_file() => return Found::Gone,
-                        From::File(path) => path,
-                    };
-                    let working = working || written_by(&path, &busy, provider);
-                    match facts::last_answer(provider, &path, &AtomicBool::new(false), working) {
-                        Some(answer) => Found::Answer(answer),
-                        None => Found::Nothing,
-                    }
-                })
+                .background_spawn(async move { find(provider, from, working, &busy) })
                 .await;
-            let _ = this.update(cx, |this, cx| match found {
-                Found::Answer(answer) => {
-                    cx.write_to_clipboard(ClipboardItem::new_string(answer.text.clone()));
-                    this.done(copied(provider, &answer), cx);
+            let _ = this.update(cx, |this, cx| {
+                this.reading_answer = false;
+                match found {
+                    Found::Answer(answer) => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(answer.text.clone()));
+                        this.done(copied(provider, &answer), cx);
+                    }
+                    Found::Nothing => this.toast(nothing(provider), false, cx),
+                    Found::Gone => this.toast(GONE.into(), false, cx),
                 }
-                Found::Nothing => this.toast(nothing(provider), false, cx),
-                Found::Gone => this.toast(GONE.into(), false, cx),
             });
         })
         .detach();
     }
 }
 
+// A turn is still going while the agent works, and also while it waits for
+// you to approve a tool call: its answer isn't written yet either way.
+fn mid_turn(activity: Activity) -> bool {
+    matches!(activity, Activity::Working | Activity::Blocked)
+}
+
+// What `read_answer` copies, read off the UI thread.
+fn find(provider: Provider, from: From, working: bool, busy: &[(Roots, String)]) -> Found {
+    let path = match from {
+        From::Tab(roots, session) => {
+            let Some(path) = turn::transcript(&roots, provider, &session) else {
+                return Found::Nothing;
+            };
+            path
+        }
+        // The picker and the library list what they found when they
+        // opened; it may have been deleted since.
+        From::File(path) if !path.is_file() => return Found::Gone,
+        From::File(path) => path,
+    };
+    let working = working || written_by(&path, busy, provider);
+    match facts::last_answer(provider, &path, &AtomicBool::new(false), working) {
+        Some(answer) => Found::Answer(answer),
+        None => Found::Nothing,
+    }
+}
+
+#[derive(Debug, PartialEq)]
 enum Found {
     Answer(Answer),
     // No turn has answered yet, or the tab's transcript isn't written yet.
@@ -163,7 +182,9 @@ mod tests {
 
     use kennel::launch::Roots;
 
-    use super::{Answer, Provider, copied, nothing, written_by};
+    use kennel::term::Activity;
+
+    use super::{Answer, Found, From, Provider, copied, find, mid_turn, nothing, written_by};
 
     fn answer(text: &str, earlier_turn: bool) -> Answer {
         Answer {
@@ -171,6 +192,57 @@ mod tests {
             at: None,
             earlier_turn,
         }
+    }
+
+    #[test]
+    fn a_tab_waiting_for_your_approval_is_still_in_its_turn() {
+        assert!(mid_turn(Activity::Working));
+        assert!(mid_turn(Activity::Blocked));
+        assert!(!mid_turn(Activity::Idle));
+    }
+
+    #[test]
+    fn a_session_listed_and_then_deleted_says_it_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gone.jsonl");
+        let found = find(Provider::Claude, From::File(path), false, &[]);
+        assert_eq!(found, Found::Gone);
+    }
+
+    #[test]
+    fn a_session_a_tab_at_work_writes_gives_the_turn_before() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join(".claude/projects/-home-me-proj");
+        fs::create_dir_all(&dir).unwrap();
+        let id = "0b5a8a5e-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
+        let path = dir.join(format!("{id}.jsonl"));
+        let user = |text: &str| {
+            format!(r#"{{"type":"user","sessionId":"{id}","message":{{"content":"{text}"}}}}"#)
+        };
+        let said = |text: &str| {
+            format!(
+                r#"{{"type":"assistant","sessionId":"{id}","message":{{"content":[{{"type":"text","text":"{text}"}}]}}}}"#
+            )
+        };
+        let lines = [
+            user("first"),
+            said("First answer."),
+            user("second"),
+            said("Looking."),
+        ];
+        fs::write(&path, lines.join("\n") + "\n").unwrap();
+        let file = || From::File(path.clone());
+        // No tab at work on it: the narration is the last answer.
+        let Found::Answer(a) = find(Provider::Claude, file(), false, &[]) else {
+            panic!("no answer");
+        };
+        assert_eq!((a.text.as_str(), a.earlier_turn), ("Looking.", false));
+        // A tab at work writes it: the turn before's answer.
+        let busy = vec![(Roots::home(home.path()), id.to_string())];
+        let Found::Answer(a) = find(Provider::Claude, file(), false, &busy) else {
+            panic!("no answer");
+        };
+        assert_eq!((a.text.as_str(), a.earlier_turn), ("First answer.", true));
     }
 
     #[test]

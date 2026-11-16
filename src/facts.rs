@@ -1534,6 +1534,14 @@ mod tests {
                     {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}
                 ]}
             ]}}),
+            // And one that is a screenshot with a caption.
+            claude_tool("Screenshot", "2026-10-17T10:00:05.500Z"),
+            json!({"type": "user", "timestamp": "2026-10-17T10:00:05.700Z", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "t1", "content": [
+                    {"type": "text", "text": "Captured the window"},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}
+                ]}
+            ]}}),
             claude_text("Done.", "2026-10-17T10:00:06.000Z"),
         ];
         let path = write(dir.path(), "s.jsonl", &lines);

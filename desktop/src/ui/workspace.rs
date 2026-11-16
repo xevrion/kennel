@@ -218,6 +218,9 @@ pub struct Workspace {
     // A key was pressed since kennel started; the pick-up offer then stays
     // away, as you are already at work.
     pub(super) typed: bool,
+    // A "Copy answer" read is under way off the UI thread (ui/answer.rs);
+    // pressing the key again meanwhile starts no second read.
+    pub(super) reading_answer: bool,
     // The pick-up offer, made while the window was in the background, until
     // you come to it.
     pub(super) waiting_offer: Option<PickUp>,
@@ -391,6 +394,7 @@ impl Workspace {
             cut_left: Vec::new(),
             asks: HashMap::new(),
             typed: false,
+            reading_answer: false,
             waiting_offer: None,
             keeper,
             keeping: None,
