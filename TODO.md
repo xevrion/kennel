@@ -556,7 +556,14 @@ checked 2026-10-20)
       shadow on those sides; the window buttons follow GNOME's layout
       (`gsettings set org.gnome.desktop.wm.preferences button-layout
       'close:'` puts close at the sidebar header's start, where it takes
-      the "kennel" wordmark's place), show restore while maximized, and
+      the "kennel" wordmark's place; with `'close,minimize,maximize:'`
+      the three cost about 40 px more than the wordmark, so the header
+      drops "awake" below 284 px, the new folder button below 240 and the
+      count below 212, and with two buttons the same 10 px later: check
+      that "Hide sidebar" and "New tab" never slide under the pane at
+      200 px, 264 px and between, with 10 or more awake, and that the
+      wordmark's 42 px, which the budget assumes, is about right), show
+      restore while maximized, and
       have a hover and a press; tab reaches each window button with its
       round ring whole (2 px between them), and enter or space works it;
       a right click on either header's empty part opens the window menu,

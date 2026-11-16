@@ -12,7 +12,7 @@ use super::controls::{
 };
 use super::marks::{self, Shape};
 use super::motion::{CLOSE, Enter, OPEN};
-use super::pane::window_buttons;
+use super::pane::{window_buttons, window_buttons_width};
 use super::style::px;
 use super::style::{
     H_FOLDER_ROW, H_PANE_HEADER, H_TAB_ROW, ICON, ICON_SM, R_SM, S2, S4, S6, S8, S12, Type,
@@ -67,6 +67,47 @@ const QUIT_ROOM: f32 = 28.;
 // Below this the header has room for the awake count's number only. The
 // inbox button took 28 px of what was 232 px.
 const AWAKE_WORD_FROM: f32 = 244.;
+// About how wide "kennel" is in the header's type. Window buttons kennel
+// draws at the header's start take its place, and the header's budget
+// counts what they take beyond it (start_extra).
+const WORDMARK: f32 = 42.;
+// An icon button's hit area, what the header gives up first when window
+// buttons at its start leave it no room.
+const HEADER_BUTTON: f32 = 28.;
+
+// What the sidebar's header has room for beside its window buttons and its
+// inbox, new tab and hide buttons, which always show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct HeaderFit {
+    word: bool,
+    count: bool,
+    new_folder: bool,
+}
+
+// How much wider the window buttons at the header's start, with their
+// padding and the gap after them, are than the wordmark they replace: none
+// for one, about 10 px for two and 40 for three.
+fn start_extra(buttons: usize) -> f32 {
+    if buttons == 0 {
+        return 0.;
+    }
+    (S6 + window_buttons_width(buttons) + S8 - (EDGE_X + WORDMARK)).max(0.)
+}
+
+// The header fits the wordmark, the count and every button from
+// MIN_WIDTH, and the word too from AWAKE_WORD_FROM. Window buttons at its
+// start move both on by start_extra; under that the new folder button
+// goes first (it has a key, and a tab's menu moves tabs into a new one),
+// then the count (the usage key still opens what it does), so nothing slides under the pane.
+fn header_fit(width: f32, start_buttons: usize) -> HeaderFit {
+    let extra = start_extra(start_buttons);
+    let all = MIN_WIDTH + extra;
+    HeaderFit {
+        word: width >= AWAKE_WORD_FROM + extra,
+        count: width >= all - HEADER_BUTTON,
+        new_folder: width >= all,
+    }
+}
 
 // How long ctrl is held on its own before the rows show their numbers: long
 // enough that ctrl+c and ctrl+1 never flash them.
@@ -754,6 +795,7 @@ impl Workspace {
         let lights = self.title_inset > Pixels::ZERO;
         let start = &self.caption.start;
         let wordmark_shown = !lights && start.is_empty();
+        let fit = header_fit(self.sidebar.width, start.len());
         div()
             .flex()
             .flex_none()
@@ -791,11 +833,10 @@ impl Workspace {
                 )
             })
             // While tabs are selected, how many takes the awake count's place.
-            .when(!self.selection.is_empty(), |el| {
-                let words = self.sidebar.width >= AWAKE_WORD_FROM;
-                el.child(self.render_selected_count(words, t, cx))
+            .when(fit.count && !self.selection.is_empty(), |el| {
+                el.child(self.render_selected_count(fit.word, t, cx))
             })
-            .when(total > 0 && self.selection.is_empty(), |el| {
+            .when(fit.count && total > 0 && self.selection.is_empty(), |el| {
                 // How many tabs cost memory right now; a click shows what
                 // they cost, the usage limits and a way to sleep idle tabs.
                 let (hover, pressed) = (t.hover, t.pressed);
@@ -831,30 +872,30 @@ impl Workspace {
                                 .items_baseline()
                                 .gap(px(S4))
                                 .child(div().typ(Type::Mono).child(awake.to_string()))
-                                .when(self.sidebar.width >= AWAKE_WORD_FROM, |el| {
-                                    el.child("awake")
-                                }),
+                                .when(fit.word, |el| el.child("awake")),
                         ),
                 )
             })
             .child(drag_area("sidebar-drag").flex_1().h_full())
             .child(self.render_inbox_button(t, cx))
-            .child(
-                icon_button_tinted(
-                    "sidebar-new-folder",
-                    assets::FOLDER_PLUS,
-                    "New folder",
-                    buttons,
-                    t,
+            .when(fit.new_folder, |el| {
+                el.child(
+                    icon_button_tinted(
+                        "sidebar-new-folder",
+                        assets::FOLDER_PLUS,
+                        "New folder",
+                        buttons,
+                        t,
+                    )
+                    .tooltip(action_tooltip("New folder", "new-folder"))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.overlay.is_none() {
+                            this.make_folder(&[], window, cx);
+                        }
+                    })),
                 )
-                .tooltip(action_tooltip("New folder", "new-folder"))
-                .tooltip_show_delay(TOOLTIP_DELAY)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    if this.overlay.is_none() {
-                        this.make_folder(&[], window, cx);
-                    }
-                })),
-            )
+            })
             .child(
                 icon_button_tinted("sidebar-new", IconName::Plus.path(), "New tab", buttons, t)
                     .tooltip(action_tooltip("New tab", "new-tab"))
@@ -1328,4 +1369,108 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
             this.sidebar.scroll_page(down);
             cx.notify();
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    // Not super::*: that brings in GPUI's own test attribute.
+    use super::{
+        AWAKE_WORD_FROM, DEFAULT_WIDTH, HEADER_BUTTON, HeaderFit, MAX_WIDTH, MIN_WIDTH, header_fit,
+        start_extra,
+    };
+
+    // The awake count's pill with two digits and no word, and its word with
+    // the gap before it, as header_fit's budget has them.
+    const COUNT_ROOM: f32 = 30.;
+    const WORD_ROOM: f32 = AWAKE_WORD_FROM - MIN_WIDTH;
+
+    fn needs(fit: HeaderFit, start_buttons: usize) -> f32 {
+        let mut needs = MIN_WIDTH + start_extra(start_buttons);
+        if fit.word {
+            needs += WORD_ROOM;
+        }
+        if !fit.count {
+            needs -= COUNT_ROOM;
+        }
+        if !fit.new_folder {
+            needs -= HEADER_BUTTON;
+        }
+        needs
+    }
+
+    #[test]
+    fn window_buttons_at_the_start_cost_what_they_take_beyond_the_wordmark() {
+        assert_eq!(start_extra(0), 0.);
+        assert_eq!(start_extra(1), 0.);
+        assert_eq!(start_extra(2), 10.);
+        assert_eq!(start_extra(3), 40.);
+    }
+
+    #[test]
+    fn the_sidebar_header_never_holds_more_than_it_has_room_for() {
+        for buttons in 0..=3 {
+            let mut width = MIN_WIDTH;
+            while width <= MAX_WIDTH {
+                let fit = header_fit(width, buttons);
+                assert!(
+                    needs(fit, buttons) <= width,
+                    "{buttons} buttons at {width} px: {fit:?}"
+                );
+                // The count goes last, after the word and the button.
+                if !fit.count {
+                    assert!(!fit.new_folder && !fit.word);
+                }
+                width += 1.;
+            }
+        }
+    }
+
+    #[test]
+    fn without_window_buttons_at_the_start_the_header_is_as_it_was() {
+        for buttons in 0..=1 {
+            let narrow = header_fit(MIN_WIDTH, buttons);
+            assert_eq!(
+                narrow,
+                HeaderFit {
+                    word: false,
+                    count: true,
+                    new_folder: true
+                }
+            );
+            assert!(header_fit(AWAKE_WORD_FROM, buttons).word);
+            assert!(!header_fit(AWAKE_WORD_FROM - 1., buttons).word);
+        }
+    }
+
+    #[test]
+    fn three_window_buttons_at_the_start_give_up_the_word_then_a_button_then_the_count() {
+        let default = header_fit(DEFAULT_WIDTH, 3);
+        assert_eq!(
+            default,
+            HeaderFit {
+                word: false,
+                count: true,
+                new_folder: true
+            }
+        );
+        let narrow = header_fit(220., 3);
+        assert_eq!(
+            narrow,
+            HeaderFit {
+                word: false,
+                count: true,
+                new_folder: false
+            }
+        );
+        let narrowest = header_fit(MIN_WIDTH, 3);
+        assert_eq!(
+            narrowest,
+            HeaderFit {
+                word: false,
+                count: false,
+                new_folder: false
+            }
+        );
+        assert!(header_fit(AWAKE_WORD_FROM + 40., 3).word);
+    }
 }
