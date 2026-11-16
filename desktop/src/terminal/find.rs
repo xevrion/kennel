@@ -15,7 +15,7 @@ use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kennel::term::{FIND_LIMIT, Found, Match, SCROLLBACK, find_query};
+use kennel::term::{FIND_LIMIT, Found, Match, SCROLLBACK, Screen, find_query};
 
 use super::TerminalView;
 use crate::ui::controls::{
@@ -210,9 +210,7 @@ impl TerminalView {
 
     // The picker's search inside found `query` in this tab: the bar opens
     // with the query typed and that match current, scrolled into view.
-    // Output since may have pushed it up, and it is looked for where it is
-    // now; once the scrollback is full nothing tells how far, and the
-    // nearest match above where it was is current.
+    // Output since may have pushed it up; see moved_since.
     pub fn open_at(
         &mut self,
         query: &str,
@@ -220,7 +218,7 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let at = moved_since(found.at, found.mark, self.scroll_mark());
+        let at = moved_since(&self.screen, query, found);
         self.open_find(&OpenFind, window, cx);
         if let Some(find) = &self.find {
             let query = query.to_string();
@@ -540,13 +538,28 @@ fn pushed(before: (usize, usize), after: (usize, usize)) -> Option<usize> {
     }
 }
 
-// Where text that was at `at` with the scroll_mark `then` is with the mark
-// `now`, when that is known, or `at` when it isn't.
-fn moved_since(at: Point, then: (usize, usize), now: (usize, usize)) -> Point {
-    match pushed(then, now) {
-        Some(lines) => Point::new(at.line - lines as i32, at.column),
-        None => at,
-    }
+// Where the match `found` is now. Output only ever moves it up, by what
+// pushed tells while the scrollback has room. Once the scrollback is full
+// nothing tells how far, so the newest match at or above that point whose
+// line reads as it did is the one; with none left it stays where it was.
+fn moved_since(screen: &Screen, query: &str, found: &Found) -> Point {
+    let grid = screen.grid();
+    let now = (grid.display_offset(), grid.history_size());
+    let at = match pushed(found.mark, now) {
+        Some(lines) => Point::new(found.at.line - lines as i32, found.at.column),
+        None => found.at,
+    };
+    let Some(mut regex) = find_query(query) else {
+        return at;
+    };
+    screen
+        .find(&mut regex)
+        .iter()
+        .rev()
+        .map(|found| *found.start())
+        .filter(|start| *start <= at)
+        .find(|start| screen.line_at(start.line) == found.line)
+        .unwrap_or(at)
 }
 
 // One match older (up) or newer (down), wrapping at either end.
@@ -627,18 +640,22 @@ mod tests {
         FIND_LIMIT, Hit, Line, Match, Point, SCROLLBACK, SHAKE, SHAKE_PX, count, hits, moved_since,
         nearest, pushed, shake_offset, step,
     };
-    use alacritty_terminal::grid::Dimensions;
     use alacritty_terminal::index::Column;
     use kennel::term::{Colors, Rgb, Screen, find_query, search_query};
 
-    #[test]
-    fn a_line_picked_in_search_inside_stays_the_one_found_after_more_output() {
+    // Prints a dev server's errors after `before` lines of requests, picks
+    // the oldest error as search inside would, prints four more requests,
+    // and gives the picked match and where find's current match starts.
+    fn pick_then_print(before: usize) -> (Point, Point) {
         let black = Rgb { r: 0, g: 0, b: 0 };
         let colors = Colors {
             fg: black,
             bg: black,
         };
         let mut screen = Screen::new(40, 5);
+        for _ in 0..before {
+            screen.feed(b"GET / 200\r\n", &colors);
+        }
         for line in [
             "error: EADDRINUSE",
             "ok",
@@ -655,12 +672,25 @@ mod tests {
         for _ in 0..4 {
             screen.feed(b"GET / 200\r\n", &colors);
         }
-        let grid = screen.grid();
-        let now = (grid.display_offset(), grid.history_size());
         let matches = screen.find(&mut find_query("error").unwrap());
-        let current = nearest(&matches, moved_since(picked.at, picked.mark, now)).unwrap();
-        assert_eq!(*matches[current].start(), *matches[0].start());
-        assert_eq!(matches[current].start().line, picked.at.line - 4);
+        let current = nearest(&matches, moved_since(&screen, "error", &picked)).unwrap();
+        assert_eq!(
+            screen.line_at(matches[current].start().line),
+            "error: EADDRINUSE"
+        );
+        (picked.at, *matches[current].start())
+    }
+
+    #[test]
+    fn a_line_picked_in_search_inside_stays_the_one_found_after_more_output() {
+        let (picked, current) = pick_then_print(0);
+        assert_eq!(current.line, picked.line - 4);
+    }
+
+    #[test]
+    fn a_line_picked_in_a_full_scrollback_stays_the_one_found_after_more_output() {
+        let (picked, current) = pick_then_print(SCROLLBACK + 10);
+        assert_eq!(current.line, picked.line - 4);
     }
 
     fn at(line: i32, col: usize) -> Point {

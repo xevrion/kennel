@@ -355,6 +355,7 @@ impl Screen {
             let rows = self.line_rows(row);
             seen = Some(rows);
             let (text, cells) = self.line_text(rows);
+            let line = text.trim().to_string();
             let start = cells.iter().find(|(p, _)| p >= at.start());
             let end = cells.iter().rev().find(|(p, _)| p <= at.end());
             let (Some(&(point, start)), Some(&(_, end))) = (start, end) else {
@@ -370,9 +371,17 @@ impl Screen {
                 row: (point.line.0 - grid.topmost_line().0) as usize + 1,
                 hit: search::snippet(text, start - shift..end - shift),
                 mark: (grid.display_offset(), grid.history_size()),
+                line,
             });
         }
         found
+    }
+
+    // The text of the line a row is part of, following the rows it wraps
+    // from and onto, without the indent and the padding to the edge: what
+    // Found's `line` holds.
+    pub fn line_at(&self, row: Line) -> String {
+        self.line_text(self.line_rows(row)).0.trim().to_string()
     }
 
     // The first and last rows of the logical line a row is part of, following
@@ -726,6 +735,9 @@ pub struct Found {
     // history lines), to tell later how far output has moved `at` (see
     // open_at in the desktop app's terminal/find.rs).
     pub mark: (usize, usize),
+    // The whole line, as line_at gives it, to know it again once the
+    // scrollback is full and `mark` can't tell how far it moved.
+    pub line: String,
 }
 
 // The regex that matches `text` and nothing else: every char with a meaning
