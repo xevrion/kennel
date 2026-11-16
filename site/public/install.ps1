@@ -47,13 +47,24 @@ $console = Get-Process -Name "OpenConsole" -ErrorAction SilentlyContinue |
 if ($console) { Fail "a tab of kennel's is still closing (OpenConsole.exe). Wait a moment, then run this again." }
 
 # A run that stopped halfway can leave the old copy aside as kennel.old-*.
-# If it never came back, it goes back now; any other one is spare.
+# If no working copy is in its place, it goes back now; any other one is spare.
 $programs = Split-Path $dir
 $aside = @(Get-ChildItem -Directory -Path $programs -Filter "kennel.old-*" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
-if ($aside.Count -gt 0 -and -not (Test-Path $dir)) {
+if ($aside.Count -gt 0 -and -not (Test-Path (Join-Path $dir "kennel-desktop.exe"))) {
+    # A folder there without kennel-desktop.exe is a half-made copy from a
+    # move that failed and couldn't be cleared, so it goes aside as
+    # kennel.half-* to be deleted below.
+    if (Test-Path $dir) {
+        try {
+            Rename-Item -Path $dir -NewName ("kennel.half-" + [Guid]::NewGuid())
+        } catch {
+            Fail "the last install stopped halfway and a file in $dir is in use: $_. Your old kennel is at $($aside[0].FullName)."
+        }
+    }
     Rename-Item -Path $aside[0].FullName -NewName (Split-Path $dir -Leaf)
     $aside = @($aside | Select-Object -Skip 1)
 }
+$aside += @(Get-ChildItem -Directory -Path $programs -Filter "kennel.half-*" -ErrorAction SilentlyContinue)
 $aside | ForEach-Object { Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue }
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("kennel-" + [Guid]::NewGuid())
@@ -99,7 +110,15 @@ try {
         $why = $_
         # A move between drives copies, and can stop partway.
         if (Test-Path $dir) { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue }
-        if (Test-Path $old) { Rename-Item -Path $old -NewName (Split-Path $dir -Leaf) }
+        if (Test-Path $old) {
+            try {
+                Rename-Item -Path $old -NewName (Split-Path $dir -Leaf)
+            } catch {
+                # The half-made copy couldn't be cleared, so the old one
+                # can't go back yet; the next run of this puts it back.
+                Fail "couldn't put the new kennel in place: $why. Your old kennel is at $old; run this again to put it back."
+            }
+        }
         Fail "couldn't put the new kennel in place: $why. Your old one is untouched."
     }
     if (Test-Path $old) { Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue }
