@@ -39,6 +39,9 @@ use crate::procs;
 pub struct HandOff {
     pub places: Places,
     pub brief: Entity<TextareaState>,
+    // The tab that has the session, if one does: once the new tab takes
+    // the task, it no longer continues it at its limit's reset.
+    pub from_tab: Option<u64>,
     // Enter in the brief opens the tab; shift+enter makes a new line.
     _enter: Subscription,
 }
@@ -68,12 +71,14 @@ impl Places {
         }
     }
 
-    // Once the dialog knows what is on PATH: only the places whose agent is
-    // there stay, the chosen one if it can. Returns the agent to run.
-    pub fn retarget(&mut self, missing: &[Program]) -> Option<Provider> {
+    // Once it is known which places' agent is on the PATH of the folder it
+    // would run in (`there`, one for each place): only those stay, the
+    // chosen one if it can. Returns the agent to run.
+    pub fn retarget(&mut self, there: &[bool]) -> Option<Provider> {
         let chosen = self.target().cloned();
+        let mut keep = there.iter();
         self.targets
-            .retain(|t| !missing.contains(&Program::Builtin(t.provider)));
+            .retain(|_| keep.next().copied().unwrap_or(false));
         self.chosen = chosen
             .and_then(|c| self.targets.iter().position(|t| *t == c))
             .unwrap_or(0);
@@ -85,6 +90,8 @@ impl Places {
 // looked up when it is read, off the UI thread.
 #[derive(Clone)]
 struct Source {
+    // The tab that has the session, if any.
+    tab: Option<u64>,
     provider: Provider,
     session: Option<String>,
     transcript: Option<PathBuf>,
@@ -150,7 +157,11 @@ impl Workspace {
         }
         let folder = self.kennel.folder_for(session, None);
         let roots = self.kennel.roots(folder.as_deref()).at(&session.cwd);
+        let tab = self.kennel.tabs.iter().find(|t| {
+            t.spec.provider == session.provider && t.spec.session.as_ref() == Some(&session.id)
+        });
         let source = Source {
+            tab: tab.map(|t| t.id),
             provider: session.provider,
             session: Some(session.id.clone()),
             transcript: Some(session.path.clone()),
@@ -167,6 +178,7 @@ impl Workspace {
         let folder = tab.spec.folder.clone();
         let roots = self.kennel.roots(folder.as_deref()).at(&tab.spec.cwd);
         Some(Source {
+            tab: Some(id),
             provider: tab.spec.provider,
             session: Some(session),
             transcript: None,
@@ -176,31 +188,57 @@ impl Workspace {
         })
     }
 
-    // Reads the transcript, its facts and the branch off the UI thread,
-    // then opens the dialog with the brief.
+    // Reads the transcript, its facts and the branch off the UI thread, and
+    // looks for each place's agent, then opens the dialog with the brief.
+    // Not over a dialog you opened in the meantime.
     fn read_hand_off(&mut self, source: Source, window: &mut Window, cx: &mut Context<Workspace>) {
         let read = source.clone();
+        let mut places = Places {
+            targets: self.hand_off_targets(&source),
+            chosen: 0,
+            own: source.folder.clone(),
+        };
+        let looks = self.hand_off_looks(&places.targets);
+        let opened = self.opened;
         cx.spawn_in(window, async move |this, cx| {
-            let brief = cx
+            let (brief, there) = cx
                 .background_spawn(async move {
+                    let there = agents_there(&looks);
                     let path = match read.transcript {
-                        Some(path) => path,
-                        None => turn::transcript(&read.roots, read.provider, read.session.as_deref()?)?,
+                        Some(path) => Some(path),
+                        None => read
+                            .session
+                            .as_deref()
+                            .and_then(|id| turn::transcript(&read.roots, read.provider, id)),
                     };
-                    let facts = facts::read(read.provider, &path, &AtomicBool::new(false))?;
-                    let branch = match git::head(&read.cwd) {
-                        Some(Head::Branch(name)) => Some(name),
-                        _ => None,
-                    };
-                    Some(handoff::brief(&facts, &path, &read.cwd, branch.as_deref()))
+                    let facts = path.as_ref().and_then(|path| {
+                        facts::read(read.provider, path, &AtomicBool::new(false))
+                    });
+                    let brief = path.zip(facts).map(|(path, facts)| {
+                        let branch = match git::head(&read.cwd) {
+                            Some(Head::Branch(name)) => Some(name),
+                            _ => None,
+                        };
+                        handoff::brief(&facts, &path, &read.cwd, branch.as_deref())
+                    });
+                    (brief, there)
                 })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| match brief {
-                Some(brief) => this.open_hand_off(source, brief, window, cx),
-                None => {
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.opened != opened {
+                    return;
+                }
+                let Some(brief) = brief else {
                     let text = "Couldn't read this session's transcript. It may have moved or been cleaned up";
                     this.toast(text.into(), true, cx);
+                    return;
+                };
+                if places.retarget(&there).is_none() {
+                    let text = "Nowhere to continue: the other agent isn't installed and no folder sets another account";
+                    this.toast(text.into(), false, cx);
+                    return;
                 }
+                this.open_hand_off(source, brief, places, window, cx);
             });
         })
         .detach();
@@ -210,11 +248,11 @@ impl Workspace {
         &mut self,
         source: Source,
         brief: String,
+        places: Places,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let targets = self.hand_off_targets(&source);
-        if targets.is_empty() {
+        if places.targets.is_empty() {
             return;
         }
         let input = cx.new(|cx| {
@@ -232,12 +270,9 @@ impl Workspace {
             }
         });
         let handoff = HandOff {
-            places: Places {
-                targets,
-                chosen: 0,
-                own: source.folder.clone(),
-            },
+            places,
             brief: input,
+            from_tab: source.tab,
             _enter: enter,
         };
         self.reload_agents(cx);
@@ -275,9 +310,22 @@ impl Workspace {
         )
     }
 
+    // What to look for to know each place's agent is there: its command,
+    // and the variables of the folder its tab would run in, whose PATH it
+    // searches (procs::installed_with).
+    fn hand_off_looks(&self, targets: &[Target]) -> Vec<(String, Vec<(String, String)>)> {
+        targets
+            .iter()
+            .map(|t| {
+                let vars = self.kennel.vars(t.folder.as_deref());
+                (t.provider.label().to_string(), vars)
+            })
+            .collect()
+    }
+
     // When a claude or codex tab stops at its usage limit: a toast that
-    // offers to go on elsewhere meanwhile, only when another agent is on
-    // PATH or another account is set up, which is looked up off the UI
+    // offers to go on elsewhere meanwhile, only when a place's agent is
+    // there, as the dialog would list it, which is looked up off the UI
     // thread.
     pub(super) fn offer_hand_off(&mut self, id: u64, cx: &mut Context<Workspace>) {
         let Some(source) = self.tab_source(id) else {
@@ -286,12 +334,10 @@ impl Workspace {
         let Some(name) = self.kennel.by_id(id).map(|t| fit(&t.name(), 24)) else {
             return;
         };
-        let targets = self.hand_off_targets(&source);
+        let looks = self.hand_off_looks(&self.hand_off_targets(&source));
         cx.spawn(async move |this, cx| {
             let there = cx
-                .background_spawn(async move {
-                    targets.iter().any(|t| procs::installed(t.provider.label()))
-                })
+                .background_spawn(async move { agents_there(&looks).contains(&true) })
                 .await;
             if there {
                 let _ = this.update(cx, |this, cx| {
@@ -350,6 +396,7 @@ impl Workspace {
         let cwd = tab.spec.cwd.clone();
         let folder = tab.spec.folder.clone();
         let source = Source {
+            tab: Some(tab.id),
             provider: Provider::Claude,
             session: None,
             transcript: None,
@@ -382,7 +429,12 @@ impl Workspace {
         };
         let transcript = PathBuf::from("/tmp/.claude/projects/-tmp/demo.jsonl");
         let brief = handoff::brief(&facts, &transcript, &cwd, Some("fix-login"));
-        self.open_hand_off(source, brief, window, cx);
+        let places = Places {
+            targets: self.hand_off_targets(&source),
+            chosen: 0,
+            own: source.folder.clone(),
+        };
+        self.open_hand_off(source, brief, places, window, cx);
         let index = match &self.overlay {
             Some(Overlay::NewTab(dialog)) => dialog.handoff.as_ref().and_then(|h| {
                 h.places
@@ -396,6 +448,15 @@ impl Workspace {
             self.choose_hand_off(index, cx);
         }
     }
+}
+
+// For each place, whether its agent is there. Reads the disk, so off the UI
+// thread.
+fn agents_there(looks: &[(String, Vec<(String, String)>)]) -> Vec<bool> {
+    looks
+        .iter()
+        .map(|(command, vars)| procs::installed_with(command, vars))
+        .collect()
 }
 
 // Under the run choice: each place the session can go on, the chosen one
@@ -592,22 +653,22 @@ mod tests {
     fn only_places_whose_agent_is_on_path_stay_and_the_choice_follows() {
         // Codex missing: the codex place goes, the claude account stays.
         let mut p = places(Some("work"), "/h/.claude-work");
-        assert_eq!(p.retarget(&[CODEX]), Some(Provider::Claude));
+        assert_eq!(p.targets[0].provider, Provider::Codex);
+        assert_eq!(p.retarget(&[false, true]), Some(Provider::Claude));
         assert_eq!(chosen(&p), (Provider::Claude, Some("personal".into())));
         assert!(p.targets.iter().all(|t| t.provider != Provider::Codex));
         // The place you chose stays chosen when its agent is there.
         let mut p = places(Some("work"), "/h/.claude-work");
         p.chosen = 1;
-        assert_eq!(
-            p.retarget(&[Program::Agent("aider".into())]),
-            Some(Provider::Claude)
-        );
+        assert_eq!(p.retarget(&[true, true]), Some(Provider::Claude));
         assert_eq!(p.targets.len(), 2);
         assert_eq!(chosen(&p), (Provider::Claude, Some("personal".into())));
-        // Nothing there: nowhere to go.
+        // Nothing there, or nothing said: nowhere to go.
         let mut p = places(Some("work"), "/h/.claude-work");
-        assert_eq!(p.retarget(&[CODEX, CLAUDE]), None);
+        assert_eq!(p.retarget(&[false, false]), None);
         assert!(p.targets.is_empty());
         assert_eq!(p.target(), None);
+        let mut p = places(Some("work"), "/h/.claude-work");
+        assert_eq!(p.retarget(&[]), None);
     }
 }

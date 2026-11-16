@@ -635,7 +635,12 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       the toast on the real screen (`KENNEL_DEMO=hand-off=codex`); the brief
       typed in after the start on a Windows PC with npm's claude.cmd or
       codex.cmd; whether `ctrl+shift+f2` reaches kennel on Windows (the spec's
-      `ctrl+shift+o` is a recorder's key, which the key tests refuse).
+      `ctrl+shift+o` is a recorder's key, which the key tests refuse); on the
+      real screen, that a tab stopped at its limit and handed on keeps its
+      "Continue at" mark unarmed through the reset with the setting on and a
+      queued message; a test that the dialog disarms that tab
+      (`Workspace::handed_on` from `submit_new_tab` has none, nor the
+      `new_tab_exact` line or the `prompts_ready` call).
 - [ ] **Links that open a session** (S): A link in your notes opens that exact
       session in kennel.
 - [ ] **Earlier sessions of a tab** (S): Get back to the session a tab ran

@@ -161,7 +161,7 @@ fn on_path(
 }
 
 // Windows spells it Path, and reads any case as the same variable.
-fn is_path(key: &str) -> bool {
+pub(crate) fn is_path(key: &str) -> bool {
     key.eq_ignore_ascii_case("PATH")
 }
 

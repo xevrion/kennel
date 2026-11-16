@@ -146,6 +146,15 @@ impl Workspace {
         }
     }
 
+    // Its task went on in another tab: kennel no longer types continue
+    // into it at the reset, so two agents never work the same task.
+    pub(super) fn handed_on(&mut self, id: u64, cx: &mut Context<Workspace>) {
+        if self.resume.stalls.hand_on(id) {
+            self.schedule_resume(cx);
+            cx.notify();
+        }
+    }
+
     // One timer for the earliest armed reset, replaced whenever that
     // changes. It checks the wall clock when it fires, so one that fires
     // late, after a laptop slept through the time, still does its work then.
@@ -229,6 +238,11 @@ impl Workspace {
             (
                 format!("Continues at {at}"),
                 "kennel types continue then, if it is still stopped. Click to cancel".to_string(),
+            )
+        } else if stall.handed_on {
+            (
+                format!("Continue at {at}"),
+                "Its task went on in another tab. Click and kennel types continue here too once it resets".to_string(),
             )
         } else {
             let label = tab.spec.label();

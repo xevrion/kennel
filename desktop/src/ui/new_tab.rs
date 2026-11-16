@@ -362,9 +362,11 @@ impl NewTab {
     }
 
     // Only inside a git checkout that isn't a submodule, unless it is
-    // already on.
+    // already on. Never handing a session on: the brief says the task goes
+    // on in this folder, with the edits it left uncommitted, which a new
+    // worktree doesn't have.
     fn can_worktree(&self) -> bool {
-        self.worktree || self.repo().is_some_and(|repo| !repo.submodule)
+        self.handoff.is_none() && (self.worktree || self.repo().is_some_and(|repo| !repo.submodule))
     }
 
     // On, the branch field takes the keys, its name selected so typing
@@ -737,6 +739,12 @@ impl Workspace {
                 self.make_worktree(dialog, path, window, cx);
             } else {
                 self.next_task = dialog.task_text(cx);
+                // The tab the task came from no longer continues it at the
+                // reset: the new tab has it now.
+                let from = dialog.handoff.as_ref().and_then(|h| h.from_tab);
+                if let Some(from) = from.filter(|_| self.next_task.is_some()) {
+                    self.handed_on(from, cx);
+                }
                 self.adopt_preset(&dialog);
                 self.remember_agent(&dialog);
                 self.create(path, dialog.program.clone(), window, cx);
@@ -981,25 +989,30 @@ impl Workspace {
                         .into_iter()
                         .filter(|p| !missing.contains(&Program::Agent(p.name.clone())))
                         .collect();
-                    // A default program that isn't installed could only
-                    // fail to start, so the first one that is takes its place.
-                    if missing.contains(&dialog.program) {
-                        let all = Program::all(&dialog.offered(&this.kennel.agents));
-                        if let Some(there) = all.into_iter().find(|p| !missing.contains(p)) {
-                            dialog.program = there;
+                    let mut missing = missing;
+                    match &dialog.handoff {
+                        // Handing a session on, each place was looked for on
+                        // the PATH its own folder gives (ui/hand_off.rs), so
+                        // its agent stays choosable here.
+                        Some(handoff) => missing.retain(|p| {
+                            !handoff
+                                .places
+                                .targets
+                                .iter()
+                                .any(|t| *p == Program::Builtin(t.provider))
+                        }),
+                        // A default program that isn't installed could only
+                        // fail to start, so the first one that is takes its
+                        // place.
+                        None if missing.contains(&dialog.program) => {
+                            let all = Program::all(&dialog.offered(&this.kennel.agents));
+                            if let Some(there) = all.into_iter().find(|p| !missing.contains(p)) {
+                                dialog.program = there;
+                            }
                         }
+                        None => {}
                     }
                     dialog.missing = missing;
-                    // Handing a session on, only an agent that is there
-                    // can take it.
-                    let missing = &dialog.missing;
-                    if let Some(provider) = dialog
-                        .handoff
-                        .as_mut()
-                        .and_then(|h| h.places.retarget(missing))
-                    {
-                        dialog.program = Program::Builtin(provider);
-                    }
                     cx.notify();
                 }
             });
@@ -1187,7 +1200,11 @@ impl Workspace {
             .child(wake_note(&program, &offered, &t));
         let targets = super::hand_off::targets_section(dialog, &t, cx);
         let task = super::task::section(dialog, &t, window, cx);
-        let worktree = worktree_section(dialog, knob, &home, &t, window, cx);
+        // Handing a session on, the task goes on in its own folder.
+        let worktree = dialog
+            .handoff
+            .is_none()
+            .then(|| worktree_section(dialog, knob, &home, &t, window, cx));
         let title = match dialog.handoff {
             Some(_) => "Continue in a new tab",
             None => "New tab",
@@ -1211,7 +1228,7 @@ impl Workspace {
             .child(run)
             .children(targets)
             .child(task)
-            .child(worktree)
+            .children(worktree)
             .child(footer)
             .on_action(cx.listener(Self::focus_task))
             .on_action(cx.listener(Self::more_agents))

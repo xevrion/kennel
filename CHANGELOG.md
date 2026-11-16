@@ -22,24 +22,29 @@ The first release. Everything below is new.
   terminal is probably still writing it; until claude has written the fork, waking its tab
   forks again instead of starting an empty session. `alt+shift+c` copies a session's id and
   `alt+shift+p` its transcript's path.
-- "Continue in…" (`alt+shift+n`, in the tab menu, beside "Fork" in the library and on the
-  toast when a tab stops at its usage limit) opens the new tab dialog for the other agent (a
-  codex tab beside a claude session, a claude tab beside a codex one), or the same agent in a
-  folder that sets another account, in the same project, with its task already written: what
-  the session was asked first and last, the agent's last answer, the files it edited most,
-  its last commands, the branch and the transcript's path to read for detail, in at most
-  1,500 characters. Keys, tokens and passwords are masked in that text only: the transcript
+- "Continue in…" (`alt+shift+n` on a tab or the highlighted session in the picker or the
+  library, in the tab menu, beside "Fork" in the library and on the toast when a tab stops
+  at its usage limit) opens the new tab dialog for the other agent (a codex tab beside a
+  claude session, a claude tab beside a codex one), or the same agent in a folder that sets
+  another account, in the session's own folder (never a new worktree), with its task
+  already written: what the session was asked first and last, the agent's last answer, the
+  files it edited most, its last commands, the branch and the transcript's path to read for
+  detail, in at most 1,500 characters. Keys, tokens and passwords are masked in that text only: the transcript
   it names is not, and the new agent can read it and send what it reads to its provider. You
   read and edit the text before anything starts; nothing is copied or converted, the new
-  agent gets it as its first prompt. Tested without a screen; a real codex reading a claude
-  transcript has not been tried.
+  agent gets it as its first prompt. Once it does, the tab that had the session no longer
+  continues on its own when its limit resets, until you click its "Continue at" mark, so two
+  agents don't work the same task. Each place's agent is looked for on the PATH its folder
+  gives the tab. Tested without a screen; a real codex reading a claude transcript has not
+  been tried.
 - A new tab's task that Windows would change on its way to an npm install of claude or codex
   (a quote, a line break or one of `% & | < > ^ ( )`) is typed into the tab once the agent is
   ready, instead of left out. Not tried on a Windows PC yet.
 - The session library (`alt+shift+g`): every Claude and Codex session by project or by day,
   with what the selected one did (its first prompt, where it stopped, the files it changed
   and the commands it ran; a block you pasted into a prompt reads as `[pasted text]`, in
-  session titles too), and once a day at start an offer to pick up yesterday's sessions
+  session titles too, and a message Claude Code wrote in the agent's place, such as its
+  usage limit notice, is left out there and in the picker's preview), and once a day at start an offer to pick up yesterday's sessions
   that no tab has.
 - A status dot on claude and codex tabs (working, waiting on you, finished), read from what
   those two CLIs report themselves; every tab also shows awake, asleep, exited or couldn't

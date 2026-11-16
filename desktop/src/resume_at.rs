@@ -32,6 +32,10 @@ pub struct Stall {
     // Unix seconds.
     pub resets_at: i64,
     pub armed: bool,
+    // Its task went on in another tab ("Continue in..."), so only a click
+    // on its mark arms it again, never the setting or a queued message:
+    // two agents would work the same task.
+    pub handed_on: bool,
 }
 
 // What the end of a turn left on the screen.
@@ -237,8 +241,28 @@ impl Stalls {
         self.stalls.get(&tab).copied()
     }
 
+    // A stop read again before the tab worked keeps being handed on.
     pub fn stalled(&mut self, tab: u64, resets_at: i64, armed: bool) {
-        self.stalls.insert(tab, Stall { resets_at, armed });
+        let handed_on = self.stalls.get(&tab).is_some_and(|s| s.handed_on);
+        let stall = Stall {
+            resets_at,
+            armed: armed && !handed_on,
+            handed_on,
+        };
+        self.stalls.insert(tab, stall);
+    }
+
+    // The task went on in another tab: disarmed, and kept so (Stall).
+    // Returns whether the tab was stalled at all.
+    pub fn hand_on(&mut self, tab: u64) -> bool {
+        match self.stalls.get_mut(&tab) {
+            Some(stall) => {
+                stall.armed = false;
+                stall.handed_on = true;
+                true
+            }
+            None => false,
+        }
     }
 
     // Returns whether the tab was stalled at all.
@@ -252,9 +276,10 @@ impl Stalls {
         }
     }
 
-    // The setting was turned on: every tab already stopped gets it too.
+    // The setting was turned on: every tab already stopped gets it too,
+    // but one whose task went on elsewhere.
     pub fn arm_all(&mut self) {
-        for stall in self.stalls.values_mut() {
+        for stall in self.stalls.values_mut().filter(|s| !s.handed_on) {
             stall.armed = true;
         }
     }
@@ -458,5 +483,30 @@ mod tests {
         stalls.arm_all();
         assert_eq!(stalls.next(), Some(300 + GRACE));
         assert_eq!(stalls.due(1000), [4, 5]);
+    }
+
+    #[test]
+    fn a_tab_whose_task_went_on_elsewhere_is_not_armed_again_by_itself() {
+        let mut stalls = Stalls::default();
+        // Armed by the setting, then handed on: no longer due.
+        stalls.stalled(1, 100, true);
+        assert!(stalls.hand_on(1));
+        assert!(!stalls.hand_on(9));
+        assert_eq!(stalls.next(), None);
+        assert!(stalls.due(1000).is_empty());
+        // Neither the setting turned on nor the same stop read again arms it.
+        stalls.arm_all();
+        stalls.stalled(1, 100, true);
+        assert_eq!(stalls.next(), None);
+        assert!(stalls.get(1).is_some_and(|s| s.handed_on && !s.armed));
+        // A click on its mark still does.
+        assert!(stalls.arm(1, true));
+        assert_eq!(stalls.due(100 + GRACE), [1]);
+        // Once it worked again (cleared), a new stop is a stop like any.
+        stalls.stalled(2, 100, true);
+        assert!(stalls.hand_on(2));
+        assert!(stalls.clear(2));
+        stalls.stalled(2, 200, true);
+        assert_eq!(stalls.next(), Some(200 + GRACE));
     }
 }
