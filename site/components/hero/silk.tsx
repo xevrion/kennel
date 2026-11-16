@@ -2,7 +2,7 @@
 
 import { useTheme } from "next-themes";
 import { useEffect, useRef } from "react";
-import { afterPaint, Budget, fieldScale, lowPower, palette, paletteTexture, TINT_GLSL } from "@/lib/gpu";
+import { afterPaint, Budget, fieldScale, lowPower, Pacer, palette, paletteTexture, TINT_GLSL } from "@/lib/gpu";
 
 // The hero's background: a ribbon of light, generated from the seed
 // "kennel" (an iterated fold with a Lorentzian glow at every layer). The
@@ -197,35 +197,49 @@ function start(canvas: HTMLCanvasElement, gain: number, light: number, alpha: nu
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
 
-  // Between frames it sleeps on a timer, not on every screen refresh.
   let raf = 0;
   let wait = 0;
   let probe = 0;
   let last = 0;
   let onScreen = false;
+  const pacer = new Pacer(FRAME_MS);
   const tick = (now: number) => {
     raf = 0;
-    // A long gap (a background tab) moves time on by a frame, not a jump.
-    const gap = last ? now - last : 0;
-    last = now;
-    time += Math.min(gap / 1000, 0.1);
-    draw();
-    // How long the frame holding this draw takes says whether the field
-    // costs the page its frames, which its own 30 a second wouldn't show.
-    probe = requestAnimationFrame((next) => {
-      probe = 0;
-      if (budget.note(next, next - now)) size();
-    });
-    wait = window.setTimeout(() => {
-      wait = 0;
-      raf = requestAnimationFrame(tick);
-    }, FRAME_MS * (budget.slower ? 2 : 1) - 12);
+    if (pacer.due(now, budget.slower ? 2 : 1)) {
+      // A long gap (a background tab) moves time on by a frame, not a jump.
+      const gap = last ? now - last : 0;
+      last = now;
+      time += Math.min(gap / 1000, 0.1);
+      draw();
+      // How long the frame holding this draw takes says whether the field
+      // costs the page its frames, which its own 30 a second wouldn't show.
+      if (!probe) {
+        probe = requestAnimationFrame((next) => {
+          probe = 0;
+          // A resize clears the canvas, so the smaller field is drawn at
+          // once rather than showing a blank frame until the next tick.
+          if (budget.note(next, next - now)) {
+            size();
+            draw();
+          }
+        });
+      }
+    }
+    // Between frames it sleeps on a timer, not on every screen refresh.
+    const ms = pacer.sleep(now);
+    if (ms > 0) {
+      wait = window.setTimeout(() => {
+        wait = 0;
+        raf = requestAnimationFrame(tick);
+      }, ms);
+    } else raf = requestAnimationFrame(tick);
   };
   const run = () => {
     const go = onScreen && !document.hidden && !reduce.matches && program;
     if (go && !raf && !wait) {
       last = 0;
       budget.restart();
+      pacer.reset();
       raf = requestAnimationFrame(tick);
     } else if (!go) {
       cancelAnimationFrame(raf);

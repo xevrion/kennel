@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useActiveSection } from "@/lib/active-section";
 import { GLOWS } from "@/lib/glows";
-import { Budget, fieldScale, lowPower, palette, paletteTexture, TINT_GLSL } from "@/lib/gpu";
+import { Budget, fieldScale, linkProgram, lowPower, Pacer, palette, paletteTexture, TINT_GLSL, whenIdle } from "@/lib/gpu";
 
 // A section's own light: the hero's silk field, in the colours of the seed
 // lib/glows.ts gives the section. Every <Glow> on the page shares one WebGL
@@ -142,50 +142,43 @@ let wait = 0;
 let probe = 0;
 let last = 0;
 // Ambient light needn't run at the screen's rate; less still on a phone.
-let frameMs = 1000 / 24;
+const pacer = new Pacer(1000 / 24);
 let budget: Budget | null = null;
 let time = STILL;
 let light = -1;
 let reduce: MediaQueryList | null = null;
-
-function compile(type: number, source: string) {
-  const s = gl!.createShader(type)!;
-  gl!.shaderSource(s, source);
-  gl!.compileShader(s);
-  if (!gl!.getShaderParameter(s, gl!.COMPILE_STATUS)) throw new Error(gl!.getShaderInfoLog(s) ?? "shader");
-  return s;
-}
+// Making the context and its program waits for an idle moment, and the
+// program links in the background where the browser can, so a glow coming
+// on screen doesn't hold up the page for the shader's compile.
+let starting: (() => void) | null = null;
 
 function setup() {
+  starting = null;
   glCanvas = document.createElement("canvas");
-  gl = glCanvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true });
-  if (!gl) return;
-  try {
-    const vs = compile(gl.VERTEX_SHADER, VERTEX);
-    const fs = compile(gl.FRAGMENT_SHADER, FRAGMENT);
-    program = gl.createProgram()!;
-    gl.attachShader(program, vs);
-    gl.attachShader(program, fs);
-    gl.linkProgram(program);
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? "link");
-    gl.useProgram(program);
-    gl.bindVertexArray(gl.createVertexArray());
-    gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1i(gl.getUniformLocation(program, "uPal"), 0);
-    for (const f of fields) f.pal = null;
+  const ctx = glCanvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true });
+  if (!ctx) return;
+  gl = ctx;
+  starting = linkProgram(ctx, VERTEX, FRAGMENT, (p) => {
+    starting = null;
+    if (!p || gl !== ctx) return;
+    program = p;
+    ctx.useProgram(p);
+    ctx.bindVertexArray(ctx.createVertexArray());
+    ctx.activeTexture(ctx.TEXTURE0);
+    ctx.uniform1i(ctx.getUniformLocation(p, "uPal"), 0);
+    for (const f of fields) {
+      f.pal = null;
+      f.dirty = true;
+    }
     loc = {
-      res: gl.getUniformLocation(program, "uResolution"),
-      time: gl.getUniformLocation(program, "uTime"),
-      light: gl.getUniformLocation(program, "uLight"),
-      fit: gl.getUniformLocation(program, "uFit"),
-      p: gl.getUniformLocation(program, "uP"),
+      res: ctx.getUniformLocation(p, "uResolution"),
+      time: ctx.getUniformLocation(p, "uTime"),
+      light: ctx.getUniformLocation(p, "uLight"),
+      fit: ctx.getUniformLocation(p, "uFit"),
+      p: ctx.getUniformLocation(p, "uP"),
     };
-  } catch (e) {
-    console.error("glow shader:", e);
-    program = null;
-  }
+    schedule();
+  });
   glCanvas.addEventListener("webglcontextlost", (e) => {
     e.preventDefault();
     program = null;
@@ -193,11 +186,9 @@ function setup() {
   glCanvas.addEventListener("webglcontextrestored", () => {
     teardown();
     setup();
-    for (const f of fields) f.dirty = true;
-    schedule();
   });
   const low = lowPower();
-  frameMs = 1000 / (low ? 20 : 24);
+  pacer.frameMs = 1000 / (low ? 20 : 24);
   budget ??= new Budget(low ? LOW_PIXELS : MAX_PIXELS, FLOOR_PIXELS);
   reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   reduce.addEventListener("change", onMotion);
@@ -211,6 +202,8 @@ function teardown() {
   raf = 0;
   wait = 0;
   probe = 0;
+  starting?.();
+  starting = null;
   if (gl && program) gl.deleteProgram(program);
   reduce?.removeEventListener("change", onMotion);
   document.removeEventListener("visibilitychange", schedule);
@@ -263,47 +256,55 @@ function moves(f: Field) {
 
 function tick(now: number) {
   raf = 0;
-  const moving = !reduce?.matches;
   const nowLight = document.documentElement.classList.contains("dark") ? 0 : 1;
   if (nowLight !== light) {
     light = nowLight;
     for (const f of fields) f.dirty = true;
   }
-  // A long gap (a background tab) moves time on by a frame, not a jump.
-  const gap = last ? now - last : 0;
-  if (moving) time += Math.min(gap / 1000, 0.1);
-  last = now;
   const any = [...fields].some(moves);
-  for (const f of fields) if (f.on && (moves(f) || f.dirty)) draw(f);
+  const due = any && pacer.due(now, budget?.slower ? 2 : 1);
+  if (due) {
+    // A long gap (a background tab) moves time on by a frame, not a jump.
+    const gap = last ? now - last : 0;
+    time += Math.min(gap / 1000, 0.1);
+    last = now;
+  }
+  for (const f of fields) if (f.on && ((due && moves(f)) || f.dirty)) draw(f);
   // How long the frame holding these draws takes says whether the glows
   // cost the page its frames.
-  if (any) {
+  if (due && !probe) {
     probe = requestAnimationFrame((next) => {
       probe = 0;
       if (budget?.note(next, next - now)) for (const f of fields) f.dirty = true;
     });
   }
+  if (!any) {
+    last = 0;
+    schedule();
+    return;
+  }
   // Between frames it sleeps on a timer, not on every screen refresh.
-  if (any) {
+  const ms = pacer.sleep(now);
+  if (ms > 0) {
     wait = window.setTimeout(() => {
       wait = 0;
       schedule();
-    }, frameMs * (budget?.slower ? 2 : 1) - 12);
-  } else {
-    last = 0;
-    schedule();
-  }
+    }, ms);
+  } else raf = requestAnimationFrame(tick);
 }
 
 function schedule() {
   // The shared context is made when a glow first comes on screen, not when
   // the page loads: making one can hold up a slow machine's first paint.
-  if (!glCanvas && [...fields].some((f) => f.on)) setup();
+  if (!glCanvas && !starting && [...fields].some((f) => f.on)) starting = whenIdle(setup);
   const moving = [...fields].some(moves);
   const any = moving || [...fields].some((f) => f.on && f.dirty);
   if (any && !document.hidden && program) {
     if (!raf && !wait) {
-      if (!last) budget?.restart();
+      if (!last) {
+        budget?.restart();
+        pacer.reset();
+      }
       raf = requestAnimationFrame(tick);
     }
   } else {

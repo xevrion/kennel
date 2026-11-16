@@ -15,17 +15,57 @@ export function lowPower() {
   );
 }
 
+// How often this screen hands the page a frame, in ms: 17 at 60 a second,
+// 33 on a 30 Hz screen, a laptop saving its battery or a phone in low power
+// mode. A field is judged against this, not against 60 a second, so a screen
+// that only ever gives 30 doesn't make it look slow. It is the shortest of
+// ten gaps between frames, since a busy page can make a gap longer but never
+// shorter than the screen's, and is never taken as faster than 60 a second
+// (a fast screen's field isn't asked to keep up with it) or slower than 20.
+let refresh = 0;
+let measuring = false;
+
+function measureRefresh() {
+  if (refresh || measuring || typeof window === "undefined") return;
+  measuring = true;
+  let prev = 0;
+  let n = 0;
+  let best = Infinity;
+  const step = (now: number) => {
+    if (prev) {
+      best = Math.min(best, now - prev);
+      n++;
+    }
+    prev = now;
+    if (n < 10) {
+      requestAnimationFrame(step);
+      return;
+    }
+    refresh = Math.min(1000 / 20, Math.max(1000 / 60, best));
+    measuring = false;
+  };
+  requestAnimationFrame(step);
+}
+
+/** The screen's frame in ms, 60 a second until it is measured. */
+export function refreshMs() {
+  measureRefresh();
+  return refresh || 1000 / 60;
+}
+
 /**
  * How many pixels a field may draw, cut back when it costs the page its
  * frames. A field notes how long each frame it draws in takes, from its
- * start to the next one; held at 60 a second that is 17 ms. It judges from
+ * start to the next one; on a screen that gives 60 a second, that is 17 ms
+ * when it keeps up, on one that gives 30, 33 (`refreshMs`). It judges from
  * its first frames, so a slow machine gets a lighter field within a fraction
- * of a second, not after several: the faster of the very first two (the
+ * of a second, not after several: the fastest of its first two or more (the
  * shader's warm-up or a hitch while the page loads doesn't count against
- * it), then the middle of every six or more, half a second apart. A cut is
- * by how far behind the frames are, since drawing costs about as much as
- * the pixels it fills, down to `floor`; a field still behind there draws
- * half as often (`slower`). It never climbs back, so it doesn't seesaw.
+ * it), then the middle of every six or more, half a second apart. Nothing is
+ * judged before the screen's own rate is known. A cut is by how far behind
+ * the frames are, since drawing costs about as much as the pixels it fills,
+ * down to `floor`; a field still behind there draws half as often
+ * (`slower`). It never climbs back, so it doesn't seesaw.
  */
 export class Budget {
   pixels: number;
@@ -38,9 +78,9 @@ export class Budget {
   constructor(
     pixels: number,
     private readonly floor: number,
-    private readonly frameMs = 1000 / 60,
   ) {
     this.pixels = pixels;
+    measureRefresh();
   }
 
   /** Forget the frames so far: the field came back on screen. */
@@ -53,24 +93,125 @@ export class Budget {
   note(now: number, took: number) {
     if (!this.since) this.since = now;
     this.gaps.push(took);
+    if (!refresh) {
+      // Still measuring the screen: keep the latest few for the first judgement.
+      if (this.gaps.length > 12) this.gaps.shift();
+      measureRefresh();
+      return false;
+    }
     if (this.first ? this.gaps.length < 2 : this.gaps.length < 6 || now - this.since < 500) return false;
     const sorted = this.gaps.sort((a, b) => a - b);
     const typical = this.first ? sorted[0] : sorted[sorted.length >> 1];
     this.first = false;
     this.gaps = [];
     this.since = now;
+    const frame = refresh;
     // One refresh late now and then (half again the frame) is not yet slow.
-    if (typical <= this.frameMs * 1.5 || this.slower) return false;
+    if (typical <= frame * 1.5 || this.slower) return false;
     if (this.pixels <= this.floor) {
       this.slower = true;
       return true;
     }
-    const want = this.pixels * Math.min(0.7, (this.frameMs / typical) ** 2);
+    const want = this.pixels * Math.min(0.7, (frame / typical) ** 2);
     this.pixels = Math.max(this.floor, Math.round(want));
     // So far behind that even the floor won't do: half as often at once.
     if (want < this.floor / 2) this.slower = true;
     return true;
   }
+}
+
+/**
+ * Keeps a field to `frameMs` on any screen. A frame is due at the first
+ * screen refresh within half a refresh of its time, and the next is due a
+ * frame after that time, not after the refresh it drew on, so at 60 a second
+ * a 24 fps field draws every second and third refresh and averages 24, not
+ * the 20 or 30 that waiting a whole number of refreshes would give. Between
+ * frames the field sleeps on a timer (`sleep`), waking a refresh early to ask
+ * for the refresh it draws on.
+ */
+export class Pacer {
+  private next = 0;
+
+  constructor(public frameMs: number) {}
+
+  /** Start over: the next frame is due at once. */
+  reset() {
+    this.next = 0;
+  }
+
+  /** Whether the refresh at `now` should draw; moves on to the next frame when it does. */
+  due(now: number, every = 1) {
+    const ms = this.frameMs * every;
+    if (this.next && now < this.next - refreshMs() / 2) return false;
+    // Fallen a whole frame behind (a hitch): start the grid again from now.
+    this.next = this.next && now - this.next < ms ? this.next + ms : now + ms;
+    return true;
+  }
+
+  /** How long to sleep from `now` before asking for frames again. */
+  sleep(now: number) {
+    return Math.max(0, this.next - now - refreshMs());
+  }
+}
+
+/**
+ * Compiles and links a program, where the browser can in the background
+ * (KHR_parallel_shader_compile), without holding up the page while it does:
+ * it checks back every 16 ms until the program is done, and only then asks
+ * whether it worked, the call that would otherwise wait for it. Calls `done`
+ * with the program, or null when it failed or the context was lost; returns
+ * a cancel.
+ */
+export function linkProgram(
+  gl: WebGL2RenderingContext,
+  vertex: string,
+  fragment: string,
+  done: (program: WebGLProgram | null) => void,
+) {
+  const ext = gl.getExtension("KHR_parallel_shader_compile");
+  const shader = (type: number, source: string) => {
+    const s = gl.createShader(type)!;
+    gl.shaderSource(s, source);
+    gl.compileShader(s);
+    return s;
+  };
+  const vs = shader(gl.VERTEX_SHADER, vertex);
+  const fs = shader(gl.FRAGMENT_SHADER, fragment);
+  const program = gl.createProgram()!;
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.linkProgram(program);
+  let wait = 0;
+  const finish = () => {
+    wait = 0;
+    if (gl.isContextLost()) return done(null);
+    if (ext && !gl.getProgramParameter(program, ext.COMPLETION_STATUS_KHR)) {
+      wait = window.setTimeout(finish, 16);
+      return;
+    }
+    const ok = gl.getProgramParameter(program, gl.LINK_STATUS);
+    if (!ok) {
+      const log = [vs, fs].map((s) => gl.getShaderInfoLog(s)).find((l) => l) ?? gl.getProgramInfoLog(program);
+      console.error("shader:", log);
+    }
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    if (!ok) gl.deleteProgram(program);
+    done(ok ? program : null);
+  };
+  if (ext) wait = window.setTimeout(finish, 0);
+  else finish();
+  return () => clearTimeout(wait);
+}
+
+/** Runs `fn` when the browser is next idle, or within `timeout` ms; returns a cancel. */
+export function whenIdle(fn: () => void, timeout = 300) {
+  if (typeof window.requestIdleCallback === "function") {
+    const id = window.requestIdleCallback(fn, { timeout });
+    return () => window.cancelIdleCallback(id);
+  }
+  const id = window.setTimeout(fn, 0);
+  return () => clearTimeout(id);
 }
 
 /** Runs `fn` once the page has painted its next frame; returns a cancel. */
