@@ -370,7 +370,10 @@ impl Workspace {
                     front: self.front,
                 };
                 // The marks and buttons keep a right click from the window
-                // menu, as the name and path do.
+                // menu, as the name and path do, and a left press from the
+                // window drag: AppKit's drag takes the mouse until it is let
+                // go, so the "Queued" and "Continue at" chips would never
+                // see their click. Each chip still sees its press first.
                 el.child(tab_heading(tab, &self.kennel.home, place, t, cx))
                     .child(
                         div()
@@ -378,6 +381,7 @@ impl Workspace {
                             .flex_none()
                             .items_center()
                             .gap(px(S8))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                             .children(self.queue_mark(tab, t, cx))
                             .children(self.resume_mark(tab, t, cx))

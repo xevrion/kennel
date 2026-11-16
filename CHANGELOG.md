@@ -308,6 +308,8 @@ The first release. Everything below is new.
   layout (only close, or on the left, if that is how it is set) and show restore while the
   window is maximized, and a right click on an empty part of the header opens the desktop's
   window menu.
+- On a Mac, and wherever kennel draws the title bar, a click on a tab's "Queued" or
+  "Continue at" mark in its header no longer starts dragging the window instead.
 - The open tab's name keeps its weight, so it no longer shifts as you move between tabs, and
   its sleep and close buttons show only under the pointer, over the end of its name, like
   every other row's. The picked section in settings keeps its weight too. Everything on a
