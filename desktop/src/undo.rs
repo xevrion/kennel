@@ -944,12 +944,19 @@ mod tests {
         six.asked = began - Duration::from_secs(1);
         let mut seven = started(7, shared);
         seven.asked = six.asked;
+        let mut eight = started(8, shared);
+        eight.asked = began - Duration::from_millis(500);
         assert!(keeper.hold(six));
         assert!(keeper.hold(seven));
+        assert!(keeper.hold(eight));
         let running = |keeper: &Keeper| {
             let said = said(keeper);
             (said.late, said.tab)
         };
+        // Tab 8 starting leaves the copy as it is: it is named for tab 6,
+        // whose agent hasn't started, so it still says "Before" of it.
+        keeper.rush(8);
+        assert_eq!(running(&keeper), (false, Some("tab 6".into())));
         keeper.rush(6);
         assert_eq!(running(&keeper), (false, Some("tab 7".into())));
         // Once no tab waits on it, it is from after they started.
