@@ -25,8 +25,8 @@ use crate::actions::{
     InterfaceReset, InterfaceSmaller, LIBRARY, LIST, MoreAgents, MoveTabDown, MoveTabUp, NEW_TAB,
     NeedsYou, NewFolder, NewTab, NextAgent, NextTab, NoteTab, OpenLibrary, OpenSession, PICKER,
     PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab, ReopenTab, RetryTab, SelectTab, Settings,
-    ShowInbox, ShowTimeline, ShowUsage, SleepIdle, SleepTab, Submit, ThisFolder, ToggleSidebar,
-    ToggleWorktree, WakeTab, WhoWrote, ZoomIn, ZoomOut, ZoomReset,
+    ShowInbox, ShowTimeline, ShowUsage, SleepIdle, SleepTab, SnoozeTab, Submit, ThisFolder,
+    ToggleSidebar, ToggleWorktree, WakeTab, WhoWrote, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::System;
@@ -110,6 +110,11 @@ pub const ENTRIES: &[Entry] = &[
         id: "inbox",
         name: "Inbox",
         binds: &[(CONTEXT, &ShowInbox)],
+    },
+    Entry {
+        id: "snooze-tab",
+        name: "Snooze the tab",
+        binds: &[(CONTEXT, &SnoozeTab)],
     },
     Entry {
         id: "queue-message",
@@ -421,6 +426,8 @@ const LINUX: Table = &[
     ("needs-you", &["alt+u"]),
     // What happened in the other tabs: i for inbox.
     ("inbox", &["alt+i"]),
+    // s for snooze, with shift: alt+s alone shows and hides the sidebar.
+    ("snooze-tab", &["alt+shift+s"]),
     // A message for when the agent is free, as in "after". Not alt+m, which
     // claude takes for its modes, nor alt+q, which quits.
     ("queue-message", &["alt+a"]),
@@ -541,6 +548,9 @@ const WINDOWS: Table = &[
     ("needs-you", &["ctrl+shift+y"]),
     // m for messages: what finished, asked or exited.
     ("inbox", &["ctrl+shift+m"]),
+    // Every ctrl+shift letter left is a recorder's (r and s among them),
+    // so it is end, as in putting the tab off to the end.
+    ("snooze-tab", &["ctrl+shift+end"]),
     // Enter sends; with ctrl+shift it waits for the agent to be free.
     ("queue-message", &["ctrl+shift+enter"]),
     // Beside f2 and shift+f2, which rename the tab and note it. Every
@@ -634,6 +644,8 @@ const MAC: Table = &[
     ("quick-switch", &["cmd+p"]),
     ("needs-you", &["cmd+u"]),
     ("inbox", &["cmd+i"]),
+    // z as in the z's of a snooze, with option: cmd+z is undo.
+    ("snooze-tab", &["alt+cmd+z"]),
     // cmd+a is select all.
     ("queue-message", &["shift+cmd+a"]),
     // cmd+n is a new tab and shift+cmd+n a new folder.
@@ -1704,6 +1716,7 @@ mod tests {
             "Kennel alt-- kennel::InterfaceSmaller",
             "Kennel alt-0 kennel::InterfaceReset",
             "Kennel alt-i kennel::ShowInbox",
+            "Kennel alt-shift-s kennel::SnoozeTab",
             "Kennel alt-shift-e kennel::NoteTab",
             "Kennel alt-a kennel::QueueMessage",
             "Kennel alt-shift-n kennel::HandOffSession",

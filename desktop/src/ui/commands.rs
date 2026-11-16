@@ -20,7 +20,7 @@ const PAGE: isize = 10;
 // The global keys. While a dialog or the palette is open they do nothing, so
 // a stray alt key can't stack a second dialog on top.
 impl Workspace {
-    fn idle(&self) -> bool {
+    pub(super) fn idle(&self) -> bool {
         self.overlay.is_none()
     }
 

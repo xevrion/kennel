@@ -69,6 +69,13 @@ The first release. Everything below is new.
   row says what it is ("Run git push --force", "Edit src/auth.rs", "Asks: Postgres or
   SQLite?"), and the inbox and the notification say "claude wants to run git push --force".
   When the transcript isn't clear it says "waiting on you".
+- A tab that has waited on you for 20 minutes sends one more notification, saying what the
+  agent asks ("claude has waited 20 min: Run git push --force"). Settings sets it to 10, 20
+  or 30 minutes, or off. Snooze a tab for 30 minutes, an hour, or until you open it, from
+  its menu, `s` in the inbox, or `alt+shift+s` (`alt+cmd+z` on macOS, `ctrl+shift+end` on
+  Windows), which steps through them and then off: `alt+u`, notifications and the away
+  summary pass it by, and its row says "snoozed till 15:40". A brake's notification still
+  comes. Snoozes live in memory only, so a restart clears them.
 - kennel notes which claude tabs are working or waiting on you, and at the next start a tab
   whose transcript ends in the middle of a turn says so on its row ("Cut off while running
   cargo test", or "Cut off while asking to run git push" for one that was waiting on you),

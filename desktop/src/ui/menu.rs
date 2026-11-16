@@ -1,6 +1,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -18,6 +18,7 @@ use super::workspace::{Overlay, Workspace};
 use crate::actions::{MENU, OVERLAY};
 use crate::app::{Confirm, Kennel, Tab};
 use crate::assets;
+use crate::attention::{self, Until};
 use crate::brake;
 use crate::keys;
 use crate::open_file::Place;
@@ -72,6 +73,13 @@ enum Item {
     BrakeMenu(Option<u8>),
     BrakeAt(u8),
     BrakeOff,
+    // Snoozing the tab (ui/snooze.rs), which opens the choices as a
+    // submenu, saying whether it is snoozed now; then each snooze, by its
+    // place in attention::SNOOZES, until you open it, and none.
+    SnoozeMenu(bool),
+    SnoozeFor(usize),
+    SnoozeOpened,
+    SnoozeOff,
 }
 
 // Past this many folders to move a tab to, they go in a submenu.
@@ -128,12 +136,24 @@ impl Item {
             Item::BrakeMenu(Some(at)) => format!("Brake at {at}%"),
             Item::BrakeAt(at) => format!("Stop at {at}% of my 5-hour window"),
             Item::BrakeOff => "No brake".into(),
+            Item::SnoozeMenu(false) => "Snooze".into(),
+            Item::SnoozeMenu(true) => "Snoozed".into(),
+            Item::SnoozeFor(i) => match attention::SNOOZES.get(i).map(|d| d.as_secs() / 60) {
+                Some(60) => "For 1 hour".into(),
+                Some(minutes) => format!("For {minutes} min"),
+                None => String::new(),
+            },
+            Item::SnoozeOpened => "Until I open it".into(),
+            Item::SnoozeOff => "Stop snoozing".into(),
         }
     }
 
     // The lines that open a submenu instead of acting.
     fn opens_sub(self) -> bool {
-        matches!(self, Item::MoveMenu | Item::BrakeMenu(_))
+        matches!(
+            self,
+            Item::MoveMenu | Item::BrakeMenu(_) | Item::SnoozeMenu(_)
+        )
     }
 
     // The key that does the same, or "".
@@ -148,6 +168,7 @@ impl Item {
             Item::AddNote | Item::EditNote => "note-tab",
             Item::Timeline => "timeline",
             Item::HandOff => "hand-off",
+            Item::SnoozeMenu(_) => "snooze-tab",
             _ => return String::new(),
         };
         keys::key(id)
@@ -184,6 +205,10 @@ impl Item {
             Item::CopyFilePath => "icons/copy.svg",
             Item::BrakeMenu(_) | Item::BrakeAt(_) => "icons/pause.svg",
             Item::BrakeOff => "icons/play.svg",
+            Item::SnoozeMenu(_) | Item::SnoozeFor(_) | Item::SnoozeOpened => {
+                "icons/alarm-clock.svg"
+            }
+            Item::SnoozeOff => "icons/alarm-clock-off.svg",
         }
     }
 
@@ -239,6 +264,11 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     if launch::takes_task(&tab.spec) {
         entries.push(Some((Item::BrakeMenu(tab.spec.brake), true)));
         entries.push(Some((Item::HandOff, tab.spec.session.is_some())));
+    }
+    // Only a running tab has anything to say, or a snooze to end.
+    let snoozed = kennel.nudges.snoozed(tab.id, Instant::now()).is_some();
+    if tab.running() || snoozed {
+        entries.push(Some((Item::SnoozeMenu(snoozed), true)));
     }
     let pin = if tab.spec.pinned {
         Item::Unpin
@@ -321,6 +351,18 @@ fn brake_entries(now: Option<u8>) -> Vec<Entry> {
         .collect();
     if now.is_some() {
         entries.extend([None, Some((Item::BrakeOff, true))]);
+    }
+    entries
+}
+
+// Each snooze, then none when the tab has one.
+fn snooze_entries(snoozed: bool) -> Vec<Entry> {
+    let mut entries: Vec<Entry> = (0..attention::SNOOZES.len())
+        .map(|i| Some((Item::SnoozeFor(i), true)))
+        .collect();
+    entries.push(Some((Item::SnoozeOpened, true)));
+    if snoozed {
+        entries.extend([None, Some((Item::SnoozeOff, true))]);
     }
     entries
 }
@@ -546,6 +588,9 @@ impl Menu {
     fn sub_entries(&self, kennel: &Kennel) -> Vec<Entry> {
         if let Item::BrakeMenu(now) = self.sub_of {
             return brake_entries(now);
+        }
+        if let Item::SnoozeMenu(snoozed) = self.sub_of {
+            return snooze_entries(snoozed);
         }
         let mut entries = match &self.target {
             Target::Tab(id) => match kennel.index_of(*id) {
@@ -841,6 +886,16 @@ impl Workspace {
             Item::Unpin if self.kennel.unpin(id) => self.save(cx),
             Item::BrakeAt(at) => self.set_brake(id, Some(at), cx),
             Item::BrakeOff => self.set_brake(id, None, cx),
+            Item::SnoozeFor(i) => {
+                let until = attention::SNOOZES
+                    .get(i)
+                    .map(|d| Until::At(Instant::now() + *d));
+                if until.is_some() {
+                    self.set_snooze(id, until, cx);
+                }
+            }
+            Item::SnoozeOpened => self.set_snooze(id, Some(Until::Opened), cx),
+            Item::SnoozeOff => self.set_snooze(id, None, cx),
             _ => {}
         }
         cx.notify();

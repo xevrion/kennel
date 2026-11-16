@@ -206,6 +206,16 @@ The repo goes public when every box here is ticked.
       of view. Windows's CPU time (`cpu_time` in platform/windows/memory.rs) has not
       even been compiled: `desktop/packaging/windows/build.sh clippy` on Linux. Once
       seen, the changelog and both READMEs drop "not tried on a screen yet".
+- [ ] Reminders and snooze on a real screen on each system: with a stand-in agent and
+      `KENNEL_DEMO='asked=1:git push,remind=0'` (a tab that isn't the open one, or
+      with the window in the background), the reminder notification shows
+      ("... has waited 0 min: Run git push") and a click lands on the tab; with
+      `snooze=0:30` the row says "snoozed till HH:MM", `alt+u` passes it by, no
+      notification comes, and the snooze ends on time with nothing ticking at rest
+      (`.claude/bench/run.sh`). Check the tab menu's "Snooze" submenu, `s` in the inbox,
+      and the settings row. Only the book (attention.rs), the order and the texts are
+      tested; nothing has been seen on a screen yet. The Windows key `ctrl+shift+end`
+      (every free ctrl+shift letter is a recorder's) needs a try on a Windows PC.
 
 **Ready to install** (how well-run open source desktop and terminal tools ship,
 checked 2026-10-20)
@@ -829,16 +839,18 @@ before it is built.
       so the agent's first build works.
 - [ ] **Change count on each row** (M): See '+120 -30, 4 files' and a dirty
       dot next to the branch, so you know what an agent left behind.
-- [ ] **Reminder after a long wait** (S): Get a second nudge when a question
-      has waited too long.
+- [x] **Reminder after a long wait** (S): Get a second nudge when a question
+      has waited too long. Built with snooze below; the screen check is in the
+      launch checklist.
 - [ ] **Toasts for background tabs** (S): Notice a tab that needs you even
       while kennel itself is in front.
 - [ ] **Sound on finish or waiting** (M): Hear when an agent is done, even
       with the window buried.
 - [ ] **Mute per folder or tab, quiet hours** (M): Silence one noisy folder
       without turning every notification off.
-- [ ] **Snooze a tab** (M): Hide a tab from alt+u and notifications until a
-      time you pick.
+- [x] **Snooze a tab** (M): Hide a tab from alt+u and notifications until a
+      time you pick. Built: 30 min, 1 hour or until opened, in memory only.
+      Still open: a time of your own choosing.
 - [ ] **Mark unread, with a reason** (S): Flag a tab to come back to, and tell
       'waiting on CI' apart from 'stalled'.
 - [ ] **Saved prompts** (S): Reuse 'run the tests and fix them' or '/compact'

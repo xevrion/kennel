@@ -50,6 +50,7 @@ mod screens;
 mod selection;
 mod settings;
 mod sidebar;
+mod snooze;
 mod spring;
 #[allow(dead_code)]
 pub mod style;

@@ -149,6 +149,7 @@ enum Setting {
     KeepRunning,
     Tray,
     Notify,
+    RemindAfter,
     ClaudeUsage,
     AutoContinue,
     AwayBrake,
@@ -334,6 +335,13 @@ const ENTRIES: &[Entry] = &[
         label: "Notify when a background tab finishes",
         description: "Or when it waits on you. Click to jump to it",
         keywords: "notification notifications desktop waiting",
+    },
+    Entry {
+        setting: Setting::RemindAfter,
+        section: Section::Background,
+        label: "Remind me of a tab still waiting after",
+        description: "One more notification, saying what the agent asks. A snoozed tab waits for its snooze to end[. {snooze-tab} snoozes]",
+        keywords: "reminder remind nudge waiting snooze notification",
     },
     Entry {
         setting: Setting::KeepAwake,
@@ -1664,6 +1672,31 @@ impl Workspace {
             Setting::Notify => {
                 let on = self.prefs.notify;
                 knob(self, "notify", on)
+            }
+            Setting::RemindAfter => {
+                let choices = std::iter::once(None).chain(prefs::REMIND_AFTER.map(Some));
+                let now = self.prefs.remind_after_min;
+                let chosen = choices.clone().position(|after| after == now);
+                let slide = self.slide(SlideKey::RemindAfter, chosen, window, cx);
+                segmented(
+                    choices.enumerate().map(|(i, after)| {
+                        let label = match after {
+                            Some(minutes) => format!("{minutes} min"),
+                            None => "Off".into(),
+                        };
+                        segment(("remind-after", i), label, None, after == now, t).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.prefs.remind_after_min = after;
+                                this.save_prefs();
+                                this.sync_nudges(cx);
+                                cx.notify();
+                            }),
+                        )
+                    }),
+                    &slide,
+                    t,
+                )
+                .into_any_element()
             }
             Setting::ClaudeUsage => {
                 let on = self.prefs.claude_usage;

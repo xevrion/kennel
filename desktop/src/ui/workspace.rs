@@ -34,6 +34,7 @@ use super::screens::Screens;
 use super::selection::Selection;
 use super::settings::SettingsPage;
 use super::sidebar::{FOOTER, ResizeSidebar, SidebarState};
+use super::snooze::Reminder;
 use super::style::px;
 use super::style::{Type, TypeExt, design};
 use super::switcher::Switcher;
@@ -180,6 +181,8 @@ pub struct Workspace {
     pub(super) turns: Turns,
     // Redraws the rows' waiting and working timers once a minute.
     pub(super) minute: Minute,
+    // The one timer for the next reminder or snooze end (snooze.rs).
+    pub(super) reminder: Reminder,
     // Every finish, question and exit, for the inbox.
     pub(super) attention: Attention,
     // The lock that keeps the machine awake while an agent works.
@@ -320,6 +323,7 @@ impl Workspace {
             resume: Resume::default(),
             turns: Turns::default(),
             minute: Minute::default(),
+            reminder: Reminder::default(),
             attention: Attention::default(),
             awake: Awake::default(),
             screens: Screens::default(),
@@ -1158,6 +1162,8 @@ impl Workspace {
             .on_action(cx.listener(Self::toggle_worktree))
             .on_action(cx.listener(Self::show_inbox))
             .on_action(cx.listener(Self::mark_all_read))
+            .on_action(cx.listener(Self::snooze_selected))
+            .on_action(cx.listener(Self::snooze_tab))
             .on_action(cx.listener(Self::note_tab))
             .on_action(cx.listener(Self::open_library))
             .on_action(cx.listener(Self::who_wrote))

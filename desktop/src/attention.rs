@@ -1,9 +1,11 @@
 // What happened in your tabs while you looked elsewhere: the inbox's list of
 // finishes, questions, failures and exits, the "while you were away"
-// summary, and the waiting and working timers on the rows. Nothing in here touches a window, so all of it is
-// tested on its own; ui/inbox.rs and ui/attend.rs draw it.
+// summary, the waiting and working timers on the rows, and the reminders
+// and snoozes for tabs that wait on you (Nudges). Nothing in here touches a
+// window, so all of it is tested on its own; ui/inbox.rs, ui/attend.rs and
+// ui/snooze.rs draw it.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant, SystemTime};
 
 use kennel::term::Activity;
@@ -190,9 +192,14 @@ impl Attention {
 
     // "3 finished, 1 waiting 40m, 2 slept": what happened since `since`,
     // counted by tab, and how long the tabs waiting on you now (`waits`)
-    // have waited. None when nothing happened while you were away.
-    pub fn digest(&self, since: Instant, waits: &[Duration]) -> Option<String> {
-        let recent: Vec<&Event> = self.events.iter().filter(|e| e.at >= since).collect();
+    // have waited. The `quiet` tabs, snoozed ones, are left out. None when
+    // nothing happened while you were away.
+    pub fn digest(&self, since: Instant, waits: &[Duration], quiet: &[u64]) -> Option<String> {
+        let recent: Vec<&Event> = self
+            .events
+            .iter()
+            .filter(|e| e.at >= since && !quiet.contains(&e.tab))
+            .collect();
         if recent.is_empty() {
             return None;
         }
@@ -243,6 +250,172 @@ impl Attention {
     #[cfg(debug_assertions)]
     pub fn left_at(&mut self, since: Instant) {
         self.away = Some(since);
+    }
+}
+
+// The snoozes on offer, in the order the snooze key steps through them,
+// before "until I open it".
+pub const SNOOZES: [Duration; 2] = [Duration::from_secs(30 * 60), Duration::from_secs(60 * 60)];
+
+// Until when a snoozed tab keeps quiet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Until {
+    At(Instant),
+    // Until you next switch to the tab.
+    Opened,
+}
+
+// A tab that waits on you: since when, and whether its one reminder went.
+#[derive(Clone, Copy, Debug)]
+struct Wait {
+    since: Instant,
+    reminded: bool,
+}
+
+// The reminders for tabs that have waited on you a while, and the tabs you
+// snoozed. Kept in memory only, so a restart clears every snooze. The app
+// sets one timer for `next_deadline` (ui/snooze.rs), and none while no tab
+// waits or is snoozed for a time.
+#[derive(Default)]
+pub struct Nudges {
+    // How long a tab waits before its reminder; None is off.
+    after: Option<Duration>,
+    waits: HashMap<u64, Wait>,
+    snoozed: HashMap<u64, Until>,
+}
+
+impl Nudges {
+    pub fn set_after(&mut self, after: Option<Duration>) {
+        self.after = after;
+    }
+
+    // The tab waits on you, since `since`. A new `since` is a new wait,
+    // which gets a reminder of its own.
+    pub fn waiting(&mut self, tab: u64, since: Instant) {
+        if self.waits.get(&tab).is_some_and(|w| w.since == since) {
+            return;
+        }
+        let reminded = false;
+        self.waits.insert(tab, Wait { since, reminded });
+    }
+
+    // The tab stopped waiting: answered, asleep or ended. Its snooze stays.
+    pub fn clear(&mut self, tab: u64) {
+        self.waits.remove(&tab);
+    }
+
+    pub fn snooze(&mut self, tab: u64, until: Until) {
+        self.snoozed.insert(tab, until);
+    }
+
+    // Returns whether the tab was snoozed.
+    pub fn unsnooze(&mut self, tab: u64) -> bool {
+        self.snoozed.remove(&tab).is_some()
+    }
+
+    // You switched to the tab, which ends a snooze until you did. You have
+    // seen what it waits on, so this wait needs no reminder either.
+    pub fn opened(&mut self, tab: u64) {
+        if self.snoozed.get(&tab) == Some(&Until::Opened) {
+            self.snoozed.remove(&tab);
+        }
+        if let Some(wait) = self.waits.get_mut(&tab) {
+            wait.reminded = true;
+        }
+    }
+
+    // A closed tab leaves the book.
+    pub fn forget(&mut self, tab: u64) {
+        self.waits.remove(&tab);
+        self.snoozed.remove(&tab);
+    }
+
+    // Until when the tab is snoozed, if it is.
+    pub fn snoozed(&self, tab: u64, now: Instant) -> Option<Until> {
+        match self.snoozed.get(&tab)? {
+            Until::At(at) if *at <= now => None,
+            until => Some(*until),
+        }
+    }
+
+    // When a wait's reminder is due: once it has waited `after`, and not
+    // before its snooze ends. None once it went, while the setting is off,
+    // or while it is snoozed until you open it.
+    fn deadline(&self, tab: u64, wait: &Wait) -> Option<Instant> {
+        if wait.reminded {
+            return None;
+        }
+        let due = wait.since + self.after?;
+        match self.snoozed.get(&tab) {
+            Some(Until::Opened) => None,
+            Some(Until::At(at)) => Some(due.max(*at)),
+            None => Some(due),
+        }
+    }
+
+    // The tabs whose reminder is due at `now`, each with how long it has
+    // waited, by tab id. Each wait is reminded of once. Snoozes that ended
+    // go.
+    pub fn due(&mut self, now: Instant) -> Vec<(u64, Duration)> {
+        self.snoozed
+            .retain(|_, until| !matches!(until, Until::At(at) if *at <= now));
+        let mut due: Vec<u64> = self
+            .waits
+            .iter()
+            .filter(|(tab, wait)| self.deadline(**tab, wait).is_some_and(|at| at <= now))
+            .map(|(tab, _)| *tab)
+            .collect();
+        due.sort_unstable();
+        due.into_iter()
+            .filter_map(|tab| {
+                let wait = self.waits.get_mut(&tab)?;
+                wait.reminded = true;
+                Some((tab, now.saturating_duration_since(wait.since)))
+            })
+            .collect()
+    }
+
+    // The next moment something changes: a reminder falls due or a snooze
+    // ends. None while nothing waits or is snoozed for a time, so no timer
+    // is set.
+    pub fn next_deadline(&self) -> Option<Instant> {
+        let reminders = self
+            .waits
+            .iter()
+            .filter_map(|(tab, wait)| self.deadline(*tab, wait));
+        let ends = self.snoozed.values().filter_map(|until| match until {
+            Until::At(at) => Some(*at),
+            Until::Opened => None,
+        });
+        reminders.chain(ends).min()
+    }
+}
+
+// The snooze key's next step from what the tab has now: 30 minutes, an
+// hour, until you open it, then not snoozed.
+pub fn cycle(now_snoozed: Option<Until>, now: Instant) -> Option<Until> {
+    let [short, long] = SNOOZES;
+    match now_snoozed {
+        None => Some(Until::At(now + short)),
+        Some(Until::At(at)) if at.saturating_duration_since(now) <= short => {
+            Some(Until::At(now + long))
+        }
+        Some(Until::At(_)) => Some(Until::Opened),
+        Some(Until::Opened) => None,
+    }
+}
+
+// The wall clock time of an instant `at` or after `now`.
+pub fn wall_ahead(at: Instant, now: Instant, wall_now: SystemTime) -> SystemTime {
+    wall_now + at.saturating_duration_since(now)
+}
+
+// "20 min" under an hour, then as `ago` says it: how long a reminder says
+// a tab has waited.
+pub fn waited(time: Duration) -> String {
+    match time.as_secs() / 60 {
+        minutes @ 0..60 => format!("{minutes} min"),
+        _ => ago(time),
     }
 }
 
@@ -487,12 +660,17 @@ mod tests {
         let since = a.back(at(t0, 10 + 600)).unwrap();
         assert_eq!(since, at(t0, 10));
         assert_eq!(
-            a.digest(since, &[secs(40 * 60)]).as_deref(),
+            a.digest(since, &[secs(40 * 60)], &[]).as_deref(),
             Some("2 finished, 1 waiting 40m, 1 failed, 2 slept")
         );
         assert_eq!(
-            a.digest(since, &[secs(60), secs(3600)]).as_deref(),
+            a.digest(since, &[secs(60), secs(3600)], &[]).as_deref(),
             Some("2 finished, 2 waiting (longest 1h), 1 failed, 2 slept")
+        );
+        // Snoozed tabs keep out of it.
+        assert_eq!(
+            a.digest(since, &[], &[1, 3]).as_deref(),
+            Some("1 finished, 2 slept")
         );
         // Back once: the next return starts over.
         assert_eq!(a.back(at(t0, 2000)), None);
@@ -509,8 +687,147 @@ mod tests {
         a.left(at(t0, 1000));
         let since = a.back(at(t0, 1000 + 3600)).unwrap();
         // Nothing happened since leaving, even with a tab still waiting.
-        assert_eq!(a.digest(since, &[secs(7200)]), None);
-        assert_eq!(a.digest(t0, &[]).as_deref(), Some("1 exited"));
+        assert_eq!(a.digest(since, &[secs(7200)], &[]), None);
+        assert_eq!(a.digest(t0, &[], &[]).as_deref(), Some("1 exited"));
+        assert_eq!(a.digest(t0, &[], &[1]), None);
+    }
+
+    const MIN: u64 = 60;
+
+    fn book(after_min: u64) -> Nudges {
+        let mut nudges = Nudges::default();
+        nudges.set_after(Some(secs(after_min * MIN)));
+        nudges
+    }
+
+    #[test]
+    fn a_tab_that_waits_long_enough_is_reminded_once_per_wait() {
+        let t0 = Instant::now();
+        let mut n = book(20);
+        assert_eq!(n.next_deadline(), None);
+        n.waiting(1, t0);
+        assert_eq!(n.next_deadline(), Some(at(t0, 20 * MIN)));
+        assert!(n.due(at(t0, 19 * MIN)).is_empty());
+        assert_eq!(n.due(at(t0, 20 * MIN)), [(1, secs(20 * MIN))]);
+        // Told once: nothing more for this wait, and no timer for it.
+        assert!(n.due(at(t0, 90 * MIN)).is_empty());
+        assert_eq!(n.next_deadline(), None);
+        // Heard about again with the same start, it is the same wait.
+        n.waiting(1, t0);
+        assert!(n.due(at(t0, 91 * MIN)).is_empty());
+        // Asking again is a new wait, with a reminder of its own.
+        n.waiting(1, at(t0, 100 * MIN));
+        assert_eq!(n.next_deadline(), Some(at(t0, 120 * MIN)));
+        assert_eq!(n.due(at(t0, 125 * MIN)), [(1, secs(25 * MIN))]);
+    }
+
+    #[test]
+    fn an_answered_tab_is_not_reminded() {
+        let t0 = Instant::now();
+        let mut n = book(10);
+        n.waiting(1, t0);
+        n.waiting(2, t0);
+        n.clear(1);
+        assert_eq!(n.due(at(t0, 10 * MIN)), [(2, secs(10 * MIN))]);
+        assert_eq!(n.next_deadline(), None);
+        // A closed tab goes with its snooze.
+        n.snooze(2, Until::Opened);
+        n.forget(2);
+        assert_eq!(n.snoozed(2, t0), None);
+    }
+
+    #[test]
+    fn reminders_are_off_without_the_setting() {
+        let t0 = Instant::now();
+        let mut n = Nudges::default();
+        n.waiting(1, t0);
+        assert_eq!(n.next_deadline(), None);
+        assert!(n.due(at(t0, 1000 * MIN)).is_empty());
+        // Turned on later, a tab waiting long since is reminded at once.
+        n.set_after(Some(secs(10 * MIN)));
+        assert_eq!(n.due(at(t0, 1000 * MIN)), [(1, secs(1000 * MIN))]);
+    }
+
+    #[test]
+    fn a_snooze_holds_the_reminder_until_it_ends() {
+        let t0 = Instant::now();
+        let mut n = book(20);
+        n.waiting(1, t0);
+        n.snooze(1, Until::At(at(t0, 30 * MIN)));
+        assert_eq!(
+            n.snoozed(1, at(t0, 29 * MIN)),
+            Some(Until::At(at(t0, 30 * MIN)))
+        );
+        // The reminder was due at 20 minutes; the snooze moves it to its end.
+        assert_eq!(n.next_deadline(), Some(at(t0, 30 * MIN)));
+        assert!(n.due(at(t0, 25 * MIN)).is_empty());
+        assert_eq!(n.due(at(t0, 30 * MIN)), [(1, secs(30 * MIN))]);
+        assert_eq!(n.snoozed(1, at(t0, 30 * MIN)), None);
+        assert_eq!(n.next_deadline(), None);
+    }
+
+    #[test]
+    fn a_snooze_shorter_than_the_wait_keeps_the_usual_deadline() {
+        let t0 = Instant::now();
+        let mut n = book(30);
+        n.waiting(1, t0);
+        n.snooze(1, Until::At(at(t0, 5 * MIN)));
+        // The snooze ends first, which the rows redraw for.
+        assert_eq!(n.next_deadline(), Some(at(t0, 5 * MIN)));
+        assert!(n.due(at(t0, 5 * MIN)).is_empty());
+        assert_eq!(n.next_deadline(), Some(at(t0, 30 * MIN)));
+        // A snoozed tab that waits on nothing still has its end to wait for.
+        n.snooze(2, Until::At(at(t0, 60 * MIN)));
+        assert_eq!(n.due(at(t0, 30 * MIN)), [(1, secs(30 * MIN))]);
+        assert_eq!(n.next_deadline(), Some(at(t0, 60 * MIN)));
+    }
+
+    #[test]
+    fn a_tab_snoozed_until_opened_waits_for_you_to_open_it() {
+        let t0 = Instant::now();
+        let mut n = book(10);
+        n.waiting(1, t0);
+        n.snooze(1, Until::Opened);
+        assert_eq!(n.next_deadline(), None);
+        assert!(n.due(at(t0, 600 * MIN)).is_empty());
+        assert_eq!(n.snoozed(1, at(t0, 600 * MIN)), Some(Until::Opened));
+        // Opening another tab changes nothing; opening this one ends it.
+        n.opened(2);
+        assert_eq!(n.snoozed(1, at(t0, 600 * MIN)), Some(Until::Opened));
+        n.opened(1);
+        assert_eq!(n.snoozed(1, at(t0, 600 * MIN)), None);
+        // You saw what it waits on: no reminder for this wait.
+        assert!(n.due(at(t0, 600 * MIN)).is_empty());
+        assert_eq!(n.next_deadline(), None);
+        // A snooze for a time is not ended by opening the tab.
+        n.snooze(1, Until::At(at(t0, 700 * MIN)));
+        n.opened(1);
+        assert!(n.snoozed(1, at(t0, 601 * MIN)).is_some());
+        assert!(n.unsnooze(1));
+        assert!(!n.unsnooze(1));
+    }
+
+    #[test]
+    fn the_snooze_key_steps_through_the_choices_and_back_to_none() {
+        let t0 = Instant::now();
+        let step = cycle(None, t0);
+        assert_eq!(step, Some(Until::At(at(t0, 30 * MIN))));
+        let step = cycle(step, at(t0, 5 * MIN));
+        assert_eq!(step, Some(Until::At(at(t0, 65 * MIN))));
+        let step = cycle(step, at(t0, 6 * MIN));
+        assert_eq!(step, Some(Until::Opened));
+        assert_eq!(cycle(step, at(t0, 7 * MIN)), None);
+    }
+
+    #[test]
+    fn a_reminder_says_minutes_under_an_hour() {
+        assert_eq!(waited(secs(20 * MIN + 30)), "20 min");
+        assert_eq!(waited(secs(65 * MIN)), "1h 5m");
+        let (now, wall) = (Instant::now(), SystemTime::UNIX_EPOCH + secs(1000));
+        assert_eq!(
+            wall_ahead(now + secs(90), now, wall),
+            SystemTime::UNIX_EPOCH + secs(1090)
+        );
     }
 
     #[test]

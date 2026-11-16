@@ -477,6 +477,38 @@ impl Workspace {
             "peek" => self.sidebar.peek = true,
             // needs-you goes where alt+u goes.
             "needs-you" => self.needs_you(&crate::actions::NeedsYou, window, cx),
+            // snooze presses the snooze key on the active tab; snooze=N:30,
+            // N:60, N:open or N:off snoozes the tab at place N for that long,
+            // until it is opened, or not at all.
+            "snooze" if arg.is_empty() => self.snooze_tab(&crate::actions::SnoozeTab, window, cx),
+            "snooze" => {
+                let (place, how) = arg.split_once(':').unwrap_or((arg, "30"));
+                let id = place
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.tabs.get(i))
+                    .map(|t| t.id);
+                let now = std::time::Instant::now();
+                let until = match how {
+                    "open" => Some(crate::attention::Until::Opened),
+                    "off" => None,
+                    minutes => {
+                        let minutes = minutes.parse::<u64>().unwrap_or(30);
+                        let at = now + std::time::Duration::from_secs(minutes * 60);
+                        Some(crate::attention::Until::At(at))
+                    }
+                };
+                if let Some(id) = id {
+                    self.set_snooze(id, until, cx);
+                }
+            }
+            // remind=MIN reminds of a tab once it has waited MIN minutes;
+            // remind=0 does it at once, for a screenshot of the notification.
+            // Settings offers only 10, 20 and 30, and reads a saved 0 as 20.
+            "remind" => {
+                self.prefs.remind_after_min = arg.parse().ok();
+                self.sync_nudges(cx);
+            }
             // copied clicks the pane header's path, and holds the "copied"
             // it says then until a screenshot catches it.
             "copied" => {

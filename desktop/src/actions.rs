@@ -29,7 +29,8 @@ pub const NEW_TAB: &str = "NewTab";
 // The composer for a tab's next message (ui/composer.rs), where esc closes
 // it and enter queues.
 pub const COMPOSER: &str = "Composer";
-// The inbox, which has no text field, so r is free to mark everything read.
+// The inbox, which has no text field, so r is free to mark everything read
+// and s to snooze the selected row's tab.
 pub const INBOX: &str = "Inbox";
 // The session library (ui/library.rs). Its search field takes typing, so its
 // own keys come with alt; no terminal has focus there.
@@ -81,6 +82,7 @@ gpui_kit::actions!(
         WhoWrote,
         ShowTimeline,
         FocusControls,
+        SnoozeTab,
     ]
 );
 
@@ -88,7 +90,7 @@ gpui_kit::actions!(
 // on to the next and the one before, esc gives the keys back.
 gpui_kit::actions!(control, [NextControl, PrevControl, LeaveControl]);
 
-gpui_kit::actions!(inbox, [MarkAllRead]);
+gpui_kit::actions!(inbox, [MarkAllRead, SnoozeSelected]);
 
 gpui_kit::actions!(library, [ByDay, ThisFolder, NextAgent]);
 
@@ -144,6 +146,7 @@ fn fixed() -> Vec<KeyBinding> {
         KeyBinding::new("escape", Cancel, overlay),
         KeyBinding::new("escape", CloseComposer, Some(COMPOSER)),
         KeyBinding::new("r", MarkAllRead, Some(INBOX)),
+        KeyBinding::new("s", SnoozeSelected, Some(INBOX)),
         KeyBinding::new("p", PickSessions, Some(PICK_UP)),
         KeyBinding::new("left", Prev, Some(MENU)),
         KeyBinding::new("right", Next, Some(MENU)),

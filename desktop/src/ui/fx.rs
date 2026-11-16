@@ -271,6 +271,7 @@ pub enum SlideKey {
     AwayBrake,
     Reserve,
     AwayAfter,
+    RemindAfter,
     UndoCap,
     LibraryView,
     LibraryAgent,
@@ -736,6 +737,7 @@ mod tests {
             | SlideKey::AwayBrake
             | SlideKey::Reserve
             | SlideKey::AwayAfter
+            | SlideKey::RemindAfter
             | SlideKey::UndoCap
             | SlideKey::LibraryView
             | SlideKey::LibraryAgent
@@ -749,6 +751,7 @@ mod tests {
             SlideKey::AwayBrake,
             SlideKey::Reserve,
             SlideKey::AwayAfter,
+            SlideKey::RemindAfter,
             SlideKey::UndoCap,
             SlideKey::LibraryView,
             SlideKey::LibraryAgent,

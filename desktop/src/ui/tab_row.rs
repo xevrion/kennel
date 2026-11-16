@@ -367,9 +367,11 @@ impl Workspace {
         // The list's side padding, the row's own and the second line's indent.
         let row_room =
             px(self.sidebar.width - LIST_LEFT - indent - LIST_RIGHT - (ROW_X + PAD_RIGHT + LINE_2));
-        // How long it has waited on you or worked, at the very end.
+        // How long it has waited on you or worked, at the very end, or till
+        // when it is snoozed (snooze.rs).
         let (timer, timer_room) = self
-            .row_timer(tab, muted, &t)
+            .row_snooze(tab, muted)
+            .or_else(|| self.row_timer(tab, muted, &t))
             .map_or((None, px(0.)), |(timer, room)| (Some(timer), room));
         let line_chars = ((row_room - memory_room - timer_room) / px(MONO_12)).floor() as usize;
         // main and master go without saying; a worktree always says which.

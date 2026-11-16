@@ -55,6 +55,8 @@ impl Workspace {
             News::Waiting => What::Waiting,
             // Noted with the share it stopped at, where the brake trips.
             News::Braked => return,
+            // The inbox has the wait already.
+            News::StillWaiting => return,
         };
         self.attend(id, what, cx);
     }
@@ -78,15 +80,21 @@ impl Workspace {
         cx.notify();
     }
 
+    // Snoozed tabs are left out of it, waits and events alike.
     fn say_while_away(&mut self, since: Instant, now: Instant, cx: &mut Context<Workspace>) {
-        let waits: Vec<Duration> = self
+        let nudges = &self.kennel.nudges;
+        let (quiet, loud): (Vec<&Tab>, Vec<&Tab>) = self
             .kennel
             .tabs
+            .iter()
+            .partition(|tab| nudges.snoozed(tab.id, now).is_some());
+        let waits: Vec<Duration> = loud
             .iter()
             .filter(|tab| tab.running() && tab.activity == Activity::Blocked)
             .map(|tab| now.saturating_duration_since(tab.changed))
             .collect();
-        if let Some(digest) = self.attention.digest(since, &waits) {
+        let quiet: Vec<u64> = quiet.iter().map(|tab| tab.id).collect();
+        if let Some(digest) = self.attention.digest(since, &waits, &quiet) {
             let text = format!("While you were away. {digest}");
             self.notice(Note::Away, text, Some(Act::Inbox), cx);
         }
@@ -97,8 +105,10 @@ impl Workspace {
     // changed: a status report, an exit, a sleep, a close, and each minute
     // the rows' timers turn over.
     pub(super) fn sync_awake(&mut self, cx: &mut Context<Workspace>) {
-        // The same moments say which turns are in progress (turns.rs).
+        // The same moments say which turns are in progress (turns.rs), and
+        // which tabs wait for a reminder (snooze.rs).
         self.sync_mid_turn(cx);
+        self.sync_nudges(cx);
         let now = Instant::now();
         // A tab stuck at "working" (an agent killed mid-turn, a hung one)
         // stops counting once it has been quiet a while.

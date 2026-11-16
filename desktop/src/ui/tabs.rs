@@ -251,7 +251,8 @@ impl Workspace {
         self.announce_with(id, news, body, cx);
     }
 
-    // The same, saying `body` under the tab's name.
+    // The same, saying `body` under the tab's name. A snoozed tab keeps
+    // quiet, but for its brake, which is about the plan's limit.
     pub(super) fn announce_with(
         &mut self,
         id: u64,
@@ -262,6 +263,10 @@ impl Workspace {
         let active = self.kennel.tab().map(|t| t.id);
         let focused = self.window_active(cx);
         if !notify::wanted(self.prefs.notify, id, active, focused) {
+            return;
+        }
+        let snoozed = self.kennel.nudges.snoozed(id, Instant::now()).is_some();
+        if snoozed && news != News::Braked {
             return;
         }
         let (Some(bus), Some(tab)) = (self.bus.clone(), self.kennel.by_id(id)) else {
@@ -343,6 +348,8 @@ impl Workspace {
         }
         self.attention.seen_tab(self.kennel.tabs[index].id);
         self.shown.seen(self.kennel.tabs[index].id);
+        // Opening it ended a snooze until you did (Kennel::focus).
+        self.sync_nudges(cx);
         // Tab switches move focus without the window losing it, so the
         // programs hear about it from kennel.
         if let Some(view) = before {

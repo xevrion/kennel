@@ -379,6 +379,10 @@ pub struct Prefs {
     // Whether an agent finishing or waiting in a tab you are not looking at
     // sends a desktop notification.
     pub notify: bool,
+    // After how many minutes of waiting on you a tab sends one more
+    // notification (attention::Nudges). None is off.
+    #[serde(deserialize_with = "lenient_remind")]
+    pub remind_after_min: Option<u32>,
     // Whether closing the window while tabs run leaves them running, with
     // kennel out of sight until it is opened again. Off, closing asks to
     // quit like alt+q.
@@ -483,6 +487,24 @@ fn lenient_reserve<'de, D: serde::Deserializer<'de>>(
 // What the settings offer for how long counts as away, in minutes.
 pub const AWAY_AFTER: [u32; 4] = [15, 30, 60, 120];
 
+// What the settings offer for the reminder, in minutes, besides off.
+pub const REMIND_AFTER: [u32; 3] = [10, 20, 30];
+
+// A reminder the settings offer, or off for null, or the default for
+// anything else, so a hand edit costs no other setting.
+fn lenient_remind<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u32>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    Ok(value
+        .as_u64()
+        .and_then(|m| REMIND_AFTER.into_iter().find(|r| u64::from(*r) == m))
+        .or(Prefs::default().remind_after_min))
+}
+
 impl Default for Prefs {
     fn default() -> Prefs {
         Prefs {
@@ -501,6 +523,7 @@ impl Default for Prefs {
             last_agent: None,
             confirm_close: true,
             notify: true,
+            remind_after_min: Some(20),
             keep_running: true,
             sleep_idle: SleepAfter::Never,
             hide_asleep: false,
@@ -879,6 +902,23 @@ mod tests {
             let loaded = load(tmp.path()).0;
             assert_eq!((loaded.away_after, loaded.font_size), (30, 16.), "{odd}");
         }
+        // A file from before reminders gets the 20 minute one, and reads
+        // with nothing left over.
+        fs::write(tmp.path().join(FILE), r#"{"sidebar_width": 320}"#).unwrap();
+        let older = load(tmp.path()).0;
+        assert_eq!(older.remind_after_min, Some(20));
+        assert!(older.unread.is_empty(), "{:?}", older.unread);
+        for (written, loaded) in [("null", None), ("10", Some(10)), ("15", Some(20))] {
+            let text = format!(r#"{{"remind_after_min": {written}}}"#);
+            fs::write(tmp.path().join(FILE), text).unwrap();
+            assert_eq!(load(tmp.path()).0.remind_after_min, loaded, "{written}");
+        }
+        let off = Prefs {
+            remind_after_min: None,
+            ..Prefs::default()
+        };
+        save(tmp.path(), &off).unwrap();
+        assert_eq!(load(tmp.path()).0, off);
         // A file from before the reserve and the loop stop keeps neither.
         fs::write(tmp.path().join(FILE), r#"{"sidebar_width": 320}"#).unwrap();
         assert_eq!(load(tmp.path()).0.reserve, None);

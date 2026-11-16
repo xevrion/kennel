@@ -20,6 +20,9 @@ pub enum News {
     Waiting,
     // Its brake stopped the agent (brake.rs).
     Braked,
+    // It has waited on you for the reminder's time, once per wait
+    // (attention::Nudges).
+    StillWaiting,
 }
 
 impl News {
@@ -29,7 +32,18 @@ impl News {
             News::Finished => format!("{who} finished"),
             News::Waiting => format!("{who} is waiting on you"),
             News::Braked => format!("{who} stopped by its brake"),
+            News::StillWaiting => format!("{who} is still waiting on you"),
         }
+    }
+}
+
+// The reminder: "claude has waited 20 min: Run git push --force", with what
+// the agent asks once the transcript has said (the row's words).
+pub fn still_waiting(who: &str, waited: Duration, asks: Option<&str>) -> String {
+    let waited = crate::attention::waited(waited);
+    match asks {
+        Some(asks) => format!("{who} has waited {waited}: {asks}"),
+        None => format!("{who} has waited {waited}"),
     }
 }
 
@@ -234,6 +248,31 @@ mod tests {
     fn the_text_names_the_program() {
         assert_eq!(News::Finished.text("claude"), "claude finished");
         assert_eq!(News::Waiting.text("opencode"), "opencode is waiting on you");
+    }
+
+    #[test]
+    fn a_reminder_says_how_long_and_what_is_asked() {
+        let twenty = Duration::from_secs(20 * 60);
+        assert_eq!(
+            still_waiting("claude", twenty, Some("Run git push --force")),
+            "claude has waited 20 min: Run git push --force"
+        );
+        assert_eq!(
+            still_waiting("codex", twenty, None),
+            "codex has waited 20 min"
+        );
+    }
+
+    #[test]
+    fn a_reminder_after_the_first_notification_is_never_held_back() {
+        let mut shown = Shown::default();
+        let now = Instant::now();
+        assert_eq!(shown.claim(1, News::Waiting, now), Some(0));
+        shown.shown(1, 42);
+        // It replaces the one that said the tab waits.
+        let soon = now + Duration::from_secs(1);
+        assert_eq!(shown.claim(1, News::StillWaiting, soon), Some(42));
+        assert_eq!(shown.claim(1, News::StillWaiting, soon), None);
     }
 
     #[test]

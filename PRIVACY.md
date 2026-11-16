@@ -39,7 +39,9 @@ users already. In it:
   when kennel last ran, the day it last offered to pick up your sessions, the name of the
   agent you last opened a tab with (for the new tab dialog's row), the brake for while
   you're away, the share of the 5-hour window you keep for yourself, whether the loop
-  stop is on, and how far you got in getting started and which tips you've seen.
+  stop is on, after how many minutes a waiting tab reminds you (`remind_after_min`), and
+  how far you got in getting started and which tips you've seen. Which tabs you snoozed
+  is kept in memory only and never written anywhere, so a restart clears it.
 - `agents.json`: agent CLIs you added yourself.
 - `statusline/`, on Windows: the `--settings` file claude tabs start with, which names kennel's
   status line bridge and keeps your status line's padding, refresh interval and whether it

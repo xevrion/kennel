@@ -16,6 +16,7 @@ use kennel::signs::Source;
 use kennel::state::{self, State, TabSpec};
 use kennel::term::Activity;
 
+use crate::attention::Nudges;
 use crate::notify::News;
 use crate::prefs::{self, Prefs};
 use crate::procs;
@@ -303,6 +304,9 @@ pub struct Kennel {
     pub home: PathBuf,
     pub default_dir: PathBuf,
     pub grid: GridSize,
+    // The reminders for tabs that wait on you, and the snoozed tabs, in
+    // memory only: tabs.json never has them, so a restart clears snoozes.
+    pub nudges: Nudges,
     // Files that are there but could not be read this run, so saving would
     // write over what kennel never saw (see kennel::state::Trouble).
     tabs_unread: bool,
@@ -335,6 +339,7 @@ impl Kennel {
             home,
             default_dir,
             grid: GridSize::default(),
+            nudges: Nudges::default(),
             tabs_unread: warning.as_ref().is_some_and(|t| t.unread),
             tabs_loaded: warning.is_none(),
             closed_unread: closed_warning.as_ref().is_some_and(|t| t.unread),
@@ -996,6 +1001,7 @@ impl Kennel {
         self.left_active();
         self.active = index;
         self.tabs[index].unseen = false;
+        self.nudges.opened(self.tabs[index].id);
         true
     }
 
@@ -1082,6 +1088,7 @@ impl Kennel {
         if self.active > index || self.active >= self.tabs.len() {
             self.active = self.active.saturating_sub(1);
         }
+        self.nudges.forget(id);
         Some(tab)
     }
 
@@ -1142,13 +1149,16 @@ impl Kennel {
 
     // The tabs alt+u visits, in order: those waiting on you, then those
     // that finished while you were on another tab, each oldest first.
+    // Snoozed tabs are passed by.
     pub fn needing_you(&self) -> Vec<usize> {
         let tabs = &self.tabs;
+        let now = Instant::now();
+        let loud = |i: usize| self.nudges.snoozed(tabs[i].id, now).is_none();
         let mut waiting: Vec<usize> = (0..tabs.len())
-            .filter(|&i| tabs[i].activity == Activity::Blocked)
+            .filter(|&i| tabs[i].activity == Activity::Blocked && loud(i))
             .collect();
         let mut finished: Vec<usize> = (0..tabs.len())
-            .filter(|&i| tabs[i].unseen && tabs[i].activity == Activity::Idle)
+            .filter(|&i| tabs[i].unseen && tabs[i].activity == Activity::Idle && loud(i))
             .collect();
         // A stable sort, so ties keep the sidebar's order.
         waiting.sort_by_key(|&i| tabs[i].changed);
@@ -1167,6 +1177,18 @@ impl Kennel {
             None => *needing.first()?,
         };
         (next != self.active).then_some(next)
+    }
+
+    // Tells the reminders which tabs wait on you now, and since when
+    // (attention::Nudges). Called whenever a tab's activity may have
+    // changed (ui/snooze.rs).
+    pub fn note_waits(&mut self) {
+        for tab in &self.tabs {
+            match tab.activity {
+                Activity::Blocked => self.nudges.waiting(tab.id, tab.changed),
+                _ => self.nudges.clear(tab.id),
+            }
+        }
     }
 
     // An empty name clears the kennel name so the session's own title shows.
@@ -2351,6 +2373,51 @@ mod tests {
         k.tabs[4].activity = Activity::Working;
         let order: Vec<String> = k.needing_you().iter().map(|&i| k.tabs[i].name()).collect();
         assert_eq!(order, ["c", "b", "a", "d"]);
+    }
+
+    #[test]
+    fn snoozed_tabs_are_passed_by_until_the_snooze_ends() {
+        use crate::attention::Until;
+        let mut k = kennel(&["a", "b", "c", "d"]);
+        needs(&mut k, "a", Activity::Blocked, 30);
+        needs(&mut k, "b", Activity::Blocked, 20);
+        needs(&mut k, "c", Activity::Idle, 10);
+        let names = |k: &Kennel| -> Vec<String> {
+            k.needing_you().iter().map(|&i| k.tabs[i].name()).collect()
+        };
+        let (a, c) = (id_of(&k, "a"), id_of(&k, "c"));
+        k.nudges.snooze(a, Until::Opened);
+        k.nudges
+            .snooze(c, Until::At(Instant::now() + Duration::from_secs(1800)));
+        assert_eq!(names(&k), ["b"]);
+        // A snooze that ended counts for nothing.
+        k.nudges
+            .snooze(c, Until::At(Instant::now() - Duration::from_secs(1)));
+        assert_eq!(names(&k), ["b", "c"]);
+        // Opening a tab ends its snooze until you did.
+        let at = k.index_of(a).unwrap();
+        k.focus(at);
+        assert_eq!(names(&k), ["a", "b", "c"]);
+        // A closed tab leaves the book.
+        k.nudges.snooze(c, Until::Opened);
+        k.remove(c);
+        assert_eq!(k.nudges.snoozed(c, Instant::now()), None);
+    }
+
+    #[test]
+    fn the_reminders_follow_the_tabs_that_wait() {
+        let mut k = kennel(&["a", "b"]);
+        k.nudges.set_after(Some(Duration::from_secs(20 * 60)));
+        needs(&mut k, "a", Activity::Blocked, 25 * 60);
+        needs(&mut k, "b", Activity::Blocked, 5 * 60);
+        k.note_waits();
+        let (a, b) = (id_of(&k, "a"), id_of(&k, "b"));
+        let due: Vec<u64> = k.nudges.due(Instant::now()).iter().map(|d| d.0).collect();
+        assert_eq!(due, [a]);
+        // Answered: b's reminder goes with its wait.
+        k.set_activity(b, Activity::Working);
+        k.note_waits();
+        assert_eq!(k.nudges.next_deadline(), None);
     }
 
     #[test]

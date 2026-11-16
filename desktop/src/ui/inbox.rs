@@ -71,6 +71,11 @@ impl Inbox {
         self.selected = listed.get(ix).map(|e| e.serial);
     }
 
+    // The tab of the selected event, for s to snooze (snooze.rs).
+    pub(super) fn selected_tab(&mut self, listed: &[&Event]) -> Option<u64> {
+        listed.get(self.index(listed)).map(|e| e.tab)
+    }
+
     // Back to the first row, scrolled to the top.
     fn reset(&mut self) {
         self.selected = None;
@@ -281,6 +286,7 @@ impl Workspace {
         let hints = (total > 0)
             .then(|| hint("enter", "Go to tab", &t))
             .into_iter()
+            .chain((total > 0).then(|| hint("s", "Snooze", &t)))
             .chain((unread > 0).then(|| hint("r", "Mark all read", &t)))
             .chain([hint("esc", "Close", &t)])
             .map(IntoElement::into_any_element);
@@ -319,6 +325,7 @@ impl Workspace {
         } else {
             t.text_secondary
         };
+        let label = event.label() + &self.snooze_note(event.tab).unwrap_or_default();
         let age = ago(now.saturating_duration_since(event.at));
         let at = format!("At {}", clock(event.wall, wall_now));
         let serial = event.serial;
@@ -371,7 +378,7 @@ impl Workspace {
                             .truncate()
                             .typ(Type::Small)
                             .text_color(said)
-                            .child(event.label()),
+                            .child(label),
                     ),
             )
             .child(
