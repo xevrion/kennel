@@ -84,6 +84,7 @@ gpui_kit::actions!(
         FocusControls,
         SnoozeTab,
         CopyAnswer,
+        WatchTab,
     ]
 );
 

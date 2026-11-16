@@ -112,7 +112,11 @@ belong to Claude and Codex.
   index lives in memory only and is never written to disk. The same search looks through
   what your tabs printed, in each awake tab's scrollback in memory and in the last screens
   sleeping tabs already keep; what it finds is kept only while the picker is open and never
-  written anywhere. The session library
+  written anywhere. A tab you watch for some text ("Notify me when it prints…") has its new
+  output read for that text as it arrives, and nothing of it kept; the text you typed, and
+  the line in the inbox and the notification that say it showed up, are in memory only and
+  gone when the tab stops or kennel quits. Like any notification, your system may show it on
+  the lock screen. The session library
   (`alt+shift+g`) reads them too, for what a session did (its prompts and answers, the files
   it edited and the commands it ran), and keeps that in memory only until kennel quits.
   The welcome counts the sessions it found, in memory only.

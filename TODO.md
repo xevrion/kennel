@@ -266,6 +266,16 @@ The repo goes public when every box here is ticked.
       and the settings row. Only the book (attention.rs), the order and the texts are
       tested; nothing has been seen on a screen yet. The Windows key `ctrl+shift+end`
       (every free ctrl+shift letter is a recorder's) needs a try on a Windows PC.
+- [ ] Watching a tab on a real screen on each system: `KENNEL_DEMO='watch'` for the
+      dialog (tab reaches the switch, space flips it, enter saves), then
+      `watch=done` in a shell tab and `sleep 2; echo done` there: typed, the echo
+      must not count, and the line it prints must give one notification (or a toast
+      on the open tab) and an inbox line, and the eye on the row goes. Check the eye with
+      a pin beside it, a long name, `watch-keep=error` with a loop printing error
+      every second (one notice per 10 s), and nothing ticking at rest
+      (`.claude/bench/run.sh`). Only the matcher (src/watch.rs) and the texts are
+      tested; nothing has been seen on a screen yet. The Windows key
+      `ctrl+shift+f3` and the macOS one `alt+cmd+o` need a try there.
 
 **Ready to install** (how well-run open source desktop and terminal tools ship,
 checked 2026-10-20)
@@ -1234,6 +1244,12 @@ before it is built.
       without turning every notification off.
 - [x] **Snooze a tab** (M): Hide a tab from alt+u and notifications until a
       time you pick. Built: 30 min, 1 hour or until opened, in memory only.
+- [x] **Watch a tab for some text** (M): "Notify me when it prints…" from the
+      tab menu or alt+shift+o: plain text, case ignored, `*` for anything on
+      the line, read from new output only (src/watch.rs, ui/watch.rs). One
+      notification or toast and an inbox line, then the watch ends, or keeps
+      on at most every 10 s. An eye on the row while watched. In memory only.
+      The screen check is in the launch checklist.
       Still open: a time of your own choosing.
 - [ ] **Mark unread, with a reason** (S): Flag a tab to come back to, and tell
       'waiting on CI' apart from 'stalled'.

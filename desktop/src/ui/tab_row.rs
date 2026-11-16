@@ -26,6 +26,7 @@ use super::style::{
     H_TAB_ROW, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type, TypeExt, stroke,
 };
 use super::theme::{self, Elevation, MONO_12, Tokens, UI_13};
+use super::watch::{WATCH_MARK, watch_mark};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
 use crate::app::{Status, Tab};
@@ -437,14 +438,29 @@ impl Workspace {
         // way, so with the pointer elsewhere its name and provider mark get
         // the whole line.
         let name_room = row_room - px(22.);
-        // The pin, after the name, stays on every row.
-        let name_room = match tab.spec.pinned {
-            true => name_room - px(PIN_MARK + S8),
-            false => name_room,
+        // The pin and the watch's eye, after the name, stay on every row.
+        let pin = pin_mark(tab, muted);
+        let eye = watch_mark(tab, muted);
+        let name_room = match (&pin, &eye) {
+            (Some(_), Some(_)) => name_room - px(PIN_MARK + WATCH_MARK + S4 + S8),
+            (Some(_), None) => name_room - px(PIN_MARK + S8),
+            (None, Some(_)) => name_room - px(WATCH_MARK + S8),
+            (None, None) => name_room,
         };
+        let marked = pin.is_some() || eye.is_some();
+        // They follow the name and take the rest of the line.
+        let name_marks = marked.then(|| {
+            div()
+                .flex()
+                .flex_1()
+                .items_center()
+                .gap(px(S4))
+                .children(pin)
+                .children(eye)
+        });
         let name = match renaming {
             Some(input) => rename_input(input, Type::Body, name_weight(tab), &t),
-            None => name_label(tab, text, name_room),
+            None => name_label(tab, text, name_room, marked),
         };
         // Finished while you were elsewhere: the unseen pip takes the
         // provider mark's place.
@@ -519,7 +535,7 @@ impl Workspace {
                     .h(px(18.))
                     .child(glyph)
                     .child(name)
-                    .children(pin_mark(tab, muted))
+                    .children(name_marks)
                     .child(mark),
             )
             .child(
@@ -868,14 +884,14 @@ fn name_weight(tab: &Tab) -> FontWeight {
 }
 
 // The full name shows in a tooltip, but only for names likely cut short.
-fn name_label(tab: &Tab, color: Hsla, room: Pixels) -> AnyElement {
+fn name_label(tab: &Tab, color: Hsla, room: Pixels, marked: bool) -> AnyElement {
     let weight = name_weight(tab);
     let name = tab.name();
     let clipped = px(UI_13) * name.chars().count() as f32 > room;
     div()
         .id(("row-name", tab.id))
-        // A pinned tab's pin follows the name and takes the rest.
-        .when(!tab.spec.pinned, |el| el.flex_1())
+        // A pinned or watched tab's marks follow the name and take the rest.
+        .when(!marked, |el| el.flex_1())
         .min_w_0()
         .truncate()
         .typ(Type::Body)

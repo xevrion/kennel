@@ -375,6 +375,21 @@ impl Workspace {
                     self.submit_env(form, window, cx);
                 }
             }
+            // watch=TEXT watches the open tab for TEXT (underscores for
+            // spaces) through its dialog, as the key and enter would, and
+            // watch-keep=TEXT keeps watching after a match; watch alone
+            // leaves the dialog open for a screenshot.
+            "watch" | "watch-keep" => {
+                if let Some(id) = self.kennel.tab().map(|t| t.id) {
+                    self.open_watch(id, window, cx);
+                }
+                if !arg.is_empty()
+                    && let Some(Overlay::Watch(mut form)) = self.overlay.take()
+                {
+                    form.set(&arg.replace('_', " "), name == "watch-keep", window, cx);
+                    self.submit_watch(form, window, cx);
+                }
+            }
             // save-set=NAME saves the first folder's tabs as a project set
             // through its name dialog, as the folder menu's item and enter
             // would; save-set alone leaves the dialog open for a screenshot.

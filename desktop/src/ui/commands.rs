@@ -668,6 +668,7 @@ impl Workspace {
             Some(Overlay::Agent(form)) => self.submit_agent(form, window, cx),
             Some(Overlay::Env(form)) => self.submit_env(form, window, cx),
             Some(Overlay::SetName(form)) => self.submit_set_form(form, window, cx),
+            Some(Overlay::Watch(form)) => self.submit_watch(form, window, cx),
             Some(Overlay::Inbox(inbox)) => self.submit_inbox(inbox, window, cx),
             Some(Overlay::Library(library)) => self.submit_library(library, window, cx),
             Some(Overlay::Who(view)) => {

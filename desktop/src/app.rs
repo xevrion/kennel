@@ -18,6 +18,7 @@ use kennel::sets::{self, Set};
 use kennel::signs::Source;
 use kennel::state::{self, State, TabSpec};
 use kennel::term::Activity;
+use kennel::watch::Watching;
 
 use crate::attention::{self, Nudges};
 use crate::notify::News;
@@ -34,6 +35,9 @@ const DISCOVER_FOR: Duration = Duration::from_secs(30);
 pub struct Run {
     pub view: Entity<TerminalView>,
     pub started: bool,
+    // What the view's output is watched for (ui/watch.rs), said here for
+    // the row and the menu. It goes with the run, as the view's watch does.
+    pub watching: Option<Watching>,
     _events: Subscription,
 }
 
@@ -42,6 +46,7 @@ impl Run {
         Run {
             view,
             started: false,
+            watching: None,
             _events: events,
         }
     }
@@ -228,6 +233,10 @@ impl Tab {
             Status::Running(run) => Some(run),
             _ => None,
         }
+    }
+
+    pub fn watching(&self) -> Option<&Watching> {
+        self.run().and_then(|run| run.watching.as_ref())
     }
 
     pub fn view(&self) -> Option<&Entity<TerminalView>> {

@@ -59,6 +59,8 @@ impl Workspace {
             News::StillWaiting => return,
             // The row's mark says it while it lasts (ui/runaway.rs).
             News::Runaway => return,
+            // Noted with the text it printed (ui/watch.rs).
+            News::Printed => return,
         };
         self.attend(id, what, cx);
     }

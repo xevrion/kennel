@@ -4,8 +4,9 @@
 //! and search, the brief a session hands to another agent or account, what a
 //! session outside kennel is doing, git branches and worktrees, the copies of
 //! project folders that undo restores from, key encoding, the terminal
-//! emulator wrapper and the status read from bells and output for agents that
-//! don't report it. The desktop app is built on them.
+//! emulator wrapper, the status read from bells and output for agents that
+//! don't report it, and the text a tab is watched for. The desktop app is
+//! built on them.
 
 pub mod agents;
 pub mod calls;
@@ -37,6 +38,7 @@ pub mod still;
 pub mod term;
 pub mod text;
 pub mod turn;
+pub mod watch;
 
 #[cfg(test)]
 mod transcript_fixtures;

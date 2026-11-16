@@ -26,8 +26,8 @@ use crate::actions::{
     MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextSpan, NextTab, NoteTab,
     OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage, QuickSwitch, Quit, RenameTab,
     ReopenTab, RetryTab, SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage, SleepIdle,
-    SleepTab, SnoozeTab, Submit, ThisFolder, ToggleSidebar, ToggleWorktree, WakeTab, WhoWrote,
-    ZoomIn, ZoomOut, ZoomReset,
+    SleepTab, SnoozeTab, Submit, ThisFolder, ToggleSidebar, ToggleWorktree, WakeTab, WatchTab,
+    WhoWrote, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::keymap_file::{self, Problem};
 use crate::platform::System;
@@ -209,6 +209,11 @@ pub const ENTRIES: &[Entry] = &[
         id: "note-tab",
         name: "Note on the tab",
         binds: &[(CONTEXT, &NoteTab)],
+    },
+    Entry {
+        id: "watch-tab",
+        name: "Notify me when the tab prints some text",
+        binds: &[(CONTEXT, &WatchTab)],
     },
     Entry {
         id: "sleep-tab",
@@ -466,6 +471,8 @@ const LINUX: Table = &[
     ("rename-tab", &["alt+e"]),
     // Next to alt+e, which renames.
     ("note-tab", &["alt+shift+e"]),
+    // o for output. Claude takes alt+o, not alt+shift+o.
+    ("watch-tab", &["alt+shift+o"]),
     ("sleep-tab", &["alt+z"]),
     ("sleep-idle", &["alt+shift+z"]),
     ("wake-tab", &["enter"]),
@@ -591,6 +598,9 @@ const WINDOWS: Table = &[
     ("move-tab-up", &["ctrl+shift+pageup"]),
     ("rename-tab", &["f2"]),
     ("note-tab", &["shift+f2"]),
+    // With the other keys for the tab on f2. Not ctrl+shift+o, which
+    // graphics drivers' recorders take.
+    ("watch-tab", &["ctrl+shift+f3"]),
     ("sleep-tab", &["ctrl+shift+z"]),
     // Next to ctrl+shift+z, which sleeps the one tab.
     ("sleep-idle", &["ctrl+shift+x"]),
@@ -689,6 +699,8 @@ const MAC: Table = &[
     ("move-tab-up", &["shift+cmd+up"]),
     ("rename-tab", &["cmd+e"]),
     ("note-tab", &["shift+cmd+e"]),
+    // o for output, beside cmd+o and shift+cmd+o, which open sessions.
+    ("watch-tab", &["alt+cmd+o"]),
     // Not cmd+z, which is undo.
     ("sleep-tab", &["alt+cmd+s"]),
     ("sleep-idle", &["alt+shift+cmd+s"]),
@@ -1744,6 +1756,7 @@ mod tests {
             "Kennel alt-i kennel::ShowInbox",
             "Kennel alt-shift-s kennel::SnoozeTab",
             "Kennel alt-shift-e kennel::NoteTab",
+            "Kennel alt-shift-o kennel::WatchTab",
             "Kennel alt-a kennel::QueueMessage",
             "Kennel alt-shift-n kennel::HandOffSession",
             "Library alt-shift-n kennel::HandOffSession",

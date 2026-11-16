@@ -26,6 +26,8 @@ pub enum News {
     // Its programs passed the memory limit in settings, or kept a core busy
     // while idle (runaway.rs).
     Runaway,
+    // It printed the text you watched it for (ui/watch.rs).
+    Printed,
 }
 
 impl News {
@@ -37,8 +39,15 @@ impl News {
             News::Braked => format!("{who} stopped by its brake"),
             News::StillWaiting => format!("{who} is still waiting on you"),
             News::Runaway => format!("{who} passed its memory or CPU warning"),
+            News::Printed => format!("{who} printed what you watched for"),
         }
     }
+}
+
+// "claude printed “tests passed”", for a watched tab's notification and
+// toast, with long text cut.
+pub fn printed(who: &str, text: &str) -> String {
+    format!("{who} printed “{}”", kennel::text::fit(text, 60))
 }
 
 // The reminder: "claude has waited 20 min: Run git push --force", with what

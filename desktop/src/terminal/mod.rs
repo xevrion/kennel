@@ -31,6 +31,7 @@ use kennel::keys;
 use kennel::launch::Launch;
 use kennel::signs::{Listen, Reader, Source, Told};
 use kennel::term::{Activity, Colors, Found, Link, Screen};
+use kennel::watch::{Watch, Watching};
 
 use crate::open_file::Place;
 use crate::platform::{self, System};
@@ -132,6 +133,8 @@ pub enum TerminalEvent {
     FileMenu(Place, Point<Pixels>),
     // A keyboard hint was picked, or found nothing to label (hints.rs).
     Picked(hints::Picked),
+    // New output had the text the tab is watched for (ui/watch.rs).
+    Printed(Watching),
 }
 
 impl TerminalEvent {
@@ -371,6 +374,8 @@ pub struct TerminalView {
     // one, while one runs (see wait_for_child).
     child_size: ChildSize,
     child_wait: Option<Task<()>>,
+    // The text new output is watched for, while a watch is set.
+    watch: Option<Watch>,
     _pump: Task<()>,
 }
 
@@ -473,8 +478,31 @@ impl TerminalView {
             indents: false,
             child_size: ChildSize::new(size),
             child_wait: None,
+            watch: None,
             _pump: pump,
         }
+    }
+
+    // Watches new output for the text (ui/watch.rs), or stops with None.
+    // The text the screen already shows never counts.
+    pub fn set_watch(&mut self, watching: Option<Watching>) {
+        self.watch = watching.map(Watch::new);
+    }
+
+    // On each chunk only while a watch is set, so it costs nothing else. A
+    // watch for one match ends with it.
+    fn watch_output(&mut self, bytes: &[u8], now: Instant, cx: &mut Context<TerminalView>) {
+        let Some(watch) = &mut self.watch else {
+            return;
+        };
+        if !watch.feed(bytes, self.status.echoing(now), now) {
+            return;
+        }
+        let watching = watch.watching().clone();
+        if !watching.keep {
+            self.watch = None;
+        }
+        cx.emit(TerminalEvent::Printed(watching));
     }
 
     // Set for a claude tab: copies leave out the indentation its layout
@@ -821,6 +849,8 @@ impl TerminalView {
         self.note_news(before);
         self.pty.send(reply);
         let bells = self.screen.take_bells();
+        // Read before the status hears it, which may move `poked`.
+        self.watch_output(bytes, now, cx);
         let told = self.status.output(bytes, bells, now);
         self.heard(told, cx);
         self.watch_quiet(cx);

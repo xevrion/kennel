@@ -48,6 +48,7 @@ use super::toasts::Toasts;
 use super::turns::Turns;
 use super::undo_setting::{CopiesSize, ExcludeField};
 use super::usage::UsageState;
+use super::watch::WatchForm;
 use super::who_wrote::WhoView;
 use crate::actions::{CONTEXT, Quit};
 use crate::app::{Confirm, Kennel, Tab};
@@ -78,6 +79,8 @@ pub enum Overlay {
     Env(EnvForm),
     // A project set's name, saving a folder's tabs or renaming (sets.rs).
     SetName(SetForm),
+    // The text a tab's output is watched for (watch.rs).
+    Watch(WatchForm),
     // Usage limits and memory, a popover under the sidebar's header.
     Usage,
     // What happened across tabs (alt+i).
@@ -971,6 +974,7 @@ impl Workspace {
             Overlay::Agent(form) => form.focus(cx),
             Overlay::Env(form) => form.input.focus_handle(cx),
             Overlay::SetName(form) => form.input.focus_handle(cx),
+            Overlay::Watch(form) => form.input.focus_handle(cx),
             Overlay::Settings(page) => page.focus(cx),
             Overlay::Help => self.help_filter.focus_handle(cx),
             Overlay::Confirm(_) | Overlay::Menu(_) | Overlay::Usage => self.overlay_focus.clone(),
@@ -1292,6 +1296,7 @@ impl Workspace {
             .on_action(cx.listener(Self::snooze_selected))
             .on_action(cx.listener(Self::snooze_tab))
             .on_action(cx.listener(Self::note_tab))
+            .on_action(cx.listener(Self::watch_tab))
             .on_action(cx.listener(Self::open_library))
             .on_action(cx.listener(Self::who_wrote))
             .on_action(cx.listener(Self::show_timeline))

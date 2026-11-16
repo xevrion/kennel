@@ -38,6 +38,9 @@ pub enum What {
     Braked { share: u8, slept: bool, why: Why },
     // Its turn was cut off when kennel last stopped (ui/turns.rs).
     CutOff,
+    // It printed the text you watched it for (ui/watch.rs), which the
+    // event's detail holds.
+    Printed,
 }
 
 impl What {
@@ -60,6 +63,7 @@ impl What {
                 }
             }
             What::CutOff => "cut off mid-turn".into(),
+            What::Printed => "printed what you watched for".into(),
         }
     }
 
@@ -97,6 +101,7 @@ impl Event {
             (What::CutOff, Some(doing)) => format!("cut off while {doing}"),
             // The turn's receipt (receipt.rs).
             (What::Finished, Some(receipt)) => format!("finished: {receipt}"),
+            (What::Printed, Some(text)) => format!("printed “{text}”"),
             (what, _) => what.label(),
         }
     }
@@ -254,6 +259,10 @@ impl Attention {
         }
         if braked > 0 {
             parts.push(format!("{braked} braked"));
+        }
+        let printed = tabs(|w| w == What::Printed);
+        if printed > 0 {
+            parts.push(format!("{printed} printed what you watched for"));
         }
         // Commas, not dots: the toast wraps this, and a line that starts
         // with a dot reads as a list item.
@@ -693,6 +702,22 @@ mod tests {
         );
         // Back once: the next return starts over.
         assert_eq!(a.back(at(t0, 2000)), None);
+    }
+
+    #[test]
+    fn a_watched_tab_says_what_it_printed() {
+        let t0 = Instant::now();
+        let wall = SystemTime::now();
+        let mut a = Attention::default();
+        a.record(1, What::Printed, false, t0, wall);
+        assert_eq!(a.listed()[0].label(), "printed what you watched for");
+        a.detail(1, What::Printed, "tests passed".into());
+        assert_eq!(a.listed()[0].label(), "printed “tests passed”");
+        assert_eq!(a.unread(), 1);
+        assert_eq!(
+            a.digest(t0, &[], &[]).as_deref(),
+            Some("1 printed what you watched for")
+        );
     }
 
     #[test]

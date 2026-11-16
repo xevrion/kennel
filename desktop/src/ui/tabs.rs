@@ -333,6 +333,7 @@ impl Workspace {
                     this.hint_picked(picked, window, cx)
                 });
             }
+            TerminalEvent::Printed(watching) => self.watch_matched(id, watching.clone(), cx),
         }
         // A task held back from the command line goes in at the first
         // status the agent reports itself (TerminalEvent::own_report).
@@ -356,7 +357,8 @@ impl Workspace {
     // The same, saying `body` under the tab's name. A snoozed tab keeps
     // quiet, but for its brake, which is about the plan's limit, and its
     // runaway warning (ui/runaway.rs), which is about your computer's
-    // memory or CPU and comes once per run.
+    // memory or CPU and comes once per run, and a watch you set on it
+    // (ui/watch.rs), which you asked for.
     pub(super) fn announce_with(
         &mut self,
         id: u64,
@@ -370,7 +372,7 @@ impl Workspace {
             return;
         }
         let snoozed = self.kennel.nudges.snoozed(id, SystemTime::now()).is_some();
-        if snoozed && !matches!(news, News::Braked | News::Runaway) {
+        if snoozed && !matches!(news, News::Braked | News::Runaway | News::Printed) {
             return;
         }
         let (Some(bus), Some(tab)) = (self.bus.clone(), self.kennel.by_id(id)) else {

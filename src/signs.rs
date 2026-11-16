@@ -340,6 +340,14 @@ impl Reader {
         self.poked.set(Some(now));
     }
 
+    // Whether output at `now` answers what kennel just sent: an echo or a
+    // redraw, which a watch reads past (watch.rs).
+    pub fn echoing(&self, now: Instant) -> bool {
+        self.poked
+            .get()
+            .is_some_and(|at| now.saturating_duration_since(at) < ECHO)
+    }
+
     pub fn output(&mut self, bytes: &[u8], bells: usize, now: Instant) -> Option<Told> {
         let had_reported = self.signs.reported;
         self.signs.read(bytes, bells, now, self.poked.get());

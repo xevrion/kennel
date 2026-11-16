@@ -96,6 +96,10 @@ enum Item {
     SnoozeFor(usize),
     SnoozeOpened,
     SnoozeOff,
+    // Watching the tab's output for some text (ui/watch.rs), saying whether
+    // it is watched now, and stopping.
+    Watch(bool),
+    Unwatch,
 }
 
 // Past this many folders to move a tab to, they go in a submenu.
@@ -174,6 +178,9 @@ impl Item {
             },
             Item::SnoozeOpened => "Until I open it".into(),
             Item::SnoozeOff => "Stop snoozing".into(),
+            Item::Watch(false) => "Notify me when it prints…".into(),
+            Item::Watch(true) => "Change what it watches for…".into(),
+            Item::Unwatch => "Stop watching".into(),
         }
     }
 
@@ -199,6 +206,7 @@ impl Item {
             Item::HandOff => "hand-off",
             Item::SnoozeMenu(_) => "snooze-tab",
             Item::CopyAnswer => "copy-answer",
+            Item::Watch(_) => "watch-tab",
             _ => return String::new(),
         };
         keys::key(id)
@@ -245,6 +253,8 @@ impl Item {
                 "icons/alarm-clock.svg"
             }
             Item::SnoozeOff => "icons/alarm-clock-off.svg",
+            Item::Watch(_) => super::watch::EYE,
+            Item::Unwatch => super::watch::EYE_OFF,
         }
     }
 
@@ -315,6 +325,14 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     let snoozed = kennel.nudges.snoozed(tab.id, SystemTime::now()).is_some();
     if tab.running() || snoozed {
         entries.push(Some((Item::SnoozeMenu(snoozed), true)));
+    }
+    // And only a running program prints anything to watch for.
+    if tab.running() {
+        let watched = tab.watching().is_some();
+        entries.push(Some((Item::Watch(watched), true)));
+        if watched {
+            entries.push(Some((Item::Unwatch, true)));
+        }
     }
     let pin = if tab.spec.pinned {
         Item::Unpin
@@ -1152,6 +1170,8 @@ impl Workspace {
             }
             Item::SnoozeOpened => self.set_snooze(id, Some(Until::Opened), cx),
             Item::SnoozeOff => self.set_snooze(id, None, cx),
+            Item::Watch(_) => self.open_watch(id, window, cx),
+            Item::Unwatch => self.stop_watch(id, cx),
             _ => {}
         }
         cx.notify();

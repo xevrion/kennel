@@ -101,6 +101,14 @@ The first release. Everything below is new.
   Windows), which steps through them and then off: `alt+u`, notifications and the away
   summary pass it by, and its row says "snoozed till 15:40". A brake's notification still
   comes. Snoozes live in memory only, so a restart clears them.
+- Watch a tab for some text: "Notify me when it prints…" in the tab's menu, or `alt+shift+o`
+  (`alt+cmd+o` on macOS, `ctrl+shift+f3` on Windows). kennel reads the tab's new output for
+  it, ignoring case and colors, with `*` for anything on the same line, and when it shows
+  up you get one notification (a toast when no notification goes) and a line in the inbox:
+  "claude printed “tests passed”". Then the watch ends, or with "Keep watching after a
+  match" goes on, at most once every 10 seconds. An eye after the tab's name says it is
+  watched. Your own typing echoed back never counts. Watches live in memory only and end
+  when the tab sleeps or its program exits.
 - kennel notes which claude tabs are working or waiting on you, and at the next start a tab
   whose transcript ends in the middle of a turn says so on its row ("Cut off while running
   cargo test", or "Cut off while asking to run git push" for one that was waiting on you),
