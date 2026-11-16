@@ -11,8 +11,8 @@ use kennel::paths::tilde;
 
 use super::controls::{
     Kind, Size, Slide, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, chip, empty_state,
-    focus_ring, hint, icon, icon_button, input_frame, ringed, row, segment, segmented, step_button,
-    switch, tooltip,
+    focus_ring, hint, icon, icon_button, input_frame, ringed, row, segment, segmented,
+    sheet_header, step_button, switch, tooltip,
 };
 use super::forms::prose;
 use super::fx::SlideKey;
@@ -1279,8 +1279,10 @@ impl Workspace {
             &self.kennel.home,
         );
         let footer = self.settings_footer(&query, gallery_focused, &t, window, cx);
-        // The title, the search icon and the nav's labels share one line,
-        // 12 in from the nav's padding, as rows meet an edge everywhere else.
+        // The header's icon, the search icon and the nav's labels share one
+        // line, 12 in from the nav's padding, as rows meet an edge everywhere
+        // else. The header reaches up past that padding so it is 48 px from
+        // the sheet's top, like every other sheet's.
         let nav = div()
             .flex()
             .flex_col()
@@ -1296,16 +1298,13 @@ impl Workspace {
             .border_r_1()
             .border_color(t.divider)
             .child(
-                div()
-                    .pl(px(S12))
-                    .pt(px(S4))
-                    .typ(Type::Display)
-                    .text_color(t.text_primary)
-                    .child("Settings"),
+                sheet_header(IconName::Settings.path(), "Settings", &t)
+                    .mt(px(-S12))
+                    .pl(px(S12)),
             )
             .child(
                 input_frame(&t, filter_focused)
-                    .mt(px(S16))
+                    .mt(px(S12))
                     .h(px(NAV_ROW))
                     // Less its edge.
                     .px(px(S12 - 1.))

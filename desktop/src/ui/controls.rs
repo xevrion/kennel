@@ -10,9 +10,10 @@ use gpui_kit::*;
 use super::fx::{self, Laid, Rect, SlideKey};
 use super::style::px;
 use super::style::{
-    H_BUTTON, H_BUTTON_MD, H_ICON_BUTTON, H_INPUT, H_KEYCAP, H_SECTION, H_SEGMENT, H_SEGMENTED,
-    ICON, ICON_EMPTY, ICON_XS, R_LG, R_MD, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12,
-    SWITCH_H, SWITCH_KNOB, SWITCH_PRESS, SWITCH_W, Type, TypeExt, W_EMPTY_LINE, design, hairline,
+    H_BUTTON, H_BUTTON_MD, H_ICON_BUTTON, H_INPUT, H_KEYCAP, H_SEARCH, H_SECTION, H_SEGMENT,
+    H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_XS, R_LG, R_MD, R_SEGMENT, R_SM, R_XS, S2, S4, S6,
+    S8, S10, S12, S16, SWITCH_H, SWITCH_KNOB, SWITCH_PRESS, SWITCH_W, Type, TypeExt, W_EMPTY_LINE,
+    design, hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::theme::{self, Elevation, Tokens};
@@ -512,6 +513,34 @@ pub fn dialog_description(text: impl Into<SharedString>, t: &Tokens) -> Div {
         .typ(Type::Prose)
         .text_color(t.text_muted)
         .child(text)
+}
+
+// The top of every sheet and palette that isn't a search: its icon and
+// title, 48 px tall like a palette's search row, so they all start the same
+// way. Add what goes on the right (a path, a filter, hints) as a further
+// child.
+pub fn sheet_header(
+    path: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    t: &Tokens,
+) -> Div {
+    let title: SharedString = title.into();
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S10))
+        .h(px(H_SEARCH))
+        .pl(px(S16))
+        .child(icon(path, ICON_LG, t.text_muted))
+        .child(
+            div()
+                .flex_none()
+                .whitespace_nowrap()
+                .typ(Type::Title)
+                .text_color(t.text_primary)
+                .child(title),
+        )
 }
 
 // "You are here", shared by every list: a 3 x 16 bar, centered on the row.

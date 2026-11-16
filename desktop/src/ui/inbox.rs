@@ -6,14 +6,14 @@ use gpui_kit::*;
 
 use super::controls::{
     TOOLTIP_DELAY, accent_bar, action_tooltip, divider, empty_state, hint, icon,
-    icon_button_tinted, ringed, section_label, tooltip,
+    icon_button_tinted, ringed, section_label, sheet_header, tooltip,
 };
 use super::marks::{self, Shape};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty};
 use super::sidebar::DEFAULT_WIDTH;
 use super::style::px;
-use super::style::{H_ICON_BUTTON, H_LIST_ROW, H_SEARCH, H_SECTION, INSET_X, R_SM, S2, S4, S8};
-use super::style::{ICON, ICON_LG, ICON_SM, S6, S16, Type, TypeExt};
+use super::style::{H_ICON_BUTTON, H_LIST_ROW, H_SECTION, INSET_X, R_SM, S2, S4, S8};
+use super::style::{ICON, ICON_SM, S6, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{MarkAllRead, ShowInbox};
@@ -223,23 +223,7 @@ impl Workspace {
         let selected = inbox.index(&listed);
         let scroll = inbox.scroll.clone();
         let lines = lines(unread, total);
-        let header = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(MARK_GAP))
-            .h(px(H_SEARCH))
-            .pl(px(S16))
-            .pr(px(ROW_X))
-            .child(icon(INBOX_ICON, ICON_LG, t.text_muted))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .typ(Type::Title)
-                    .child("Inbox"),
-            );
+        let header = sheet_header(INBOX_ICON, "Inbox", &t).pr(px(ROW_X));
         let body = if total == 0 {
             let empty = empty_state(INBOX_ICON, "Nothing yet", empty_line(), &t);
             palette_empty(empty, &t)

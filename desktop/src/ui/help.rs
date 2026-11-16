@@ -7,15 +7,18 @@ use kennel::paths::tilde;
 
 use super::controls::{
     accent_bar, bare_input, chord, empty_state, hint, icon, input_frame, keycap, section_label,
+    sheet_header,
 };
 use super::style::px;
-use super::style::{ICON, INSET_X, R_SM, S2, S4, S6, S8, S12, S16, S20, S32, Type, TypeExt};
+use super::style::{ICON, INSET_X, R_SM, S2, S4, S6, S12, S16, S32, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::toasts;
 use super::workspace::Workspace;
 use crate::keymap_file::{self, Problem};
 use crate::terminal::link_click;
 use crate::{keys, platform};
+
+const ICON_KEYS: &str = "icons/keyboard.svg";
 
 // What a line shows, muted, for a key keys.json took away.
 const NO_KEY: &str = "No key";
@@ -466,31 +469,22 @@ impl Workspace {
         // enter shows only while there is a line for it to run. Hidden, it
         // keeps its width, so the field never shifts under your typing.
         let esc = if query.is_empty() { "Close" } else { "Clear" };
-        let title = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(S12))
-            .px(px(INSET_X))
+        // The sheet's own padding is S12; the header reaches past it to the
+        // sheet's edges so it starts where every other sheet's does.
+        let title = sheet_header(ICON_KEYS, "Keys", &t)
+            .mx(px(-S12))
+            .pr(px(S16))
             .child(
                 div()
-                    .flex()
                     .flex_1()
                     .min_w_0()
-                    .items_baseline()
-                    .gap(px(S8))
-                    .child(div().typ(Type::Title).child("Keys"))
                     // Beside the filter in a narrow window it would only
                     // show cut off; the title says enough there.
                     .when(wide, |el| {
-                        el.child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .typ(Type::Small)
-                                .text_color(t.text_muted)
-                                .child("Everything kennel does from the keyboard"),
-                        )
+                        el.truncate()
+                            .typ(Type::Small)
+                            .text_color(t.text_muted)
+                            .child("Everything kennel does from the keyboard")
                     }),
             )
             .child(field)
@@ -617,7 +611,6 @@ impl Workspace {
             .flex_col()
             .min_h_0()
             .gap(px(S16))
-            .pt(px(S20))
             .pb(px(if wide { S4 } else { 0. }))
             .px(px(S12))
             .child(title)

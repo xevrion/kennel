@@ -20,11 +20,11 @@ use kennel::term::Activity;
 
 use super::controls::{
     Kind, TOOLTIP_DELAY, Tone, accent_bar, badge, checkbox, divider, empty_state, icon, key_button,
-    ringed, section_label, start, tooltip,
+    ringed, section_label, sheet_header, start, tooltip,
 };
 use super::style::px;
-use super::style::{H_SEARCH, INSET_X, R_MD, R_SM, R_XS, S2, S4, S6, S8, S12, S16, Type};
-use super::style::{ICON_LG, ICON_SM, S10, TypeExt, W_SHEET};
+use super::style::{ICON_SM, TypeExt, W_SHEET};
+use super::style::{INSET_X, R_MD, R_SM, R_XS, S2, S4, S6, S8, S12, S16, Type};
 use super::theme::{self, MONO_12, Tokens};
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
@@ -544,20 +544,8 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let folder = tilde(&timeline.folder, &home);
-        let header = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(S10))
-            .h(px(H_SEARCH))
-            .px(px(S16))
-            .child(icon(ICON, ICON_LG, t.text_muted))
-            .child(
-                div()
-                    .flex_none()
-                    .typ(Type::Title)
-                    .child(format!("Undo changes in {}", timeline.name)),
-            )
+        let header = sheet_header(ICON, format!("Undo changes in {}", timeline.name), &t)
+            .pr(px(S16))
             .child(
                 div()
                     .flex_1()
