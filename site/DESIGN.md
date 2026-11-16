@@ -6,10 +6,9 @@ fix whichever is wrong; don't improvise a third answer.
 
 ## Art direction in one paragraph
 
-A quiet house at night. The page is graphite night, ruled like a sheet,
-with a wall of sleeping panes behind it. Lights come on where you are:
-the wall lights at the edge you scroll into, the pointer carries
-lamplight, a click sends a porchlight ring. Big, soft, tight Funnel
+A quiet house at night. The page is plain black (white in the light
+theme), ruled like a sheet, and each section's own light pools behind its
+drawing. Big, soft, tight Funnel
 Display headlines; plain Funnel Sans; Martian Mono for anything a machine
 would say. Each section is a tab of kennel, labelled like one, and each
 has one live drawing of the app that you can touch: a window you can use,
@@ -25,7 +24,7 @@ stops.
 | tokens, type classes, focus, loops, entrances | `app/globals.css` |
 | fonts, metadata | `app/layout.tsx` |
 | section order | `app/page.tsx`, numbers in `lib/sections.ts` |
-| background | `components/background/night-wall.tsx`, API in `lib/wall.ts` |
+| background | the body's own (`bg-background`); section light in `components/ui/glow.tsx`, the hero's silk in `components/hero/silk.tsx`, their shared budget in `lib/gpu.ts` |
 | nav | `components/site-nav.tsx` |
 | primitives | `components/ui/*` (below) |
 | sections | `components/sections/*.tsx` |
@@ -186,7 +185,7 @@ Tailwind: `ease-(--ease-wake)`, `duration-(--dur-wake)`.
 
 `prefers-reduced-motion: reduce` keeps the page alive but still: entrances
 become 400 ms fades, spinners slow to 2.4 s, halos stop, marquees run at a
-third, the wall stops drifting and drops pointer light and rings, scripted
+third, the silk and the section light hold one still frame, scripted
 demos swap states with 200 ms crossfades instead of movement, drags still
 work but release without bounce.
 
@@ -199,43 +198,20 @@ work but release without bounce.
   `requestAnimationFrame` calls over 2 s: it must be 0. The foundation
   alone measured 0 at the top of the page. Script to copy:
   `/tmp/claude-1000/-home-xevrion/2cae7f1a-fdfc-4e2d-a0f6-bc30cc306e0d/scratchpad/design-team/brand/shoot.mjs`.
-- DPR capped at 2 for canvases. No WebGL.
+- DPR capped at 2 for 2D canvases. WebGL only for the hero's silk and the
+  section light, sized in CSS pixels times a fraction (never times the
+  DPR), under a pixel cap, at a capped frame rate, and stopped off screen,
+  in a hidden tab and under reduced motion (see Section light).
 - No layout shift: tabular numbers, fixed heights for changing rows.
 
-## The night wall (background)
+## The background
 
-`components/background/night-wall.tsx`, fixed behind everything
-(`-z-10`). Body has no background on purpose (it would cover the wall).
-
-| Layer | What |
-| --- | --- |
-| gutters | CSS pattern of 12 x 9 pane outlines, pitch 20 x 17, chalk 6%; masked to full in the side gutters, 14% behind the column; 40% everywhere under 900 px |
-| hero | the same pattern at 4.5% across the whole width, masked to the top 30-72% of the viewport, fading out over the first 0.8 viewport of scroll |
-| canvas | lit panes only. Lamplight: fill 22% + stroke 30% of the light's brightness; porchlight: fill 70%. Weighted by the same gutter/hero mask. |
-| grain | 180 px noise tile at 3.5% |
-
-Behaviour: opening (34 lights come on around the hero over 1.6 s and go
-out over 2-3 s, one of them porchlight); scroll (up to 9 lights per
-scroll event at the entering edge, 2% porchlight, hold 0.3-1.8 s, sleep
-1.5-2.4 s); pointer (1-2 lights within 64 px every 45 ms, mouse only);
-click (a porchlight ring at 0.8 px/ms, 22 px band, each pane lit for
-0.3-0.5 s so the ring leaves a short trail, thinning out by 800 px); `lib/wall.ts` events (`wake`, `burst`, `sleep`, which puts every
-light out in 0.5 s and holds the wall dark for 2.6 s). Parallax 0.35.
-Lean (fine pointers only, not under reduced motion): the wall leans away
-from the pointer, up to 6 px across and 4 px down at the screen's edges,
-on a critically damped spring (about 0.85 s to settle, solved exactly per
-frame); the canvas of lit panes leads by 0.08 s of the spring's speed (a
-pixel or two) and lands back on the outlines. At rest both are snapped to
-whole device pixels. The pattern layers bleed a pane past every edge and
-the canvas 12 px, so neither drift nor lean shows an edge. Lights lit
-from the pointer, a click or `lib/wall.ts` subtract the current lean, so
-they land on the pane under the point. Loop stops when no light is on and
-the lean has settled.
-
-Sections should **use** the wall, not add another background: the sleep
-demo calls `wall({type:"sleep"})` when it puts the kennel to bed, the
-restart demo when the plug comes out, the needs-you demo
-`wall({type:"wake", ...centerOf(card)})` when you jump to a waiting tab.
+There is no background component. The night wall that once sat behind
+everything (lit panes, pointer lamplight, click rings, `lib/wall.ts`
+events) went with the move to black and white in Geist; the body paints
+`bg-background`, pure black or white, and colour comes only from the
+section light below. Nothing calls `wall()` any more, so the demos below
+that mention it now only do their own part.
 
 ## The frame
 
@@ -250,9 +226,11 @@ restart demo when the plug comes out, the needs-you demo
 
 ## Nav
 
-`components/site-nav.tsx` (foundation-owned). Sticky, 56 px, night at
-72% with `backdrop-blur(16px) saturate(1.5)`, bottom rule appears after
-8 px of scroll. Left: wordmark (links to top), then `~/section` in
+`components/site-nav.tsx` (foundation-owned). Sticky, 56 px, bottom rule
+and glass appear after 8 px of scroll: the background at 70% with
+`backdrop-blur-md` (12 px) and `saturate(1.5)`; on touch screens the
+background at 85% with no blur, since the glass sits over the moving
+hero. Left: wordmark (links to top), then `~/section` in
 `t-label` (from 375 px) that fades up 3 px on change. Right: section links
 (lg and up, 14 px ash, chalk when active, with a lit dot under the active
 one: on in 220 ms, out over 900 ms), GitHub (pane, sm and up),
@@ -274,9 +252,23 @@ marked "may improve"; keep it true.
   shows through the hatch lines of the section's stripes (screen-blended
   in the dark, multiplied in the light, so the grey hatch stays).
 - Cost: one shared WebGL context draws them into their own 2D canvases,
-  at 0.4 resolution. Every glow is a still frame, drawn once, except the
-  one in the section being read (`liveIn`), which moves at 24 fps; the
-  stripes never move. Reduced motion holds every frame still.
+  at 0.5 of their CSS size (not times the DPR), under a cap of 300k drawn
+  pixels a glow (150k on a phone, a tablet or a machine with 4 cores or
+  4 GB or less, `lowPower` in `lib/gpu.ts`). Every glow is a still frame,
+  drawn once, except the one in the section being read (`liveIn`), which
+  moves at 24 fps (20 on those weaker devices); the stripes never move.
+  Nothing draws off screen or in a hidden tab, and reduced motion holds
+  every frame still.
+- The hero's silk is its own WebGL canvas at 0.6 of its CSS size, 30 fps,
+  under a cap of 520k pixels (220k on weaker devices). The colour along
+  the palette is a 256-step texture worked out once, and the fade at its
+  bottom is drawn in the shader, not a CSS mask.
+- Both back off on a machine that can't keep up (`Budget` in
+  `lib/gpu.ts`). Each notes how long the frames it draws in take, against
+  60 a second: from its first two frames, then every half second, it cuts
+  its pixels by how far behind they are, down to a floor (90k for the
+  silk, 60k a glow), and if still behind there draws half as often. It
+  never climbs back.
 
 ### Contrast
 
@@ -403,10 +395,8 @@ marked "may improve"; keep it true.
     within the cord's reach, which gives a little rather than stopping
     hard; near the socket and lined up, it pushes itself in with a click.
   - **Unplugged**: the screen folds to a line of lamplight and goes out
-    (460 ms), then `wall({ type: "sleep" })` so the page's lights go out
-    with it; the label row reads "power off". Plugged back, the line opens
-    back into the picture (620 ms), then `wall({ type: "burst" })` from
-    the window.
+    (460 ms); the label row reads "power off". Plugged back, the line opens
+    back into the picture (620 ms).
   - **Plugged back** (drag, or the pane button "plug it back in"): boot.
     Window fades up (220 ms), every tab appears asleep (hollow rings),
     then the active tab wakes: its row lights, the pane prints `$ claude
@@ -576,7 +566,7 @@ marked "may improve"; keep it true.
 | A | `sections/hero.tsx`, `sections/sessions.tsx`, `components/page-keys.tsx`, `components/window-demo.tsx`, `components/session-wall.tsx`, new files under `components/hero/` and `components/sessions/` | live window + scripted session, session wall search |
 | B | `sections/restart.tsx`, `sections/sleep.tsx`, `sections/needs-you.tsx`, `components/plug-demo.tsx`, `components/night-demo.tsx`, `components/toast-stack.tsx`, new files under `components/restart/`, `components/sleep/`, `components/needs/` | drag-the-plug, kennel at night, notification stack |
 | C | `sections/agents.tsx`, `sections/why.tsx`, `sections/details.tsx`, `sections/numbers.tsx`, `sections/install.tsx`, `sections/faq.tsx`, `sections/footer.tsx`, `components/install-tabs.tsx`, `components/copy-command.tsx` (delete), `components/theme-picker.tsx` (delete), new files under `components/agents/`, `components/details/`, `components/numbers/`, `components/install/`, `components/footer/` | odometer, tiles, carved footer |
-| foundation | `app/*`, `components/ui/*`, `components/background/*`, `components/site-nav.tsx`, `lib/sections.ts`, `lib/wall.ts`, `lib/use-*.ts`, `lib/ticker.ts`, `lib/active-section.ts`, BRAND.md, DESIGN.md | |
+| foundation | `app/*`, `components/ui/*`, `components/site-nav.tsx`, `lib/sections.ts`, `lib/gpu.ts`, `lib/use-*.ts`, `lib/ticker.ts`, `lib/active-section.ts`, BRAND.md, DESIGN.md | |
 
 Nobody edits another package's files or the foundation's. Need a CSS
 keyframe? Use a stylesheet next to your component, or Tailwind arbitrary

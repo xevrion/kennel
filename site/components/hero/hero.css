@@ -15,7 +15,8 @@
 }
 
 /* On a phone the lede is the first big paint, so it rises at once and from
-   a little way in, not from nothing. */
+   a little way in, not from nothing. This is a motion choice, not a faster
+   render: it shows the lede sooner, which a measured first paint counts. */
 @media (pointer: coarse) {
   .kh-lede {
     animation-name: kh-in-soft;
