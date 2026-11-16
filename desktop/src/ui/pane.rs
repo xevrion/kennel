@@ -9,8 +9,7 @@ use kennel::paths::tilde;
 use super::cards::{CARD as CARD_W, WELCOME_HEIGHT, card_height, missing_program};
 use super::controls::{
     Kind, TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, action_tooltip, caption_button, icon, icon_button,
-    key_button,
-    popover_surface, ringed, start, tooltip,
+    key_button, popover_surface, ringed, start, tooltip,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
