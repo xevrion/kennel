@@ -73,11 +73,63 @@ fn a_half_made_copy_in_place_of_the_install_does_not_sweep_the_old_one() {
     let text = script();
     let lines: Vec<&str> = text.lines().collect();
     let sweep = line_of(&lines, r#"-Filter "kennel.old-*""#);
-    let check = line_of(&lines, r#"Join-Path $dir "kennel-desktop.exe""#);
+    let check = line_of(&lines, "-not (Test-Whole)");
     let half = line_of(&lines, r#"Rename-Item -Path $dir -NewName ("kennel.half-""#);
     let back = line_of(&lines, "Rename-Item -Path $aside[0].FullName");
-    let delete = line_of(&lines, "$aside | ForEach-Object { Remove-Item");
-    assert!(sweep < check && check < half && half < back && back < delete);
+    let swap = line_of(&lines, r#"Move-Item "$tmp\app" $dir"#);
+    assert!(sweep < check && check < half && half < back && back < swap);
+    // A failed rename back says where the old copy is, not a raw error.
+    assert!(lines[back - 1].contains("try"));
+    assert!(lines[back..swap].iter().any(|l| l.contains("Fail")));
+}
+
+#[test]
+fn a_whole_install_is_more_than_the_exe() {
+    // A cleanup that couldn't delete the exe, still being scanned, leaves it
+    // alone in the folder, and that must not count as a working install.
+    let text = script();
+    let lines: Vec<&str> = text.lines().collect();
+    let whole = line_of(&lines, "function Test-Whole");
+    let end = whole + lines[whole..].iter().position(|l| *l == "}").unwrap();
+    let body = &lines[whole..end];
+    for file in ["kennel-desktop.exe", "conpty.dll", r"x64\OpenConsole.exe"] {
+        assert!(
+            body.iter()
+                .any(|l| l.contains("Test-Path") && l.contains(file)),
+            "Test-Whole checks {file}"
+        );
+    }
+}
+
+#[test]
+fn nothing_is_deleted_before_the_new_copy_is_moved_in() {
+    let text = script();
+    let lines: Vec<&str> = text.lines().collect();
+    let swap = line_of(&lines, r#"Move-Item "$tmp\app" $dir"#);
+    for line in &lines[..swap] {
+        assert!(
+            !line.contains("Remove-Item"),
+            "a spare old copy may be the only good one until the move: {line}"
+        );
+    }
+}
+
+#[test]
+fn spare_and_half_made_copies_go_once_the_new_one_is_in_place() {
+    let text = script();
+    let lines: Vec<&str> = text.lines().collect();
+    let gone = line_of(&lines, "Remove-Item -Recurse -Force $old");
+    for filter in [r#"-Filter "kennel.old-*""#, r#"-Filter "kennel.half-*""#] {
+        let at = gone
+            + lines[gone..]
+                .iter()
+                .position(|l| l.contains(filter))
+                .unwrap_or_else(|| panic!("no sweep of {filter} after the move"));
+        assert!(
+            lines[at..=at + 1].iter().any(|l| l.contains("Remove-Item")),
+            "{filter} is deleted after the move"
+        );
+    }
 }
 
 #[test]

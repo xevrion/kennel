@@ -47,13 +47,22 @@ $console = Get-Process -Name "OpenConsole" -ErrorAction SilentlyContinue |
 if ($console) { Fail "a tab of kennel's is still closing (OpenConsole.exe). Wait a moment, then run this again." }
 
 # A run that stopped halfway can leave the old copy aside as kennel.old-*.
-# If no working copy is in its place, it goes back now; any other one is spare.
+# If no whole copy is in its place, the newest one goes back now. None is
+# deleted here: the spares go only once a new copy is in place, below.
 $programs = Split-Path $dir
+function Test-Whole {
+    # A move that stopped partway, or a cleanup that couldn't delete a file
+    # still being scanned, can leave kennel-desktop.exe alone in $dir, so a
+    # whole install also has the ConPTY beside it.
+    (Test-Path (Join-Path $dir "kennel-desktop.exe")) -and
+        (Test-Path (Join-Path $dir "conpty.dll")) -and
+        (Test-Path (Join-Path $dir "x64\OpenConsole.exe"))
+}
 $aside = @(Get-ChildItem -Directory -Path $programs -Filter "kennel.old-*" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
-if ($aside.Count -gt 0 -and -not (Test-Path (Join-Path $dir "kennel-desktop.exe"))) {
-    # A folder there without kennel-desktop.exe is a half-made copy from a
-    # move that failed and couldn't be cleared, so it goes aside as
-    # kennel.half-* to be deleted below.
+if ($aside.Count -gt 0 -and -not (Test-Whole)) {
+    # A folder there that isn't whole is a half-made copy from a move that
+    # failed and couldn't be cleared, so it goes aside as kennel.half-*, to
+    # be deleted once a new copy is in place.
     if (Test-Path $dir) {
         try {
             Rename-Item -Path $dir -NewName ("kennel.half-" + [Guid]::NewGuid())
@@ -61,11 +70,12 @@ if ($aside.Count -gt 0 -and -not (Test-Path (Join-Path $dir "kennel-desktop.exe"
             Fail "the last install stopped halfway and a file in $dir is in use: $_. Your old kennel is at $($aside[0].FullName)."
         }
     }
-    Rename-Item -Path $aside[0].FullName -NewName (Split-Path $dir -Leaf)
-    $aside = @($aside | Select-Object -Skip 1)
+    try {
+        Rename-Item -Path $aside[0].FullName -NewName (Split-Path $dir -Leaf)
+    } catch {
+        Fail "couldn't put your old kennel back from $($aside[0].FullName): $_. It is still there; run this again."
+    }
 }
-$aside += @(Get-ChildItem -Directory -Path $programs -Filter "kennel.half-*" -ErrorAction SilentlyContinue)
-$aside | ForEach-Object { Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue }
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("kennel-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
@@ -100,7 +110,7 @@ try {
         try {
             Rename-Item -Path $dir -NewName (Split-Path $old -Leaf)
         } catch {
-            Fail "couldn't move the old kennel aside, a file in $dir is in use: $_. Nothing was changed."
+            Fail "couldn't move the old kennel aside, a file in $dir is in use: $_. Nothing was deleted."
         }
     }
     New-Item -ItemType Directory -Force -Path $programs | Out-Null
@@ -122,6 +132,12 @@ try {
         Fail "couldn't put the new kennel in place: $why. Your old one is untouched."
     }
     if (Test-Path $old) { Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue }
+    # Old copies and half-made ones left by runs that stopped halfway go
+    # too, now that a whole new copy is in place.
+    Get-ChildItem -Directory -Path $programs -Filter "kennel.old-*" -ErrorAction SilentlyContinue |
+        ForEach-Object { Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue }
+    Get-ChildItem -Directory -Path $programs -Filter "kennel.half-*" -ErrorAction SilentlyContinue |
+        ForEach-Object { Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue }
     # Files from the internet carry a mark that makes Windows ask before
     # running them; this copy was checked against its SHA-256 above.
     Get-ChildItem -Recurse -File $dir | Unblock-File
