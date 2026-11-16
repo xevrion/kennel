@@ -46,7 +46,6 @@ use crate::usage::{self, Report};
 const FOCUS: &[u8] = b"focus";
 const TABS: &[u8] = b"tabs\n";
 const EVENTS: &[u8] = b"events\n";
-const NOT_YOURS: &str = "kennel answers only its own user";
 // Every tab's line, however many tabs and however long their names.
 const LONGEST_TABS: u64 = 16 << 20;
 // An events caller too slow to take a line for this long is let go.
