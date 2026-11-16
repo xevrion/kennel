@@ -170,6 +170,10 @@ belong to Claude and Codex.
   the transcripts written in those windows. Only the counts and their times are kept, in
   memory, until kennel quits. For the forecast, kennel keeps the 5-hour percentages the
   account reported in the last 15 minutes, with their times, in memory.
+  The library's usage view and `kennel-desktop usage` read the same counts from the
+  transcripts written in the last 7, 14 or 30 days, with each session's folder, title and
+  account, when the view opens or the command runs. Nothing of it is stored: the view lets
+  go of it when you leave it or close the library, and the command when it exits.
 - **The tool calls in a tab's session**, only with "Stop a tab stuck in a loop" on: the end of
   the session file each claude or codex tab runs now (its last 512 KB, then what it gains),
   for which tool was called with what input, whether it failed and what its result said, and

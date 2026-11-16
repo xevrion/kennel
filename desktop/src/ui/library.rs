@@ -14,11 +14,11 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::facts::{self, Facts};
-use kennel::git::Checkout;
 use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::search::{self, End, Hit, Index};
 use kennel::sessions::Session;
+use kennel::share::{self, History};
 use kennel::text::{age, days_from_civil};
 
 use super::controls::{
@@ -34,20 +34,25 @@ use super::picker;
 use super::style::TypeExt;
 use super::style::px;
 use super::style::{
-    H_HIT_ROW, H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8, S10, S12, S16, S24,
-    Type, W_SHEET,
+    H_DAY_BAR, H_HIT_ROW, H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8, S10, S12,
+    S16, S24, Type, W_DAY_BAR, W_SHEET,
 };
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{ByDay, NextAgent, ThisFolder};
 use crate::clock::{MONTHS, clock};
 use crate::platform::{self, LocalTime};
+// The project a folder belongs to (stats and small reads: off the UI
+// thread), as `usage` groups by it too.
+use crate::spend::{self, project_of};
 
 // The session library: every claude and codex session on disk on one page,
-// by project or by day, with what the selected one did beside the list.
-// The list comes from what the session scan already knows, so it is there
-// at once; what a session did is read from its transcript only when its row
-// is in view or selected, off the UI thread, and kept in memory (Shelf).
+// by project, by day or by what each used, with what the selected one did
+// beside the list. The list comes from what the session scan already knows,
+// so it is there at once; what a session did is read from its transcript
+// only when its row is in view or selected, off the UI thread, and kept in
+// memory (Shelf). The usage view's token counts (kennel::share::History)
+// are read each time it opens, off the UI thread, and kept nowhere.
 
 // The page's width and height at most, and where it sits (overlay.rs).
 pub(super) const WIDTH: f32 = W_SHEET;
@@ -96,7 +101,31 @@ pub enum View {
     #[default]
     Projects,
     Days,
+    // Each project's share of what the agents used over the last days.
+    Usage,
 }
+
+impl View {
+    // The next one alt+d goes to.
+    fn next(self) -> View {
+        match self {
+            View::Projects => View::Days,
+            View::Days => View::Usage,
+            View::Usage => View::Projects,
+        }
+    }
+}
+
+const VIEWS: [(View, &str); 3] = [
+    (View::Projects, "Projects"),
+    (View::Days, "By day"),
+    (View::Usage, "Usage"),
+];
+
+// The usage view's choice of how far back, in days.
+const USAGE_DAYS: [i64; 3] = [7, 14, 30];
+// The share column of a row in the usage view: "38%".
+const SHARE: f32 = 44.;
 
 // The agent choice in the header, in its order.
 const AGENTS: [(Option<Provider>, &str); 3] = [
@@ -124,18 +153,28 @@ enum Line {
         count: usize,
         next: usize,
     },
+    // A project's heading in the usage view: its share of everything used,
+    // in percent, and each day's use against the busiest day of any project
+    // listed, 0 to 1.
+    Spent {
+        title: String,
+        path: Option<String>,
+        share: f64,
+        days: Vec<f64>,
+        count: usize,
+    },
 }
 
 impl Line {
     fn session(&self) -> Option<usize> {
         match self {
             Line::Session(i) => Some(*i),
-            Line::Heading { .. } | Line::More { .. } => None,
+            Line::Heading { .. } | Line::More { .. } | Line::Spent { .. } => None,
         }
     }
 
     fn selectable(&self) -> bool {
-        !matches!(self, Line::Heading { .. })
+        !matches!(self, Line::Heading { .. } | Line::Spent { .. })
     }
 }
 
@@ -147,6 +186,8 @@ pub struct Shelf {
     // Counts what was put on the shelf, so the oldest can go first.
     serial: u64,
     view: View,
+    // How many days back the usage view went last, 0 before it was opened.
+    usage_days: i64,
     // The project each folder sessions ran in belongs to (project_of).
     projects: HashMap<PathBuf, PathBuf>,
 }
@@ -200,6 +241,14 @@ impl Shelf {
 
     fn folder_gone(&self, s: &Session) -> bool {
         self.shelved(s).is_some_and(|e| e.folder_gone)
+    }
+
+    // How many days back the usage view goes when it opens.
+    pub(super) fn usage_days(&self) -> i64 {
+        match self.usage_days {
+            0 => USAGE_DAYS[0],
+            days => days,
+        }
     }
 
     // The folder itself until its project is known.
@@ -325,6 +374,20 @@ impl Drop for Stop {
     }
 }
 
+// The usage view's reading: the days asked for, what the transcripts said
+// once read, and the read going on. Leaving the view or closing the page
+// drops the read, and with it `stop`, which tells History to give up.
+#[derive(Default)]
+struct Usage {
+    days: i64,
+    history: Option<Arc<History>>,
+    reading: Option<(Task<()>, Stop)>,
+    // Each listed session's share, in percent, by its index in the list.
+    shares: HashMap<usize, f64>,
+    // More than one account's sessions used something.
+    accounts: bool,
+}
+
 pub struct Library {
     pub query: Entity<InputState>,
     view: View,
@@ -357,6 +420,7 @@ pub struct Library {
     reader: Option<Task<()>>,
     // Working out the projects of folders not seen before.
     finding: Option<Task<()>>,
+    usage: Usage,
     stop: Stop,
     _changes: Subscription,
 }
@@ -372,7 +436,13 @@ impl Drop for Library {
 }
 
 impl Library {
-    fn new(query: &str, view: View, window: &mut Window, cx: &mut Context<Workspace>) -> Library {
+    fn new(
+        query: &str,
+        view: View,
+        days: i64,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Library {
         let query = query.to_string();
         let input = cx.new(|cx| {
             let mut input = InputState::new(window, cx).placeholder(TITLES);
@@ -410,6 +480,10 @@ impl Library {
             wants: Arc::default(),
             reader: None,
             finding: None,
+            usage: Usage {
+                days,
+                ..Usage::default()
+            },
             stop: Stop(Arc::default()),
             _changes: changes,
         }
@@ -421,7 +495,7 @@ impl Library {
 
     // Searching, or reading a transcript: a spinner on the page turns.
     pub fn busy(&self) -> bool {
-        self.searching || self.reader.is_some()
+        self.searching || self.reader.is_some() || self.usage.reading.is_some()
     }
 
     // Whether esc has something to clear before it closes the page.
@@ -439,7 +513,7 @@ impl Library {
     fn held(&self) -> Option<usize> {
         match self.lines.get(self.selected)? {
             Line::Session(i) | Line::More { next: i, .. } => Some(*i),
-            Line::Heading { .. } => None,
+            Line::Heading { .. } | Line::Spent { .. } => None,
         }
     }
 
@@ -521,18 +595,6 @@ fn day_title(days: i64) -> &'static str {
     }
 }
 
-// The project a folder belongs to: the git checkout it is in, a worktree's
-// own clone, so a repository's subfolders and worktrees are one project.
-// A checkout at or above the home folder (dotfiles kept in git) would take
-// in every folder, so it doesn't count. Stats and small reads: off the UI
-// thread.
-fn project_of(cwd: &Path, home: &Path) -> PathBuf {
-    match Checkout::find(cwd) {
-        Some(checkout) if !home.starts_with(&checkout.top) => checkout.main(),
-        _ => cwd.to_path_buf(),
-    }
-}
-
 // A folder's name, or its whole path for one with none, such as the root.
 fn folder_name(path: &Path, home: &Path) -> String {
     path.file_name()
@@ -574,7 +636,8 @@ fn arrange<'a>(
 ) -> Vec<Line> {
     let mut groups: Vec<Group> = Vec::new();
     match view {
-        View::Projects => {
+        // The usage view is arranged by arrange_usage.
+        View::Projects | View::Usage => {
             let mut at: HashMap<&Path, usize> = HashMap::new();
             for i in (0..list.len()).filter(|&i| keep(i)) {
                 let folder = project(list[i].cwd.as_path());
@@ -630,6 +693,91 @@ fn arrange<'a>(
         }
     }
     lines
+}
+
+// The usage view's list: each project that used something, the one that
+// used most first, with its sessions that used most under it, cut to those
+// `keep` leaves. `place` finds a session's row in the library's list by its
+// transcript; one the scan hasn't listed has no row to open, so it is left
+// out of the list but not out of the shares, which stay shares of
+// everything. Also gives each listed session's share, by its place.
+fn arrange_usage(
+    history: &History,
+    place: impl Fn(&Path) -> Option<usize>,
+    keep: impl Fn(usize) -> bool,
+    project: impl Fn(&Path) -> PathBuf,
+    cap: Option<usize>,
+    home: &Path,
+) -> (Vec<Line>, HashMap<usize, f64>) {
+    struct Kept {
+        folder: PathBuf,
+        weight: f64,
+        by_day: Vec<f64>,
+        // Places in the list, with weights, most first.
+        members: Vec<(usize, f64)>,
+    }
+    let mut kept: Vec<Kept> = Vec::new();
+    for p in history.projects(project) {
+        let mut by_day = vec![0.; history.days];
+        let mut weight = 0.;
+        let mut members = Vec::new();
+        for used in p.sessions.iter().map(|&n| &history.sessions[n]) {
+            let Some(i) = place(&used.session.path).filter(|&i| keep(i)) else {
+                continue;
+            };
+            weight += used.weight;
+            for (day, w) in by_day.iter_mut().zip(&used.by_day) {
+                *day += w;
+            }
+            members.push((i, used.weight));
+        }
+        if members.is_empty() {
+            continue;
+        }
+        kept.push(Kept {
+            folder: p.folder,
+            weight,
+            by_day,
+            members,
+        });
+    }
+    kept.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+    let busiest = kept
+        .iter()
+        .flat_map(|k| k.by_day.iter().copied())
+        .fold(0., f64::max);
+    let mut lines = Vec::new();
+    let mut shares = HashMap::new();
+    for k in kept {
+        let days = k
+            .by_day
+            .iter()
+            .map(|w| if busiest > 0. { w / busiest } else { 0. })
+            .collect();
+        lines.push(Line::Spent {
+            title: folder_name(&k.folder, home),
+            path: Some(tilde(&k.folder, home)),
+            share: history.percent(k.weight),
+            days,
+            count: k.members.len(),
+        });
+        let shown = match cap {
+            Some(cap) if k.members.len() > cap + 1 => cap,
+            _ => k.members.len(),
+        };
+        for &(i, weight) in &k.members {
+            shares.insert(i, history.percent(weight));
+        }
+        lines.extend(k.members[..shown].iter().map(|&(i, _)| Line::Session(i)));
+        if let Some(&(next, _)) = k.members.get(shown) {
+            lines.push(Line::More {
+                folder: k.folder,
+                count: k.members.len() - shown,
+                next,
+            });
+        }
+    }
+    (lines, shares)
 }
 
 fn count_sessions(n: usize) -> String {
@@ -710,6 +858,13 @@ impl Workspace {
         }
     }
 
+    // The usage popover's way to the usage view: the page opens on it.
+    pub(super) fn show_usage_history(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.close_overlay(window, cx);
+        self.shelf.view = View::Usage;
+        self.show_library("", View::Usage, None, window, cx);
+    }
+
     // The page on `view`, with `query` typed and, if it is listed, the
     // session `select` selected.
     pub(super) fn show_library(
@@ -720,7 +875,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let mut library = Library::new(query, view, window, cx);
+        let days = self.shelf.usage_days();
+        let mut library = Library::new(query, view, days, window, cx);
         library.keep = select;
         self.open_overlay(Overlay::Library(Box::new(library)), window, cx);
         self.refilter_library(cx);
@@ -783,8 +939,27 @@ impl Workspace {
         // The overview lists each project's newest few; typing or narrowing
         // to a project lists all it has.
         let cap = (words.is_empty() && folder.is_none()).then_some(NEWEST);
-        let project = |cwd| shelf.project(cwd);
-        library.lines = arrange(list, keep, library.view, days_ago, project, cap, home);
+        if library.view == View::Usage {
+            library.usage.shares.clear();
+            library.lines = match library.usage.history.clone() {
+                Some(history) => {
+                    let at: HashMap<&Path, usize> = list
+                        .iter()
+                        .enumerate()
+                        .map(|(i, s)| (s.path.as_path(), i))
+                        .collect();
+                    let place = |path: &Path| at.get(path).copied();
+                    let project = |cwd: &Path| shelf.project(cwd).to_path_buf();
+                    let (lines, shares) = arrange_usage(&history, place, keep, project, cap, home);
+                    library.usage.shares = shares;
+                    lines
+                }
+                None => Vec::new(),
+            };
+        } else {
+            let project = |cwd| shelf.project(cwd);
+            library.lines = arrange(list, keep, library.view, days_ago, project, cap, home);
+        }
         // The kept session's row, or the line its project's older sessions
         // fold into.
         let kept = library.keep.as_ref().and_then(|id| {
@@ -793,10 +968,76 @@ impl Workspace {
             library.lines.iter().position(|line| match line {
                 Line::Session(at) => *at == i,
                 Line::More { folder: f, .. } => f == folder,
-                Line::Heading { .. } => false,
+                Line::Heading { .. } | Line::Spent { .. } => false,
             })
         });
         library.select(stepped(&library.lines, kept.unwrap_or(0), 0));
+        self.read_history(cx);
+    }
+
+    // Reads, off the UI thread, what every session used over the usage
+    // view's days, unless it is read or being read already. Nothing starts
+    // outside the usage view.
+    fn read_history(&mut self, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Library(library)) = &mut self.overlay else {
+            return;
+        };
+        let usage = &mut library.usage;
+        if library.view != View::Usage || usage.history.is_some() || usage.reading.is_some() {
+            return;
+        }
+        let roots = self.kennel.accounts();
+        let days = usage.days;
+        let stop = Arc::new(AtomicBool::new(false));
+        let reading = stop.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let history = cx
+                .background_spawn(async move {
+                    let now = share::now();
+                    let tz = spend::tz_offset(now);
+                    let since = share::days_back(days, now, tz);
+                    History::read(&roots, since, now, tz, &reading)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(Overlay::Library(library)) = &mut this.overlay else {
+                    return;
+                };
+                library.usage.reading = None;
+                let Some(history) = history else {
+                    return;
+                };
+                library.usage.accounts = {
+                    let mut roots: Vec<&Path> = history
+                        .sessions
+                        .iter()
+                        .map(|u| u.session.config.as_path())
+                        .collect();
+                    roots.sort_unstable();
+                    roots.dedup();
+                    roots.len() > 1
+                };
+                library.usage.history = Some(Arc::new(history));
+                this.refilter_library(cx);
+                cx.notify();
+            });
+        });
+        usage.reading = Some((task, Stop(stop)));
+    }
+
+    // The usage view over the last `days` days, read again.
+    fn library_usage_days(&mut self, days: i64, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Library(library)) = &mut self.overlay
+            && library.usage.days != days
+        {
+            library.usage = Usage {
+                days,
+                ..Usage::default()
+            };
+            self.shelf.usage_days = days;
+        }
+        self.refilter_library(cx);
+        cx.notify();
     }
 
     // Works out, off the UI thread, the project of every folder sessions
@@ -1011,12 +1252,17 @@ impl Workspace {
         cx.notify();
     }
 
-    fn library_by_day(&mut self, cx: &mut Context<Workspace>) {
+    // The page on `view`, or with None on the next one. Leaving the usage
+    // view stops its reading and lets go of what it read.
+    pub(super) fn library_view(&mut self, view: Option<View>, cx: &mut Context<Workspace>) {
         if let Some(Overlay::Library(library)) = &mut self.overlay {
-            library.view = match library.view {
-                View::Projects => View::Days,
-                View::Days => View::Projects,
-            };
+            library.view = view.unwrap_or(library.view.next());
+            if library.view != View::Usage {
+                library.usage = Usage {
+                    days: library.usage.days,
+                    ..Usage::default()
+                };
+            }
             self.shelf.view = library.view;
         }
         self.refilter_library(cx);
@@ -1236,7 +1482,7 @@ impl Workspace {
 
     pub(super) fn library_keys(&self, el: Div, cx: &mut Context<Workspace>) -> Div {
         self.session_keys(el, cx)
-            .on_action(cx.listener(|this, _: &ByDay, _, cx| this.library_by_day(cx)))
+            .on_action(cx.listener(|this, _: &ByDay, _, cx| this.library_view(None, cx)))
             .on_action(cx.listener(|this, _: &ThisFolder, _, cx| this.library_folder(cx)))
             .on_action(cx.listener(|this, _: &NextAgent, _, cx| this.library_agent(None, cx)))
     }
@@ -1260,6 +1506,7 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let (view, agent) = (library.view, library.agent);
+        let usage = (view == View::Usage && !library.inside).then_some(library.usage.days);
         let slides = [
             self.slide(SlideKey::LibraryView, Some(view as usize), window, cx),
             self.slide(
@@ -1269,12 +1516,18 @@ impl Workspace {
                 cx,
             ),
         ];
+        let days_slide = usage.map(|days| {
+            let chosen = USAGE_DAYS.iter().position(|d| *d == days);
+            self.slide(SlideKey::UsageDays, chosen, window, cx)
+        });
         let Some(Overlay::Library(library)) = &self.overlay else {
             return Empty.into_any_element();
         };
-        let busy = (scanning && !first_scan) || library.searching;
+        let busy =
+            (scanning && !first_scan) || library.searching || library.usage.reading.is_some();
         let query = library.query(cx);
         let header = self.library_header(library, busy, &slides, &t, cx);
+        let strip = days_slide.map(|slide| usage_strip(&library.usage, &slide, &t, cx));
         let body = if let Some(detail) = detail {
             let list = uniform_list(
                 "library",
@@ -1318,6 +1571,7 @@ impl Workspace {
             .h(height)
             .child(header)
             .child(divider(false, &t))
+            .children(strip)
             .child(body)
             .child(footer);
         self.library_keys(content, cx).into_any_element()
@@ -1373,14 +1627,17 @@ impl Workspace {
         });
         let view = library.view;
         let views = segmented(
-            [(View::Projects, "Projects"), (View::Days, "By day")].map(|(v, label)| {
+            VIEWS.map(|(v, label)| {
                 segment(("library-view", v as usize), label, None, v == view, t)
-                    .tooltip(action_tooltip("By project or by day", "library-days"))
+                    .tooltip(action_tooltip(
+                        "By project, by day or usage",
+                        "library-days",
+                    ))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let now = matches!(&this.overlay, Some(Overlay::Library(l)) if l.view == v);
                         if !now {
-                            this.library_by_day(cx);
+                            this.library_view(Some(v), cx);
                         }
                     }))
             }),
@@ -1445,6 +1702,33 @@ impl Workspace {
         }
         let inside_icon = IconName::FileText.path();
         let narrowed = library.folder.is_some() || library.agent.is_some();
+        if library.view == View::Usage && !library.inside {
+            let days = library.usage.days;
+            if library.usage.history.is_none() {
+                return div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .child(marks::spinner(t.text_muted).size(px(ICON_LG)))
+                    .child(
+                        div()
+                            .mt(px(S8))
+                            .typ(Type::Body)
+                            .text_color(t.text_primary)
+                            .child(format!("Reading the last {days} days of token counts…")),
+                    )
+                    .into_any_element();
+            }
+            if query.is_empty() && !narrowed {
+                return empty_state(
+                    "icons/inbox.svg",
+                    format!("No token counts in the last {days} days"),
+                    spend::ESTIMATED,
+                    t,
+                )
+                .into_any_element();
+            }
+        }
         let (path, title, line): (SharedString, String, String) =
             if library.inside && query.is_empty() {
                 (
@@ -1525,6 +1809,7 @@ impl Workspace {
         let inner = list_width - px(2. * (LIST_PAD + INSET_X));
         let lengths = inner >= px(LENGTH_FROM);
         let by_day = library.view == View::Days && !inside;
+        let usage = library.view == View::Usage && !inside;
         let folders = library.view == View::Days || inside;
         let folder_chars = ((FOLDER - S8) / MONO_12).floor() as usize;
         let today = local_day(now);
@@ -1537,6 +1822,18 @@ impl Workspace {
                     Line::Heading { title, path, count } => {
                         return Some(
                             heading(title, path.as_deref(), *count, &t).into_any_element(),
+                        );
+                    }
+                    Line::Spent {
+                        title,
+                        path,
+                        share,
+                        days,
+                        ..
+                    } => {
+                        return Some(
+                            spent_heading(title, path.as_deref(), *share, days, &t)
+                                .into_any_element(),
                         );
                     }
                     Line::More { folder, count, .. } => {
@@ -1562,8 +1859,13 @@ impl Workspace {
                 };
                 // Under a project's heading, where in the project it ran
                 // when that is not the project's own folder.
+                // In the usage view, whose account it used when there are
+                // more than one.
+                let share = usage.then(|| library.usage.shares.get(&i).copied());
                 let folder = if folders {
                     Some(folder_name(&s.cwd, home))
+                } else if usage && library.usage.accounts {
+                    Some(tilde(&s.config, home))
                 } else {
                     within(&s.cwd, self.shelf.project(&s.cwd), home)
                 };
@@ -1577,7 +1879,12 @@ impl Workspace {
                     label: self.kennel.label(s).to_string(),
                     provider: s.provider,
                     folder: folder.map(|name| start(&name, folder_chars)),
-                    length: lengths.then(|| facts.map(length).unwrap_or_default()),
+                    // How many turns it took, beside its share.
+                    length: match share {
+                        Some(_) => Some(facts.map(turns).unwrap_or_default()),
+                        None => lengths.then(|| facts.map(length).unwrap_or_default()),
+                    },
+                    share: share.map(|s| s.map(spend::percent).unwrap_or_default()),
                     age: when,
                     age_width: if by_day { AGE_DAYS } else { AGE },
                     open,
@@ -1944,7 +2251,9 @@ impl Workspace {
         let (mut sessions, mut groups, mut rows) = (0, 0, 0);
         for line in &library.lines {
             match line {
-                Line::Heading { count, .. } => (sessions, groups) = (sessions + count, groups + 1),
+                Line::Heading { count, .. } | Line::Spent { count, .. } => {
+                    (sessions, groups) = (sessions + count, groups + 1)
+                }
                 Line::Session(_) => rows += 1,
                 Line::More { .. } => {}
             }
@@ -1969,7 +2278,7 @@ impl Workspace {
             }
         } else if narrowed {
             format!("{sessions} of {}", count_sessions(list.len()))
-        } else if library.view == View::Projects {
+        } else if library.view != View::Days {
             let projects = if groups == 1 { "project" } else { "projects" };
             format!("{} · {groups} {projects}", count_sessions(sessions))
         } else {
@@ -2007,7 +2316,8 @@ impl Workspace {
         let view = (!narrowed && !library.inside)
             .then(|| match library.view {
                 View::Projects => action_hint("library-days", "By day", t),
-                View::Days => action_hint("library-days", "By project", t),
+                View::Days => action_hint("library-days", "Usage", t),
+                View::Usage => action_hint("library-days", "By project", t),
             })
             .flatten();
         let enter = match selected {
@@ -2037,7 +2347,8 @@ impl Workspace {
 impl Workspace {
     // library opens the page, with library=api_fix typed (underscores for
     // spaces); library-days, library-folder and library-inside flip what
-    // their keys flip; library-agent=claude, codex or all picks the agent;
+    // their keys flip; library-usage goes to the usage view, and
+    // library-usage=14 to its last 14 days; library-agent=claude, codex or all picks the agent;
     // library-down=N moves the selection; library-open is enter and
     // library-esc is esc. pick-up offers what was worked on in the last
     // three days, whatever the settings and the day; pick-up-all and
@@ -2054,7 +2365,13 @@ impl Workspace {
                 let view = self.shelf.view;
                 self.show_library(&arg.replace('_', " "), view, None, window, cx);
             }
-            "library-days" => self.library_by_day(cx),
+            "library-days" => self.library_view(None, cx),
+            "library-usage" => {
+                self.library_view(Some(View::Usage), cx);
+                if let Ok(days) = arg.parse() {
+                    self.library_usage_days(days, cx);
+                }
+            }
             "library-folder" => self.library_folder(cx),
             "library-inside" => self.library_inside(window, cx),
             "library-agent" => {
@@ -2201,6 +2518,125 @@ fn heading(title: &str, path: Option<&str>, count: usize, t: &Tokens) -> Div {
         )
 }
 
+// A project's heading in the usage view: its name and path, a thin bar for
+// each day, and its share, in the same row height as any heading.
+fn spent_heading(title: &str, path: Option<&str>, share: f64, days: &[f64], t: &Tokens) -> Div {
+    let bars = div()
+        .flex()
+        .flex_none()
+        .items_end()
+        .gap(px(S2))
+        .h(px(H_DAY_BAR))
+        .children(days.iter().map(|&part| {
+            // A day that used anything shows at least a sliver.
+            let fill = match part {
+                p if p > 0. => (p as f32 * H_DAY_BAR).max(1.),
+                _ => 0.,
+            };
+            div()
+                .relative()
+                .flex_none()
+                .w(px(W_DAY_BAR))
+                .h(px(H_DAY_BAR))
+                .bg(t.divider)
+                .child(
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .left_0()
+                        .w_full()
+                        .h(px(fill))
+                        .bg(t.working),
+                )
+        }));
+    div()
+        .flex()
+        .items_end()
+        .gap(px(S8))
+        .w_full()
+        .h(px(ROW))
+        .px(px(INSET_X))
+        .pb(px(S6))
+        .child(
+            div()
+                .flex_none()
+                .typ(Type::BodyStrong)
+                .text_color(t.text_primary)
+                .child(title.to_string()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .typ(Type::MonoSmall)
+                .font_weight(FontWeight::NORMAL)
+                .text_color(t.text_muted)
+                .children(path.map(String::from)),
+        )
+        .child(bars)
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .justify_end()
+                .w(px(SHARE))
+                .typ(Type::Mono)
+                .text_color(t.text_primary)
+                .child(spend::percent(share)),
+        )
+}
+
+// Over the usage view's list: how far back it goes, what its figures are,
+// and the sessions in formats kennel can't count yet.
+fn usage_strip(usage: &Usage, slide: &Slide, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+    let days = usage.days;
+    let choice = segmented(
+        USAGE_DAYS.map(|d| {
+            segment(
+                ("usage-days", d as usize),
+                format!("{d} days"),
+                None,
+                d == days,
+                t,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.library_usage_days(d, cx)))
+        }),
+        slide,
+        t,
+    );
+    let unread = usage
+        .history
+        .iter()
+        .flat_map(|h| h.unread.iter())
+        .map(|skipped| note(&skipped.message(), t));
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(S4))
+        .px(px(LIST_PAD + INSET_X))
+        .py(px(S8))
+        .border_b_1()
+        .border_color(t.divider)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S12))
+                .child(choice)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .typ(Type::Small)
+                        .text_color(t.text_muted)
+                        .child(spend::ESTIMATED),
+                ),
+        )
+        .children(unread)
+}
+
 // A label over one part of the detail pane, with a count when it has one.
 fn section(title: &'static str, count: Option<usize>, t: &Tokens) -> Div {
     div()
@@ -2260,6 +2696,8 @@ struct Row<'a> {
     folder: Option<String>,
     // None where the list is too narrow for it; empty until read.
     length: Option<String>,
+    // In the usage view: its share of what every session used.
+    share: Option<String>,
     age: String,
     age_width: f32,
     open: Option<Shape>,
@@ -2349,6 +2787,10 @@ impl Row<'_> {
             .child(title)
             .children(self.folder.map(|f| column(FOLDER, f).justify_start()))
             .children(self.length.map(|l| column(LENGTH, l)))
+            .children(
+                self.share
+                    .map(|s| column(SHARE, s).text_color(t.text_secondary)),
+            )
             .child(column(self.age_width, self.age));
         let snippet = self.hit.map(|hit| {
             let found = HighlightStyle {
@@ -2390,9 +2832,11 @@ impl Row<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Known, Line, ROW_READ_CAP, SHELVED, Shelf, View, Want, arrange, count_sessions, day_title,
-        length, project_of, short_file, stamp, stepped, whole_title, within, worked,
+        Known, Line, ROW_READ_CAP, SHELVED, Shelf, View, Want, arrange, arrange_usage,
+        count_sessions, day_title, length, project_of, short_file, stamp, stepped, whole_title,
+        within, worked,
     };
+    use kennel::share::{History, Used};
     use std::path::PathBuf;
 
     use crate::platform::LocalTime;
@@ -2725,5 +3169,108 @@ mod tests {
         assert_eq!(short_file("/home/me/api/src/a.rs", cwd, home), "src/a.rs");
         assert_eq!(short_file("/home/me/web/b.ts", cwd, home), "~/web/b.ts");
         assert_eq!(short_file("src/c.rs", cwd, home), "src/c.rs");
+    }
+
+    // What list() used over three days: the api sessions a, c and e, and
+    // web's b, plus one the scan hasn't listed.
+    fn used() -> History {
+        let mut unlisted = session("z", "/home/me/web", 0);
+        unlisted.path = "/elsewhere/z.jsonl".into();
+        let one = |s: Session, by_day: [f64; 3]| Used {
+            session: s,
+            weight: by_day.iter().sum(),
+            calls: 1,
+            by_day: by_day.to_vec(),
+        };
+        let all = list();
+        History {
+            since: 0,
+            first_day: 0,
+            days: 3,
+            sessions: vec![
+                one(all[0].clone(), [0., 30., 20.]),
+                one(unlisted, [0., 0., 25.]),
+                one(all[1].clone(), [10., 0., 0.]),
+                one(all[2].clone(), [0., 5., 0.]),
+                one(all[4].clone(), [5., 0., 0.]),
+            ],
+            unread: Vec::new(),
+        }
+    }
+
+    fn place(path: &Path) -> Option<usize> {
+        list().iter().position(|s| s.path == path)
+    }
+
+    fn spent(title: &str, share: f64, days: [f64; 3], count: usize) -> Line {
+        Line::Spent {
+            title: title.into(),
+            path: Some(format!("~/{title}")),
+            share,
+            days: days.to_vec(),
+            count,
+        }
+    }
+
+    #[test]
+    fn the_usage_view_lists_projects_by_their_share_with_their_hungriest_sessions_first() {
+        let home = Path::new("/home/me");
+        let (lines, shares) = arrange_usage(
+            &used(),
+            place,
+            |_| true,
+            |cwd| cwd.to_path_buf(),
+            None,
+            home,
+        );
+        // 95 in all: api 60, web 35 of which 25 from a session with no row.
+        // The bars are against the busiest day of any project, api's 35.
+        assert_eq!(
+            lines,
+            [
+                spent("api", 60. / 95. * 100., [5. / 35., 1., 20. / 35.], 3),
+                Line::Session(0),
+                Line::Session(2),
+                Line::Session(4),
+                spent("web", 10. / 95. * 100., [10. / 35., 0., 0.], 1),
+                Line::Session(1),
+            ]
+        );
+        assert_eq!(shares[&0], 50. / 95. * 100.);
+        assert_eq!(shares.len(), 4);
+    }
+
+    #[test]
+    fn the_usage_view_folds_a_projects_smaller_sessions_and_follows_the_filter() {
+        let home = Path::new("/home/me");
+        let project = |cwd: &Path| cwd.to_path_buf();
+        let (lines, _) = arrange_usage(&used(), place, |_| true, project, Some(1), home);
+        assert_eq!(
+            lines[1..4],
+            [
+                Line::Session(0),
+                Line::More {
+                    folder: "/home/me/api".into(),
+                    count: 2,
+                    next: 2,
+                },
+                spent("web", 10. / 95. * 100., [10. / 35., 0., 0.], 1),
+            ]
+        );
+        // Narrowed to the sessions other than a and e, web used the most,
+        // and every share is still of all 95.
+        let keep = |i: usize| i != 0 && i != 4;
+        let (lines, _) = arrange_usage(&used(), place, keep, project, None, home);
+        assert_eq!(lines[0], spent("web", 10. / 95. * 100., [1., 0., 0.], 1));
+        assert_eq!(lines[2], spent("api", 5. / 95. * 100., [0., 0.5, 0.], 1));
+        let none = arrange_usage(&History::default(), place, |_| true, project, None, home);
+        assert!(none.0.is_empty());
+    }
+
+    #[test]
+    fn alt_d_goes_round_the_three_views() {
+        assert_eq!(View::Projects.next(), View::Days);
+        assert_eq!(View::Days.next(), View::Usage);
+        assert_eq!(View::Usage.next(), View::Projects);
     }
 }

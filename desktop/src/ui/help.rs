@@ -158,12 +158,12 @@ const TABS: [Line; 29] = [
         TEXT,
     ),
     Line::new(
-        "Every session, by project or by day",
+        "Every session, by project, by day or what it used",
         Keys::Main(&["library"]),
         RUNS,
     ),
     Line::new(
-        "Library: this project, agent, by day",
+        "Library: this project, agent, by day or usage",
         Keys::Main(&["library-folder", "library-agent", "library-days"]),
         TEXT,
     ),
@@ -931,9 +931,12 @@ mod tests {
             ),
             ("Open a session", &["alt+g"]),
             ("There, search inside the sessions and tabs", &["tab"]),
-            ("Every session, by project or by day", &["alt+shift+g"]),
             (
-                "Library: this project, agent, by day",
+                "Every session, by project, by day or what it used",
+                &["alt+shift+g"],
+            ),
+            (
+                "Library: this project, agent, by day or usage",
                 &["alt+f", "alt+c", "alt+d"],
             ),
             (

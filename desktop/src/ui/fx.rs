@@ -276,6 +276,7 @@ pub enum SlideKey {
     UndoCap,
     LibraryView,
     LibraryAgent,
+    UsageDays,
     NewTabProgram,
 }
 
@@ -743,6 +744,7 @@ mod tests {
             | SlideKey::UndoCap
             | SlideKey::LibraryView
             | SlideKey::LibraryAgent
+            | SlideKey::UsageDays
             | SlideKey::NewTabProgram => (),
         };
         let keys = [
@@ -758,6 +760,7 @@ mod tests {
             SlideKey::UndoCap,
             SlideKey::LibraryView,
             SlideKey::LibraryAgent,
+            SlideKey::UsageDays,
             SlideKey::NewTabProgram,
         ];
         let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");

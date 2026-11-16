@@ -30,6 +30,7 @@ mod pty;
 mod queue;
 mod resume_at;
 mod runaway;
+mod spend;
 mod statusline;
 mod terminal;
 mod tray;
@@ -66,6 +67,7 @@ usage: kennel-desktop [DIR]
        kennel-desktop quit [--force]
        kennel-desktop why FILE[:LINE[-END]] [--open] [--json]
        kennel-desktop log [FOLDER] [--since TIME] [--file FILE] [--json]
+       kennel-desktop usage [FOLDER] [--since 7d|14d|30d] [--by project|session|day] [--json]
        kennel-desktop commits [FOLDER] [--dry-run]
        kennel-desktop lsp
        kennel-desktop tabs | waiting | events [--json]
@@ -87,6 +89,11 @@ editors (kennel-desktop why --help says more).
 log lists what the claude and codex sessions did in FOLDER's project, newest
 first: each thing you asked, the files its answer changed and every command it
 ran (kennel-desktop log --help says more).
+
+usage says which project and which session used how much of what your agents
+used over the last 7, 14 or 30 days, as shares of the token counts in their
+transcripts, not a percent of your plan (kennel-desktop usage --help says
+more).
 
 commits splits the uncommitted changes in FOLDER's Git checkout into one commit
 per session that made them, and one for the lines no session wrote. It shows
@@ -190,6 +197,10 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some(log::ARG) {
         console::attach_parent_console();
         return log::main(std::env::args().skip(2));
+    }
+    if std::env::args().nth(1).as_deref() == Some(spend::ARG) {
+        console::attach_parent_console();
+        return spend::main(std::env::args().skip(2));
     }
     // `tabs`, `waiting` and `events` only read, print and exit, and are
     // quick enough for a status bar to run every few seconds.

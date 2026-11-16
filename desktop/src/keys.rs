@@ -370,7 +370,7 @@ pub const ENTRIES: &[Entry] = &[
     // In the session library, where no terminal has focus.
     Entry {
         id: "library-days",
-        name: "Library: by project or by day",
+        name: "Library: by project, by day or usage",
         binds: &[(LIBRARY, &ByDay)],
     },
     Entry {

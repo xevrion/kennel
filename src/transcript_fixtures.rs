@@ -19,7 +19,7 @@ use crate::launch::Roots;
 use crate::provider::Provider;
 use crate::search::Doc;
 use crate::sessions;
-use crate::share::{self, Book, Tokens};
+use crate::share::{self, Book, History, Tokens};
 use crate::text::parse_iso;
 use crate::turn::{self, Turn};
 
@@ -683,6 +683,52 @@ fn a_newer_codex_whose_patches_kennel_cant_read_says_unknown_not_a_guess() {
         authors(&index, &h.root.join("notes.txt")),
         rows(&[("make the notes", E), ("-", U)])
     );
+}
+
+#[test]
+fn the_usage_history_reads_the_fixtures_as_the_brake_does_and_counts_the_unread_out() {
+    let h = Home::new();
+    let known = h.claude("c1a0-0001", &h.fixture("claude/every-edit-tool.jsonl"));
+    // Its odd counts and no version leave it out, as the brake leaves it
+    // with no share; so do the newer CLI's.
+    h.claude("c1a0-0005", &h.fixture("claude/usage.jsonl"));
+    h.claude("c1a0-0009", &h.fixture("claude/newer-format.jsonl"));
+    let rollout = h.codex("c1", &h.fixture("codex/custom-tool-call.jsonl"));
+    let now = at("2026-10-01T12:00:00Z");
+    let since = share::days_back(7, now, 0);
+    let history = History::read(&h.roots(), since, now, 0, &AtomicBool::new(false)).unwrap();
+    let weight = |id: &str| {
+        history
+            .sessions
+            .iter()
+            .find(|u| u.session.id == id)
+            .map(|u| u.weight)
+    };
+    let mut claude = Book::new(Provider::Claude);
+    claude.refresh(&h.home.path().join(".claude"), 0, now);
+    let mut codex = Book::new(Provider::Codex);
+    codex.refresh(&h.home.path().join(".codex"), 0, now);
+    let mine = claude.spent_by(&known, since);
+    assert!(mine > 0.);
+    assert_eq!(weight("c1a0-0001"), Some(mine));
+    assert_eq!(
+        weight("019a0000-0000-7000-8000-000000000001"),
+        Some(codex.spent_by(&rollout, since))
+    );
+    assert_eq!(weight("c1a0-0005"), None);
+    assert_eq!(weight("c1a0-0009"), None);
+    let mut unread: Vec<String> = history.unread.iter().map(|k| k.message()).collect();
+    unread.sort();
+    assert_eq!(
+        unread,
+        [
+            "1 session from claude 3.0 isn't read yet",
+            "1 session from claude without a version isn't read yet"
+        ]
+    );
+    // Every call fell on the one day, today.
+    assert_eq!(history.by_day()[..6], [0.; 6]);
+    assert_eq!(history.by_day()[6], history.total());
 }
 
 #[test]

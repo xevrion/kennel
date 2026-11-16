@@ -121,6 +121,10 @@ pub const H_SECTION: f32 = 28.;
 pub const H_ROW: f32 = 32.;
 pub const H_PANE_HEADER: f32 = 40.;
 pub const H_TOAST: f32 = 44.;
+// One day's bar in the library's usage view: its track's height and
+// width. A day is a thin column, so thirty of them still fit by a name.
+pub const H_DAY_BAR: f32 = 14.;
+pub const W_DAY_BAR: f32 = 4.;
 pub const SWITCH_W: f32 = 32.;
 pub const SWITCH_H: f32 = 18.;
 pub const SWITCH_KNOB: f32 = 14.;

@@ -10,7 +10,7 @@ use kennel::provider::Provider;
 
 use super::brake::{ALERT, FIVE, FULL, Shares, WEEKLY, forecast_note};
 use super::controls::{
-    TOOLTIP_DELAY, Tone, action_tooltip, icon, keycap, popover_surface, progress, ringed,
+    TOOLTIP_DELAY, Tone, action_tooltip, icon, keycap, popover_surface, progress, ringed, tooltip,
 };
 use super::menu::Leaving;
 use super::style::px;
@@ -363,6 +363,7 @@ impl Workspace {
             ));
         }
         sections.extend(self.tabs_section(t, live, cx));
+        sections.push(self.history_link(t, live, cx));
         sections.push(self.memory_section(t, live, cx));
 
         let popover = popover_surface(t)
@@ -511,6 +512,40 @@ impl Workspace {
                 .children(rows)
                 .into_any_element(),
         )
+    }
+
+    // The way to the library's usage view: which project and session used
+    // what over the last days, every session on the machine and not only
+    // the tabs.
+    fn history_link(&self, t: &Tokens, live: bool, cx: &mut Context<Workspace>) -> AnyElement {
+        let (hover, pressed) = (t.hover, t.pressed);
+        let label = format!("Last {} days…", self.shelf.usage_days());
+        div()
+            .id("usage-history")
+            .flex()
+            .items_center()
+            .gap(px(S4))
+            .h(px(H_MENU_ITEM))
+            .mx(px(-S8))
+            .my(px(-S8))
+            .px(px(S8))
+            .rounded(px(R_SM))
+            .typ(Type::Small)
+            .text_color(t.text_secondary)
+            .child(label.clone())
+            .child(icon("icons/chevron-right.svg", 12., t.text_muted))
+            .when(live, |el| {
+                ringed(el, Role::Button, label, t)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(pressed))
+                    .tooltip(tooltip("Which project and session used the most", None))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.show_usage_history(window, cx);
+                    }))
+            })
+            .into_any_element()
     }
 
     // kennel's own memory and its tabs', with the row that sleeps idle

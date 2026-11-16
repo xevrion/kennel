@@ -1094,6 +1094,19 @@ before it is built.
 
 - [ ] **Cost and time per session** (M): See which agent is burning through
       your plan.
+- [x] **Usage over days** (M): See which project and session ate your week:
+      the library's "Usage" view and `kennel-desktop usage`, each project's
+      share of the token weight in every transcript on the machine over the
+      last 7, 14 or 30 days, a bar per day, and the sessions that used most.
+      Tested on fixtures (two accounts, a fork, a message on several lines,
+      a transcript kennel can't read, day edges in other time zones), equal
+      to the brake's weights, and by a golden `--json` run. Left: a look at
+      the view on the real screen in a dark and a light theme
+      (`KENNEL_DEMO=library,library-usage`, and `usage,usage-history` for
+      the popover's link), and comparing its 7-day shares with a real
+      account's weekly percentage over a week, to say how far they can be
+      trusted. The command counts model calls and the view the prompts you
+      typed (turns), so the two numbers differ on purpose.
 - [ ] **Presets for claude and codex** (M): Make 'claude opus, high effort' a
       tab type that still resumes by exact id.
 - [ ] **Worktree setup** (M): A new worktree gets its .env and dependencies,

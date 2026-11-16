@@ -12,13 +12,18 @@
 //! computer (the web, another machine) is in that percentage but in no
 //! transcript here, which makes a share read high.
 //!
+//! History reads the same weights over the last 7 to 30 days, by project,
+//! session and local day, for the library's usage view and `usage`.
+//!
 //! Read-only: transcripts are only ever opened for reading, and a file that
 //! grew is read from where the last read stopped.
 
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::iter;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use memchr::memmem;
@@ -27,7 +32,9 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use crate::formats::{self, Tally, Unread};
+use crate::launch::Roots;
 use crate::provider::Provider;
+use crate::sessions::{self, Session};
 use crate::text::parse_iso;
 
 pub const FIVE_HOURS: i64 = 5 * 3600;
@@ -145,6 +152,8 @@ struct Ledger {
 // CODEX_HOME), so its sessions' shares add up over the same whole.
 pub struct Book {
     provider: Provider,
+    // How far back calls are kept, in seconds.
+    keep: i64,
     files: HashMap<PathBuf, Ledger>,
     // A Claude message id seen in one file is not counted again in another:
     // a resumed or forked session can carry the turns it came from. It
@@ -155,8 +164,15 @@ pub struct Book {
 
 impl Book {
     pub fn new(provider: Provider) -> Book {
+        Book::keeping(provider, KEEP)
+    }
+
+    // One that keeps calls as far back as `keep` seconds, for a history
+    // longer than the windows (History).
+    pub fn keeping(provider: Provider, keep: i64) -> Book {
         Book {
             provider,
+            keep,
             files: HashMap::new(),
             owners: HashMap::new(),
         }
@@ -207,7 +223,7 @@ impl Book {
         let mut ledger = self.files.remove(path).unwrap_or_default();
         let provider = self.provider;
         let (owners, files) = (&mut self.owners, &mut self.files);
-        let keep_from = now - KEEP;
+        let keep_from = now - self.keep;
         let read_to = lines_from(path, from, |line| match provider {
             Provider::Claude => claude_line(line, path, keep_from, &mut ledger, owners, files),
             Provider::Codex => codex_line(line, keep_from, &mut ledger),
@@ -239,6 +255,21 @@ impl Book {
             .filter(|(path, _)| *path == transcript || path.starts_with(&own))
             .map(|(_, l)| sum_since(&l.spends, from))
             .sum()
+    }
+
+    // One session's calls since `from`, as spent_by counts them. A turn a
+    // fork carried that went back to where it came from weighs nothing.
+    pub fn calls_by<'a>(
+        &'a self,
+        transcript: &'a Path,
+        from: i64,
+    ) -> impl Iterator<Item = Spend> + 'a {
+        let own = transcript.with_extension("");
+        self.files
+            .iter()
+            .filter(move |(path, _)| *path == transcript || path.starts_with(&own))
+            .flat_map(|(_, l)| l.spends.iter().copied())
+            .filter(move |s| s.at >= from)
     }
 
     // Set when the session's token counts are in a format kennel wasn't
@@ -580,6 +611,239 @@ fn jsonl_under(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
     }
 }
 
+// The longest history kennel shows, in days, and how far back its Books
+// keep calls for it: a day more, for the time zones east of UTC.
+pub const HISTORY_DAYS: i64 = 30;
+const HISTORY_KEEP: i64 = (HISTORY_DAYS + 1) * 86_400;
+
+// What the sessions on this computer used over the last days, by session
+// and by local day, weighed as the shares are. Nothing of it is kept: it is
+// read when asked for, off the UI thread, and given up when `stop` is set.
+#[derive(Clone, Debug, Default)]
+pub struct History {
+    // The first second counted, and the local day it falls on (days since
+    // 1970), so `by_day[0]` of each session is that day.
+    pub since: i64,
+    pub first_day: i64,
+    pub days: usize,
+    // Every session that used something, most first.
+    pub sessions: Vec<Used>,
+    // Sessions left out because formats.rs doesn't know their token counts,
+    // by agent and version, most first.
+    pub unread: Vec<Skipped>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Used {
+    pub session: Session,
+    pub weight: f64,
+    // Model calls since `since`, its agents' included.
+    pub calls: usize,
+    pub by_day: Vec<f64>,
+}
+
+// Sessions of one agent and version left out of a History.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Skipped {
+    pub provider: Provider,
+    // major.minor, or None for transcripts that name none.
+    pub version: Option<String>,
+    pub sessions: usize,
+}
+
+impl Skipped {
+    // "3 sessions from claude 3.0 aren't read yet".
+    pub fn message(&self) -> String {
+        let agent = self.provider.label();
+        let (n, verb) = match self.sessions {
+            1 => ("1 session".to_string(), "isn't"),
+            n => (format!("{n} sessions"), "aren't"),
+        };
+        match &self.version {
+            Some(version) => format!("{n} from {agent} {version} {verb} read yet"),
+            None => format!("{n} from {agent} without a version {verb} read yet"),
+        }
+    }
+}
+
+// One project's part of a History.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Project {
+    pub folder: PathBuf,
+    pub weight: f64,
+    pub by_day: Vec<f64>,
+    // Into History::sessions, most first.
+    pub sessions: Vec<usize>,
+}
+
+// The first second of the local day `days - 1` days before the one `now`
+// falls on, so the last `days` days include today. `tz_offset` is how far
+// the local clock is ahead of UTC, in seconds.
+pub fn days_back(days: i64, now: i64, tz_offset: i64) -> i64 {
+    let today = (now + tz_offset).div_euclid(86_400);
+    (today - (days.max(1) - 1)) * 86_400 - tz_offset
+}
+
+impl History {
+    // Every session of every account in `roots` written to since `since`.
+    pub fn read(
+        roots: &[Roots],
+        since: i64,
+        now: i64,
+        tz_offset: i64,
+        stop: &AtomicBool,
+    ) -> Option<History> {
+        let from = UNIX_EPOCH + Duration::from_secs(since.max(0) as u64);
+        let found = sessions::scan_since(roots, from);
+        History::of(&found, since, now, tz_offset, stop)
+    }
+
+    // The same over sessions already found. Each account's transcripts go
+    // through one Book, as the brake's do, so a turn a resumed or forked
+    // Claude session carried over counts once, for the session it came
+    // from, and every weight here is the one the brake would give. None
+    // when stopped.
+    pub fn of(
+        found: &[Session],
+        since: i64,
+        now: i64,
+        tz_offset: i64,
+        stop: &AtomicBool,
+    ) -> Option<History> {
+        let first_day = (since + tz_offset).div_euclid(86_400);
+        let last_day = (now + tz_offset).div_euclid(86_400);
+        let days = usize::try_from(last_day - first_day + 1)
+            .unwrap_or(0)
+            .max(1);
+        let mut books: HashMap<(Provider, &Path), Book> = HashMap::new();
+        for s in found {
+            let book = books
+                .entry((s.provider, s.config.as_path()))
+                .or_insert_with(|| Book::keeping(s.provider, HISTORY_KEEP));
+            for path in iter::once(s.path.clone()).chain(sessions::subagent_transcripts(s)) {
+                if stop.load(Ordering::Relaxed) {
+                    return None;
+                }
+                book.read(&path, now);
+            }
+        }
+        let mut history = History {
+            since,
+            first_day,
+            days,
+            ..History::default()
+        };
+        for s in found {
+            let Some(book) = books.get(&(s.provider, s.config.as_path())) else {
+                continue;
+            };
+            if let Some(unread) = book.unread_by(&s.path) {
+                history.skip(s.provider, unread.version.as_deref());
+                continue;
+            }
+            let mut used = Used {
+                session: s.clone(),
+                weight: 0.,
+                calls: 0,
+                by_day: vec![0.; days],
+            };
+            for call in book.calls_by(&s.path, since).filter(|c| c.at <= now) {
+                let day = (call.at + tz_offset).div_euclid(86_400) - first_day;
+                let slot = usize::try_from(day)
+                    .ok()
+                    .and_then(|d| used.by_day.get_mut(d));
+                let (Some(slot), true) = (slot, call.weight > 0.) else {
+                    continue;
+                };
+                *slot += call.weight;
+                used.weight += call.weight;
+                used.calls += 1;
+            }
+            if used.calls > 0 {
+                history.sessions.push(used);
+            }
+        }
+        history
+            .sessions
+            .sort_by(|a, b| b.weight.total_cmp(&a.weight));
+        history
+            .unread
+            .sort_by_key(|k| std::cmp::Reverse(k.sessions));
+        Some(history)
+    }
+
+    fn skip(&mut self, provider: Provider, version: Option<&str>) {
+        let version = version
+            .and_then(formats::major_minor)
+            .map(|(major, minor)| format!("{major}.{minor}"));
+        match self
+            .unread
+            .iter_mut()
+            .find(|k| k.provider == provider && k.version == version)
+        {
+            Some(k) => k.sessions += 1,
+            None => self.unread.push(Skipped {
+                provider,
+                version,
+                sessions: 1,
+            }),
+        }
+    }
+
+    // The weight of every session counted.
+    pub fn total(&self) -> f64 {
+        self.sessions.iter().map(|u| u.weight).sum()
+    }
+
+    // `part` as a percent of the whole, 0 when nothing was used.
+    pub fn percent(&self, part: f64) -> f64 {
+        let total = self.total();
+        if total > 0. && part.is_finite() {
+            (part / total * 100.).clamp(0., 100.)
+        } else {
+            0.
+        }
+    }
+
+    // Each day's weight, every session's together.
+    pub fn by_day(&self) -> Vec<f64> {
+        let mut days = vec![0.; self.days];
+        for used in &self.sessions {
+            for (day, w) in days.iter_mut().zip(&used.by_day) {
+                *day += w;
+            }
+        }
+        days
+    }
+
+    // The sessions by project, the one that used most first. `project`
+    // says which project a folder sessions ran in belongs to.
+    pub fn projects(&self, project: impl Fn(&Path) -> PathBuf) -> Vec<Project> {
+        let mut out: Vec<Project> = Vec::new();
+        let mut at: HashMap<PathBuf, usize> = HashMap::new();
+        for (i, used) in self.sessions.iter().enumerate() {
+            let folder = project(&used.session.cwd);
+            let n = *at.entry(folder.clone()).or_insert_with(|| {
+                out.push(Project {
+                    folder,
+                    weight: 0.,
+                    by_day: vec![0.; self.days],
+                    sessions: Vec::new(),
+                });
+                out.len() - 1
+            });
+            let p = &mut out[n];
+            p.weight += used.weight;
+            for (day, w) in p.by_day.iter_mut().zip(&used.by_day) {
+                *day += w;
+            }
+            p.sessions.push(i);
+        }
+        out.sort_by(|a, b| b.weight.total_cmp(&a.weight));
+        out
+    }
+}
+
 pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -909,6 +1173,239 @@ mod tests {
         a.refresh(&home, 0, NOON);
         assert_eq!(a.spent_by(&mine, start), 300.);
         assert_eq!(a.spent_by(&mine, NOON - WEEK), 1300.);
+    }
+
+    fn session(provider: Provider, id: &str, cwd: &str, config: &Path, path: &Path) -> Session {
+        Session {
+            provider,
+            id: id.into(),
+            cwd: cwd.into(),
+            title: format!("{id}'s first prompt"),
+            modified: SystemTime::now(),
+            config: config.to_path_buf(),
+            path: path.to_path_buf(),
+            headless: false,
+            version: None,
+        }
+    }
+
+    fn history(found: &[Session], days: i64, now: i64, tz: i64) -> History {
+        let since = days_back(days, now, tz);
+        History::of(found, since, now, tz, &AtomicBool::new(false)).unwrap()
+    }
+
+    fn weight_of(h: &History, id: &str) -> f64 {
+        h.sessions
+            .iter()
+            .find(|u| u.session.id == id)
+            .map_or(0., |u| u.weight)
+    }
+
+    #[test]
+    fn the_history_spreads_two_agents_and_two_accounts_over_their_days() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (work, own) = (tmp.path().join("work"), tmp.path().join("own"));
+        let codex_home = tmp.path().join("codex");
+        let api = work.join("projects/-api/a.jsonl");
+        let web = own.join("projects/-web/b.jsonl");
+        let rollout = codex_home.join("sessions/2026/10/18/rollout-c.jsonl");
+        // Today, yesterday and three days back, at noon UTC.
+        append(
+            &api,
+            &[
+                claude("m1", NOON - 3 * 86_400, 100, 0),
+                claude("m2", NOON, 200, 0),
+            ],
+        );
+        append(&web, &[claude("m3", NOON - 86_400, 50, 0)]);
+        append(
+            &rollout,
+            &[
+                codex(NOON - 2 * 86_400, 1000, 1000, 1.),
+                codex(NOON, 1300, 300, 2.),
+            ],
+        );
+        let found = [
+            session(Provider::Claude, "a", "/api", &work, &api),
+            session(Provider::Claude, "b", "/web", &own, &web),
+            session(Provider::Codex, "c", "/api", &codex_home, &rollout),
+        ];
+        let h = history(&found, 7, NOON, 0);
+        assert_eq!(h.days, 7);
+        assert_eq!(weight_of(&h, "a"), 300.);
+        assert_eq!(weight_of(&h, "b"), 50.);
+        assert_eq!(weight_of(&h, "c"), 1300.);
+        // Most first, and each day where its calls were.
+        let order: Vec<&str> = h.sessions.iter().map(|u| u.session.id.as_str()).collect();
+        assert_eq!(order, ["c", "a", "b"]);
+        assert_eq!(h.by_day(), [0., 0., 0., 100., 1000., 50., 500.]);
+        assert_eq!(h.sessions[1].calls, 2);
+        // By project: both agents' work in /api together.
+        let projects = h.projects(|cwd| cwd.to_path_buf());
+        let shares: Vec<(PathBuf, f64)> = projects
+            .iter()
+            .map(|p| (p.folder.clone(), h.percent(p.weight).round()))
+            .collect();
+        assert_eq!(
+            shares,
+            [(PathBuf::from("/api"), 97.), (PathBuf::from("/web"), 3.)]
+        );
+        assert_eq!(projects[0].sessions, [0, 1]);
+        // Three days only reaches back to the day before yesterday.
+        let h = history(&found, 3, NOON, 0);
+        assert_eq!(weight_of(&h, "a"), 200.);
+        assert_eq!(h.by_day(), [1000., 50., 500.]);
+    }
+
+    #[test]
+    fn a_fork_in_the_history_counts_the_turns_it_carried_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = tmp.path().join("projects/-p/a.jsonl");
+        let forked = tmp.path().join("projects/-p/b.jsonl");
+        append(
+            &first,
+            &[claude("m0", NOON - 3600, 10, 0), claude("m1", NOON, 100, 0)],
+        );
+        append(
+            &forked,
+            &[claude("m1", NOON, 100, 0), claude("m2", NOON + 2, 5, 0)],
+        );
+        // The fork first, as a newest-first scan lists it.
+        let found = [
+            session(Provider::Claude, "b", "/p", tmp.path(), &forked),
+            session(Provider::Claude, "a", "/p", tmp.path(), &first),
+        ];
+        let h = history(&found, 7, NOON + 60, 0);
+        assert_eq!(weight_of(&h, "a"), 110.);
+        assert_eq!(weight_of(&h, "b"), 5.);
+        assert_eq!(h.total(), 115.);
+        assert_eq!(h.sessions[1].calls, 1);
+    }
+
+    #[test]
+    fn a_message_on_several_lines_counts_once_in_the_history() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("projects/-p/a.jsonl");
+        append(
+            &file,
+            &[
+                claude("m1", NOON, 100, 10),
+                claude("m1", NOON + 1, 100, 10),
+                claude("m1", NOON + 2, 100, 40),
+            ],
+        );
+        let found = [session(Provider::Claude, "a", "/p", tmp.path(), &file)];
+        let h = history(&found, 7, NOON + 60, 0);
+        assert_eq!(h.sessions[0].weight, 300.);
+        assert_eq!(h.sessions[0].calls, 1);
+    }
+
+    #[test]
+    fn a_session_in_a_format_kennel_doesnt_know_is_left_out_and_counted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let known = tmp.path().join("projects/-p/a.jsonl");
+        let newer = tmp.path().join("projects/-p/b.jsonl");
+        let newer_too = tmp.path().join("projects/-p/c.jsonl");
+        append(&known, &[claude("m1", NOON, 100, 0)]);
+        // Counts under names kennel doesn't know, from a version it wasn't
+        // checked on.
+        let odd = |id: &str| {
+            format!(
+                r#"{{"type":"assistant","version":"3.0.1","timestamp":"{}","message":{{"id":"{id}","model":"claude-sonnet-5","usage":{{"in":10,"out":2}}}}}}"#,
+                iso(NOON)
+            )
+        };
+        append(&newer, &[odd("n1"), odd("n2")]);
+        append(&newer_too, &[odd("n3"), odd("n4")]);
+        let found = [
+            session(Provider::Claude, "a", "/p", tmp.path(), &known),
+            session(Provider::Claude, "b", "/p", tmp.path(), &newer),
+            session(Provider::Claude, "c", "/p", tmp.path(), &newer_too),
+        ];
+        let h = history(&found, 7, NOON + 60, 0);
+        assert_eq!(h.sessions.len(), 1);
+        assert_eq!(
+            h.unread,
+            [Skipped {
+                provider: Provider::Claude,
+                version: Some("3.0".into()),
+                sessions: 2,
+            }]
+        );
+        assert_eq!(
+            h.unread[0].message(),
+            "2 sessions from claude 3.0 aren't read yet"
+        );
+    }
+
+    #[test]
+    fn days_start_at_local_midnight() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("projects/-p/a.jsonl");
+        // 23:30 and 00:30 UTC, either side of midnight there.
+        let midnight = NOON + 12 * 3600;
+        append(
+            &file,
+            &[
+                claude("m1", midnight - 1800, 1, 0),
+                claude("m2", midnight + 1800, 2, 0),
+            ],
+        );
+        let found = [session(Provider::Claude, "a", "/p", tmp.path(), &file)];
+        let now = midnight + 3 * 3600;
+        assert_eq!(history(&found, 2, now, 0).by_day(), [1., 2.]);
+        // An hour ahead of UTC both fall on the later day.
+        assert_eq!(history(&found, 2, now, 3600).by_day(), [0., 3.]);
+        // Two hours behind, both on the earlier one, yesterday there, so
+        // today alone has none.
+        assert_eq!(history(&found, 2, now, -2 * 3600).by_day(), [3., 0.]);
+        assert_eq!(history(&found, 1, now, -2 * 3600).total(), 0.);
+        assert_eq!(days_back(1, now, 3600), midnight - 3600);
+    }
+
+    #[test]
+    fn the_history_weighs_each_session_as_the_brake_does() {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = tmp.path().join("projects/-p/a.jsonl");
+        let agent = tmp.path().join("projects/-p/a/subagents/agent-1.jsonl");
+        let forked = tmp.path().join("projects/-p/b.jsonl");
+        append(
+            &first,
+            &[
+                claude("m1", NOON - 86_400, 100, 3),
+                claude("m1", NOON - 86_400, 100, 9),
+            ],
+        );
+        append(&agent, &[claude("s1", NOON - 60, 30, 1)]);
+        append(
+            &forked,
+            &[
+                claude("m1", NOON - 86_400, 100, 9),
+                claude("m2", NOON, 5, 2),
+            ],
+        );
+        let found = [
+            session(Provider::Claude, "b", "/p", tmp.path(), &forked),
+            session(Provider::Claude, "a", "/p", tmp.path(), &first),
+        ];
+        let now = NOON + 60;
+        let h = history(&found, 7, now, 0);
+        let mut book = Book::new(Provider::Claude);
+        book.refresh(tmp.path(), 0, now);
+        let since = h.since;
+        assert_eq!(weight_of(&h, "a"), book.spent_by(&first, since));
+        assert_eq!(weight_of(&h, "b"), book.spent_by(&forked, since));
+        assert_eq!(h.total(), book.spent(since));
+    }
+
+    #[test]
+    fn a_stopped_history_gives_up() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("projects/-p/a.jsonl");
+        append(&file, &[claude("m1", NOON, 1, 0)]);
+        let found = [session(Provider::Claude, "a", "/p", tmp.path(), &file)];
+        let stop = AtomicBool::new(true);
+        assert!(History::of(&found, NOON - WEEK, NOON, 0, &stop).is_none());
     }
 
     // How long reading a real account takes, the first time and again:
