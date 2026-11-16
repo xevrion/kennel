@@ -97,11 +97,16 @@ pub struct Slept {
     pub after: Duration,
     // What its programs held, in bytes, if that was known.
     pub freed: Option<u64>,
+    // Put to sleep because the machine was short of memory (ui/tight.rs).
+    pub tight: bool,
 }
 
 impl Slept {
     pub fn describe(&self) -> String {
-        let after = format!("Slept after {} idle", span(self.after));
+        let after = match self.tight {
+            true => format!("Slept when memory ran low, after {} idle", span(self.after)),
+            false => format!("Slept after {} idle", span(self.after)),
+        };
         match self.freed {
             Some(bytes) => format!("{after}, frees {}", procs::size(bytes)),
             None => after,
@@ -122,6 +127,7 @@ fn span(time: Duration) -> String {
 }
 
 // What deciding to sleep a running tab for being idle looks at.
+#[derive(Clone, Copy, Debug)]
 pub struct Idle {
     pub active: bool,
     pub activity: Activity,
@@ -3346,10 +3352,19 @@ mod tests {
         let slept = |secs, freed| Slept {
             after: Duration::from_secs(secs),
             freed,
+            tight: false,
         };
         assert_eq!(
             slept(3600, Some(812 * 1024 * 1024)).describe(),
             "Slept after 1 h idle, frees 810 MB"
+        );
+        let tight = Slept {
+            tight: true,
+            ..slept(3600, Some(812 * 1024 * 1024))
+        };
+        assert_eq!(
+            tight.describe(),
+            "Slept when memory ran low, after 1 h idle, frees 810 MB"
         );
         assert_eq!(slept(900, None).describe(), "Slept after 15 min idle");
         assert_eq!(slept(5, None).describe(), "Slept after 5 s idle");

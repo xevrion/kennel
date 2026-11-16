@@ -73,10 +73,11 @@ const KEY_FOOTER: [&str; 2] = ["settings-key-first", "settings-key-second"];
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 16] = [
+pub(super) const SWITCHES: [&str; 17] = [
     "sidebar",
     "asleep",
     "confirm",
+    "sleep-tight",
     "keep-running",
     "tray",
     "notify",
@@ -149,6 +150,7 @@ enum Setting {
     HideAsleep,
     ConfirmClose,
     SleepIdle,
+    SleepTight,
     Runaway,
     KeepRunning,
     Tray,
@@ -276,6 +278,13 @@ const ENTRIES: &[Entry] = &[
         label: "Put idle tabs to sleep after",
         description: "Skips the tab you're on and any that are busy",
         keywords: "asleep memory idle",
+    },
+    Entry {
+        setting: Setting::SleepTight,
+        section: Section::Tabs,
+        label: "Put idle tabs to sleep when memory is low",
+        description: "Longest idle first, one at a time, until memory frees up. Never the tab you're on, one at work or waiting, or one with text you haven't sent",
+        keywords: "asleep memory ram pressure swap low tight freeze",
     },
     Entry {
         setting: Setting::Runaway,
@@ -1099,6 +1108,10 @@ impl Workspace {
             }
             "asleep" => return self.set_hide_asleep(!self.kennel.hide_asleep, false, cx),
             "confirm" => self.prefs.confirm_close = !self.prefs.confirm_close,
+            "sleep-tight" => {
+                self.prefs.sleep_tight = !self.prefs.sleep_tight;
+                self.sync_tight(cx);
+            }
             "keep-running" => self.prefs.keep_running = !self.prefs.keep_running,
             "tray" => self.prefs.tray = !self.prefs.tray,
             "notify" => self.prefs.notify = !self.prefs.notify,
@@ -1750,6 +1763,10 @@ impl Workspace {
             Setting::KeepAwake => {
                 let on = self.prefs.keep_awake;
                 knob(self, "keep-awake", on)
+            }
+            Setting::SleepTight => {
+                let on = self.prefs.sleep_tight;
+                knob(self, "sleep-tight", on)
             }
             Setting::KeepScreens => {
                 let on = self.prefs.keep_screens;
@@ -2901,6 +2918,7 @@ mod tests {
             [
                 Setting::HideAsleep,
                 Setting::SleepIdle,
+                Setting::SleepTight,
                 Setting::KeepScreens,
                 Setting::KeepAwake,
                 Setting::AwayBrake,

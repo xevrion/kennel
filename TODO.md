@@ -1349,8 +1349,6 @@ before it is built.
   switch with your desktop.
 - Ghostty-like text and window: Text looks as crisp as in Ghostty, including
   Claude's boxes and spinners, with an optional see-through window.
-- Sleep tabs when memory runs low: When your machine is short on memory, idle
-  tabs go to sleep before things freeze.
 - Agents survive a kennel crash or upgrade: Updating or crashing kennel no
   longer kills agents in the middle of their work. Design and a spike behind
   the `holder` feature: docs/design/survive.md, which lists what is left (L).
@@ -1518,6 +1516,17 @@ Kept from the original PRD, so new ideas stay small:
       for a second claude or codex account (08bda1a..925e51e)
 - [x] Memory per tab, auto-sleep for idle tabs, alt+shift+z sleeps them now
       (43737f4..8495761, 1c5795f)
+- [x] Idle tabs sleep when memory runs low, longest idle first, one at a time
+      (ui/tight.rs). Built and tested on a Mac, where the memory pressure
+      level and libdispatch's memory pressure source were read for real.
+- [ ] **Memory running low, on Linux and Windows** (S): `tight()` in their
+      memory.rs (`/proc/pressure/memory` and `MemAvailable`;
+      `GlobalMemoryStatusEx`) has not been built or run there: run
+      `scripts/check.sh --all`, then fill a machine's memory with idle tabs
+      awake and see them go one at a time. Neither says so between readings
+      yet (`tight_signals` is None): a PSI trigger on `/proc/pressure/memory`
+      and a thread on `CreateMemoryResourceNotification` would let a hidden
+      kennel hear it there too, without a timer.
 - [x] scripts/bench.sh, a Numbers section, a 20 MB xz tarball
       (e1274fe..e6c10f1)
 - [x] Reopen closed tabs, ctrl+shift+t and "recently closed" in alt+g; alt+u

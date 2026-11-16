@@ -167,12 +167,20 @@ fn pushed_out(showing: &[Showing]) -> Option<u64> {
 // Passing word that offers something, like "Continue in…" for a stopped tab
 // (hand_off.rs), neither takes another's place nor gives up its own, or
 // its button would vanish or act on the wrong tab. Two untitled tabs in one
-// folder are named alike, so their offers can read the same.
+// folder are named alike, so their offers can read the same. Tabs put to
+// sleep take the place of a toast that offered to wake some of them, as
+// memory running low sleeps one more (tight.rs): the new button wakes
+// those too.
 fn merges(last: (&str, Note, Option<&Act>), new: (&str, Note, Option<&Act>)) -> bool {
     let (last_text, last_note, last_act) = last;
     let (text, note, act) = new;
+    let wakes_more = match (last_act, act) {
+        (Some(Act::Wake(before)), Some(Act::Wake(now))) => before.iter().all(|id| now.contains(id)),
+        _ => false,
+    };
     (last_text == text && same_act(last_act, act))
         || (note == Note::Info && last_note == Note::Info && last_act.is_none() && act.is_none())
+        || (note == Note::Slept && last_note == Note::Slept && wakes_more)
 }
 
 // Whether two actions do the same thing, so one button can stand for both.
@@ -732,6 +740,30 @@ mod tests {
         assert!(merges(offer, offer));
         // Plain passing word still updates in place.
         assert!(merges(word, ("Font size 15", Note::Info, None)));
+    }
+
+    #[test]
+    fn one_more_tab_asleep_grows_the_toast_that_wakes_them() {
+        let (one, two, other) = (
+            Act::Wake(vec![1]),
+            Act::Wake(vec![1, 2]),
+            Act::Wake(vec![3]),
+        );
+        let first = (
+            "Memory is low, so api went to sleep",
+            Note::Slept,
+            Some(&one),
+        );
+        let more = (
+            "Memory is low, so api and web went to sleep",
+            Note::Slept,
+            Some(&two),
+        );
+        assert!(merges(first, more));
+        // Tabs slept by hand since are their own toast, and keep their button.
+        let by_hand = ("Slept 1 idle tab", Note::Slept, Some(&other));
+        assert!(!merges(more, by_hand));
+        assert!(!merges(by_hand, more));
     }
 
     fn showing(list: &[(u64, bool, bool)]) -> Vec<Showing> {

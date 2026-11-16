@@ -119,6 +119,7 @@ impl Workspace {
     // Starts reading memory when there is a reason to: the window shows, or
     // idle tabs may need putting to sleep. Stops on its own otherwise.
     pub(super) fn sync_meter(&mut self, cx: &mut Context<Workspace>) {
+        self.sync_tight(cx);
         if self.meter.task.is_none() && self.meter_wait().is_some() {
             self.restart_meter(cx);
         }
@@ -186,7 +187,7 @@ impl Workspace {
         self.prefs.sleep_idle.after()
     }
 
-    fn roots(&self, cx: &App) -> Vec<(u64, u32)> {
+    pub(super) fn roots(&self, cx: &App) -> Vec<(u64, u32)> {
         self.kennel
             .tabs
             .iter()
@@ -213,7 +214,8 @@ impl Workspace {
         .detach();
     }
 
-    fn took(&mut self, sample: Sample, by_hand: bool, cx: &mut Context<Workspace>) {
+    pub(super) fn took(&mut self, sample: Sample, by_hand: bool, cx: &mut Context<Workspace>) {
+        let tight = sample.tight;
         self.meter.store(sample, Instant::now());
         self.watch_runaways(cx);
         let limit = if by_hand {
@@ -238,7 +240,11 @@ impl Workspace {
                 } else {
                     limit.unwrap_or(quiet)
                 };
-                tab.slept = Some(Slept { after, freed });
+                tab.slept = Some(Slept {
+                    after,
+                    freed,
+                    tight: false,
+                });
                 slept.push(freed);
                 ids.push(id);
             }
@@ -265,8 +271,9 @@ impl Workspace {
             self.read_branches(cx);
             self.read_elsewhere(cx);
         }
+        let eased = self.ease_tight(tight, cx);
         let shown = self.shown_memory(cx);
-        if shown != self.meter.shown || !slept.is_empty() {
+        if shown != self.meter.shown || !slept.is_empty() || eased {
             self.meter.shown = shown;
             cx.notify();
         }
@@ -276,24 +283,30 @@ impl Workspace {
     // how long each has been.
     fn sleepy(&self, limit: Duration, cx: &App) -> Vec<(u64, Duration)> {
         let now = Instant::now();
-        let k = &self.kennel;
-        k.tabs
-            .iter()
-            .enumerate()
-            .filter_map(|(index, tab)| {
-                let view = tab.view()?.read(cx);
-                let reading = self.reading(tab.id, view.pid()?)?;
-                let idle = Idle {
-                    active: index == k.active,
-                    activity: tab.activity,
-                    quiet: now.saturating_duration_since(tab.quiet_since.max(view.last_output())),
-                    busy: reading.busy,
-                    resumable: tab.resumable(),
-                    armed: self.resume.stalls.get(tab.id).is_some_and(|s| s.armed),
-                };
-                idle.may_sleep(limit).then_some((tab.id, idle.quiet))
+        (0..self.kennel.tabs.len())
+            .filter_map(|index| {
+                let idle = self.idle_of(index, now, cx)?;
+                let id = self.kennel.tabs[index].id;
+                idle.may_sleep(limit).then_some((id, idle.quiet))
             })
             .collect()
+    }
+
+    // What deciding whether the running tab at `index` may sleep looks at,
+    // from the last reading of its process, or None before there is one.
+    pub(super) fn idle_of(&self, index: usize, now: Instant, cx: &App) -> Option<Idle> {
+        let k = &self.kennel;
+        let tab = k.tabs.get(index)?;
+        let view = tab.view()?.read(cx);
+        let reading = self.reading(tab.id, view.pid()?)?;
+        Some(Idle {
+            active: index == k.active,
+            activity: tab.activity,
+            quiet: now.saturating_duration_since(tab.quiet_since.max(view.last_output())),
+            busy: reading.busy,
+            resumable: tab.resumable(),
+            armed: self.resume.stalls.get(tab.id).is_some_and(|s| s.armed),
+        })
     }
 
     fn shown_memory(&self, cx: &App) -> Vec<String> {
@@ -362,6 +375,7 @@ mod tests {
             own,
             cpu: Some(cpu),
             tabs: vec![(1, 7, reading)],
+            tight: None,
         }
     }
 

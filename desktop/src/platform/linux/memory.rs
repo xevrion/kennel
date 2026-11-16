@@ -30,10 +30,25 @@ pub fn sample(roots: &[(u64, u32)]) -> Sample {
         own: memory(std::process::id()),
         cpu: cpu_time(),
         tabs,
+        tight: tight(),
     }
 }
 
 pub const METHOD: &str = "PSS, which counts a library shared by several processes once";
+
+// How long programs waited for memory lately, and how much is left
+// (platform::linux_tight).
+fn tight() -> Option<bool> {
+    let psi = fs::read_to_string("/proc/pressure/memory").ok();
+    let meminfo = fs::read_to_string("/proc/meminfo").ok();
+    crate::platform::linux_tight(psi.as_deref(), meminfo.as_deref())
+}
+
+// Nothing says so between readings yet: a pressure trigger on
+// /proc/pressure/memory could, where the kernel lets a user set one.
+pub fn tight_signals() -> Option<futures_lite::stream::Boxed<()>> {
+    None
+}
 
 // Whether a process is still there and not just waiting to be reaped.
 #[cfg(test)]

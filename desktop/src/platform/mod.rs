@@ -15,7 +15,7 @@
 //! | ipc: the doorbell a second launch rings | a unix socket in the state folder, answering only its user (`SO_PEERCRED`) | the same, in the per-user temporary folder (confstr, never `$TMPDIR`) when the folder's path is too long for one (`getpeereid`) | a named pipe for this user and state folder, closed to other machines and users |
 //! | process: groups, stopping them, the status line command, a process's folder, a tab's tree, the user's processes | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup | the same, dying with the parent through a watcher, libproc, the hangup, libproc and `KERN_PROCARGS2` | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it, Toolhelp and the PEB |
 //! | console: what runs outside a terminal, and the command line's output | nothing to do | nothing to do | the parent's console for `open`, `quit` and `--help`; claude reaches the status line by name on PATH; npm's codex.cmd gives way to its codex.exe |
-//! | memory: what a tab's programs use and their CPU time, whether it is busy, kennel's own CPU time | `/proc`, PSS, `getrusage` | libproc, the physical footprint, `getrusage` | the tab's job object and Toolhelp, the private working set, `GetProcessTimes` |
+//! | memory: what a tab's programs use and their CPU time, whether it is busy, kennel's own CPU time, whether the machine is short of memory | `/proc`, PSS, `getrusage`, `/proc/pressure/memory` and `MemAvailable`, read with each sample | libproc, the physical footprint, `getrusage`, the kernel's memory pressure level and libdispatch's memory pressure source | the tab's job object and Toolhelp, the private working set, `GetProcessTimes`, `GlobalMemoryStatusEx`, read with each sample |
 //! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from kennel.app only | gpui's toasts, under kennel's AppUserModelID |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
 //! | window: how the window opens, its menus, its title bar's colors, its frame, dialog button order | server-side decorations, else kennel's own frame and buttons (client_frame.rs), `app_id` kennel, main button last | the traffic lights in kennel's header, the app menu, main button last | the native title bar and the window's edge, tinted to the theme through DWM, main button first |
@@ -172,7 +172,11 @@ pub use imp::process;
 // What a tab's programs use, read off the UI thread.
 //
 // - `sample(roots)`: a `Sample` for (tab id, pid) roots, with kennel's own
-//   memory and the CPU time it has used so far.
+//   memory and the CPU time it has used so far, and whether the machine is
+//   short of memory (`mac_tight` and the like below).
+// - `tight_signals()`: a stream that yields each time the system says
+//   memory got tight, or None where it doesn't say, so kennel looks
+//   between its readings without a timer (ui/tight.rs).
 // - `METHOD`: what the figures count, in words for the footprint card
 //   (ui/footprint.rs) and the table it copies.
 // - `alive(pid)`, for tests: whether a process is there and not a zombie.
@@ -573,6 +577,64 @@ pub struct Sample {
     pub cpu: Option<std::time::Duration>,
     // (tab id, pid, reading) for each root asked about.
     pub tabs: Vec<(u64, u32, Reading)>,
+    // Whether the machine as a whole is short of memory now, or None where
+    // the system didn't say (ui/tight.rs).
+    pub tight: Option<bool>,
+}
+
+// What counts as short of memory on each system, as plain logic so the
+// Linux tests cover all three. Each memory.rs reads the numbers.
+
+// macOS: the kernel's own memory pressure level
+// (kern.memorystatus_vm_pressure_level), 1 normal, 2 warning, 4 critical:
+// the yellow and red of Activity Monitor's memory pressure graph.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn mac_tight(level: i64) -> Option<bool> {
+    match level {
+        1 => Some(false),
+        2 | 4 => Some(true),
+        _ => None,
+    }
+}
+
+// Linux: /proc/pressure/memory, where the kernel has it, says how much of
+// the last ten seconds programs spent waiting for memory. Every program
+// held up 5% of the time ("full"), or some for 20% ("some"), is a machine
+// that has started to thrash. Without it, or as well, MemAvailable under a
+// twentieth of MemTotal in /proc/meminfo.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn linux_tight(psi: Option<&str>, meminfo: Option<&str>) -> Option<bool> {
+    let avg10 = |kind: &str| {
+        let line = psi?.lines().find(|l| l.starts_with(kind))?;
+        let value = line
+            .split_whitespace()
+            .find_map(|f| f.strip_prefix("avg10="))?;
+        value.parse::<f64>().ok()
+    };
+    let stalled = match (avg10("some"), avg10("full")) {
+        (None, None) => None,
+        (some, full) => Some(some.unwrap_or(0.) >= 20. || full.unwrap_or(0.) >= 5.),
+    };
+    let kb = |key: &str| {
+        let line = meminfo?.lines().find_map(|l| l.strip_prefix(key))?;
+        line.split_whitespace().next()?.parse::<u64>().ok()
+    };
+    let low = match (kb("MemAvailable:"), kb("MemTotal:")) {
+        (Some(free), Some(total)) => windows_tight(free, total),
+        _ => None,
+    };
+    match (stalled, low) {
+        (None, None) => None,
+        (a, b) => Some(a == Some(true) || b == Some(true)),
+    }
+}
+
+// Windows: GlobalMemoryStatusEx's available physical memory under a
+// twentieth of all of it, what Task Manager shows as 95% in use. Linux
+// uses the same rule on its MemAvailable.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn windows_tight(available: u64, total: u64) -> Option<bool> {
+    (total > 0).then(|| available.saturating_mul(20) < total)
 }
 
 // A moment on the local wall clock, in the machine's time zone.
@@ -1009,6 +1071,38 @@ pub fn colorref(color: gpui_kit::Rgba) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_is_tight_by_each_systems_own_measure() {
+        assert_eq!(mac_tight(1), Some(false));
+        assert_eq!(mac_tight(2), Some(true));
+        assert_eq!(mac_tight(4), Some(true));
+        assert_eq!(mac_tight(0), None);
+
+        assert_eq!(windows_tight(4 << 30, 16 << 30), Some(false));
+        assert_eq!(windows_tight(700 << 20, 16 << 30), Some(true));
+        assert_eq!(windows_tight(0, 0), None);
+
+        let calm = "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n\
+                    full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n";
+        let stalled = "some avg10=31.20 avg60=12.00 avg300=3.00 total=99\n\
+                       full avg10=2.10 avg60=1.00 avg300=0.20 total=12\n";
+        let thrashing = "some avg10=8.00 avg60=1.00 avg300=0.00 total=9\n\
+                         full avg10=6.50 avg60=1.00 avg300=0.00 total=7\n";
+        let roomy = "MemTotal:       16000000 kB\nMemFree: 100 kB\nMemAvailable:    9000000 kB\n";
+        let short = "MemTotal:       16000000 kB\nMemAvailable:     500000 kB\n";
+        assert_eq!(linux_tight(Some(calm), Some(roomy)), Some(false));
+        assert_eq!(linux_tight(Some(stalled), Some(roomy)), Some(true));
+        assert_eq!(linux_tight(Some(thrashing), Some(roomy)), Some(true));
+        // Little left even before anything stalls, or without pressure
+        // files at all (an older kernel, or one built without them).
+        assert_eq!(linux_tight(Some(calm), Some(short)), Some(true));
+        assert_eq!(linux_tight(None, Some(short)), Some(true));
+        assert_eq!(linux_tight(None, Some(roomy)), Some(false));
+        assert_eq!(linux_tight(Some(calm), None), Some(false));
+        assert_eq!(linux_tight(None, None), None);
+        assert_eq!(linux_tight(Some("garbage"), Some("nothing")), None);
+    }
 
     #[test]
     fn folders_open_in_the_systems_own_file_manager_by_name() {

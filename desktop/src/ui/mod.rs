@@ -68,6 +68,7 @@ mod tabs;
 mod task;
 #[allow(dead_code)]
 pub mod theme;
+mod tight;
 mod timeline;
 mod toasts;
 pub mod tray_model;

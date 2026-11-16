@@ -16,6 +16,7 @@ use windows_sys::Win32::System::ProcessStatus::{
     GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
     PROCESS_MEMORY_COUNTERS_EX2,
 };
+use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetProcessTimes, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
 };
@@ -63,10 +64,30 @@ pub fn sample(roots: &[(u64, u32)]) -> Sample {
         own: memory(std::process::id()),
         cpu: cpu_time(),
         tabs,
+        tight: tight(),
     }
 }
 
 pub const METHOD: &str = "the private working set, what Task Manager shows";
+
+// How much physical memory is left (platform::windows_tight).
+fn tight() -> Option<bool> {
+    // SAFETY: an all-zero MEMORYSTATUSEX is valid once dwLength says its
+    // size, and GlobalMemoryStatusEx only writes the struct it is given.
+    let mut status: MEMORYSTATUSEX = unsafe { mem::zeroed() };
+    status.dwLength = mem::size_of::<MEMORYSTATUSEX>() as u32;
+    let ok = unsafe { GlobalMemoryStatusEx(&mut status) } != 0;
+    if !ok {
+        return None;
+    }
+    crate::platform::windows_tight(status.ullAvailPhys, status.ullTotalPhys)
+}
+
+// Nothing says so between readings yet: a memory resource notification
+// (CreateMemoryResourceNotification) could, waited on by a thread.
+pub fn tight_signals() -> Option<futures_lite::stream::Boxed<()>> {
+    None
+}
 
 // kennel's own CPU time, kernel and user, which Windows counts in 100 ns
 // steps.

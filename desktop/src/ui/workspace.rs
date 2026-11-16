@@ -164,6 +164,8 @@ pub struct Workspace {
     // which brings the window back. False where nothing listens yet.
     listens: bool,
     pub(super) meter: Meter,
+    // Idle tabs put to sleep while memory is short (tight.rs).
+    pub(super) tight: super::tight::Tight,
     // Tabs using far more memory or CPU than they should (runaway.rs).
     pub(super) runaways: crate::runaway::Runaways,
     pub(super) branches: Branches,
@@ -375,6 +377,7 @@ impl Workspace {
             tray: false,
             listens,
             meter: Meter::default(),
+            tight: Default::default(),
             runaways: crate::runaway::Runaways::default(),
             branches: Branches::default(),
             elsewhere: Elsewhere::default(),

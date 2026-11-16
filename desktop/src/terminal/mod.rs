@@ -167,6 +167,19 @@ fn edits_prompt(bytes: &[u8]) -> bool {
     )
 }
 
+// Whether something you typed sits in the prompt unsent after `bytes`,
+// for memory running low to leave the tab be (ui/tight.rs). Text and
+// pastes put it there; enter, ctrl+c and ctrl+u take it away. Other keys
+// leave it as it was: the prompt's line can't be seen from here, so one
+// backspaced empty still counts.
+fn unsent_after(before: bool, bytes: &[u8], edits: bool) -> bool {
+    match bytes {
+        b"\r" | b"\x03" | b"\x15" => false,
+        _ if edits && !edits_prompt(bytes) => true,
+        _ => before,
+    }
+}
+
 // Whether a chunk of output ends a synchronized update. A marker split
 // between two chunks is missed, and the quiet wait in hold_left covers it.
 fn ends_sync(bytes: &[u8]) -> bool {
@@ -246,6 +259,9 @@ pub struct TerminalView {
     focus: FocusHandle,
     started: bool,
     hold: Option<Hold>,
+    // Whether you typed something the program hasn't been sent an enter
+    // for yet (unsent_after).
+    unsent: bool,
     // A line to type once the program has printed something, so a shell
     // has read its rc files and a typeahead flush there can't eat it.
     typeahead: Option<Vec<u8>>,
@@ -383,6 +399,7 @@ impl TerminalView {
             focus: cx.focus_handle(),
             started: false,
             hold: None,
+            unsent: false,
             typeahead: None,
             status: Reader::new(listen),
             quiet: None,
@@ -475,6 +492,10 @@ impl TerminalView {
 
     pub fn last_output(&self) -> Instant {
         self.last_output
+    }
+
+    pub fn unsent(&self) -> bool {
+        self.unsent
     }
 
     // Whether the program has said what it is doing at all (ui/turns.rs).
@@ -918,6 +939,7 @@ impl TerminalView {
     fn input(&mut self, bytes: Vec<u8>, edits: bool, cx: &mut Context<TerminalView>) {
         self.end_hold(cx);
         self.screen.clear_selection();
+        self.unsent = unsent_after(self.unsent, &bytes, edits);
         self.write(bytes);
         self.answered(cx);
         self.scroll_to_bottom(cx);
@@ -1266,7 +1288,7 @@ mod tests {
     use super::TerminalEvent as Event;
     use super::{
         Duration, HOLD_AT_MOST, HOLD_QUIET, Path, PathBuf, Quoting, System, dropped, edits_prompt,
-        ends_sync, filled_rows, hold_left, quote,
+        ends_sync, filled_rows, hold_left, quote, unsent_after,
     };
     use kennel::signs::Source;
     use kennel::term::{Activity, Colors, Rgb, Screen};
@@ -1363,6 +1385,29 @@ mod tests {
         assert!(!ends_sync(b"hello"));
         assert!(!ends_sync(b"\x1b[?20"));
         assert!(!ends_sync(b""));
+    }
+
+    #[test]
+    fn text_typed_stays_unsent_until_enter_or_a_cleared_line() {
+        let mut unsent = false;
+        for (bytes, edits, then) in [
+            // An arrow or ctrl+o on an empty prompt types nothing.
+            (&b"\x1b[A"[..], false, false),
+            (b"fix the", true, true),
+            // Backspace, arrows and esc leave it there: the line can't be
+            // seen from here, so it still counts.
+            (b"\x7f", true, true),
+            (b"\x1b[D", false, true),
+            (b"\x1b", true, true),
+            (b"\r", true, false),
+            (b"\x1b[200~a paste\x1b[201~", true, true),
+            (b"\x15", true, false),
+            (b"y", true, true),
+            (b"\x03", true, false),
+        ] {
+            unsent = unsent_after(unsent, bytes, edits);
+            assert_eq!(unsent, then, "{bytes:?}");
+        }
     }
 
     #[test]

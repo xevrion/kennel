@@ -505,6 +505,16 @@ impl Keeper {
         cancel(&mut lock(&self.queue), tab);
     }
 
+    // Whether a copy for the tab is being taken, waits its turn, or holds
+    // its agent, so memory running low leaves the tab be until its copy is
+    // whole (ui/tight.rs).
+    pub fn busy_for(&self, tab: u64) -> bool {
+        let queue = lock(&self.queue);
+        queue.held.contains_key(&tab)
+            || queue.copying.as_ref().is_some_and(|c| c.tab == tab)
+            || queue.jobs.iter().any(|w| w.job.tab == tab)
+    }
+
     // What a held tab's copy waits behind now, if it still waits.
     pub fn wait(&self, tab: u64) -> Option<Wait> {
         let queue = lock(&self.queue);
@@ -1461,6 +1471,19 @@ mod tests {
         // Once no tab waits on it, it is from after they started.
         keeper.rush(7);
         assert_eq!(running(&keeper), (true, Some("tab 7".into())));
+    }
+
+    #[test]
+    fn a_tab_whose_copy_is_held_queued_or_taken_counts_as_busy() {
+        let mut keeper = idle();
+        assert!(!keeper.busy_for(1));
+        assert!(keeper.hold(started(1, Path::new("/a"))));
+        assert!(keeper.busy_for(1));
+        keeper.cancel(1);
+        assert!(!keeper.busy_for(1));
+        copying(&keeper, 2, Path::new("/b"), Instant::now());
+        assert!(keeper.busy_for(2));
+        assert!(!keeper.busy_for(3));
     }
 
     // Two tabs share a queued copy; the one it was asked for sleeps. The

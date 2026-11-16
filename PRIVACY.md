@@ -259,6 +259,12 @@ belong to Claude and Codex.
   more, or at half the memory limit or more; turn the warning off in Settings › Tabs and, with
   idle tabs never put to sleep, it reads nothing then. "Sleep it" reads that tab's processes
   once more when you click it.
+- **Whether the computer is short of memory**, with each of those readings: on macOS the
+  kernel's memory pressure level, on Linux `/proc/pressure/memory` and `/proc/meminfo`, on
+  Windows the system's free physical memory. On macOS kennel also asks the system to tell it
+  when memory gets tight. Only the answer is used, to put idle tabs to sleep, and nothing is
+  stored. Whether you typed something into a tab you haven't sent is kept in memory for that
+  too; what you typed is not.
 - **Your login shell's environment, on a Mac**, when kennel is opened from Finder or the Dock:
   it runs your shell once at start and keeps the variables it ends up with (your `PATH`, so
   `claude` and `codex` are found) in memory for the tabs, as a terminal would.

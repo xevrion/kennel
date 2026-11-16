@@ -444,6 +444,9 @@ pub struct Prefs {
     // quit like alt+q.
     pub keep_running: bool,
     pub sleep_idle: SleepAfter,
+    // Whether idle tabs go to sleep, longest idle first, while the machine
+    // is short of memory (ui/tight.rs).
+    pub sleep_tight: bool,
     // When a tab counts as running away: its programs over this much
     // memory, or at high CPU for minutes while idle (runaway.rs).
     #[serde(deserialize_with = "lenient_runaway")]
@@ -598,6 +601,7 @@ impl Default for Prefs {
             remind_after_min: Some(20),
             keep_running: true,
             sleep_idle: SleepAfter::Never,
+            sleep_tight: true,
             runaway: RunawayAt::Gb4,
             hide_asleep: false,
             claude_usage: true,
@@ -920,6 +924,7 @@ mod tests {
             notify: false,
             keep_running: false,
             sleep_idle: SleepAfter::Hour,
+            sleep_tight: false,
             hide_asleep: true,
             claude_usage: false,
             tray: false,
@@ -938,6 +943,7 @@ mod tests {
         let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
         assert!(text.contains(r#""sleep_idle": "1h""#), "{text}");
         assert!(text.contains(r#""keep_awake": false"#), "{text}");
+        assert!(text.contains(r#""sleep_tight": false"#), "{text}");
         // A file from before the setting existed never sleeps anything.
         fs::write(tmp.path().join(FILE), r#"{"sidebar_width": 320}"#).unwrap();
         assert_eq!(load(tmp.path()).0.sidebar_width, 320.);
@@ -945,6 +951,8 @@ mod tests {
         assert!(load(tmp.path()).0.notify);
         assert!(load(tmp.path()).0.keep_running);
         assert_eq!(load(tmp.path()).0.sleep_idle, SleepAfter::Never);
+        // It does sleep idle tabs when memory is low, as a new one would.
+        assert!(load(tmp.path()).0.sleep_tight);
         assert!(!load(tmp.path()).0.hide_asleep);
         assert!(load(tmp.path()).0.claude_usage);
         assert!(load(tmp.path()).0.tray);

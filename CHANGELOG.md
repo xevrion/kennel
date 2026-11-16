@@ -133,6 +133,14 @@ The first release. Everything below is new.
 - Tabs sleep: an idle tab can stop its process and wake into the same session when you press
   enter. `alt+shift+z` sleeps every idle tab now. A tab armed to type "continue" when its
   usage limit resets is never slept for being idle.
+- When the computer runs short of memory, kennel puts idle tabs to sleep, the one idle longest
+  first, one at a time about 10 seconds apart, until memory frees up, and one quiet toast names
+  them with a button to wake them. It never sleeps the tab you're on, one at work or waiting on
+  you, one with text you typed and haven't sent or a message queued, one whose brake is
+  stopping it, or one whose folder is being copied for undo. It checks with each memory
+  reading, and on a Mac also the moment macOS says memory is tight, so a hidden kennel needs no
+  timer for it. On by default; Settings › Tabs › "Put idle tabs to sleep when memory is low"
+  turns it off.
 - A tab whose programs use more than 4 GB of memory, or average 80% or more of a CPU core over
   5 minutes while the tab is idle (never dropping under 40% in that time), gets its figure in
   the warning color on its row and one toast and notification, snoozed or not. The toast offers
