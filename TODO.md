@@ -61,9 +61,9 @@ The three:
    (Kennel::starting, undo::begin, start in ui/tabs.rs only hands one's
    answer to the other), and a tab starts at once when undo's thread never
    started. Also left: whether gpui's keystroke interceptor sees key
-   repeats on a real keyboard; the README's Mac numbers for the 184 MB,
-   18,706-file project ("7 to 13 s over four runs", "0.3 to 0.4 s" after),
-   whose project nobody can name now, re-run on it or taken out; and
+   repeats on a real keyboard; Mac numbers for undo's first and later
+   copies, measured on a project that can be named (the README gives only
+   Linux's now: the Mac ones came from a project nobody can name); and
    whether `kennel-desktop tabs` and `events` should call a tab waiting for
    its first copy something of its own: it says `awake` now, which the
    README's field table says. Not from undo:

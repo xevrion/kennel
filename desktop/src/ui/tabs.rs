@@ -74,10 +74,10 @@ impl Workspace {
         // the copy has every file its first turn might delete or change.
         // Started alongside the copy, it lost files: about 340 of 20,004 an
         // agent was already deleting, in a debug run. Waiting costs little:
-        // a folder copied before is only read for what changed, 5 to 400 ms
-        // for 200 to 19,000 files (the snapshot bench, on a Mac), and the tab
+        // a folder copied before is only read for what changed, and the tab
         // says "Starting" for that long anyway. Only a big folder's very
-        // first copy takes seconds (7 to 13 s for 18,700 files); then the pane
+        // first copy takes seconds (4.9 s for 18,770 files on Linux, in the
+        // README); then the pane
         // says what it waits for, with "Start now" (render_holding in
         // pane.rs). `spawn` takes only a launch undo cleared (undo::Cleared),
         // which `begin` hands back when there is no copy to wait for, so
