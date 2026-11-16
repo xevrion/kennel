@@ -294,6 +294,9 @@ The first release. Everything below is new.
   sidebar's header, in place of the "kennel" there, instead of in a separate strip in the
   system's light or dark above it. With the sidebar hidden, the pane's header makes room for
   them and moves the window too.
+- On Windows 11 the window's one-pixel edge takes the theme's border color instead of the
+  system's gray or accent, and the title bar's text turns gray while another window is in
+  front, as the system's own do.
 - The open tab's name keeps its weight, so it no longer shifts as you move between tabs, and
   its sleep and close buttons show only under the pointer, over the end of its name, like
   every other row's. The picked section in settings keeps its weight too. Everything on a

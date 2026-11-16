@@ -455,15 +455,27 @@ impl Workspace {
         let bounds = cx.observe_window_bounds(window, |this, window, _| {
             this.window_size = window.bounds().size;
         });
-        // A title bar the system draws follows the theme, picked or previewed.
+        // A title bar the system draws follows the theme, picked or previewed,
+        // and quiets its text while another window is in front.
         let title_bar = |window: &mut Window, cx: &mut App| {
             let t = theme::tokens(cx);
-            crate::platform::window::match_theme(window, t.dark, t.bg_chrome, t.text_primary);
+            let bar = crate::platform::TitleBar {
+                dark: t.dark,
+                caption: t.bg_chrome,
+                text: if window.is_window_active() {
+                    t.text_primary
+                } else {
+                    t.text_muted
+                },
+                border: t.window_edge(),
+            };
+            crate::platform::window::match_theme(window, bar);
         };
         title_bar(window, cx);
         let tint = cx
             .observe_global_in::<theme::Tokens>(window, move |_, window, cx| title_bar(window, cx));
-        let activation = cx.observe_window_activation(window, |this, window, cx| {
+        let activation = cx.observe_window_activation(window, move |this, window, cx| {
+            title_bar(window, cx);
             this.hold_toasts(!window.is_window_active(), cx);
             if !window.is_window_active() {
                 this.end_peek(cx);

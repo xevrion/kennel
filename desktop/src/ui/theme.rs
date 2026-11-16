@@ -150,6 +150,13 @@ pub enum Elevation {
 }
 
 impl Tokens {
+    // The window's one-pixel edge where the system draws it (Windows 11, by
+    // DWM), which takes no alpha: the strong border laid over the sidebar's
+    // color, so it reads as the theme's edge on any wallpaper.
+    pub fn window_edge(&self) -> Hsla {
+        self.bg_chrome.blend(self.border_strong)
+    }
+
     pub fn shadow(&self, level: Elevation) -> Vec<BoxShadow> {
         let ink = |alpha: f32| self.shadow.opacity(alpha);
         // A 1 px light edge along the top of floating surfaces in the dark,
@@ -795,6 +802,16 @@ mod tests {
                 let ratio = contrast(t.accent_fg, t.accent);
                 assert!(ratio >= 3., "{id} {accent:?}: gap on accent {ratio:.2}");
             }
+        }
+    }
+
+    #[test]
+    fn the_window_edge_is_opaque_and_stands_off_the_sidebar() {
+        for p in PALETTES {
+            let t = derive(p, None);
+            let edge = t.window_edge();
+            assert!(edge.a > 0.999, "{}: {}", p.id, edge.a);
+            assert_ne!(rgb_of(edge), rgb_of(t.bg_chrome), "{}", p.id);
         }
     }
 

@@ -540,6 +540,12 @@ checked 2026-10-20)
       `tab` in the overlay and the confirm dialog), so moving it onto GPUI
       tab stops and `focus_visible` rings needs a design for how the two
       meet, and a real screen to try it on.
+- [ ] Build and check on Linux for Windows (`desktop/packaging/windows/build.sh
+      clippy`), then on a Windows 11 PC (not built or seen yet): the
+      window's edge in the theme's border color (DWMWA_BORDER_COLOR, from
+      `Tokens::window_edge`) in a dark, a light and a high-contrast theme,
+      the caption's text going gray when another window comes in front and
+      back when kennel does, and on Windows 10 that nothing changes.
 - [ ] Check the Mac's title bar on a real Mac (not seen yet): the traffic
       lights sit in the sidebar's header, centered in its 40 px at
       interface size 1.0 (they are placed at 14, 13; try 14 if they sit

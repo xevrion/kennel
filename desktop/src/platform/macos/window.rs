@@ -6,6 +6,7 @@ use gpui_kit::*;
 
 use super::objc;
 use crate::actions::{Quit, Settings};
+use crate::platform::TitleBar;
 use crate::terminal::{CopySelection, Paste};
 
 gpui_kit::actions!(
@@ -124,7 +125,7 @@ pub fn app_menus(cx: &mut App) {
 // would break the "system" theme: GPUI reports the window's appearance as
 // the system's (`Window::appearance`, the window's effectiveAppearance), so
 // once set, the theme would never follow a change again.
-pub fn match_theme(_: &mut Window, _: bool, _: Hsla, _: Hsla) {}
+pub fn match_theme(_: &mut Window, _: TitleBar) {}
 
 // `[[NSApplication sharedApplication] orderFrontStandardAboutPanel:nil]`:
 // AppKit's about panel, with the name, version and icon from the app

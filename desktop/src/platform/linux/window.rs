@@ -31,8 +31,8 @@ pub fn title_inset(_: &Window) -> Pixels {
     px(0.)
 }
 
-// What a double click on a title bar does under client decorations; with
-// the compositor's frame the header is no title bar and this never runs.
+// What a double click on a title bar does on GNOME and KDE by default. The
+// desktop's own setting for it is not one GPUI reads.
 pub fn double_click_title(window: &Window) {
     window.zoom_window();
 }
@@ -41,4 +41,4 @@ pub fn double_click_title(window: &Window) {
 pub fn app_menus(_: &mut App) {}
 
 // The compositor draws the frame, in the desktop's own theme.
-pub fn match_theme(_: &mut Window, _: bool, _: Hsla, _: Hsla) {}
+pub fn match_theme(_: &mut Window, _: crate::platform::TitleBar) {}

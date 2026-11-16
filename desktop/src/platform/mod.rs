@@ -18,7 +18,7 @@
 //! | memory: what a tab's programs use and their CPU time, whether it is busy, kennel's own CPU time | `/proc`, PSS, `getrusage` | libproc, the physical footprint, `getrusage` | the tab's job object and Toolhelp, the private working set, `GetProcessTimes` |
 //! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from kennel.app only | gpui's toasts, under kennel's AppUserModelID |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
-//! | window: how the window opens, its menus, its title bar's colors, dialog button order | server-side decorations, `app_id` kennel, main button last | the traffic lights in kennel's header, the app menu, main button last | the native title bar, tinted to the theme through DWM, main button first |
+//! | window: how the window opens, its menus, its title bar's colors, dialog button order | server-side decorations, `app_id` kennel, main button last | the traffic lights in kennel's header, the app menu, main button last | the native title bar and the window's edge, tinted to the theme through DWM, main button first |
 //! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
 //! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
 //! | env: the environment tabs start with | kennel's own | the login shell's, when opened from Finder or the Dock | kennel's own |
@@ -187,8 +187,10 @@ pub use imp::clipboard;
 // - `window_options(saved_size)`: how it opens.
 // - `app_menus(cx)`: the menu bar, where the system has one (the Mac's),
 //   with whatever its items need to work. Nothing elsewhere.
-// - `match_theme(window, dark, chrome, text)`: a title bar the system draws
-//   takes the theme's light or dark and, where it can, its colors.
+// - `match_theme(window, TitleBar)`: a title bar the system draws takes the
+//   theme's light or dark and, where it can, its colors. Called again when
+//   the window comes to the front or goes behind, since the bar's text
+//   quiets then.
 // - `PRIMARY_FIRST`: whether a dialog's main button comes before the others
 //   in its footer, as on Windows, or last, as on macOS and GNOME.
 // - `title_inset(window)`: the room at the header's left that the system's
@@ -197,6 +199,22 @@ pub use imp::clipboard;
 // - `double_click_title(window)`: what a double click on the header's
 //   empty part does, as one on the system's title bar would.
 pub use imp::window;
+
+// What a title bar the system draws takes from the theme, as colors so
+// this module needs nothing of the views'. All opaque.
+// Only Windows' bar takes its colors today; the others ignore them.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Clone, Copy, Debug)]
+pub struct TitleBar {
+    pub dark: bool,
+    // The bar itself, in the sidebar's color.
+    pub caption: gpui_kit::Hsla,
+    // Its text: the theme's, or the muted one while another window is in
+    // front, as the system's own bars dim.
+    pub text: gpui_kit::Hsla,
+    // The window's one-pixel edge, instead of the system's gray or accent.
+    pub border: gpui_kit::Hsla,
+}
 
 // Keys as the system reports them: `alt_sides()`, which Alt (Option) keys
 // are held as (left, right), or None where the system doesn't say or kennel
