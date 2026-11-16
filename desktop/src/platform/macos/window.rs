@@ -5,13 +5,24 @@
 use gpui_kit::*;
 
 use super::objc;
-use crate::actions::{Quit, Settings};
+use crate::actions::{
+    CloseTab, Help, NewFolder, NewTab, Quit, ReopenTab, Settings, ToggleSidebar, ZoomIn, ZoomOut,
+    ZoomReset,
+};
 use crate::platform::TitleBar;
-use crate::terminal::{CopySelection, Paste};
+use crate::terminal::{CopySelection, OpenFind, Paste};
 
 gpui_kit::actions!(
     app_menu,
-    [About, Hide, HideOthers, ShowAll, Minimize, ZoomWindow]
+    [
+        About,
+        Hide,
+        HideOthers,
+        ShowAll,
+        Minimize,
+        ZoomWindow,
+        BringAllToFront
+    ]
 );
 
 // A Mac dialog's default button is the last one, at the right.
@@ -72,11 +83,15 @@ pub fn double_click_title(window: &Window) {
 // keys.json gives them and quit asks first while tabs run; the rest are
 // AppKit's. The menu bar names the first menu after the app itself.
 //
-// Then Edit and Window, spelled the way AppKit looks for them: it adds
-// "Start Dictation" and "Emoji & Symbols" to the one, whose keys do nothing
-// without it, and lists the open windows in the other (GPUI makes it the
-// windows menu by that name). Copy and paste are the terminal's, so they
-// work where its keys do and are greyed out elsewhere.
+// Then File, Edit, View, Window and Help, as every Mac app has them, in
+// sentence case like the rest of kennel. Their items run kennel's own
+// actions, so each shows the key keys.json gives it, and goes grey where
+// that key would do nothing. Edit, Window and Help are spelled the way
+// AppKit looks for them: it adds "Start Dictation" and "Emoji & Symbols" to
+// the first, whose keys do nothing without it, lists the open windows in
+// the second (GPUI makes it the windows menu by that name) and puts its
+// menu search in the third. Copy, paste and find are the terminal's, so
+// they work where its keys do.
 pub fn app_menus(cx: &mut App) {
     cx.on_action(|_: &About, cx| {
         cx.activate(true);
@@ -95,6 +110,7 @@ pub fn app_menus(cx: &mut App) {
             let _ = window.update(cx, |_, window, _| window.zoom_window());
         }
     });
+    cx.on_action(|_: &BringAllToFront, _| arrange_in_front());
     cx.bind_keys([
         KeyBinding::new("cmd-h", Hide, None),
         KeyBinding::new("alt-cmd-h", HideOthers, None),
@@ -114,15 +130,48 @@ pub fn app_menus(cx: &mut App) {
             MenuItem::separator(),
             MenuItem::action("Quit kennel", Quit),
         ]),
+        Menu::new("File").items([
+            MenuItem::action("New tab", NewTab),
+            MenuItem::action("New folder", NewFolder),
+            MenuItem::action("Reopen closed tab", ReopenTab),
+            MenuItem::separator(),
+            MenuItem::action("Close tab", CloseTab),
+        ]),
         Menu::new("Edit").items([
             MenuItem::action("Copy", CopySelection),
             MenuItem::action("Paste", Paste),
+            MenuItem::separator(),
+            MenuItem::action("Find", OpenFind),
+        ]),
+        Menu::new("View").items([
+            MenuItem::action("Show or hide sidebar", ToggleSidebar),
+            MenuItem::separator(),
+            MenuItem::action("Bigger text", ZoomIn),
+            MenuItem::action("Smaller text", ZoomOut),
+            MenuItem::action("Actual size", ZoomReset),
         ]),
         Menu::new("Window").items([
             MenuItem::action("Minimize", Minimize),
             MenuItem::action("Zoom", ZoomWindow),
+            MenuItem::separator(),
+            MenuItem::action("Bring all to front", BringAllToFront),
         ]),
+        Menu::new("Help").items([MenuItem::action("All keys", Help)]),
     ]);
+}
+
+// `[NSApp arrangeInFront:nil]`: every kennel window in front of other
+// apps', as Window › Bring All to Front does in any Mac app.
+fn arrange_in_front() {
+    let app = objc::application();
+    if app.is_null() {
+        return;
+    }
+    // SAFETY: arrangeInFront: takes one object (nil is allowed) and returns
+    // nothing; actions run on the main thread.
+    unsafe {
+        objc::tell(app, c"arrangeInFront:", std::ptr::null_mut());
+    }
 }
 
 // kennel paints the title bar itself (see window_options), so there is

@@ -294,6 +294,9 @@ The first release. Everything below is new.
   sidebar's header, in place of the "kennel" there, instead of in a separate strip in the
   system's light or dark above it. With the sidebar hidden, the pane's header makes room for
   them and moves the window too.
+- On a Mac the menu bar has File, View and Help menus too, and find in Edit and bring all to
+  front in Window. Each item runs what its key does and shows that key, the one keys.json
+  gives it if you changed it.
 - On Windows 11 the window's one-pixel edge takes the theme's border color instead of the
   system's gray or accent, and the title bar's text turns gray while another window is in
   front, as the system's own do.

@@ -578,6 +578,14 @@ checked 2026-10-20)
       lights go and so does their room. At interface size 1.5 the header
       is 60 px and the lights stay where 1.0 puts them: judge whether
       that is enough or whether they should follow the size.
+- [ ] Check the Mac's menu bar on a real Mac (not seen yet): File, Edit,
+      View, Window and Help each show the item's key from keys.json (and
+      follow a change to it after kennel reads keys.json again), grey out
+      where the key would do nothing (find and copy outside a terminal,
+      everything with the window closed), and do what the key does. Whether
+      AppKit adds its own "Enter Full Screen" to View, as it may for a menu
+      by that name, and whether Help gets the system's search field. The
+      items are in sentence case, unlike most Mac apps: the owner's call.
 - [ ] Check resizing on the real screen (TESTING.md 30): drag the window's
       edge for a few seconds with claude busy in the open tab and two more
       claude tabs awake, and look for copies of its screen in the
