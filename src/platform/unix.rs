@@ -52,7 +52,8 @@ pub fn run_then_shell(
     shell_args: &[String],
     words: &[String],
 ) -> Option<(String, Vec<String>)> {
-    super::sh_then_shell(shell, shell_args, words)
+    let found = |program: &str| names_a_path(program) || find_program(program).is_some();
+    super::sh_then_shell(shell, shell_args, words, found)
 }
 
 pub fn private(folder: &mut DirBuilder, file: &mut OpenOptions) {

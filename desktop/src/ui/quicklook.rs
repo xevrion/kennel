@@ -194,8 +194,9 @@ impl Workspace {
     // was in, so it has a terminal of its own and the shell stays after.
     // The file's name came from a link anyone could have printed, so it
     // reaches the editor as an argument where sh can start it
-    // (platform::run_then_shell), and only on Windows is it typed in,
-    // quoted for the shell the tab runs.
+    // (platform::run_then_shell). Only on Windows, or for an editor that
+    // only the shell's rc files put on PATH, is it typed in, quoted for the
+    // shell the tab runs.
     fn edit_in_tab(
         &mut self,
         from: u64,

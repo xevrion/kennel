@@ -62,8 +62,10 @@ pub use imp::default_shell;
 // The program and arguments for a shell tab that first runs `words`, a
 // terminal editor say, and then goes on as `shell`, with the words handed
 // over as arguments so no shell reads them as a line (see sh_then_shell).
-// None on Windows, which has no sh to do that; the caller then types the
-// line, quoted for the shell (desktop's terminal::Quoting).
+// None on Windows, which has no sh to do that, and when the program is not
+// on PATH, since only the shell's rc files may add it there or make it an
+// alias; the caller then types the line, quoted for the shell (desktop's
+// terminal::Quoting), and the interactive shell finds it.
 pub use imp::run_then_shell;
 
 // Whether a program is there to run. `names_a_path` tells a path ("./x",
@@ -192,16 +194,18 @@ pub(crate) fn windows_state_dir(local: Option<OsString>, home: &Path) -> PathBuf
 // sh runs the words as its "$@", then replaces itself with the shell, named
 // as its $0. Only the script is ever read as shell code, and kennel wrote
 // all of it: the shell's own arguments go into it, so they must be plain
-// flags like `-l`, and anything else gets None.
+// flags like `-l`, and anything else gets None. So does a program `found`
+// says sh can't start, which the interactive shell may still find.
 #[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn sh_then_shell(
     shell: &str,
     shell_args: &[String],
     words: &[String],
+    found: impl Fn(&str) -> bool,
 ) -> Option<(String, Vec<String>)> {
     let flag =
         |a: &String| a.starts_with('-') && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-    if words.is_empty() || !shell_args.iter().all(flag) {
+    if !words.first().is_some_and(|w| found(w)) || !shell_args.iter().all(flag) {
         return None;
     }
     let mut script = String::from(r#""$@"; exec "$0""#);
@@ -676,7 +680,9 @@ mod tests {
     #[test]
     fn sh_gets_the_words_as_arguments_and_only_kennel_writes_its_script() {
         let words = strings(&["nvim", "+42", "/r/a'; rm x"]);
-        let (program, args) = sh_then_shell("/usr/bin/fish", &strings(&["-l"]), &words).unwrap();
+        let found = |_: &str| true;
+        let (program, args) =
+            sh_then_shell("/usr/bin/fish", &strings(&["-l"]), &words, found).unwrap();
         assert_eq!(program, "/bin/sh");
         assert_eq!(
             args,
@@ -690,11 +696,30 @@ mod tests {
             ])
         );
         assert_eq!(
-            sh_then_shell("/bin/zsh", &strings(&["-l; rm x"]), &words),
+            sh_then_shell("/bin/zsh", &strings(&["-l; rm x"]), &words, found),
             None
         );
-        assert_eq!(sh_then_shell("/bin/zsh", &strings(&["l"]), &words), None);
-        assert_eq!(sh_then_shell("/bin/zsh", &[], &[]), None);
+        assert_eq!(
+            sh_then_shell("/bin/zsh", &strings(&["l"]), &words, found),
+            None
+        );
+        assert_eq!(sh_then_shell("/bin/zsh", &[], &[], found), None);
+    }
+
+    // An editor only .bashrc puts on PATH, or an alias, is for the
+    // interactive shell to find: sh would say "not found" and leave a tab
+    // with no editor in it.
+    #[test]
+    fn a_program_sh_cant_find_is_left_to_the_shell() {
+        let words = strings(&["kennel-no-such-editor", "/r/a.rs"]);
+        assert_eq!(run_then_shell("/bin/zsh", &strings(&["-l"]), &words), None);
+        let found = |w: &str| w == "nvim";
+        assert_eq!(
+            sh_then_shell("/bin/zsh", &strings(&["-l"]), &words, found),
+            None
+        );
+        let words = strings(&["nvim", "/r/a.rs"]);
+        assert!(sh_then_shell("/bin/zsh", &strings(&["-l"]), &words, found).is_some());
     }
 
     // Names made to end the quoting of sh, fish and PowerShell early reach
