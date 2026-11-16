@@ -31,6 +31,9 @@ pub const ARG: &str = "holder";
 // talks to from `Listing::protocol` before it attaches (docs/design/survive.md,
 // "Upgrades").
 pub const PROTOCOL: u32 = 1;
+// What a holder that has decided to leave answers, so a client starts the
+// next one instead of handing a tab to one about to go (holder/client.rs).
+pub const QUITTING: &str = "the holder is quitting";
 // Output is sent in pieces this big at most, and nothing longer than LONGEST
 // is read, so a broken peer can't make either side hold a huge frame.
 pub const CHUNK: usize = 64 * 1024;

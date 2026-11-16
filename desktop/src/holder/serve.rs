@@ -19,8 +19,8 @@ use kennel::state::{self, Lock};
 
 use super::ring::Ring;
 use super::{
-    Attach, Attached, CHUNK, Frame, Held, Kind, Listing, PROTOCOL, Size, Spawn, read_frame,
-    write_frame,
+    Attach, Attached, CHUNK, Frame, Held, Kind, Listing, PROTOCOL, QUITTING, Size, Spawn,
+    read_frame, write_frame,
 };
 use crate::platform::ipc::{self, Stream};
 use crate::pty::{Pty, PtyEvent};
@@ -63,6 +63,10 @@ struct Shared {
     tabs: Mutex<HashMap<String, Tab>>,
     serial: AtomicU64,
     done: Mutex<Option<mpsc::Sender<()>>>,
+    // Set, only while `tabs` is locked, once the holder has decided to
+    // leave. From then on no tab is added or attached, so nothing is
+    // started that the leaving would end.
+    leaving: AtomicBool,
 }
 
 impl Shared {
@@ -81,11 +85,18 @@ impl Shared {
             .values()
             .all(|tab| tab.exited.is_some() && tab.seen && tab.client.is_none());
         if idle {
-            self.leave();
+            self.leave(tabs);
         }
     }
 
-    fn leave(&self) {
+    fn leaving(&self) -> bool {
+        self.leaving.load(Ordering::Acquire)
+    }
+
+    // Takes the locked tabs so the decision lands between two requests,
+    // never inside one (see start).
+    fn leave(&self, _tabs: &HashMap<String, Tab>) {
+        self.leaving.store(true, Ordering::Release);
         let done = self.done.lock().unwrap_or_else(|p| p.into_inner()).take();
         if let Some(done) = done {
             let _ = done.send(());
@@ -113,7 +124,11 @@ impl Server {
             return;
         }
         // Dropping a running tab's terminal ends its program.
-        let tabs: Vec<Tab> = self.shared.tabs().drain().map(|(_, tab)| tab).collect();
+        let tabs: Vec<Tab> = {
+            let mut tabs = self.shared.tabs();
+            self.shared.leaving.store(true, Ordering::Release);
+            tabs.drain().map(|(_, tab)| tab).collect()
+        };
         drop(tabs);
         // Wakes the listening thread so it sees `closing`, then clears the
         // address for the next holder.
@@ -160,6 +175,7 @@ fn serve_for(
         tabs: Mutex::new(HashMap::new()),
         serial: AtomicU64::new(1),
         done: Mutex::new(Some(done)),
+        leaving: AtomicBool::new(false),
     });
     let closing = Arc::new(AtomicBool::new(false));
     let listening = (shared.clone(), closing.clone());
@@ -197,14 +213,17 @@ fn answer(shared: &Arc<Shared>, stream: Stream) {
         return;
     };
     let reply = match request.kind {
+        Kind::Quit => {
+            let _ = write_frame(&stream, &Frame::new(Kind::Done, Vec::new()));
+            shared.leave(&shared.tabs());
+            return;
+        }
+        // Checked again under the lock where it matters (start,
+        // attach_client); here it only answers the rest at once.
+        _ if shared.leaving() => Err(QUITTING.into()),
         Kind::Spawn => request.read_json().and_then(|spawn| start(shared, spawn)),
         Kind::List => Ok(list(shared)),
         Kind::Kill => kill(shared, &request.text()),
-        Kind::Quit => {
-            let _ = write_frame(&stream, &Frame::new(Kind::Done, Vec::new()));
-            shared.leave();
-            return;
-        }
         Kind::Attach => match request.read_json() {
             Ok(attach) => return attach_client(shared, stream, attach),
             Err(e) => Err(e),
@@ -232,6 +251,11 @@ fn start(shared: &Arc<Shared>, spawn: Spawn) -> Result<Frame, String> {
     };
     let (pty, events) = Pty::spawn(&launch, spawn.size.grid())?;
     let mut tabs = shared.tabs();
+    // A holder that decided to leave while this program started would end
+    // it with the rest, so it goes now and the client starts a new holder.
+    if shared.leaving() {
+        return Err(QUITTING.into());
+    }
     // Two spawns of one id at once: the second one's program goes.
     if running(&tabs) {
         return Err(format!("tab {} is already running here", spawn.id));
@@ -333,6 +357,10 @@ fn attach_client(shared: &Arc<Shared>, stream: Stream, attach: Attach) {
     let serial = shared.next();
     {
         let mut tabs = shared.tabs();
+        if shared.leaving() {
+            let _ = write_frame(&stream, &Frame::new(Kind::Refused, QUITTING));
+            return;
+        }
         let Some(tab) = tabs.get_mut(&attach.id) else {
             let why = format!("the holder has no tab {}", attach.id);
             let _ = write_frame(&stream, &Frame::new(Kind::Refused, why));
@@ -550,6 +578,34 @@ mod tests {
     }
 
     #[test]
+    fn a_holder_that_decided_to_leave_starts_and_attaches_nothing_more() {
+        let tmp = tempfile::tempdir().unwrap();
+        let holder = serve(tmp.path()).unwrap().unwrap();
+        spawn(tmp.path(), "t1", "exit 0");
+        wait_for(|| tab(tmp.path(), "t1").exited == Some(0));
+        let (held, events) = client::attach(tmp.path(), "t1", 0, None).unwrap();
+        read(&events, |seen| seen.exited.is_some());
+        drop(held);
+        assert!(holder.done.recv_timeout(Duration::from_secs(10)).is_ok());
+        // Its main thread is about to stop it. A tab asked for now would be
+        // started and then ended with the holder, so it is refused, and the
+        // client knows to start the next holder.
+        let again = Spawn {
+            id: "t2".into(),
+            program: "sh".into(),
+            args: vec!["-c".into(), "read -r never".into()],
+            cwd: tmp.path().to_path_buf(),
+            env: Vec::new(),
+            size: Size::default(),
+        };
+        assert_eq!(client::spawn(tmp.path(), &again), Err(QUITTING.into()));
+        assert_eq!(
+            client::attach(tmp.path(), "t1", 0, None).err(),
+            Some(QUITTING.into())
+        );
+    }
+
+    #[test]
     fn a_second_client_takes_the_tab_and_the_first_hears_it_is_gone() {
         let tmp = tempfile::tempdir().unwrap();
         let _holder = serve(tmp.path()).unwrap().unwrap();
@@ -697,6 +753,7 @@ mod tests {
         };
         assert!(client::spawn(tmp.path(), &blank).is_err());
         client::kill(tmp.path(), "t1").unwrap();
-        assert!(client::list(tmp.path()).unwrap().tabs.is_empty());
+        // That was its last tab, so it is on its way out.
+        assert_eq!(client::list(tmp.path()).err(), Some(QUITTING.into()));
     }
 }

@@ -61,7 +61,15 @@ fn command(args: &[String]) -> Result<ExitCode, String> {
                 env: Vec::new(),
                 size,
             };
-            client::spawn(&state_dir, &spawn)?;
+            // The holder can decide to leave between the two; the next one
+            // takes the tab.
+            match client::spawn(&state_dir, &spawn) {
+                Err(e) if e == super::QUITTING => {
+                    client::ensure(&state_dir)?;
+                    client::spawn(&state_dir, &spawn)?;
+                }
+                result => result?,
+            }
             Ok(ExitCode::SUCCESS)
         }
         ("list", []) => {

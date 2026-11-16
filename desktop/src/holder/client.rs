@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
 
-use super::{Attach, Attached, Frame, Kind, Listing, Size, Spawn, read_frame, write_frame};
+use super::{
+    Attach, Attached, Frame, Kind, Listing, QUITTING, Size, Spawn, read_frame, write_frame,
+};
 use crate::platform::ipc::{self, Stream};
 use crate::platform::process;
 use crate::pty::PtyEvent;
@@ -21,6 +23,7 @@ const ANSWER_WAIT: Duration = Duration::from_secs(5);
 const START_WAIT: Duration = Duration::from_secs(5);
 
 const NOT_OURS: &str = "what listens at the holder's address runs as another user";
+const NO_HOLDER: &str = "no holder is running";
 
 // Says whether what answered at the holder's address runs as this user:
 // `ipc::same_user`, which tests swap for one that says no.
@@ -31,8 +34,7 @@ type Ours = fn(&Stream) -> bool;
 // folder of their own at the same address, and a client that trusted the
 // address would hand them each tab's program, environment and keystrokes.
 fn connect(state_dir: &Path, ours: Ours) -> Result<Stream, String> {
-    let stream = ipc::connect(&super::address(state_dir))
-        .ok_or_else(|| "no holder is running".to_string())?;
+    let stream = ipc::connect(&super::address(state_dir)).ok_or_else(|| NO_HOLDER.to_string())?;
     if !ours(&stream) {
         return Err(NOT_OURS.into());
     }
@@ -82,10 +84,21 @@ pub fn ensure(state_dir: &Path) -> Result<(), String> {
 // real one could not start there either (holder/serve.rs), so this says
 // why at once.
 fn ensure_as(state_dir: &Path, ours: Ours) -> Result<(), String> {
-    match connect(state_dir, ours) {
-        Ok(_) => return Ok(()),
+    match ask(state_dir, &Frame::new(Kind::List, Vec::new()), ours) {
         Err(e) if e == NOT_OURS => return Err(e),
-        Err(_) => {}
+        // One on its way out takes nothing more, and the next one can only
+        // listen once it has stopped.
+        Err(e) if e == QUITTING => {
+            let started = Instant::now();
+            while connect(state_dir, ours).is_ok() {
+                if started.elapsed() > START_WAIT {
+                    return Err("the holder did not quit".into());
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+        Err(e) if e == NO_HOLDER => {}
+        _ => return Ok(()),
     }
     let exe = process::exe_path().ok_or("could not find kennel-desktop to start the holder")?;
     let mut command = Command::new(exe);
