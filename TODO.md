@@ -502,14 +502,17 @@ checked 2026-10-20)
       window; empty states (`picker,query=zzz`, `inbox`, `help` with a
       filter that finds nothing, `timeline` with no copies) with the 13 px
       semibold title and a line that wraps at 320 px; the keys sheet's
-      28 px lines; a tab card's meta line starting under the name
-      (`sleep`). Undo's timeline (`keep-copy`, `timeline`, `timeline-down`):
+      28 px lines and its note on the title's baseline; a tab card's meta
+      line starting under the name (`sleep`). Undo's timeline (`keep-copy`,
+      `timeline`, `timeline-down`):
       the rail unbroken from the first dot to the last, no line above the
       first or below the last, the picked dot in the marker color, a
       restore point's ring with no line showing through it at rest, under
       the pointer and while pressed, and the signed counts in green and red
       in every theme. On Windows, that a dialog's main button comes first
-      (confirm, new tab, pick up, environment, add agent).
+      (confirm, new tab, pick up, environment, add agent), and that in the
+      confirm left and shift+tab move the ring onto the left button and
+      right and tab onto the right one.
 - [ ] Keyboard focus through dialogs and settings (UI.md C6) isn't built:
       dialogs and settings have their own `tab` handling (actions.rs binds
       `tab` in the overlay and the confirm dialog), so moving it onto GPUI

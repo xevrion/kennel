@@ -274,21 +274,24 @@ The first release. Everything below is new.
   every warning in one, then the first error, counting any others.
 - Tooltips are a small raised surface with an edge, like a menu, instead of a near-white block
   in dark themes. Menus show each line's key as plain gray text at its right end, without a
-  box. An empty list's title is a little bolder, and its line wraps at a readable width.
+  box, in the line's own color while it is lit. An empty list's title is a little bolder, and
+  its line wraps at a readable width; a palette's empty state has room for three lines.
 - Settings, the keys sheet, the inbox and undo's timeline start with the same 48 px header: an
   icon, then the title in one size. The settings title is smaller than before, and the keys
   sheet has an icon.
 - On Windows, a dialog's main button comes first in its footer, before Cancel, as in
-  Windows' own dialogs. On macOS and Linux it stays last.
+  Windows' own dialogs, and left and right in a confirm still move to the button on that
+  side. On macOS and Linux it stays last.
 - The keys sheet's lines are as tall as a menu's, and the new tab dialog's "Recent" heading
   as tall as every other list heading.
 - On a sleeping or exited tab's card, the line under the name starts right under it instead
   of 2 px short.
 - Undo's timeline reads as a time axis: a thin line runs down the copies with a dot for each,
   the one you picked in the color of the open tab's bar, and a ring for a copy kept before a
-  restore, in place of the undo icon. Times
-  and counts are in mono, and what changed since a copy is signed like a diff ("3 changed +1
-  new −2 deleted"), new files in green and deleted ones in red.
+  restore, in place of the undo icon. Times and counts are in mono, and what changed since a
+  copy is signed like a diff ("3 changed +1 new −2 deleted"), new files in green and deleted
+  ones in red, cut off with an ellipsis when they don't fit. The picked copy no longer lights
+  up under the pointer, since clicking it does nothing.
 - While you drag the window's edge, the open tab's text follows at once and its program hears a
   new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
   when you go to them.
