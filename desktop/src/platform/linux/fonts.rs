@@ -1,8 +1,9 @@
 //! The terminal's fonts on Linux. No one family is on every distribution:
 //! JetBrains Mono where it is installed, else the monospace families the
-//! big desktops ship (GNOME's Adwaita Mono, Noto, Liberation, Ubuntu's),
-//! else any installed family that says it is monospace
-//! (terminal/metrics.rs pick), else DejaVu Sans Mono, which most have.
+//! big desktops ship (GNOME's Adwaita Mono, Noto, Liberation, Ubuntu's)
+//! and DejaVu Sans Mono, in that order, else any installed family whose
+//! name says it is monospace (terminal/metrics.rs pick), else DejaVu Sans
+//! Mono anyway, which most have.
 
 pub const MONO: &[&str] = &[
     "JetBrains Mono",

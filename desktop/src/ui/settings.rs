@@ -254,7 +254,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::LineHeight,
         section: Section::Terminal,
         label: "Line height",
-        description: "Room between rows, as a multiple of the font's own height",
+        description: "Room between rows, as a multiple of the font's own height. Above 1.0, box lines show gaps between rows",
         keywords: "terminal line height spacing leading rows",
     },
     Entry {
@@ -2393,7 +2393,9 @@ impl Workspace {
                         this.prefs.font_family = family.clone();
                         terminal::set_family(&family);
                         this.terminal_changed(cx);
-                        // Paths and keys in the interface are set in it too.
+                        // Paths and keys in the interface are set in it
+                        // too, and the components' own monospace text.
+                        theme::push_mono(cx);
                         cx.refresh_windows();
                     },
                 ))
@@ -2757,7 +2759,6 @@ fn plain_click_description() -> String {
     )
 }
 
-// Element ids for the switches, by their names.
 fn font_family_description() -> String {
     format!(
         "The monospace fonts on this computer. Default is {}, kennel's pick",
@@ -2778,6 +2779,7 @@ fn lines_label(lines: u32) -> String {
     out
 }
 
+// Element ids for the switches, by their names.
 fn name_index(name: &str) -> usize {
     SWITCHES
         .iter()

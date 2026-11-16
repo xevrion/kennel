@@ -379,6 +379,12 @@ fn push(t: &Tokens, cx: &mut App) {
     push_sizes(cx);
 }
 
+// gpui-component's monospace family: again whenever the terminal's font
+// changes.
+pub fn push_mono(cx: &mut App) {
+    Theme::update(cx, |theme| theme.mono_font_family = mono());
+}
+
 // gpui-component's sizes, at the interface size: again whenever it changes.
 pub fn push_sizes(cx: &mut App) {
     Theme::update(cx, |theme| {

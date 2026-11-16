@@ -93,36 +93,70 @@ pub fn own_family() -> String {
 // The installed families the settings offer, in name order: those whose
 // names say they are monospace, the system's own list, and `chosen`, the
 // one in desktop.json, which may have been written in by hand.
+// The settings ask on every redraw, so the list is worked out once.
 pub fn monospace_families(chosen: &str) -> Vec<String> {
-    let installed = INSTALLED.get().map_or(&[][..], Vec::as_slice);
-    let mut own = fonts::MONO.to_vec();
-    own.push(chosen.trim());
-    monospace(installed, &own)
+    static OFFERED: OnceLock<Vec<String>> = OnceLock::new();
+    let Some(installed) = INSTALLED.get() else {
+        return Vec::new();
+    };
+    let offered = OFFERED.get_or_init(|| monospace(installed, fonts::MONO));
+    with_chosen(offered, chosen, installed)
 }
 
-// Words in a family's name that mark it as monospace. GPUI doesn't say
-// which fonts are, and measuring each would load every font on the system.
-const MONO_WORDS: [&str; 13] = [
+// `offered` with `chosen` in its place by name, where it is installed.
+fn with_chosen(offered: &[String], chosen: &str, installed: &[String]) -> Vec<String> {
+    let mut families = offered.to_vec();
+    let chosen = chosen.trim();
+    if !chosen.is_empty()
+        && installed.iter().any(|name| name == chosen)
+        && !families.iter().any(|name| name == chosen)
+    {
+        let at = families.partition_point(|name| name.to_lowercase() < chosen.to_lowercase());
+        families.insert(at, chosen.to_string());
+    }
+    families
+}
+
+// Whole words in a family's name that mark it as monospace, and "Nerd
+// Font". GPUI doesn't say which fonts are, and measuring each would load
+// every font on the system. Whole words, so a Times clone named Termes or
+// a barcode font doesn't pass for one.
+const MONO_WORDS: [&str; 15] = [
     "mono",
+    "monospace",
     "code",
-    "consol",
+    "consolas",
+    "console",
     "courier",
     "menlo",
     "monaco",
     "fixed",
+    "fixedsys",
     "hack",
     "iosevka",
     "inconsolata",
-    "typewriter",
+    "terminus",
     "term",
-    "nerd font",
+];
+
+// Parts of a name that make a family not monospace even with one of those
+// words: the proportional builds of monospace families, emoji and symbol
+// fonts, and names that only look close to one.
+const NOT_MONO: [&str; 8] = [
+    "propo", "aile", "etoile", "barcode", "termes", "encode", "emoji", "symbol",
 ];
 
 fn looks_monospace(name: &str) -> bool {
     let name = name.to_lowercase();
-    !name.contains("emoji")
-        && !name.contains("symbol")
-        && MONO_WORDS.iter().any(|word| name.contains(word))
+    if NOT_MONO.iter().any(|part| name.contains(part)) {
+        return false;
+    }
+    let words: Vec<&str> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    words.iter().any(|word| MONO_WORDS.contains(word))
+        || words.windows(2).any(|pair| pair == ["nerd", "font"])
 }
 
 fn monospace(installed: &[String], own: &[&str]) -> Vec<String> {
@@ -377,6 +411,13 @@ mod tests {
         let installed = have(&["Cantarell", "Noto Sans", "Source Code Pro", "Hack"]);
         assert_eq!(pick("", linux, &installed), "Hack");
         assert_eq!(pick("", linux, &have(&["Cantarell"])), "DejaVu Sans Mono");
+        // DejaVu Sans Mono is on the list, so where it is installed it
+        // comes before any family picked by its name.
+        let installed = have(&["Hack", "Fira Code", "DejaVu Sans Mono", "Cantarell"]);
+        assert_eq!(pick("", linux, &installed), "DejaVu Sans Mono");
+        // A name that only looks monospace is never the grid's font.
+        let installed = have(&["Encode Sans", "Libre Barcode 39", "TeX Gyre Termes"]);
+        assert_eq!(pick("", linux, &installed), "DejaVu Sans Mono");
     }
 
     #[test]
@@ -393,17 +434,40 @@ mod tests {
             "Courier New",
             "Funnel Sans",
             "Fira Code",
+            // Not monospace, though parts of their names are.
+            "TeX Gyre Termes",
+            "Encode Sans",
+            "Libre Barcode 39",
+            "Monotype Corsiva",
+            "Monoton",
+            "Iosevka Aile",
+            "Iosevka Etoile",
+            "JetBrainsMono Nerd Font Propo",
+            // Monospace by a whole word, or as a Nerd Font.
+            "Hack Nerd Font",
+            "Lucida Console",
+            "xos4 Terminus",
         ]);
         assert_eq!(
             monospace(&installed, &["Menlo"]),
             [
                 "Courier New",
                 "Fira Code",
+                "Hack Nerd Font",
                 "Iosevka Term",
+                "Lucida Console",
                 "Menlo",
-                "Noto Sans Mono"
+                "Noto Sans Mono",
+                "xos4 Terminus"
             ]
         );
+        // One written into desktop.json by hand is offered where it is
+        // installed, in its place by name, and only once.
+        let offered = monospace(&installed, &["Menlo"]);
+        let with = with_chosen(&offered, " Funnel Sans ", &installed);
+        assert_eq!(with[1..4], ["Fira Code", "Funnel Sans", "Hack Nerd Font"]);
+        assert_eq!(with_chosen(&offered, "Menlo", &installed), offered);
+        assert_eq!(with_chosen(&offered, "Gone Mono", &installed), offered);
     }
 
     #[test]

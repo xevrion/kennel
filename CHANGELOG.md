@@ -415,8 +415,8 @@ The first release. Everything below is new.
   every open tab at once. A blinking cursor stops 10 seconds after your last key and never
   blinks with reduce motion on, so a terminal left alone draws nothing.
 - On Linux without JetBrains Mono the terminal draws in Adwaita Mono, Noto Sans Mono,
-  Liberation Mono, Ubuntu Mono, any installed font whose name says it is monospace, or DejaVu
-  Sans Mono, instead of asking for a font that isn't there, which GPUI draws in a
+  Liberation Mono, Ubuntu Mono or DejaVu Sans Mono, else any installed font whose name says it
+  is monospace, instead of asking for a font that isn't there, which GPUI draws in a
   proportional sans.
 - Keyboard hints (`alt+h`, `shift+cmd+j` on a Mac, `ctrl+shift+;` on Windows): every file path,
   URL, git hash and session id on screen gets a one- or two-letter label, the shortest nearest
