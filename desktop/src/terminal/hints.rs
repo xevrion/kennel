@@ -90,8 +90,10 @@ impl Hints {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Keys {
     typed: String,
+    // shifted[i]: whether shift was held for typed's key i, so backspace
+    // takes back only that key's.
+    shifted: Vec<bool>,
     who: bool,
-    copy: bool,
 }
 
 // What one key press does.
@@ -122,10 +124,7 @@ fn step(keys: &mut Keys, labels: &[String], files: &[bool], key: &str, mods: Mod
             if keys.typed.pop().is_none() {
                 keys.who = false;
             }
-            // Nothing typed is left to have held shift.
-            if keys.typed.is_empty() {
-                keys.copy = false;
-            }
+            keys.shifted.pop();
             return Step::Wait;
         }
         _ => {}
@@ -143,12 +142,12 @@ fn step(keys: &mut Keys, labels: &[String], files: &[bool], key: &str, mods: Mod
         Typed::Picked(index) if keys.who && !files[index] => Step::Wait,
         Typed::Picked(index) => Step::Pick {
             index,
-            copy: keys.copy || mods.shift,
+            copy: mods.shift || keys.shifted.contains(&true),
             who: keys.who,
         },
         Typed::Partial => {
             keys.typed = typed;
-            keys.copy |= mods.shift;
+            keys.shifted.push(mods.shift);
             Step::Wait
         }
         Typed::Nothing => Step::Wait,
@@ -505,6 +504,26 @@ mod tests {
             press(&mut keys, &FILES, "s", plain),
             Step::Pick {
                 index: 0,
+                copy: false,
+                who: false
+            }
+        );
+        // With three-key labels a key typed before the shifted one stays.
+        let many = hints::labels(100);
+        let files = [false; 100];
+        let mut keys = Keys::default();
+        step(&mut keys, &many, &files, "a", plain);
+        assert_eq!(step(&mut keys, &many, &files, "A", shift()), Step::Wait);
+        step(&mut keys, &many, &files, "backspace", plain);
+        assert_eq!(keys.typed, "a");
+        let index = many
+            .iter()
+            .position(|label| label.len() == 2 && label.starts_with('a'))
+            .unwrap();
+        assert_eq!(
+            step(&mut keys, &many, &files, &many[index][1..], plain),
+            Step::Pick {
+                index,
                 copy: false,
                 who: false
             }
