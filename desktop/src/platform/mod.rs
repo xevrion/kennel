@@ -275,13 +275,13 @@ pub enum System {
     Windows,
 }
 
-// What a button that opens a folder calls the program that shows it, where
-// every machine has the same one: "Open in Finder". Linux's file manager
-// differs by desktop, so there the button just says it opens the folder.
-pub fn file_manager(system: System) -> Option<&'static str> {
+// What a button that opens a folder says, in the system's own words, where
+// every machine has the same file manager. Linux's differs by desktop, so
+// there the button keeps its own words about opening the folder.
+pub fn show_folder(system: System) -> Option<&'static str> {
     match system {
-        System::Mac => Some("Finder"),
-        System::Windows => Some("File Explorer"),
+        System::Mac => Some("Show in Finder"),
+        System::Windows => Some("Open in File Explorer"),
         System::Linux => None,
     }
 }
@@ -647,9 +647,9 @@ mod tests {
 
     #[test]
     fn folders_open_in_the_systems_own_file_manager_by_name() {
-        assert_eq!(file_manager(System::Mac), Some("Finder"));
-        assert_eq!(file_manager(System::Windows), Some("File Explorer"));
-        assert_eq!(file_manager(System::Linux), None);
+        assert_eq!(show_folder(System::Mac), Some("Show in Finder"));
+        assert_eq!(show_folder(System::Windows), Some("Open in File Explorer"));
+        assert_eq!(show_folder(System::Linux), None);
     }
 
     #[test]

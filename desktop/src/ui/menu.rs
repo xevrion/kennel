@@ -111,10 +111,9 @@ impl Item {
             Item::TakeOut => "Take out of the folder".into(),
             Item::Timeline => "Undo changes…".into(),
             Item::HandOff => "Continue in…".into(),
-            Item::OpenFolder => match crate::platform::file_manager(crate::platform::SYSTEM) {
-                Some(app) => format!("Open in {app}"),
-                None => "Open folder".into(),
-            },
+            Item::OpenFolder => crate::platform::show_folder(crate::platform::SYSTEM)
+                .unwrap_or("Open folder")
+                .into(),
             Item::CopyPath => "Copy folder path".into(),
             Item::CopyResume => "Copy resume command".into(),
             Item::NewWorktreeTab => "New tab in a worktree…".into(),

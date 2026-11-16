@@ -297,7 +297,7 @@ The first release. Everything below is new.
 - On a Mac the menu bar has File, View and Help menus too, and find in Edit and bring all to
   front in Window. Each item runs what its key does and shows that key, the one keys.json
   gives it if you changed it.
-- A tab's "Open folder" and settings' "Open config folder" say "Open in Finder" on a Mac and
+- A tab's "Open folder" and settings' "Open config folder" say "Show in Finder" on a Mac and
   "Open in File Explorer" on Windows.
 - On Windows 11 the window's one-pixel edge takes the theme's border color instead of the
   system's gray or accent, and the title bar's text turns gray while another window is in
