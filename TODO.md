@@ -380,7 +380,15 @@ commit once it lands and is tried on a real screen.
       picker's default and the meter are on that account, and its history
       is the one shown first. Folders inside keep overriding it. Must keep
       every tabs.json loading unchanged and never move a tab off the
-      account its session is on.
+      account its session is on. Designed in
+      `docs/design/workspace-accounts.md` (4dc8e32, on
+      `feature-workspace-accounts`); nothing built yet.
+- [ ] **Ask before a folder's own variables change under a sleeping tab**
+      (S): changing a folder's CLAUDE_CONFIG_DIR or CODEX_HOME while one of
+      its tabs sleeps still doesn't ask, so the tab wakes on the new
+      account. Left out of the workspace account design; until then the
+      launch check it adds (fail with a message rather than start empty)
+      covers it.
 - [ ] **The approved fixes from the persona reviews** (M): twelve branches
       (`critique-fix-1`, 3 to 10, 13 to 15) passed review but predate split
       view and conflict in 23 files; rebase and land them. `critique-fix-1`
