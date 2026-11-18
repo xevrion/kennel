@@ -36,8 +36,9 @@ users already. In it:
   second workspace, each workspace's name, its own layout, which one each tab and top
   folder is in, and which one was on screen; the environment variables you gave a
   workspace (values included, as you typed them) and the account name you gave it, if any,
-  which a lone Main is written for too once it has them; and your folders, with the folder each one sits in, the account name you gave it if any,
-  and the environment variables you gave it, values included, as you typed them. Those can
+  which a lone Main is written for too once it has them; and your folders, with the folder
+  each one sits in, the account name you gave it if any, and the environment variables you
+  gave it, values included, as you typed them. Those can
   be secrets, such as an API key for a second account. For qwen, pi and goose tabs the
   session id is one kennel made and gave the agent when the tab started; kennel reads none of
   their files. A new session that was still waiting for undo's first copy when it slept or
@@ -209,10 +210,10 @@ belong to Claude and Codex.
 - **The same, for `kennel-desktop log` and `kennel-desktop lsp`.** `log` reads the edits,
   prompts and commands your sessions and the agents they started recorded in a project (and
   `tabs.json` for the second accounts of workspaces and folders, as `why` does) and prints
-  them. `lsp`, which your editor starts, also gets the text of the files you open from the editor, over its standard input;
-  it keeps that and what the transcripts said in memory only while the editor runs it, and
-  opens no socket and no network connection. Opening a session from it asks the running
-  kennel through its doorbell, as `why --open` does.
+  them. `lsp`, which your editor starts, also gets the text of the files you open from the
+  editor, over its standard input; it keeps that and what the transcripts said in memory
+  only while the editor runs it, and opens no socket and no network connection. Opening a
+  session from it asks the running kennel through its doorbell, as `why --open` does.
 - **The same, for `kennel-desktop recover`.** It reads the edits your Claude sessions recorded
   in the project you name, and for the last edit to each file, the line its outcome is on
   again, with the whole file in it. It reads the project's files to leave out those that are

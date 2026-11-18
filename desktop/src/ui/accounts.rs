@@ -351,7 +351,6 @@ pub(super) fn moved_body(n: usize, on: &str) -> String {
     }
 }
 
-// The tabs and the first variable of shifts.
 // The question "Move to new folder" asks first, if any: it names only the
 // tabs whose account changes, and all of `tabs` move once you say.
 pub(super) fn new_folder_ask(kennel: &mut Kennel, tabs: &[u64]) -> Option<Confirm> {
@@ -369,6 +368,7 @@ pub(super) fn new_folder_ask(kennel: &mut Kennel, tabs: &[u64]) -> Option<Confir
     })
 }
 
+// The tabs and the first variable of shifts.
 fn shift_ids(shifts: &[Shift]) -> (Vec<u64>, &'static str) {
     let ids = shifts.iter().map(|s| s.tab).collect();
     (ids, shifts.first().map_or("", |s| s.var))

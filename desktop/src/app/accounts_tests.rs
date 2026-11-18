@@ -406,6 +406,47 @@ fn the_launch_check_never_starts_a_session_under_an_account_that_lacks_it() {
     assert!(w.k.launch(index, true).is_some());
 }
 
+// desktop/README.md quotes the card a tab off its account shows, so it
+// has to stay what the card says.
+#[test]
+fn the_readme_quotes_what_a_tab_off_its_account_says() {
+    let readme = include_str!("../../README.md");
+    let mut w = world();
+    let cwd = w.cwd.clone();
+    transcript(&w.work_dir(), ID);
+    let t = claude(&mut w.k, "t", &cwd, Some(ID), None);
+    let index = w.k.index_of(t).unwrap();
+    assert!(w.k.launch(index, false).is_some());
+    w.k.tabs[index].status = Status::Sleeping;
+    w.k.tabs[index].account = None;
+
+    // Moved to Main, it points back to Work.
+    w.k.move_to_workspace(t, 0);
+    let index = w.k.index_of(t).unwrap();
+    assert!(w.k.launch(index, false).is_none());
+    let back = failed(&w.k, t).unwrap();
+    assert_eq!(
+        back,
+        "This session is in ~/.claude-work. Move the tab back to Work, or start a new session."
+    );
+    assert!(readme.contains(&back), "README doesn't quote: {back}");
+
+    // With nothing on work any more, it names the variable to set.
+    w.k.set_space_env(w.work, BTreeMap::new(), "");
+    w.k.tabs[index].status = Status::Sleeping;
+    assert!(w.k.launch(index, false).is_none());
+    let nowhere = failed(&w.k, t).unwrap();
+    assert!(
+        nowhere.contains("no workspace or folder points there now"),
+        "{nowhere}"
+    );
+    assert!(readme.contains(&nowhere), "README doesn't quote: {nowhere}");
+    assert!(
+        !readme.contains("Its session is on the"),
+        "the old launch check's text"
+    );
+}
+
 #[test]
 fn a_tab_that_never_recorded_its_account_is_looked_for_under_every_account() {
     let mut w = world();
