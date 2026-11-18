@@ -13,6 +13,7 @@
 //! Every read and write is overlapped and waited for with a deadline, which
 //! gives a pipe the timeouts doorbell.rs counts on.
 
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::iter;
 use std::mem;
@@ -44,15 +45,17 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
-    PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES,
-    PIPE_WAIT, PeekNamedPipe, WaitNamedPipeW,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
+    GetNamedPipeServerProcessId, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
+    PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, PeekNamedPipe, WaitNamedPipeW,
 };
 use windows_sys::Win32::System::Threading::{
     CreateEventW, GetCurrentProcess, INFINITE, OpenProcessToken, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows_sys::core::BOOL;
+
+use crate::platform::Caller;
 
 // What each instance of the pipe buffers; the doorbell's lines are short.
 const BUFFER: u32 = 4096;
@@ -695,6 +698,44 @@ pub fn close(address: &Path) {
 // pipe another user made.
 pub fn same_user(_: &Stream) -> bool {
     true
+}
+
+// The process that opened this end of the pipe, its parents from a Toolhelp
+// snapshot, and the tab job holding it (process::tab_holding), which is
+// what says it is a tab's: Windows keeps a parent's id after the parent
+// exits, so the parents end where one was made after its child. kennel
+// doesn't read another process's environment here.
+pub fn caller(stream: &Stream) -> Option<Caller> {
+    let mut pid = 0;
+    // SAFETY: reads which process is at the other end of this pipe.
+    let asked = unsafe { GetNamedPipeClientProcessId(stream.pipe.0, &mut pid) };
+    if asked == 0 || pid == 0 {
+        return None;
+    }
+    let parents: HashMap<u32, u32> = super::memory::snapshot()
+        .into_iter()
+        .map(|row| (row.pid, row.ppid))
+        .collect();
+    if !parents.contains_key(&pid) {
+        return Some(Caller {
+            pid,
+            ..Caller::default()
+        });
+    }
+    let parent = |child: u32| {
+        let up = *parents.get(&child)?;
+        let made = super::memory::created;
+        (made(up)? <= made(child)?).then_some(up)
+    };
+    let tab_root = super::process::tab_holding(pid);
+    Some(Caller {
+        pid,
+        seen: true,
+        ancestors: crate::platform::ancestors(pid, parent),
+        env: Vec::new(),
+        held: tab_root.is_some(),
+        tab_root,
+    })
 }
 
 pub fn connect(address: &Path) -> Option<Stream> {

@@ -6,7 +6,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::folders::Place;
 use kennel::launch::Launch;
-use kennel::paths::{expand_home, tilde};
+use kennel::paths::tilde;
 use kennel::provider::Provider;
 
 use super::brake::{ALERT, FIVE, FULL, Shares, WEEKLY, forecast_note};
@@ -80,6 +80,14 @@ impl UsageState {
     }
 }
 
+// The claude account a tab's usage reports count for: the one kennel
+// started its run on, and only for a claude tab that runs the bridge. Any
+// other tab's program reporting would be passing on a token it read.
+fn reports_for(tab: &Tab) -> Option<&std::path::Path> {
+    let bridged = tab.spec.provider == Provider::Claude && tab.spec.agent.is_none();
+    tab.started_on().filter(|_| bridged)
+}
+
 impl Workspace {
     // Claude tabs kennel starts run its status line bridge, unless the
     // settings say not to. Agents and shells are left alone.
@@ -101,13 +109,32 @@ impl Workspace {
         statusline::bridge(launch, &exe, tab.id, &socket, own.as_ref(), state);
     }
 
-    // A claude tab's status line said something.
-    pub fn heard_usage(&mut self, report: Report, cx: &mut Context<Workspace>) {
-        let home = &self.kennel.home;
-        let account = match report.config.as_deref() {
-            Some(dir) => expand_home(dir, home),
-            None => home.join(".claude"),
+    // A claude tab's status line said something. Its token says which tab
+    // run it is, and the account is the one kennel started that run on,
+    // never the one the report names. One with a token no running tab has,
+    // or from a run kennel started on no claude account (a shell tab, whose
+    // programs could only be passing on another tab's token), is dropped.
+    // The token keeps reports apart, not a program set on lying: anything
+    // running as you can read another tab's environment.
+    pub fn heard_usage(&mut self, token: &str, mut report: Report, cx: &mut Context<Workspace>) {
+        let Some(tab) = self.tab_with_token(token) else {
+            return;
         };
+        let Some(account) = self.kennel.by_id(tab).and_then(reports_for) else {
+            return;
+        };
+        let account = account.to_path_buf();
+        report.tab = tab;
+        self.keep_usage(report, account, cx);
+    }
+
+    // A tab's report, for the claude account `account`.
+    pub(super) fn keep_usage(
+        &mut self,
+        report: Report,
+        account: PathBuf,
+        cx: &mut Context<Workspace>,
+    ) {
         let fresh = report.limits(usage::now());
         if let Some(limits) = &fresh {
             let limits = limits.clone().over(self.usage.live.get(&account));
@@ -996,7 +1023,56 @@ fn note(text: &str, t: &Tokens) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{Report, UsageState};
+    use std::path::{Path, PathBuf};
+
+    use kennel::provider::Provider;
+    use kennel::state::TabSpec;
+
+    use super::{Report, Tab, UsageState, reports_for};
+
+    #[test]
+    fn a_report_counts_only_for_a_bridged_claude_run_on_its_started_account() {
+        let spec = |provider, agent: Option<&str>| TabSpec {
+            name: None,
+            cwd: "/home/me/api".into(),
+            provider,
+            session: None,
+            folder: None,
+            above: None,
+            agent: agent.map(String::from),
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+            not_run: None,
+            workspace: None,
+            account: None,
+            pane: None,
+        };
+        let started = |mut tab: Tab| {
+            tab.started_on_for_test(PathBuf::from("/home/me/.claude-work"));
+            tab
+        };
+        let claude = started(Tab::new(1, spec(Provider::Claude, None)));
+        assert_eq!(
+            reports_for(&claude),
+            Some(Path::new("/home/me/.claude-work"))
+        );
+        // Never the account a report names, and none for a run kennel
+        // started on no account, a shell, a codex tab or an agent of yours.
+        assert_eq!(
+            reports_for(&Tab::new(2, spec(Provider::Claude, None))),
+            None
+        );
+        for other in [
+            spec(Provider::Shell, None),
+            spec(Provider::Codex, None),
+            spec(Provider::Claude, Some("mine")),
+        ] {
+            assert_eq!(reports_for(&started(Tab::new(3, other))), None);
+        }
+    }
 
     #[test]
     fn a_report_from_before_a_tab_started_again_isnt_taken_for_now() {

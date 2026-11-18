@@ -12,7 +12,7 @@
 //!
 //! | concern | Linux | macOS | Windows |
 //! |---|---|---|---|
-//! | ipc: the doorbell a second launch rings | a unix socket in the state folder, answering only its user (`SO_PEERCRED`) | the same, in the per-user temporary folder (confstr, never `$TMPDIR`) when the folder's path is too long for one (`getpeereid`) | a named pipe for this user and state folder, closed to other machines and users |
+//! | ipc: the doorbell a second launch rings, and who rang | a unix socket in the state folder, answering only its user (`SO_PEERCRED`); the caller's parents, KENNEL variables and cgroup from `/proc` | the same, in the per-user temporary folder (confstr, never `$TMPDIR`) when the folder's path is too long for one (`getpeereid`); the caller (`LOCAL_PEERPID`), its parents from libproc, KENNEL variables from `KERN_PROCARGS2`, the process responsible for it | a named pipe for this user and state folder, closed to other machines and users; the caller (`GetNamedPipeClientProcessId`), its parents from Toolhelp, the tab job holding it |
 //! | process: groups, stopping them, the status line command, a process's folder, a tab's tree, the user's processes, the files a tab holds open | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup, `/proc/PID/fd` | the same, dying with the parent through a watcher, libproc, the hangup, libproc and `KERN_PROCARGS2`, `PROC_PIDLISTFDS` | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it, Toolhelp and the PEB, not read yet |
 //! | console: what runs outside a terminal, and the command line's output | nothing to do | nothing to do | the parent's console for `open`, `quit` and `--help`; claude reaches the status line by name on PATH; npm's codex.cmd gives way to its codex.exe |
 //! | memory: what a tab's programs use and their CPU time, whether it is busy, kennel's own CPU time, whether the machine is short of memory | `/proc`, PSS, `getrusage`, `/proc/pressure/memory` and `MemAvailable`, read with each sample | libproc, the physical footprint, `getrusage`, the kernel's memory pressure level and libdispatch's memory pressure source | the tab's job object and Toolhelp, the private working set, `GetProcessTimes`, `GlobalMemoryStatusEx`, read with each sample |
@@ -103,6 +103,12 @@ compile_error!(
 //   your tabs are doing (api.rs). The holder answers nobody else, since it
 //   starts any program it is asked to (holder/serve.rs), and the app tells
 //   nobody else a tab's program, environment or keys (holder/client.rs).
+// - `caller(stream) -> Option<Caller>`: what the system says of the process
+//   that connected (SO_PEERCRED, LOCAL_PEERPID, the pipe's client), read
+//   then, for doorbell::judge. None where it won't say who connected. The
+//   system's own grouping (`Caller::held`) is measured against kennel as
+//   it was when `listen` ran, so `listen` notes that first (Linux: whether
+//   kennel's cgroup is its own, and not the terminal's it was started in).
 // - `still_there(stream)`: whether the other end is still connected, asked
 //   at once without sending or reading anything, for an `events` caller
 //   that has closed its sending side (doorbell.rs, send_events).
@@ -1001,6 +1007,110 @@ pub struct Running {
     pub args: Option<Vec<String>>,
     // The folder it is in now, None where it can't be read.
     pub cwd: Option<PathBuf>,
+}
+
+// What the system lets kennel learn of the process that rang the doorbell,
+// for doorbell::judge to tell a program in one of kennel's tabs from you in
+// a terminal of your own (`ipc::peer_pid` and `process::caller`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Caller {
+    pub pid: u32,
+    // The process was there to be looked at. A caller gone by then could
+    // have been anything, so it counts as a tab's.
+    pub seen: bool,
+    // Its parent, that one's parent and so on, as far as they can be read.
+    pub ancestors: Vec<u32>,
+    // The KENNEL variables it started with (kennel_vars), where the system
+    // lets kennel read another process's environment: Linux and macOS.
+    pub env: Vec<(String, String)>,
+    // The system itself keeps it with kennel's tabs, however it was started
+    // and whatever its parents did: on macOS kennel is the process
+    // responsible for it, on Linux it is in the cgroup kennel has to itself,
+    // on Windows in a tab's job object.
+    pub held: bool,
+    // The program of the tab whose job holds it, where that says (Windows).
+    pub tab_root: Option<u32>,
+}
+
+// The most parents a caller's line is followed through, past any real
+// process tree's depth.
+const MOST_ANCESTORS: usize = 128;
+
+// A process's parents in order, from `parent`, which says a process's
+// parent or None where it can't be read. Ends at the first process, at one
+// already seen (a pid reused into a loop) or after MOST_ANCESTORS.
+pub(crate) fn ancestors(pid: u32, parent: impl Fn(u32) -> Option<u32>) -> Vec<u32> {
+    let mut line = Vec::new();
+    let mut at = pid;
+    while line.len() < MOST_ANCESTORS {
+        let Some(up) = parent(at).filter(|&up| up != 0 && up != at && up != pid) else {
+            break;
+        };
+        if line.contains(&up) {
+            break;
+        }
+        line.push(up);
+        at = up;
+    }
+    line
+}
+
+// The variables kennel sets on its tabs, and only those: KENNEL_STATE_DIR,
+// KENNEL_JOBS and the like are yours to set in a terminal of your own, and
+// a caller that has one is still you.
+pub(crate) const TAB_VARS: [&str; 4] =
+    ["KENNEL", "KENNEL_TAB", "KENNEL_TAB_TOKEN", "KENNEL_SOCKET"];
+
+// The variables kennel sets on its tabs (TAB_VARS), out of a process's
+// environment as its NAME=VALUE entries. Nothing else of it is kept.
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) fn kennel_vars<'a>(entries: impl Iterator<Item = &'a [u8]>) -> Vec<(String, String)> {
+    entries
+        .filter(|entry| entry.starts_with(b"KENNEL"))
+        .filter_map(|entry| {
+            let entry = std::str::from_utf8(entry).ok()?;
+            let (name, value) = entry.split_once('=')?;
+            TAB_VARS
+                .contains(&name)
+                .then(|| (name.to_string(), value.to_string()))
+        })
+        .collect()
+}
+
+// The cgroup a Linux kennel has to itself, from /proc/self/cgroup and its
+// parent's, read as it starts: its own when its parent is in another one
+// (a desktop that starts each app in a scope of its own), else None, since
+// a kennel started from a terminal shares the terminal's cgroup with
+// everything else run there.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn own_cgroup(own: Option<&str>, parent: Option<&str>) -> Option<String> {
+    let own = own.filter(|own| !own.trim().is_empty())?;
+    (parent != Some(own)).then(|| own.to_string())
+}
+
+// The environment `KERN_PROCARGS2` holds on macOS after the command line
+// (mac_args), as its entries.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn mac_env(buf: &[u8]) -> Vec<&[u8]> {
+    let Some(count) = buf
+        .get(..4)
+        .and_then(|b| usize::try_from(i32::from_ne_bytes(b.try_into().ok()?)).ok())
+    else {
+        return Vec::new();
+    };
+    let rest = &buf[4..];
+    let Some(path_end) = rest.iter().position(|&b| b == 0) else {
+        return Vec::new();
+    };
+    let Some(start) = rest[path_end..].iter().position(|&b| b != 0) else {
+        return Vec::new();
+    };
+    // The arguments, then the environment until an empty entry.
+    rest[path_end + start..]
+        .split(|&b| b == 0)
+        .skip(count)
+        .take_while(|entry| !entry.is_empty())
+        .collect()
 }
 
 // What the processes say about who has a session open (ui/elsewhere.rs).
@@ -2248,5 +2358,79 @@ mod tests {
         );
         assert!(may_run_agent("Claude.exe") && may_run_agent("node.exe"));
         assert!(!may_run_agent("explorer.exe"));
+    }
+
+    #[test]
+    fn a_macs_environment_follows_its_command_line() {
+        let mut buf = 2i32.to_ne_bytes().to_vec();
+        buf.extend_from_slice(
+            b"/bin/sh\0\0\0sh\0-c\0HOME=/h\0KENNEL=1\0KENNEL_TAB_TOKEN=ab12\0\0junk\0",
+        );
+        let env = mac_env(&buf);
+        assert_eq!(
+            env,
+            [&b"HOME=/h"[..], b"KENNEL=1", b"KENNEL_TAB_TOKEN=ab12"]
+        );
+        assert_eq!(
+            kennel_vars(env.into_iter()),
+            [
+                ("KENNEL".to_string(), "1".to_string()),
+                ("KENNEL_TAB_TOKEN".to_string(), "ab12".to_string())
+            ]
+        );
+        assert!(mac_env(&buf[..3]).is_empty());
+    }
+
+    #[test]
+    fn only_kennels_own_variables_are_kept() {
+        // Your own KENNEL_STATE_DIR, KENNEL_JOBS or KENNEL_DEMO don't count:
+        // kennel never sets them on a tab.
+        let entries: [&[u8]; 9] = [
+            b"PATH=/bin",
+            b"KENNELS=3",
+            b"KENNEL_SOCKET=/run/k.sock",
+            b"KENNEL",
+            b"MY_KENNEL=1",
+            b"KENNEL_STATE_DIR=/tmp/k",
+            b"KENNEL_JOBS=3",
+            b"KENNEL_DEMO=picker",
+            b"KENNEL_TAB=4",
+        ];
+        assert_eq!(
+            kennel_vars(entries.into_iter()),
+            [
+                ("KENNEL_SOCKET".to_string(), "/run/k.sock".to_string()),
+                ("KENNEL_TAB".to_string(), "4".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_cgroup_counts_as_kennels_own_only_apart_from_its_parent() {
+        let app =
+            "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-kennel-81.scope\n";
+        let shell =
+            "0::/user.slice/user-1000.slice/user@1000.service/app.slice/vte-spawn-2.scope\n";
+        assert_eq!(own_cgroup(Some(app), Some(shell)), Some(app.to_string()));
+        assert_eq!(own_cgroup(Some(app), None), Some(app.to_string()));
+        // Started from that terminal: its cgroup is the terminal's.
+        assert_eq!(own_cgroup(Some(shell), Some(shell)), None);
+        assert_eq!(own_cgroup(None, Some(shell)), None);
+        assert_eq!(own_cgroup(Some(""), Some(shell)), None);
+    }
+
+    #[test]
+    fn a_callers_parents_end_at_the_first_process_or_a_loop() {
+        let parents: std::collections::HashMap<u32, u32> =
+            [(50, 40), (40, 30), (30, 1), (1, 0)].into();
+        let line = ancestors(50, |pid| parents.get(&pid).copied());
+        assert_eq!(line, [40, 30, 1]);
+        // A parent that can't be read ends the line there.
+        assert_eq!(ancestors(40, |pid| (pid == 40).then_some(30)), [30]);
+        // A pid reused into a loop is followed once.
+        let looped: std::collections::HashMap<u32, u32> = [(9, 8), (8, 7), (7, 8)].into();
+        assert_eq!(ancestors(9, |pid| looped.get(&pid).copied()), [8, 7]);
+        assert_eq!(ancestors(5, |_| Some(5)), Vec::<u32>::new());
+        assert_eq!(ancestors(5, |pid| Some(pid + 1)).len(), MOST_ANCESTORS);
     }
 }

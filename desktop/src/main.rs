@@ -93,7 +93,7 @@ session on TEXT as its first message; a shell or another agent gets TEXT
 typed in on one line, without enter.
 
 quit asks the running kennel to quit. While tabs run it asks in its window
-first, as alt+q does; --force stops them without asking.
+first, as alt+q does, --force or not: anything running as you can send it.
 
 why says which claude or codex session wrote those lines of FILE, when, and
 what you had asked it; --open opens that session in a tab, and --json is for
@@ -413,7 +413,7 @@ fn main() -> ExitCode {
         // The compositor has the last word on raising the window, so say
         // what happened for anyone who ran this from a terminal.
         let answer = doorbell::ring(&state_dir, &ask);
-        if matches!(answer, Answer::Done | Answer::Refused(_)) {
+        if matches!(answer, Answer::Done | Answer::AsksYou | Answer::Refused(_)) {
             console::attach_parent_console();
         }
         match answer {
@@ -433,8 +433,16 @@ fn main() -> ExitCode {
                     Ring::Session(resume) => {
                         eprintln!("asked the running kennel to open session {}", resume.id)
                     }
-                    Ring::Usage(_) | Ring::Quit(_) => {}
+                    Ring::Usage(..) | Ring::Quit(_) | Ring::Asked(_) => {}
                 }
+                return ExitCode::SUCCESS;
+            }
+            // Rung from a program in one of kennel's own tabs.
+            Answer::AsksYou => {
+                eprintln!(
+                    "this runs in one of kennel's tabs, so kennel asks in its window before \
+                     it opens anything"
+                );
                 return ExitCode::SUCCESS;
             }
             // Only a kennel-desktop from before `why` refuses a session.
@@ -540,13 +548,10 @@ fn quit(force: bool) -> ExitCode {
                 1 => "1 tab is".to_string(),
                 n => format!("{n} tabs are"),
             };
-            eprintln!(
-                "{tabs} running, so kennel asks in its window first. \
-                 kennel-desktop quit --force stops them without asking"
-            );
+            eprintln!("{tabs} running, so kennel asks in its window first");
             ExitCode::SUCCESS
         }
-        Answer::Done => {
+        Answer::Done | Answer::AsksYou => {
             eprintln!("asked kennel to quit");
             ExitCode::SUCCESS
         }
@@ -743,10 +748,11 @@ fn run(
                         }
                         // Heard quietly: a status line never brings the
                         // window up.
-                        Ring::Usage(report) => {
-                            workspace.update(cx, |this, cx| this.heard_usage(report, cx))
+                        Ring::Usage(token, report) => {
+                            workspace.update(cx, |this, cx| this.heard_usage(&token, report, cx))
                         }
                         Ring::Quit(quit) => Workspace::asked_to_quit(&workspace, quit, cx),
+                        Ring::Asked(asked) => Workspace::asked_from_tab(&workspace, asked, cx),
                     });
                 }
             })

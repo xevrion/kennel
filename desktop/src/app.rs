@@ -238,6 +238,23 @@ struct Started {
 }
 
 impl Tab {
+    // As if kennel had started this run on the account in `dir`.
+    #[cfg(test)]
+    pub fn started_on_for_test(&mut self, dir: PathBuf) {
+        let roots = Roots {
+            claude: dir.clone(),
+            codex: dir,
+        };
+        self.account = Some(Started { roots, name: None });
+    }
+
+    // The claude or codex folder this run was started on, which says its
+    // account.
+    pub fn started_on(&self) -> Option<&Path> {
+        let provider = self.spec.provider;
+        self.account.as_ref()?.roots.dir(provider)
+    }
+
     pub fn new(id: u64, spec: TabSpec) -> Tab {
         Tab {
             id,
@@ -456,6 +473,12 @@ pub enum Confirm {
         env: BTreeMap<String, String>,
         account: String,
         keeps: Vec<Keep>,
+    },
+    // A program in a tab, by its id where kennel knows which, asked the
+    // doorbell to open a tab or a session (ui/callers.rs).
+    FromTab {
+        asks: crate::doorbell::Asks,
+        tab: Option<u64>,
     },
 }
 
@@ -1580,14 +1603,19 @@ impl Kennel {
     // script can name a folder before it exists. The first of two with the
     // same name, as the sidebar shows them.
     pub fn folder_named(&mut self, name: &str) -> String {
+        match self.find_folder(name) {
+            Some(id) => id.to_string(),
+            None => self.new_folder(name.trim()),
+        }
+    }
+
+    // The id of the folder folder_named would pick, without making one.
+    pub fn find_folder(&self, name: &str) -> Option<&str> {
         let name = name.trim();
         let lower = name.to_lowercase();
         let found = (self.folders.iter().find(|f| f.name == name))
             .or_else(|| self.folders.iter().find(|f| f.name.to_lowercase() == lower));
-        match found {
-            Some(folder) => folder.id.clone(),
-            None => self.new_folder(name),
-        }
+        found.map(|folder| folder.id.as_str())
     }
 
     // "Move to new folder": the tabs in a folder of their own, made at the

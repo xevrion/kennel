@@ -121,6 +121,8 @@ pub const H_SECTION: f32 = 28.;
 pub const H_ROW: f32 = 32.;
 pub const H_PANE_HEADER: f32 = 40.;
 pub const H_TOAST: f32 = 44.;
+// The most a question shows of quoted text, a tab's task, before it scrolls.
+pub const H_QUOTED: f32 = 160.;
 // One day's bar in the library's usage view: its track's height and
 // width. A day is a thin column, so thirty of them still fit by a name.
 pub const H_DAY_BAR: f32 = 14.;

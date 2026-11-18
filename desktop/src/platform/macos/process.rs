@@ -315,6 +315,22 @@ fn arg_max() -> Option<usize> {
 // A process's command line, read into `buf` (arg_max long, kept between
 // processes). Allowed for the user's own processes.
 fn args(pid: u32, buf: &mut [u8]) -> Option<Vec<String>> {
+    let size = procargs_into(pid, buf)?;
+    crate::platform::mac_args(buf.get(..size)?)
+}
+
+// A process's command line and environment as KERN_PROCARGS2 holds them,
+// for the doorbell to read a caller's KENNEL variables (platform::mac_env).
+pub(super) fn procargs(pid: u32) -> Option<Vec<u8>> {
+    let mut buf = vec![0u8; arg_max()?];
+    let size = procargs_into(pid, &mut buf)?;
+    buf.truncate(size);
+    Some(buf)
+}
+
+// KERN_PROCARGS2 into `buf`, and how much of it that took. Allowed for the
+// user's own processes.
+fn procargs_into(pid: u32, buf: &mut [u8]) -> Option<usize> {
     let pid = c_int::try_from(pid).ok()?;
     let mut size = buf.len();
     let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
@@ -329,10 +345,7 @@ fn args(pid: u32, buf: &mut [u8]) -> Option<Vec<String>> {
             0,
         )
     };
-    if read != 0 {
-        return None;
-    }
-    crate::platform::mac_args(buf.get(..size)?)
+    (read == 0).then_some(size)
 }
 
 // Darwin's background band for the calling thread: lower CPU priority and

@@ -155,7 +155,7 @@ pub(super) fn snapshot() -> Vec<Process> {
 }
 
 // When the process started, in 100 ns steps since 1601.
-fn created(pid: u32) -> Option<u64> {
+pub(super) fn created(pid: u32) -> Option<u64> {
     let process = process::open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
     // SAFETY: all-zero FILETIMEs are valid, and the handle is open with
     // PROCESS_QUERY_LIMITED_INFORMATION.

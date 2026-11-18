@@ -191,6 +191,9 @@ pub struct Workspace {
     // The sessions running outside kennel, for the sidebar (elsewhere.rs).
     pub(super) elsewhere: Elsewhere,
     pub(super) usage: UsageState,
+    // Each running tab's secret, and the requests its programs asked of
+    // the doorbell (callers.rs).
+    pub(super) callers: super::callers::Callers,
     // Each tab's share of its account's windows, and the brakes (brake.rs).
     pub(super) watch: Watch,
     // The key sheet's filter, and the line its arrow keys are on with the
@@ -361,7 +364,12 @@ impl Workspace {
         let workspace = cx.weak_entity();
         let keys_down = cx.intercept_keystrokes(move |event, _, cx| {
             let key = &event.keystroke.key;
-            let _ = workspace.update(cx, |this, _| this.wake_key.went_down(key));
+            let _ = workspace.update(cx, |this, _| {
+                this.wake_key.went_down(key);
+                if let Some(Overlay::Confirm(dialog)) = &mut this.overlay {
+                    dialog.key_down(Instant::now());
+                }
+            });
         });
         let closed = cx.on_window_closed(move |cx, id| {
             let _ = entity.update(cx, |this, cx| this.window_closed(id, cx));
@@ -409,6 +417,7 @@ impl Workspace {
             branches: Branches::default(),
             elsewhere: Elsewhere::default(),
             usage: UsageState::default(),
+            callers: Default::default(),
             watch: Watch::default(),
             help_filter: cx.new(|cx| InputState::new(window, cx).placeholder("Filter")),
             help_cursor: None,
@@ -655,18 +664,19 @@ impl Workspace {
         self.listens || self.tray
     }
 
-    // `kennel-desktop quit`: quits at once when nothing runs or it was told
-    // to force it, else brings the window up with the question alt+q asks.
-    // The caller hears which first, while kennel is still there to say it.
+    // `kennel-desktop quit`: quits at once when nothing runs, else brings
+    // the window up with the question alt+q asks, `--force` or not
+    // (Quit::decide), held like a tab's request (ConfirmDialog::asked). The
+    // caller hears which first, while kennel is still there to say it.
     pub fn asked_to_quit(this: &Entity<Workspace>, quit: doorbell::Quit, cx: &mut App) {
         let running = this.read(cx).kennel.running_count();
-        if quit.force || running == 0 {
-            quit.answer(Quitting::Now);
+        let decided = quit.decide(running);
+        quit.answer(decided);
+        if decided == Quitting::Now {
             cx.quit();
             return;
         }
-        quit.answer(Quitting::AsksFirst(running));
-        Workspace::reveal(this, cx, |this, window, cx| this.quit(&Quit, window, cx));
+        Workspace::reveal(this, cx, |this, window, cx| this.quit_asked(window, cx));
     }
 
     // The "quit kennel" button on the still-running note, which only shows
@@ -1464,6 +1474,9 @@ impl Workspace {
                 this.end_peek(cx);
                 this.pick_up_early_key(e, window, cx);
             }))
+            // Not heard while a dialog is up: its scrim blocks the mouse
+            // from everything behind it. A confirm hears its presses itself
+            // (confirm::every_press).
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
                 this.saw_input();
                 this.end_peek(cx);

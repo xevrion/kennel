@@ -67,6 +67,7 @@ impl Workspace {
             self.screen_to_hold(index)
         };
         self.drop_screen(index, cx);
+        self.mark_tab(index, &mut starting.launch);
         self.add_usage_bridge(index, &mut starting.launch);
         self.take_task(index, &mut starting, cx);
         let shell = self.take_editor(index, starting.fresh, &mut starting.launch);
@@ -307,6 +308,7 @@ impl Workspace {
                 self.prompts_stopped(id, false, cx);
                 self.resume_stopped(id, cx);
                 self.kennel.exited(id, *code, last_lines.clone());
+                self.run_ended(id);
                 self.attend(id, What::Exited(*code), cx);
                 // Only the active tab's exit moves focus (to its card). Any
                 // other tab's would pull focus out of the find bar, and the

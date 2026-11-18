@@ -1431,7 +1431,7 @@ impl Workspace {
             seven_day: window(week, 3 * 86_400 + 4 * 3600),
             ..Default::default()
         };
-        self.heard_usage(report, cx);
+        self.keep_usage(report, root, cx);
     }
 
     fn demo_brake(&mut self, name: &str, arg: &str, cx: &mut Context<Workspace>) {

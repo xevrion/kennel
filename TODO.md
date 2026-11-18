@@ -409,9 +409,9 @@ commit once it lands and is tried on a real screen.
       prepare-commit-msg and commit-msg hooks through `git hook run`, says
       which hooks run, and signs off only when asked; still to try on a
       Windows PC, on Linux with Git 2.34, and its box on a real screen).
-      Left: `critique-fix-2` (an agent inside a tab can quit kennel or open
-      tabs through `KENNEL_SOCKET`), being rebuilt on
-      `fix-doorbell-security`. Still to try on a real screen: the new tab
+      `critique-fix-2` (an agent inside a tab could quit kennel or open
+      tabs through `KENNEL_SOCKET`) is replaced by `fix-doorbell-security`,
+      landed too (see "Done"). Still to try on a real screen: the new tab
       dialog's folder line and "Change", a toast holding while `tab` is on
       its Undo, a submenu near the window's right and bottom edges, a CJK
       tab name in the pane header, and on a Mac the away brake while you
@@ -422,9 +422,6 @@ commit once it lands and is tried on a real screen.
 - [ ] **Sound and dock badge** (S): `feature-sound-badge` failed review;
       rebase it onto `send_news`, and its Linux and Windows code has never
       been compiled.
-- [ ] **Flaky doorbell timing tests** (S): `doorbell::tests` with WAIT/2
-      margins fail under load, such as
-      `a_caller_slow_to_take_the_tabs_holds_up_nobody_else`.
 - [ ] **Linux and Windows compile everything from 2026-11-15 and 16** (S):
       `scripts/check.sh --all` on Linux; a lot of platform code went in from
       a Mac and has only been type-checked for macOS.
@@ -1867,6 +1864,58 @@ Kept from the original PRD, so new ideas stay small:
         install stopped halfway brings it back.
       - `critique-fix-15` (e1e7baa): a codex tab on a mini model counts a
         fifth toward its share.
+- [x] **Programs in a tab can't drive kennel through its socket**
+      (`fix-doorbell-security`, CRITIQUES A3). kennel asks the system who
+      rang (`ipc::caller`: the parents, the KENNEL variables, and the
+      responsible process on macOS, the cgroup on Linux, the tab's job on
+      Windows) and `doorbell::judge` tells you from a tab. From a tab,
+      `open` and `why --open` wait for your yes (starts on "Don't open",
+      `y` doesn't answer, one at a time, a minute's quiet after a no), and
+      `quit` is refused; focus, `tabs`, `waiting`, `events` and the status
+      line still work, and usage reports count only for the tab whose
+      per-run secret (`KENNEL_TAB_TOKEN`) they carry, on its started
+      account. After review: only the four variables kennel sets on tabs
+      mark a caller (`platform::TAB_VARS`), the question names the tab by
+      its processes, never the token, and shows the whole task, the name,
+      the sidebar folder and its account, and a session's title from its
+      transcript; it takes no yes or focus move until it has been drawn
+      and the keys have been quiet for a second (`confirm::HOLD`); a quit
+      over the socket asks while tabs run, is held the same way and takes
+      no `y` (`ConfirmDialog::is_from_outside`),
+      `--force` included (`Quit::decide`), since `launchctl submit`,
+      `systemd-run` or a scheduled task escape every check; tokens go when
+      a run ends, and a report counts only for a running, bridged claude
+      tab on its started account. After the second review: the task box
+      says the task's size and when some of it is below; a tab's request
+      is refused for more than two blank lines in a row, a run of more than
+      40 spaces, or a character that hides (bidi, zero-width, tags,
+      variation selectors) in any field (`Open::check_from_tab`,
+      `Resume::check_from_tab`), and for a session outside kennel's and the
+      sidebar folders' accounts (`callers::account_known`). After the
+      third review: a click is heard by the window itself
+      (`confirm::every_press`), since the scrim keeps it from the
+      workspace's root; a joiner or variation selector inside an emoji
+      passes (`doorbell::Run`); a double quote in a quoted name shows as
+      its code (`doorbell::quoted`). Tested on a Mac: unit tests of judge
+      and the wire, a gpui test window clicking a held question through
+      its scrim, the requests end to end through the real socket, and the
+      macOS lookup against a child process with a tab's variables. Still
+      to do: try the question (the task box and its "More below" line,
+      the hold reset by typing or a click) on a real screen;
+      compile and run the Linux and Windows lookups (`linux/ipc.rs`,
+      `windows/ipc.rs`, `process::tab_holding`) with `scripts/check.sh
+      --all`, and on Linux check a kennel started from the desktop gets a
+      cgroup of its own. Not fixable in kennel alone: a command started
+      through the system (above) can still open a tab without asking, and
+      any program running as you can read a tab's token from its
+      environment and send made-up usage for it.
+- [x] **Doorbell tests no longer depend on timing margins**
+      (`fix-doorbell-security`): the tests wait on sync points (the slow
+      caller's first bytes, the order callers are heard in) and give the
+      doorbell waits longer than any test takes, then check the slow or
+      silent caller is still being heard, in place of `elapsed < WAIT / 2`.
+      20 runs in a row passed on a Mac with a release build running beside
+      them (load average about 30).
 
 - [x] Two tabs side by side, and more: split view of up to four tabs,
       dragging tabs and panes into it with a preview, and workspaces of

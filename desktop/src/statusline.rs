@@ -278,14 +278,17 @@ fn read_stdin() -> Option<Vec<u8>> {
     read.recv_timeout(STDIN_WAIT).ok()
 }
 
+// The token kennel gave this run of the tab says whose report it is; one
+// without it is never sent.
 fn tell_kennel(input: &[u8]) {
     let tab = env::var(TAB_VAR).ok().and_then(|t| t.parse().ok());
-    let (Some(tab), Some(socket)) = (tab, env::var_os(SOCKET_VAR)) else {
+    let token = env::var(doorbell::TOKEN_VAR).ok().filter(|t| !t.is_empty());
+    let (Some(tab), Some(token), Some(socket)) = (tab, token, env::var_os(SOCKET_VAR)) else {
         return;
     };
     let config = env::var("CLAUDE_CONFIG_DIR").ok();
     if let Some(report) = Report::from_status(input, tab, config) {
-        doorbell::report(Path::new(&socket), &report);
+        doorbell::report(Path::new(&socket), &token, &report);
     }
 }
 
@@ -324,6 +327,7 @@ fn run_own(line: &str, input: &[u8], dir: &Path, wait: Duration) -> Vec<u8> {
         .env(NESTED_VAR, "1")
         .env_remove(TAB_VAR)
         .env_remove(SOCKET_VAR)
+        .env_remove(doorbell::TOKEN_VAR)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
