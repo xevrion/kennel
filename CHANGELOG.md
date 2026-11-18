@@ -642,14 +642,14 @@ The first release. Everything below is new.
   not that it couldn't reach GitHub, which it says only when the network is the problem.
 - On Windows, installing again over an old kennel moves the old copy aside first and deletes it
   only once the new one is in place, so a file in use or a move that fails leaves your old
-  kennel as it was instead of none at all.
+  kennel as it was instead of none at all. Not tried on a Windows PC yet.
 - On Windows, tabs run on kennel's own copy of ConPTY, beside the app, instead of
   the older one Windows ships.
 - On Windows a terminal tab copies and pastes as the system's own terminals do: with text
   selected, `ctrl+c` or a right click copies it and clears the selection; with none, `ctrl+c`
   still goes to the program and a right click pastes. `ctrl+v` pastes too (keys.json can take
   it away), and claude keeps `alt+v` for pasting images. A program that uses the mouse still
-  gets the right click.
+  gets the right click. Not tried on a Windows PC yet.
 - kennel never saves over a file of yours it couldn't read. A `tabs.json`, `closed.json`,
   `agents.json` or `desktop.json` that is broken is moved aside to `.bad` and kennel says so.
   One it can't read for a moment (a failing disk, or another program holding it) stays where

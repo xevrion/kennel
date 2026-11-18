@@ -396,6 +396,22 @@ commit once it lands and is tried on a real screen.
 - [ ] **Linux and Windows compile everything from 2026-11-15 and 16** (S):
       `scripts/check.sh --all` on Linux; a lot of platform code went in from
       a Mac and has only been type-checked for macOS.
+- [ ] **Try the review fixes of 2026-11-18 on a real PC** (M): landed on
+      `land-review-fixes` from a Mac, where the Windows and Linux code was
+      only type-checked. Still to try: on a Windows PC, an agent installed
+      while kennel runs being found without a restart (`critique-fix-5`),
+      `ctrl+c` and a right click copying a selection, a right click with none
+      pasting and `ctrl+v` pasting (`critique-fix-6`), and installing again
+      keeping the old kennel, with an install stopped halfway bringing it
+      back (`critique-fix-14`); the image paste key there (claude's `alt+v`,
+      codex's still in testing, `critique-fix-7`); "Continue at the reset"
+      reading the zone claude names on Windows (`critique-fix-8`); the
+      window reopening where it was, on its display and maximized or full
+      screen, on Linux and Windows, and on X11 with several monitors at the
+      top left (`critique-fix-4`); and OSC 52 copies from real vim, tmux and
+      codex on a screen, with the setting and the toast (`critique-fix-3`).
+      The Linux `open_files` build is in the "Codex tabs that can't tell"
+      item below. Also `scripts/check.sh --all` on Linux for these commits.
 - [ ] **Not built yet**: race the agents (one task to several agents side
       by side, keep the best), and a mini window (a small always-on-top
       list of tabs and what they wait on).
@@ -1676,8 +1692,10 @@ Kept from the original PRD, so new ideas stay small:
 - [x] **The approved fixes from the persona reviews**, landed on
       `land-review-fixes` (2026-11-18) on top of split view and workspaces.
       Unit tested on a Mac; the Windows and Linux parts are only
-      type-checked there, so they count under "Linux and Windows compile
-      everything" above. What each branch fixed:
+      type-checked there, and what is left to try is the open item "Try the
+      review fixes of 2026-11-18 on a real PC" above. The hashes below are
+      the branch's before it merges; a rebase changes them, so search the
+      log by the commit message if one is missing. What each branch fixed:
       - `critique-fix-1` (7952146, 8e4d146, 23c39fb, 3e91840): a claude or
         codex tab moved off the account its session is under (dragged out,
         its folder deleted, the folder's `CLAUDE_CONFIG_DIR` or
