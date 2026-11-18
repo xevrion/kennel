@@ -76,10 +76,20 @@ pub fn reached(share: Option<f64>, limit: Option<u8>) -> bool {
     matches!((share, limit), (Some(share), Some(limit)) if share >= f64::from(limit))
 }
 
-// You count as away after this long without a key or a click in kennel,
-// or while the screen is locked, when kennel can tell.
+// You count as away after this long without a key or a click on this
+// computer, or while the screen is locked, when kennel can tell.
 pub fn away(idle: Duration, after: Duration, locked: Option<bool>) -> bool {
     locked == Some(true) || idle >= after
+}
+
+// How long you have been idle: since your last key or click in kennel
+// (`kennel`), or in any app (`system`, as the system said it `asked_ago`),
+// whichever is sooner. Working in your editor keeps you here.
+pub fn idle_for(kennel: Duration, system: Option<(Duration, Duration)>) -> Duration {
+    match system {
+        Some((idle, asked_ago)) => kennel.min(idle + asked_ago),
+        None => kennel,
+    }
 }
 
 // A brake a tab has run into.
@@ -413,6 +423,22 @@ mod tests {
 
     fn tab_brake(share: Option<f64>, at: u8) -> Option<Hit> {
         over_share(share, Some((at, Why::Tab)))
+    }
+
+    #[test]
+    fn typing_in_another_app_keeps_you_here() {
+        let min = |m: u64| Duration::from_secs(m * 60);
+        let after = min(15);
+        // 30 minutes in your editor, none in kennel: still here.
+        let idle = idle_for(min(30), Some((Duration::from_secs(5), Duration::ZERO)));
+        assert!(!away(idle, after, None));
+        // The system's answer ages from when it was asked.
+        let idle = idle_for(min(30), Some((min(10), min(6))));
+        assert!(away(idle, after, None));
+        // Where the system can't tell, only kennel's own keys count.
+        assert!(away(idle_for(min(30), None), after, None));
+        // A key in kennel since counts too.
+        assert_eq!(idle_for(min(1), Some((min(20), min(0)))), min(1));
     }
 
     #[test]

@@ -36,6 +36,9 @@ use crate::usage::{self, Limits};
 const BRAKED_EVERY: Duration = Duration::from_secs(1);
 const WATCH_EVERY: Duration = Duration::from_secs(20);
 const READ_GAP: Duration = Duration::from_secs(1);
+// How long you count as here while the system is asked whether you are
+// (Watch::away), before its last answer is used anyway.
+const ASK_WAIT: Duration = Duration::from_secs(5);
 // An account's percentage older than this is too old to brake on: the
 // share laid over it would read low.
 const FRESH: i64 = 15 * 60;
@@ -126,9 +129,13 @@ pub struct Watch {
     // The last key or click anywhere in kennel.
     input_at: Instant,
     locked: Option<bool>,
-    // An ask whether the screen is locked is out. It runs on its own, so a
-    // system bus slow to answer, or never answering, holds up no read.
-    asking_lock: bool,
+    // How long the system said it had been since any input in any app,
+    // and when it said so (power::idle), asked with the lock.
+    idle: Option<(Duration, Instant)>,
+    // An ask whether the screen is locked is out, since when. It runs on
+    // its own, so a system bus slow to answer, or never answering, holds up
+    // no read.
+    asking_lock: Option<Instant>,
     // The windows that had their 80% notification: account, window name,
     // when it resets.
     alerted: HashSet<(PathBuf, String, i64)>,
@@ -167,7 +174,8 @@ impl Default for Watch {
             brakes: Brakes::default(),
             input_at: Instant::now(),
             locked: None,
-            asking_lock: false,
+            idle: None,
+            asking_lock: None,
             alerted: HashSet::new(),
             stopping: HashMap::new(),
             ran: HashMap::new(),
@@ -181,6 +189,32 @@ impl Default for Watch {
 }
 
 impl Watch {
+    // Whether you count as away after `after` without input: in kennel, or
+    // in any app as the system last said. While the system is being asked,
+    // you count as here: its last answer may be from before an agent last
+    // ran, hours ago, and would count someone typing in their editor away
+    // (answered checks the brakes again once it says). A system that never
+    // answers holds that up for ASK_WAIT at most.
+    fn away(&self, after: Duration) -> bool {
+        if self.asking_lock.is_some_and(|at| at.elapsed() < ASK_WAIT) {
+            return false;
+        }
+        let system = self.idle.map(|(idle, at)| (idle, at.elapsed()));
+        let idle = brake::idle_for(self.input_at.elapsed(), system);
+        brake::away(idle, after, self.locked)
+    }
+
+    // The system's answer to ask_lock. True when it changes whether you
+    // are away, or the lock, so the brakes look again.
+    fn answered(&mut self, locked: Option<bool>, idle: Option<Duration>, after: Duration) -> bool {
+        let was = self.away(after);
+        self.asking_lock = None;
+        self.idle = idle.map(|idle| (idle, Instant::now()));
+        let lock_changed = self.locked != locked;
+        self.locked = locked;
+        lock_changed || self.away(after) != was
+    }
+
     fn reader(&self, span: Span) -> &Reader {
         match span {
             Span::Five => &self.five,
@@ -339,8 +373,11 @@ impl Workspace {
 
     // Whether you count as away, for the away brake.
     fn away(&self) -> bool {
-        let after = Duration::from_secs(u64::from(self.prefs.away_after.max(1)) * 60);
-        brake::away(self.watch.input_at.elapsed(), after, self.watch.locked)
+        self.watch.away(self.away_after())
+    }
+
+    fn away_after(&self) -> Duration {
+        Duration::from_secs(u64::from(self.prefs.away_after.max(1)) * 60)
     }
 
     // The account a tab's agent spends: its folder's claude or codex
@@ -602,19 +639,20 @@ impl Workspace {
         .detach();
     }
 
-    // Whether the screen is locked, for the away brake; the brakes look
-    // again once it is known.
+    // Whether the screen is locked and how long since any input in any
+    // app, for the away brake and the reserve; the brakes look again once
+    // that changes whether you are away.
     fn ask_lock(&mut self, cx: &mut Context<Workspace>) {
-        if self.watch.asking_lock {
+        if self.watch.asking_lock.is_some() {
             return;
         }
-        self.watch.asking_lock = true;
+        self.watch.asking_lock = Some(Instant::now());
         cx.spawn(async move |this, cx| {
             let locked = power::locked().await;
+            let idle = power::idle().await;
             let _ = this.update(cx, |this, cx| {
-                this.watch.asking_lock = false;
-                if this.watch.locked != locked {
-                    this.watch.locked = locked;
+                let after = this.away_after();
+                if this.watch.answered(locked, idle, after) {
                     this.check_brakes(cx);
                 }
             });
@@ -1256,9 +1294,9 @@ fn run_id(path: &Path, began: u64) -> u64 {
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
-        Ask, FIVE, FIVE_HOURS, FRESH, Limits, RAN_KEPT, Shares, WEEK, WEEKLY, claim,
-        earlier_in_window, fresh_used, full_windows, read, remember, seed_earlier, sooner, window,
-        window_words,
+        ASK_WAIT, Ask, FIVE, FIVE_HOURS, FRESH, Limits, RAN_KEPT, Shares, WEEK, WEEKLY, Watch,
+        claim, earlier_in_window, fresh_used, full_windows, read, remember, seed_earlier, sooner,
+        window, window_words,
     };
     use crate::brake;
     use crate::prefs;
@@ -1266,7 +1304,43 @@ mod tests {
     use kennel::provider::Provider;
     use std::collections::{HashMap, HashSet};
     use std::sync::Mutex;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
+
+    // What Workspace::away and ask_lock go by: nothing in kennel for 30
+    // minutes, the away brake after 15.
+    #[test]
+    fn typing_in_your_editor_keeps_you_here_once_the_system_says_so() {
+        let min = |m: u64| Duration::from_secs(m * 60);
+        let ago = |d: Duration| Instant::now().checked_sub(d).unwrap();
+        let after = min(15);
+        let mut watch = Watch {
+            input_at: ago(min(30)),
+            ..Watch::default()
+        };
+        // Where the system can't tell, only kennel's own keys count.
+        assert!(watch.away(after));
+        // An answer from hours ago, while a new ask is out: here, until it
+        // comes back; the brakes are not looked at again when it says the
+        // same.
+        watch.idle = Some((Duration::from_secs(5), ago(min(180))));
+        watch.asking_lock = Some(Instant::now());
+        assert!(!watch.away(after));
+        assert!(!watch.answered(None, Some(Duration::from_secs(5)), after));
+        assert!(!watch.away(after));
+        // Quiet in every app too: away, and the brakes look again.
+        watch.asking_lock = Some(Instant::now());
+        assert!(watch.answered(None, Some(min(30)), after));
+        assert!(watch.away(after));
+        // A system that never answers holds nothing up for long.
+        watch.idle = Some((Duration::from_secs(5), ago(min(180))));
+        watch.asking_lock = Some(ago(ASK_WAIT * 2));
+        assert!(watch.away(after));
+        // A locked screen is away, and a change to it looks again.
+        let mut watch = Watch::default();
+        assert!(!watch.away(after));
+        assert!(watch.answered(Some(true), Some(Duration::ZERO), after));
+        assert!(watch.away(after));
+    }
 
     const A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
     const B: &str = "bbbbbbbb-0000-4000-8000-000000000002";

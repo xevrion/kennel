@@ -67,6 +67,12 @@ pub async fn locked() -> Option<bool> {
     None
 }
 
+// How long since the last key or pointer input in any app. Not read here
+// yet, so being away is only the time without a key or a click in kennel.
+pub async fn idle() -> Option<std::time::Duration> {
+    None
+}
+
 // Windows calls `resumed` on a thread of its own for each suspend and
 // resume. PBT_APMRESUMEAUTOMATIC comes with every wake, whether or not
 // someone is at the keyboard.

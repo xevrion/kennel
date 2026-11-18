@@ -477,7 +477,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::AwayAfter,
         section: Section::Background,
         label: "You're away after",
-        description: "No key or click in kennel for this long, or a locked screen where kennel can tell",
+        description: "No key or click for this long, in kennel or on a Mac in any app, or a locked screen where kennel can tell",
         keywords: "away idle brake overnight lock screen",
     },
     Entry {

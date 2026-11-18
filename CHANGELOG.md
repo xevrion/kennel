@@ -748,3 +748,8 @@ The first release. Everything below is new.
   after kennel starts again, read from the record claude writes into the old transcript, so
   its brake no longer lets it spend its share twice. Nothing new is stored. A codex tab's
   sessions from before the restart still aren't counted.
+- On macOS, working in another app counts as being here for the away brake and the reserve:
+  away now means no key or click in any app, as the system says, so they no longer treat
+  the tab you just left as abandoned while you work in your editor. A locked screen counting
+  as away on macOS is in testing. On Linux and Windows only keys and clicks in kennel count,
+  as before.

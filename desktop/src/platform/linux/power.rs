@@ -123,6 +123,12 @@ pub async fn locked() -> Option<bool> {
     bool::try_from(value).ok()
 }
 
+// How long since the last key or pointer input in any app. Not read here
+// yet, so being away is only the time without a key or a click in kennel.
+pub async fn idle() -> Option<std::time::Duration> {
+    None
+}
+
 // PrepareForSleep carries true on the way down and false once back up.
 fn woke(message: &Message) -> bool {
     matches!(message.body().deserialize::<bool>(), Ok(false))
