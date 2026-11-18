@@ -149,11 +149,14 @@ pub const W_EMPTY_LINE: f32 = 320.;
 pub const W_MINI: f32 = 300.;
 pub const H_MINI_HEADER: f32 = 32.;
 pub const MINI_ROWS: f32 = 5.;
+// The column a mini window row's status mark sits in.
+pub const W_MINI_MARK: f32 = 14.;
 
-// Its height: the header and its hairline, then the rows with the list's
-// padding round them and the gaps between.
+// Its height: its one-pixel edge above and below, the header and its
+// hairline, then the rows with the list's padding round them and the gaps
+// between.
 pub fn mini_height() -> f32 {
-    H_MINI_HEADER + 1. + 2. * S4 + MINI_ROWS * H_TAB_ROW + (MINI_ROWS - 1.) * S2
+    2. + H_MINI_HEADER + 1. + 2. * S4 + MINI_ROWS * H_TAB_ROW + (MINI_ROWS - 1.) * S2
 }
 
 // Icon sizes, one per context. ICON in buttons, rows, menus, fields and

@@ -462,7 +462,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Mini,
         section: Section::Background,
         label: "Show the mini window",
-        description: "A small window above your other apps with the tabs waiting on you, working and finished[. {mini-window} shows or hides it]",
+        description: "A small window with the tabs waiting on you, working and finished, that stays open while you use other apps[. {mini-window} shows or hides it]",
         keywords: "mini window always on top float overlay corner waiting list",
     },
     Entry {
@@ -3143,6 +3143,9 @@ mod tests {
         assert_eq!(entry.section, Section::Background);
         let key = crate::keys::first("mini-window").expect("the key has a default");
         assert!(entry.description().contains(&key));
+        // On Linux it is an ordinary window until the desktop is told to
+        // keep it on top, so the line can't promise that.
+        assert!(!entry.description().contains("above"));
     }
 
     #[test]

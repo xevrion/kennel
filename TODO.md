@@ -1736,9 +1736,16 @@ Kept from the original PRD, so new ideas stay small:
       Still needs a real screen. On a Mac: it stays up while another app is
       in front (`keep_up` sets the panel's `hidesOnDeactivate` to NO), over
       a full screen app and on every Space, a click on a row brings kennel
-      forward on that tab, the header drags it, and it comes back where it
-      was. On Windows: topmost, no taskbar button, no focus taken when it
-      opens, the header drags it without activating it. On Linux: GNOME
+      forward on that tab, the header drags it, it comes back where it
+      was, and a click on kennel in the Dock with the main window closed
+      and the mini window up opens the main window
+      (`platform::window::reopen_always`). On Windows: topmost, no taskbar
+      button, no title bar of Windows' own above its header and five rows
+      without a scroll, no focus taken when it opens, when a row's or the
+      x's click lands or when the header drags it (`keep_up`: MA_NOACTIVATE
+      and WS_EX_NOACTIVATE), the window following the drag as it goes and
+      not only once the mouse is up, hover and tooltips while kennel isn't
+      in front. On Linux: GNOME
       and KDE "Always on top" from the header's right click, the sway and
       niri rules in the README, X11 with several monitors. Everywhere: the
       spinner holds still under reduced motion, the theme follows with the

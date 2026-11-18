@@ -2,6 +2,9 @@
 //! menus every Mac app has. A Dock click on kennel while its window is
 //! closed brings it back (main.rs, through `on_reopen`).
 
+use std::ffi::CStr;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use gpui_kit::*;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -90,6 +93,54 @@ pub fn keep_up(window: &Window) {
         let panel = objc::ask(handle.ns_view.as_ptr(), c"window");
         objc::tell_flag(panel, c"setHidesOnDeactivate:", false);
     }
+}
+
+// A click on kennel in the Dock brings the main window back (main.rs,
+// through `on_reopen`), but GPUI calls that only when AppKit says no window
+// is visible, and the mini window's panel stays visible: with it up and the
+// main window closed, the click would do nothing. So GPUI's answer to the
+// Dock is always given "none visible", and `on_reopen` opens the main
+// window when it is closed and brings it forward when it isn't.
+pub fn reopen_always() {
+    reopen_always_for(c"GPUIApplicationDelegate");
+}
+
+fn reopen_always_for(class: &CStr) {
+    let ours: Reopen = reopen;
+    // SAFETY: from main, on the main thread, before the app runs. `reopen`
+    // has the signature GPUI gives the method (an object, a selector, the
+    // NSApplication and a BOOL), with the BOOL AppKit reads back.
+    let gpui = unsafe {
+        objc::replace_method(
+            class,
+            c"applicationShouldHandleReopen:hasVisibleWindows:",
+            std::mem::transmute::<Reopen, unsafe extern "C" fn()>(ours),
+        )
+    };
+    if let Some(gpui) = gpui {
+        GPUI_REOPEN.store(gpui as usize, Ordering::Relaxed);
+    }
+}
+
+type Reopen = extern "C" fn(objc::Id, objc::Id, objc::Id, bool) -> bool;
+type GpuiReopen = unsafe extern "C" fn(objc::Id, objc::Id, objc::Id, bool);
+
+// GPUI's own method, which `reopen` hands every Dock click to.
+static GPUI_REOPEN: AtomicUsize = AtomicUsize::new(0);
+
+extern "C" fn reopen(this: objc::Id, selector: objc::Id, app: objc::Id, _: bool) -> bool {
+    let gpui = GPUI_REOPEN.load(Ordering::Relaxed);
+    if gpui != 0 {
+        // SAFETY: stored by `reopen_always_for` from the method this one
+        // replaced, whose signature GpuiReopen is.
+        unsafe {
+            let gpui = std::mem::transmute::<usize, GpuiReopen>(gpui);
+            gpui(this, selector, app, false);
+        }
+    }
+    // YES: AppKit does its own part too, such as bringing a minimized
+    // window back.
+    true
 }
 
 // The room the lights take at the header's left: their left edge, three
@@ -239,5 +290,80 @@ fn show_about_panel() {
     // allowed) and returns nothing; actions run on the main thread.
     unsafe {
         objc::tell(app, c"orderFrontStandardAboutPanel:", std::ptr::null_mut());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::{c_char, c_void};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    // Not super::*: that brings in GPUI's own test attribute.
+    use super::{GpuiReopen, objc, reopen_always_for};
+
+    #[link(name = "objc", kind = "dylib")]
+    unsafe extern "C" {
+        fn objc_allocateClassPair(
+            superclass: objc::Id,
+            name: *const c_char,
+            extra: usize,
+        ) -> objc::Id;
+        fn objc_registerClassPair(class: objc::Id);
+        fn class_addMethod(
+            class: objc::Id,
+            selector: objc::Id,
+            implementation: unsafe extern "C" fn(),
+            types: *const c_char,
+        ) -> bool;
+        fn sel_registerName(name: *const c_char) -> objc::Id;
+        fn objc_msgSend();
+    }
+
+    // What the stand-in for GPUI's method was told: 0 nothing yet, 1 "none
+    // visible", 2 "some visible".
+    static SEEN: AtomicUsize = AtomicUsize::new(0);
+
+    extern "C" fn stand_in(_: objc::Id, _: objc::Id, _: objc::Id, visible: bool) {
+        SEEN.store(1 + usize::from(visible), Ordering::Relaxed);
+    }
+
+    // A class with GPUI's method, the replacement put in once, and a Dock
+    // click with the mini panel visible: GPUI still hears "none visible",
+    // which is what makes it call on_reopen.
+    #[test]
+    fn a_dock_click_reaches_gpui_as_if_no_window_were_up() {
+        let selector = c"applicationShouldHandleReopen:hasVisibleWindows:";
+        // SAFETY: a new class of the runtime's, given one method of the
+        // signature its type string says, and sent that method.
+        let answer = unsafe {
+            let class = objc_allocateClassPair(
+                objc::class(c"NSObject"),
+                c"KennelReopenStandIn".as_ptr(),
+                0,
+            );
+            assert!(!class.is_null());
+            let gpui: GpuiReopen = stand_in;
+            assert!(class_addMethod(
+                class,
+                sel_registerName(selector.as_ptr()),
+                std::mem::transmute::<GpuiReopen, unsafe extern "C" fn()>(gpui),
+                c"v@:@c".as_ptr(),
+            ));
+            objc_registerClassPair(class);
+            reopen_always_for(c"KennelReopenStandIn");
+            // Twice changes nothing: GPUI's method is still the one called.
+            reopen_always_for(c"KennelReopenStandIn");
+            let delegate = objc::ask(class, c"new");
+            type Send = unsafe extern "C" fn(objc::Id, objc::Id, objc::Id, bool) -> bool;
+            let send = std::mem::transmute::<unsafe extern "C" fn(), Send>(objc_msgSend);
+            send(
+                delegate,
+                sel_registerName(selector.as_ptr()),
+                std::ptr::null_mut::<c_void>(),
+                true,
+            )
+        };
+        assert!(answer);
+        assert_eq!(SEEN.load(Ordering::Relaxed), 1);
     }
 }

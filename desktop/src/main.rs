@@ -619,8 +619,9 @@ fn run(
     if profile::on() {
         app = app.with_windowing(WindowingRequest::Headless);
     }
-    // A click on kennel in the Dock while its window is closed opens it
-    // again, as `kennel-desktop` from a terminal does. Only the Mac asks.
+    // A click on kennel in the Dock opens its window again when it is
+    // closed, as `kennel-desktop` from a terminal does, and brings it
+    // forward when it isn't. Only the Mac asks.
     let reopens: Rc<RefCell<Option<WeakEntity<Workspace>>>> = Rc::default();
     app.on_reopen({
         let reopens = reopens.clone();
@@ -631,6 +632,8 @@ fn run(
             }
         }
     });
+    // Also while the mini window is up, which AppKit counts as visible.
+    platform::window::reopen_always();
     profile::step("gpui's application");
     app.run(move |cx| {
         profile::step("gpui's launch");

@@ -1,6 +1,7 @@
-//! The mini window: a small window above other apps' that lists the tabs
-//! that matter right now, from every workspace: waiting on you, working,
-//! and finished while you looked elsewhere. A click on a row brings kennel
+//! The mini window: a small window, above other apps' where the system
+//! lets it, that lists the tabs that matter right now, from every
+//! workspace: waiting on you, working, and finished while you looked
+//! elsewhere. A click on a row brings kennel
 //! up on that tab. docs/design/mini-window.md says why it is a window of its
 //! own and what each system does with it (platform/*/window.rs,
 //! `mini_options`).
@@ -23,7 +24,8 @@ use super::marks::{self, Shape};
 use super::motion;
 use super::style::px;
 use super::style::{
-    H_MINI_HEADER, H_TAB_ROW, R_SM, S2, S4, S6, S8, SPIN_STEP, Type, TypeExt, W_MINI, mini_height,
+    H_MINI_HEADER, H_TAB_ROW, R_SM, S2, S4, S8, SPIN_STEP, Type, TypeExt, W_MINI, W_MINI_MARK,
+    mini_height,
 };
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;
@@ -316,7 +318,7 @@ impl Mini {
             .child(
                 div()
                     .flex_none()
-                    .w(px(S6 + 8.))
+                    .w(px(W_MINI_MARK))
                     .flex()
                     .justify_center()
                     .child(mark),
@@ -612,13 +614,13 @@ mod tests {
     use std::rc::Rc;
     use std::time::{Duration, SystemTime};
 
-    use gpui_kit::{MouseButton, TestApp, point, px};
+    use gpui_kit::{Bounds, MouseButton, TestApp, WindowBounds, WindowOptions, point, px};
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
     use kennel::term::Activity;
 
     // Not super::*: that brings in GPUI's own test attribute.
-    use super::{Kennel, Kind, Mini, Model, Row, model};
+    use super::{Kennel, Kind, Mini, Model, Row, mini_size, model};
     use crate::attention::Until;
     use crate::turns::Asked;
     use crate::ui::style::{H_MINI_HEADER, H_TAB_ROW, S4};
@@ -787,6 +789,34 @@ mod tests {
         assert_eq!(*closed.borrow(), 0);
         // Nothing works, so no spinner steps.
         assert!(window.read(|mini, _| mini.spin.is_none()));
+    }
+
+    // At its own size the window shows five rows without a scroll, its edge
+    // counted, and a sixth scrolls.
+    #[test]
+    fn five_rows_fit_and_a_sixth_scrolls() {
+        let mut app = TestApp::new();
+        app.update(|cx| cx.set_global(theme::derived("kennel").clone()));
+        let overflow = |rows: u64, app: &mut TestApp| {
+            let model = Model {
+                rows: (0..rows).map(|tab| row(tab, Kind::Finished)).collect(),
+                awake: rows as usize,
+            };
+            let bounds = Bounds::new(point(px(0.), px(0.)), mini_size());
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            };
+            let mut window = app.open_window_with_options(options, move |_, cx| {
+                let pick = Rc::new(|_, _: &mut gpui_kit::App| {});
+                let close = Rc::new(|_: &mut gpui_kit::App| {});
+                Mini::new(model, pick, close, cx)
+            });
+            window.draw();
+            window.read(|mini, _| mini.scroll.max_offset().y)
+        };
+        assert_eq!(overflow(5, &mut app), px(0.));
+        assert!(overflow(6, &mut app) > px(0.));
     }
 
     #[test]

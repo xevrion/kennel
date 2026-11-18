@@ -5,8 +5,8 @@ the same day. Unit tested and drawn in GPUI's headless test windows; not
 yet tried on a real screen on any system. TODO.md lists what to try, under
 "The mini window" in Done.
 
-A small window that stays above other apps and lists the tabs that matter
-right now, so you can work in an editor or a browser and still see when an
+A small window that stays above other apps (on Linux once the desktop is
+told to keep it there) and lists the tabs that matter right now, so you can work in an editor or a browser and still see when an
 agent waits on you. A click on a row brings kennel up on that tab.
 
 ## What it lists
@@ -58,11 +58,24 @@ lacks:
   hides whenever its app is not in front, so `platform::window::keep_up`
   sets `hidesOnDeactivate` to NO; without it the window would vanish just
   when you switched away. Clicks reach it without kennel coming to the
-  front; a click on a row then brings kennel up.
+  front; a click on a row then brings kennel up. GPUI calls `on_reopen`
+  (a click on kennel in the Dock) only when AppKit says no window is
+  visible, and the panel is; `platform::window::reopen_always` swaps
+  GPUI's `applicationShouldHandleReopen:hasVisibleWindows:` for one that
+  always tells GPUI "none", so the Dock brings the main window back with
+  the mini window up.
 - **Windows**: `WindowKind::PopUp`, which GPUI makes a `WS_EX_TOPMOST`
   tool window: above other windows, no taskbar button, shown without
-  taking the keys (`SW_SHOWNOACTIVATE`). Its header is a drag area
-  (`WindowControlArea::Drag`), which Windows moves without activating it.
+  taking the keys (`SW_SHOWNOACTIVATE`). GPUI answers every click on an
+  inactive window with `MA_ACTIVATE`, so `keep_up` puts kennel's own
+  window procedure in front of GPUI's that answers `WM_MOUSEACTIVATE`
+  with `MA_NOACTIVATE`, and adds `WS_EX_NOACTIVATE`, which keeps a drag by
+  the header (`WindowControlArea::Drag`, a caption to Windows) from
+  activating it. It asks for no title bar options: with them GPUI keeps
+  the caption Windows gives a window of GPUI's pop-up style (0, an
+  overlapped one). `keep_up` also turns that style into `WS_POPUP`, so the
+  client area is the whole window and its height is what `mini_height`
+  counts.
 - **Linux**: an ordinary window. On X11 GPUI's pop-up is override-redirect,
   which no window manager can move, so its place could never be yours, and
   Wayland has no way for an app to stay on top at all. The window is

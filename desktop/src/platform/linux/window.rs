@@ -52,6 +52,9 @@ pub fn mini_options(place: crate::placement::Place) -> WindowOptions {
 // Nothing to do: the desktop keeps it where it puts it.
 pub fn keep_up(_: &Window) {}
 
+// Only a Mac has a Dock click to answer.
+pub fn reopen_always() {}
+
 // No system buttons inside kennel's header: the compositor's frame has
 // them, or kennel draws its own in the header (ui/pane.rs).
 pub fn title_inset(_: &Window) -> Pixels {

@@ -338,7 +338,7 @@ const VIEW: [Line; 18] = [
         RUNS,
     ),
     Line::new(
-        "Show or hide the mini window, above other apps",
+        "Show or hide the mini window",
         Keys::Main(&["mini-window"]),
         RUNS,
     ),
@@ -1162,10 +1162,7 @@ mod tests {
                 &["1-9", "n", "r", "a", "delete"],
             ),
             ("Show or hide the sidebar", &["alt+s"]),
-            (
-                "Show or hide the mini window, above other apps",
-                &["alt+shift+m"],
-            ),
+            ("Show or hide the mini window", &["alt+shift+m"]),
             ("Look at the tab's images", &["alt+shift+i"]),
             ("Hide or show sleeping tabs", &["alt+shift+h"]),
             (
