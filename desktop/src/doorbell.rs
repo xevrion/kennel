@@ -416,7 +416,8 @@ impl Resume {
 // Characters that show as nothing or change how the text around them
 // shows: bidi controls, zero-width ones, line and paragraph separators,
 // fillers that draw blank, and tags and variation selectors, both of which
-// can carry text an agent reads and you don't see.
+// can carry text an agent reads and you don't see. The joiner and the two
+// emoji variation selectors are fine where they make an emoji (Run).
 fn hides(c: char) -> bool {
     matches!(
         c as u32,
@@ -447,25 +448,109 @@ fn hides(c: char) -> bool {
 // in a row are ordinary (ệ written as e and two accents); more aren't.
 const MOST_MARKS: usize = 2;
 
-// Whether c shows wrong or not at all: a control, a character that hides
-// (above), or a mark past the second in a row. `marks` counts the run of
-// characters that take no room up to and with c.
-fn hidden(c: char, marks: &mut usize) -> bool {
-    if c.is_control() || hides(c) {
-        *marks = 0;
-        return true;
+const JOINER: char = '\u{200D}';
+const AS_EMOJI: char = '\u{FE0F}';
+const AS_TEXT: char = '\u{FE0E}';
+const KEYCAP: char = '\u{20E3}';
+
+// A picture an emoji sequence is made of: a character Unicode marks
+// Emoji=Yes, other than the digits, # and *, the regional indicators of a
+// flag and the skin tones, which only ever come inside a sequence. No
+// crate in the tree has the Extended_Pictographic property itself; this
+// is the same set for every emoji Unicode lists, and leaves out the
+// unassigned code points and the few non-emoji pictographs that property
+// adds.
+fn pictograph(c: char) -> bool {
+    use unicode_properties::emoji::{UnicodeEmoji, is_regional_indicator};
+    !c.is_ascii() && c.is_emoji_char() && !is_regional_indicator(c) && !skin_tone(c)
+}
+
+fn skin_tone(c: char) -> bool {
+    matches!(c, '\u{1F3FB}'..='\u{1F3FF}')
+}
+
+// What came before, for whether a joiner or a variation selector makes
+// part of an emoji: ❤️ is a heart and FE0F, 👩🏽‍💻 a woman, a skin tone,
+// the joiner and a laptop, 1️⃣ a 1, FE0F and the keycap.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Last {
+    #[default]
+    Other,
+    // A picture with nothing after it yet: a selector or a skin tone may
+    // follow, or a joiner to the next picture.
+    Picture,
+    // A picture with its selector or skin tone: only a joiner may follow.
+    Dressed,
+    // A digit, # or *, which FE0F and the keycap make a key.
+    KeyBase,
+}
+
+// How a run of text stands, for hidden: the characters in a row that took
+// no room, and what the last one was.
+#[derive(Default)]
+struct Run {
+    marks: usize,
+    last: Last,
+}
+
+impl Run {
+    // Whether c, with `next` after it, shows wrong or not at all: a
+    // control, a character that hides (above) outside an emoji sequence,
+    // or a mark past the second in a row.
+    fn hidden(&mut self, c: char, next: Option<char>) -> bool {
+        let in_emoji = match c {
+            AS_EMOJI | AS_TEXT if self.last == Last::Picture => {
+                self.last = Last::Dressed;
+                true
+            }
+            AS_EMOJI if self.last == Last::KeyBase && next == Some(KEYCAP) => {
+                self.last = Last::Other;
+                true
+            }
+            JOINER
+                if matches!(self.last, Last::Picture | Last::Dressed)
+                    && next.is_some_and(pictograph) =>
+            {
+                self.last = Last::Other;
+                true
+            }
+            _ => {
+                self.last = match c {
+                    c if pictograph(c) => Last::Picture,
+                    c if skin_tone(c) && self.last == Last::Picture => Last::Dressed,
+                    '0'..='9' | '#' | '*' => Last::KeyBase,
+                    _ => Last::Other,
+                };
+                false
+            }
+        };
+        if !in_emoji && (c.is_control() || hides(c)) {
+            self.marks = 0;
+            return true;
+        }
+        self.marks = if kennel::text::takes_no_room(c) {
+            self.marks + 1
+        } else {
+            0
+        };
+        self.marks > MOST_MARKS
     }
-    *marks = if kennel::text::takes_no_room(c) {
-        *marks + 1
-    } else {
-        0
-    };
-    *marks > MOST_MARKS
+}
+
+// Each character of text with whether it shows wrong or not at all.
+fn each_hidden(text: &str) -> impl Iterator<Item = (char, bool)> + '_ {
+    let mut run = Run::default();
+    let mut chars = text.chars().peekable();
+    std::iter::from_fn(move || {
+        let c = chars.next()?;
+        Some((c, run.hidden(c, chars.peek().copied())))
+    })
 }
 
 fn first_hidden(text: &str) -> Option<char> {
-    let mut marks = 0;
-    text.chars().find(|&c| hidden(c, &mut marks))
+    each_hidden(text)
+        .find(|&(_, hidden)| hidden)
+        .map(|(c, _)| c)
 }
 
 // Text a tab's program had a hand in that kennel shows in a question
@@ -477,10 +562,48 @@ fn first_hidden(text: &str) -> Option<char> {
 // round, hide or draw over part of the question.
 pub fn shown(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut marks = 0;
-    for c in text.chars() {
-        match hidden(c, &mut marks) {
-            true => out.push_str(&format!("[U+{:04X}]", c as u32)),
+    for (c, hidden) in each_hidden(text) {
+        match hidden {
+            true => out.push_str(&code(c)),
+            false => out.push(c),
+        }
+    }
+    out
+}
+
+fn code(c: char) -> String {
+    format!("[U+{:04X}]", c as u32)
+}
+
+// Characters that look like a double quote, ” above all, which closes the
+// quote kennel puts round a name.
+fn quote_like(c: char) -> bool {
+    matches!(
+        c,
+        '"' | '\u{2BA}'
+            | '\u{2DD}'
+            | '\u{5F4}'
+            | '\u{201C}'..='\u{201F}'
+            | '\u{2033}'
+            | '\u{2036}'
+            | '\u{275D}'
+            | '\u{275E}'
+            | '\u{3003}'
+            | '\u{301D}'..='\u{301F}'
+            | '\u{FF02}'
+            | '\u{1F676}'..='\u{1F678}'
+    )
+}
+
+// A name a tab's program had a hand in, to put between “ and ” in a
+// question: as shown, and with any character that looks like a double
+// quote as its code too, so a name like `api” asks to quit. “x` can't end
+// the quote early and make the rest read as kennel's own words.
+pub fn quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in shown(text).chars() {
+        match quote_like(c) {
+            true => out.push_str(&code(c)),
             false => out.push(c),
         }
     }
@@ -501,12 +624,13 @@ fn unseen(what: &str, c: char) -> String {
 // newlines are fine, and so is a carriage return before a newline.
 fn task_hides(task: &str) -> Result<(), String> {
     let mut chars = task.chars().peekable();
-    let mut marks = 0;
+    let mut run = Run::default();
     while let Some(c) = chars.next() {
-        let fine = matches!(c, '\n' | '\t') || (c == '\r' && chars.peek() == Some(&'\n'));
+        let next = chars.peek().copied();
+        let fine = matches!(c, '\n' | '\t') || (c == '\r' && next == Some('\n'));
         if fine {
-            marks = 0;
-        } else if hidden(c, &mut marks) {
+            run = Run::default();
+        } else if run.hidden(c, next) {
             return Err(unseen("the task", c));
         }
     }
@@ -1238,6 +1362,85 @@ mod tests {
             folder: None,
             task: None,
         }
+    }
+
+    #[test]
+    fn emoji_sequences_pass_and_their_joiners_alone_do_not() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = open(tmp.path());
+        let named = |name: &str| Open {
+            name: Some(name.into()),
+            task: Some(format!("fix the {name} menu")),
+            ..base.clone()
+        };
+        // A heart drawn as emoji, as text, a family, a woman with a skin
+        // tone at a laptop, a heart on fire, the rainbow flag, a keycap,
+        // red hair and a flag of two regional indicators.
+        for fine in [
+            "\u{2764}\u{FE0F}",
+            "\u{2764}\u{FE0E}",
+            "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}",
+            "\u{1F469}\u{1F3FD}\u{200D}\u{1F4BB}",
+            "\u{2764}\u{FE0F}\u{200D}\u{1F525}",
+            "\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}",
+            "1\u{FE0F}\u{20E3}",
+            "\u{1F468}\u{200D}\u{1F9B0}",
+            "\u{1F1EB}\u{1F1F7}",
+        ] {
+            let text = format!("api {fine} fix");
+            assert_eq!(named(&text).check_from_tab(), Ok(()), "{fine:?}");
+            assert_eq!(super::shown(&text), text, "{fine:?}");
+            assert_eq!(first_hidden(&text), None, "{fine:?}");
+        }
+        // The same characters anywhere else: after a letter, a digit
+        // without its keycap, a joiner with no picture on one side, two
+        // selectors on one picture, a selector after a skin tone, the
+        // other variation selectors, and a run of them carrying bytes.
+        for hidden in [
+            "a\u{FE0F}",
+            "a\u{FE0E}",
+            "1\u{FE0F}",
+            "#\u{FE0F}x",
+            "a\u{200D}b",
+            "\u{1F468}\u{200D}b",
+            "a\u{200D}\u{1F468}",
+            "\u{1F468}\u{200D}",
+            "\u{1F468}\u{200D}\u{200D}\u{1F469}",
+            "\u{2764}\u{FE0F}\u{FE0F}",
+            "\u{1F469}\u{1F3FD}\u{FE0F}",
+            "\u{2764}\u{FE00}",
+            "\u{1F600}\u{FE0F}\u{FE0E}\u{FE0F}\u{FE0E}",
+            "\u{1F1EB}\u{200D}\u{1F1F7}",
+        ] {
+            let text = format!("api {hidden} fix");
+            assert!(named(&text).check_from_tab().is_err(), "{hidden:?}");
+            assert!(super::shown(&text).contains("[U+"), "{hidden:?}");
+            let task = Open {
+                task: Some(format!("fix {hidden}")),
+                ..base.clone()
+            };
+            assert!(task.check_from_tab().is_err(), "{hidden:?}");
+        }
+        // A flag drawn with tags stays refused: tags carry text.
+        let england = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+        assert!(named(england).check_from_tab().is_err());
+    }
+
+    #[test]
+    fn a_name_in_quotes_cannot_end_its_quote_early() {
+        assert_eq!(quoted("api fix"), "api fix");
+        assert_eq!(
+            quoted("api\u{201D} asks to quit. \u{201C}x"),
+            "api[U+201D] asks to quit. [U+201C]x"
+        );
+        assert_eq!(quoted("say \"hi\""), "say [U+0022]hi[U+0022]");
+        assert_eq!(quoted("a\u{FF02}b\u{2033}"), "a[U+FF02]b[U+2033]");
+        // Single quotes and apostrophes can't close a double quote.
+        assert_eq!(quoted("the cat\u{2019}s 'api'"), "the cat\u{2019}s 'api'");
+        // What shown codes stays coded, and its codes have no quotes in
+        // them to code again.
+        assert_eq!(quoted("a\u{202E}\u{201D}"), "a[U+202E][U+201D]");
+        assert_eq!(quoted("\u{2764}\u{FE0F}"), "\u{2764}\u{FE0F}");
     }
 
     #[test]

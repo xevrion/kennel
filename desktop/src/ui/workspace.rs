@@ -1427,10 +1427,10 @@ impl Workspace {
                 this.end_peek(cx);
                 this.pick_up_early_key(e, window, cx);
             }))
+            // Not heard while a dialog is up: its scrim blocks the mouse
+            // from everything behind it. A confirm hears its presses itself
+            // (confirm::every_press).
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
-                if let Some(Overlay::Confirm(dialog)) = &mut this.overlay {
-                    dialog.pointer_down(Instant::now());
-                }
                 this.saw_input();
                 this.end_peek(cx);
             }))

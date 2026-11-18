@@ -1698,11 +1698,17 @@ Kept from the original PRD, so new ideas stay small:
       40 spaces, or a character that hides (bidi, zero-width, tags,
       variation selectors) in any field (`Open::check_from_tab`,
       `Resume::check_from_tab`), and for a session outside kennel's and the
-      sidebar folders' accounts (`callers::account_known`). Tested on a Mac: unit tests of judge and
-      the wire, the requests end to end through the real socket, and the
+      sidebar folders' accounts (`callers::account_known`). After the
+      third review: a click is heard by the window itself
+      (`confirm::every_press`), since the scrim keeps it from the
+      workspace's root; a joiner or variation selector inside an emoji
+      passes (`doorbell::Run`); a double quote in a quoted name shows as
+      its code (`doorbell::quoted`). Tested on a Mac: unit tests of judge
+      and the wire, a gpui test window clicking a held question through
+      its scrim, the requests end to end through the real socket, and the
       macOS lookup against a child process with a tab's variables. Still
       to do: try the question (the task box and its "More below" line,
-      the hold reset by typing) on a real screen;
+      the hold reset by typing or a click) on a real screen;
       compile and run the Linux and Windows lookups (`linux/ipc.rs`,
       `windows/ipc.rs`, `process::tab_holding`) with `scripts/check.sh
       --all`, and on Linux check a kennel started from the desktop gets a

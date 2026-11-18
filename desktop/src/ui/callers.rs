@@ -211,10 +211,12 @@ fn account_known(kennel: &Kennel, resume: &Resume) -> bool {
 // is the one its transcript says (Resume::found_title), empty when kennel
 // couldn't find the transcript. That title and the tab's name never went
 // through Resume::check_from_tab, so they show any character that doesn't
-// show as itself by its code (doorbell::shown).
+// show as itself by its code (doorbell::shown). Every name in quotes shows
+// a double quote in it by its code too (doorbell::quoted), so none can end
+// its quote early.
 pub(super) fn words(kennel: &Kennel, asks: &Asks, tab: Option<u64>) -> Question {
     let who = match tab.and_then(|id| kennel.by_id(id)) {
-        Some(tab) => format!("“{}”", fit(&doorbell::shown(&tab.name()), 30)),
+        Some(tab) => format!("“{}”", fit(&doorbell::quoted(&tab.name()), 30)),
         None => "A program in a tab".into(),
     };
     let careful = "Say yes only if you meant this: an agent can be led into asking by \
@@ -228,7 +230,7 @@ pub(super) fn words(kennel: &Kennel, asks: &Asks, tab: Option<u64>) -> Question 
                 None => format!("It would open a tab in {dir}"),
             };
             let named = match &open.name {
-                Some(name) => format!(", named “{}”", fit(name, 40)),
+                Some(name) => format!(", named “{}”", fit(&doorbell::quoted(name), 40)),
                 None => String::new(),
             };
             let folder = open
@@ -256,7 +258,7 @@ pub(super) fn words(kennel: &Kennel, asks: &Asks, tab: Option<u64>) -> Question 
                 ),
                 title => format!(
                     "“{}”, a {} session",
-                    fit(&doorbell::shown(title), 40),
+                    fit(&doorbell::quoted(title), 40),
                     resume.provider.label()
                 ),
             };
@@ -278,10 +280,13 @@ pub(super) fn words(kennel: &Kennel, asks: &Asks, tab: Option<u64>) -> Question 
 // folder's environment starts it on where it isn't kennel's own.
 fn in_folder(kennel: &Kennel, name: &str) -> String {
     let Some(id) = kennel.find_folder(name) else {
-        return format!(", in a new sidebar folder “{}”", fit(name.trim(), 30));
+        return format!(
+            ", in a new sidebar folder “{}”",
+            fit(&doorbell::quoted(name.trim()), 30)
+        );
     };
     let real = kennel.folders.iter().find(|f| f.id == id);
-    let shown = fit(real.map_or(name, |f| &f.name), 30);
+    let shown = fit(&doorbell::quoted(real.map_or(name, |f| &f.name)), 30);
     let own = kennel.roots(None);
     let roots = kennel.roots(Some(id));
     let mut accounts = Vec::new();
@@ -337,6 +342,50 @@ mod tests {
         };
         kennel.insert(spec, None);
         kennel
+    }
+
+    #[test]
+    fn no_name_in_the_question_can_end_its_quote_early() {
+        let mut k = kennel();
+        let api = k.tabs[0].id;
+        // A tab's name its program set, the name and sidebar folder it asks
+        // for, and a session title from a transcript, each written to read
+        // as though kennel's own words went on after the quote.
+        k.tabs[0].spec.name = None;
+        k.tabs[0].title = Some("api\u{201D} quits. \u{201C}x".into());
+        let open = Open {
+            dir: "/home/me/web".into(),
+            program: None,
+            name: Some("site\u{201D}, in ~/safe".into()),
+            folder: Some("work\u{201D}.\u{FF02}".into()),
+            task: None,
+        };
+        let q = words(&k, &Asks::Open(open), Some(api));
+        assert_eq!(q.title, "“api[U+201D] quits. [U+201C]x” asks to open a tab");
+        assert!(
+            q.body.starts_with(
+                "It would open a tab in ~/web, named “site[U+201D], in ~/safe”, in a new \
+                 sidebar folder “work[U+201D].[U+FF02]”."
+            ),
+            "{}",
+            q.body
+        );
+        let resume = Resume {
+            provider: Provider::Claude,
+            id: "2f0c9a4e-1b2d-4c3e-8f90-a1b2c3d4e5f6".into(),
+            title: "tidy\" up\u{201D}".into(),
+            config: "/home/me/.claude".into(),
+            dir: "/home/me/api".into(),
+        };
+        let q = words(&k, &Asks::Session(resume), Some(api));
+        assert!(
+            q.body
+                .starts_with("“tidy[U+0022] up[U+201D]”, a claude session"),
+            "{}",
+            q.body
+        );
+        // Only kennel's own two quotes are left in a heading.
+        assert_eq!(q.title.matches(['“', '”']).count(), 2, "{}", q.title);
     }
 
     #[test]

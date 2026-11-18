@@ -241,7 +241,7 @@ impl ConfirmDialog {
             }
             Confirm::OpenLive(session) => Wording {
                 quoted: None,
-                title: format!("Open “{}”?", fit(&doorbell::shown(&session.title), 30)),
+                title: format!("Open “{}”?", fit(&doorbell::quoted(&session.title), 30)),
                 // A session asked for by `why --open` whose transcript
                 // kennel couldn't find (doorbell::Resume::session).
                 body: if session.path.as_os_str().is_empty() {
@@ -262,7 +262,7 @@ impl ConfirmDialog {
             // Saying yes risks nothing: the original is only read.
             Confirm::ForkLive(session) => Wording {
                 quoted: None,
-                title: format!("Fork “{}”?", fit(&doorbell::shown(&session.title), 30)),
+                title: format!("Fork “{}”?", fit(&doorbell::quoted(&session.title), 30)),
                 body: format!(
                     "This session was active in the last {} minutes, probably in another \
                      terminal. The fork starts from what it has written so far, which may \
@@ -274,7 +274,7 @@ impl ConfirmDialog {
             },
             Confirm::OpenElsewhere(session, holder) => Wording {
                 quoted: None,
-                title: format!("Open “{}”?", fit(&doorbell::shown(&session.title), 30)),
+                title: format!("Open “{}”?", fit(&doorbell::quoted(&session.title), 30)),
                 body: format!(
                     "{} Two programs on one session can corrupt it, so quit it there first.",
                     super::elsewhere::who_may_hold(holder, session, &kennel.home)
@@ -407,6 +407,28 @@ fn size_of(text: &str) -> String {
     format!("{lines}, {bytes}")
 }
 
+// Calls on_press for every mouse button that goes down in the window
+// while this is drawn, whatever is under the pointer. A listener on an
+// element hears a press only where nothing above it blocks the mouse, and
+// the scrim under a dialog blocks it from all of the window behind, so a
+// listener on the workspace's root never hears a click while a dialog is
+// up. This one is the window's own, heard in the capture phase, before
+// any button acts on the press.
+fn every_press(on_press: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |_, _, window, _| {
+            window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture {
+                    on_press(window, cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
+}
+
 fn reopens() -> String {
     let ways: Vec<String> = ["reopen-tab", "open-session"]
         .into_iter()
@@ -501,7 +523,18 @@ impl Workspace {
                         .child(line.to_string())
                 }))
         });
+        // Every press in the window, on the dialog, its scrim or anything
+        // else, judged and restarting the hold like a key (every_press).
+        let workspace = cx.weak_entity();
+        let presses = every_press(move |_, cx| {
+            let _ = workspace.update(cx, |this, _| {
+                if let Some(Overlay::Confirm(dialog)) = &mut this.overlay {
+                    dialog.pointer_down(Instant::now());
+                }
+            });
+        });
         dialog_body(copy.title, None, &t)
+            .child(presses)
             .child(prose(&copy.body, Type::Small, t.text_secondary, &t).mt(px(S6)))
             .children(quoted)
             .children(caption)
@@ -520,7 +553,12 @@ impl Workspace {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::{ConfirmDialog, HOLD, Loss, lands_on_yes, size_of};
+    use gpui_kit::{
+        Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
+        StatefulInteractiveElement, Styled, TestApp, Window, div, point, px,
+    };
+
+    use super::{ConfirmDialog, HOLD, Loss, every_press, lands_on_yes, size_of};
     use crate::app::Confirm;
 
     fn held_quit() -> ConfirmDialog {
@@ -633,6 +671,102 @@ mod tests {
             live.title
         );
         assert_eq!(crate::doorbell::shown(&live.title), live.title);
+    }
+
+    // A stand-in for a held question on screen, built the way overlay.rs
+    // builds one: the window's root listens for presses as the workspace's
+    // does, a scrim over all of it blocks the mouse, and the dialog on the
+    // scrim holds every_press and a yes button that answers only once
+    // settled, as Workspace::answer does.
+    struct Probe {
+        dialog: ConfirmDialog,
+        root_heard: usize,
+        answered: usize,
+        refused: usize,
+    }
+
+    impl Render for Probe {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Probe>) -> impl IntoElement {
+            let me = cx.weak_entity();
+            let presses = every_press(move |_, cx| {
+                let _ = me.update(cx, |this, _| this.dialog.pointer_down(Instant::now()));
+            });
+            let yes = div()
+                .id("yes")
+                .size_full()
+                .on_click(cx.listener(|this, _, _, _| match this.dialog.settled() {
+                    true => this.answered += 1,
+                    false => this.refused += 1,
+                }));
+            let dialog = div()
+                .id("dialog")
+                .absolute()
+                .top(px(100.))
+                .left(px(100.))
+                .w(px(200.))
+                .h(px(100.))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(presses)
+                .child(yes);
+            let scrim = div()
+                .id("scrim")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(dialog);
+            div()
+                .size_full()
+                .capture_any_mouse_down(cx.listener(|this, _, _, _| this.root_heard += 1))
+                .child(scrim)
+        }
+    }
+
+    #[test]
+    fn a_click_on_a_held_question_is_heard_through_its_scrim() {
+        let mut app = TestApp::new();
+        let mut window = app.open_window(|_, _| Probe {
+            dialog: held_quit(),
+            root_heard: 0,
+            answered: 0,
+            refused: 0,
+        });
+        window.draw();
+        let on_yes = point(px(150.), px(150.));
+        let on_scrim = point(px(20.), px(20.));
+        // Just drawn: a click on yes is early and answers nothing.
+        window.update(|probe, _, _| probe.dialog.drawn(Instant::now()));
+        window.simulate_click(on_yes, MouseButton::Left);
+        window.draw();
+        // Up for a while and nothing pressed since: the click answers.
+        window.update(|probe, _, _| {
+            probe.dialog.hold = Some(super::Hold {
+                drawn: Some(Instant::now() - 2 * HOLD),
+                last_input: None,
+                early: true,
+            });
+        });
+        window.simulate_click(on_yes, MouseButton::Left);
+        window.draw();
+        // A click on the scrim, then one on yes right after: the first
+        // starts the hold again, so the second answers nothing.
+        window.update(|probe, _, _| {
+            probe.dialog.hold = Some(super::Hold {
+                drawn: Some(Instant::now() - 2 * HOLD),
+                last_input: None,
+                early: true,
+            });
+        });
+        window.simulate_mouse_down(on_scrim, MouseButton::Left);
+        window.simulate_mouse_up(on_scrim, MouseButton::Left);
+        window.draw();
+        window.simulate_click(on_yes, MouseButton::Left);
+        let (root_heard, answered, refused) =
+            window.read(|probe, _| (probe.root_heard, probe.answered, probe.refused));
+        assert_eq!((answered, refused), (1, 2));
+        // The root, behind the scrim, heard none of the four presses: what
+        // the workspace's own listener missed.
+        assert_eq!(root_heard, 0);
     }
 
     #[test]

@@ -671,24 +671,26 @@ The first release. Everything below is new.
   under the task its size, saying so when part of it is below the box. A tab's request is
   refused when its task has more than two blank lines in a row or a run of more than 40
   spaces, when any field it sends has a character that shows as nothing or turns text round
-  (bidi controls, zero-width characters, tags, variation selectors) or more than two marks
-  piled on one letter, and when a session is in a folder that is neither kennel's own
-  account nor a sidebar folder's. The session title from the transcript and the asking
-  tab's name, both of which a program can write, show any such character as its code
-  ("[U+202E]") instead, and so does the "Open anyway" question that can follow a yes. The question starts on "Don't open",
-  takes no yes and no move of the focus until it has been on screen for a second and no key
-  or click has gone down for a second, and `y` doesn't answer it; one question at a time,
-  and none from a tab for a minute after you said no. `quit` from a tab is refused,
-  and a `quit` from anywhere, `--force` included, now asks in the window while tabs run,
-  held the same way and not answered by `y` either, since a program can ask the system
-  to start a command kennel can't tie to its tabs (`launchctl submit`, `systemd-run`, a
-  scheduled task). Such a command can still open a tab without asking. A claude tab's usage
-  reports count only for the running claude tab whose secret (`KENNEL_TAB_TOKEN`) they
-  carry, on the account it was started on, and the secret is forgotten when the run ends;
-  any program running as you can still read it from that tab's environment. Your own
-  `KENNEL_STATE_DIR` or `KENNEL_JOBS` no longer makes a terminal count as a tab. Bringing
-  the window up and `tabs`, `waiting` and `events` work from tabs as before. Tried on a Mac;
-  Linux and Windows are in testing.
+  (bidi controls, zero-width characters, tags, variation selectors, though not the joiner
+  and variation selector inside an emoji like ❤️ or 👩‍💻) or more than two marks piled on one
+  letter, and when a session is in a folder that is neither kennel's own account nor a
+  sidebar folder's. The session title from the transcript and the asking tab's name, both of
+  which a program can write, show any such character as its code ("[U+202E]") instead, and
+  so does the "Open anyway" question that can follow a yes. A double quote in a name the
+  question quotes shows as its code too, so the name can't end its quote early. The question
+  starts on "Don't open", takes no yes and no move of the focus until it has been on screen
+  for a second and no key or click has gone down for a second (a click on the question or
+  around it counts), and `y` doesn't answer it; one question at a time, and none from a tab
+  for a minute after you said no. `quit` from a tab is refused, and a `quit` from anywhere,
+  `--force` included, now asks in the window while tabs run, held the same way and not
+  answered by `y` either, since a program can ask the system to start a command kennel can't
+  tie to its tabs (`launchctl submit`, `systemd-run`, a scheduled task). Such a command can
+  still open a tab without asking. A claude tab's usage reports count only for the running
+  claude tab whose secret (`KENNEL_TAB_TOKEN`) they carry, on the account it was started on,
+  and the secret is forgotten when the run ends; any program running as you can still read
+  it from that tab's environment. Your own `KENNEL_STATE_DIR` or `KENNEL_JOBS` no longer
+  makes a terminal count as a tab. Bringing the window up and `tabs`, `waiting` and `events`
+  work from tabs as before. Tried on a Mac; Linux and Windows are in testing.
 - A file a link names opens in a terminal editor with its name handed to the editor as it
   is, never typed into a shell, so a name made to look like a command can't run one. On
   Windows, where it is typed, and for files dropped on a tab, the name is quoted the way
