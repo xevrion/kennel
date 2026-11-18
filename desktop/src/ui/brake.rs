@@ -137,6 +137,9 @@ pub struct Watch {
     // Every session each tab ran while kennel was up, newest last: /clear
     // moves a tab to a new one, and what it spent before still counts.
     ran: HashMap<u64, Vec<String>>,
+    // Tabs whose sessions from before their /clears were looked for since
+    // kennel started (earlier_in_window), once each.
+    looked_back: HashSet<u64>,
     // Each tab whose session is failing the same call: which run, and in
     // how many turns so far (kennel::calls).
     loops: HashMap<u64, Looping>,
@@ -168,6 +171,7 @@ impl Default for Watch {
             alerted: HashSet::new(),
             stopping: HashMap::new(),
             ran: HashMap::new(),
+            looked_back: HashSet::new(),
             loops: HashMap::new(),
             pace: HashMap::new(),
             seen: HashMap::new(),
@@ -254,6 +258,47 @@ fn claim(ran: &mut HashMap<u64, Vec<String>>, id: u64, session: &str, live: &Has
         }
     }
     remember(ran.entry(id).or_default(), session);
+}
+
+// The sessions a claude tab running `session` went through before its
+// /clears (launch::claude_earlier), oldest first, that claude wrote to in
+// the 5-hour window before `now`: what the tab spent before a restart, which
+// `ran` alone forgets. Reads transcripts, so off the UI thread.
+fn earlier_in_window(roots: &Roots, session: &str, now: i64) -> Vec<String> {
+    let since = now - FIVE_HOURS;
+    let written = |id: &String| -> bool {
+        let Some(path) = launch::claude_transcript(roots, id) else {
+            return false;
+        };
+        let at = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        at.and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+            .is_some_and(|at| at.as_secs() as i64 >= since)
+    };
+    let mut earlier: Vec<String> = launch::claude_earlier(roots, session)
+        .into_iter()
+        .take_while(written)
+        .collect();
+    earlier.reverse();
+    earlier
+}
+
+// Puts the sessions tab `id` ran before kennel started (`earlier`, oldest
+// first) ahead of the ones it ran since, so its share counts them. One
+// another tab ran since is that tab's, and stays so (claim).
+fn seed_earlier(ran: &mut HashMap<u64, Vec<String>>, id: u64, earlier: Vec<String>) {
+    let taken: HashSet<String> = ran
+        .iter()
+        .filter(|(other, _)| **other != id)
+        .flat_map(|(_, sessions)| sessions.iter().cloned())
+        .collect();
+    let list = ran.entry(id).or_default();
+    let mut seeded: Vec<String> = earlier
+        .into_iter()
+        .filter(|s| !taken.contains(s) && !list.contains(s))
+        .collect();
+    seeded.append(list);
+    let skip = seeded.len().saturating_sub(RAN_KEPT);
+    *list = seeded.split_off(skip);
 }
 
 // Whether a look wanted this often should take the place of the ticker
@@ -529,6 +574,7 @@ impl Workspace {
             return;
         }
         self.note_sessions();
+        self.look_back(cx);
         let asks = self.asks(span);
         if asks.is_empty() {
             return;
@@ -601,6 +647,54 @@ impl Workspace {
         for (id, session) in now {
             claim(&mut self.watch.ran, id, &session, &live);
         }
+    }
+
+    // Each claude tab's sessions from before its /clears that may have
+    // spent in the window, looked for once per tab since kennel started:
+    // without them a tab that ran /clear before a restart would count from
+    // zero, and its brake let it spend its share again. Codex writes no
+    // record of a /new, so its tabs count from the restart.
+    fn look_back(&mut self, cx: &mut Context<Workspace>) {
+        let looks: Vec<(u64, Roots, String)> = self
+            .kennel
+            .tabs
+            .iter()
+            .filter(|tab| tab.spec.agent.is_none() && tab.spec.provider == Provider::Claude)
+            .filter(|tab| !self.watch.looked_back.contains(&tab.id))
+            .filter_map(|tab| {
+                let session = tab.spec.session.clone()?;
+                Some((
+                    tab.id,
+                    self.kennel.roots(tab.spec.folder.as_deref()),
+                    session,
+                ))
+            })
+            .collect();
+        if looks.is_empty() {
+            return;
+        }
+        self.watch
+            .looked_back
+            .extend(looks.iter().map(|(id, _, _)| *id));
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_spawn(async move {
+                    let now = usage::now();
+                    looks
+                        .into_iter()
+                        .map(|(id, roots, session)| (id, earlier_in_window(&roots, &session, now)))
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = this.update(cx, |this, _| {
+                for (id, earlier) in found {
+                    if !earlier.is_empty() && this.kennel.by_id(id).is_some() {
+                        seed_earlier(&mut this.watch.ran, id, earlier);
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     // One ask per account that has a claude or codex tab.
@@ -1162,8 +1256,9 @@ fn run_id(path: &Path, began: u64) -> u64 {
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
-        Ask, FIVE, FIVE_HOURS, FRESH, Limits, RAN_KEPT, Shares, WEEK, WEEKLY, claim, fresh_used,
-        full_windows, read, remember, sooner, window, window_words,
+        Ask, FIVE, FIVE_HOURS, FRESH, Limits, RAN_KEPT, Shares, WEEK, WEEKLY, claim,
+        earlier_in_window, fresh_used, full_windows, read, remember, seed_earlier, sooner, window,
+        window_words,
     };
     use crate::brake;
     use crate::prefs;
@@ -1172,6 +1267,75 @@ mod tests {
     use std::collections::{HashMap, HashSet};
     use std::sync::Mutex;
     use std::time::Duration;
+
+    const A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+    const B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
+    const C: &str = "cccccccc-0000-4000-8000-000000000003";
+
+    // A tab that ran A, then /clear into B, then /clear into C, before
+    // kennel started again: claude's continued-in records in a fake home,
+    // A written to six hours ago.
+    fn cleared_twice(home: &std::path::Path, now: i64) {
+        let dir = home.join(".claude/projects/-home-me-proj");
+        std::fs::create_dir_all(&dir).unwrap();
+        let cont = |old: &str, new: &str| {
+            format!(
+                r#"{{"type":"continued-in","sessionId":"{old}","continuedInSessionId":"{new}"}}"#
+            ) + "\n"
+        };
+        let user = |id: &str| {
+            format!(
+                r#"{{"type":"user","sessionId":"{id}","message":{{"role":"user","content":"hi"}}}}"#
+            ) + "\n"
+        };
+        for (id, text, ago) in [
+            (A, user(A) + &cont(A, B), 6 * 3600),
+            (B, user(B) + &cont(B, C), 3600),
+            (C, user(C), 60),
+        ] {
+            let path = dir.join(format!("{id}.jsonl"));
+            std::fs::write(&path, text).unwrap();
+            let at = std::time::UNIX_EPOCH + Duration::from_secs((now - ago) as u64);
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(at).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_tab_that_cleared_before_a_restart_still_counts_what_it_spent() {
+        let home = tempfile::tempdir().unwrap();
+        let now = 2_000_000_000;
+        cleared_twice(home.path(), now);
+        let roots = kennel::launch::Roots::home(home.path());
+        // B was written to in the window; A only before it, so it spent
+        // nothing there and is left to whoever resumes it.
+        assert_eq!(earlier_in_window(&roots, C, now), [B]);
+        assert_eq!(
+            earlier_in_window(&roots, C, now + 4 * 3600 + 1800),
+            Vec::<String>::new()
+        );
+        assert!(earlier_in_window(&roots, A, now).is_empty());
+
+        // After the restart kennel only knows C, the session the tab runs.
+        let mut ran: HashMap<u64, Vec<String>> = HashMap::from([(7, vec![C.to_string()])]);
+        seed_earlier(&mut ran, 7, earlier_in_window(&roots, C, now));
+        assert_eq!(ran[&7], [B, C]);
+        // Looked again, nothing is counted twice.
+        seed_earlier(&mut ran, 7, vec![B.to_string()]);
+        assert_eq!(ran[&7], [B, C]);
+        // A session another tab ran since stays that tab's.
+        let mut ran: HashMap<u64, Vec<String>> =
+            HashMap::from([(7, vec![C.to_string()]), (8, vec![B.to_string()])]);
+        seed_earlier(&mut ran, 7, vec![A.to_string(), B.to_string()]);
+        assert_eq!(ran[&7], [A, C]);
+        assert_eq!(ran[&8], [B]);
+        // Never more than RAN_KEPT, the newest kept.
+        let mut ran: HashMap<u64, Vec<String>> = HashMap::from([(1, vec!["now".to_string()])]);
+        let many: Vec<String> = (0..RAN_KEPT + 4).map(|i| format!("s{i}")).collect();
+        seed_earlier(&mut ran, 1, many);
+        assert_eq!(ran[&1].len(), RAN_KEPT);
+        assert_eq!(ran[&1].last().map(String::as_str), Some("now"));
+    }
 
     #[test]
     fn shares_from_a_window_that_started_over_show_nothing() {

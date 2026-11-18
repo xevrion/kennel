@@ -744,3 +744,7 @@ The first release. Everything below is new.
   folder's tabs work no longer joins that folder and the account its variables set: it goes
   in the folder whose tabs work closest to it, or in none. Not yet checked on the real
   screen.
+- A claude tab's share of your 5-hour window still counts the sessions it left with `/clear`
+  after kennel starts again, read from the record claude writes into the old transcript, so
+  its brake no longer lets it spend its share twice. Nothing new is stored. A codex tab's
+  sessions from before the restart still aren't counted.

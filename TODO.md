@@ -112,8 +112,9 @@ The three:
    Left: Windows and macOS testers, a real claude and codex run (esc as
    their stop key is from their own UIs, not tried here), the screen lock
    on macOS and Windows, a fork that copied all of its original (both
-   start at the same call, so the first read keeps the turns), and a tab's
-   sessions from before kennel last started, which are not counted.
+   start at the same call, so the first read keeps the turns), and a codex
+   tab's sessions from before kennel last started, which are not counted
+   (a claude tab's are, from claude's continued-in records).
    It looks ahead since 2026-11-15 (`src/calls.rs`, `brake::Pace`): the
    meter and the popover say when the 5-hour window runs out at the pace
    the account's percentage grew at in the last 15 minutes (shown only,

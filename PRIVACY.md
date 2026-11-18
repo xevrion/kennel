@@ -232,6 +232,9 @@ belong to Claude and Codex.
   weekly windows and for the brakes: the usage numbers on every Claude assistant message and
   every Codex token count (with the rate limit percentages Codex writes next to them), and
   the model each message or Codex turn names, from the transcripts written in those windows.
+  For a claude tab it also reads the end of each transcript in its project's folder, once
+  per tab after kennel starts, for the record claude leaves when `/clear` moves on to a new
+  session, so the sessions the tab ran before count; only their ids are kept, in memory.
   Only the counts, their times and those models are kept, in
   memory, until kennel quits. For the forecast, kennel keeps the 5-hour percentages the
   account reported in the last 15 minutes, with their times, in memory.
