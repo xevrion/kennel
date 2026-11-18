@@ -158,6 +158,8 @@ pub struct Workspace {
     // there is no bus to reach.
     pub(super) bus: Option<notify::Bus>,
     pub(super) shown: notify::Shown,
+    // When the sound last played, so tabs finishing together play it once.
+    pub(super) chimes: notify::Chimes,
     // The "kennel is still running" notification while it is up, else 0.
     pub(super) running_note: u32,
     // The tab whose terminal the pane drew last, to tell when another one
@@ -394,6 +396,7 @@ impl Workspace {
             opened: 0,
             bus: None,
             shown: notify::Shown::default(),
+            chimes: notify::Chimes::default(),
             running_note: 0,
             in_pane: None,
             panes: Default::default(),
@@ -737,6 +740,10 @@ impl Workspace {
 
     pub(super) fn has_window(&self) -> bool {
         self.window.is_some()
+    }
+
+    pub(super) fn window_handle(&self) -> Option<WindowHandle<Workspace>> {
+        self.window
     }
 
     pub(super) fn window_active(&self, cx: &mut App) -> bool {

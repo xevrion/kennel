@@ -57,6 +57,26 @@ pub unsafe fn tell(receiver: Id, selector: &CStr, argument: Id) {
     }
 }
 
+// `[NSString stringWithUTF8String:text]`: an autoreleased string, or null
+// when Foundation isn't there.
+pub fn string(text: &CStr) -> Id {
+    let class = class(c"NSString");
+    if class.is_null() {
+        return std::ptr::null_mut();
+    }
+    type Message = unsafe extern "C" fn(Id, Id, *const c_char) -> Id;
+    // SAFETY: stringWithUTF8String: takes a NUL-terminated UTF-8 string and
+    // returns an object.
+    unsafe {
+        let message = std::mem::transmute::<unsafe extern "C" fn(), Message>(objc_msgSend);
+        message(
+            class,
+            sel_registerName(c"stringWithUTF8String:".as_ptr()),
+            text.as_ptr(),
+        )
+    }
+}
+
 // `[NSApplication sharedApplication]`, the one application object, or null
 // when AppKit isn't there.
 pub fn application() -> Id {

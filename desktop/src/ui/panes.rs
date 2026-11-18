@@ -1169,7 +1169,7 @@ mod tests {
 
     // The lines that hook the panes into gpui, which no test can drive
     // without a window. The decisions are Kennel's and tested in app.rs
-    // (ring_holder, tabs_in_sight, close_pane_of), tabs.rs (finish_seen)
+    // (ring_holder, tabs_in_sight, close_pane_of), tabs.rs (tab_in_sight)
     // and above (press_takes_keys).
     #[test]
     fn the_panes_are_wired_to_what_decides_for_them() {
@@ -1233,7 +1233,7 @@ mod tests {
         let tabs = read("tabs.rs");
         assert!(
             body(&tabs, "pub(super) fn send_news(")
-                .contains("if finish_seen(&self.kennel, id, focused, news)")
+                .contains("in_sight: tab_in_sight(&self.kennel, id),")
         );
     }
 }

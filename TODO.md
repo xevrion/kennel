@@ -402,9 +402,6 @@ commit once it lands and is tried on a real screen.
       counts only kennel's own keys on Linux and Windows (`power::idle`
       returns None there: GNOME's idle monitor and `GetLastInputInfo` are
       the way, each to be built and tried on one).
-- [ ] **Sound and dock badge** (S): `feature-sound-badge` failed review;
-      rebase it onto `send_news`, and its Linux and Windows code has never
-      been compiled.
 - [ ] **Linux and Windows compile everything from 2026-11-15 and 16** (S):
       `scripts/check.sh --all` on Linux; a lot of platform code went in from
       a Mac and has only been type-checked for macOS.
@@ -1339,8 +1336,6 @@ Small things that make a new user's first day better.
       workspace in a test (the quiet timer, a click counting as an answer,
       and `on_terminal` calling `Queue::heard` and `undo::turn_copy`; those
       two decisions are tested on their own).
-- [ ] **Count on the app icon** (S): See '2 need you' on the dock or taskbar
-      while the window is closed.
 - [ ] **No 'done' during a background build** (S): No false 'finished' while
       the agent's background test run is still going.
 - [ ] **Background agent count** (S): See '+2 agents' when Claude runs
@@ -1423,8 +1418,6 @@ before it is built.
       launch checklist.
 - [ ] **Toasts for background tabs** (S): Notice a tab that needs you even
       while kennel itself is in front.
-- [ ] **Sound on finish or waiting** (M): Hear when an agent is done, even
-      with the window buried.
 - [ ] **Mute per folder or tab, quiet hours** (M): Silence one noisy folder
       without turning every notification off.
 - [x] **Snooze a tab** (M): Hide a tab from alt+u and notifications until a
@@ -1709,6 +1702,26 @@ Kept from the original PRD, so new ideas stay small:
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
 ## Done
+
+- [x] **Sound and the count on the app icon** rebuilt on `redo-sound-badge`
+      (2026-11-18) after `feature-sound-badge` failed review. The sound goes
+      through `send_news` (`notify::say`), so the settings, the snooze, the
+      5 second gap and focus decide it as they do a notification, and no
+      tab on screen in a focused window plays it; `notify::Chimes` plays
+      one for tabs finishing together. Off by default. Quiet while Windows
+      is in quiet time or a presentation (`SHQueryUserNotificationState`)
+      and while a Linux notification server says it is inhibited or
+      GNOME's banners are off; macOS has no public Focus state. The count
+      (`ui/badge.rs`) is the tray's waiting tabs: a Dock badge, a flashing
+      taskbar button, the Unity launcher entry signal on the session bus
+      notifications already use. Linux and Windows type-check and pass
+      clippy from a Mac (cross `cargo clippy` with stub C headers and
+      pkg-config). Still needs a real screen: hear the sound on each
+      system, see the Dock badge on kennel.app, the flash on a Windows
+      taskbar, a number in a Linux dock, and check Do Not Disturb holds the
+      sound on KDE, GNOME and Windows. Still open: a number on the Windows
+      taskbar (an overlay icon per count), a sound of your own choosing,
+      and Focus on macOS.
 
 - [x] **`critique-fix-0` rebuilt** on `redo-critique-fix-0` (2026-11-18), on
       top of split view, workspaces and the account labels, each fix with a

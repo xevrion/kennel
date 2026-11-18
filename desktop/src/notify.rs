@@ -12,6 +12,8 @@ use crate::platform::{SYSTEM, System};
 // A tab that keeps flipping between working and idle gets one notification in
 // this long, not one per flip.
 const GAP: Duration = Duration::from_secs(5);
+// Several tabs finishing in the same moment play one sound, not a burst.
+const CHIME_GAP: Duration = Duration::from_secs(2);
 
 // What a tab's agent did that is worth telling you about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +43,80 @@ impl News {
             News::Runaway => format!("{who} passed its memory or CPU warning"),
             News::Printed => format!("{who} printed what you watched for"),
         }
+    }
+
+    // Whether the sound setting plays for it: a turn over, or a wait on you
+    // and its reminder. The brake, runaway and watch notices say so in words.
+    fn chimes(self) -> bool {
+        matches!(self, News::Finished | News::Waiting | News::StillWaiting)
+    }
+}
+
+// What decides whether a piece of news about a tab is said, and how.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Moment {
+    // The notify setting, and whether kennel reaches the system's
+    // notifications at all.
+    pub notify: bool,
+    // The sound setting.
+    pub sound: bool,
+    // The tab is the open one.
+    pub active: bool,
+    // The tab is drawn on screen: the open one, or in another pane.
+    pub in_sight: bool,
+    // kennel's window has focus.
+    pub focused: bool,
+    pub snoozed: bool,
+}
+
+// What one piece of news does: a notification, the system's alert sound,
+// both, or neither.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Say {
+    pub notify: bool,
+    pub chime: bool,
+}
+
+impl Say {
+    pub fn any(self) -> bool {
+        self.notify || self.chime
+    }
+}
+
+// A notification goes for a tab you are not looking at (the open one while
+// the window has focus), but not for a finish you saw happen in a pane on screen. A snoozed tab
+// keeps quiet but for its brake, its runaway warning and a watch you set.
+// The sound is stricter: only for a finish or a wait, never for a tab on
+// screen while kennel has focus, in any pane, and never for a snoozed tab.
+pub fn say(news: News, at: Moment) -> Say {
+    let loud = !at.snoozed || matches!(news, News::Braked | News::Runaway | News::Printed);
+    // One that waits in a pane on screen still needs your keys, so it
+    // notifies; one that finished there did it in front of you.
+    let seen_finishing = at.focused && at.in_sight && news == News::Finished;
+    Say {
+        notify: at.notify && !(at.focused && at.active) && !seen_finishing && loud,
+        chime: at.sound && news.chimes() && !at.snoozed && !(at.focused && at.in_sight),
+    }
+}
+
+// Holds the sound back for CHIME_GAP after it last played, whichever tab
+// it was for. Shown::claim has already held back a repeat of one tab's news.
+#[derive(Default)]
+pub struct Chimes {
+    last: Option<Instant>,
+}
+
+impl Chimes {
+    // Whether the sound plays now; saying yes starts the gap.
+    pub fn ring(&mut self, now: Instant) -> bool {
+        if self
+            .last
+            .is_some_and(|last| now.saturating_duration_since(last) < CHIME_GAP)
+        {
+            return false;
+        }
+        self.last = Some(now);
+        true
     }
 }
 
@@ -92,12 +168,6 @@ pub fn still_running(tabs: usize, tray: bool, quit_key: Option<&str>) -> String 
         (false, None) => "and quit from its sidebar".to_string(),
     };
     format!("{tabs} going. Click here or open kennel again to see them, {quit}")
-}
-
-// You are looking at a tab when it is the active one and the window has
-// focus; news from any other tab is worth a notification.
-pub fn wanted(enabled: bool, tab: u64, active: Option<u64>, focused: bool) -> bool {
-    enabled && !(focused && active == Some(tab))
 }
 
 // Each tab's notification on screen, so the next one replaces it instead of
@@ -249,12 +319,138 @@ mod tests {
         assert_eq!(shown.claim(2, News::Waiting, now), Some(0));
     }
 
+    // Kennel in front on another tab, with notifications and sound on.
+    const ELSEWHERE: Moment = Moment {
+        notify: true,
+        sound: true,
+        active: false,
+        in_sight: false,
+        focused: true,
+        snoozed: false,
+    };
+    const BOTH: Say = Say {
+        notify: true,
+        chime: true,
+    };
+    const WORDS: Say = Say {
+        notify: true,
+        chime: false,
+    };
+    const CHIME: Say = Say {
+        notify: false,
+        chime: true,
+    };
+    const NOTHING: Say = Say {
+        notify: false,
+        chime: false,
+    };
+
     #[test]
-    fn only_the_tab_in_front_of_you_stays_quiet() {
-        assert!(!wanted(true, 1, Some(1), true));
-        assert!(wanted(true, 1, Some(1), false));
-        assert!(wanted(true, 2, Some(1), true));
-        assert!(!wanted(false, 2, Some(1), false));
+    fn a_finish_or_a_wait_in_another_tab_plays_the_sound_with_its_notification() {
+        assert_eq!(say(News::Finished, ELSEWHERE), BOTH);
+        assert_eq!(say(News::Waiting, ELSEWHERE), BOTH);
+        assert_eq!(say(News::StillWaiting, ELSEWHERE), BOTH);
+        // The sound is off by default, and then only the words go.
+        let quiet = Moment {
+            sound: false,
+            ..ELSEWHERE
+        };
+        assert_eq!(say(News::Finished, quiet), WORDS);
+    }
+
+    #[test]
+    fn the_sound_plays_with_notifications_off() {
+        let off = Moment {
+            notify: false,
+            ..ELSEWHERE
+        };
+        assert_eq!(say(News::Waiting, off), CHIME);
+        assert!(say(News::Finished, off).any());
+        let neither = Moment {
+            sound: false,
+            ..off
+        };
+        assert!(!say(News::Finished, neither).any());
+    }
+
+    #[test]
+    fn the_tab_in_front_of_you_plays_no_sound() {
+        let open = Moment {
+            active: true,
+            in_sight: true,
+            ..ELSEWHERE
+        };
+        assert_eq!(say(News::Waiting, open), NOTHING);
+        assert_eq!(say(News::Finished, open), NOTHING);
+        // In another pane on screen: a wait still notifies, since it needs
+        // your keys, but you see it, so nothing plays.
+        let beside = Moment {
+            in_sight: true,
+            ..ELSEWHERE
+        };
+        assert_eq!(say(News::Waiting, beside), WORDS);
+        assert_eq!(say(News::Finished, beside), NOTHING);
+        // On screen but with kennel behind, or in a pane hidden by zoom, a
+        // finish is news.
+        let unfocused = Moment {
+            focused: false,
+            ..beside
+        };
+        assert_eq!(say(News::Finished, unfocused), BOTH);
+        assert_eq!(say(News::Finished, ELSEWHERE), BOTH);
+        // With notifications off as well, nothing at all.
+        let off = Moment {
+            notify: false,
+            ..open
+        };
+        assert_eq!(say(News::Waiting, off), NOTHING);
+        // The same tab with kennel behind another app says both.
+        let behind = Moment {
+            focused: false,
+            ..open
+        };
+        assert_eq!(say(News::Waiting, behind), BOTH);
+    }
+
+    #[test]
+    fn a_snoozed_tab_plays_no_sound_but_still_brakes() {
+        let snoozed = Moment {
+            snoozed: true,
+            ..ELSEWHERE
+        };
+        assert_eq!(say(News::Finished, snoozed), NOTHING);
+        assert_eq!(say(News::Waiting, snoozed), NOTHING);
+        assert_eq!(say(News::StillWaiting, snoozed), NOTHING);
+        assert_eq!(say(News::Braked, snoozed), WORDS);
+        assert_eq!(say(News::Runaway, snoozed), WORDS);
+        assert_eq!(say(News::Printed, snoozed), WORDS);
+    }
+
+    #[test]
+    fn the_brake_runaway_and_watch_notices_never_chime() {
+        for news in [News::Braked, News::Runaway, News::Printed] {
+            assert_eq!(say(news, ELSEWHERE), WORDS);
+            let off = Moment {
+                notify: false,
+                ..ELSEWHERE
+            };
+            assert_eq!(say(news, off), NOTHING);
+        }
+    }
+
+    #[test]
+    fn tabs_finishing_together_play_one_sound() {
+        let mut chimes = Chimes::default();
+        let now = Instant::now();
+        let at = |ms| now + Duration::from_millis(ms);
+        assert!(chimes.ring(at(0)));
+        assert!(!chimes.ring(at(10)));
+        assert!(!chimes.ring(at(1_999)));
+        assert!(chimes.ring(at(2_000)));
+        assert!(!chimes.ring(at(2_500)));
+        // A clock that steps back never stops it for good.
+        assert!(!chimes.ring(at(1_000)));
+        assert!(chimes.ring(at(5_000)));
     }
 
     #[test]

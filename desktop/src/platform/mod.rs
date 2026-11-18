@@ -17,6 +17,7 @@
 //! | console: what runs outside a terminal, and the command line's output | nothing to do | nothing to do | the parent's console for `open`, `quit` and `--help`; claude reaches the status line by name on PATH; npm's codex.cmd gives way to its codex.exe |
 //! | memory: what a tab's programs use and their CPU time, whether it is busy, kennel's own CPU time, whether the machine is short of memory | `/proc`, PSS, `getrusage`, `/proc/pressure/memory` and `MemAvailable`, read with each sample | libproc, the physical footprint, `getrusage`, the kernel's memory pressure level and libdispatch's memory pressure source | the tab's job object and Toolhelp, the private working set, `GetProcessTimes`, `GlobalMemoryStatusEx`, read with each sample |
 //! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from kennel.app only | gpui's toasts, under kennel's AppUserModelID |
+//! | alert: a short sound, unless the system says not to disturb, and the count waiting on you on the app's icon | canberra-gtk-play's "complete", not while the notification server's Inhibited or GNOME's show-banners says so; the launcher entry signal on the session bus | `NSBeep` (a Focus can't be asked); the Dock tile's badge | `MessageBeep`, not in quiet time, a presentation or full screen (`SHQueryUserNotificationState`); the taskbar button flashing, with no number |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
 //! | window: how the window opens, its menus, its title bar's colors, its frame, dialog button order | server-side decorations, else kennel's own frame and buttons (client_frame.rs), `app_id` kennel, main button last | the traffic lights in kennel's header, the app menu, main button last | the native title bar and the window's edge, tinted to the theme through DWM, main button first |
 //! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
@@ -211,6 +212,51 @@ pub use imp::memory;
 // - `identify(cx)`: tells the system who kennel is, before any window opens.
 //   macOS and Windows share gpui_notify.rs.
 pub use imp::notify;
+
+// A short sound, and the count of tabs waiting on you on the app's icon
+// (notify::say says when the sound plays, ui/badge.rs what the icon counts).
+//
+// - `chime(bus)`: the system's alert sound, without waiting for it to play,
+//   and nothing while the system says not to disturb, where it says so.
+//   `bus` is notifications' own, None until connected.
+// - `show_count(waiting, grew, bus, window)`: shows `waiting` on the icon
+//   where the system can; 0 takes it away. `grew` says the count just went
+//   up. `window` is kennel's, None while it is closed. Returns false when it
+//   could not be said yet (no bus yet on Linux), to be asked again.
+// - `SOUND_IS`, `COUNT_IS` and `COUNT_SHOWS`: the settings page's words for
+//   them on this system. `COUNT_IS` names the count's switch, since Windows
+//   flashes the taskbar button and counts nothing.
+pub use imp::alert;
+
+// Whether the taskbar button starts flashing (Some(true)), stops
+// (Some(false)) or stays as it is: it flashes when one more tab starts
+// waiting on you while kennel is behind, so leaving kennel on a waiting tab
+// flashes nothing, and stops once none waits. Only Windows flashes
+// (windows/alert.rs).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn flash(waiting: usize, grew: bool, front: bool) -> Option<bool> {
+    if waiting == 0 {
+        return Some(false);
+    }
+    (grew && !front).then_some(true)
+}
+
+// Whether Windows' notification state (SHQueryUserNotificationState) lets
+// a sound play: only QUNS_ACCEPTS_NOTIFICATIONS does. Quiet time, a
+// presentation, a full screen program, a locked or away screen and a
+// Store app in front all say no.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn accepts_notifications(state: i32) -> bool {
+    const QUNS_ACCEPTS_NOTIFICATIONS: i32 = 5;
+    state == QUNS_ACCEPTS_NOTIFICATIONS
+}
+
+// Whether `gsettings get org.gnome.desktop.notifications show-banners`
+// printed that GNOME's Do Not Disturb is on.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn banners_off(printed: &str) -> bool {
+    printed.trim() == "false"
+}
 
 // The primary selection, which middle click pastes: `read_primary` and
 // `write_primary`. Systems without one read None and write nothing.
@@ -1463,6 +1509,35 @@ pub fn colorref(color: gpui_kit::Rgba) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_taskbar_flashes_only_for_one_more_wait_while_kennel_is_behind() {
+        assert_eq!(flash(1, true, false), Some(true));
+        assert_eq!(flash(2, true, false), Some(true));
+        // In front, you see the sidebar already.
+        assert_eq!(flash(1, true, true), None);
+        // One answered of two: what flashes keeps on, nothing new starts.
+        assert_eq!(flash(1, false, false), None);
+        assert_eq!(flash(0, false, false), Some(false));
+        assert_eq!(flash(0, false, true), Some(false));
+    }
+
+    #[test]
+    fn windows_plays_the_sound_only_while_it_takes_notifications() {
+        assert!(accepts_notifications(5));
+        // Not present, busy, full screen Direct3D, presentation, quiet
+        // time, a Store app.
+        for state in [1, 2, 3, 4, 6, 7] {
+            assert!(!accepts_notifications(state), "{state}");
+        }
+    }
+
+    #[test]
+    fn gnome_do_not_disturb_is_banners_off() {
+        assert!(banners_off("false\n"));
+        assert!(!banners_off("true\n"));
+        assert!(!banners_off(""));
+    }
 
     #[test]
     fn memory_is_tight_by_each_systems_own_measure() {

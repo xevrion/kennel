@@ -6,6 +6,7 @@ mod answer;
 pub mod api_model;
 mod app_mark;
 mod attend;
+pub mod badge;
 mod brake;
 mod branches;
 mod callers;

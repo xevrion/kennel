@@ -75,7 +75,7 @@ const KEY_FOOTER: [&str; 2] = ["settings-key-first", "settings-key-second"];
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 18] = [
+pub(super) const SWITCHES: [&str; 20] = [
     "cursor-blink",
     "sidebar",
     "asleep",
@@ -84,6 +84,8 @@ pub(super) const SWITCHES: [&str; 18] = [
     "keep-running",
     "tray",
     "notify",
+    "sound",
+    "badge",
     "claude-usage",
     "auto-continue",
     "tips",
@@ -166,6 +168,8 @@ enum Setting {
     KeepRunning,
     Tray,
     Notify,
+    Sound,
+    Badge,
     RemindAfter,
     ClaudeUsage,
     AutoContinue,
@@ -437,6 +441,20 @@ const ENTRIES: &[Entry] = &[
         label: "Notify when a background tab finishes",
         description: "Or when it waits on you. Click to jump to it",
         keywords: "notification notifications desktop waiting",
+    },
+    Entry {
+        setting: Setting::Sound,
+        section: Section::Background,
+        label: "Play a sound when a background tab finishes",
+        description: platform::alert::SOUND_IS,
+        keywords: "sound chime beep audio alert waiting finished",
+    },
+    Entry {
+        setting: Setting::Badge,
+        section: Section::Background,
+        label: platform::alert::COUNT_IS,
+        description: platform::alert::COUNT_SHOWS,
+        keywords: "badge count dock taskbar icon flash launcher waiting",
     },
     Entry {
         setting: Setting::RemindAfter,
@@ -1171,6 +1189,9 @@ impl Workspace {
             "keep-running" => self.prefs.keep_running = !self.prefs.keep_running,
             "tray" => self.prefs.tray = !self.prefs.tray,
             "notify" => self.prefs.notify = !self.prefs.notify,
+            "sound" => self.prefs.sound = !self.prefs.sound,
+            // The workspace's notify has ui/badge.rs count again.
+            "badge" => self.prefs.badge = !self.prefs.badge,
             "claude-usage" => self.prefs.claude_usage = !self.prefs.claude_usage,
             "tips" => self.prefs.onboarding.tips = !self.prefs.onboarding.tips,
             "pick-up" => self.prefs.pick_up = !self.prefs.pick_up,
@@ -1856,6 +1877,14 @@ impl Workspace {
             Setting::Notify => {
                 let on = self.prefs.notify;
                 knob(self, "notify", on)
+            }
+            Setting::Sound => {
+                let on = self.prefs.sound;
+                knob(self, "sound", on)
+            }
+            Setting::Badge => {
+                let on = self.prefs.badge;
+                knob(self, "badge", on)
             }
             Setting::RemindAfter => {
                 let choices = std::iter::once(None).chain(prefs::REMIND_AFTER.map(Some));

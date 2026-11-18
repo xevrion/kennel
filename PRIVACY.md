@@ -11,6 +11,14 @@ One of those is started by kennel itself: when the usage popover (`alt+l`) opens
 does, and codex asks OpenAI with its own login. No prompt is sent and nothing goes to a model.
 Without a `~/.codex` folder it is never started.
 
+The count on the app icon stays on your computer too: on Linux kennel says it on your own
+session bus, where any program of yours can hear it (a dock does), and it is a number only,
+with no tab names. With the sound setting on, kennel plays the system's own alert sound
+and first asks whether you have notifications paused: on Linux it reads the notification
+server's `Inhibited` property and GNOME's `show-banners` setting (running `gsettings`),
+then starts `canberra-gtk-play`; on Windows it asks `SHQueryUserNotificationState`. Nothing
+of the answer is kept.
+
 ## What kennel keeps
 
 Everything kennel stores is in one folder on your machine:
@@ -54,7 +62,9 @@ users already. In it:
   your sessions, the name of the agent you last opened a tab with (for the new tab dialog's
   row), the brake for while
   you're away, the share of the 5-hour window you keep for yourself, whether the loop
-  stop is on, after how many minutes a waiting tab reminds you (`remind_after_min`), and
+  stop is on, after how many minutes a waiting tab reminds you (`remind_after_min`),
+  whether finishing and waiting tabs play a sound (`sound`) and the app icon counts the
+  tabs waiting on you (`badge`), and
   how far you got in getting started and which tips you've seen, and the terminal's font
   family, line height, cursor, blink and scrollback length from Settings › Terminal. To
   offer the fonts there, kennel lists the font families installed on this computer as it

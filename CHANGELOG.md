@@ -168,6 +168,15 @@ The first release. Everything below is new.
   Windows), which steps through them and then off: `alt+u`, notifications and the away
   summary pass it by, and its row says "snoozed till 15:40". A brake's notification still
   comes. Snoozes are saved with the tabs, so a restart keeps them until they end.
+- In testing: a short system sound when a tab finishes or waits on you, off until you turn
+  it on in Settings › Background, and a count of the tabs waiting on you on the app icon,
+  on until you turn it off. The sound comes with notifications on or off, never for a tab
+  on screen while kennel is in front or for a snoozed one, once for several tabs at the same
+  moment, and not while Windows is in quiet time or a presentation or a Linux desktop has
+  notifications paused. macOS plays its alert sound and puts a number on the Dock icon,
+  Windows plays its default beep and flashes the taskbar button, and Linux plays the sound
+  theme's through `canberra-gtk-play` and shows a number in docks and panels that read it.
+  Nobody has heard the sound or seen the count on a screen yet.
 - Watch a tab for some text: "Notify me when it prints…" in the tab's menu, or
   `alt+shift+o` (`alt+cmd+o` on macOS, `ctrl+shift+f3` on Windows). kennel reads the tab's
   new output for it, ignoring case, colors and extra spaces, with `*` for anything on the

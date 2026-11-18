@@ -1,0 +1,64 @@
+//! Windows' default beep, unless Windows says not to disturb, and the
+//! taskbar button flashing when one more tab starts waiting on you while
+//! kennel is behind. The button has no number: an overlay icon with one
+//! would need an icon drawn per count.
+
+use gpui_kit::Window;
+use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
+use windows_sys::Win32::UI::Shell::SHQueryUserNotificationState;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FLASHW_STOP, FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx, MB_OK,
+};
+
+use super::notify::Bus;
+
+pub const SOUND_IS: &str = "Or when it waits on you: Windows' default beep. None in quiet time, a presentation or a full screen game";
+pub const COUNT_IS: &str = "Flash the taskbar button when a tab waits on you";
+pub const COUNT_SHOWS: &str =
+    "Until you come back, with no number, and not while the window is closed";
+
+pub fn chime(_bus: Option<&Bus>) {
+    let mut state = 0;
+    // SAFETY: the call fills in one QUERY_USER_NOTIFICATION_STATE, an i32.
+    let asked = unsafe { SHQueryUserNotificationState(&mut state) };
+    // A failed question is read as no word against it.
+    if asked >= 0 && !crate::platform::accepts_notifications(state) {
+        return;
+    }
+    // SAFETY: MessageBeep takes a sound type and plays it without waiting.
+    unsafe {
+        MessageBeep(MB_OK);
+    }
+}
+
+// A window that is closed has no taskbar button, so nothing shows.
+pub fn show_count(waiting: usize, grew: bool, _bus: Option<&Bus>, window: Option<&Window>) -> bool {
+    let Some(window) = window else {
+        return true;
+    };
+    let Some(flash) = crate::platform::flash(waiting, grew, window.is_window_active()) else {
+        return true;
+    };
+    let Some(hwnd) = super::window::handle(window) else {
+        return true;
+    };
+    // Until the window comes to the front, then it stops by itself.
+    let flags = if flash {
+        FLASHW_TRAY | FLASHW_TIMERNOFG
+    } else {
+        FLASHW_STOP
+    };
+    let info = FLASHWINFO {
+        cbSize: size_of::<FLASHWINFO>() as u32,
+        hwnd,
+        dwFlags: flags,
+        uCount: 0,
+        dwTimeout: 0,
+    };
+    // SAFETY: the struct is filled in and sized as FlashWindowEx asks, and
+    // hwnd is the live window GPUI gave us.
+    unsafe {
+        FlashWindowEx(&info);
+    }
+    true
+}
