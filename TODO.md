@@ -382,12 +382,18 @@ commit once it lands and is tried on a real screen.
       is the one shown first. Folders inside keep overriding it. Must keep
       every tabs.json loading unchanged and never move a tab off the
       account its session is on.
-- [ ] **The four fixes that failed review** (M): `critique-fix-0` (8 UI
-      bugs, among them a new tab silently joining the focused tab's folder
-      and account), `critique-fix-2` (an agent inside a tab can quit kennel
-      or open tabs through `KENNEL_SOCKET`: a security fix that needs a
-      design), `critique-fix-11` (edits.rs) and `critique-fix-12`
-      (commits.rs).
+- [ ] **The four fixes that failed review** (M): `critique-fix-2` (an agent
+      inside a tab can quit kennel or open tabs through `KENNEL_SOCKET`: a
+      security fix that needs a design), `critique-fix-11` (edits.rs) and
+      `critique-fix-12` (commits.rs). `critique-fix-0` was rebuilt on
+      `redo-critique-fix-0` (see Done); still to try on a real screen there:
+      the new tab dialog's folder line and "Change", a toast holding while
+      `tab` is on its Undo, a submenu near the window's right and bottom
+      edges, a CJK tab name in the pane header, and on a Mac the away brake
+      while you type in another app and with the screen locked. The away
+      brake still counts only kennel's own keys on Linux and Windows
+      (`power::idle` returns None there: GNOME's idle monitor and
+      `GetLastInputInfo` are the way, each to be built and tried on one).
 - [ ] **Sound and dock badge** (S): `feature-sound-badge` failed review;
       rebase it onto `send_news`, and its Linux and Windows code has never
       been compiled.
@@ -1699,6 +1705,33 @@ Kept from the original PRD, so new ideas stay small:
 
 ## Done
 
+- [x] **`critique-fix-0` rebuilt** on `redo-critique-fix-0` (2026-11-18), on
+      top of split view, workspaces and the account labels, each fix with a
+      test that fails without it:
+      - A1: the new tab dialog says which sidebar folder the tab goes in,
+        for the folder enter really opens, with "Change"; a path outside
+        where the active folder's tabs work no longer joins it and its
+        account, only a folder of the workspace on screen is chosen for a
+        path, and the account line under the run choice follows the same
+        folder (`tabs::dialog_folder`, `new_tab::tab_joins`).
+      - A6: on macOS input in any app counts as being here, from
+        CoreGraphics, and a locked screen as away (in testing); Linux and
+        Windows stay on kennel's own keys.
+      - A14: a toast holds while the keys are on its button.
+      - A17: the pane header and the tab row count CJK and emoji at their
+        drawn width.
+      - A18: menus and submenus stay inside the window.
+      - A19: a crash says its exit code in the status tooltip and the
+        session list.
+      - A23: a claude tab's share counts the sessions before its `/clear`s
+        after a restart, from claude's continued-in records
+        (`launch::claude_earlier`, landed on main since), so nothing new
+        goes in `tabs.json`, unlike the first attempt; codex tabs still
+        count from the restart.
+      - A25: tabs no longer get kennel's launch activation token; raising
+        the window on niri is its own item above.
+      The first attempt's source-reading tests (`include_str!` on the
+      code) were left out; the logic they guarded is unit tested instead.
 - [x] **The approved fixes from the persona reviews**, landed on
       `land-review-fixes` (2026-11-18) on top of split view and workspaces.
       Unit tested on a Mac; the Windows and Linux parts are only
