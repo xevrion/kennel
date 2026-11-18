@@ -123,14 +123,16 @@ fn a_new_tab_in_a_workspace_on_an_account_starts_on_it() {
     let id = claude(&mut w.k, "b", &cwd, None, Some(&back));
     let label = w.k.tab_account(w.k.by_id(id).unwrap()).unwrap();
     assert_eq!((label.name.as_str(), label.own), ("default", true));
-    // And the launch runs it there.
+    // And the launch runs it there: the folder's empty value wins over the
+    // workspace's, and claude starts with the variable not set at all,
+    // which is the only way it reads ~/.claude (launch::unset_when_empty).
     let index = w.k.index_of(id).unwrap();
     let launch = w.k.launch(index, true).unwrap();
-    assert!(
-        (launch.env.iter()).any(|(k, v)| k == "CLAUDE_CONFIG_DIR" && v.is_empty()),
-        "{:?}",
-        launch.env
-    );
+    let set = (launch.env.iter())
+        .rev()
+        .find(|(k, _)| k == "CLAUDE_CONFIG_DIR");
+    assert_eq!(set.map(|(_, v)| v.as_str()), Some(""), "{:?}", launch.env);
+    assert_eq!(launch.command().get_env("CLAUDE_CONFIG_DIR"), None);
 }
 
 #[test]
@@ -1046,4 +1048,58 @@ fn a_drag_names_only_the_tabs_whose_account_changes() {
         Some("CLAUDE_CONFIG_DIR")
     );
     assert_eq!(w.k.place_leavers(&[c, sh], &loose), [c]);
+}
+
+// An older kennel drops a workspace's variables the first time it saves
+// (desktop/README.md). Every one that reads a tab's account, as kennels
+// have since tabs remembered it, then fails a claude tab of that workspace
+// with the way back rather than starting an empty session with its id: the
+// account this kennel records at every launch is what tells it.
+#[test]
+fn a_workspaces_tab_read_without_its_workspaces_account_fails_rather_than_starts_empty() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state");
+    let home = tmp.path().join("home");
+    let cwd = tmp.path().join("p");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&cwd).unwrap();
+    let (mut k, _) = Kennel::load(state.clone(), home.clone(), "/".into());
+    let work = k.new_workspace("Work");
+    k.set_space_env(
+        work,
+        env(&[("CLAUDE_CONFIG_DIR", "~/.claude-work")]),
+        "work",
+    );
+    k.switch_workspace(work);
+    transcript(&home.join(".claude-work"), ID);
+    let t = claude(&mut k, "t", &cwd, Some(ID), None);
+    let i = k.index_of(t).unwrap();
+    assert!(k.launch(i, false).is_some());
+    k.save().unwrap();
+    // The file as an older kennel saves it: the workspace stays, its
+    // variables and account name go.
+    let file = state.join("tabs.json");
+    let mut json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    for space in json["workspaces"].as_array_mut().unwrap() {
+        let space = space.as_object_mut().unwrap();
+        space.remove("env");
+        space.remove("account");
+    }
+    let tab = (json["tabs"].as_array().unwrap().iter())
+        .find(|t| t["name"] == "t")
+        .unwrap();
+    assert_eq!(
+        tab["account"].as_str().map(PathBuf::from),
+        Some(home.join(".claude-work"))
+    );
+    fs::write(&file, json.to_string()).unwrap();
+    let (mut old, _) = Kennel::load(state, home.clone(), "/".into());
+    let i = old.index_of(t).unwrap();
+    assert!(old.launch(i, false).is_none());
+    let message = failed(&old, t).unwrap();
+    assert!(
+        message.starts_with("This session is in ~/.claude-work, and no workspace or folder"),
+        "{message}"
+    );
 }

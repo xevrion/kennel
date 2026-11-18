@@ -1740,6 +1740,13 @@ Kept from the original PRD, so new ideas stay small:
       (`Kennel::tab_roots`); new tabs, the picker's and library's `acct:`,
       `place_for`, reopening, "Continue in…", the meter with no tab, sets
       and `why`/`log`/`usage` (`why::accounts`) follow the workspace.
+      Merged with main's doorbell: a tab's request to open a tab names the
+      workspace and account it opens on (`callers::opens_in`), and one for
+      a session on any workspace's account is let through
+      (`callers::account_known`). An empty `CLAUDE_CONFIG_DIR` or
+      `CODEX_HOME` never reaches a tab (`launch::unset_when_empty` in
+      `Launch::command`, `env -u` in the resume command), since claude's
+      own code reads an empty one as a path, not as unset.
       Unit tested: tabs.json round trips (a file from before workspace
       accounts saves byte for byte, a lone Main with an account is written,
       hand-edited `env` and `account` load leniently), env layering kennel <

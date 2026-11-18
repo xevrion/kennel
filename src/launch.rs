@@ -158,8 +158,31 @@ impl Launch {
         for (key, value) in &self.env {
             cmd.env(key, value);
         }
+        // From a folder, a workspace or kennel's own environment alike.
+        for key in ACCOUNT_VARS {
+            if cmd
+                .get_env(key)
+                .is_some_and(|v| unset_when_empty(key, &v.to_string_lossy()))
+            {
+                cmd.env_remove(key);
+            }
+        }
         cmd
     }
+}
+
+// The variables that move claude or codex to another account.
+pub const ACCOUNT_VARS: [&str; 2] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"];
+
+// Whether `key=value` from a folder or workspace means the variable is not
+// set at all: an empty account variable is how kennel writes its own
+// account (Kennel::account_value), and kennel reads it as unset
+// (Roots::with), but claude's code reads an empty CLAUDE_CONFIG_DIR as a
+// path, not as unset, which would put its sessions under the tab's own
+// folder. Only removing it makes "unset" true for every program in the
+// tab.
+pub fn unset_when_empty(key: &str, value: &str) -> bool {
+    value.is_empty() && ACCOUNT_VARS.contains(&key)
 }
 
 pub fn home() -> PathBuf {
@@ -197,15 +220,17 @@ impl Roots {
     }
 
     fn with(home: &Path, var: impl Fn(&str) -> Option<String>) -> Roots {
-        // An empty value is as good as unset to both CLIs.
+        // An empty value is read as unset, and a tab gets it unset
+        // (Launch::command).
         let dir = |key: &str, default: &str| {
             var(key)
                 .filter(|v| !v.is_empty())
                 .map_or_else(|| home.join(default), |v| expand_home(&v, home))
         };
+        let [claude, codex] = ACCOUNT_VARS;
         Roots {
-            claude: dir("CLAUDE_CONFIG_DIR", ".claude"),
-            codex: dir("CODEX_HOME", ".codex"),
+            claude: dir(claude, ".claude"),
+            codex: dir(codex, ".codex"),
         }
     }
 
@@ -1249,6 +1274,35 @@ mod tests {
         assert_eq!(
             cmd.get_env("GIT_AUTHOR_NAME").and_then(|v| v.to_str()),
             Some("Work")
+        );
+    }
+
+    #[test]
+    fn an_empty_account_variable_is_unset_for_the_tab() {
+        let (mut launch, _) = start(Provider::Claude, Path::new("/tmp"));
+        // Set further out, as kennel itself may have been started with it.
+        launch
+            .env
+            .push(("CLAUDE_CONFIG_DIR".into(), "/home/me/.claude-work".into()));
+        launch.env.push(("CLAUDE_CONFIG_DIR".into(), String::new()));
+        launch.env.push(("CODEX_HOME".into(), String::new()));
+        launch.env.push(("GIT_AUTHOR_NAME".into(), String::new()));
+        let cmd = launch.command();
+        assert_eq!(cmd.get_env("CLAUDE_CONFIG_DIR"), None);
+        assert_eq!(cmd.get_env("CODEX_HOME"), None);
+        // Any other empty variable is passed on as typed.
+        assert_eq!(
+            cmd.get_env("GIT_AUTHOR_NAME").and_then(|v| v.to_str()),
+            Some("")
+        );
+        // The last one set wins, as it does for kennel (Roots::new).
+        launch
+            .env
+            .push(("CLAUDE_CONFIG_DIR".into(), "/home/me/.claude-b".into()));
+        let cmd = launch.command();
+        assert_eq!(
+            cmd.get_env("CLAUDE_CONFIG_DIR").and_then(|v| v.to_str()),
+            Some("/home/me/.claude-b")
         );
     }
 

@@ -3762,8 +3762,8 @@ impl Kennel {
     }
 
     // What `provider`'s variable is set to so a tab runs on `dir`: the
-    // folder with ~ for home, or empty for kennel's own, which both CLIs
-    // read as unset. When kennel itself was started with the variable,
+    // folder with ~ for home, or empty for kennel's own, which a tab gets
+    // unset (Launch::command). When kennel itself was started with the variable,
     // its own account is that folder, so it is written out instead.
     pub fn account_value(&self, provider: Provider, dir: &Path) -> String {
         let own = Roots::new(&self.home, &[]);

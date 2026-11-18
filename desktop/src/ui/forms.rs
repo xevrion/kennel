@@ -351,7 +351,7 @@ impl Workspace {
                 self.kennel
                     .folder(id)
                     .map_or(String::new(), |f| fit(&f.name, 30)),
-                "One KEY=VALUE per line. Tabs in this folder start with them, over their workspace's, so CLAUDE_CONFIG_DIR or CODEX_HOME here makes it another account; an empty CLAUDE_CONFIG_DIR= means the default account. A leading ~ is your home. Running tabs keep theirs until they start again.",
+                "One KEY=VALUE per line. Tabs in this folder start with them, over their workspace's, so CLAUDE_CONFIG_DIR or CODEX_HOME here makes it another account; an empty CLAUDE_CONFIG_DIR= starts them with it unset, on the default account. A leading ~ is your home. Running tabs keep theirs until they start again.",
             ),
             EnvFor::Space(id) => (
                 (self.kennel.spaces.iter().find(|s| s.id == *id))

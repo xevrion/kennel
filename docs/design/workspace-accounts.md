@@ -43,9 +43,10 @@ without logging out and in.
   `codex resume` on the wrong account fails rather than starting empty, so
   the check gives it kennel's clear message instead of codex's.)
 - Every new field in tabs.json is optional with a default. A file without
-  them loads unchanged. A file that sets no workspace account and whose
-  tabs only ever ran on kennel's own account is written exactly as before
-  (the one new tab field is skipped for kennel's own account, below).
+  them loads unchanged. A file that sets no workspace account is written
+  as before, but for the account each claude and codex tab last ran on,
+  which main already writes and this writes for kennel's own account too
+  ("The account a tab last ran on", below).
 - A running tab stays on the account it started on until it starts again,
   as it does today for folders (`Tab::account`, `Started`), and everything
   that reads its sessions uses that account, not its place's current one
@@ -116,9 +117,10 @@ that account still knows where its session is.
 - None means unknown: a tab from before the field, or one whose value was
   hand-edited into something that isn't a path (which loads as none, never
   costing the file).
-- An older kennel drops it when it saves (TabSpec keeps no unknown
-  fields). The tab then reads as unknown, and the launch check falls back
-  to looking under every account kennel knows.
+- A kennel from before the field drops it when it saves
+  (TabSpec keeps no unknown fields). The tab then reads as unknown, and
+  the launch check falls back to looking under every account kennel
+  knows. Today's `main` has the field and keeps it.
 
 ### An older kennel reading a newer file
 
@@ -136,21 +138,31 @@ Either way it runs a workspace's loose tabs on kennel's own account from
 then on, and the newer kennel, started again, finds no account on the
 workspace either; it has to be set again by hand.
 
-What that costs, plainly: a claude tab of the Work workspace that sits in
-no folder would not find its transcript under `~/.claude`, and an older
-kennel starts `claude --session-id` there, an empty session with the same
-id. The work transcript is untouched, and the tab keeps its session id in
-tabs.json, so once the account is set again (on the workspace, or a folder)
-it resumes as before, provided nothing was done in the empty session. No
-transcript or tab is lost, but the session id is kept only that long: while
-the tab runs on the wrong account kennel follows its session as it
-changes (the lookups `Kennel::learn` in app.rs applies), so a `/clear`
-there, or anything else that gives the tab another session id, replaces
-the work session's id in tabs.json. The transcript stays on disk; the tab no longer
-points to it, and it has to be found in the library under the work account.
-The changelog says all of this in the same line as the one about
-workspaces: an older kennel forgets a workspace's account, and runs its
-loose tabs on kennel's own account until it is set again.
+What that costs, plainly: a claude or codex tab of the Work workspace that
+sits in no folder, with a session, would not find it under `~/.claude`.
+Today's `main` keeps the tab's `account`, which this kennel writes at every
+launch and on every open, and `launch::moved_from` checks it first, so it
+fails the tab with "This session is in ~/.claude-work, and no folder points
+there now. Set a folder's CLAUDE_CONFIG_DIR to it and move the tab there,
+or start a new session." Setting the account on a folder there, or on the
+workspace again back in this kennel, resumes it; nothing is lost. A test
+in app/accounts_tests.rs saves such a file, strips `env` and `account`
+from its workspaces as `main` does, and checks that.
+
+Only a kennel from before the record (a build from before tabs kept their
+account, with or without workspaces) starts `claude --session-id` there,
+an empty session with the same id. The work transcript is untouched, and the tab keeps its
+session id in tabs.json, so once the account is set again it resumes as
+before, provided nothing was done in the empty session. But the session id
+is kept only that long: while the tab runs on the wrong account kennel
+follows its session as it changes (`Kennel::learn`), so a `/clear` there
+replaces the work session's id in tabs.json, and the transcript has to be
+found in the library under the work account.
+
+The changelog says this in the same line as the workspace account: an
+older kennel forgets a workspace's account, shows its tabs as on another
+account until a folder points there, and only one from before the record
+starts an empty session.
 
 Tabs in a folder that sets its own account are not affected at all: the
 folder's `env` is a field every older kennel knows.
@@ -252,14 +264,21 @@ it never writes `~/.claude` as a path (claude reads its login from
 - With the workspace setting no account variable, "default" removes the
   folder's account variables, as for a workspace.
 - Otherwise it writes the variable empty, `CLAUDE_CONFIG_DIR=`, which
-  `parse_env` already accepts and `Roots` and both CLIs already read as
-  unset (launch.rs: "An empty value is as good as unset to both CLIs").
-  When kennel itself was started with `CLAUDE_CONFIG_DIR` set, kennel's own
+  `parse_env` already accepts and `Roots` reads as unset. A tab never sees
+  the empty value: `Launch::command` removes an empty `CLAUDE_CONFIG_DIR`
+  or `CODEX_HOME` from its environment (`launch::unset_when_empty`), and
+  "Copy resume command" says `env -u CLAUDE_CONFIG_DIR`. That is what makes
+  it unset for claude, whose own code (read from the 2.1.311 binary, not
+  run) takes the variable with `??`, so an empty one is a path relative to
+  the tab's folder, while its login check reads empty as unset. When
+  kennel itself was started with `CLAUDE_CONFIG_DIR` set, kennel's own
   account is that folder, so it writes that path instead.
 - The folder's environment dialog shows the empty line as typed, and its
-  hint says "an empty CLAUDE_CONFIG_DIR= means the default account".
-- An older kennel reads an empty value the same way, so such a folder runs
-  on kennel's own account there too.
+  hint says "an empty CLAUDE_CONFIG_DIR= starts them with it unset, on the
+  default account".
+- An older kennel reads the empty value as unset too, but passes it to the
+  tab as it is, so a claude tab in such a folder may not run on kennel's
+  own account there.
 
 Picking from this list goes through the same question as editing the
 variables by hand ("A folder changing under its tabs").
@@ -515,10 +534,15 @@ show once (the workspace's, as it comes first).
 ### The doorbell and the command line
 
 - `open --task` with no `--folder` opens in the workspace on screen, with
-  its account.
+  its account, and the question it asks (ui/callers.rs, `opens_in`) names
+  that workspace and its account when it isn't kennel's own, as it names a
+  folder's.
 - `--folder NAME` finds the folder in any workspace, as today. A folder it
   makes is made in the workspace on screen, under its account.
-- `open SESSION` and `why --open` go through `place_for`.
+- `open SESSION` and `why --open` go through `place_for`. A tab's request
+  for a session is let through when its account is kennel's own, any
+  workspace's or any folder's (`account_known`), the places `place_for`
+  can open it in.
 - No new flag. `--workspace NAME` would be the next one if people ask.
 
 ### why, log, usage, commits

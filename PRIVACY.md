@@ -28,23 +28,22 @@ users already. In it:
 
 - `tabs.json`: each tab's name, folder and place in the sidebar, program, session id, note,
   its brake if you set one, the name of the file that holds its last screen, for a claude or
-  codex tab the path of the account folder its session last ran under (`~/.claude`, or
-  where `CLAUDE_CONFIG_DIR` or `CODEX_HOME` pointed), and for a
-  forked tab whose fork claude hasn't written yet, the id of the session it was forked from;
-  the pane it is in while the window is split, and the split's layout (each column's share
-  of the width, where its two panes divide, and which pane had the keys); once you make a
-  second workspace, each workspace's name, its own layout, which one each tab and top
-  folder is in, and which one was on screen; the environment variables you gave a
-  workspace (values included, as you typed them) and the account name you gave it, if any,
-  which a lone Main is written for too once it has them; and your folders, with the folder
-  each one sits in, the account name you gave it if any, and the environment variables you
-  gave it, values included, as you typed them. Those can
-  be secrets, such as an API key for a second account. For qwen, pi and goose tabs the
-  session id is one kennel made and gave the agent when the tab started; kennel reads none of
-  their files. A new session that was still waiting for undo's first copy when it slept or
-  kennel quit also keeps the task you typed for it, until its agent runs. A snoozed tab keeps
-  until when (`snoozed_until`, the time in seconds since 1970) or that it waits until you
-  open it (`snoozed_until_opened`), so a restart keeps the snooze.
+  codex tab the path of the account folder its session last ran under (`~/.claude`, or where
+  `CLAUDE_CONFIG_DIR` or `CODEX_HOME` pointed), and for a forked tab whose fork claude hasn't
+  written yet, the id of the session it was forked from; the pane it is in while the window
+  is split, and the split's layout (each column's share of the width, where its two panes
+  divide, and which pane had the keys); once you make a second workspace, each workspace's
+  name, its own layout, which one each tab and top folder is in, and which one was on screen;
+  the environment variables you gave a workspace (values included, as you typed them) and the
+  account name you gave it, if any, which a lone Main is written for too once it has them;
+  and your folders, with the folder each one sits in, the account name you gave it if any,
+  and the environment variables you gave it, values included, as you typed them. Those can be
+  secrets, such as an API key for a second account. For qwen, pi and goose tabs the session
+  id is one kennel made and gave the agent when the tab started; kennel reads none of their
+  files. A new session that was still waiting for undo's first copy when it slept or kennel
+  quit also keeps the task you typed for it, until its agent runs. A snoozed tab keeps until
+  when (`snoozed_until`, the time in seconds since 1970) or that it waits until you open it
+  (`snoozed_until_opened`), so a restart keeps the snooze.
 - `screens/`: the last screen of each sleeping tab, its text and colors, so you can see what it
   was doing.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back, with what

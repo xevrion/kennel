@@ -1565,10 +1565,7 @@ impl Workspace {
         let Some((vars, launch)) = self.kennel.resume_elsewhere(index) else {
             return String::new();
         };
-        let mut words: Vec<String> = vars
-            .iter()
-            .map(|(k, v)| format!("{k}={}", quote(v)))
-            .collect();
+        let mut words = resume_vars(&vars);
         words.push(quote(&launch.program));
         words.extend(launch.args.iter().map(|w| quote(w)));
         let command = words;
@@ -2029,6 +2026,31 @@ fn rest_on(index: usize, cx: &mut Context<Workspace>) -> Task<()> {
     })
 }
 
+// The words resume_command puts before the program: each variable as
+// `KEY=value`, the last one set winning as in the tab, and an account
+// variable that means unset (launch::unset_when_empty) taken out with
+// `env -u`, since `KEY=` there would reach claude as an empty folder name.
+fn resume_vars(vars: &[(String, String)]) -> Vec<String> {
+    let mut unset = Vec::new();
+    let mut set = Vec::new();
+    for (i, (key, value)) in vars.iter().enumerate() {
+        if vars[i + 1..].iter().any(|(later, _)| later == key) {
+            continue;
+        }
+        match launch::unset_when_empty(key, value) {
+            true => unset.extend(["-u".to_string(), quote(key)]),
+            false => set.push(format!("{key}={}", quote(value))),
+        }
+    }
+    if unset.is_empty() {
+        return set;
+    }
+    std::iter::once("env".to_string())
+        .chain(unset)
+        .chain(set)
+        .collect()
+}
+
 fn quote(word: &str) -> String {
     let plain = word
         .chars()
@@ -2046,7 +2068,8 @@ mod tests {
 
     use super::{
         Branches, Entry, Item, Kennel, MENU_MAX, MENU_WIDTH, Menu, SUB_CLEAR, SUB_MAX, SUB_MIN,
-        clear_of, in_triangle, lines, menu_top, next_usable, quote, sub_side, sub_top, tab_entries,
+        clear_of, in_triangle, lines, menu_top, next_usable, quote, resume_vars, sub_side, sub_top,
+        tab_entries,
     };
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
@@ -2310,6 +2333,30 @@ mod tests {
         // Straight down is for the lines below.
         assert!(!in_triangle(point(px(5.), px(60.)), from, top, bottom));
         assert!(!in_triangle(point(px(120.), px(40.)), from, top, bottom));
+    }
+
+    #[test]
+    fn a_resume_command_unsets_an_empty_account_variable() {
+        let var = |k: &str, v: &str| (k.to_string(), v.to_string());
+        // A workspace on another account, and a folder in it back on
+        // kennel's own.
+        let vars = [
+            var("CLAUDE_CONFIG_DIR", "/home/me/.claude-work"),
+            var("GIT_AUTHOR_NAME", "Me Too"),
+            var("CLAUDE_CONFIG_DIR", ""),
+        ];
+        assert_eq!(
+            resume_vars(&vars),
+            ["env", "-u", "CLAUDE_CONFIG_DIR", "GIT_AUTHOR_NAME='Me Too'"]
+        );
+        // The other way round, the folder's account is said once.
+        let vars = [
+            var("CODEX_HOME", ""),
+            var("CODEX_HOME", "/home/me/.codex-b"),
+        ];
+        assert_eq!(resume_vars(&vars), ["CODEX_HOME=/home/me/.codex-b"]);
+        // Any other empty variable stays as typed.
+        assert_eq!(resume_vars(&[var("NO_COLOR", "")]), ["NO_COLOR=''"]);
     }
 
     #[test]
