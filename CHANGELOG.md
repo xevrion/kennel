@@ -734,3 +734,6 @@ The first release. Everything below is new.
   ("Exited") without its color.
 - A toast stays while the keys are on its button, so an Undo you reach with `tab` is still
   there when you press it.
+- Menus and their submenus stay inside the window: an earlier session's long title is cut
+  off instead of running the submenu past the edge, and the submenu opens on the side with
+  room, level with its line even in a menu pushed up from the window's bottom.
