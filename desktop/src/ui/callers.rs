@@ -427,7 +427,7 @@ mod tests {
 
     #[test]
     fn a_title_or_tab_name_a_tab_wrote_shows_what_it_hides() {
-        // The tab names itself with an escape sequence, and writes a
+        // The tab's program names it by writing its transcript, and writes a
         // transcript whose first prompt turns text round, hides a word in
         // tags and breaks the line, then asks for that session.
         let mut k = kennel();
@@ -458,7 +458,7 @@ mod tests {
         let found = resume.found_title().expect("the planted transcript");
         assert!(found.contains('\u{202E}'), "{found:?}");
         resume.title = found;
-        let q = words(&k, &Asks::Session(resume), Some(api));
+        let q = words(&k, &Asks::Session(resume.clone()), Some(api));
         assert_eq!(q.title, "“api[U+202E]gnp.exe” asks to open a session");
         assert!(
             q.body
@@ -469,11 +469,45 @@ mod tests {
         // Nothing left in either that doesn't show as itself.
         assert_eq!(doorbell::shown(&q.title), q.title);
         assert_eq!(doorbell::shown(&q.body), q.body);
-        // An ordinary name and title show as they are, emoji and all.
+        // An ordinary name and title show as they are, emoji, accents and
+        // two marks on one letter too.
         assert_eq!(
             doorbell::shown("fix the café menu ✓"),
             "fix the café menu ✓"
         );
+        assert_eq!(doorbell::shown("Vie\u{302}\u{323}t"), "Vie\u{302}\u{323}t");
+        // A pile of marks on one letter would draw over the lines below:
+        // past the second, each shows as its code.
+        let piled = format!("api{}", "\u{301}".repeat(119));
+        k.tabs[0].title = Some(piled.clone());
+        let mut piled_resume = Resume {
+            title: format!("tidy{}", "\u{338}".repeat(60)),
+            ..resume
+        };
+        piled_resume.title.push_str(" up");
+        let q = words(&k, &Asks::Session(piled_resume), Some(api));
+        assert!(
+            q.title.starts_with("“api\u{301}\u{301}[U+0301][U+0301]"),
+            "{}",
+            q.title
+        );
+        assert!(
+            q.body.starts_with("“tidy\u{338}\u{338}[U+0338][U+0338]"),
+            "{}",
+            q.body
+        );
+        for text in [&q.title, &q.body] {
+            let mut run = 0;
+            let most = text.chars().fold(0, |most, c| {
+                run = if kennel::text::takes_no_room(c) {
+                    run + 1
+                } else {
+                    0
+                };
+                most.max(run)
+            });
+            assert!(most <= 2, "{text}");
+        }
     }
 
     #[test]

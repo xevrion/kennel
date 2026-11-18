@@ -14,6 +14,7 @@ use super::style::{H_QUOTED, R_SM, S6, S8, Type, TypeExt};
 use super::theme;
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Kennel, Tab};
+use crate::doorbell;
 use crate::keys;
 use crate::platform;
 
@@ -240,7 +241,7 @@ impl ConfirmDialog {
             }
             Confirm::OpenLive(session) => Wording {
                 quoted: None,
-                title: format!("Open “{}”?", fit(&session.title, 30)),
+                title: format!("Open “{}”?", fit(&doorbell::shown(&session.title), 30)),
                 // A session asked for by `why --open` whose transcript
                 // kennel couldn't find (doorbell::Resume::session).
                 body: if session.path.as_os_str().is_empty() {
@@ -261,7 +262,7 @@ impl ConfirmDialog {
             // Saying yes risks nothing: the original is only read.
             Confirm::ForkLive(session) => Wording {
                 quoted: None,
-                title: format!("Fork “{}”?", fit(&session.title, 30)),
+                title: format!("Fork “{}”?", fit(&doorbell::shown(&session.title), 30)),
                 body: format!(
                     "This session was active in the last {} minutes, probably in another \
                      terminal. The fork starts from what it has written so far, which may \
@@ -273,7 +274,7 @@ impl ConfirmDialog {
             },
             Confirm::OpenElsewhere(session, holder) => Wording {
                 quoted: None,
-                title: format!("Open “{}”?", fit(&session.title, 30)),
+                title: format!("Open “{}”?", fit(&doorbell::shown(&session.title), 30)),
                 body: format!(
                     "{} Two programs on one session can corrupt it, so quit it there first.",
                     super::elsewhere::who_may_hold(holder, session, &kennel.home)
@@ -605,6 +606,33 @@ mod tests {
         assert!(!dialog.settled());
         dialog.pointer_down(start + Duration::from_millis(4800));
         assert!(dialog.settled());
+    }
+
+    #[test]
+    fn a_live_session_a_tab_asked_for_shows_what_its_title_hides() {
+        // After a yes to a tab's request, the session it asked for may still
+        // be being written, and this question names it by the title its
+        // transcript gives, which the tab's program could write.
+        let missing = std::path::PathBuf::from("/nonexistent/kennel-state");
+        let (kennel, _) = crate::app::Kennel::load(missing, "/home/me".into(), "/".into());
+        let session = kennel::sessions::Session {
+            provider: kennel::provider::Provider::Claude,
+            id: "2f0c9a4e-1b2d-4c3e-8f90-a1b2c3d4e5f6".into(),
+            cwd: "/home/me/api".into(),
+            title: format!("tidy\u{202E}fdp{}", "\u{301}".repeat(30)),
+            modified: std::time::SystemTime::now(),
+            config: "/home/me/.claude".into(),
+            path: "/home/me/.claude/projects/-home-me-api/s.jsonl".into(),
+            headless: false,
+            version: None,
+        };
+        let live = ConfirmDialog::new(Confirm::OpenLive(session), &kennel).wording(&kennel);
+        assert!(
+            live.title.starts_with("Open “tidy[U+202E]fdp"),
+            "{}",
+            live.title
+        );
+        assert_eq!(crate::doorbell::shown(&live.title), live.title);
     }
 
     #[test]

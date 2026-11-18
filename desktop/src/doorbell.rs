@@ -384,7 +384,7 @@ impl Open {
             ("the agent's name", agent),
         ];
         for (what, text) in fields {
-            if let Some(c) = text.and_then(|t| t.chars().find(|&c| c.is_control() || hides(c))) {
+            if let Some(c) = text.and_then(first_hidden) {
                 return Err(unseen(what, c));
             }
         }
@@ -405,7 +405,7 @@ impl Resume {
             ("the title", self.title.as_str()),
         ];
         for (what, text) in fields {
-            if let Some(c) = text.chars().find(|&c| c.is_control() || hides(c)) {
+            if let Some(c) = first_hidden(text) {
                 return Err(unseen(what, c));
             }
         }
@@ -442,16 +442,44 @@ fn hides(c: char) -> bool {
     )
 }
 
+// Marks that draw on the letter before them, like accents, take no room
+// of their own, so a long run of them piles up over the lines below. Two
+// in a row are ordinary (ệ written as e and two accents); more aren't.
+const MOST_MARKS: usize = 2;
+
+// Whether c shows wrong or not at all: a control, a character that hides
+// (above), or a mark past the second in a row. `marks` counts the run of
+// characters that take no room up to and with c.
+fn hidden(c: char, marks: &mut usize) -> bool {
+    if c.is_control() || hides(c) {
+        *marks = 0;
+        return true;
+    }
+    *marks = if kennel::text::takes_no_room(c) {
+        *marks + 1
+    } else {
+        0
+    };
+    *marks > MOST_MARKS
+}
+
+fn first_hidden(text: &str) -> Option<char> {
+    let mut marks = 0;
+    text.chars().find(|&c| hidden(c, &mut marks))
+}
+
 // Text a tab's program had a hand in that kennel shows in a question
 // without having refused it: the title a transcript on disk gives a
-// session (Resume::found_title) and the asking tab's name, which its
-// program sets with an escape sequence. Each character that would show
-// wrong or not at all (hides, and controls) shows as its code instead,
-// "[U+202E]", so neither can turn round or hide part of the question.
+// session (Resume::found_title), and the asking tab's name, which comes
+// from that same transcript, so the tab's program can set either by
+// writing its transcript. Each character that would show wrong or not at
+// all (hidden) shows as its code instead, "[U+202E]", so neither can turn
+// round, hide or draw over part of the question.
 pub fn shown(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
+    let mut marks = 0;
     for c in text.chars() {
-        match c.is_control() || hides(c) {
+        match hidden(c, &mut marks) {
             true => out.push_str(&format!("[U+{:04X}]", c as u32)),
             false => out.push(c),
         }
@@ -473,9 +501,12 @@ fn unseen(what: &str, c: char) -> String {
 // newlines are fine, and so is a carriage return before a newline.
 fn task_hides(task: &str) -> Result<(), String> {
     let mut chars = task.chars().peekable();
+    let mut marks = 0;
     while let Some(c) = chars.next() {
         let fine = matches!(c, '\n' | '\t') || (c == '\r' && chars.peek() == Some(&'\n'));
-        if !fine && (c.is_control() || hides(c)) {
+        if fine {
+            marks = 0;
+        } else if hidden(c, &mut marks) {
             return Err(unseen("the task", c));
         }
     }
@@ -1275,6 +1306,34 @@ mod tests {
             };
             assert!(resume.check_from_tab().unwrap_err().contains("the title"));
         }
+        // Accents and two marks on one letter are fine; a pile of them
+        // would draw over the lines below.
+        let accented = Open {
+            name: Some("café vie\u{302}\u{323}t".into()),
+            task: Some("fix the cafe\u{301} menu\nthen vie\u{302}\u{323}t".into()),
+            ..base.clone()
+        };
+        assert_eq!(accented.check_from_tab(), Ok(()));
+        let piled = format!("api{}", "\u{301}".repeat(119));
+        let named = Open {
+            name: Some(piled.clone()),
+            ..base.clone()
+        };
+        assert!(named.check_from_tab().unwrap_err().contains("U+0301"));
+        assert!(
+            with_task(&piled)
+                .check_from_tab()
+                .unwrap_err()
+                .contains("the task")
+        );
+        let resume = Resume {
+            provider: Provider::Claude,
+            id: "2f0c9a4e-1b2d-4c3e-8f90-a1b2c3d4e5f6".into(),
+            title: piled,
+            config: tmp.path().join(".claude"),
+            dir: tmp.path().into(),
+        };
+        assert!(resume.check_from_tab().unwrap_err().contains("the title"));
         let hidden_dir = tmp.path().join("a\u{202E}b");
         std::fs::create_dir(&hidden_dir).unwrap();
         let moved = Open {

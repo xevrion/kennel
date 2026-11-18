@@ -671,10 +671,11 @@ The first release. Everything below is new.
   under the task its size, saying so when part of it is below the box. A tab's request is
   refused when its task has more than two blank lines in a row or a run of more than 40
   spaces, when any field it sends has a character that shows as nothing or turns text round
-  (bidi controls, zero-width characters, tags, variation selectors), and when a session is
-  in a folder that is neither kennel's own account nor a sidebar folder's. The session title
-  from the transcript and the asking tab's name, both of which a program can write, show any
-  such character as its code ("[U+202E]") instead. The question starts on "Don't open",
+  (bidi controls, zero-width characters, tags, variation selectors) or more than two marks
+  piled on one letter, and when a session is in a folder that is neither kennel's own
+  account nor a sidebar folder's. The session title from the transcript and the asking
+  tab's name, both of which a program can write, show any such character as its code
+  ("[U+202E]") instead, and so does the "Open anyway" question that can follow a yes. The question starts on "Don't open",
   takes no yes and no move of the focus until it has been on screen for a second and no key
   or click has gone down for a second, and `y` doesn't answer it; one question at a time,
   and none from a tab for a minute after you said no. `quit` from a tab is refused,
