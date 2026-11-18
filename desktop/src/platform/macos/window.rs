@@ -75,9 +75,7 @@ pub fn mini_options(place: crate::placement::Place) -> WindowOptions {
     }
 }
 
-// An NSPanel hides whenever its app is not in front, unless told not to,
-// which would take the mini window away just as you switch to another app.
-// `[[view window] setHidesOnDeactivate:NO]`.
+// The mini window's panel, made to stay up and leave the keys alone.
 pub fn keep_up(window: &Window) {
     // Spelled out: GPUI's Window has an inherent `window_handle` of its own.
     let Ok(handle) = HasWindowHandle::window_handle(window) else {
@@ -87,11 +85,29 @@ pub fn keep_up(window: &Window) {
         return;
     };
     // SAFETY: the view is the window's live content view, asked on the main
-    // thread; `window` returns its NSWindow (nil answers nil), and
-    // setHidesOnDeactivate: takes one BOOL and returns nothing.
+    // thread; `window` returns its NSWindow, a panel for a pop-up (nil
+    // answers nil).
     unsafe {
         let panel = objc::ask(handle.ns_view.as_ptr(), c"window");
+        settle(panel);
+    }
+}
+
+// An NSPanel hides whenever its app is not in front, unless told not to,
+// which would take the mini window away just as you switch to another app.
+// And GPUI's panel can become the key window, so a click, a drag on its
+// header or its x would take the keys from the app you are typing in,
+// without kennel coming forward, and lose them: the mini window handles
+// none. With becomesKeyOnlyIfNeeded, a panel becomes key only for a view
+// that asks (needsPanelToBecomeKey), and GPUI's doesn't, so it never does;
+// a click on a row brings kennel forward itself (`cx.activate`).
+//
+// SAFETY: `panel` is an NSPanel or nil, on the main thread. Both setters
+// take one BOOL and return nothing.
+unsafe fn settle(panel: objc::Id) {
+    unsafe {
         objc::tell_flag(panel, c"setHidesOnDeactivate:", false);
+        objc::tell_flag(panel, c"setBecomesKeyOnlyIfNeeded:", true);
     }
 }
 
@@ -299,7 +315,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     // Not super::*: that brings in GPUI's own test attribute.
-    use super::{GpuiReopen, objc, reopen_always_for};
+    use super::{GpuiReopen, objc, reopen_always_for, settle};
 
     #[link(name = "objc", kind = "dylib")]
     unsafe extern "C" {
@@ -365,5 +381,64 @@ mod tests {
         };
         assert!(answer);
         assert_eq!(SEEN.load(Ordering::Relaxed), 1);
+    }
+
+    // What the stand-in panel was told, as 0 not yet, 1 NO, 2 YES.
+    static HIDES: AtomicUsize = AtomicUsize::new(0);
+    static KEY_ONLY_IF_NEEDED: AtomicUsize = AtomicUsize::new(0);
+
+    extern "C" fn hides(_: objc::Id, _: objc::Id, flag: i8) {
+        HIDES.store(1 + usize::from(flag != 0), Ordering::Relaxed);
+    }
+
+    extern "C" fn key_only_if_needed(_: objc::Id, _: objc::Id, flag: i8) {
+        KEY_ONLY_IF_NEEDED.store(1 + usize::from(flag != 0), Ordering::Relaxed);
+    }
+
+    // The mini window's panel stays up when kennel isn't in front and
+    // never becomes the key window, so a click or a drag on it leaves the
+    // keys where they were. A stand-in records what it is told, since a
+    // real panel is made only on the main thread; AppKit's own NSPanel
+    // answers both selectors, so neither is misspelled.
+    #[test]
+    fn the_mini_panel_stays_up_and_never_takes_the_keys() {
+        type Setter = extern "C" fn(objc::Id, objc::Id, i8);
+        type Responds = unsafe extern "C" fn(objc::Id, objc::Id, objc::Id) -> bool;
+        let selectors = [c"setHidesOnDeactivate:", c"setBecomesKeyOnlyIfNeeded:"];
+        // SAFETY: a new class of the runtime's, given two methods of the
+        // signature their type string says; instancesRespondToSelector:
+        // takes a selector and returns a BOOL.
+        unsafe {
+            let class =
+                objc_allocateClassPair(objc::class(c"NSObject"), c"KennelPanelStandIn".as_ptr(), 0);
+            assert!(!class.is_null());
+            let setters: [Setter; 2] = [hides, key_only_if_needed];
+            for (selector, setter) in selectors.iter().zip(setters) {
+                assert!(class_addMethod(
+                    class,
+                    sel_registerName(selector.as_ptr()),
+                    std::mem::transmute::<Setter, unsafe extern "C" fn()>(setter),
+                    c"v@:c".as_ptr(),
+                ));
+            }
+            objc_registerClassPair(class);
+            settle(objc::ask(class, c"new"));
+
+            let panel = objc::class(c"NSPanel");
+            assert!(!panel.is_null());
+            let responds = std::mem::transmute::<unsafe extern "C" fn(), Responds>(objc_msgSend);
+            for selector in selectors {
+                assert!(
+                    responds(
+                        panel,
+                        sel_registerName(c"instancesRespondToSelector:".as_ptr()),
+                        sel_registerName(selector.as_ptr()),
+                    ),
+                    "{selector:?}"
+                );
+            }
+        }
+        assert_eq!(HIDES.load(Ordering::Relaxed), 1);
+        assert_eq!(KEY_ONLY_IF_NEEDED.load(Ordering::Relaxed), 2);
     }
 }

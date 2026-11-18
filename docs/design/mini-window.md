@@ -57,8 +57,15 @@ lacks:
   screen apps (`CanJoinAllSpaces`, `FullScreenAuxiliary`). An `NSPanel`
   hides whenever its app is not in front, so `platform::window::keep_up`
   sets `hidesOnDeactivate` to NO; without it the window would vanish just
-  when you switched away. Clicks reach it without kennel coming to the
-  front; a click on a row then brings kennel up. GPUI calls `on_reopen`
+  when you switched away. GPUI's panel can also become the key window, so
+  a click, a drag on the header or the x would take the keys from the app
+  you are typing in and lose them, since the mini window handles none;
+  `keep_up` sets `becomesKeyOnlyIfNeeded` to YES, and as GPUI's view never
+  asks for the keys (`needsPanelToBecomeKey`), the panel never becomes
+  key. Clicks reach it without kennel coming to the front or the keys
+  moving (`acceptsFirstMouse`); a click on a row then brings kennel up
+  with `cx.activate(true)`, and the keys go to that tab even when it was
+  the one already shown. GPUI calls `on_reopen`
   (a click on kennel in the Dock) only when AppKit says no window is
   visible, and the panel is; `platform::window::reopen_always` swaps
   GPUI's `applicationShouldHandleReopen:hasVisibleWindows:` for one that
@@ -150,3 +157,7 @@ second, as for the main window.
 - A headless GPUI window draws the view, and a click on a row picks its tab.
 - The settings switch is under Background, found by "always on top", and
   names its key.
+- On a Mac, `keep_up`'s panel settings: a stand-in panel is told
+  `hidesOnDeactivate` NO and `becomesKeyOnlyIfNeeded` YES, and AppKit's
+  NSPanel answers both. Whether the keys really stay put needs a Mac's
+  screen (TODO.md).

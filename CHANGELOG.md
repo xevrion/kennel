@@ -15,7 +15,7 @@ The first release. Everything below is new.
   "Show the mini window" in Settings › Background opens a small window that lists, from every workspace, the tabs
   waiting on you with what they ask, the ones working and the ones that finished while you
   looked elsewhere, with each tab's share of its 5-hour window, its workspace and its
-  account where that helps. A click on a row brings kennel up on that tab. It stays above
+  account where that helps. A click on a row brings kennel up on that tab, with the keys in it. It stays above
   your other apps and never takes the keys on macOS and Windows, not even when you click or
   drag it, floats over full screen apps and every Space on a Mac, where a click on kennel
   in the Dock still brings the main window back, and is an ordinary window on Linux that

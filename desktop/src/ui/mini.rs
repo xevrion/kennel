@@ -490,10 +490,7 @@ impl Workspace {
                     // was; kennel has to come forward with its window.
                     cx.activate(true);
                     Workspace::reveal(&workspace, cx, move |this, window, cx| {
-                        this.close_open_overlay(window, cx);
-                        if let Some(index) = this.kennel.index_of(id) {
-                            this.show(index, window, cx);
-                        }
+                        this.open_from_outside(id, window, cx);
                     });
                 });
             })

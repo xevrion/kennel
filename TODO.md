@@ -1735,8 +1735,11 @@ Kept from the original PRD, so new ideas stay small:
       settings switch) and drawn in GPUI's headless test windows only.
       Still needs a real screen. On a Mac: it stays up while another app is
       in front (`keep_up` sets the panel's `hidesOnDeactivate` to NO), over
-      a full screen app and on every Space, a click on a row brings kennel
-      forward on that tab, the header drags it, it comes back where it
+      a full screen app and on every Space, a click or a drag on the mini
+      window leaves the keys where they were (`keep_up` sets
+      `becomesKeyOnlyIfNeeded` to YES), with hover and tooltips while
+      kennel isn't in front, a click on a row brings kennel
+      forward on that tab with the keys in it, the header drags it, it comes back where it
       was, and a click on kennel in the Dock with the main window closed
       and the mini window up opens the main window
       (`platform::window::reopen_always`). On Windows: topmost, no taskbar
