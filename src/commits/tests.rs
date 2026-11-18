@@ -1456,3 +1456,71 @@ fn thousands_of_changed_files_are_asked_about_without_git_and_kennel_waiting_on_
     let found = rx.recv_timeout(Duration::from_secs(60)).expect("git hung");
     assert_eq!(found.unwrap(), 0);
 }
+
+// `n` lines that repeat, so none anchors a diff, with a line near each end
+// as given.
+fn repeating(n: usize, top: &str, end: &str) -> Vec<String> {
+    let mut lines: Vec<String> = (0..n).map(|k| format!("x{}", k % 50)).collect();
+    lines[10] = top.to_string();
+    lines[n - 10] = end.to_string();
+    lines
+}
+
+fn joined(lines: &[String]) -> String {
+    lines.iter().map(|l| format!("{l}\n")).collect()
+}
+
+// What each commit of a plan adds, by session id.
+fn added(plan: &Plan) -> Vec<(Option<&str>, usize)> {
+    (plan.commits.iter())
+        .map(|c| {
+            (
+                c.by.as_ref().map(|b| b.session.id.as_str()),
+                c.files.iter().map(|f| f.added).sum(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn lines_a_diff_out_of_time_couldnt_place_are_never_committed_as_no_sessions() {
+    let mut f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "a\n")]) else {
+        return;
+    };
+    // A session writes a long file whose lines repeat, and you change it
+    // in five places far apart by hand.
+    let v1 = repeating(1_900, "only top", "only end");
+    create(
+        &mut f,
+        &repo,
+        "aaaa-0001",
+        "write it",
+        "big.txt",
+        &joined(&v1),
+    );
+    let n = v1.len();
+    let mut v2 = repeating(n, "my top", "my end");
+    v2.insert(n / 3, "mine a".to_string());
+    v2.insert(2 * n / 3, "mine b".to_string());
+    v2.remove(n / 2);
+    v2[n / 4] = "mine c".to_string();
+    write(&repo, "big.txt", &joined(&v2));
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(added(&plan), [(Some("aaaa-0001"), n - 4), (None, 5)]);
+    // With no time for a diff, kennel can't tell who wrote the lines it
+    // couldn't place: it commits nothing rather than call them yours (320
+    // of them were) or the session's, and says why.
+    crate::edits::tests::OUT_OF_TIME.with(|t| t.set(true));
+    let late = planned(&f, &repo);
+    crate::edits::tests::OUT_OF_TIME.with(|t| t.set(false));
+    let Err(Problem::Unplaced(places)) = &late else {
+        panic!("{:?}", late.as_ref().map(added));
+    };
+    assert_eq!(places, &["big.txt:1"]);
+    assert!(
+        late.unwrap_err()
+            .message()
+            .contains("couldn't tell who wrote")
+    );
+}

@@ -753,9 +753,15 @@ fn project_in(dir: &Path) -> PathBuf {
 }
 
 // A hover's words for one line: None when no session kennel can see wrote
-// it, "unknown" when kennel isn't sure enough to name one.
+// it, "unknown" when kennel isn't sure enough to name one or couldn't tell.
 fn said(index: &Index, origin: &Origin, home: &Path, now: SystemTime) -> Option<String> {
-    let edit = &index.edits()[origin.edit?];
+    let Some(i) = origin.edit else {
+        return origin.rough.then(|| {
+            "kennel: unknown. This long file's diff ran out of time, so kennel couldn't tell which session wrote this."
+                .to_string()
+        });
+    };
+    let edit = &index.edits()[i];
     if let Some(unread) = origin.edit.and_then(|i| index.unread_of(i)) {
         return Some(format!(
             "kennel: unknown. {}, so kennel won't say which session wrote this.",
@@ -1048,6 +1054,21 @@ mod tests {
         assert!(text.contains("You asked: add a router"), "{text}");
         assert!(text.contains("aaaa\\-0001"), "{text}");
         assert!(editor.stop());
+    }
+
+    #[test]
+    fn a_line_kennel_couldnt_place_says_so_rather_than_nothing() {
+        let home = Home::new();
+        let index = Index::build(&[], home.dir.path(), &Cache::default());
+        let origin = |rough| Origin {
+            edit: None,
+            confidence: kennel::edits::Confidence::Unknown,
+            rough,
+        };
+        let (path, now) = (home.dir.path(), SystemTime::now());
+        assert_eq!(said(&index, &origin(false), path, now), None);
+        let hover = said(&index, &origin(true), path, now).unwrap();
+        assert!(hover.contains("couldn't tell which session"), "{hover}");
     }
 
     #[test]

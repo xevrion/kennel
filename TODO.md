@@ -385,8 +385,14 @@ commit once it lands and is tried on a real screen.
       bugs, among them a new tab silently joining the focused tab's folder
       and account), `critique-fix-2` (an agent inside a tab can quit kennel
       or open tabs through `KENNEL_SOCKET`: a security fix that needs a
-      design), `critique-fix-11` (edits.rs) and `critique-fix-12`
-      (commits.rs).
+      design) and `critique-fix-12` (commits.rs). Done: `critique-fix-11`
+      (edits.rs, A20), rebuilt on main as `redo-critique-fix-11`: a long
+      file's diff that runs out of time keeps who wrote the lines that
+      still match (at most `likely`), and lines it couldn't place say
+      "kennel couldn't tell" in `why`, `--open`, `--json` (`rough`), "Who
+      wrote this?" and the hover; the review's last finding is fixed too:
+      commit by session refuses a change with such lines rather than
+      filing a session's lines under "Changes no agent session made".
 - [ ] **Sound and dock badge** (S): `feature-sound-badge` failed review;
       rebase it onto `send_news`, and its Linux and Windows code has never
       been compiled.
