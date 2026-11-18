@@ -1053,7 +1053,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let (from, to, name) = (dir.clone(), target.clone(), branch.clone());
             let made = cx
-                .background_spawn(async move { git::add_worktree(&from, &name, &to) })
+                .background_spawn(async move { git::add_worktree(&from, &name, &to, "HEAD") })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 // Joining an empty path would leave a trailing slash.

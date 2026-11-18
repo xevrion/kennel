@@ -604,6 +604,7 @@ mod tests {
             parent: None,
             account: None,
             workspace: None,
+            race: None,
         });
         state
     }

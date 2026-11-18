@@ -5952,7 +5952,7 @@ pub(crate) mod tests {
         assert!(git(&repo, &["add", "a.rs"]));
         assert!(git(&repo, &["commit", "-qm", "a"]));
         let live = crate::git::worktree_path(&repo, "fix");
-        crate::git::add_worktree(&repo, "fix", &live).unwrap();
+        crate::git::add_worktree(&repo, "fix", &live, "HEAD").unwrap();
         // One worktree still there, one removed after its work was merged.
         let gone = repo.join(".claude/worktrees/old");
         let v_live = "base\nfrom the live worktree\n";

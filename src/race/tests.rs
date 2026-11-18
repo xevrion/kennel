@@ -1,0 +1,791 @@
+// Each test makes throwaway repositories with the real git, and lanes whose
+// "agent" edits files the way one would: plain file writes, or a stand-in
+// script run by sh that edits, commits and exits. Without git on the
+// machine they pass without checking anything, as git.rs's own do.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use super::*;
+
+fn sh_git(dir: &Path, args: &[&str]) -> Option<String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn git_ok(dir: &Path, args: &[&str]) {
+    assert!(
+        sh_git(dir, args).is_some(),
+        "git {args:?} in {}",
+        dir.display()
+    );
+}
+
+struct Repo {
+    _tmp: tempfile::TempDir,
+    root: PathBuf,
+    home: PathBuf,
+    base: String,
+}
+
+impl Repo {
+    // A clone with a few files committed on main, and its own identity so
+    // commits and cherry-picks never need the user's. None without git.
+    fn new() -> Option<Repo> {
+        let tmp = tempfile::tempdir().unwrap();
+        // The real path: git reports one, and a Mac's temporary folder is
+        // under a link.
+        let root = crate::platform::canonical(tmp.path());
+        let home = root.join("api");
+        fs::create_dir(&home).unwrap();
+        sh_git(&home, &["init", "-q"])?;
+        git_ok(&home, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+        for (key, value) in [
+            ("user.name", "t"),
+            ("user.email", "t@t"),
+            ("commit.gpgsign", "false"),
+            ("core.autocrlf", "false"),
+            ("core.hooksPath", "no-hooks-here"),
+        ] {
+            git_ok(&home, &["config", key, value]);
+        }
+        fs::write(home.join("a.txt"), "one\ntwo\nthree\n").unwrap();
+        fs::write(home.join("b.txt"), "bee\n").unwrap();
+        fs::create_dir(home.join("src")).unwrap();
+        fs::write(home.join("src/main.rs"), "fn main() {}\n").unwrap();
+        fs::write(home.join(".gitignore"), "target/\n").unwrap();
+        git_ok(&home, &["add", "-A"]);
+        git_ok(&home, &["commit", "-qm", "start"]);
+        let base = head_commit(&home).unwrap();
+        Some(Repo {
+            _tmp: tmp,
+            root,
+            home,
+            base,
+        })
+    }
+
+    fn lane(&self, name: &str) -> Lane {
+        Lane {
+            branch: format!("race/t-{name}"),
+            path: self.root.join(format!("api.worktrees/race-t-{name}")),
+            agent: Provider::Claude,
+            env: None,
+            folder: None,
+        }
+    }
+
+    fn make(&self, names: &[&str]) -> Vec<Lane> {
+        let lanes: Vec<Lane> = names.iter().map(|n| self.lane(n)).collect();
+        make(&self.home, &self.base, &pairs(&lanes)).unwrap();
+        lanes
+    }
+
+    fn commit(&self, dir: &Path, message: &str) {
+        git_ok(dir, &["add", "-A"]);
+        git_ok(dir, &["commit", "-qm", message, "--allow-empty"]);
+    }
+}
+
+fn pairs(lanes: &[Lane]) -> Vec<(String, PathBuf)> {
+    lanes
+        .iter()
+        .map(|l| (l.branch.clone(), l.path.clone()))
+        .collect()
+}
+
+const ALL: Keep = Keep {
+    commits: true,
+    changes: true,
+};
+
+// Everything that says what a checkout is: its HEAD, its status, its index
+// and every file's bytes outside .git.
+#[derive(Debug, PartialEq, Eq)]
+struct Picture {
+    head: String,
+    status: String,
+    index: String,
+    files: BTreeMap<String, Vec<u8>>,
+}
+
+fn picture(dir: &Path) -> Picture {
+    let mut files = BTreeMap::new();
+    walk(dir, dir, &mut files);
+    Picture {
+        head: head_commit(dir).unwrap_or_default(),
+        status: sh_git(dir, &["status", "--porcelain", "-uall"]).unwrap_or_default(),
+        index: sh_git(dir, &["ls-files", "-s"]).unwrap_or_default(),
+        files,
+    }
+}
+
+fn walk(top: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+    let Ok(list) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in list.flatten() {
+        let path = entry.path();
+        if path.file_name().is_some_and(|n| n == ".git") {
+            continue;
+        }
+        if path.is_dir() {
+            walk(top, &path, out);
+        } else {
+            let rel = path.strip_prefix(top).unwrap();
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            out.insert(rel, fs::read(&path).unwrap());
+        }
+    }
+}
+
+fn branches(dir: &Path) -> String {
+    sh_git(dir, &["branch", "--format=%(refname:short) %(objectname)"]).unwrap()
+}
+
+fn worktrees(dir: &Path) -> String {
+    sh_git(dir, &["worktree", "list", "--porcelain"]).unwrap()
+}
+
+#[test]
+fn a_race_round_trips_and_a_folder_without_one_is_written_as_before() {
+    let mut folder = crate::folders::Folder::new("fix the login redirect");
+    let before = serde_json::to_string(&folder).unwrap();
+    assert!(!before.contains("race"), "{before}");
+    let again: crate::folders::Folder = serde_json::from_str(&before).unwrap();
+    assert_eq!(serde_json::to_string(&again).unwrap(), before);
+
+    let mut race = Race::new(
+        "Fix the login redirect, key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123",
+        Path::new("/home/me/api"),
+        "a1b2c3d",
+        Some("main".into()),
+        1_763_460_000,
+    );
+    assert!(!race.task.contains("abcdefghijklmnop"), "{}", race.task);
+    race.lanes.push(Lane {
+        branch: "race/fix-claude".into(),
+        path: "/home/me/api.worktrees/race-fix-claude".into(),
+        agent: Provider::Claude,
+        env: None,
+        folder: None,
+    });
+    race.lanes.push(Lane {
+        branch: "race/fix-codex-work".into(),
+        path: "/home/me/api.worktrees/race-fix-codex-work".into(),
+        agent: Provider::Codex,
+        env: Some("9d0".into()),
+        folder: Some("c1".into()),
+    });
+    race.kept = Some(1);
+    folder.race = Some(race.clone());
+    let text = serde_json::to_string(&folder).unwrap();
+    let back: crate::folders::Folder = serde_json::from_str(&text).unwrap();
+    assert_eq!(back.race, Some(race));
+}
+
+#[test]
+fn a_hand_edited_race_loads_as_far_as_it_makes_sense() {
+    let text = r#"{"id":"f","name":"r","race":{"task":"t","home":"/h","base":"b",
+        "lanes":[{"branch":"x","path":"/p","agent":"claude","env":"gone"},
+                 {"branch":"y","agent":"codex"},
+                 {"branch":"z","path":"relative","agent":"codex"},
+                 {"branch":"w","path":"/w","agent":"nobody"}],
+        "kept":7}}"#;
+    let folder: crate::folders::Folder = serde_json::from_str(text).unwrap();
+    let race = folder.race.unwrap();
+    assert_eq!(race.lanes.len(), 1);
+    // An env naming no folder loads; the desktop app falls back to the race
+    // folder's own variables.
+    assert_eq!(race.lanes[0].env.as_deref(), Some("gone"));
+    assert_eq!(race.kept, None);
+    for broken in [r#""race":7"#, r#""race":{"task":1}"#, r#""race":null"#] {
+        let text = format!(r#"{{"id":"f","name":"r",{broken}}}"#);
+        let folder: crate::folders::Folder = serde_json::from_str(&text).unwrap();
+        assert_eq!(folder.race, None, "{broken}");
+    }
+}
+
+#[test]
+fn branch_names_come_from_the_task_and_skip_taken_ones() {
+    assert_eq!(
+        slug("Fix the login redirect\nand more"),
+        "fix-the-login-redirect"
+    );
+    assert_eq!(slug("  \n Ünïcode: 100% done!"), "n-code-100-done");
+    assert_eq!(slug("???"), "task");
+    assert!(slug(&"word ".repeat(40)).len() <= 32);
+    assert_eq!(slug(&"x".repeat(80)).len(), 32);
+    let prefix = prefix("Fix the login redirect");
+    assert_eq!(prefix, "race/fix-the-login-redirect");
+    let labels: Vec<String> = ["claude", "codex", "claude work", "claude"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let names = lane_branches(&prefix, &labels);
+    assert_eq!(
+        names,
+        [
+            "race/fix-the-login-redirect-claude",
+            "race/fix-the-login-redirect-codex",
+            "race/fix-the-login-redirect-claude-work",
+            "race/fix-the-login-redirect-claude-2",
+        ]
+    );
+    for name in &names {
+        assert_eq!(git::check_branch(name), Ok(()));
+    }
+    let taken = ["race/t-claude", "race/t-claude-2"];
+    let free = free_branches(&["race/t-claude".into(), "race/t-codex".into()], |n| {
+        taken.contains(&n)
+    });
+    assert_eq!(free, ["race/t-claude-3", "race/t-codex"]);
+    // A number never lands on a later lane's own name.
+    let free = free_branches(&["a".into(), "a-2".into()], |n| n == "a");
+    assert_eq!(free, ["a-3", "a-2"]);
+}
+
+#[test]
+fn every_lane_starts_at_the_base_even_once_home_has_moved() {
+    let Some(repo) = Repo::new() else { return };
+    // Home moves on after the base was read, as it can while the lanes are
+    // made one after another.
+    fs::write(repo.home.join("b.txt"), "moved\n").unwrap();
+    repo.commit(&repo.home, "moved on");
+    let lanes = repo.make(&["claude", "codex", "claude-2"]);
+    for lane in &lanes {
+        assert_eq!(head_commit(&lane.path).as_deref(), Some(repo.base.as_str()));
+        assert_eq!(
+            git::head(&lane.path),
+            Some(git::Head::Branch(lane.branch.clone()))
+        );
+        assert_eq!(
+            fs::read_to_string(lane.path.join("b.txt")).unwrap(),
+            "bee\n"
+        );
+    }
+    assert!(has_branch(&repo.home, "race/t-codex"));
+    assert!(!has_branch(&repo.home, "race/t-nobody"));
+}
+
+#[test]
+fn a_lane_git_refuses_takes_the_others_back_with_it() {
+    let Some(repo) = Repo::new() else { return };
+    // The third lane's branch is taken by the time git gets to it.
+    let lanes: Vec<Lane> = ["one", "two", "three"]
+        .iter()
+        .map(|n| repo.lane(n))
+        .collect();
+    git_ok(&repo.home, &["branch", &lanes[2].branch]);
+    let (branches_before, trees_before) = (branches(&repo.home), worktrees(&repo.home));
+    let refused = make(&repo.home, &repo.base, &pairs(&lanes)).unwrap_err();
+    assert_eq!(refused.lane, 2);
+    assert!(
+        refused.message.contains("already exists"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(branches(&repo.home), branches_before);
+    assert_eq!(worktrees(&repo.home), trees_before);
+    assert!(!lanes[0].path.exists() && !lanes[1].path.exists());
+}
+
+#[test]
+fn changes_count_every_kind_of_file_against_the_base() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["commits", "loose", "both"]);
+    // Commits only: an edit and a delete.
+    let one = &lanes[0].path;
+    fs::write(one.join("a.txt"), "one\n2\nthree\nfour\n").unwrap();
+    fs::remove_file(one.join("b.txt")).unwrap();
+    repo.commit(one, "edit and delete");
+    // Uncommitted only: a new untracked file, a binary one, and an ignored
+    // one that never counts.
+    let two = &lanes[1].path;
+    fs::write(two.join("new.txt"), "x\ny").unwrap();
+    fs::write(two.join("logo.bin"), [0u8, 1, 2, 0, 9]).unwrap();
+    fs::create_dir(two.join("target")).unwrap();
+    fs::write(two.join("target/out"), "built").unwrap();
+    // Both.
+    let three = &lanes[2].path;
+    fs::write(three.join("src/lib.rs"), "pub fn f() {}\n").unwrap();
+    repo.commit(three, "add lib");
+    fs::write(three.join("src/main.rs"), "fn main() { f() }\n").unwrap();
+
+    let c = changes(one, &repo.base).unwrap();
+    assert_eq!((c.commits, c.uncommitted), (1, 0));
+    assert_eq!(c.count(Did::Edited), 1);
+    assert_eq!(c.count(Did::Deleted), 1);
+    assert_eq!(c.lines(), (2, 2));
+
+    let c = changes(two, &repo.base).unwrap();
+    assert_eq!((c.commits, c.uncommitted), (0, 2));
+    let paths: Vec<&str> = c.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["logo.bin", "new.txt"]);
+    assert_eq!(c.files[0].lines, None);
+    assert_eq!(c.files[1].lines, Some((2, 0)));
+
+    let c = changes(three, &repo.base).unwrap();
+    assert_eq!((c.commits, c.uncommitted), (1, 1));
+    assert_eq!((c.count(Did::Added), c.count(Did::Edited)), (1, 1));
+
+    let shown = diff(three, &repo.base, "src/main.rs").unwrap();
+    assert!(shown.contains("+fn main() { f() }"), "{shown}");
+    let shown = diff(two, &repo.base, "new.txt").unwrap();
+    assert!(shown.contains("+x") && shown.contains("+y"), "{shown}");
+    assert!(
+        diff(two, &repo.base, "logo.bin")
+            .unwrap()
+            .contains("Binary")
+    );
+    // Reading changed nothing in the lane.
+    let before = picture(three);
+    changes(three, &repo.base).unwrap();
+    assert_eq!(picture(three), before);
+}
+
+// A lane's stand-in agent: a script run by sh in the worktree that edits
+// files, commits one and exits, as an agent's shell commands would.
+#[test]
+fn a_stand_in_agent_that_edits_and_exits_is_kept_exactly() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["sh", "other"]);
+    let script = "printf 'one\\ntwo\\nthree\\nfour\\n' > a.txt && git add a.txt \
+                  && git commit -qm 'add four' && rm b.txt && echo hi > hello.txt";
+    let ran = Command::new("sh")
+        .arg("-c")
+        .arg(script)
+        .current_dir(&lanes[0].path)
+        .status();
+    if !ran.is_ok_and(|s| s.success()) {
+        return;
+    }
+    let lane_files = picture(&lanes[0].path).files;
+    let kept = keep(&repo.home, "race1", &repo.base, &lanes[0], ALL).unwrap();
+    assert_eq!((kept.commits, kept.files), (1, 2));
+    assert_eq!(picture(&repo.home).files, lane_files);
+    // The commit came over; the rest is left uncommitted to read first.
+    let subject = sh_git(&repo.home, &["log", "-1", "--format=%s"]).unwrap();
+    assert_eq!(subject.trim(), "add four");
+    let status = sh_git(&repo.home, &["status", "--porcelain"]).unwrap();
+    assert!(
+        status.contains(" D b.txt") && status.contains("?? hello.txt"),
+        "{status}"
+    );
+    // What home was is one reset away.
+    let before = sh_git(&repo.home, &["rev-parse", &kept.before]).unwrap();
+    assert_eq!(before.trim(), repo.base);
+    assert_eq!(kept.before, "refs/kennel/race/race1/before");
+    // The other lane is untouched.
+    assert_eq!(head_commit(&lanes[1].path).unwrap(), repo.base);
+}
+
+#[test]
+fn keeping_only_commits_or_only_changes_brings_only_those() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["a"]);
+    let lane = &lanes[0];
+    fs::write(lane.path.join("a.txt"), "one\ntwo\nthree\ncommitted\n").unwrap();
+    repo.commit(&lane.path, "committed");
+    fs::write(lane.path.join("loose.txt"), "loose\n").unwrap();
+    // Each kept into a fresh checkout of the base of its own.
+    let only = |what: Keep, name: &str| {
+        let at = repo.root.join(name);
+        let at_text = at.to_string_lossy().into_owned();
+        git_ok(
+            &repo.home,
+            &["worktree", "add", "-q", "--detach", &at_text, &repo.base],
+        );
+        let kept = keep(&at, name, &repo.base, lane, what).unwrap();
+        (kept, picture(&at).files)
+    };
+    let commits = Keep {
+        commits: true,
+        changes: false,
+    };
+    let (kept, files) = only(commits, "commits");
+    assert_eq!((kept.commits, kept.files), (1, 0));
+    assert!(files["a.txt"].ends_with(b"committed\n"));
+    assert!(!files.contains_key("loose.txt"));
+    let changes = Keep {
+        commits: false,
+        changes: true,
+    };
+    let (kept, files) = only(changes, "changes");
+    assert_eq!((kept.commits, kept.files), (0, 1));
+    assert_eq!(files["a.txt"], b"one\ntwo\nthree\n");
+    assert_eq!(files["loose.txt"], b"loose\n");
+}
+
+#[test]
+fn a_conflicting_cherry_pick_leaves_home_exactly_as_it_was() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["a"]);
+    fs::write(lanes[0].path.join("a.txt"), "lane\n").unwrap();
+    repo.commit(&lanes[0].path, "lane's take");
+    fs::write(repo.home.join("a.txt"), "home\n").unwrap();
+    repo.commit(&repo.home, "home's take");
+    // An untracked file of yours in home stays through it all.
+    fs::write(repo.home.join("notes.txt"), "mine").unwrap();
+    let before = picture(&repo.home);
+    match keep(&repo.home, "r", &repo.base, &lanes[0], ALL).unwrap_err() {
+        KeepFailed::Conflict(on) => assert!(on.contains("lane's take"), "{on}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(picture(&repo.home), before);
+    assert!(home_ready(&repo.home).is_ok());
+}
+
+#[test]
+fn changes_that_dont_apply_take_back_the_commits_kept_before_them() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["a"]);
+    let lane = &lanes[0];
+    fs::write(lane.path.join("new.txt"), "picked\n").unwrap();
+    repo.commit(&lane.path, "picked");
+    fs::write(lane.path.join("a.txt"), "one\nTWO\nthree\n").unwrap();
+    // Home changed the same line since the base, so the lane's uncommitted
+    // edit doesn't apply after its commit does.
+    fs::write(repo.home.join("a.txt"), "one\nzwei\nthree\n").unwrap();
+    repo.commit(&repo.home, "home's");
+    let before = picture(&repo.home);
+    match keep(&repo.home, "r", &repo.base, lane, ALL).unwrap_err() {
+        KeepFailed::Refused(said) => assert!(said.contains("a.txt"), "{said}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(picture(&repo.home), before);
+}
+
+#[test]
+fn a_home_with_changes_or_a_merge_halfway_is_refused_before_anything_is_written() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["a"]);
+    fs::write(lanes[0].path.join("a.txt"), "lane\n").unwrap();
+    repo.commit(&lanes[0].path, "lane");
+    fs::write(repo.home.join("b.txt"), "unsaved work\n").unwrap();
+    let before = picture(&repo.home);
+    let failed = keep(&repo.home, "r", &repo.base, &lanes[0], ALL).unwrap_err();
+    assert_eq!(failed, KeepFailed::Blocked(Blocked::Changes));
+    assert_eq!(picture(&repo.home), before);
+    // Not even kennel's own ref was written.
+    let mark = Race::before_ref("r");
+    assert!(sh_git(&repo.home, &["rev-parse", "--verify", "-q", &mark]).is_none());
+
+    git_ok(&repo.home, &["checkout", "-q", "--", "b.txt"]);
+    let git_dir = Checkout::find(&repo.home).unwrap().git_dir;
+    fs::write(git_dir.join("MERGE_HEAD"), &repo.base).unwrap();
+    let failed = keep(&repo.home, "r", &repo.base, &lanes[0], ALL).unwrap_err();
+    assert_eq!(failed, KeepFailed::Blocked(Blocked::Halfway("a merge")));
+    fs::remove_file(git_dir.join("MERGE_HEAD")).unwrap();
+    // Untracked files of yours don't stop it, and stay.
+    fs::write(repo.home.join("scratch.txt"), "mine").unwrap();
+    keep(&repo.home, "r", &repo.base, &lanes[0], ALL).unwrap();
+    assert_eq!(
+        fs::read_to_string(repo.home.join("scratch.txt")).unwrap(),
+        "mine"
+    );
+}
+
+#[test]
+fn a_home_on_another_branch_now_keeps_onto_that_branch() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["a"]);
+    fs::write(lanes[0].path.join("c.txt"), "lane\n").unwrap();
+    repo.commit(&lanes[0].path, "lane");
+    git_ok(&repo.home, &["checkout", "-q", "-b", "other"]);
+    keep(&repo.home, "r", &repo.base, &lanes[0], ALL).unwrap();
+    assert_eq!(
+        git::head(&repo.home),
+        Some(git::Head::Branch("other".into()))
+    );
+    assert!(repo.home.join("c.txt").is_file());
+    let main = sh_git(&repo.home, &["rev-parse", "main"]).unwrap();
+    assert_eq!(main.trim(), repo.base);
+}
+
+#[test]
+fn tidying_never_removes_work_and_deletes_only_empty_branches() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["empty", "committed", "loose", "untracked"]);
+    fs::write(lanes[1].path.join("c.txt"), "c\n").unwrap();
+    repo.commit(&lanes[1].path, "c");
+    fs::write(lanes[2].path.join("a.txt"), "changed\n").unwrap();
+    fs::write(lanes[3].path.join("u.txt"), "u\n").unwrap();
+
+    let checks: Vec<Tidy> = lanes.iter().map(|l| tidy_check(l, &repo.base)).collect();
+    assert!(checks[0].removable() && checks[0].commits == 0);
+    assert!(checks[1].removable() && checks[1].commits == 1);
+    assert!(!checks[2].removable() && checks[2].uncommitted == 1);
+    assert!(!checks[3].removable() && checks[3].uncommitted == 1);
+
+    let removed = remove(&repo.home, &lanes[0], &repo.base).unwrap();
+    assert!(removed.branch_deleted);
+    assert!(!lanes[0].path.exists() && !has_branch(&repo.home, &lanes[0].branch));
+    let removed = remove(&repo.home, &lanes[1], &repo.base).unwrap();
+    assert!(!removed.branch_deleted);
+    assert!(has_branch(&repo.home, &lanes[1].branch));
+    // Even asked, git refuses the ones with work in them, and nothing goes.
+    for lane in &lanes[2..] {
+        let before = picture(&lane.path);
+        assert!(remove(&repo.home, lane, &repo.base).is_err());
+        assert_eq!(picture(&lane.path), before);
+        assert!(has_branch(&repo.home, &lane.branch));
+    }
+    assert!(tidy_check(&lanes[0], &repo.base).gone);
+}
+
+#[test]
+fn lane_states_follow_their_tabs() {
+    let failed = |why: &str| State::Failed(why.into());
+    let cases = [
+        (None, true, true, Seen::Working, State::Running),
+        (None, true, true, Seen::Starting, State::Starting),
+        (None, true, false, Seen::NoTab, State::Starting),
+        (
+            None,
+            true,
+            true,
+            Seen::Quiet { finished: true },
+            State::Done,
+        ),
+        (
+            None,
+            true,
+            true,
+            Seen::Quiet { finished: false },
+            State::Running,
+        ),
+        (
+            None,
+            true,
+            true,
+            Seen::Exited { finished: true },
+            State::Done,
+        ),
+        (
+            None,
+            true,
+            true,
+            Seen::Exited { finished: false },
+            failed("It exited before it finished a turn"),
+        ),
+        (
+            None,
+            true,
+            true,
+            Seen::Failed("no claude".into()),
+            failed("no claude"),
+        ),
+        (None, true, true, Seen::NoTab, State::Closed),
+        (None, false, true, Seen::Working, State::Gone),
+        (Some(0), true, true, Seen::Working, State::Kept),
+        (
+            Some(1),
+            true,
+            true,
+            Seen::Quiet { finished: true },
+            State::SetAside,
+        ),
+    ];
+    for (kept, there, made, seen, want) in cases {
+        assert_eq!(state(0, kept, there, made, &seen), want, "{seen:?}");
+    }
+    let s = [State::Done, State::Running, failed("x")];
+    assert_eq!(tally(&s), "2 of 3 done");
+    assert_eq!(tally(&[State::Done, failed("x")]), "all 2 done");
+}
+
+#[test]
+fn a_lane_is_found_by_where_its_tab_runs() {
+    let mut race = Race::new("t", Path::new("/h"), "b", None, 0);
+    race.lanes.push(Lane {
+        branch: "race/t-claude".into(),
+        path: "/h.worktrees/race-t-claude".into(),
+        agent: Provider::Claude,
+        env: None,
+        folder: None,
+    });
+    assert_eq!(
+        race.lane_at(Path::new("/h.worktrees/race-t-claude")),
+        Some(0)
+    );
+    assert_eq!(
+        race.lane_at(Path::new("/h.worktrees/race-t-claude/src")),
+        Some(0)
+    );
+    assert_eq!(
+        race.lane_at(Path::new("/h.worktrees/race-t-claude-2")),
+        None
+    );
+    assert_eq!(race.lane_at(Path::new("/h")), None);
+    assert_eq!(Race::before_ref("c4/1 x"), "refs/kennel/race/c4-1-x/before");
+}
+
+// A small random source, so the property test needs no crate and every
+// failure prints the seed that made it.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+}
+
+const NAMES: [&str; 5] = ["a.txt", "b.txt", "src/main.rs", "src/new.rs", "img.bin"];
+
+// One thing an agent does in its worktree.
+fn act(rng: &mut Rng, dir: &Path, repo: &Repo) {
+    let name = NAMES[rng.below(NAMES.len())];
+    let path = dir.join(name);
+    match rng.below(5) {
+        0 if path.exists() => fs::remove_file(&path).unwrap(),
+        1 => fs::write(&path, [0u8, rng.below(255) as u8, 7, 0]).unwrap(),
+        2 => repo.commit(dir, &format!("step {}", rng.next() % 1000)),
+        _ => {
+            let mut text = fs::read_to_string(&path).unwrap_or_default();
+            text.push_str(&format!("line {}\n", rng.below(100)));
+            fs::write(&path, text).unwrap();
+        }
+    }
+}
+
+// Random lanes (edits, commits, untracked and binary files, deletes) and a
+// random keep: home after is home before plus exactly the kept lane's
+// changes, or home before when the keep fails. KENNEL_RACE_CASES runs more.
+#[test]
+fn a_keep_brings_exactly_the_kept_lanes_changes_or_nothing() {
+    if Repo::new().is_none() {
+        return;
+    }
+    let cases: u64 = std::env::var("KENNEL_RACE_CASES")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(24);
+    let (mut kept_any, mut failed_any) = (false, false);
+    for seed in 1..=cases {
+        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let repo = Repo::new().unwrap();
+        let lanes = repo.make(&["x", "y", "z"]);
+        for lane in &lanes {
+            for _ in 0..rng.below(7) {
+                act(&mut rng, &lane.path, &repo);
+            }
+        }
+        // Sometimes home moves on meanwhile, or holds untracked work.
+        if rng.below(3) == 0 {
+            act(&mut rng, &repo.home, &repo);
+            repo.commit(&repo.home, "home moved");
+        }
+        if rng.below(3) == 0 {
+            fs::write(repo.home.join("mine.txt"), "mine").unwrap();
+        }
+        let lane = &lanes[rng.below(lanes.len())];
+        let what = match rng.below(3) {
+            0 => Keep {
+                commits: true,
+                changes: false,
+            },
+            1 => Keep {
+                commits: false,
+                changes: true,
+            },
+            _ => ALL,
+        };
+        let home_before = picture(&repo.home);
+        let lane_before = picture(&lane.path);
+        let at_base = home_before.head == repo.base;
+        let base_files = files_at(&repo.home, &repo.base);
+        let head_files = files_at(&lane.path, "HEAD");
+        let result = keep(&repo.home, "p", &repo.base, lane, what);
+        let after = picture(&repo.home);
+        // The lane is only ever read.
+        assert_eq!(picture(&lane.path), lane_before, "seed {seed}");
+        let Ok(kept) = result else {
+            failed_any = true;
+            assert_eq!(after, home_before, "seed {seed}: {result:?}");
+            continue;
+        };
+        kept_any = true;
+        let mut want = home_before.files.clone();
+        let mut touched: Vec<String> = Vec::new();
+        if what.commits {
+            touched.extend(apply_delta(&mut want, &base_files, &head_files));
+        }
+        if what.changes {
+            touched.extend(apply_delta(&mut want, &head_files, &lane_before.files));
+        }
+        // From home's own base every file comes over exactly as the lane
+        // has it. Once home moved on, git merges a hunk into lines home
+        // changed, so there the files neither side touched are checked.
+        if at_base {
+            assert_eq!(after.files, want, "seed {seed}, {what:?}");
+        } else {
+            for (path, bytes) in &home_before.files {
+                if !touched.contains(path) {
+                    assert_eq!(after.files.get(path), Some(bytes), "seed {seed}: {path}");
+                }
+            }
+        }
+        if kept.commits == 0 {
+            assert_eq!(after.head, home_before.head, "seed {seed}");
+        }
+    }
+    assert!(kept_any, "no case kept anything");
+    let _ = failed_any;
+}
+
+// The tracked files at `commit`, as bytes, read with git.
+fn files_at(dir: &Path, commit: &str) -> BTreeMap<String, Vec<u8>> {
+    let list = sh_git(dir, &["ls-tree", "-r", "--name-only", "-z", commit]).unwrap();
+    list.split('\0')
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(["show", &format!("{commit}:{p}")])
+                .output()
+                .unwrap();
+            (p.to_string(), out.stdout)
+        })
+        .collect()
+}
+
+// `into` with every file that differs between `from` and `to` as `to` has
+// it, gone where `to` has none. Returns the files that differ.
+fn apply_delta(
+    into: &mut BTreeMap<String, Vec<u8>>,
+    from: &BTreeMap<String, Vec<u8>>,
+    to: &BTreeMap<String, Vec<u8>>,
+) -> Vec<String> {
+    let mut touched = Vec::new();
+    for (path, bytes) in to {
+        if from.get(path) != Some(bytes) {
+            into.insert(path.clone(), bytes.clone());
+            touched.push(path.clone());
+        }
+    }
+    for path in from.keys() {
+        if !to.contains_key(path) {
+            into.remove(path);
+            touched.push(path.clone());
+        }
+    }
+    touched
+}

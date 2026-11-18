@@ -230,15 +230,21 @@ pub fn suggest_branch(seed: u64) -> String {
     format!("kennel-{tail}")
 }
 
-// `git worktree add -b BRANCH PATH HEAD`, run in `from`: the new branch
-// starts at whatever `from` has out. Slow on a big repo, so never on the UI
-// thread. The error is git's own message.
-pub fn add_worktree(from: &Path, branch: &str, path: &Path) -> Result<(), String> {
+// `git worktree add -b BRANCH PATH BASE`, run in `from`: the new branch
+// starts at `base`, "HEAD" for whatever `from` has out, or one commit for
+// every lane of a race (race.rs), so a HEAD that moves meanwhile doesn't
+// matter. Slow on a big repo, so never on the UI thread. The error is
+// git's own message.
+pub fn add_worktree(from: &Path, branch: &str, path: &Path, base: &str) -> Result<(), String> {
     check_branch(branch).map_err(str::to_string)?;
+    // A base is a commit, never an option git would read.
+    if base.is_empty() || base.starts_with('-') {
+        return Err("That isn't a commit".into());
+    }
     let mut git = git(from);
     git.args(["worktree", "add", "-b", branch])
         .arg(path)
-        .arg("HEAD");
+        .arg(base);
     run(git)
 }
 
@@ -312,7 +318,7 @@ pub fn store_stash(dir: &Path, sha: &str, message: &str) -> Result<(), String> {
     run(git)
 }
 
-fn run(mut git: Command) -> Result<(), String> {
+pub(crate) fn run(mut git: Command) -> Result<(), String> {
     let out = git
         .output()
         .map_err(|e| format!("Could not run Git: {e}"))?;
@@ -526,16 +532,18 @@ mod tests {
         assert!(sh(&repo, &["commit", "-qm", "a"]));
 
         let path = worktree_path(&repo, "fix/login");
-        add_worktree(&repo, "fix/login", &path).unwrap();
+        add_worktree(&repo, "fix/login", &path, "HEAD").unwrap();
         assert_eq!(head(&path), Some(Head::Branch("fix/login".into())));
         assert_eq!(Checkout::find(&path).unwrap().main(), repo);
         let listed = |dir: &Path| Checkout::find(dir).unwrap().worktrees();
         assert_eq!(listed(&repo), std::slice::from_ref(&path));
         assert_eq!(listed(&path), std::slice::from_ref(&path));
 
-        let again = add_worktree(&repo, "fix/login", &tmp.path().join("other")).unwrap_err();
+        let again =
+            add_worktree(&repo, "fix/login", &tmp.path().join("other"), "HEAD").unwrap_err();
         assert!(again.contains("already exists"), "{again}");
-        assert!(add_worktree(&repo, "../escape", &tmp.path().join("x")).is_err());
+        assert!(add_worktree(&repo, "../escape", &tmp.path().join("x"), "HEAD").is_err());
+        assert!(add_worktree(&repo, "ok", &tmp.path().join("y"), "--orphan").is_err());
         assert!(!tmp.path().join("x").exists());
 
         fs::write(path.join("b"), "b").unwrap();

@@ -376,7 +376,7 @@ pub fn worktree(from: &Path, branch: &str) -> Result<PathBuf, String> {
     }
     git::check_branch(branch).map_err(str::to_string)?;
     let target = git::worktree_path(&checkout.main(), branch);
-    git::add_worktree(from, branch, &target)?;
+    git::add_worktree(from, branch, &target, "HEAD")?;
     let below = from.strip_prefix(&checkout.top).unwrap_or(Path::new(""));
     let start = target.join(below);
     Ok(if below.as_os_str().is_empty() || !start.is_dir() {

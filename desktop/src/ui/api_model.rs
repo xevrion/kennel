@@ -203,6 +203,7 @@ mod tests {
             parent: None,
             account: None,
             workspace: None,
+            race: None,
         });
         for name in names {
             let spec = TabSpec {

@@ -3,7 +3,8 @@
 //! sets of tabs saved to open again, the tabs closed lately, the session scan
 //! and search, the brief a session hands to another agent or account, what a
 //! session outside kennel is doing, git branches and worktrees, the copies of
-//! project folders that undo restores from, a turn's receipt as Markdown, key
+//! project folders that undo restores from, racing one task across agents in
+//! worktrees, a turn's receipt as Markdown, key
 //! encoding, the terminal emulator wrapper, the status read from bells and
 //! output for agents that don't report it, and the text a tab is watched for.
 //! The desktop app is built on them.
@@ -26,6 +27,7 @@ pub mod launch;
 pub mod paths;
 pub mod platform;
 pub mod provider;
+pub mod race;
 pub mod receipt;
 pub mod risk;
 pub mod search;

@@ -1,0 +1,810 @@
+//! Racing one task across several agents: each lane an ordinary tab running
+//! the real CLI in its own new Git worktree, all made off one base commit,
+//! and "Keep this one" bringing one lane's work into the checkout the race
+//! started from. Everything here runs the real git, so its checks and hooks
+//! apply; the desktop app calls it off the UI thread. The record of a race
+//! lives on its sidebar folder (folders.rs), and what each lane is doing is
+//! worked out from its tab (`state`), never stored.
+//!
+//! Nothing here overwrites anything of yours: worktrees are removed without
+//! --force, a branch is deleted only while it still points at the base, and
+//! a keep that can't finish leaves the checkout exactly as it was.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::git::{self, Checkout};
+use crate::provider::Provider;
+use crate::text::mask_secrets;
+
+// Two to four lanes: split view shows four.
+pub const LEAST: usize = 2;
+pub const MOST: usize = 4;
+// The slug a branch takes from the task, in characters.
+const SLUG_MAX: usize = 32;
+
+// What a race keeps on its sidebar folder. All of it optional on the way
+// in, so a hand-edited record loads as far as it makes sense (lenient).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Race {
+    // The task as typed, masked the way receipts mask prompts.
+    pub task: String,
+    // The checkout the race started from, where a keep goes.
+    pub home: PathBuf,
+    // The commit every lane's worktree starts from.
+    pub base: String,
+    // The branch home had out when the race began; none on a detached HEAD.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    // Unix seconds.
+    #[serde(default)]
+    pub started: u64,
+    #[serde(default)]
+    pub lanes: Vec<Lane>,
+    // The lane kept, by index; none until a keep.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lane {
+    pub branch: String,
+    pub path: PathBuf,
+    pub agent: Provider,
+    // The kennel folder whose variables put this lane on another account,
+    // by id; none for the race folder's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<String>,
+    // The sidebar folder the lane's tab starts in, when not the race's own:
+    // one inside it carrying `env`'s variables (the desktop app makes it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+}
+
+impl Race {
+    pub fn new(task: &str, home: &Path, base: &str, branch: Option<String>, started: u64) -> Race {
+        Race {
+            task: mask_secrets(task.trim()),
+            home: home.to_path_buf(),
+            base: base.to_string(),
+            branch,
+            started,
+            lanes: Vec::new(),
+            kept: None,
+        }
+    }
+
+    // The lane whose worktree is `cwd` or holds it: a tab belongs to a lane
+    // by where it runs, wherever it sits in the sidebar.
+    pub fn lane_at(&self, cwd: &Path) -> Option<usize> {
+        self.lanes.iter().position(|lane| {
+            crate::platform::same_path(&lane.path, cwd) || cwd.starts_with(&lane.path)
+        })
+    }
+
+    // The ref a keep leaves at home's HEAD as it was, so it is always one
+    // `git reset --keep` away.
+    pub fn before_ref(id: &str) -> String {
+        format!("refs/kennel/race/{}/before", ref_part(id))
+    }
+}
+
+// A folder id as one part of a ref name: only what check-ref-format takes.
+fn ref_part(id: &str) -> String {
+    let part: String = id
+        .chars()
+        .map(|c| match c {
+            'a'..='z' | 'A'..='Z' | '0'..='9' | '-' | '_' => c,
+            _ => '-',
+        })
+        .collect();
+    if part.is_empty() { "race".into() } else { part }
+}
+
+// `race` as written, read as far as it makes sense: a record that isn't
+// one is no race, a lane without a branch, a path or an agent is left out,
+// and a `kept` past the lanes is none. Never an error, so a hand-edited
+// record never costs the rest of tabs.json.
+pub fn lenient<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Race>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(de)?;
+    Ok(value.and_then(from_value))
+}
+
+fn from_value(value: serde_json::Value) -> Option<Race> {
+    let mut object = match value {
+        serde_json::Value::Object(object) => object,
+        _ => return None,
+    };
+    let lanes = match object.remove("lanes") {
+        Some(serde_json::Value::Array(lanes)) => lanes
+            .into_iter()
+            .filter_map(|lane| serde_json::from_value::<Lane>(lane).ok())
+            .filter(|lane| !lane.branch.is_empty() && lane.path.is_absolute())
+            .collect(),
+        _ => Vec::new(),
+    };
+    let kept = object.remove("kept");
+    let mut race: Race = serde_json::from_value(serde_json::Value::Object(object)).ok()?;
+    race.lanes = lanes;
+    race.kept = kept
+        .and_then(|k| k.as_u64())
+        .map(|k| k as usize)
+        .filter(|&k| k < race.lanes.len());
+    Some(race)
+}
+
+// The part of a branch name taken from the task's first line: lowercase
+// letters and digits, words joined by `-`, cut at a word.
+pub fn slug(task: &str) -> String {
+    let line = task.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    for c in line.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            word.push(c);
+        } else if !word.is_empty() {
+            words.push(std::mem::take(&mut word));
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    let mut out = String::new();
+    for word in words {
+        let more = if out.is_empty() { 0 } else { 1 } + word.len();
+        if out.len() + more > SLUG_MAX {
+            if out.is_empty() {
+                out = word[..SLUG_MAX].to_string();
+            }
+            break;
+        }
+        if !out.is_empty() {
+            out.push('-');
+        }
+        out.push_str(&word);
+    }
+    if out.is_empty() { "task".into() } else { out }
+}
+
+// The race's branch prefix, prefilled in the dialog.
+pub fn prefix(task: &str) -> String {
+    format!("race/{}", slug(task))
+}
+
+// Each lane's branch: the prefix and its agent's label (`claude`,
+// `codex-work`), a repeat numbered from 2.
+pub fn lane_branches(prefix: &str, labels: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, label) in labels.iter().enumerate() {
+        let label = slug(label);
+        let seen = labels[..i].iter().filter(|l| slug(l) == label).count();
+        out.push(match seen {
+            0 => format!("{prefix}-{label}"),
+            n => format!("{prefix}-{label}-{}", n + 1),
+        });
+    }
+    out
+}
+
+// The names again, each one `taken` refuses moved on to the next free
+// number, never onto another lane's.
+pub fn free_branches(names: &[String], taken: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in names {
+        let mut n = 1;
+        let mut candidate = name.clone();
+        while taken(&candidate) || out.contains(&candidate) || names_later(names, &out, &candidate)
+        {
+            n += 1;
+            candidate = format!("{name}-{n}");
+        }
+        out.push(candidate);
+    }
+    out
+}
+
+// Whether `candidate` is a later lane's own name, which that lane keeps.
+fn names_later(names: &[String], done: &[String], candidate: &str) -> bool {
+    names[done.len() + 1..].iter().any(|n| n == candidate)
+}
+
+// Whether the repository `dir` is in has a branch `name`.
+pub fn has_branch(dir: &Path, name: &str) -> bool {
+    let mut git = git::git(dir);
+    git.args(["show-ref", "--verify", "--quiet"])
+        .arg(format!("refs/heads/{name}"));
+    git::run(git).is_ok()
+}
+
+// The commit `dir` has out, in full.
+pub fn head_commit(dir: &Path) -> Option<String> {
+    let out = read(dir, &["rev-parse", "--verify", "HEAD^{commit}"]).ok()?;
+    let sha = String::from_utf8_lossy(&out).trim().to_string();
+    (!sha.is_empty()).then_some(sha)
+}
+
+// Whether `dir` has changes git would show: tracked or untracked files
+// that aren't ignored. The new tab dialog says they aren't in the race.
+pub fn has_changes(dir: &Path) -> bool {
+    read(dir, &["status", "--porcelain", "-z"]).is_ok_and(|out| !out.is_empty())
+}
+
+// A lane git refused to make, and what it said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub lane: usize,
+    pub message: String,
+}
+
+// Every lane's worktree, made in `home` from `base`, one after another.
+// All or nothing: when one fails, the ones made before it are removed
+// (fresh, so git agrees without --force) and their branches deleted (each
+// still at the base, so no commit goes), and what git said comes back with
+// the lane it was about.
+pub fn make(home: &Path, base: &str, lanes: &[(String, PathBuf)]) -> Result<(), Refused> {
+    for (i, (branch, path)) in lanes.iter().enumerate() {
+        if let Err(message) = git::add_worktree(home, branch, path, base) {
+            for (branch, path) in lanes[..i].iter().rev() {
+                let _ = git::remove_worktree(home, path);
+                let _ = delete_branch_at(home, branch, base);
+            }
+            return Err(Refused { lane: i, message });
+        }
+    }
+    Ok(())
+}
+
+// `git update-ref -d refs/heads/BRANCH BASE`: the branch goes only while it
+// still points at `base`, checked by git as it deletes, so a commit made
+// on it a moment ago is never lost.
+fn delete_branch_at(dir: &Path, branch: &str, base: &str) -> Result<(), String> {
+    git::check_branch(branch).map_err(str::to_string)?;
+    let mut git = git::git(dir);
+    git.args(["update-ref", "-d"])
+        .arg(format!("refs/heads/{branch}"))
+        .arg(base);
+    git::run(git)
+}
+
+// What a lane changed against the base: what "Keep this one" would bring.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Changes {
+    pub files: Vec<Changed>,
+    // Commits on its branch since the base.
+    pub commits: usize,
+    // Files its worktree has changed since its own last commit, untracked
+    // ones that aren't ignored among them.
+    pub uncommitted: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Changed {
+    // From the worktree's top, with `/`.
+    pub path: String,
+    pub did: Did,
+    // None for a binary file.
+    pub lines: Option<(usize, usize)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Did {
+    Added,
+    Edited,
+    Deleted,
+}
+
+impl Changes {
+    pub fn lines(&self) -> (usize, usize) {
+        self.files
+            .iter()
+            .filter_map(|f| f.lines)
+            .fold((0, 0), |(a, r), (x, y)| (a + x, r + y))
+    }
+
+    pub fn count(&self, did: Did) -> usize {
+        self.files.iter().filter(|f| f.did == did).count()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.commits == 0 && self.uncommitted == 0
+    }
+}
+
+// Read only: `git diff --numstat BASE` in the lane's worktree, plus the
+// untracked files that aren't ignored, its commits since the base and
+// whether it has anything uncommitted. Works whether or not undo is on.
+pub fn changes(lane: &Path, base: &str) -> Result<Changes, String> {
+    let kinds = read(
+        lane,
+        &["diff", "--no-renames", "--name-status", "-z", base, "--"],
+    )?;
+    let numbers = read(
+        lane,
+        &["diff", "--no-renames", "--numstat", "-z", base, "--"],
+    )?;
+    let mut lines: BTreeMap<String, Option<(usize, usize)>> = BTreeMap::new();
+    for record in numbers.split(|&b| b == 0).filter(|r| !r.is_empty()) {
+        let text = String::from_utf8_lossy(record);
+        let mut parts = text.splitn(3, '\t');
+        let (added, removed, path) = (parts.next(), parts.next(), parts.next());
+        if let (Some(a), Some(r), Some(path)) = (added, removed, path) {
+            let counted = a.parse().ok().zip(r.parse().ok());
+            lines.insert(path.to_string(), counted);
+        }
+    }
+    let mut files = Vec::new();
+    let mut fields = kinds.split(|&b| b == 0).filter(|r| !r.is_empty());
+    while let (Some(kind), Some(path)) = (fields.next(), fields.next()) {
+        let path = String::from_utf8_lossy(path).into_owned();
+        let did = match kind.first() {
+            Some(b'A') => Did::Added,
+            Some(b'D') => Did::Deleted,
+            _ => Did::Edited,
+        };
+        let counted = lines.get(&path).copied().flatten();
+        files.push(Changed {
+            path,
+            did,
+            lines: counted,
+        });
+    }
+    for path in untracked(lane)? {
+        let counted = text_lines(&lane.join(&path)).map(|n| (n, 0));
+        files.push(Changed {
+            path,
+            did: Did::Added,
+            lines: counted,
+        });
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    let commits = git::commits_between(lane, base, "HEAD").unwrap_or(0);
+    let uncommitted = read(lane, &["status", "--porcelain", "--no-renames", "-z"])?
+        .split(|&b| b == 0)
+        .filter(|r| r.len() > 3 && r[2] == b' ')
+        .count();
+    Ok(Changes {
+        files,
+        commits,
+        uncommitted,
+    })
+}
+
+// The untracked files git shows, from the worktree's top.
+fn untracked(dir: &Path) -> Result<Vec<String>, String> {
+    let out = read(dir, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    Ok(out
+        .split(|&b| b == 0)
+        .filter(|r| !r.is_empty())
+        .map(|r| String::from_utf8_lossy(r).into_owned())
+        .collect())
+}
+
+// A text file's lines, None for one that reads as binary (a zero byte in
+// its first 8 KB, as git judges it) or can't be read.
+fn text_lines(path: &Path) -> Option<usize> {
+    let bytes = fs::read(path).ok()?;
+    if bytes[..bytes.len().min(8000)].contains(&0) {
+        return None;
+    }
+    let newlines = bytes.iter().filter(|&&b| b == b'\n').count();
+    Some(newlines + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n")))
+}
+
+// One file's diff against the base, as git prints it, for the compare
+// view's diff pane. An untracked file is shown as all added.
+pub fn diff(lane: &Path, base: &str, file: &str) -> Result<String, String> {
+    let out = read(lane, &["diff", "--no-renames", base, "--", file])?;
+    if !out.is_empty() {
+        return Ok(String::from_utf8_lossy(&out).into_owned());
+    }
+    let path = lane.join(file);
+    let mut text = String::new();
+    let mut head = Vec::new();
+    let opened = fs::File::open(&path).map_err(|e| e.to_string())?;
+    opened
+        .take(256 * 1024)
+        .read_to_end(&mut head)
+        .map_err(|e| e.to_string())?;
+    if head[..head.len().min(8000)].contains(&0) {
+        return Ok(format!("Binary file {file} added\n"));
+    }
+    text.push_str(&format!("new file {file}\n"));
+    for line in String::from_utf8_lossy(&head).lines() {
+        text.push('+');
+        text.push_str(line);
+        text.push('\n');
+    }
+    Ok(text)
+}
+
+// Why a keep can't go ahead in home.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Blocked {
+    // It has uncommitted changes to tracked files.
+    Changes,
+    // A merge, rebase, cherry-pick or revert is halfway.
+    Halfway(&'static str),
+    // It isn't a checkout any more.
+    Gone,
+}
+
+// Whether home can take a keep: no uncommitted change to a tracked file
+// (untracked ones stay as they are) and nothing halfway. Nothing in home is
+// ever overwritten.
+pub fn home_ready(home: &Path) -> Result<(), Blocked> {
+    let checkout = Checkout::find(home).ok_or(Blocked::Gone)?;
+    for (file, what) in [
+        ("MERGE_HEAD", "a merge"),
+        ("CHERRY_PICK_HEAD", "a cherry-pick"),
+        ("REVERT_HEAD", "a revert"),
+        ("rebase-merge", "a rebase"),
+        ("rebase-apply", "a rebase"),
+    ] {
+        if checkout.git_dir.join(file).exists() {
+            return Err(Blocked::Halfway(what));
+        }
+    }
+    let status = read(
+        home,
+        &["status", "--porcelain", "-z", "--untracked-files=no"],
+    )
+    .map_err(|_| Blocked::Gone)?;
+    if !status.is_empty() {
+        return Err(Blocked::Changes);
+    }
+    Ok(())
+}
+
+// What to bring over, the confirm's two boxes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Keep {
+    pub commits: bool,
+    pub changes: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub commits: usize,
+    // Files the uncommitted changes touched, left uncommitted in home.
+    pub files: usize,
+    // Where home's HEAD was, `refs/kennel/race/ID/before`.
+    pub before: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeepFailed {
+    Blocked(Blocked),
+    // The cherry-pick stopped on this commit (its short id and subject);
+    // it was aborted.
+    Conflict(String),
+    // The uncommitted changes don't apply; git's line, which names the
+    // file. The commits picked before were taken back.
+    Refused(String),
+    Git(String),
+}
+
+// "Keep this one": the lane's commits since the base cherry-picked onto
+// what home has out, then its uncommitted changes (tracked, untracked and
+// deleted files, binary ones too) applied and left uncommitted. Before
+// anything is written, `refs/kennel/race/ID/before` marks home's HEAD.
+// When any step fails, home is put back exactly as it was: the cherry-pick
+// aborted, kennel's own new commits taken back with `reset --keep`.
+pub fn keep(
+    home: &Path,
+    id: &str,
+    base: &str,
+    lane: &Lane,
+    what: Keep,
+) -> Result<Kept, KeepFailed> {
+    home_ready(home).map_err(KeepFailed::Blocked)?;
+    let before_sha =
+        head_commit(home).ok_or_else(|| KeepFailed::Git("No commit in home".into()))?;
+    let before = Race::before_ref(id);
+    let mut mark = git::git(home);
+    mark.args(["update-ref", &before, &before_sha]);
+    git::run(mark).map_err(KeepFailed::Git)?;
+    // Read the lane before home is touched, so nothing it does meanwhile
+    // gets half in.
+    let patch = match what.changes {
+        true => uncommitted_patch(&lane.path).map_err(KeepFailed::Git)?,
+        false => Vec::new(),
+    };
+    let tip = head_commit(&lane.path)
+        .ok_or_else(|| KeepFailed::Git(format!("Can't read {}", lane.branch)))?;
+    let commits = match what.commits {
+        true => git::commits_between(&lane.path, base, &tip).unwrap_or(0),
+        false => 0,
+    };
+    if commits > 0 {
+        let mut pick = git::git(home);
+        pick.args(["cherry-pick", "--keep-redundant-commits"])
+            .arg(format!("{base}..{tip}"));
+        if let Err(said) = git::run(pick) {
+            let stopped = stopped_on(home).unwrap_or(said);
+            let mut abort = git::git(home);
+            abort.args(["cherry-pick", "--abort"]);
+            let _ = git::run(abort);
+            put_back(home, &before_sha);
+            return Err(KeepFailed::Conflict(stopped));
+        }
+    }
+    let mut files = 0;
+    if !patch.is_empty() {
+        files = patch_files(&patch);
+        let applied = apply(home, &patch, true).and_then(|()| apply(home, &patch, false));
+        if let Err(said) = applied {
+            put_back(home, &before_sha);
+            return Err(KeepFailed::Refused(said));
+        }
+    }
+    Ok(Kept {
+        commits,
+        files,
+        before,
+    })
+}
+
+// Home back at `sha`, which only kennel's cherry-picked commits moved it
+// off. `--keep` refuses to touch a file changed since, so nothing of yours
+// can go with it.
+fn put_back(home: &Path, sha: &str) {
+    if head_commit(home).as_deref() == Some(sha) {
+        return;
+    }
+    let mut reset = git::git(home);
+    reset.args(["reset", "--keep", sha]);
+    let _ = git::run(reset);
+}
+
+// The commit a stopped cherry-pick is on: "a1b2c3d fix the redirect".
+fn stopped_on(home: &Path) -> Option<String> {
+    let out = read(
+        home,
+        &["log", "-1", "--format=%h %s", "CHERRY_PICK_HEAD", "--"],
+    )
+    .ok()?;
+    let line = String::from_utf8_lossy(&out).trim().to_string();
+    (!line.is_empty()).then_some(line)
+}
+
+// The lane's uncommitted changes against its own HEAD as one binary patch,
+// untracked files that aren't ignored included. Read through an index of
+// kennel's own, so the lane's index and files stay as they are.
+fn uncommitted_patch(lane: &Path) -> Result<Vec<u8>, String> {
+    let scratch = tempfile_path(lane)?;
+    let index = scratch.join("index");
+    let with_index = |args: &[&str]| -> Result<Vec<u8>, String> {
+        let mut git = git::git(lane);
+        git.env("GIT_INDEX_FILE", &index).args(args);
+        output(git)
+    };
+    let result = (|| {
+        with_index(&["read-tree", "HEAD"])?;
+        with_index(&["add", "-A", "--", "."])?;
+        with_index(&["diff", "--cached", "--binary", "--no-renames", "HEAD"])
+    })();
+    let _ = fs::remove_dir_all(&scratch);
+    result
+}
+
+// A folder of kennel's own inside the lane's git folder, for the index.
+fn tempfile_path(lane: &Path) -> Result<PathBuf, String> {
+    let checkout = Checkout::find(lane).ok_or("That lane isn't a Git checkout any more")?;
+    let dir = checkout
+        .git_dir
+        .join(format!("kennel-race-{}", uuid::Uuid::new_v4().simple()));
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+// How many files a patch touches.
+fn patch_files(patch: &[u8]) -> usize {
+    String::from_utf8_lossy(patch)
+        .lines()
+        .filter(|l| l.starts_with("diff --git "))
+        .count()
+}
+
+// `git apply` of `patch` in home, from stdin; `check` only says whether it
+// would apply. A plain apply is all or nothing: a patch that doesn't fit
+// writes no file.
+fn apply(home: &Path, patch: &[u8], check: bool) -> Result<(), String> {
+    use std::io::Write;
+    let mut git = git::git(home);
+    git.arg("apply");
+    if check {
+        git.arg("--check");
+    }
+    git.arg("-").stdin(Stdio::piped());
+    let mut child = git.spawn().map_err(|e| format!("Could not run Git: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(patch);
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("Could not run Git: {e}"))?;
+    match out.status.success() {
+        true => Ok(()),
+        false => Err(git::message(&String::from_utf8_lossy(&out.stderr))),
+    }
+}
+
+// What tidying up would do with a lane, read before the question asks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tidy {
+    // Its worktree folder is gone already.
+    pub gone: bool,
+    // Uncommitted or untracked files: it can't be ticked.
+    pub uncommitted: usize,
+    // Commits on its branch since the base: its branch stays.
+    pub commits: usize,
+}
+
+impl Tidy {
+    pub fn removable(&self) -> bool {
+        !self.gone && self.uncommitted == 0
+    }
+}
+
+pub fn tidy_check(lane: &Lane, base: &str) -> Tidy {
+    if !lane.path.is_dir() {
+        return Tidy {
+            gone: true,
+            uncommitted: 0,
+            commits: 0,
+        };
+    }
+    let uncommitted = read(&lane.path, &["status", "--porcelain", "--no-renames", "-z"])
+        .map(|out| out.split(|&b| b == 0).filter(|r| r.len() > 3).count())
+        .unwrap_or(usize::MAX);
+    let commits = git::commits_between(&lane.path, base, "HEAD").unwrap_or(usize::MAX);
+    Tidy {
+        gone: false,
+        uncommitted,
+        commits,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Removed {
+    pub branch_deleted: bool,
+}
+
+// A lane's worktree removed by `git worktree remove`, without --force, so
+// git refuses one with changes or untracked files, and that refusal comes
+// back as it is. Its branch goes too, only while it still points at the
+// base; one with commits stays.
+pub fn remove(home: &Path, lane: &Lane, base: &str) -> Result<Removed, String> {
+    if lane.path.exists() {
+        git::remove_worktree(home, &lane.path)?;
+    }
+    let branch_deleted = delete_branch_at(home, &lane.branch, base).is_ok();
+    Ok(Removed { branch_deleted })
+}
+
+// What a lane is doing, worked out from its tab and its folder every time
+// it is shown; only "kept" is stored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    // Its worktree is being made, or its tab waits for undo's first copy.
+    Starting,
+    // Its agent is in a turn.
+    Running,
+    // Its agent finished a turn and waits on you.
+    Done,
+    // Its program exited without a turn ending, or its tab failed to
+    // start, and why.
+    Failed(String),
+    // Its tab was closed; the worktree and transcript are still there.
+    Closed,
+    // Its worktree folder is gone.
+    Gone,
+    Kept,
+    SetAside,
+}
+
+impl State {
+    pub fn label(&self) -> &str {
+        match self {
+            State::Starting => "starting",
+            State::Running => "running",
+            State::Done => "done",
+            State::Failed(_) => "failed",
+            State::Closed => "closed",
+            State::Gone => "gone",
+            State::Kept => "kept",
+            State::SetAside => "set aside",
+        }
+    }
+
+    // Whether it is over, for "all 3 done".
+    pub fn finished(&self) -> bool {
+        matches!(self, State::Done | State::Failed(_))
+    }
+
+    // Whether the compare view can read it.
+    pub fn compares(&self) -> bool {
+        !matches!(self, State::Gone)
+    }
+}
+
+// What kennel knows of a lane's tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Seen {
+    // No tab runs in the lane's folder.
+    NoTab,
+    // Waiting for undo's first copy, or launched with nothing heard yet.
+    Starting,
+    Working,
+    // Not at work: `finished` when a turn has ended since it started, or
+    // it was started before this run of kennel with a session.
+    Quiet { finished: bool },
+    Exited { finished: bool },
+    Failed(String),
+}
+
+// The lane's state from what is seen of it, whether its worktree is there,
+// and the race's kept lane. `made` is false while kennel is still making
+// the worktrees. A lane from a kennel that stopped halfway has no tab and
+// was never started: the caller sees it as Failed with that said.
+pub fn state(lane: usize, kept: Option<usize>, there: bool, made: bool, seen: &Seen) -> State {
+    if !made {
+        return State::Starting;
+    }
+    if !there {
+        return State::Gone;
+    }
+    match kept {
+        Some(k) if k == lane => return State::Kept,
+        Some(_) => return State::SetAside,
+        None => {}
+    }
+    match seen {
+        Seen::NoTab => State::Closed,
+        Seen::Starting => State::Starting,
+        Seen::Working => State::Running,
+        Seen::Quiet { finished: true } | Seen::Exited { finished: true } => State::Done,
+        Seen::Quiet { finished: false } => State::Running,
+        Seen::Exited { finished: false } => {
+            State::Failed("It exited before it finished a turn".into())
+        }
+        Seen::Failed(why) => State::Failed(why.clone()),
+    }
+}
+
+// "2 of 3 done", for the race folder's row.
+pub fn tally(states: &[State]) -> String {
+    let done = states.iter().filter(|s| s.finished()).count();
+    match (done, states.len()) {
+        (_, 0) => String::new(),
+        (d, n) if d == n => format!("all {n} done"),
+        (d, n) => format!("{d} of {n} done"),
+    }
+}
+
+// Runs git with its output piped, and returns stdout.
+fn read(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    let mut git = git::git(dir);
+    git.args(args);
+    output(git)
+}
+
+fn output(mut git: Command) -> Result<Vec<u8>, String> {
+    git.stdout(Stdio::piped());
+    let out = git
+        .output()
+        .map_err(|e| format!("Could not run Git: {e}"))?;
+    if out.status.success() {
+        Ok(out.stdout)
+    } else {
+        Err(git::message(&String::from_utf8_lossy(&out.stderr)))
+    }
+}
+
+#[cfg(test)]
+mod tests;
