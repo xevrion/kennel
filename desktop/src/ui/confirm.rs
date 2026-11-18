@@ -376,6 +376,7 @@ impl ConfirmDialog {
                     body: moving_text(kennel.leaving_if_deleted(id)),
                     no: "Keep it",
                     yes: "Delete folder",
+                    quoted: None,
                 }
             }
         }

@@ -1046,6 +1046,7 @@ mod tests {
             forked_from: None,
             not_run: None,
             workspace: None,
+            account: None,
             pane: None,
         };
         let started = |mut tab: Tab| {
