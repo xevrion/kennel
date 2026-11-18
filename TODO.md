@@ -419,6 +419,11 @@ commit once it lands and is tried on a real screen.
       counts only kennel's own keys on Linux and Windows (`power::idle`
       returns None there: GNOME's idle monitor and `GetLastInputInfo` are
       the way, each to be built and tried on one).
+- [ ] **A doorbell test that fails under load** (S):
+      `doorbell::tests::only_so_many_callers_are_answered_at_once` failed
+      once on 2026-11-18 while other builds ran, then passed four times.
+      Make it wait on a sync point instead of time, like the other
+      doorbell tests.
 - [ ] **Linux and Windows compile everything from 2026-11-15 and 16** (S):
       `scripts/check.sh --all` on Linux; a lot of platform code went in from
       a Mac and has only been type-checked for macOS.
