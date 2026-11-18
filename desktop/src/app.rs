@@ -657,8 +657,34 @@ impl Kennel {
             .collect();
         let account = launch::moved_from(spec, &roots, &accounts)?;
         Some(Moved {
-            back: self.account_place(spec.provider, &spec.cwd, &account),
+            back: self.account_place(spec.provider, &spec.cwd, &account, self.space_of(index)),
             account,
+        })
+    }
+
+    // Puts a tab whose session is under another account back in the place
+    // whose account that is (Moved::back). A folder in another workspace
+    // takes the tab there, and that workspace comes on screen with the tab
+    // in front. Returns whether the tab is there now.
+    pub fn move_back(&mut self, id: u64) -> bool {
+        let Some(back) = (self.by_id(id)).and_then(|t| t.moved.as_ref()?.back.clone()) else {
+            return false;
+        };
+        if let Group::In(folder) = &back
+            && let Some(f) = self.folder_index(folder)
+        {
+            let space = spaces::folder_space(&self.spaces, &self.folders, f);
+            if self.space_of_id(id) != Some(space) {
+                self.move_to_workspace(id, space);
+            }
+        }
+        if let Some(index) = self.index_of(id) {
+            self.focus(index);
+        }
+        self.place(id, back.clone(), None);
+        (self.by_id(id)).is_some_and(|t| match &back {
+            Group::In(folder) => t.spec.folder.as_ref() == Some(folder),
+            _ => t.spec.folder.is_none(),
         })
     }
 
@@ -683,7 +709,15 @@ impl Kennel {
     // The first place in the sidebar where a tab in `cwd` runs under
     // `account`, read as `moved` reads it, so a relative account path in a
     // folder's environment still finds its way back.
-    fn account_place(&self, provider: Provider, cwd: &Path, account: &Path) -> Option<Group> {
+    // A folder in the tab's own workspace `space` comes before one in
+    // another, which moving back would take it to.
+    fn account_place(
+        &self,
+        provider: Provider,
+        cwd: &Path,
+        account: &Path,
+        space: usize,
+    ) -> Option<Group> {
         let fits = |folder: Option<&str>| {
             (self.roots(folder).at(cwd).dir(provider))
                 .is_some_and(|dir| kennel::platform::same_path(dir, account))
@@ -691,9 +725,11 @@ impl Kennel {
         if fits(None) {
             return Some(Group::Loose(None));
         }
-        (self.folders.iter())
-            .find(|f| fits(Some(&f.id)))
-            .map(|f| Group::In(f.id.clone()))
+        let elsewhere = |f: usize| spaces::folder_space(&self.spaces, &self.folders, f) != space;
+        (0..self.folders.len())
+            .filter(|&f| fits(Some(&self.folders[f].id)))
+            .min_by_key(|&f| elsewhere(f))
+            .map(|f| Group::In(self.folders[f].id.clone()))
     }
 
     // What a tab moved off its session's account says when it won't wake.
@@ -706,8 +742,16 @@ impl Kennel {
         match &moved.back {
             Some(Group::In(id)) => {
                 let name = self.folder(id).map(|f| f.name.clone()).unwrap_or_default();
+                // A folder in another workspace says which, since moving
+                // back goes there.
+                let space = (self.folder_index(id))
+                    .map(|f| spaces::folder_space(&self.spaces, &self.folders, f))
+                    .filter(|&space| space != self.space_of(index))
+                    .and_then(|space| self.spaces.get(space))
+                    .map(|space| format!(" in {}", space.name))
+                    .unwrap_or_default();
                 format!(
-                    "This session is in {at}. Move the tab back to {name}, or start a new session."
+                    "This session is in {at}. Move the tab back to {name}{space}, or start a new session."
                 )
             }
             Some(_) => format!(
@@ -6137,6 +6181,45 @@ mod tests {
         // No folder points there any more: the tab still knows where it ran.
         assert!(text.contains("no folder points there"), "{text}");
         assert_eq!(k.by_id(id).unwrap().moved.as_ref().unwrap().back, None);
+    }
+
+    // Its folder is in another workspace now: the way back names it and
+    // takes the tab there, where it resumes.
+    #[test]
+    fn moving_back_to_a_folder_in_another_workspace_takes_the_tab_there() {
+        let home = tempfile::tempdir().unwrap();
+        let (mut k, folder, id) = acme(home.path());
+        let clients = k.new_workspace("Clients");
+        k.move_folder_to_workspace(&folder, clients);
+        assert_eq!(k.space_of_id(id), Some(clients));
+        k.move_to_workspace(id, 0);
+        k.switch_workspace(0);
+        assert_eq!(k.space_of_id(id), Some(0));
+        assert_eq!(k.by_id(id).unwrap().spec.folder, None);
+        let text = wake(&mut k, id).unwrap_err();
+        assert!(text.contains("back to acme in Clients"), "{text}");
+        assert!(k.move_back(id));
+        assert_eq!(k.space_of_id(id), Some(clients));
+        assert_eq!(k.space, clients);
+        assert_eq!(k.tab().map(|t| t.id), Some(id));
+        assert_eq!(wake(&mut k, id).unwrap(), ["--resume", ACME_ID]);
+    }
+
+    // A folder for the account in the tab's own workspace comes first.
+    #[test]
+    fn the_way_back_prefers_a_folder_in_the_tabs_own_workspace() {
+        let home = tempfile::tempdir().unwrap();
+        let (mut k, folder, id) = acme(home.path());
+        let env = k.folder(&folder).unwrap().env.clone();
+        let clients = k.new_workspace("Clients");
+        k.move_folder_to_workspace(&folder, clients);
+        k.move_to_workspace(id, 0);
+        k.switch_workspace(0);
+        let near = k.new_folder("acme here");
+        k.set_folder_env(&near, env);
+        wake(&mut k, id).unwrap_err();
+        let moved = k.by_id(id).unwrap().moved.clone().unwrap();
+        assert_eq!(moved.back, Some(Group::In(near)));
     }
 
     #[test]

@@ -304,11 +304,17 @@ impl Workspace {
     // Puts a tab whose session is under another account back where that
     // account is, and wakes it there.
     pub(super) fn move_back(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
-        let Some(back) = (self.kennel.by_id(id)).and_then(|t| t.moved.as_ref()?.back.clone())
-        else {
+        let before = self.kennel.tab().map(|t| t.id);
+        if !self.kennel.move_back(id) {
             return;
-        };
-        self.kennel.place(id, back, None);
+        }
+        self.save(cx);
+        // Moving back to a folder in another workspace brought that one
+        // on screen.
+        if self.kennel.tab().map(|t| t.id) != before {
+            self.hand_focus(before, cx);
+            self.focus_active(window, cx);
+        }
         self.wake(id, window, cx);
     }
 

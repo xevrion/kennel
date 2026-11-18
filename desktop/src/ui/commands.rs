@@ -841,6 +841,8 @@ impl Workspace {
                 ..
             } => {
                 if self.kennel.place_all(&tabs, group, before) {
+                    // Asked about already, so not said again (Workspace::save).
+                    self.kennel.newly_off_account();
                     self.save(cx);
                 }
                 cx.notify();

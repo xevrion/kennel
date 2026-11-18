@@ -650,9 +650,9 @@ The first release. Everything below is new.
   folder that sets that account, by a drag, a key, its folder being deleted or a change to
   the folder's environment, it says so, and waking it finds the session where it is instead
   of starting a blank one under the other account: its card offers "Move back" and "New
-  session". Deleting the folder or saving the new environment asks first. Its "Copy resume
-  command" names the account the session is under, so the command never starts a blank
-  one under the same id.
+  session", and moving back to a folder in another workspace takes the tab there. Deleting
+  the folder or saving the new environment asks first. Its "Copy resume command" names the
+  account the session is under, so the command never starts a blank one under the same id.
 - A link to a `file://` address in a tab opens like a file path does, in your editor (or
   shown in its folder when no editor is found), and its card names the file, since the
   link's text may say something else. A link to a folder, or to no file at all
