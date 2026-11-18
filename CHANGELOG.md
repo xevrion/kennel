@@ -729,3 +729,6 @@ The first release. Everything below is new.
   keys are once you use the keyboard.
 - Buttons, switches and choices have names and roles for screen readers, not yet tried with
   one.
+- A tab whose program crashed says "Exited with code N" in the sidebar's tooltip and the
+  session list as well as on the card, so it reads apart from one that quit cleanly
+  ("Exited") without its color.
