@@ -399,7 +399,9 @@ impl Workspace {
     // The same, returning whether a notification went: false when the
     // settings, the snooze or the gap (notify::Shown) held it back. When
     // `refused` is given, it is a toast to show instead if the system then
-    // refuses the notification.
+    // refuses the notification. The sound setting plays the system's alert
+    // sound for a finish or a wait, held back for the same gap, with
+    // notifications on or off (notify::say).
     pub(super) fn send_news(
         &mut self,
         id: u64,
@@ -408,23 +410,29 @@ impl Workspace {
         refused: Option<String>,
         cx: &mut Context<Workspace>,
     ) -> bool {
-        let active = self.kennel.tab().map(|t| t.id);
-        let focused = self.window_active(cx);
-        if !notify::wanted(self.prefs.notify, id, active, focused) {
+        let at = notify::Moment {
+            notify: self.prefs.notify && self.bus.is_some(),
+            sound: self.prefs.sound,
+            active: self.kennel.tab().map(|t| t.id) == Some(id),
+            in_sight: tab_in_sight(&self.kennel, id),
+            focused: self.window_active(cx),
+            snoozed: self.kennel.nudges.snoozed(id, SystemTime::now()).is_some(),
+        };
+        let say = notify::say(news, at);
+        if !say.any() {
             return false;
         }
-        if finish_seen(&self.kennel, id, focused, news) {
-            return false;
-        }
-        let snoozed = self.kennel.nudges.snoozed(id, SystemTime::now()).is_some();
-        if snoozed && !matches!(news, News::Braked | News::Runaway | News::Printed) {
-            return false;
-        }
-        let (Some(bus), Some(tab)) = (self.bus.clone(), self.kennel.by_id(id)) else {
+        let Some(tab) = self.kennel.by_id(id) else {
             return false;
         };
         let title = tab.name();
         let Some(replaces) = self.shown.claim(id, news, Instant::now()) else {
+            return false;
+        };
+        if say.chime && self.chimes.ring(Instant::now()) {
+            crate::platform::alert::chime(self.bus.as_ref());
+        }
+        let Some(bus) = self.bus.clone().filter(|_| say.notify) else {
             return false;
         };
         cx.spawn(
@@ -1207,17 +1215,11 @@ pub(super) fn opened(open: Open, program: Program, folder: Option<String>) -> Op
     }
 }
 
-// A tab that finishes in a pane you can see, in the window you are in,
-// did it in front of you. One that waits there still needs your keys, and
-// one in a pane hidden by zoom or a small window is out of sight.
-fn seen_finishing(focused: bool, in_sight: bool, news: News) -> bool {
-    focused && in_sight && news == News::Finished
-}
-
-// The same for tab `id`, wherever it is.
-fn finish_seen(kennel: &crate::app::Kennel, id: u64, focused: bool, news: News) -> bool {
-    let in_sight = (kennel.index_of(id)).is_some_and(|i| kennel.in_sight(i));
-    seen_finishing(focused, in_sight, news)
+// Whether tab `id` is drawn in a pane on screen. One in a pane hidden by
+// zoom or a small window is out of sight; what that means for its news is
+// notify::say's.
+fn tab_in_sight(kennel: &crate::app::Kennel, id: u64) -> bool {
+    (kennel.index_of(id)).is_some_and(|i| kennel.in_sight(i))
 }
 
 #[cfg(test)]
@@ -1226,8 +1228,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{
-        HOLD_SAYS, HeldKey, Status, WakeKey, finish_seen, held_key, offers_start_now, put_to_sleep,
-        seen_finishing,
+        HOLD_SAYS, HeldKey, Status, WakeKey, held_key, offers_start_now, put_to_sleep, tab_in_sight,
     };
     use super::{open_program, opened};
     use crate::doorbell::Open;
@@ -1478,7 +1479,6 @@ mod tests {
         assert!(place("(opened.typed, view)") < place("write_once_started(line)"));
     }
     use crate::app::{Kennel, Tab};
-    use crate::notify::News;
     use crate::queue::Queue;
     use kennel::spaces::Side;
     use kennel::state::{NotRun, TabSpec};
@@ -1724,18 +1724,9 @@ mod tests {
         assert_eq!(held_key(&waiting, later, &key, 1, &[2]), HeldKey::Pass);
     }
 
-    #[test]
-    fn only_a_tab_finishing_in_sight_goes_without_a_notification() {
-        assert!(seen_finishing(true, true, News::Finished));
-        // In a pane hidden by zoom, or in a window you aren't in.
-        assert!(!seen_finishing(true, false, News::Finished));
-        assert!(!seen_finishing(false, true, News::Finished));
-        // Waiting on you, it still needs your keys.
-        assert!(!seen_finishing(true, true, News::Waiting));
-    }
-
     // In a split zoomed on b, a's pane is still in the layout but not
-    // drawn: a finishing there is news, b finishing is not.
+    // drawn, so it is out of sight: a finishing there is news
+    // (notify::say), b finishing is not.
     #[test]
     fn a_tab_finishing_in_a_pane_hidden_by_zoom_is_news() {
         let missing = PathBuf::from("/nonexistent/kennel-state");
@@ -1765,11 +1756,11 @@ mod tests {
         k.focus(k.index_of(a_id).unwrap());
         assert!(k.split_pane(Side::Right, k.index_of(b_id).unwrap()));
         k.drawn = vec![a_id, b_id];
-        assert!(finish_seen(&k, a_id, true, News::Finished));
+        assert!(tab_in_sight(&k, a_id));
         k.zoomed = true;
         k.drawn = vec![b_id];
         assert!(k.on_screen(k.index_of(a_id).unwrap()));
-        assert!(!finish_seen(&k, a_id, true, News::Finished));
-        assert!(finish_seen(&k, b_id, true, News::Finished));
+        assert!(!tab_in_sight(&k, a_id));
+        assert!(tab_in_sight(&k, b_id));
     }
 }

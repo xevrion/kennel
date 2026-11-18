@@ -1,5 +1,6 @@
 //! Windows, one file per concern. See ../mod.rs for what each provides.
 
+pub mod alert;
 pub mod clipboard;
 pub mod console;
 pub mod env;

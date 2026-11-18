@@ -1,6 +1,7 @@
 //! macOS, one file per concern. See ../mod.rs for what each provides, and
 //! ../unix.rs for what macOS does the way Linux does.
 
+pub mod alert;
 pub mod clipboard;
 pub mod console;
 pub mod env;

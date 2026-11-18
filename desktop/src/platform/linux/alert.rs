@@ -1,0 +1,121 @@
+//! The sound theme's "complete" sound, and the count of tabs waiting on you
+//! on the icon, through the launcher entry signal that docks and panels
+//! listen for on the session bus kennel already holds for notifications. A
+//! dock that doesn't listen shows nothing.
+
+use std::collections::HashMap;
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use futures_lite::future::block_on;
+use gpui_kit::Window;
+use zbus::zvariant::{OwnedValue, Value};
+
+use super::notify::Bus;
+
+pub const SOUND_IS: &str = "Or when it waits on you: the sound theme's, through canberra-gtk-play. None while notifications are paused";
+pub const COUNT_IS: &str = "Count the tabs waiting on you on the app icon";
+pub const COUNT_SHOWS: &str = "A number on the icon, in docks and panels that show one";
+
+// The launcher entry names the app by its desktop file, kennel.desktop.
+const APP: &str = "application://kennel.desktop";
+const INTERFACE: &str = "com.canonical.Unity.LauncherEntry";
+const PATH: &str = "/io/github/xevrion/kennel";
+const SERVER: &str = "org.freedesktop.Notifications";
+const SERVER_PATH: &str = "/org/freedesktop/Notifications";
+
+// Played at the desktop's own volume, on a thread of its own so the UI never
+// waits for the bus, gsettings or the sound. Nothing plays where
+// canberra-gtk-play is missing, or while the desktop says not to disturb.
+pub fn chime(bus: Option<&Bus>) {
+    let bus = bus.cloned();
+    let _ = std::thread::Builder::new()
+        .name("kennel-chime".into())
+        .spawn(move || {
+            if bus.as_ref().is_some_and(inhibited) || banners_off() {
+                return;
+            }
+            let _ = Command::new("canberra-gtk-play")
+                .args(["-i", "complete", "-d", "kennel"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        });
+}
+
+// KDE's notification server, and others that follow it, say whether Do Not
+// Disturb is on as the Inhibited property. Servers without it answer with
+// an error, read as not inhibited.
+fn inhibited(bus: &Bus) -> bool {
+    let get = bus.call_method(
+        Some(SERVER),
+        SERVER_PATH,
+        Some("org.freedesktop.DBus.Properties"),
+        "Get",
+        &(SERVER, "Inhibited"),
+    );
+    let Ok(reply) = block_on(get) else {
+        return false;
+    };
+    let Ok(value) = reply.body().deserialize::<OwnedValue>() else {
+        return false;
+    };
+    Value::from(value).downcast_ref::<bool>().unwrap_or(false)
+}
+
+// GNOME keeps Do Not Disturb as its notifications' show-banners setting.
+// Elsewhere gsettings is missing or has no such key, read as not paused.
+fn banners_off() -> bool {
+    let read = Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.notifications", "show-banners"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    read.is_ok_and(|read| {
+        read.status.success()
+            && crate::platform::banners_off(&String::from_utf8_lossy(&read.stdout))
+    })
+}
+
+// Hands the count to a thread that sends only the newest on the bus, so the
+// UI never waits on it. The thread sleeps on its channel between counts.
+// Without the bus yet, nothing is sent and the count is asked again later.
+pub fn show_count(
+    waiting: usize,
+    _grew: bool,
+    bus: Option<&Bus>,
+    _window: Option<&Window>,
+) -> bool {
+    static COUNTS: OnceLock<Option<Sender<(Bus, usize)>>> = OnceLock::new();
+    let Some(bus) = bus else {
+        return false;
+    };
+    let counts = COUNTS.get_or_init(|| {
+        let (send, heard) = channel();
+        std::thread::Builder::new()
+            .name("kennel-badge".into())
+            .spawn(move || announce(heard))
+            .ok()
+            .map(|_| send)
+    });
+    counts
+        .as_ref()
+        .is_some_and(|counts| counts.send((bus.clone(), waiting)).is_ok())
+}
+
+fn announce(heard: Receiver<(Bus, usize)>) {
+    while let Ok(mut newest) = heard.recv() {
+        while let Ok(newer) = heard.try_recv() {
+            newest = newer;
+        }
+        let (bus, waiting) = newest;
+        let properties = HashMap::from([
+            ("count", Value::from(waiting as i64)),
+            ("count-visible", Value::from(waiting > 0)),
+        ]);
+        let body = (APP, properties);
+        let _ = block_on(bus.emit_signal(None::<&str>, PATH, INTERFACE, "Update", &body));
+    }
+}

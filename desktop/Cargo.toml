@@ -56,8 +56,10 @@ zbus = { version = "5", default-features = false, features = ["async-io"] }
 [target.'cfg(windows)'.dependencies]
 # Job objects, the process walk and memory, a process's folder, keeping the
 # machine awake, the doorbell's named pipe, the parent's console, the title
-# bar's tint through DWM, and handing the running kennel the right to come
-# to the front. Already in the tree through GPUI and others.
+# bar's tint through DWM, handing the running kennel the right to come to
+# the front, and the alert sound, the taskbar flash and whether Windows is
+# in quiet time or a presentation. Already in the tree through GPUI and
+# others.
 windows-sys = { version = "0.61", features = [
     "Wdk_System_Threading",
     "Win32_Foundation",
@@ -76,6 +78,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_ProcessStatus",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
 # The window's native handle, to tint its title bar through DWM. Already in

@@ -116,8 +116,9 @@ fn tint(window: &Window, bar: TitleBar) {
     }
 }
 
-// The window's native handle, for what GPUI has no say in.
-fn handle(window: &Window) -> Option<HWND> {
+// The window's native handle, for what GPUI has no say in (here and in
+// alert.rs).
+pub(super) fn handle(window: &Window) -> Option<HWND> {
     // Spelled out: GPUI's Window has an inherent `window_handle` of its own.
     let handle = HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::Win32(handle) = handle.as_raw() else {

@@ -703,6 +703,7 @@ fn run(
             ui::api_model::start(workspace, board, cx);
         }
         if let Some(workspace) = &workspace {
+            ui::badge::start(workspace, cx);
             *reopens.borrow_mut() = Some(workspace.downgrade());
             when_windowless(workspace, cx);
             // Finding its transcript can walk all of ~/.codex/sessions, so
