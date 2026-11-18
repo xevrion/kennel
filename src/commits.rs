@@ -104,6 +104,9 @@ pub enum Problem {
     // Sessions kennel can't fully read (formats.rs) that some of the
     // changes came from, named as in a Tangle.
     Unread(Vec<String>),
+    // Changes, as `file:line`, with lines a long file's diff ran out of
+    // time on and couldn't place (Line::Unplaced).
+    Unplaced(Vec<String>),
     // Since the plan was made.
     Changed(String),
     Moved,
@@ -156,6 +159,10 @@ impl Problem {
             Problem::Unread(who) => format!(
                 "some changes came from {}, whose transcript kennel can't fully read, so it can't tell who made them and committed nothing",
                 who.join(" and ")
+            ),
+            Problem::Unplaced(places) => format!(
+                "the diff of a long file ran out of time, so kennel couldn't tell who wrote some lines at {} and committed nothing; try again",
+                places.join(", ")
             ),
             Problem::Changed(path) => format!("{path} changed since the plan was made; nothing was committed, look again"),
             Problem::Moved => "the branch moved since the plan was made; nothing was committed, look again".into(),
@@ -210,6 +217,11 @@ enum Line {
     // piece is from.
     Shared,
     Nobody,
+    // A line a diff that ran out of time couldn't place (edits::Origin's
+    // `rough`): kennel couldn't tell who wrote it, which is not saying no
+    // session did. It may be yours as much as the session's around it, so
+    // a change with one in it is never committed.
+    Unplaced,
 }
 
 // The plan for the checkout `dir` is in, from the sessions in `roots`,
@@ -258,6 +270,7 @@ fn plan_with(
     let mut files = Vec::new();
     let mut left_out = Vec::new();
     let mut tangles = Vec::new();
+    let mut unplaced = Vec::new();
     // Steps hold authors until the commits are put in order below.
     let mut authors: Vec<Author> = Vec::new();
     let mut step_of = |who: Author| match authors.iter().position(|&a| a == who) {
@@ -344,6 +357,10 @@ fn plan_with(
                     *from.get_or_insert_with(|| since(&top, &path))
                 },
             };
+            if lines[at.clone()].contains(&Line::Unplaced) {
+                unplaced.push(format!("{path}:{}", at.start + 1));
+                continue;
+            }
             match split(index, &abs, taken, &lines[at.clone()]) {
                 Ok(parts) => {
                     for Part {
@@ -398,6 +415,9 @@ fn plan_with(
     }
     if !tangles.is_empty() {
         return Err(Problem::Tangled(tangles));
+    }
+    if !unplaced.is_empty() {
+        return Err(Problem::Unplaced(unplaced));
     }
     // A line or a deletion credited to a session kennel can't fully read
     // may be another's, so it is never committed under any name.
@@ -853,7 +873,7 @@ fn split(
         .map(|l| match l {
             Line::Sure(s, _) => Some(Some(*s)),
             Line::Nobody => Some(None),
-            Line::Shared => None,
+            Line::Shared | Line::Unplaced => None,
         })
         .collect();
     for i in 1..owners.len() {
@@ -934,6 +954,7 @@ fn lines_of(index: &Index, file: &Path, text: &str) -> Vec<Line> {
             Some(e) if index.unread_of(e).is_some() => Line::Sure(index.edits()[e].session, e),
             Some(_) if o.confidence == Confidence::Unknown => Line::Shared,
             Some(e) => Line::Sure(index.edits()[e].session, e),
+            None if o.rough => Line::Unplaced,
             None => Line::Nobody,
         })
         .collect()

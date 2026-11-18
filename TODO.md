@@ -382,19 +382,23 @@ commit once it lands and is tried on a real screen.
       is the one shown first. Folders inside keep overriding it. Must keep
       every tabs.json loading unchanged and never move a tab off the
       account its session is on.
-- [ ] **The four fixes that failed review** (M): `critique-fix-2` (an agent
-      inside a tab can quit kennel or open tabs through `KENNEL_SOCKET`: a
-      security fix that needs a design), `critique-fix-11` (edits.rs) and
-      `critique-fix-12` (commits.rs). `critique-fix-0` was rebuilt on
-      `redo-critique-fix-0`, with both points of its second review fixed
-      (see Done); still to try on a real screen there:
-      the new tab dialog's folder line and "Change", a toast holding while
-      `tab` is on its Undo, a submenu near the window's right and bottom
-      edges, a CJK tab name in the pane header, and on a Mac the away brake
-      while you type in another app and with the screen locked. The away
-      brake still counts only kennel's own keys on Linux and Windows
-      (`power::idle` returns None there: GNOME's idle monitor and
-      `GetLastInputInfo` are the way, each to be built and tried on one).
+- [ ] **The four fixes that failed review** (M): three are rebuilt on main
+      and landed 2026-11-18: `critique-fix-0` (8 UI bugs, among them a new
+      tab silently joining the focused tab's folder and account),
+      `critique-fix-11` (edits.rs, A20: a long file's diff that runs out of
+      time keeps who wrote the lines that still match, at most `likely`, and
+      lines it couldn't place say "kennel couldn't tell"; commit by session
+      refuses a change with such lines) and `critique-fix-12` (commits.rs).
+      Left: `critique-fix-2` (an agent inside a tab can quit kennel or open
+      tabs through `KENNEL_SOCKET`), being rebuilt on
+      `fix-doorbell-security`. Still to try on a real screen: the new tab
+      dialog's folder line and "Change", a toast holding while `tab` is on
+      its Undo, a submenu near the window's right and bottom edges, a CJK
+      tab name in the pane header, and on a Mac the away brake while you
+      type in another app and with the screen locked. The away brake still
+      counts only kennel's own keys on Linux and Windows (`power::idle`
+      returns None there: GNOME's idle monitor and `GetLastInputInfo` are
+      the way, each to be built and tried on one).
 - [ ] **Sound and dock badge** (S): `feature-sound-badge` failed review;
       rebase it onto `send_news`, and its Linux and Windows code has never
       been compiled.

@@ -364,7 +364,11 @@ The first release. Everything below is new.
   edited the file. `--json` is for editors. An escape or other control character in a prompt,
   a session title or a line `--was` lists prints as `^[` and so on, so it can't write your
   clipboard or retitle the terminal. A place as compilers print it, `FILE:LINE:COLUMN`,
-  works too.
+  works too. When a long file's diff runs out of time, lines that still match keep the
+  session that wrote them, at most `likely`, a line you put in or took out by hand costs only
+  that line, and lines it couldn't place say "kennel couldn't tell", here, in `--open`, in
+  "Who wrote this?" and in the editor's hover, rather than that no session wrote them;
+  `--json` marks every span such a diff placed `"rough": true`.
 - `kennel-desktop why --was FILE:LINE` shows what sessions took out at those lines that the
   file no longer has: the lines, where they were, the agent, when, what you had asked it and
   how sure kennel is (`exact`, `likely` or `unknown`, as for `why`). Lines with others put in
@@ -413,7 +417,9 @@ The first release. Everything below is new.
   and never writing your files. Lines two authors added side by side are split between them;
   when one change also takes lines out among them, or puts a session's lines in where lines it
   didn't take out went (other than beside the ones it replaced), it commits nothing and says
-  where, naming the session that took them out if one did. A session's lines go in its commit
+  where, naming the session that took them out if one did. Lines a long file's diff ran out of
+  time on and couldn't place are never committed, as no session's or as a session's: it
+  commits nothing, says where, and says to try again. A session's lines go in its commit
   with the lines they replaced when one edit put them in their place, or when its edits, one
   or several, took out those very lines (or an equal one beside them), not other copies of
   them, after the file's last commit, and left the lines there just as they are now, each edit

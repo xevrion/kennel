@@ -229,9 +229,30 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
             Outcome::Done(ExitCode::FAILURE)
         }
         None => {
-            eprintln!("no session kennel can see wrote those lines, so there is none to open");
+            eprintln!("{}", none_to_open(&spans));
             Outcome::Done(ExitCode::FAILURE)
         }
+    }
+}
+
+// What `print` says of lines no session it can see is known to have
+// written. A diff that ran out of time on a long file doesn't know, and
+// saying a person wrote them would be wrong as often as right.
+fn nobody(span: &Span) -> &'static str {
+    if span.rough {
+        "kennel couldn't tell"
+    } else {
+        "not from a session kennel can see"
+    }
+}
+
+// What `--open` says when none of the lines asked about has a session, for
+// the same reason as `nobody`.
+fn none_to_open(spans: &[Span]) -> &'static str {
+    if spans.iter().any(|s| s.rough) {
+        "kennel couldn't tell which session wrote those lines, so it opens none"
+    } else {
+        "no session kennel can see wrote those lines, so there is none to open"
     }
 }
 
@@ -243,7 +264,7 @@ fn print(index: &Index, file: &Path, home: &Path, spans: &[Span]) {
     for span in spans {
         let lines = format!("{:>width$}", range(span));
         let Some(edit) = span.edit.map(|i| &index.edits()[i]) else {
-            println!("  {lines}  not from a session kennel can see");
+            println!("  {lines}  {}", nobody(span));
             continue;
         };
         let session = &index.sessions()[edit.session].session;
@@ -472,6 +493,9 @@ fn as_json(index: &Index, file: &Path, lines: Option<Lines>, spans: &[Span]) -> 
                 "start": span.start,
                 "end": span.end,
                 "confidence": span.confidence.label(),
+                // Placed by a diff that ran out of time: with a session, at
+                // most likely; with none, kennel couldn't tell who wrote them.
+                "rough": span.rough,
             });
             if let Some(edit) = span.edit.map(|i| &index.edits()[i]) {
                 let session = &index.sessions()[edit.session].session;
@@ -726,6 +750,7 @@ mod tests {
             end: 1,
             edit,
             confidence,
+            rough: false,
         };
         let (exact, likely, unknown) = (Confidence::Exact, Confidence::Likely, Confidence::Unknown);
         assert_eq!(
@@ -743,6 +768,27 @@ mod tests {
         assert_eq!(pick(&rest), Some(4));
         assert_eq!(pick(&[span(None, unknown), span(Some(9), unknown)]), None);
         assert_eq!(pick(&[]), None);
+    }
+
+    #[test]
+    fn lines_a_diff_out_of_time_couldnt_place_are_not_called_a_persons() {
+        let span = |rough| Span {
+            start: 1,
+            end: 1,
+            edit: None,
+            confidence: Confidence::Unknown,
+            rough,
+        };
+        assert_eq!(nobody(&span(true)), "kennel couldn't tell");
+        assert_eq!(nobody(&span(false)), "not from a session kennel can see");
+        assert_eq!(
+            none_to_open(&[span(false), span(true)]),
+            "kennel couldn't tell which session wrote those lines, so it opens none"
+        );
+        assert_eq!(
+            none_to_open(&[span(false)]),
+            "no session kennel can see wrote those lines, so there is none to open"
+        );
     }
 
     #[test]

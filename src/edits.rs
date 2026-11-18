@@ -249,6 +249,9 @@ struct Line {
     text: Arc<str>,
     key: u64,
     by: Option<usize>,
+    // Who wrote it was carried over by a diff that ran out of time (`same`),
+    // so it is a guess.
+    rough: bool,
 }
 
 // Where one line of the file came from.
@@ -258,12 +261,16 @@ pub struct Origin {
     // wrote: a person's, or another agent's.
     pub edit: Option<usize>,
     pub confidence: Confidence,
+    // Placed by a diff that ran out of time: with no edit, kennel couldn't
+    // tell who wrote it, which is not saying no session did.
+    pub rough: bool,
 }
 
 impl Origin {
     const NONE: Origin = Origin {
         edit: None,
         confidence: Confidence::Unknown,
+        rough: false,
     };
 }
 
@@ -275,6 +282,8 @@ pub struct Span {
     // The newest edit among them.
     pub edit: Option<usize>,
     pub confidence: Confidence,
+    // See Origin.
+    pub rough: bool,
 }
 
 // What a session did to one file, for telling two sessions on one file
@@ -1110,6 +1119,7 @@ impl Index {
             if let Some(last) = out.last_mut()
                 && last.end + 1 == n
                 && last.confidence == o.confidence
+                && last.rough == o.rough
                 && who(last.edit) == who(o.edit)
             {
                 last.end = n;
@@ -1123,6 +1133,7 @@ impl Index {
                 end: n,
                 edit: o.edit,
                 confidence: o.confidence,
+                rough: o.rough,
             });
         }
         out
@@ -2896,27 +2907,37 @@ fn origins(
         let Some(state) = replayed.state else {
             continue;
         };
-        for (j, by, exact) in aligned(current, &state) {
-            let Some(by) = by else { continue };
+        for (j, by, exact, rough) in aligned(current, &state) {
             if settled[j] {
                 continue;
             }
+            let o = &mut result[j];
+            let Some(by) = by else {
+                if o.edit.is_none() {
+                    o.rough |= rough;
+                }
+                continue;
+            };
             // From another checkout, merged in: the newest edit to have
             // written the line wins.
-            let o = &mut result[j];
             if own || o.edit.is_none_or(|old| edits[by].at > edits[old].at) {
                 let e = &edits[by];
                 *o = if !proposed(e, &current[j].text) {
-                    Origin::NONE
-                } else if exact && e.amended.is_none() {
+                    Origin {
+                        rough,
+                        ..Origin::NONE
+                    }
+                } else if exact && !rough && e.amended.is_none() {
                     Origin {
                         edit: Some(by),
                         confidence: Confidence::Exact,
+                        rough,
                     }
                 } else {
                     Origin {
                         edit: Some(by),
                         confidence: Confidence::Likely,
+                        rough,
                     }
                 };
                 settled[j] = own;
@@ -3163,9 +3184,10 @@ fn replay(
 // A borrowed copy, with what this checkout's own replay knew about the
 // lines the two share.
 fn merge(old: &[Line], mut new: Vec<Line>) -> Vec<Line> {
-    for (i, j, _) in same(old, &new) {
+    for (i, j, guessed) in same(old, &new).pairs {
         if old[i].by.is_some() {
             new[j].by = old[i].by;
+            new[j].rough = old[i].rough || guessed;
         }
     }
     new
@@ -3409,44 +3431,147 @@ fn find(lines: &[Line], above: &[u64], removed: &[u64], hint: Option<usize>) -> 
 
 // `new`, with the lines it shares with `old` keeping where they came from.
 fn carry(old: &[Line], mut new: Vec<Line>) -> Vec<Line> {
-    for (i, j, _) in same(old, &new) {
+    let same = same(old, &new);
+    for (i, j, guessed) in same.pairs {
         new[j].by = old[i].by;
+        new[j].rough = old[i].rough || guessed;
+    }
+    for j in same.unsure {
+        new[j].rough = true;
     }
     new
 }
 
 // For each line of `current` that `state` has too: its index, the edit
-// that wrote it in `state`, and whether it is unchanged to the character
-// (not just whitespace aside).
-fn aligned(current: &[Line], state: &[Line]) -> Vec<(usize, Option<usize>, bool)> {
-    same(state, current)
-        .into_iter()
-        .map(|(i, j, _)| {
-            (
-                j,
-                state[i].by,
-                state[i].text.trim_end() == current[j].text.trim_end(),
-            )
-        })
-        .collect()
+// that wrote it in `state`, whether it is unchanged to the character (not
+// just whitespace aside), and whether that is a guess (`Line::rough`). A
+// line a diff that ran out of time couldn't place comes with no edit, as a
+// guess.
+fn aligned(current: &[Line], state: &[Line]) -> Vec<(usize, Option<usize>, bool, bool)> {
+    let same = same(state, current);
+    let paired = same.pairs.into_iter().map(|(i, j, guessed)| {
+        (
+            j,
+            state[i].by,
+            state[i].text.trim_end() == current[j].text.trim_end(),
+            state[i].rough || guessed,
+        )
+    });
+    let unsure = same.unsure.into_iter().map(|j| (j, None, false, true));
+    paired.chain(unsure).collect()
 }
 
-// The pairs of lines two copies share, by a line diff of their keys.
-fn same(old: &[Line], new: &[Line]) -> Vec<(usize, usize, ())> {
+// The lines two copies share, by a line diff of their keys: pairs of their
+// places, each with whether it is only a guess, and the places in `new` of
+// lines a diff that ran out of time couldn't say anything of.
+struct Same {
+    pairs: Vec<(usize, usize, bool)>,
+    unsure: Vec<usize>,
+}
+
+fn same(old: &[Line], new: &[Line]) -> Same {
     let a: Vec<u64> = old.iter().map(|l| l.key).collect();
     let b: Vec<u64> = new.iter().map(|l| l.key).collect();
     if a == b {
-        return (0..a.len()).map(|i| (i, i, ())).collect();
+        return Same {
+            pairs: (0..a.len()).map(|i| (i, i, false)).collect(),
+            unsure: Vec::new(),
+        };
     }
     let deadline = diff_deadline();
-    let mut out = Vec::new();
-    for op in similar::capture_diff_slices_deadline(Algorithm::Myers, &a, &b, Some(deadline)) {
+    let ops = similar::capture_diff_slices_deadline(Algorithm::Myers, &a, &b, Some(deadline));
+    if std::time::Instant::now() >= deadline {
+        // The same deadline, so one call never takes twice DIFF_TIME.
+        return same_roughly(old, new, deadline);
+    }
+    let mut pairs = Vec::new();
+    for op in ops {
         let (tag, old, new) = op.as_tag_tuple();
         if tag == DiffTag::Equal {
-            out.extend(old.zip(new).map(|(i, j)| (i, j, ())));
+            pairs.extend(old.zip(new).map(|(i, j)| (i, j, false)));
         }
     }
+    Same {
+        pairs,
+        unsure: Vec::new(),
+    }
+}
+
+// `same` for a plain diff that ran out of time, which takes all it didn't
+// get to out and puts it all in again: who wrote every line between two
+// changes far apart would be lost. The anchored `diff` keeps what it can,
+// and a rough block between is paired by place (`by_place`), as most such
+// blocks are lines kept with a few changed, put in or taken out.
+fn same_roughly(old: &[Line], new: &[Line], deadline: std::time::Instant) -> Same {
+    let diff = diff_until(old, new, deadline);
+    let mut out = Same {
+        pairs: Vec::new(),
+        unsure: Vec::new(),
+    };
+    // The rough steps in a row not yet paired: where they start in each
+    // copy, and how long they are.
+    let mut block: Option<(usize, usize, usize, usize)> = None;
+    let end_block = |block: &mut Option<(usize, usize, usize, usize)>, out: &mut Same| {
+        let Some((i, j, old_len, new_len)) = block.take() else {
+            return;
+        };
+        let (olds, news) = (&old[i..i + old_len], &new[j..j + new_len]);
+        let mut placed = vec![false; new_len];
+        for (x, y) in by_place(olds, news) {
+            if olds[x].key == news[y].key {
+                out.pairs.push((i + x, j + y, true));
+                placed[y] = true;
+            }
+        }
+        out.unsure
+            .extend((0..new_len).filter(|&y| !placed[y]).map(|y| j + y));
+    };
+    for (op, &rough) in diff.ops.iter().zip(&diff.rough) {
+        let (tag, olds, news) = op.as_tag_tuple();
+        if !rough {
+            end_block(&mut block, &mut out);
+            if tag == DiffTag::Equal {
+                out.pairs.extend(olds.zip(news).map(|(i, j)| (i, j, false)));
+            }
+            continue;
+        }
+        let b = block.get_or_insert((olds.start, news.start, 0, 0));
+        b.2 += olds.len();
+        b.3 += news.len();
+    }
+    end_block(&mut block, &mut out);
     out
+}
+
+// The places of `old` and `new` that go together when the longer one has
+// its extra lines in one run: those above it from the top, those below it
+// from the bottom. Of all the places that run could be, the one that pairs
+// the most lines alike, so a line put in or taken out by hand among lines
+// kept costs only that line, and lines changed in place cost only
+// themselves.
+fn by_place(old: &[Line], new: &[Line]) -> Vec<(usize, usize)> {
+    let n = old.len().min(new.len());
+    let (da, db) = (old.len() - n, new.len() - n);
+    let alike = |k: usize, top: bool| {
+        let (x, y) = if top { (k, k) } else { (k + da, k + db) };
+        old[x].key == new[y].key
+    };
+    // `below[k]`: the lines from k on alike when paired from the bottom.
+    let mut below = vec![0; n + 1];
+    for k in (0..n).rev() {
+        below[k] = below[k + 1] + usize::from(alike(k, false));
+    }
+    // Where the run of extra lines goes: after the first `split` lines.
+    let (mut split, mut best, mut above) = (0, below[0], 0);
+    for k in 0..n {
+        above += usize::from(alike(k, true));
+        if above + below[k + 1] > best {
+            (split, best) = (k + 1, above + below[k + 1]);
+        }
+    }
+    (0..n)
+        .map(|k| if k < split { (k, k) } else { (k + da, k + db) })
+        .collect()
 }
 
 // The steps from `old` to `new`, by a line diff of their keys: what was
@@ -3460,6 +3585,10 @@ fn same(old: &[Line], new: &[Line]) -> Vec<(usize, usize, ())> {
 // and settled for a rough answer each time. It still can, on a gap of many
 // changes among lines that repeat: then that gap's steps are `rough`.
 fn diff(old: &[Line], new: &[Line]) -> Diff {
+    diff_until(old, new, diff_deadline())
+}
+
+fn diff_until(old: &[Line], new: &[Line], deadline: std::time::Instant) -> Diff {
     if old.len() == new.len() && old.iter().zip(new).all(|(x, y)| x.key == y.key) {
         let all = DiffOp::Equal {
             old_index: 0,
@@ -3478,7 +3607,6 @@ fn diff(old: &[Line], new: &[Line]) -> Diff {
     }
     let a: Vec<u64> = old.iter().map(|l| l.key).collect();
     let b: Vec<u64> = new.iter().map(|l| l.key).collect();
-    let deadline = diff_deadline();
     // What both copies start and end with is kept as it is.
     let top = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
     let end = (a[top..].iter().rev())
@@ -4157,6 +4285,7 @@ fn match_inserted(edits: &[Edit], unplaced: &[usize], current: &[Line], result: 
             } else {
                 Confidence::Unknown
             },
+            rough: false,
         };
         matched[n] = true;
     }
@@ -4271,6 +4400,7 @@ fn lines_of<'a>(texts: impl Iterator<Item = &'a str>, by: Option<usize>) -> Vec<
             key: key(text),
             text: Arc::from(text.strip_suffix('\r').unwrap_or(text)),
             by,
+            rough: false,
         })
         .collect()
 }
@@ -4719,7 +4849,7 @@ pub(crate) mod tests {
 
     thread_local! {
         // Set, every diff on this thread gives up at once (diff_deadline).
-        pub(super) static OUT_OF_TIME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        pub(crate) static OUT_OF_TIME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
 
     // A fake home with Claude and Codex sessions written by hand, and a
@@ -7288,6 +7418,180 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(taken, ["only top", "only end"]);
         assert!(gone.iter().all(|g| g.confidence == U), "{gone:?}");
+    }
+
+    // `n` lines that repeat, so none anchors a diff, with a line near each
+    // end as given.
+    fn repeating(n: usize, top: &str, end: &str) -> Vec<String> {
+        let mut lines: Vec<String> = (0..n).map(|k| format!("x{}", k % 50)).collect();
+        lines[10] = top.to_string();
+        lines[n - 10] = end.to_string();
+        lines
+    }
+
+    fn joined(lines: &[String]) -> String {
+        lines.iter().map(|l| format!("{l}\n")).collect()
+    }
+
+    // A session writes `v1` whole, then, when `read`, reads the file as you
+    // left it.
+    fn written_then_changed(v1: &[String], v2: &[String], read: bool) -> (Fixture, PathBuf) {
+        let mut f = Fixture::new();
+        let app = f.dir("app");
+        let file = app.join("big.txt");
+        let (v1, v2) = (joined(v1), joined(v2));
+        let mut lines = vec![
+            prompt(&mut f, &app, "write it"),
+            call(
+                &mut f,
+                &app,
+                "w1",
+                "Write",
+                json!({"file_path": file, "content": v1}),
+            ),
+            result(&mut f, "w1", created(&file, &v1), false),
+        ];
+        if read {
+            let shown: String = (v2.lines().enumerate())
+                .map(|(n, l)| format!("{}\t{l}\n", n + 1))
+                .collect();
+            lines.push(prompt(&mut f, &app, "look at it"));
+            lines.push(call(&mut f, &app, "r1", "Read", json!({"file_path": file})));
+            lines.push(json!({
+                "type": "user",
+                "timestamp": f.tick(),
+                "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "r1", "content": shown},
+                ]},
+            }));
+        }
+        append(&f.claude(&app, "cdcd-0209"), &lines);
+        fs::write(&file, v2).unwrap();
+        (f, file)
+    }
+
+    // Who wrote each line of `file`, with all the time a diff needs and
+    // with none.
+    fn in_time_and_late(f: &Fixture, file: &Path) -> (Vec<Origin>, Vec<Origin>) {
+        let index = f.build(file, &Cache::default());
+        let found = index.origins(file).unwrap();
+        assert!(found.iter().all(|o| !o.rough));
+        OUT_OF_TIME.with(|t| t.set(true));
+        let late = index.origins(file).unwrap();
+        OUT_OF_TIME.with(|t| t.set(false));
+        // What a rough diff paired is only likely, and what it couldn't
+        // pair kennel couldn't tell. It says no session wrote a line only
+        // where it is sure of that, as for a line put in among others.
+        for (k, o) in late.iter().enumerate() {
+            match o.edit {
+                Some(_) => assert_ne!(o.confidence, U),
+                None => assert!(o.rough || found[k].edit.is_none(), "line {}", k + 1),
+            }
+            if o.rough {
+                assert_ne!(o.confidence, E);
+            }
+        }
+        (found, late)
+    }
+
+    fn count(origins: &[Origin], what: impl Fn(&Origin) -> bool) -> usize {
+        origins.iter().filter(|o| what(o)).count()
+    }
+
+    fn nobody(o: &Origin) -> bool {
+        o.edit.is_none()
+    }
+
+    #[test]
+    fn a_diff_that_runs_out_of_time_still_says_which_lines_a_session_wrote() {
+        // You change a line near each end by hand.
+        let (f, file) = written_then_changed(
+            &repeating(40_000, "only top", "only end"),
+            &repeating(40_000, "my top", "my end"),
+            false,
+        );
+        let (found, late) = in_time_and_late(&f, &file);
+        assert_eq!(count(&found, nobody), 2);
+        assert_eq!(count(&late, nobody), 2);
+        let likely = count(&late, |o| o.confidence == L);
+        assert!(likely > 39_000, "{likely} likely");
+    }
+
+    #[test]
+    fn a_read_followed_by_a_diff_that_runs_out_of_time_keeps_who_wrote_its_lines() {
+        // You change a line near each end by hand, then the agent reads it:
+        // under 2,000 lines, so the read counts in full (`numbered`).
+        let (f, file) = written_then_changed(
+            &repeating(1_900, "only top", "only end"),
+            &repeating(1_900, "my top", "my end"),
+            true,
+        );
+        let (found, late) = in_time_and_late(&f, &file);
+        assert_eq!(count(&found, nobody), 2);
+        assert_eq!(count(&found, |o| o.confidence == E), 1_898);
+        assert_eq!(count(&late, nobody), 2);
+        // Only the lines the two copies start and end with alike are sure.
+        let exact = count(&late, |o| o.confidence == E);
+        assert!(exact < 20, "{exact} exact");
+        assert_eq!(count(&late, |o| o.confidence == L), 1_898 - exact);
+    }
+
+    #[test]
+    fn a_line_put_in_or_taken_out_by_hand_costs_a_diff_out_of_time_only_that_line() {
+        for (n, read) in [(40_000, false), (1_900, true)] {
+            for at in [0, 12, n / 2, n - 3] {
+                let v1 = repeating(n, "only top", "only end");
+                // A line near each end changed, so no line between anchors
+                // a diff, and one put in or taken out.
+                let changed = repeating(n, "my top", "my end");
+                let mut added = changed.clone();
+                added.insert(at, "mine".to_string());
+                let mut taken = changed;
+                taken.remove(at);
+                for (v2, mine) in [(added, 3), (taken, 2)] {
+                    let (f, file) = written_then_changed(&v1, &v2, read);
+                    let (found, late) = in_time_and_late(&f, &file);
+                    let says = format!("{n} lines, at {at}, read {read}, {mine} yours");
+                    assert_eq!(count(&found, nobody), mine, "{says}");
+                    assert_eq!(count(&late, nobody), mine, "{says}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn scattered_changes_out_of_time_never_call_a_sessions_lines_yours() {
+        for (n, read) in [(40_000, false), (1_900, true)] {
+            // Changes all over the file, so a rough diff can't pair every
+            // line in place: the ones it can't must say kennel couldn't
+            // tell, never that you wrote them.
+            let v1 = repeating(n, "only top", "only end");
+            let mut v2 = repeating(n, "my top", "my end");
+            v2.insert(n / 3, "mine a".to_string());
+            v2.insert(2 * n / 3, "mine b".to_string());
+            v2.remove(n / 2);
+            v2[n / 4] = "mine c".to_string();
+            let (f, file) = written_then_changed(&v1, &v2, read);
+            let (found, late) = in_time_and_late(&f, &file);
+            let says = format!("{n} lines, read {read}");
+            assert_eq!(count(&found, nobody), 5, "{says}");
+            assert!(count(&late, |o| nobody(o) && o.rough) > 0, "{says}");
+        }
+    }
+
+    #[test]
+    fn lines_kennel_couldnt_place_are_a_span_of_their_own() {
+        let f = Fixture::new();
+        let index = f.build(&f.home.path().join("none.txt"), &Cache::default());
+        let origin = |rough| Origin {
+            rough,
+            ..Origin::NONE
+        };
+        let origins = [origin(false), origin(true), origin(true), origin(false)];
+        let spans = index.spans(&origins, None);
+        let got: Vec<(usize, usize, bool)> =
+            spans.iter().map(|s| (s.start, s.end, s.rough)).collect();
+        assert_eq!(got, [(1, 1, false), (2, 3, true), (4, 4, false)]);
     }
 
     #[test]
