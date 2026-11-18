@@ -37,6 +37,12 @@ const FOLLOW_WAIT: Duration = Duration::from_millis(200);
 // Characters of a prompt in a commit's first line.
 const SUBJECT: usize = 72;
 pub const NOBODY: &str = "Changes no agent session made";
+// The hooks `git commit -F` runs on a message, in its order.
+const MESSAGE_HOOKS: [&str; 2] = ["prepare-commit-msg", "commit-msg"];
+// The ones it runs on the files and after the commit, which these commits
+// can't: the working tree holds every commit's changes at once, so a check
+// of it says nothing about one of them.
+const TREE_HOOKS: [&str; 2] = ["pre-commit", "post-commit"];
 
 // What `commit` would do, and what it needs to do it.
 #[derive(Clone, Debug)]
@@ -51,7 +57,25 @@ pub struct Plan {
     // New files no session wrote. They are left as they are, since an
     // untracked file can be anything (a .env nobody ignored).
     pub left_out: Vec<String>,
+    // Whether each message ends with a Signed-off-by line for the
+    // committer, as `git commit -s` adds it. Off unless whoever makes the
+    // commits turns it on (--signoff, or the box on the page), since Git has
+    // no setting that does.
+    pub signoff: bool,
+    pub hooks: Hooks,
     files: Vec<File>,
+}
+
+// The checkout's commit hooks: the message ones these commits run, and
+// the ones they don't, so the plan can say so before you say yes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Hooks {
+    // prepare-commit-msg and commit-msg, those the checkout has, run on
+    // each message the way `git commit -F` runs them.
+    pub run: Vec<&'static str>,
+    // pre-commit and post-commit, those it has, and the message ones too
+    // with a Git older than 2.36, which has no `git hook` to run them.
+    pub skipped: Vec<&'static str>,
 }
 
 #[derive(Clone, Debug)]
@@ -109,6 +133,9 @@ pub enum Problem {
     Moved,
     // Another Git command holds the index (its index.lock is there).
     Locked,
+    // A message hook refused a message, or left it empty: the hook, and
+    // what it said.
+    Hook(&'static str, String),
     Stopped,
     Git(String),
 }
@@ -160,6 +187,12 @@ impl Problem {
             Problem::Changed(path) => format!("{path} changed since the plan was made; nothing was committed, look again"),
             Problem::Moved => "the branch moved since the plan was made; nothing was committed, look again".into(),
             Problem::Locked => "another Git command is using this checkout (its index.lock is there); nothing was committed, try again once it's done".into(),
+            Problem::Hook(hook, said) if said.is_empty() => {
+                format!("your {hook} hook refused a message, so nothing was committed")
+            }
+            Problem::Hook(hook, said) => {
+                format!("your {hook} hook refused a message, so nothing was committed: {said}")
+            }
             Problem::Stopped => "stopped before the sessions were all read".into(),
             Problem::Git(err) => format!("Git said: {err}"),
         }
@@ -448,6 +481,10 @@ fn plan_with(
             }
         })
         .collect();
+    let hooks = hooks_of(
+        &top,
+        has_hook_command(&line(&top, &["version"]).unwrap_or_default()),
+    )?;
     Ok(Plan {
         top,
         branch: reference
@@ -457,8 +494,43 @@ fn plan_with(
         head,
         commits,
         left_out,
+        signoff: false,
+        hooks,
         files,
     })
+}
+
+// The hooks the checkout has where Git looks for them (core.hooksPath, if
+// it is set), and which of them run: the message ones only when this Git
+// has `git hook` (`by_git`).
+fn hooks_of(top: &Path, by_git: bool) -> Result<Hooks, Problem> {
+    let mut hooks = Hooks::default();
+    for hook in MESSAGE_HOOKS.into_iter().chain(TREE_HOOKS) {
+        if !crate::platform::runs_as_hook(&git_path(top, &format!("hooks/{hook}"))?) {
+            continue;
+        }
+        if by_git && MESSAGE_HOOKS.contains(&hook) {
+            hooks.run.push(hook);
+        } else {
+            hooks.skipped.push(hook);
+        }
+    }
+    Ok(hooks)
+}
+
+// Whether `git version` names a Git with `git hook run --ignore-missing`,
+// 2.36 or later, like "git version 2.39.5 (Apple Git-154)". One kennel
+// can't read is taken as new, and if it isn't, the hook fails and nothing
+// is committed.
+fn has_hook_command(version: &str) -> bool {
+    let Some(number) = version.trim().strip_prefix("git version ") else {
+        return true;
+    };
+    let mut parts = number.split('.').map(|p| p.parse::<u32>().ok());
+    match (parts.next().flatten(), parts.next().flatten()) {
+        (Some(major), Some(minor)) => (major, minor) >= (2, 36),
+        _ => true,
+    }
 }
 
 // Makes the plan's commits, with `messages` in place of the drafted ones
@@ -482,10 +554,12 @@ pub fn commit(plan: &Plan, messages: Option<&[String]>) -> Result<Made, Problem>
     }
     let staged = git_path(top, "kennel-commits.index")?;
     let full = git_path(top, "kennel-commits-all.index")?;
-    let out = make(plan, messages, &staged, &full);
+    let note = git_path(top, "kennel-commits.msg")?;
+    let out = make(plan, messages, &staged, &full, &note);
     // kennel's own scratch files, never the repository's.
     let _ = fs::remove_file(&staged);
     let _ = fs::remove_file(&full);
+    let _ = fs::remove_file(&note);
     let commits = out?;
     let Some(last) = commits.last() else {
         return Ok(Made {
@@ -544,6 +618,7 @@ fn make(
     messages: Option<&[String]>,
     staged: &Path,
     full: &Path,
+    note: &Path,
 ) -> Result<Vec<String>, Problem> {
     let top = &plan.top;
     // Everything at once, the way `git add` sees it, to take whole files
@@ -570,6 +645,11 @@ fn make(
     // takes them; if signing fails, nothing is committed.
     let sign =
         line(top, &["config", "--type=bool", "--get", "commit.gpgsign"]).as_deref() == Some("true");
+    let signer = if plan.signoff {
+        Some(committer(top)?)
+    } else {
+        None
+    };
     run(top, Some(staged), &["read-tree", &plan.head], None)?;
     let mut parent = plan.head.clone();
     let mut made = Vec::new();
@@ -636,6 +716,7 @@ fn make(
             .and_then(|m| m.get(step))
             .filter(|m| !m.trim().is_empty())
             .unwrap_or(&plan.commits[step].message);
+        let message = finished(plan, message, signer.as_deref(), staged, note)?;
         let mut args = vec!["commit-tree", &tree, "-p", &parent, "-F", "-"];
         if sign {
             args.push("-S");
@@ -650,6 +731,132 @@ fn make(
         return Err(Problem::Changed("a file".into()));
     }
     Ok(made)
+}
+
+// A commit's message as `git commit -F` would record it: signed off by
+// `signer` when given, then through the message hooks the checkout has,
+// which may change it or refuse it, then with Git's whitespace cleanup. The
+// hooks get this commit's index as Git's index, as `git commit` gives them
+// its own, so one that reads the tree (a Change-Id, say) sees this commit's.
+fn finished(
+    plan: &Plan,
+    message: &str,
+    signer: Option<&str>,
+    staged: &Path,
+    note: &Path,
+) -> Result<String, Problem> {
+    let top = &plan.top;
+    let mut message = match signer {
+        Some(who) => signed_off(message, who),
+        None => message.to_string(),
+    };
+    let unwritable =
+        |e: std::io::Error| Problem::Git(format!("could not use {}: {e}", note.display()));
+    for &hook in &plan.hooks.run {
+        fs::write(note, &message).map_err(unwritable)?;
+        // Not through `status`: the variables it sets for kennel's own Git
+        // must not reach the hook, where `git diff -- '*.rs'` is a pattern.
+        let mut call = git::git(top);
+        call.args(["hook", "run", "--ignore-missing", hook, "--"])
+            .arg(note);
+        if hook == "prepare-commit-msg" {
+            // Where the message came from, as `git commit -F` says it.
+            call.arg("message");
+        }
+        call.env("GIT_INDEX_FILE", staged)
+            .env("GIT_EDITOR", ":")
+            .stdout(Stdio::piped());
+        let out = call
+            .output()
+            .map_err(|e| Problem::Git(format!("could not run Git: {e}")))?;
+        if !out.status.success() {
+            // `git hook run` sends what the hook prints all to stderr.
+            let mut said = String::from_utf8_lossy(&out.stderr).into_owned();
+            said.push_str(&String::from_utf8_lossy(&out.stdout));
+            return Err(Problem::Hook(hook, hook_said(&said)));
+        }
+        message = String::from_utf8_lossy(&fs::read(note).map_err(unwritable)?).into_owned();
+    }
+    let clean = run(top, None, &["stripspace"], Some(message.as_bytes()))?;
+    if clean.is_empty() {
+        // Only a hook can leave a message empty; `git commit` stops then too.
+        let hook = plan.hooks.run.last().copied().unwrap_or("commit-msg");
+        return Err(Problem::Hook(hook, "it left the message empty".into()));
+    }
+    Ok(String::from_utf8_lossy(&clean).into_owned())
+}
+
+// What a hook printed, on one line and short enough to show.
+fn hook_said(said: &str) -> String {
+    let said = said
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    match said.char_indices().nth(300) {
+        Some((at, _)) => format!("{}…", &said[..at]),
+        None => said,
+    }
+}
+
+// "NAME <EMAIL>", the committer Git would name, as `git commit -s` signs.
+fn committer(top: &Path) -> Result<String, Problem> {
+    let ident = run(top, None, &["var", "GIT_COMMITTER_IDENT"], None)?;
+    let ident = String::from_utf8_lossy(&ident);
+    // "NAME <EMAIL> 1789990000 +0000": the date isn't part of it.
+    let who = ident.find('>').map_or(ident.trim(), |end| &ident[..=end]);
+    Ok(who.trim().to_string())
+}
+
+// `message` with "Signed-off-by: WHO" at its end, the way `git commit -s`
+// puts it: in the trailers ending the message when there are some (a
+// Change-Id, another sign-off), in a paragraph of its own otherwise, and
+// not again when it is the last line already. Done here rather than with
+// `git interpret-trailers`, which would also run any trailer.*.cmd in your
+// settings that `git commit -s` never runs.
+fn signed_off(message: &str, who: &str) -> String {
+    let line = format!("Signed-off-by: {who}");
+    let body = message.trim_end();
+    let lines: Vec<&str> = body.lines().collect();
+    if lines.last().map(|l| l.trim_end()) == Some(line.as_str()) {
+        return format!("{body}\n");
+    }
+    // The last paragraph, never the first: a subject is not a trailer.
+    let footer = lines
+        .iter()
+        .rposition(|l| l.trim().is_empty())
+        .is_some_and(|blank| trailers(&lines[blank + 1..]));
+    if footer {
+        format!("{body}\n{line}\n")
+    } else {
+        format!("{body}\n\n{line}\n")
+    }
+}
+
+// Whether a paragraph is trailers as Git reads them: all "Token: value"
+// lines (one starting with a space goes on the line before), or a quarter of
+// them at least with one Git puts there itself.
+fn trailers(lines: &[&str]) -> bool {
+    let (mut trailers, mut others, mut by_git) = (0, 0, false);
+    for l in lines {
+        if l.starts_with([' ', '\t']) {
+            continue;
+        }
+        let token = l.split_once(':').map(|(token, _)| token.trim_end());
+        if l.starts_with("(cherry picked from commit ") {
+            trailers += 1;
+            by_git = true;
+        } else if token.is_some_and(|t| {
+            !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        }) {
+            trailers += 1;
+            by_git |= l.starts_with("Signed-off-by: ");
+        } else {
+            others += 1;
+        }
+    }
+    trailers > 0 && (others == 0 || (by_git && trailers * 3 >= others))
 }
 
 fn push_entry(info: &mut Vec<u8>, mode: &str, sha: &str, path: &str) {

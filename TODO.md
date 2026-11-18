@@ -386,7 +386,13 @@ commit once it lands and is tried on a real screen.
       and account), `critique-fix-2` (an agent inside a tab can quit kennel
       or open tabs through `KENNEL_SOCKET`: a security fix that needs a
       design), `critique-fix-11` (edits.rs) and `critique-fix-12`
-      (commits.rs).
+      (commits.rs). `critique-fix-12` is done again on `redo-critique-fix-12`:
+      Commit by session runs the prepare-commit-msg and commit-msg hooks
+      through `git hook run`, says in the plan which hooks run and which
+      (pre-commit, post-commit) don't, and signs off with `--signoff` or a box
+      under the plan, never from `format.signOff`. Still to try: the hooks on
+      a Windows PC (Git for Windows' `#!` rule, `platform::runs_as_hook`) and
+      the box on a real screen.
 - [ ] **Sound and dock badge** (S): `feature-sound-badge` failed review;
       rebase it onto `send_news`, and its Linux and Windows code has never
       been compiled.

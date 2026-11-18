@@ -1,4 +1,4 @@
-// `kennel-desktop commits [FOLDER] [--dry-run]`: the uncommitted changes in
+// `kennel-desktop commits [FOLDER] [--dry-run] [--signoff]`: the uncommitted changes in
 // FOLDER's checkout, split into one commit per claude or codex session that
 // made them and one for the lines no session wrote (kennel::commits). The
 // plan is printed first; the commits are made on the branch that is out only
@@ -18,7 +18,7 @@ use crate::why;
 pub const ARG: &str = "commits";
 
 pub const USAGE: &str = "\
-usage: kennel-desktop commits [FOLDER] [--dry-run]
+usage: kennel-desktop commits [FOLDER] [--dry-run] [--signoff]
 
 Splits the uncommitted changes in FOLDER's Git checkout (default: the current
 folder) into one commit per claude or codex session that made them, each with
@@ -28,30 +28,38 @@ machine, as `why` does.
 
 The plan is shown first, and the commits are made on the branch that is out
 only when you answer yes. Nothing is pushed, no other branch changes, your
-files are left as they are, and Git's commit hooks (pre-commit, commit-msg,
-post-commit) don't run; the commits are signed when commit.gpgsign is set.
-Each message names the session and holds the first line of what you asked
-it, so both go wherever you push. New files no session wrote are left out.
-When one change mixes lines from two authors, kennel says where and commits
-nothing.
+files are left as they are, and the commits are signed when commit.gpgsign
+is set. Each message goes through your prepare-commit-msg and commit-msg
+hooks, as `git commit -F` runs them (with Git 2.36 or later), and if one
+refuses, nothing is committed. The pre-commit and post-commit hooks don't
+run, since your files hold every commit's changes at once; the plan says
+when you have one. Each message names the session and holds the first line
+of what you asked it, so both go wherever you push. New files no session
+wrote are left out. When one change mixes lines from two authors, kennel
+says where and commits nothing.
 
---dry-run  show the plan and stop";
+--dry-run      show the plan and stop
+-s, --signoff  end each message with a Signed-off-by line for you, as
+               `git commit -s` does";
 
 #[derive(Debug, PartialEq)]
 struct Ask {
     folder: Option<PathBuf>,
     dry_run: bool,
+    signoff: bool,
 }
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> {
     let mut ask = Ask {
         folder: None,
         dry_run: false,
+        signoff: false,
     };
     for arg in args {
         match arg.as_str() {
             "-h" | "--help" => return Ok(None),
             "-n" | "--dry-run" => ask.dry_run = true,
+            "-s" | "--signoff" => ask.signoff = true,
             _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
             _ if ask.folder.is_some() => return Err("one folder at a time".into()),
             _ => ask.folder = Some(PathBuf::from(arg)),
@@ -93,7 +101,10 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
     let folder = core::canonical(&folder);
     let roots = why::accounts(&home);
     let plan = match commits::plan(&roots, &folder, &Cache::default(), &Progress::default()) {
-        Ok(plan) => plan,
+        Ok(mut plan) => {
+            plan.signoff = ask.signoff;
+            plan
+        }
         Err(problem) => {
             eprint!("{}", refused(&problem));
             return ExitCode::FAILURE;
@@ -220,9 +231,67 @@ fn describe(plan: &Plan, home: &Path, now: SystemTime) -> String {
             out.push_str(&format!("   {path}\n"));
         }
     }
+    if let Some(hooks) = hooks_note(plan) {
+        out.push_str(&format!("\n{hooks}\n"));
+    }
+    if plan.signoff {
+        out.push_str("Each message ends with a Signed-off-by line for you.\n");
+    }
     // File and branch names can hold control characters too, which must
     // not reach the terminal as they are (text::visible).
     text::visible(&out).into_owned()
+}
+
+// What these commits do with the checkout's hooks, said before you say
+// yes: a team may count on pre-commit, or on commit-msg with an old Git.
+// None when it has none of them.
+pub(crate) fn hooks_note(plan: &Plan) -> Option<String> {
+    let hooks = &plan.hooks;
+    let mut out = Vec::new();
+    if !hooks.run.is_empty() {
+        out.push(format!(
+            "Each message goes through your {} {}.",
+            listed(&hooks.run),
+            plural(&hooks.run, "hook", "hooks")
+        ));
+    }
+    let (tree, message): (Vec<&str>, Vec<&str>) = hooks
+        .skipped
+        .iter()
+        .partition(|h| matches!(**h, "pre-commit" | "post-commit"));
+    if !tree.is_empty() {
+        let mut said = format!(
+            "Your {} {} run, since your files hold every commit's changes at once.",
+            listed(&tree),
+            plural(&tree, "hook doesn't", "hooks don't")
+        );
+        if tree.contains(&"pre-commit") {
+            said.push_str(" Run pre-commit yourself first if you count on it.");
+        }
+        out.push(said);
+    }
+    if !message.is_empty() {
+        out.push(format!(
+            "Your {} {} run{}: kennel needs Git 2.36 or later for that.",
+            listed(&message),
+            plural(&message, "hook doesn't", "hooks don't"),
+            if tree.is_empty() { "" } else { " either" }
+        ));
+    }
+    (!out.is_empty()).then(|| out.join(" "))
+}
+
+fn listed(names: &[&str]) -> String {
+    match names {
+        [.., last] if names.len() > 1 => {
+            format!("{} and {last}", names[..names.len() - 1].join(", "))
+        }
+        _ => names.join(""),
+    }
+}
+
+fn plural<'a>(names: &[&str], one: &'a str, many: &'a str) -> &'a str {
+    if names.len() == 1 { one } else { many }
 }
 
 fn confirmed(input: &mut impl BufRead) -> bool {
@@ -246,6 +315,9 @@ mod tests {
         let a = ask("~/api --dry-run").unwrap().unwrap();
         assert_eq!(a.folder, Some(PathBuf::from("~/api")));
         assert!(a.dry_run);
+        assert!(!a.signoff);
+        assert!(ask("--signoff").unwrap().unwrap().signoff);
+        assert!(ask("-s .").unwrap().unwrap().signoff);
         assert_eq!(ask("").unwrap().unwrap().folder, None);
         assert!(ask("a b").is_err());
         assert!(ask("--force").is_err());
@@ -290,6 +362,91 @@ mod tests {
         );
         let shown = refused(&Problem::Changed("a\x1b[2Jb".into()));
         assert!(!shown.contains('\x1b'), "{shown:?}");
+    }
+
+    // A checkout with a.rs changed since its one commit, and a hooks folder
+    // of its own, or None where git can't make one.
+    fn checkout(dir: &Path) -> Option<PathBuf> {
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(args)
+                .output()
+                .is_ok_and(|o| o.status.success())
+        };
+        if !git(&["init", "-q"]) {
+            return None;
+        }
+        let hooks = dir.join("hooks");
+        std::fs::create_dir(&hooks).unwrap();
+        for (k, v) in [
+            ("user.name", "t"),
+            ("user.email", "t@t"),
+            ("commit.gpgsign", "false"),
+            ("core.hooksPath", "hooks"),
+        ] {
+            assert!(git(&["config", k, v]));
+        }
+        std::fs::write(dir.join("a.rs"), "a\n").unwrap();
+        assert!(git(&["add", "a.rs"]));
+        assert!(git(&["commit", "-qm", "base"]));
+        std::fs::write(dir.join("a.rs"), "a2\n").unwrap();
+        Some(hooks)
+    }
+
+    fn hook(hooks: &Path, name: &str) -> bool {
+        let path = hooks.join(name);
+        std::fs::write(&path, "#!/bin/sh\nexit 0\n").unwrap();
+        std::process::Command::new("chmod")
+            .arg("+x")
+            .arg(&path)
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    #[test]
+    fn the_plan_says_which_hooks_run_and_that_pre_commit_does_not() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = core::canonical(tmp.path());
+        let Some(hooks) = checkout(&dir) else {
+            return;
+        };
+        let planned = || commits::plan(&[], &dir, &Cache::default(), &Progress::default()).unwrap();
+        let mut plan = planned();
+        assert_eq!(hooks_note(&plan), None);
+        let shown = describe(&plan, tmp.path(), SystemTime::now());
+        assert!(
+            !shown.contains("hook") && !shown.contains("Signed-off-by"),
+            "{shown}"
+        );
+        plan.signoff = true;
+        let shown = describe(&plan, tmp.path(), SystemTime::now());
+        assert!(shown.contains("Each message ends with a Signed-off-by line for you."));
+
+        if !hook(&hooks, "commit-msg") || !hook(&hooks, "pre-commit") {
+            return;
+        }
+        let mut plan = planned();
+        let said = "Each message goes through your commit-msg hook. Your pre-commit hook doesn't run, since your files hold every commit's changes at once. Run pre-commit yourself first if you count on it.";
+        assert_eq!(hooks_note(&plan).as_deref(), Some(said));
+        assert!(describe(&plan, tmp.path(), SystemTime::now()).contains(said));
+
+        assert!(hook(&hooks, "prepare-commit-msg") && hook(&hooks, "post-commit"));
+        plan = planned();
+        assert_eq!(
+            hooks_note(&plan).as_deref(),
+            Some(
+                "Each message goes through your prepare-commit-msg and commit-msg hooks. Your pre-commit and post-commit hooks don't run, since your files hold every commit's changes at once. Run pre-commit yourself first if you count on it."
+            )
+        );
+        // What a Git older than 2.36 would leave.
+        plan.hooks.skipped = vec!["commit-msg"];
+        plan.hooks.run.clear();
+        assert_eq!(
+            hooks_note(&plan).as_deref(),
+            Some("Your commit-msg hook doesn't run: kennel needs Git 2.36 or later for that.")
+        );
     }
 
     #[test]

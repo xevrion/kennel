@@ -724,6 +724,199 @@ fn an_index_that_could_not_follow_the_branch_is_said_and_git_reset_mends_it() {
 }
 
 #[test]
+fn each_message_goes_through_the_message_hooks_with_its_own_tree() {
+    let mut f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "a\n"), ("b.rs", "b\n")]) else {
+        return;
+    };
+    edit(&mut f, &repo, "aaaa-0001", "a", "a.rs", "a\n", "a2\n");
+    edit(&mut f, &repo, "bbbb-0002", "b", "b.rs", "b\n", "b2\n");
+    // In a folder core.hooksPath names, as a team's setup has them.
+    let hooks = f.dir("hooks");
+    assert!(git(
+        &repo,
+        &["config", "core.hooksPath", &hooks.to_string_lossy()]
+    ));
+    // The way a code review's hook adds its id: from the tree Git's index
+    // holds, with none of the variables kennel runs its own Git with.
+    let adding = "[ -z \"$GIT_LITERAL_PATHSPECS$GIT_OPTIONAL_LOCKS\" ] || exit 1\n\
+        printf '\\n\\n\\nChange-Id: %s\\n\\n' \"$(git write-tree)\" >> \"$1\"\n";
+    let preparing =
+        "[ \"$2\" = message ] && printf 'T-1 ' | cat - \"$1\" > \"$1.t\" && mv \"$1.t\" \"$1\"\n";
+    if !script(&hooks.join("commit-msg"), adding)
+        || !script(&hooks.join("prepare-commit-msg"), preparing)
+    {
+        return;
+    }
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(plan.hooks.run, ["prepare-commit-msg", "commit-msg"]);
+    let made = commit(&plan, None).unwrap();
+    assert_eq!(made.commits.len(), 2);
+    assert_eq!(subjects(&repo), ["T-1 B", "T-1 A", "base"]);
+    for sha in &made.commits {
+        let tree = out(&repo, &["rev-parse", &format!("{sha}^{{tree}}")]);
+        let body = out(&repo, &["log", "-1", "--format=%B", sha]);
+        // Git's cleanup took out the blank lines the hook left, as
+        // `git commit` does; %B prints the last newline.
+        assert!(
+            body.ends_with(&format!("\n\nChange-Id: {}\n\n", tree.trim())),
+            "{body:?}"
+        );
+        assert!(!body.contains("\n\n\n"), "{body:?}");
+    }
+    assert!(!repo.join(".git/kennel-commits.msg").exists());
+}
+
+#[test]
+fn a_message_hook_that_refuses_or_empties_a_message_commits_nothing() {
+    let mut f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "a\n"), ("b.rs", "b\n")]) else {
+        return;
+    };
+    edit(&mut f, &repo, "aaaa-0001", "a", "a.rs", "a\n", "a2\n");
+    edit(&mut f, &repo, "bbbb-0002", "b", "b.rs", "b\n", "b2\n");
+    let hook = repo.join(".git/hooks/commit-msg");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    // Refuses the second message only, after the first went through.
+    let refusing = "grep -q '^B' \"$1\" || exit 0\necho 'no ticket in' >&2\necho '  the message' >&2\nexit 1\n";
+    if !script(&hook, refusing) {
+        return;
+    }
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(
+        commit(&plan, None),
+        Err(Problem::Hook(
+            "commit-msg",
+            "no ticket in the message".into()
+        ))
+    );
+    assert_eq!(subjects(&repo), ["base"]);
+    assert!(script(&hook, ": > \"$1\"\n"));
+    assert_eq!(
+        commit(&plan, None),
+        Err(Problem::Hook(
+            "commit-msg",
+            "it left the message empty".into()
+        ))
+    );
+    assert_eq!(subjects(&repo), ["base"]);
+    assert_eq!(out(&repo, &["status", "--porcelain"]), " M a.rs\n M b.rs\n");
+    assert!(!repo.join(".git/kennel-commits.msg").exists());
+}
+
+#[test]
+fn the_plan_names_the_hooks_that_run_and_the_ones_that_do_not() {
+    let f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "a\n")]) else {
+        return;
+    };
+    let hooks = repo.join(".git/hooks");
+    fs::create_dir_all(&hooks).unwrap();
+    assert_eq!(hooks_of(&repo, true), Ok(Hooks::default()));
+    for name in ["commit-msg", "pre-commit", "post-commit"] {
+        if !script(&hooks.join(name), "exit 0\n") {
+            return;
+        }
+    }
+    // A sample Git leaves, and one without its exec bit, which Git skips.
+    fs::write(hooks.join("prepare-commit-msg.sample"), "#!/bin/sh\n").unwrap();
+    fs::write(hooks.join("prepare-commit-msg"), "#!/bin/sh\nexit 1\n").unwrap();
+    assert_eq!(
+        hooks_of(&repo, true),
+        Ok(Hooks {
+            run: vec!["commit-msg"],
+            skipped: vec!["pre-commit", "post-commit"],
+        })
+    );
+    // A Git without `git hook` runs none of them.
+    assert_eq!(
+        hooks_of(&repo, false),
+        Ok(Hooks {
+            run: vec![],
+            skipped: vec!["commit-msg", "pre-commit", "post-commit"],
+        })
+    );
+}
+
+#[test]
+fn git_2_36_and_later_have_git_hook() {
+    assert!(!has_hook_command("git version 2.34.1\n"));
+    assert!(!has_hook_command("git version 2.9.5"));
+    assert!(has_hook_command("git version 2.36.0"));
+    assert!(has_hook_command("git version 2.39.5 (Apple Git-154)"));
+    assert!(has_hook_command("git version 2.45.1.windows.1"));
+    assert!(has_hook_command("git version 3.0.0"));
+    assert!(has_hook_command(""));
+}
+
+#[test]
+fn a_sign_off_goes_on_each_message_only_when_asked() {
+    let mut f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "a\n"), ("b.rs", "b\n")]) else {
+        return;
+    };
+    edit(&mut f, &repo, "aaaa-0001", "a", "a.rs", "a\n", "a2\n");
+    edit(&mut f, &repo, "bbbb-0002", "b", "b.rs", "b\n", "b2\n");
+    // The setting `git format-patch` reads is not one `git commit` reads.
+    assert!(git(&repo, &["config", "format.signOff", "true"]));
+    let mut plan = planned(&f, &repo).unwrap();
+    assert!(!plan.signoff);
+    let body = |sha: &str| out(&repo, &["log", "-1", "--format=%B", sha]);
+    let made = commit(&plan, None).unwrap();
+    assert!(!body(&made.commits[0]).contains("Signed-off-by"));
+    assert!(git(&repo, &["reset", "-q", "HEAD~2"]));
+
+    plan = planned(&f, &repo).unwrap();
+    plan.signoff = true;
+    // The second message you wrote, signed off already.
+    let messages = [String::new(), "Mine\n\nSigned-off-by: t <t@t>\n".into()];
+    let made = commit(&plan, Some(&messages)).unwrap();
+    let first = body(&made.commits[0]);
+    assert!(first.starts_with("A\n"), "{first}");
+    // %B prints a newline of its own after each message.
+    assert!(
+        first.ends_with("\n\nSigned-off-by: t <t@t>\n\n"),
+        "{first:?}"
+    );
+    assert_eq!(body(&made.commits[1]), "Mine\n\nSigned-off-by: t <t@t>\n\n");
+}
+
+#[test]
+fn a_sign_off_joins_the_trailers_a_message_ends_with() {
+    let me = "t <t@t>";
+    let sob = "Signed-off-by: t <t@t>";
+    assert_eq!(signed_off("Subject", me), format!("Subject\n\n{sob}\n"));
+    assert_eq!(
+        signed_off("Subject\n\nMade in claude session x\n", me),
+        format!("Subject\n\nMade in claude session x\n\n{sob}\n")
+    );
+    // A subject that looks like a trailer is still a subject.
+    assert_eq!(signed_off("Fix: it", me), format!("Fix: it\n\n{sob}\n"));
+    assert_eq!(
+        signed_off("S\n\nBody\n\nChange-Id: I1\nSigned-off-by: o <o@o>\n", me),
+        format!("S\n\nBody\n\nChange-Id: I1\nSigned-off-by: o <o@o>\n{sob}\n")
+    );
+    // Not twice in a row, though again after someone else's.
+    assert_eq!(
+        signed_off(&format!("S\n\n{sob}\n\n"), me),
+        format!("S\n\n{sob}\n")
+    );
+    assert_eq!(
+        signed_off(&format!("S\n\n{sob}\nSigned-off-by: o <o@o>"), me),
+        format!("S\n\n{sob}\nSigned-off-by: o <o@o>\n{sob}\n")
+    );
+    // A wrapped trailer, and a paragraph of prose with one colon.
+    assert_eq!(
+        signed_off("S\n\nCo-authored-by: a\n  <a@a>", me),
+        format!("S\n\nCo-authored-by: a\n  <a@a>\n{sob}\n")
+    );
+    assert_eq!(
+        signed_off("S\n\nThis: is prose\nthat goes on", me),
+        format!("S\n\nThis: is prose\nthat goes on\n\n{sob}\n")
+    );
+}
+
+#[test]
 fn commits_are_signed_when_commit_gpgsign_is_set_and_never_made_unsigned() {
     let mut f = Fixture::new();
     let Some(repo) = repo(&f, &[("a.rs", "a\n")]) else {

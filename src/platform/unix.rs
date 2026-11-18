@@ -35,6 +35,11 @@ pub fn is_program(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
+// Git runs a hook only with an exec bit, as any program.
+pub fn runs_as_hook(path: &Path) -> bool {
+    is_program(path)
+}
+
 pub fn canonical(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
