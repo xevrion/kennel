@@ -298,6 +298,7 @@ impl Workspace {
                 self.prompts_stopped(id, false, cx);
                 self.resume_stopped(id, cx);
                 self.kennel.exited(id, *code, last_lines.clone());
+                self.run_ended(id);
                 self.attend(id, What::Exited(*code), cx);
                 // Only the active tab's exit moves focus (to its card). Any
                 // other tab's would pull focus out of the find bar, and the

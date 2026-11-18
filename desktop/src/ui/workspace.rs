@@ -635,18 +635,19 @@ impl Workspace {
         self.listens || self.tray
     }
 
-    // `kennel-desktop quit`: quits at once when nothing runs or it was told
-    // to force it, else brings the window up with the question alt+q asks.
-    // The caller hears which first, while kennel is still there to say it.
+    // `kennel-desktop quit`: quits at once when nothing runs, else brings
+    // the window up with the question alt+q asks, `--force` or not
+    // (Quit::decide), held like a tab's request (ConfirmDialog::asked). The
+    // caller hears which first, while kennel is still there to say it.
     pub fn asked_to_quit(this: &Entity<Workspace>, quit: doorbell::Quit, cx: &mut App) {
         let running = this.read(cx).kennel.running_count();
-        if quit.force || running == 0 {
-            quit.answer(Quitting::Now);
+        let decided = quit.decide(running);
+        quit.answer(decided);
+        if decided == Quitting::Now {
             cx.quit();
             return;
         }
-        quit.answer(Quitting::AsksFirst(running));
-        Workspace::reveal(this, cx, |this, window, cx| this.quit(&Quit, window, cx));
+        Workspace::reveal(this, cx, |this, window, cx| this.quit_asked(window, cx));
     }
 
     // The "quit kennel" button on the still-running note, which only shows

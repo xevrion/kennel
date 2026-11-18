@@ -1681,13 +1681,26 @@ Kept from the original PRD, so new ideas stay small:
       `quit` is refused; focus, `tabs`, `waiting`, `events` and the status
       line still work, and usage reports count only for the tab whose
       per-run secret (`KENNEL_TAB_TOKEN`) they carry, on its started
-      account. Tested on a Mac: unit tests of judge and the wire, the
-      requests end to end through the real socket, and the macOS lookup
-      against a child process with a tab's variables. Still to do: try the
-      question on a real screen; compile and run the Linux and Windows
-      lookups (`linux/ipc.rs`, `windows/ipc.rs`, `process::tab_holding`)
-      with `scripts/check.sh --all`, and on Linux check a kennel started
-      from the desktop gets a cgroup of its own.
+      account. After review: only the four variables kennel sets on tabs
+      mark a caller (`platform::TAB_VARS`), the question names the tab by
+      its processes, never the token, and shows the whole task, the name,
+      the sidebar folder and its account, and a session's title from its
+      transcript; it takes no yes or focus move for its first second
+      (`confirm::HOLD`); a quit over the socket asks while tabs run,
+      `--force` included (`Quit::decide`), since `launchctl submit`,
+      `systemd-run` or a scheduled task escape every check; tokens go when
+      a run ends, and a report counts only for a running, bridged claude
+      tab on its started account. Tested on a Mac: unit tests of judge and
+      the wire, the requests end to end through the real socket, and the
+      macOS lookup against a child process with a tab's variables. Still
+      to do: try the question (the task box, the hold) on a real screen;
+      compile and run the Linux and Windows lookups (`linux/ipc.rs`,
+      `windows/ipc.rs`, `process::tab_holding`) with `scripts/check.sh
+      --all`, and on Linux check a kennel started from the desktop gets a
+      cgroup of its own. Not fixable in kennel alone: a command started
+      through the system (above) can still open a tab without asking, and
+      any program running as you can read a tab's token from its
+      environment and send made-up usage for it.
 - [x] **Doorbell tests no longer depend on timing margins**
       (`fix-doorbell-security`): the tests wait on sync points (the slow
       caller's first bytes, the order callers are heard in) and give the

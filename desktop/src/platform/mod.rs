@@ -976,8 +976,13 @@ pub(crate) fn ancestors(pid: u32, parent: impl Fn(u32) -> Option<u32>) -> Vec<u3
     line
 }
 
-// The variables kennel sets on its tabs (KENNEL, KENNEL_TAB,
-// KENNEL_TAB_TOKEN, KENNEL_SOCKET and the like), out of a process's
+// The variables kennel sets on its tabs, and only those: KENNEL_STATE_DIR,
+// KENNEL_JOBS and the like are yours to set in a terminal of your own, and
+// a caller that has one is still you.
+pub(crate) const TAB_VARS: [&str; 4] =
+    ["KENNEL", "KENNEL_TAB", "KENNEL_TAB_TOKEN", "KENNEL_SOCKET"];
+
+// The variables kennel sets on its tabs (TAB_VARS), out of a process's
 // environment as its NAME=VALUE entries. Nothing else of it is kept.
 #[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn kennel_vars<'a>(entries: impl Iterator<Item = &'a [u8]>) -> Vec<(String, String)> {
@@ -986,8 +991,9 @@ pub(crate) fn kennel_vars<'a>(entries: impl Iterator<Item = &'a [u8]>) -> Vec<(S
         .filter_map(|entry| {
             let entry = std::str::from_utf8(entry).ok()?;
             let (name, value) = entry.split_once('=')?;
-            let ours = name == "KENNEL" || name.starts_with("KENNEL_");
-            ours.then(|| (name.to_string(), value.to_string()))
+            TAB_VARS
+                .contains(&name)
+                .then(|| (name.to_string(), value.to_string()))
         })
         .collect()
 }
@@ -2265,12 +2271,17 @@ mod tests {
 
     #[test]
     fn only_kennels_own_variables_are_kept() {
-        let entries: [&[u8]; 6] = [
+        // Your own KENNEL_STATE_DIR, KENNEL_JOBS or KENNEL_DEMO don't count:
+        // kennel never sets them on a tab.
+        let entries: [&[u8]; 9] = [
             b"PATH=/bin",
             b"KENNELS=3",
             b"KENNEL_SOCKET=/run/k.sock",
             b"KENNEL",
             b"MY_KENNEL=1",
+            b"KENNEL_STATE_DIR=/tmp/k",
+            b"KENNEL_JOBS=3",
+            b"KENNEL_DEMO=picker",
             b"KENNEL_TAB=4",
         ];
         assert_eq!(

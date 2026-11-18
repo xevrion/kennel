@@ -92,7 +92,7 @@ session on TEXT as its first message; a shell or another agent gets TEXT
 typed in on one line, without enter.
 
 quit asks the running kennel to quit. While tabs run it asks in its window
-first, as alt+q does; --force stops them without asking.
+first, as alt+q does, --force or not: anything running as you can send it.
 
 why says which claude or codex session wrote those lines of FILE, when, and
 what you had asked it; --open opens that session in a tab, and --json is for
@@ -547,10 +547,7 @@ fn quit(force: bool) -> ExitCode {
                 1 => "1 tab is".to_string(),
                 n => format!("{n} tabs are"),
             };
-            eprintln!(
-                "{tabs} running, so kennel asks in its window first. \
-                 kennel-desktop quit --force stops them without asking"
-            );
+            eprintln!("{tabs} running, so kennel asks in its window first");
             ExitCode::SUCCESS
         }
         Answer::Done | Answer::AsksYou => {

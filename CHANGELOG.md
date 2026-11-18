@@ -663,15 +663,23 @@ The first release. Everything below is new.
   else on the machine can't quit your tabs even where the umask leaves the socket open
   to a group.
 - A program in one of kennel's tabs can't drive kennel through its socket. kennel asks the
-  system which process sent a request (its parents, the variables kennel gives every tab,
-  and the process responsible for it on macOS, its cgroup on Linux, the tab's job object on
-  Windows). From a tab, `open` and `why --open` open nothing until you say yes in the
-  window, with the focus on "Don't open" and `y` not answering, one question at a time and
-  none from a tab for a minute after you said no; `quit`, even with `--force`, is refused.
-  A claude tab's usage reports count only for the tab whose secret
-  (`KENNEL_TAB_TOKEN`) they carry, on the account it was started on. Bringing the window up
-  and `tabs`, `waiting` and `events` work from tabs as before. Tried on a Mac; Linux and
-  Windows are in testing.
+  system which process sent a request (its parents, the four variables kennel sets on its
+  tabs, and the process responsible for it on macOS, its cgroup on Linux, the tab's job
+  object on Windows). From a tab, `open` and `why --open` open nothing until you say yes in
+  the window. The question names the tab by its processes and shows the whole task, the
+  name, the sidebar folder and its account, or the session's title from its transcript; it
+  starts on "Don't open", takes no yes and no move of the focus for its first second, and
+  `y` doesn't answer it; one question at a time, and none from a tab for a minute after you
+  said no. `quit` from a tab is refused, and a `quit` from anywhere, `--force` included, now
+  asks in the window while tabs run, held the same way, since a program can ask the system
+  to start a command kennel can't tie to its tabs (`launchctl submit`, `systemd-run`, a
+  scheduled task). Such a command can still open a tab without asking. A claude tab's usage
+  reports count only for the running claude tab whose secret (`KENNEL_TAB_TOKEN`) they
+  carry, on the account it was started on, and the secret is forgotten when the run ends;
+  any program running as you can still read it from that tab's environment. Your own
+  `KENNEL_STATE_DIR` or `KENNEL_JOBS` no longer makes a terminal count as a tab. Bringing
+  the window up and `tabs`, `waiting` and `events` work from tabs as before. Tried on a Mac;
+  Linux and Windows are in testing.
 - A file a link names opens in a terminal editor with its name handed to the editor as it
   is, never typed into a shell, so a name made to look like a command can't run one. On
   Windows, where it is typed, and for files dropped on a tab, the name is quoted the way

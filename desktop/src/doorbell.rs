@@ -36,19 +36,25 @@ use crate::usage::{self, Report};
 // A claude tab's status line command (see statusline.rs) also rings, with
 // `usage<TAB>TOKEN<TAB>JSON`, to say what claude reported. It never waits
 // for the answer. TOKEN is the secret kennel made for that run of the tab
-// (KENNEL_TAB_TOKEN, kept in memory and in its environment only), and it
-// alone says whose report it is: the report counts for the tab that run
-// is, on the account kennel started it on, whatever the JSON says
-// (ui/callers.rs).
+// (KENNEL_TAB_TOKEN, kept in memory and in its environment only, and
+// forgotten when the run ends), and it alone says whose report it is: the
+// report counts for the tab that run is, on the account kennel started it
+// on, whatever the JSON says, and a run started on no account counts for
+// none (ui/usage.rs). Any program running as you can read another tab's
+// environment, token included, so this keeps a report from being counted
+// for the wrong tab, not a program set on lying about one.
 //
 // `kennel-desktop why --open` sends
 // `session<TAB>PROVIDER<TAB>ID<TAB>TITLE<TAB>CONFIG<TAB>DIR`, to open that
 // session in a tab, or show the tab that has it.
 //
-// `kennel-desktop quit` sends `quit`, or `quit<TAB>force` to skip the
-// question. Only the window side knows whether tabs run, so it answers that
-// one itself: `ok quitting`, or `ok asking N` while it asks about N running
-// tabs in its window.
+// `kennel-desktop quit` sends `quit`, or `quit<TAB>force` from `--force`.
+// Only the window side knows whether tabs run, so it answers that one
+// itself: `ok quitting`, or `ok asking N` while it asks about N running
+// tabs in its window. It asks even for `force`: a program in a tab can
+// start one that the system no longer ties to kennel (launchctl submit,
+// systemd-run, a scheduled task), so a quit over the socket never stops
+// running tabs without your yes.
 //
 // `kennel-desktop tabs` and `waiting` send `tabs`, answered at once from
 // the Board (api.rs) with `ok<TAB>JSON`, every tab on one line.
@@ -69,7 +75,8 @@ use crate::usage::{self, Report};
 // its own tab's usage by its token. What would start or stop agents is
 // yours: `open`, `tab` and `session` from a tab wait for your yes in the
 // window (answered `ok asks you`), one at a time, and `quit` from a tab is
-// refused.
+// refused. This tells an agent led into asking, not a program set on
+// hiding where it runs.
 const FOCUS: &[u8] = b"focus";
 const TABS: &[u8] = b"tabs\n";
 const EVENTS: &[u8] = b"events\n";
@@ -151,20 +158,19 @@ pub enum Origin {
     Tab(Who),
 }
 
-// Which tab a request came from, as far as the caller says: the window side
-// names the tab by its token, else by the tab whose program is in `line`.
-// Neither may say, and the question then names no tab.
+// Which tab a request came from, as the system says: the window side names
+// the tab whose program is in `line`, never by a token the caller has, since
+// any program running as you can read another tab's environment. A caller
+// out of its tab's process tree names no tab.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Who {
-    // KENNEL_TAB_TOKEN from the caller's environment.
-    pub token: Option<String>,
     // The caller, its parents, and the tab program whose job holds it.
     pub line: Vec<u32>,
 }
 
 // From the facts the system gives (ipc::caller), whether a caller is you.
-// Anything that ties it to kennel makes it a tab's: kennel's variables in
-// its environment, kennel among its parents, or the system keeping it with
+// Anything that ties it to kennel makes it a tab's: a variable kennel sets
+// on its tabs in its environment (platform::TAB_VARS), kennel among its parents, or the system keeping it with
 // kennel's tabs (Caller::held). One kennel couldn't look at counts as a
 // tab's too: a program in a tab can connect, hand the socket to a child and
 // exit, and a real `kennel-desktop` is still there waiting for its answer.
@@ -177,16 +183,11 @@ pub fn judge(caller: Option<&Caller>, kennel: u32) -> Origin {
     if !marked && !below_kennel && !caller.held {
         return Origin::You;
     }
-    let token = caller
-        .env
-        .iter()
-        .find(|(name, _)| name == TOKEN_VAR)
-        .map(|(_, token)| token.clone());
     let line = std::iter::once(caller.pid)
         .chain(caller.ancestors.iter().copied())
         .chain(caller.tab_root)
         .collect();
-    Origin::Tab(Who { token, line })
+    Origin::Tab(Who { line })
 }
 
 // The variable each tab's programs carry the secret of its run in.
@@ -274,6 +275,16 @@ impl Quit {
         Quit {
             force,
             caller: Reply::default(),
+        }
+    }
+
+    // What kennel does with `running` tabs running: it asks while any run,
+    // even for `force`, since kennel can't always tell a program in a tab
+    // from you (see the top of this file).
+    pub fn decide(&self, running: usize) -> Quitting {
+        match running {
+            0 => Quitting::Now,
+            n => Quitting::AsksFirst(n),
         }
     }
 
@@ -392,21 +403,33 @@ impl Resume {
         Ok(())
     }
 
-    // As the session picker would hand it over: with when its transcript
-    // last changed, read from it, so opening it can ask first when another
-    // terminal is probably still writing it (Session::is_live). One kennel
-    // can't find counts as just written, so it asks then too.
-    pub fn session(&self) -> Session {
+    fn find(&self) -> Option<Session> {
         let roots = Roots {
             claude: self.config.clone(),
             codex: self.config.clone(),
         };
-        let found = sessions::find(&roots, self.provider, &self.id);
+        sessions::find(&roots, self.provider, &self.id)
+    }
+
+    // The title the session's transcript says, None when kennel can't find
+    // it: the one on the line is whatever the caller wrote.
+    pub fn found_title(&self) -> Option<String> {
+        self.find().map(|session| session.title)
+    }
+
+    // As the session picker would hand it over: with when its transcript
+    // last changed and its title, read from it, so opening it can ask first
+    // when another terminal is probably still writing it (Session::is_live).
+    // One kennel can't find counts as just written, so it asks then too.
+    pub fn session(&self) -> Session {
+        let found = self.find();
         Session {
             provider: self.provider,
             id: self.id.clone(),
             cwd: self.dir.clone(),
-            title: self.title.clone(),
+            title: found
+                .as_ref()
+                .map_or_else(|| self.title.clone(), |s| s.title.clone()),
             modified: found.as_ref().map_or_else(SystemTime::now, |s| s.modified),
             config: self.config.clone(),
             path: found.map(|s| s.path).unwrap_or_default(),
@@ -1012,10 +1035,7 @@ mod tests {
     }
 
     fn a_tab(_: &Stream) -> Origin {
-        Origin::Tab(Who {
-            token: Some("f00d".into()),
-            line: vec![42],
-        })
+        Origin::Tab(Who { line: vec![42] })
     }
 
     const YOU: Hearing = Hearing {
@@ -1666,7 +1686,7 @@ mod tests {
         let caller = thread::spawn(move || ring(&dir, &wanted));
         let heard = next_asked(&bell);
         assert_eq!(heard.asks, Asks::Open(asked.clone()));
-        assert_eq!(heard.who.token.as_deref(), Some("f00d"));
+        assert_eq!(heard.who.line, [42]);
         // Nothing opens by itself: the window side says it asks you.
         heard.answer(Ok(()));
         heard.answer(Err("said twice"));
@@ -1705,6 +1725,15 @@ mod tests {
         assert_eq!(heard.who.line, [42]);
         heard.answer(Ok(()));
         assert_eq!(caller.join().unwrap(), Answer::AsksYou);
+    }
+
+    #[test]
+    fn a_quit_over_the_socket_asks_while_tabs_run_even_by_force() {
+        for force in [false, true] {
+            let quit = Quit::new(force);
+            assert_eq!(quit.decide(0), Quitting::Now);
+            assert_eq!(quit.decide(2), Quitting::AsksFirst(2));
+        }
     }
 
     #[test]
@@ -1772,7 +1801,6 @@ mod tests {
             panic!("a process under kennel counted as yours");
         };
         assert_eq!(who.line, [903, 902, 901, kennel, 1]);
-        assert_eq!(who.token, None);
         // Out from under kennel (setsid and a double fork), but still with
         // the variables kennel gave the tab.
         let marked = Caller {
@@ -1785,7 +1813,7 @@ mod tests {
         let Origin::Tab(who) = judge(Some(&marked), kennel) else {
             panic!("a marked process counted as yours");
         };
-        assert_eq!(who.token.as_deref(), Some("c0ffee"));
+        assert_eq!(who.line, [904, 1]);
         // Its variables cleared too, but kept with the tabs by the system.
         let held = Caller {
             held: true,

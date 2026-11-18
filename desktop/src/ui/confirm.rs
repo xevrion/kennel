@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::{folder_name, tilde};
@@ -8,17 +10,27 @@ use super::controls::{Kind, Size, focus_ring, key_button, key_button_with};
 use super::forms::{dialog_body, dialog_footer, prose};
 use super::marks::Shape;
 use super::style::px;
-use super::style::{R_SM, S6, Type};
+use super::style::{H_QUOTED, R_SM, S6, S8, Type, TypeExt};
 use super::theme;
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Kennel, Tab};
 use crate::keys;
 use crate::platform;
 
+// How long a question something else asked for (a program in a tab, or
+// `kennel-desktop quit`) takes no yes and no move of the focus after it
+// comes up. It takes the keyboard as it comes, so tab then enter typed into
+// a shell or another app a moment before would otherwise answer it; a
+// program in the focused tab sees those keys and can ring right after a tab.
+pub const HOLD: Duration = Duration::from_secs(1);
+
 pub struct ConfirmDialog {
     pub kind: Confirm,
     // Enter answers whichever button has focus, and the ring shows which.
     yes_focused: bool,
+    // Until when yes and moving the focus do nothing (HOLD), for a question
+    // kennel didn't open for you.
+    held_until: Option<Instant>,
     // What closing loses, worked out once since it reads the disk.
     loses: Loss,
 }
@@ -34,6 +46,8 @@ enum Loss {
 struct Wording {
     title: String,
     body: String,
+    // Text to show whole under the body, as written: a tab's task.
+    quoted: Option<String>,
     no: &'static str,
     yes: &'static str,
 }
@@ -65,11 +79,25 @@ impl ConfirmDialog {
             },
             _ => Loss::Nothing,
         };
+        let held_until = matches!(kind, Confirm::FromTab { .. }).then(|| Instant::now() + HOLD);
         ConfirmDialog {
             kind,
             yes_focused,
+            held_until,
             loses,
         }
+    }
+
+    // Asked for from outside the window: focus on no, and held (HOLD).
+    pub fn asked(mut self) -> ConfirmDialog {
+        self.yes_focused = false;
+        self.held_until = Some(Instant::now() + HOLD);
+        self
+    }
+
+    // Whether the question takes a yes and focus moves yet.
+    pub fn settled(&self) -> bool {
+        self.held_until.is_none_or(|until| Instant::now() >= until)
     }
 
     pub fn focus_is_yes(&self) -> bool {
@@ -78,12 +106,19 @@ impl ConfirmDialog {
 
     // Left and shift-tab move the ring onto the button drawn first, right and
     // tab onto the one drawn last, whichever answer the system puts there.
-    pub fn focus_first(&mut self) {
-        self.yes_focused = lands_on_yes(true, platform::window::PRIMARY_FIRST);
+    // Both say whether the focus moved: not while the question is held.
+    pub fn focus_first(&mut self) -> bool {
+        self.settled() && {
+            self.yes_focused = lands_on_yes(true, platform::window::PRIMARY_FIRST);
+            true
+        }
     }
 
-    pub fn focus_last(&mut self) {
-        self.yes_focused = lands_on_yes(false, platform::window::PRIMARY_FIRST);
+    pub fn focus_last(&mut self) -> bool {
+        self.settled() && {
+            self.yes_focused = lands_on_yes(false, platform::window::PRIMARY_FIRST);
+            true
+        }
     }
 
     fn wording(&self, kennel: &Kennel) -> Wording {
@@ -102,6 +137,7 @@ impl ConfirmDialog {
                     }
                 };
                 Wording {
+                    quoted: None,
                     title: format!("Close “{}”?", fit(&name, 30)),
                     body,
                     no: "Keep it",
@@ -118,6 +154,7 @@ impl ConfirmDialog {
                     (b, _) => format!("{b} of them are working or waiting on you. {UNDO}"),
                 };
                 Wording {
+                    quoted: None,
                     title: format!("Close {n} tabs?"),
                     body,
                     no: "Keep them",
@@ -132,6 +169,7 @@ impl ConfirmDialog {
                     format!("{n} tabs are running. They stop")
                 };
                 Wording {
+                    quoted: None,
                     title: "Quit kennel?".into(),
                     body: format!("{tabs} now. Next time only the tab you were on starts again."),
                     no: "Stay",
@@ -139,6 +177,7 @@ impl ConfirmDialog {
                 }
             }
             Confirm::OpenLive(session) => Wording {
+                quoted: None,
                 title: format!("Open “{}”?", fit(&session.title, 30)),
                 // A session asked for by `why --open` whose transcript
                 // kennel couldn't find (doorbell::Resume::session).
@@ -159,6 +198,7 @@ impl ConfirmDialog {
             },
             // Saying yes risks nothing: the original is only read.
             Confirm::ForkLive(session) => Wording {
+                quoted: None,
                 title: format!("Fork “{}”?", fit(&session.title, 30)),
                 body: format!(
                     "This session was active in the last {} minutes, probably in another \
@@ -170,6 +210,7 @@ impl ConfirmDialog {
                 yes: "Fork anyway",
             },
             Confirm::OpenElsewhere(session, holder) => Wording {
+                quoted: None,
                 title: format!("Open “{}”?", fit(&session.title, 30)),
                 body: format!(
                     "{} Two programs on one session can corrupt it, so quit it there first.",
@@ -179,6 +220,7 @@ impl ConfirmDialog {
                 yes: "Open anyway",
             },
             Confirm::RemoveWorktree { top, .. } => Wording {
+                quoted: None,
                 title: format!("Remove worktree “{}”?", fit(&folder_name(top), 30)),
                 body: format!(
                     "Git deletes {} and everything in it, ignored files like .env and \
@@ -191,6 +233,7 @@ impl ConfirmDialog {
                 yes: "Remove worktree",
             },
             Confirm::ClearCopies => Wording {
+                quoted: None,
                 title: "Clear every copy kennel keeps?".into(),
                 body: "Every tab's timeline empties, so nothing an agent did before now can \
                        be undone. Your project files stay as they are."
@@ -199,6 +242,7 @@ impl ConfirmDialog {
                 yes: "Clear copies",
             },
             Confirm::DeleteSet(name) => Wording {
+                quoted: None,
                 title: format!("Delete the set “{}”?", fit(name, 30)),
                 body: "The new tab dialog stops offering it. Tabs and folders it opened \
                        stay, and so do their sessions."
@@ -209,6 +253,7 @@ impl ConfirmDialog {
             Confirm::DeleteWorkspace(id) => {
                 let (name, body) = super::workspaces::delete_words(kennel, id);
                 Wording {
+                    quoted: None,
                     title: format!("Delete the workspace “{}”?", fit(&name, 30)),
                     body,
                     no: "Keep it",
@@ -219,6 +264,7 @@ impl ConfirmDialog {
                 let (title, body, yes) =
                     super::workspaces::instead_words(kennel, asked, instead, to);
                 Wording {
+                    quoted: None,
                     title,
                     body,
                     no: "Cancel",
@@ -226,12 +272,13 @@ impl ConfirmDialog {
                 }
             }
             Confirm::FromTab { asks, tab } => {
-                let (title, body, yes) = super::callers::words(kennel, asks, *tab);
+                let question = super::callers::words(kennel, asks, *tab);
                 Wording {
-                    title,
-                    body,
+                    title: question.title,
+                    body: question.body,
+                    quoted: question.task,
                     no: "Don't open",
-                    yes,
+                    yes: question.yes,
                 }
             }
             Confirm::LeaveAccount { tabs, var, .. } => {
@@ -243,6 +290,7 @@ impl ConfirmDialog {
                     _ => "Take these tabs out of their account?".to_string(),
                 };
                 Wording {
+                    quoted: None,
                     title,
                     body: format!(
                         "Its folder sets {var}, which says which account its session is \
@@ -327,8 +375,29 @@ impl Workspace {
         .tab_stop(false)
         .when(yes_focused, |el| el.child(focus_ring(R_SM, &t)))
         .on_click(cx.listener(|this, _, window, cx| this.choose(true, window, cx)));
+        // Every line as written, blank ones too, scrolled when long.
+        let quoted = copy.quoted.map(|text| {
+            div()
+                .id("confirm-quoted")
+                .mt(px(S8))
+                .max_h(px(H_QUOTED))
+                .overflow_y_scroll()
+                .p(px(S8))
+                .rounded(px(R_SM))
+                .bg(t.bg_inset)
+                .border_1()
+                .border_color(t.border_subtle)
+                .typ(Type::Mono)
+                .text_color(t.text_primary)
+                .children(text.split('\n').map(|line| {
+                    div()
+                        .min_h(px(Type::Mono.metrics().1))
+                        .child(line.to_string())
+                }))
+        });
         dialog_body(copy.title, None, &t)
             .child(prose(&copy.body, Type::Small, t.text_secondary, &t).mt(px(S6)))
+            .children(quoted)
             .child(dialog_footer().child(no).child(yes))
             .into_any_element()
     }
@@ -342,7 +411,45 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::lands_on_yes;
+    use std::time::{Duration, Instant};
+
+    use super::{ConfirmDialog, Loss, lands_on_yes};
+    use crate::app::Confirm;
+
+    #[test]
+    fn a_held_question_takes_no_yes_and_no_focus_move_at_first() {
+        let mut dialog = ConfirmDialog {
+            kind: Confirm::Quit,
+            yes_focused: true,
+            held_until: None,
+            loses: Loss::Nothing,
+        }
+        .asked();
+        // Asked from outside: on no, and tab or right moves nothing yet.
+        assert!(!dialog.focus_is_yes());
+        assert!(!dialog.settled());
+        assert!(!dialog.focus_last() && !dialog.focus_first());
+        assert!(!dialog.focus_is_yes());
+        // Once the moment has passed, it answers like any question.
+        dialog.held_until = Some(Instant::now() - Duration::from_millis(1));
+        assert!(dialog.settled());
+        assert!(dialog.focus_last() && dialog.focus_first());
+        // A tab's request is held from the start, and your own questions
+        // aren't.
+        let missing = std::path::PathBuf::from("/nonexistent/kennel-state");
+        let (kennel, _) = crate::app::Kennel::load(missing, "/home/me".into(), "/".into());
+        let open = crate::doorbell::Open {
+            dir: "/home/me".into(),
+            program: None,
+            name: None,
+            folder: None,
+            task: None,
+        };
+        let asks = crate::doorbell::Asks::Open(open);
+        let from_tab = ConfirmDialog::new(Confirm::FromTab { asks, tab: None }, &kennel);
+        assert!(!from_tab.settled() && !from_tab.focus_is_yes());
+        assert!(ConfirmDialog::new(Confirm::Quit, &kennel).settled());
+    }
 
     #[test]
     fn arrows_follow_the_order_the_buttons_are_drawn_in() {
