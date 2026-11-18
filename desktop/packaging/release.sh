@@ -163,7 +163,7 @@ Architecture: $deb_arch
 Maintainer: $maintainer
 Installed-Size: $size_kb
 Depends: libc6 (>= $glibc), libgcc-s1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libvulkan1, libwayland-client0
-Recommends: mesa-vulkan-drivers | vulkan-icd
+Recommends: mesa-vulkan-drivers | vulkan-icd, fonts-jetbrains-mono
 Section: devel
 Priority: optional
 Homepage: https://github.com/xevrion/kennel

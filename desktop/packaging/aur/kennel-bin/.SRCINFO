@@ -25,6 +25,7 @@ pkgbase = kennel-bin
 	depends = vulkan-driver
 	depends = vulkan-icd-loader
 	depends = wayland
+	optdepends = ttf-jetbrains-mono: the terminal font kennel looks for first
 	provides = kennel
 	conflicts = kennel
 	options = !strip
