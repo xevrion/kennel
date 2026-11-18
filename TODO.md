@@ -363,6 +363,48 @@ checked 2026-10-20)
 
 ## Next up
 
+Open as of 2026-11-18, most urgent first. Each moves to "Done" with its
+commit once it lands and is tried on a real screen.
+
+- [ ] **Tab rows can't be dragged** (S, bug): on a Mac in the release build
+      of 75bef98, pressing a tab row and moving the mouse only opens the
+      row; nothing lifts, so no reordering, no drop on a folder, a
+      workspace or a pane. A 2026-11-06 build dragged fine. Being fixed on
+      `fix-tab-drag`; check folder rows and pane header drags too.
+- [ ] **The key sheet on a real screen** (S): its right column ran off the
+      sheet with its keys cut off; 75bef98 lets both columns shrink. Look at
+      it again in a window as wide as the sheet's limit and in a narrow one.
+- [ ] **An account per workspace** (M): a workspace can carry the account,
+      the way a folder's environment does today, so switching to the "work"
+      workspace is like switching browser profiles: every new tab, the
+      picker's default and the meter are on that account, and its history
+      is the one shown first. Folders inside keep overriding it. Must keep
+      every tabs.json loading unchanged and never move a tab off the
+      account its session is on.
+- [ ] **The approved fixes from the persona reviews** (M): twelve branches
+      (`critique-fix-1`, 3 to 10, 13 to 15) passed review but predate split
+      view and conflict in 23 files; rebase and land them. `critique-fix-1`
+      holds the worst one: a tab moved to another folder resumes blank, on
+      the wrong account.
+- [ ] **The four fixes that failed review** (M): `critique-fix-0` (8 UI
+      bugs, among them a new tab silently joining the focused tab's folder
+      and account), `critique-fix-2` (an agent inside a tab can quit kennel
+      or open tabs through `KENNEL_SOCKET`: a security fix that needs a
+      design), `critique-fix-11` (edits.rs) and `critique-fix-12`
+      (commits.rs).
+- [ ] **Sound and dock badge** (S): `feature-sound-badge` failed review;
+      rebase it onto `send_news`, and its Linux and Windows code has never
+      been compiled.
+- [ ] **Flaky doorbell timing tests** (S): `doorbell::tests` with WAIT/2
+      margins fail under load, such as
+      `a_caller_slow_to_take_the_tabs_holds_up_nobody_else`.
+- [ ] **Linux and Windows compile everything from 2026-11-15 and 16** (S):
+      `scripts/check.sh --all` on Linux; a lot of platform code went in from
+      a Mac and has only been type-checked for macOS.
+- [ ] **Not built yet**: race the agents (one task to several agents side
+      by side, keep the best), and a mini window (a small always-on-top
+      list of tabs and what they wait on).
+
 - [ ] **The tripwire, the rest** (M): built on a branch (src/risk.rs,
       desktop/src/tripwire.rs, ui/tripwire.rs): a copy as soon as a working
       tab's agent queues a command that can destroy files, and a toast after
