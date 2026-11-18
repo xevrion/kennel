@@ -423,9 +423,11 @@ The first release. Everything below is new.
   line is in the committed file once, or when its edits, checked the same way, took out just
   that line there. Commits are signed when `commit.gpgsign` is
   set, and while another Git command holds the index nothing is committed. Each message goes
-  through your prepare-commit-msg and commit-msg hooks, as `git commit -F` runs them (Git 2.36
-  or later), so a Change-Id or ticket hook still adds its line, and one that refuses commits
-  nothing; the plan says which hooks run, and that pre-commit and post-commit don't. `--signoff`,
+  through your prepare-commit-msg and commit-msg hooks (Git 2.36 or later), so a Change-Id or
+  ticket hook still adds its line, and one that refuses commits nothing and kennel says which
+  commit's message it refused; they see each commit's files as Git's index, but HEAD stays where
+  it was until the last commit is made. The message is then cleaned up as `commit.cleanup` says.
+  The plan says which hooks run, and that pre-commit and post-commit don't. `--signoff`,
   or "Sign off each commit" under the plan, ends each message with your Signed-off-by line, as
   `git commit -s` does. `--dry-run` only shows the plan. Tried only on a Mac, in throwaway
   repositories, so far; the hooks are untried on Windows.

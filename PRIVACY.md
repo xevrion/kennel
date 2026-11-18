@@ -200,7 +200,8 @@ belong to Claude and Codex.
   before saying yes. When `commit.gpgsign` is set, Git signs the commits with the signing
   program and key its settings name, as `git commit` does. Making them runs the checkout's
   prepare-commit-msg and commit-msg hooks on each message through `git hook run`, as
-  `git commit` would; the plan only looks at which hooks are there. The plan never runs a Git filter
+  `git commit` would; the plan only looks at which hooks are there (with `git hook list`, when
+  your Git has it) and runs none. The plan never runs a Git filter
   on what HEAD holds (Git LFS, say, whose smudge may download files), so such files go whole
   into the last commit; making the commits stages them as `git add` does, which runs their
   clean filter.

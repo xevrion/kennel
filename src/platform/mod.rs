@@ -77,10 +77,10 @@ pub use imp::run_then_shell;
 // `find_program_on` searches another PATH the same way, a tab's own say.
 pub use imp::{find_program, find_program_on, is_program, names_a_path};
 
-// Whether Git runs a hook file it finds: on Linux and macOS one with an exec
-// bit; on Windows, which has none, one whose name ends in .exe or that
-// starts with "#!", as Git for Windows decides (windows_hook).
-pub use imp::runs_as_hook;
+// Whether Git runs a hook file it finds (on Linux and macOS one with an
+// exec bit; on Windows any file), and the extension Git tries next when
+// the hook's own name isn't there ("" for none, ".exe" on Windows).
+pub use imp::{HOOK_EXTENSION, runs_as_hook};
 
 // Variables from the terminal kennel was started in that must not reach a
 // tab, on top of the ones every system shares (see launch.rs).
@@ -266,13 +266,6 @@ fn extensions(pathext: Option<&OsStr>) -> Vec<String> {
         .map(|ext| ext.trim().to_ascii_lowercase())
         .filter(|ext| startable.contains(&ext.as_str()))
         .collect()
-}
-
-// Git for Windows' rule for runs_as_hook, from the file's name and its
-// first bytes: an .exe, or a script that names its interpreter.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn windows_hook(name: &str, start: &[u8]) -> bool {
-    name.ends_with(".exe") || start.starts_with(b"#!")
 }
 
 // Whether a file name ends in one of PATHEXT's extensions, whatever its case.
@@ -594,10 +587,6 @@ mod tests {
             pathext_names("python3.12", pathext),
             ["python3.12.cmd", "python3.12.exe"]
         );
-        assert!(windows_hook("commit-msg", b"#!/bin/sh\n"));
-        assert!(windows_hook("commit-msg.exe", b"MZ"));
-        assert!(!windows_hook("commit-msg", b"echo hi\n"));
-        assert!(!windows_hook("commit-msg", b""));
         assert!(has_pathext("Tool.Exe", None));
         assert!(!has_pathext(".exe", None));
         assert!(!has_pathext("claude", None));

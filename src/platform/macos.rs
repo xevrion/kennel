@@ -9,9 +9,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 pub use super::unix::{
-    BACKSLASH_ESCAPES, SEPARATORS, canonical, change_stamp, disk_size, file_mode, file_name,
-    find_program, find_program_on, free_space, hide_console, is_program, let_write, make_link,
-    make_private, names_a_path, private, run_then_shell, runs_as_hook, set_file_mode,
+    BACKSLASH_ESCAPES, HOOK_EXTENSION, SEPARATORS, canonical, change_stamp, disk_size, file_mode,
+    file_name, find_program, find_program_on, free_space, hide_console, is_program, let_write,
+    make_link, make_private, names_a_path, private, run_then_shell, runs_as_hook, set_file_mode,
     sync_each as sync_written,
 };
 #[cfg(test)]

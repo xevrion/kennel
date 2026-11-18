@@ -30,8 +30,10 @@ The plan is shown first, and the commits are made on the branch that is out
 only when you answer yes. Nothing is pushed, no other branch changes, your
 files are left as they are, and the commits are signed when commit.gpgsign
 is set. Each message goes through your prepare-commit-msg and commit-msg
-hooks, as `git commit -F` runs them (with Git 2.36 or later), and if one
-refuses, nothing is committed. The pre-commit and post-commit hooks don't
+hooks (with Git 2.36 or later), and if one refuses, nothing is committed.
+They see each commit's files as Git's index, but HEAD stays where it is
+until the last commit is made, and the message is then cleaned up as
+commit.cleanup says. The pre-commit and post-commit hooks don't
 run, since your files hold every commit's changes at once; the plan says
 when you have one. Each message names the session and holds the first line
 of what you asked it, so both go wherever you push. New files no session
@@ -143,6 +145,10 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
 
 fn refused(problem: &Problem) -> String {
     let mut out = format!("kennel-desktop commits: {}\n", problem.message());
+    if let Problem::Hook(_) = problem {
+        // The other problems found while committing say it themselves.
+        out.push_str("Nothing was committed.\n");
+    }
     if let Problem::Tangled(tangles) = problem {
         for t in tangles {
             let authors = t.authors.join(" and ");
@@ -254,6 +260,13 @@ pub(crate) fn hooks_note(plan: &Plan) -> Option<String> {
             listed(&hooks.run),
             plural(&hooks.run, "hook", "hooks")
         ));
+        // The branch moves once, after the last commit is made.
+        if plan.commits.len() > 1 {
+            out.push(format!(
+                "{} each commit's own files as Git's index, but HEAD stays where it is until the last one is made.",
+                plural(&hooks.run, "It sees", "They see")
+            ));
+        }
     }
     let (tree, message): (Vec<&str>, Vec<&str>) = hooks
         .skipped
@@ -412,6 +425,11 @@ mod tests {
         let Some(hooks) = checkout(&dir) else {
             return;
         };
+        let git_hook = std::process::Command::new("git")
+            .args(["hook", "-h"])
+            .env("LC_ALL", "C")
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("git hook run"));
         let planned = || commits::plan(&[], &dir, &Cache::default(), &Progress::default()).unwrap();
         let mut plan = planned();
         assert_eq!(hooks_note(&plan), None);
@@ -428,6 +446,16 @@ mod tests {
             return;
         }
         let mut plan = planned();
+        if !git_hook {
+            // A Git older than 2.36 (Ubuntu 22.04 has 2.34) runs neither.
+            assert_eq!(
+                hooks_note(&plan).as_deref(),
+                Some(
+                    "Your pre-commit hook doesn't run, since your files hold every commit's changes at once. Run pre-commit yourself first if you count on it. Your commit-msg hook doesn't run either: kennel needs Git 2.36 or later for that."
+                )
+            );
+            return;
+        }
         let said = "Each message goes through your commit-msg hook. Your pre-commit hook doesn't run, since your files hold every commit's changes at once. Run pre-commit yourself first if you count on it.";
         assert_eq!(hooks_note(&plan).as_deref(), Some(said));
         assert!(describe(&plan, tmp.path(), SystemTime::now()).contains(said));
@@ -440,6 +468,12 @@ mod tests {
                 "Each message goes through your prepare-commit-msg and commit-msg hooks. Your pre-commit and post-commit hooks don't run, since your files hold every commit's changes at once. Run pre-commit yourself first if you count on it."
             )
         );
+        // With more than one commit, what the hooks see of HEAD.
+        let mut two = plan.clone();
+        two.commits.push(two.commits[0].clone());
+        assert!(hooks_note(&two).unwrap().contains(
+            "They see each commit's own files as Git's index, but HEAD stays where it is until the last one is made."
+        ));
         // What a Git older than 2.36 would leave.
         plan.hooks.skipped = vec!["commit-msg"];
         plan.hooks.run.clear();

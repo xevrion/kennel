@@ -749,6 +749,11 @@ fn each_message_goes_through_the_message_hooks_with_its_own_tree() {
         return;
     }
     let plan = planned(&f, &repo).unwrap();
+    if !hook_command(&repo).run {
+        // A Git older than 2.36 (Ubuntu 22.04 has 2.34): the plan says so.
+        assert_eq!(plan.hooks.skipped, ["prepare-commit-msg", "commit-msg"]);
+        return;
+    }
     assert_eq!(plan.hooks.run, ["prepare-commit-msg", "commit-msg"]);
     let made = commit(&plan, None).unwrap();
     assert_eq!(made.commits.len(), 2);
@@ -779,25 +784,36 @@ fn a_message_hook_that_refuses_or_empties_a_message_commits_nothing() {
     fs::create_dir_all(hook.parent().unwrap()).unwrap();
     // Refuses the second message only, after the first went through.
     let refusing = "grep -q '^B' \"$1\" || exit 0\necho 'no ticket in' >&2\necho '  the message' >&2\nexit 1\n";
-    if !script(&hook, refusing) {
+    if !script(&hook, refusing) || !hook_command(&repo).run {
         return;
     }
     let plan = planned(&f, &repo).unwrap();
+    let refused = |commit, by: &str, said: Option<&str>| {
+        Err(Problem::Hook(Refused {
+            hook: "commit-msg",
+            commit,
+            by: Some(by.into()),
+            said: said.map(String::from),
+        }))
+    };
+    let made = commit(&plan, None);
     assert_eq!(
-        commit(&plan, None),
-        Err(Problem::Hook(
-            "commit-msg",
-            "no ticket in the message".into()
-        ))
+        made,
+        refused(2, "claude bbbb-000", Some("no ticket in the message"))
+    );
+    // It says which commit, and leaves "nothing was committed" to the
+    // heading or the line under it.
+    assert_eq!(
+        made.unwrap_err().message(),
+        "your commit-msg hook refused the message of commit 2 (claude bbbb-000): no ticket in the message"
     );
     assert_eq!(subjects(&repo), ["base"]);
     assert!(script(&hook, ": > \"$1\"\n"));
+    let made = commit(&plan, None);
+    assert_eq!(made, refused(1, "claude aaaa-000", None));
     assert_eq!(
-        commit(&plan, None),
-        Err(Problem::Hook(
-            "commit-msg",
-            "it left the message empty".into()
-        ))
+        made.unwrap_err().message(),
+        "your commit-msg hook left the message of commit 1 (claude aaaa-000) empty"
     );
     assert_eq!(subjects(&repo), ["base"]);
     assert_eq!(out(&repo, &["status", "--porcelain"]), " M a.rs\n M b.rs\n");
@@ -812,7 +828,20 @@ fn the_plan_names_the_hooks_that_run_and_the_ones_that_do_not() {
     };
     let hooks = repo.join(".git/hooks");
     fs::create_dir_all(&hooks).unwrap();
-    assert_eq!(hooks_of(&repo, true), Ok(Hooks::default()));
+    let by_files = HookCommand {
+        run: true,
+        list: false,
+    };
+    // What this Git says itself, when it has `git hook list`.
+    let by_git = hook_command(&repo);
+    let ways: &[HookCommand] = if by_git.list {
+        &[by_files, by_git]
+    } else {
+        &[by_files]
+    };
+    for &way in ways {
+        assert_eq!(hooks_of(&repo, way), Ok(Hooks::default()));
+    }
     for name in ["commit-msg", "pre-commit", "post-commit"] {
         if !script(&hooks.join(name), "exit 0\n") {
             return;
@@ -821,32 +850,128 @@ fn the_plan_names_the_hooks_that_run_and_the_ones_that_do_not() {
     // A sample Git leaves, and one without its exec bit, which Git skips.
     fs::write(hooks.join("prepare-commit-msg.sample"), "#!/bin/sh\n").unwrap();
     fs::write(hooks.join("prepare-commit-msg"), "#!/bin/sh\nexit 1\n").unwrap();
-    assert_eq!(
-        hooks_of(&repo, true),
-        Ok(Hooks {
-            run: vec!["commit-msg"],
-            skipped: vec!["pre-commit", "post-commit"],
-        })
-    );
+    for &way in ways {
+        assert_eq!(
+            hooks_of(&repo, way),
+            Ok(Hooks {
+                run: vec!["commit-msg"],
+                skipped: vec!["pre-commit", "post-commit"],
+            }),
+            "{way:?}"
+        );
+    }
     // A Git without `git hook` runs none of them.
     assert_eq!(
-        hooks_of(&repo, false),
+        hooks_of(&repo, HookCommand::default()),
         Ok(Hooks {
             run: vec![],
             skipped: vec!["commit-msg", "pre-commit", "post-commit"],
         })
     );
+    if by_git.list {
+        // A hook set in Git's settings, which `git hook run` runs too and
+        // no file shows.
+        assert!(git(&repo, &["config", "hook.ticket.command", "true"]));
+        assert!(git(
+            &repo,
+            &["config", "hook.ticket.event", "prepare-commit-msg"]
+        ));
+        assert_eq!(
+            hooks_of(&repo, by_git).unwrap().run,
+            ["prepare-commit-msg", "commit-msg"]
+        );
+    }
 }
 
 #[test]
-fn git_2_36_and_later_have_git_hook() {
-    assert!(!has_hook_command("git version 2.34.1\n"));
-    assert!(!has_hook_command("git version 2.9.5"));
-    assert!(has_hook_command("git version 2.36.0"));
-    assert!(has_hook_command("git version 2.39.5 (Apple Git-154)"));
-    assert!(has_hook_command("git version 2.45.1.windows.1"));
-    assert!(has_hook_command("git version 3.0.0"));
-    assert!(has_hook_command(""));
+fn a_hook_is_found_by_the_second_name_git_tries() {
+    let f = Fixture::new();
+    let hooks = f.dir("hooks");
+    let exe = hooks.join("commit-msg.exe");
+    if !script(&exe, "exit 0\n") {
+        return;
+    }
+    let base = hooks.join("commit-msg");
+    let runs = crate::platform::is_program;
+    // As Git for Windows looks for it, and as Git elsewhere doesn't.
+    assert!(hook_file(&base, ".exe", runs));
+    assert!(!hook_file(&base, "", runs));
+    assert!(!hook_file(&hooks.join("pre-commit"), ".exe", runs));
+    assert!(script(&base, "exit 0\n"));
+    assert!(hook_file(&base, "", runs));
+}
+
+#[test]
+fn only_a_git_whose_usage_says_so_runs_hooks() {
+    let none = HookCommand::default();
+    // Git 2.34, with no `git hook`, and anything else kennel can't read.
+    assert_eq!(
+        hook_usage("git: 'hook' is not a git command. See 'git --help'.\n"),
+        none
+    );
+    assert_eq!(hook_usage(""), none);
+    // Git 2.36, which can run them, and one that can list them too.
+    assert_eq!(
+        hook_usage("usage: git hook run [--ignore-missing] <hook-name> [-- <hook-args>]\n"),
+        HookCommand {
+            run: true,
+            list: false
+        }
+    );
+    assert_eq!(
+        hook_usage(
+            "usage: git hook run [--allow-unknown-hook-name] [--ignore-missing] [--to-stdin=<path>] [(-j|--jobs) <n>]\n       <hook-name> [-- <hook-args>]\n   or: git hook list [--allow-unknown-hook-name] [-z] [--show-scope] <hook-name>\n"
+        ),
+        HookCommand {
+            run: true,
+            list: true
+        }
+    );
+}
+
+#[test]
+fn messages_are_cleaned_up_as_commit_cleanup_says() {
+    assert_eq!(cleanup_of(None), Ok(Cleanup::Whitespace));
+    for (setting, cleanup) in [
+        ("default", Cleanup::Whitespace),
+        ("whitespace", Cleanup::Whitespace),
+        ("scissors", Cleanup::Whitespace),
+        ("strip", Cleanup::Strip),
+        ("verbatim", Cleanup::Verbatim),
+    ] {
+        assert_eq!(cleanup_of(Some(setting)), Ok(cleanup));
+    }
+    assert!(cleanup_of(Some("tidy")).is_err());
+
+    let mut f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "a\n")]) else {
+        return;
+    };
+    edit(&mut f, &repo, "aaaa-0001", "a", "a.rs", "a\n", "a2\n");
+    let plan = planned(&f, &repo).unwrap();
+    let typed = ["Mine  \n\n\n# a note\n".to_string()];
+    let body = |sha: &str| out(&repo, &["log", "-1", "--format=%B", sha]);
+    for (setting, kept) in [
+        (None, "Mine\n\n# a note\n\n"),
+        (Some("strip"), "Mine\n\n"),
+        (Some("verbatim"), "Mine  \n\n\n# a note\n\n"),
+    ] {
+        if let Some(setting) = setting {
+            assert!(git(&repo, &["config", "commit.cleanup", setting]));
+        }
+        let made = commit(&plan, Some(&typed)).unwrap();
+        assert_eq!(body(&made.commits[0]), kept, "{setting:?}");
+        assert!(git(&repo, &["reset", "-q", "HEAD~1"]));
+    }
+    // Only comments, taken out, leave nothing to commit.
+    assert!(git(&repo, &["config", "commit.cleanup", "strip"]));
+    assert!(matches!(
+        commit(&plan, Some(&["# only\n".to_string()])),
+        Err(Problem::Git(_))
+    ));
+    assert!(git(&repo, &["config", "commit.cleanup", "tidy"]));
+    assert!(matches!(commit(&plan, Some(&typed)), Err(Problem::Git(_))));
+    assert_eq!(subjects(&repo), ["base"]);
 }
 
 #[test]

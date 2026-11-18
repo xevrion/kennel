@@ -390,9 +390,14 @@ commit once it lands and is tried on a real screen.
       Commit by session runs the prepare-commit-msg and commit-msg hooks
       through `git hook run`, says in the plan which hooks run and which
       (pre-commit, post-commit) don't, and signs off with `--signoff` or a box
-      under the plan, never from `format.signOff`. Still to try: the hooks on
-      a Windows PC (Git for Windows' `#!` rule, `platform::runs_as_hook`) and
-      the box on a real screen.
+      under the plan, never from `format.signOff`. After its review it also
+      finds hooks with `git hook list` (settings' hooks too) or, without it,
+      `commit-msg.exe` as Git for Windows does, says which commit's message a
+      hook refused, honours `commit.cleanup`, never takes a Git it can't read
+      for one with `git hook`, says HEAD stays put for hooks, and its hook
+      tests pass with a Git older than 2.36. Still to try: the hooks on a
+      Windows PC (any file there runs, `platform::runs_as_hook`), on a Linux
+      machine with Git 2.34, and the box on a real screen.
 - [ ] **Sound and dock badge** (S): `feature-sound-badge` failed review;
       rebase it onto `send_news`, and its Linux and Windows code has never
       been compiled.

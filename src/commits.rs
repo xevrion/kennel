@@ -133,11 +133,23 @@ pub enum Problem {
     Moved,
     // Another Git command holds the index (its index.lock is there).
     Locked,
-    // A message hook refused a message, or left it empty: the hook, and
-    // what it said.
-    Hook(&'static str, String),
+    // A message hook refused a commit's message, or left it empty.
+    Hook(Refused),
     Stopped,
     Git(String),
+}
+
+// Which hook refused which commit's message, and what it said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub hook: &'static str,
+    // The commit's place in the plan, from 1.
+    pub commit: usize,
+    // Its session, "claude 1a2b3c4d", or None for the lines no session wrote.
+    pub by: Option<String>,
+    // What the hook printed, on one line; None when it left the message
+    // empty instead.
+    pub said: Option<String>,
 }
 
 // What `commit` made, oldest first, and Git's message when the index
@@ -157,6 +169,27 @@ impl Made {
         Some(format!(
             "Git's index still holds the commit before them ({err}). Run `git reset` (without --hard) in this checkout before you stage or commit anything, or the next commit undoes them."
         ))
+    }
+}
+
+impl Refused {
+    // Without "nothing was committed": the page's heading and the toast say
+    // that already, and the command line says it on a line of its own.
+    fn message(&self) -> String {
+        let Refused { hook, commit, .. } = self;
+        let whose = match &self.by {
+            Some(by) => by.as_str(),
+            None => "the lines no session wrote",
+        };
+        match self.said.as_deref() {
+            None => format!("your {hook} hook left the message of commit {commit} ({whose}) empty"),
+            Some("") => {
+                format!("your {hook} hook refused the message of commit {commit} ({whose})")
+            }
+            Some(said) => {
+                format!("your {hook} hook refused the message of commit {commit} ({whose}): {said}")
+            }
+        }
     }
 }
 
@@ -187,12 +220,7 @@ impl Problem {
             Problem::Changed(path) => format!("{path} changed since the plan was made; nothing was committed, look again"),
             Problem::Moved => "the branch moved since the plan was made; nothing was committed, look again".into(),
             Problem::Locked => "another Git command is using this checkout (its index.lock is there); nothing was committed, try again once it's done".into(),
-            Problem::Hook(hook, said) if said.is_empty() => {
-                format!("your {hook} hook refused a message, so nothing was committed")
-            }
-            Problem::Hook(hook, said) => {
-                format!("your {hook} hook refused a message, so nothing was committed: {said}")
-            }
+            Problem::Hook(r) => r.message(),
             Problem::Stopped => "stopped before the sessions were all read".into(),
             Problem::Git(err) => format!("Git said: {err}"),
         }
@@ -481,10 +509,7 @@ fn plan_with(
             }
         })
         .collect();
-    let hooks = hooks_of(
-        &top,
-        has_hook_command(&line(&top, &["version"]).unwrap_or_default()),
-    )?;
+    let hooks = hooks_of(&top, hook_command(&top))?;
     Ok(Plan {
         top,
         branch: reference
@@ -500,16 +525,65 @@ fn plan_with(
     })
 }
 
-// The hooks the checkout has where Git looks for them (core.hooksPath, if
-// it is set), and which of them run: the message ones only when this Git
-// has `git hook` (`by_git`).
-fn hooks_of(top: &Path, by_git: bool) -> Result<Hooks, Problem> {
+// What this Git's `git hook` can do: `run` with --ignore-missing came in
+// Git 2.36, and `list`, which also sees hooks set in Git's settings
+// (hook.NAME.command), came later.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct HookCommand {
+    run: bool,
+    list: bool,
+}
+
+// Asked of Git itself rather than read from `git version`, which a build
+// may word its own way: a Git that can't run hooks this way is never taken
+// for one that can, and then the plan says they don't run.
+fn hook_command(top: &Path) -> HookCommand {
+    let mut call = git::git(top);
+    // Untranslated, since the usage text is what is read.
+    call.args(["hook", "-h"])
+        .env("LC_ALL", "C")
+        .env("LANGUAGE", "C")
+        .stdout(Stdio::piped());
+    match call.output() {
+        Ok(out) => {
+            let mut said = String::from_utf8_lossy(&out.stdout).into_owned();
+            said.push_str(&String::from_utf8_lossy(&out.stderr));
+            hook_usage(&said)
+        }
+        Err(_) => HookCommand::default(),
+    }
+}
+
+// From what `git hook -h` printed: its usage, or that there is no such
+// command in a Git older than 2.36.
+fn hook_usage(said: &str) -> HookCommand {
+    let run = said.contains("git hook run") && said.contains("--ignore-missing");
+    HookCommand {
+        run,
+        list: run && said.contains("git hook list"),
+    }
+}
+
+// The hooks the checkout has, and which of them run: the message ones only
+// when this Git can run them. With `git hook list` Git says itself which
+// it would run, its settings' ones too; without it, the files where Git
+// looks (core.hooksPath, if it is set).
+fn hooks_of(top: &Path, git: HookCommand) -> Result<Hooks, Problem> {
     let mut hooks = Hooks::default();
     for hook in MESSAGE_HOOKS.into_iter().chain(TREE_HOOKS) {
-        if !crate::platform::runs_as_hook(&git_path(top, &format!("hooks/{hook}"))?) {
+        let there = if git.list {
+            line(top, &["hook", "list", hook]).is_some()
+        } else {
+            hook_file(
+                &git_path(top, &format!("hooks/{hook}"))?,
+                crate::platform::HOOK_EXTENSION,
+                crate::platform::runs_as_hook,
+            )
+        };
+        if !there {
             continue;
         }
-        if by_git && MESSAGE_HOOKS.contains(&hook) {
+        if git.run && MESSAGE_HOOKS.contains(&hook) {
             hooks.run.push(hook);
         } else {
             hooks.skipped.push(hook);
@@ -518,19 +592,18 @@ fn hooks_of(top: &Path, by_git: bool) -> Result<Hooks, Problem> {
     Ok(hooks)
 }
 
-// Whether `git version` names a Git with `git hook run --ignore-missing`,
-// 2.36 or later, like "git version 2.39.5 (Apple Git-154)". One kennel
-// can't read is taken as new, and if it isn't, the hook fails and nothing
-// is committed.
-fn has_hook_command(version: &str) -> bool {
-    let Some(number) = version.trim().strip_prefix("git version ") else {
+// Whether Git finds a hook at `path`: the file itself, or, where Git tries
+// a second name (Git for Windows: commit-msg.exe), that one.
+fn hook_file(path: &Path, extension: &str, runs: impl Fn(&Path) -> bool) -> bool {
+    if runs(path) {
         return true;
-    };
-    let mut parts = number.split('.').map(|p| p.parse::<u32>().ok());
-    match (parts.next().flatten(), parts.next().flatten()) {
-        (Some(major), Some(minor)) => (major, minor) >= (2, 36),
-        _ => true,
     }
+    if extension.is_empty() {
+        return false;
+    }
+    let mut named = path.as_os_str().to_owned();
+    named.push(extension);
+    runs(Path::new(&named))
 }
 
 // Makes the plan's commits, with `messages` in place of the drafted ones
@@ -650,6 +723,8 @@ fn make(
     } else {
         None
     };
+    let cleanup = cleanup_of(line(top, &["config", "--get", "commit.cleanup"]).as_deref())
+        .map_err(Problem::Git)?;
     run(top, Some(staged), &["read-tree", &plan.head], None)?;
     let mut parent = plan.head.clone();
     let mut made = Vec::new();
@@ -716,7 +791,15 @@ fn make(
             .and_then(|m| m.get(step))
             .filter(|m| !m.trim().is_empty())
             .unwrap_or(&plan.commits[step].message);
-        let message = finished(plan, message, signer.as_deref(), staged, note)?;
+        let message = finished(
+            plan,
+            step,
+            message,
+            signer.as_deref(),
+            cleanup,
+            staged,
+            note,
+        )?;
         let mut args = vec!["commit-tree", &tree, "-p", &parent, "-F", "-"];
         if sign {
             args.push("-S");
@@ -735,17 +818,33 @@ fn make(
 
 // A commit's message as `git commit -F` would record it: signed off by
 // `signer` when given, then through the message hooks the checkout has,
-// which may change it or refuse it, then with Git's whitespace cleanup. The
-// hooks get this commit's index as Git's index, as `git commit` gives them
-// its own, so one that reads the tree (a Change-Id, say) sees this commit's.
+// which may change it or refuse it, then cleaned up as commit.cleanup says.
+// The hooks get this commit's index as Git's index, as `git commit` gives
+// them its own, so one that reads the tree (`git write-tree`, a Change-Id)
+// sees this commit's. HEAD and the branch stay where the plan found them
+// until the last commit is made, though, so a hook that compares the index
+// with HEAD (`git diff --cached`) sees the earlier commits' changes too.
 fn finished(
     plan: &Plan,
+    step: usize,
     message: &str,
     signer: Option<&str>,
+    cleanup: Cleanup,
     staged: &Path,
     note: &Path,
 ) -> Result<String, Problem> {
     let top = &plan.top;
+    let refused = |hook, said| {
+        Problem::Hook(Refused {
+            hook,
+            commit: step + 1,
+            by: plan.commits[step]
+                .by
+                .as_ref()
+                .map(|b| format!("{} {}", b.session.provider.label(), short(&b.session.id))),
+            said,
+        })
+    };
     let mut message = match signer {
         Some(who) => signed_off(message, who),
         None => message.to_string(),
@@ -773,17 +872,56 @@ fn finished(
             // `git hook run` sends what the hook prints all to stderr.
             let mut said = String::from_utf8_lossy(&out.stderr).into_owned();
             said.push_str(&String::from_utf8_lossy(&out.stdout));
-            return Err(Problem::Hook(hook, hook_said(&said)));
+            return Err(refused(hook, Some(hook_said(&said))));
         }
         message = String::from_utf8_lossy(&fs::read(note).map_err(unwritable)?).into_owned();
     }
-    let clean = run(top, None, &["stripspace"], Some(message.as_bytes()))?;
+    let clean = match cleanup {
+        Cleanup::Verbatim => message.into_bytes(),
+        Cleanup::Whitespace => run(top, None, &["stripspace"], Some(message.as_bytes()))?,
+        Cleanup::Strip => run(
+            top,
+            None,
+            &["stripspace", "--strip-comments"],
+            Some(message.as_bytes()),
+        )?,
+    };
     if clean.is_empty() {
-        // Only a hook can leave a message empty; `git commit` stops then too.
-        let hook = plan.hooks.run.last().copied().unwrap_or("commit-msg");
-        return Err(Problem::Hook(hook, "it left the message empty".into()));
+        // `git commit` stops then too. A message of only comments can come
+        // out empty with commit.cleanup set to strip; otherwise only a hook
+        // can have emptied it.
+        return Err(match plan.hooks.run.last() {
+            Some(&hook) => refused(hook, None),
+            None => Problem::Git(format!(
+                "the message of commit {} is empty once Git's cleanup takes out its comments",
+                step + 1
+            )),
+        });
     }
     Ok(String::from_utf8_lossy(&clean).into_owned())
+}
+
+// How `git commit -F` cleans a message up, by commit.cleanup: "default",
+// "whitespace" and "scissors" all take out only blank lines and trailing
+// spaces when no editor opens, "strip" takes out comments as well, and
+// "verbatim" leaves it as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cleanup {
+    Verbatim,
+    Whitespace,
+    Strip,
+}
+
+// A setting Git doesn't know stops `git commit` too, so it stops these.
+fn cleanup_of(setting: Option<&str>) -> Result<Cleanup, String> {
+    match setting {
+        None | Some("default" | "whitespace" | "scissors") => Ok(Cleanup::Whitespace),
+        Some("strip") => Ok(Cleanup::Strip),
+        Some("verbatim") => Ok(Cleanup::Verbatim),
+        Some(other) => Err(format!(
+            "commit.cleanup is set to {other:?}, which Git doesn't know, so `git commit` would stop too"
+        )),
+    }
 }
 
 // What a hook printed, on one line and short enough to show.
