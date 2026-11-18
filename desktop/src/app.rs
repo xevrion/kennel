@@ -215,6 +215,12 @@ struct Started {
 }
 
 impl Tab {
+    // The claude or codex folder this run was started on, which says its
+    // account.
+    pub fn started_on(&self) -> Option<&Path> {
+        self.account.as_ref().map(|started| started.dir.as_path())
+    }
+
     pub fn new(id: u64, spec: TabSpec) -> Tab {
         Tab {
             id,
@@ -410,6 +416,12 @@ pub enum Confirm {
         group: Group,
         before: Option<u64>,
         var: &'static str,
+    },
+    // A program in a tab, by its id where kennel knows which, asked the
+    // doorbell to open a tab or a session (ui/callers.rs).
+    FromTab {
+        asks: crate::doorbell::Asks,
+        tab: Option<u64>,
     },
 }
 

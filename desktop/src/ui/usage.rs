@@ -100,13 +100,32 @@ impl Workspace {
         statusline::bridge(launch, &exe, tab.id, &socket, own.as_ref(), state);
     }
 
-    // A claude tab's status line said something.
-    pub fn heard_usage(&mut self, report: Report, cx: &mut Context<Workspace>) {
-        let home = &self.kennel.home;
-        let account = match report.config.as_deref() {
-            Some(dir) => expand_home(dir, home),
-            None => home.join(".claude"),
+    // A claude tab's status line said something. Its token says which tab
+    // run it is, and the account is the one kennel started that run on, so
+    // a program in one tab can't speak for another tab or account. One
+    // with a token no running tab has is dropped.
+    pub fn heard_usage(&mut self, token: &str, mut report: Report, cx: &mut Context<Workspace>) {
+        let Some(tab) = self.tab_with_token(token) else {
+            return;
         };
+        report.tab = tab;
+        let home = &self.kennel.home;
+        let started = self.kennel.by_id(tab).and_then(|t| t.started_on());
+        let account = match (started, report.config.as_deref()) {
+            (Some(started), _) => started.to_path_buf(),
+            (None, Some(dir)) => expand_home(dir, home),
+            (None, None) => home.join(".claude"),
+        };
+        self.keep_usage(report, account, cx);
+    }
+
+    // A tab's report, for the claude account `account`.
+    pub(super) fn keep_usage(
+        &mut self,
+        report: Report,
+        account: PathBuf,
+        cx: &mut Context<Workspace>,
+    ) {
         let fresh = report.limits(usage::now());
         if let Some(limits) = &fresh {
             let limits = limits.clone().over(self.usage.live.get(&account));

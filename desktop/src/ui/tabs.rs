@@ -65,6 +65,7 @@ impl Workspace {
             self.screen_to_hold(index)
         };
         self.drop_screen(index, cx);
+        self.mark_tab(index, &mut starting.launch);
         self.add_usage_bridge(index, &mut starting.launch);
         self.take_task(index, &mut starting, cx);
         let shell = self.take_editor(index, starting.fresh, &mut starting.launch);

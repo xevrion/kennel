@@ -180,6 +180,9 @@ pub struct Workspace {
     // The sessions running outside kennel, for the sidebar (elsewhere.rs).
     pub(super) elsewhere: Elsewhere,
     pub(super) usage: UsageState,
+    // Each running tab's secret, and the requests its programs asked of
+    // the doorbell (callers.rs).
+    pub(super) callers: super::callers::Callers,
     // Each tab's share of its account's windows, and the brakes (brake.rs).
     pub(super) watch: Watch,
     // The key sheet's filter, and the line its arrow keys are on with the
@@ -391,6 +394,7 @@ impl Workspace {
             branches: Branches::default(),
             elsewhere: Elsewhere::default(),
             usage: UsageState::default(),
+            callers: Default::default(),
             watch: Watch::default(),
             help_filter: cx.new(|cx| InputState::new(window, cx).placeholder("Filter")),
             help_cursor: None,

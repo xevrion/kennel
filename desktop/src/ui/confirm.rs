@@ -54,6 +54,7 @@ impl ConfirmDialog {
                 | Confirm::ClearCopies
                 | Confirm::DeleteSet(_)
                 | Confirm::LeaveAccount { .. }
+                | Confirm::FromTab { .. }
         ) && !careful;
         let loses = match &kind {
             Confirm::Close(id) => match kennel.by_id(*id) {
@@ -221,6 +222,15 @@ impl ConfirmDialog {
                     title,
                     body,
                     no: "Cancel",
+                    yes,
+                }
+            }
+            Confirm::FromTab { asks, tab } => {
+                let (title, body, yes) = super::callers::words(kennel, asks, *tab);
+                Wording {
+                    title,
+                    body,
+                    no: "Don't open",
                     yes,
                 }
             }

@@ -687,6 +687,11 @@ impl<W: Write> Server<W> {
         thread::spawn(move || {
             let outcome = match open(&resume) {
                 Answer::Done => Ok(format!("Opened session {} in kennel.", resume.id)),
+                Answer::AsksYou => Ok(format!(
+                    "kennel asks in its window before it opens session {}, since this editor \
+                     runs in one of its tabs.",
+                    resume.id
+                )),
                 Answer::Refused(why) if why == doorbell::UNKNOWN => Err(
                     "The running kennel is older than this. Resume the session from its picker."
                         .into(),

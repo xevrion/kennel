@@ -386,18 +386,14 @@ commit once it lands and is tried on a real screen.
       view and conflict in 23 files; rebase and land them. `critique-fix-1`
       holds the worst one: a tab moved to another folder resumes blank, on
       the wrong account.
-- [ ] **The four fixes that failed review** (M): `critique-fix-0` (8 UI
+- [ ] **The three fixes that failed review** (M): `critique-fix-0` (8 UI
       bugs, among them a new tab silently joining the focused tab's folder
-      and account), `critique-fix-2` (an agent inside a tab can quit kennel
-      or open tabs through `KENNEL_SOCKET`: a security fix that needs a
-      design), `critique-fix-11` (edits.rs) and `critique-fix-12`
-      (commits.rs).
+      and account), `critique-fix-11` (edits.rs) and `critique-fix-12`
+      (commits.rs). `critique-fix-2` is replaced by `fix-doorbell-security`
+      (see "Done").
 - [ ] **Sound and dock badge** (S): `feature-sound-badge` failed review;
       rebase it onto `send_news`, and its Linux and Windows code has never
       been compiled.
-- [ ] **Flaky doorbell timing tests** (S): `doorbell::tests` with WAIT/2
-      margins fail under load, such as
-      `a_caller_slow_to_take_the_tabs_holds_up_nobody_else`.
 - [ ] **Linux and Windows compile everything from 2026-11-15 and 16** (S):
       `scripts/check.sh --all` on Linux; a lot of platform code went in from
       a Mac and has only been type-checked for macOS.
@@ -1674,6 +1670,31 @@ Kept from the original PRD, so new ideas stay small:
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
 ## Done
+
+- [x] **Programs in a tab can't drive kennel through its socket**
+      (`fix-doorbell-security`, CRITIQUES A3). kennel asks the system who
+      rang (`ipc::caller`: the parents, the KENNEL variables, and the
+      responsible process on macOS, the cgroup on Linux, the tab's job on
+      Windows) and `doorbell::judge` tells you from a tab. From a tab,
+      `open` and `why --open` wait for your yes (starts on "Don't open",
+      `y` doesn't answer, one at a time, a minute's quiet after a no), and
+      `quit` is refused; focus, `tabs`, `waiting`, `events` and the status
+      line still work, and usage reports count only for the tab whose
+      per-run secret (`KENNEL_TAB_TOKEN`) they carry, on its started
+      account. Tested on a Mac: unit tests of judge and the wire, the
+      requests end to end through the real socket, and the macOS lookup
+      against a child process with a tab's variables. Still to do: try the
+      question on a real screen; compile and run the Linux and Windows
+      lookups (`linux/ipc.rs`, `windows/ipc.rs`, `process::tab_holding`)
+      with `scripts/check.sh --all`, and on Linux check a kennel started
+      from the desktop gets a cgroup of its own.
+- [x] **Doorbell tests no longer depend on timing margins**
+      (`fix-doorbell-security`): the tests wait on sync points (the slow
+      caller's first bytes, the order callers are heard in) and give the
+      doorbell waits longer than any test takes, then check the slow or
+      silent caller is still being heard, in place of `elapsed < WAIT / 2`.
+      20 runs in a row passed on a Mac with a release build running beside
+      them (load average about 30).
 
 - [x] Two tabs side by side, and more: split view of up to four tabs,
       dragging tabs and panes into it with a preview, and workspaces of

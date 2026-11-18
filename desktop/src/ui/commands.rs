@@ -767,7 +767,14 @@ impl Workspace {
         }
     }
 
+    // A program's request is answered only by enter on the yes or a
+    // click, never the y key typed as the question came up.
     pub(super) fn yes(&mut self, _: &Yes, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Confirm(dialog)) = &self.overlay
+            && matches!(dialog.kind, Confirm::FromTab { .. })
+        {
+            return;
+        }
         if let Some(Overlay::Confirm(dialog)) = self.overlay.take() {
             self.answer(dialog, true, window, cx);
         }
@@ -802,6 +809,10 @@ impl Workspace {
         let kind = dialog.kind.clone();
         self.overlay = Some(Overlay::Confirm(dialog));
         self.close_overlay(window, cx);
+        if let Confirm::FromTab { asks, tab } = kind {
+            self.answered_tab(asks, tab, yes, window, cx);
+            return;
+        }
         if !yes {
             return;
         }
@@ -845,6 +856,7 @@ impl Workspace {
                 }
                 cx.notify();
             }
+            Confirm::FromTab { .. } => {}
         }
     }
 }

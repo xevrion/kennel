@@ -25,7 +25,7 @@ use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasi
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
     SetInformationJobObject, TerminateJobObject,
@@ -316,6 +316,23 @@ pub(super) fn tree_of(pid: u32) -> Option<(Arc<Job>, bool)> {
     let trees = TREES.lock().unwrap_or_else(|e| e.into_inner());
     let held = trees.iter().rev().find(|held| held.pid == pid)?;
     Some((held.job.clone(), held.shell))
+}
+
+// The program of the tab whose job holds `pid`, if one does. A job keeps
+// everything started inside it, however it was started and whatever its
+// parent did, and kennel's jobs let nothing break away, so this is what
+// tells a program in a tab from one of yours on Windows (ipc::caller).
+pub(super) fn tab_holding(pid: u32) -> Option<u32> {
+    let process = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let trees = TREES.lock().unwrap_or_else(|e| e.into_inner());
+    let holder = trees.iter().rev().find(|held| {
+        let mut inside: windows_sys::core::BOOL = 0;
+        // SAFETY: both handles are open, the process's with
+        // PROCESS_QUERY_LIMITED_INFORMATION, and `inside` outlives the call.
+        let asked = unsafe { IsProcessInJob(process.raw(), held.job.0.raw(), &mut inside) };
+        asked != 0 && inside != 0
+    });
+    holder.map(|held| held.pid)
 }
 
 // A process's folder.

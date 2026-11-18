@@ -662,6 +662,16 @@ The first release. Everything below is new.
   line's usage reports only from your own user, asked of the socket itself, so someone
   else on the machine can't quit your tabs even where the umask leaves the socket open
   to a group.
+- A program in one of kennel's tabs can't drive kennel through its socket. kennel asks the
+  system which process sent a request (its parents, the variables kennel gives every tab,
+  and the process responsible for it on macOS, its cgroup on Linux, the tab's job object on
+  Windows). From a tab, `open` and `why --open` open nothing until you say yes in the
+  window, with the focus on "Don't open" and `y` not answering, one question at a time and
+  none from a tab for a minute after you said no; `quit`, even with `--force`, is refused.
+  A claude tab's usage reports count only for the tab whose secret
+  (`KENNEL_TAB_TOKEN`) they carry, on the account it was started on. Bringing the window up
+  and `tabs`, `waiting` and `events` work from tabs as before. Tried on a Mac; Linux and
+  Windows are in testing.
 - A file a link names opens in a terminal editor with its name handed to the editor as it
   is, never typed into a shell, so a name made to look like a command can't run one. On
   Windows, where it is typed, and for files dropped on a tab, the name is quoted the way
