@@ -747,7 +747,9 @@ The first release. Everything below is new.
   checked on the real screen.
 - A claude tab's share of your 5-hour window still counts the sessions it left with `/clear`
   after kennel starts again, read from the record claude writes into the old transcript, so
-  its brake no longer lets it spend its share twice. Nothing new is stored. A codex tab's
+  its brake no longer lets it spend its share twice. Only transcripts written in the window
+  are read, once per project, and a tab asleep is looked at when it wakes. Nothing new is
+  stored. A codex tab's
   sessions from before the restart still aren't counted.
 - On macOS, working in another app counts as being here for the away brake and the reserve:
   away now means no key or click in any app, as the system says, so they no longer treat
