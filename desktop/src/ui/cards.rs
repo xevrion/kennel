@@ -136,8 +136,22 @@ impl Workspace {
             Some(_) => (Kind::Secondary, "retry-tab"),
             None => (Kind::Primary, "wake-tab"),
         };
-        let wake = key_button("card-wake", action, &keys::key(key), kind, &t)
-            .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)));
+        // A session under another account than the tab's place gives it:
+        // enter moves the tab back there, and it can start over here
+        // instead (Kennel::launch).
+        let moved = tab.moved.clone();
+        let back = moved.as_ref().is_some_and(|m| m.back.is_some());
+        let wake = match back {
+            true => key_button("card-wake", "Move back", &keys::key(key), kind, &t)
+                .on_click(cx.listener(move |this, _, window, cx| this.move_back(id, window, cx))),
+            false => key_button("card-wake", action, &keys::key(key), kind, &t)
+                .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx))),
+        };
+        let start_over = moved.is_some().then(|| {
+            let key = keys::key("retry-tab");
+            key_button("card-new", "New session", &key, Kind::Secondary, &t)
+                .on_click(cx.listener(move |this, _, window, cx| this.start_over(id, window, cx)))
+        });
         let close = key_button(
             "card-close",
             "Close tab",
@@ -239,14 +253,16 @@ impl Workspace {
                     .gap(px(S8))
                     .children(setup)
                     .child(wake)
+                    .children(start_over)
                     .child(close),
             )
             .into_any_element()
     }
 
     // Enter does what the card's filled button does: for a program that
-    // isn't installed that is setting up agents, and alt+r retries anyway.
-    // Otherwise enter goes on to wake the tab.
+    // isn't installed that is setting up agents, and alt+r retries anyway;
+    // for a session under another account, moving the tab back, and alt+r
+    // starts a new session instead. Otherwise enter goes on to wake the tab.
     pub(super) fn card_keys(
         &self,
         el: Stateful<Div>,
@@ -257,18 +273,57 @@ impl Workspace {
                 Status::Failed(message) => missing_program(message).is_some(),
                 _ => false,
             });
-            if !missing {
+            let back = (this.kennel.tab())
+                .filter(|tab| tab.moved.as_ref().is_some_and(|m| m.back.is_some()))
+                .map(|tab| tab.id);
+            if !missing && back.is_none() {
                 cx.propagate();
-            } else if this.overlay.is_none() {
-                this.open_settings(window, cx);
+                return;
+            }
+            if this.overlay.is_some() {
+                return;
+            }
+            match back {
+                Some(id) => this.move_back(id, window, cx),
+                None => this.open_settings(window, cx),
             }
         }))
         .on_action(cx.listener(|this, _: &RetryTab, window, cx| {
             let idle = this.overlay.is_none();
-            if let Some(id) = this.kennel.tab().map(|t| t.id).filter(|_| idle) {
-                this.wake(id, window, cx);
+            let Some(tab) = this.kennel.tab().filter(|_| idle) else {
+                return;
+            };
+            let id = tab.id;
+            match tab.moved.is_some() {
+                true => this.start_over(id, window, cx),
+                false => this.wake(id, window, cx),
             }
         }))
+    }
+
+    // Puts a tab whose session is under another account back where that
+    // account is, and wakes it there.
+    pub(super) fn move_back(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
+        let before = self.kennel.tab().map(|t| t.id);
+        if !self.kennel.move_back(id) {
+            return;
+        }
+        self.save(cx);
+        // Moving back to a folder in another workspace brought that one
+        // on screen.
+        if self.kennel.tab().map(|t| t.id) != before {
+            self.hand_focus(before, cx);
+            self.focus_active(window, cx);
+        }
+        self.wake(id, window, cx);
+    }
+
+    // A new session for a tab whose own is under another account, which
+    // stays there for the picker to open.
+    pub(super) fn start_over(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(index) = self.kennel.index_of(id) {
+            self.start(index, true, window, cx);
+        }
     }
 
     // The window with no tabs: what kennel is, whether it can find your
@@ -494,7 +549,10 @@ impl Workspace {
             });
             cx.spawn(async move |this, cx| {
                 let found = cx
-                    .background_spawn(async move { commands.map(|c| procs::installed(&c)) })
+                    .background_spawn(async move {
+                        let path = procs::tab_path();
+                        commands.map(|c| procs::installed(&c, path.as_deref()))
+                    })
                     .await;
                 let _ = this.update(cx, |this, cx| {
                     this.welcome.agents = Some(found);

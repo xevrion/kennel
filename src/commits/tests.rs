@@ -724,6 +724,324 @@ fn an_index_that_could_not_follow_the_branch_is_said_and_git_reset_mends_it() {
 }
 
 #[test]
+fn each_message_goes_through_the_message_hooks_with_its_own_tree() {
+    let mut f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "a\n"), ("b.rs", "b\n")]) else {
+        return;
+    };
+    edit(&mut f, &repo, "aaaa-0001", "a", "a.rs", "a\n", "a2\n");
+    edit(&mut f, &repo, "bbbb-0002", "b", "b.rs", "b\n", "b2\n");
+    // In a folder core.hooksPath names, as a team's setup has them.
+    let hooks = f.dir("hooks");
+    assert!(git(
+        &repo,
+        &["config", "core.hooksPath", &hooks.to_string_lossy()]
+    ));
+    // The way a code review's hook adds its id: from the tree Git's index
+    // holds, with none of the variables kennel runs its own Git with.
+    let adding = "[ -z \"$GIT_LITERAL_PATHSPECS$GIT_OPTIONAL_LOCKS\" ] || exit 1\n\
+        printf '\\n\\n\\nChange-Id: %s\\n\\n' \"$(git write-tree)\" >> \"$1\"\n";
+    let preparing =
+        "[ \"$2\" = message ] && printf 'T-1 ' | cat - \"$1\" > \"$1.t\" && mv \"$1.t\" \"$1\"\n";
+    if !script(&hooks.join("commit-msg"), adding)
+        || !script(&hooks.join("prepare-commit-msg"), preparing)
+    {
+        return;
+    }
+    let plan = planned(&f, &repo).unwrap();
+    if !hook_command(&repo).run {
+        // A Git older than 2.36 (Ubuntu 22.04 has 2.34): the plan says so.
+        assert_eq!(plan.hooks.skipped, ["prepare-commit-msg", "commit-msg"]);
+        return;
+    }
+    assert_eq!(plan.hooks.run, ["prepare-commit-msg", "commit-msg"]);
+    let made = commit(&plan, None).unwrap();
+    assert_eq!(made.commits.len(), 2);
+    assert_eq!(subjects(&repo), ["T-1 B", "T-1 A", "base"]);
+    for sha in &made.commits {
+        let tree = out(&repo, &["rev-parse", &format!("{sha}^{{tree}}")]);
+        let body = out(&repo, &["log", "-1", "--format=%B", sha]);
+        // Git's cleanup took out the blank lines the hook left, as
+        // `git commit` does; %B prints the last newline.
+        assert!(
+            body.ends_with(&format!("\n\nChange-Id: {}\n\n", tree.trim())),
+            "{body:?}"
+        );
+        assert!(!body.contains("\n\n\n"), "{body:?}");
+    }
+    assert!(!repo.join(".git/kennel-commits.msg").exists());
+}
+
+#[test]
+fn a_message_hook_that_refuses_or_empties_a_message_commits_nothing() {
+    let mut f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "a\n"), ("b.rs", "b\n")]) else {
+        return;
+    };
+    edit(&mut f, &repo, "aaaa-0001", "a", "a.rs", "a\n", "a2\n");
+    edit(&mut f, &repo, "bbbb-0002", "b", "b.rs", "b\n", "b2\n");
+    let hook = repo.join(".git/hooks/commit-msg");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    // Refuses the second message only, after the first went through.
+    let refusing = "grep -q '^B' \"$1\" || exit 0\necho 'no ticket in' >&2\necho '  the message' >&2\nexit 1\n";
+    if !script(&hook, refusing) || !hook_command(&repo).run {
+        return;
+    }
+    let plan = planned(&f, &repo).unwrap();
+    let refused = |commit, by: &str, said: Option<&str>| {
+        Err(Problem::Hook(Refused {
+            hook: "commit-msg",
+            commit,
+            by: Some(by.into()),
+            said: said.map(String::from),
+        }))
+    };
+    let made = commit(&plan, None);
+    assert_eq!(
+        made,
+        refused(2, "claude bbbb-000", Some("no ticket in the message"))
+    );
+    // It says which commit, and leaves "nothing was committed" to the
+    // heading or the line under it.
+    assert_eq!(
+        made.unwrap_err().message(),
+        "your commit-msg hook refused the message of commit 2 (claude bbbb-000): no ticket in the message"
+    );
+    assert_eq!(subjects(&repo), ["base"]);
+    assert!(script(&hook, ": > \"$1\"\n"));
+    let made = commit(&plan, None);
+    assert_eq!(made, refused(1, "claude aaaa-000", None));
+    assert_eq!(
+        made.unwrap_err().message(),
+        "your commit-msg hook left the message of commit 1 (claude aaaa-000) empty"
+    );
+    assert_eq!(subjects(&repo), ["base"]);
+    assert_eq!(out(&repo, &["status", "--porcelain"]), " M a.rs\n M b.rs\n");
+    assert!(!repo.join(".git/kennel-commits.msg").exists());
+}
+
+#[test]
+fn the_plan_names_the_hooks_that_run_and_the_ones_that_do_not() {
+    let f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "a\n")]) else {
+        return;
+    };
+    let hooks = repo.join(".git/hooks");
+    fs::create_dir_all(&hooks).unwrap();
+    let by_files = HookCommand {
+        run: true,
+        list: false,
+    };
+    // What this Git says itself, when it has `git hook list`.
+    let by_git = hook_command(&repo);
+    let ways: &[HookCommand] = if by_git.list {
+        &[by_files, by_git]
+    } else {
+        &[by_files]
+    };
+    for &way in ways {
+        assert_eq!(hooks_of(&repo, way), Ok(Hooks::default()));
+    }
+    for name in ["commit-msg", "pre-commit", "post-commit"] {
+        if !script(&hooks.join(name), "exit 0\n") {
+            return;
+        }
+    }
+    // A sample Git leaves, and one without its exec bit, which Git skips.
+    fs::write(hooks.join("prepare-commit-msg.sample"), "#!/bin/sh\n").unwrap();
+    fs::write(hooks.join("prepare-commit-msg"), "#!/bin/sh\nexit 1\n").unwrap();
+    for &way in ways {
+        assert_eq!(
+            hooks_of(&repo, way),
+            Ok(Hooks {
+                run: vec!["commit-msg"],
+                skipped: vec!["pre-commit", "post-commit"],
+            }),
+            "{way:?}"
+        );
+    }
+    // A Git without `git hook` runs none of them.
+    assert_eq!(
+        hooks_of(&repo, HookCommand::default()),
+        Ok(Hooks {
+            run: vec![],
+            skipped: vec!["commit-msg", "pre-commit", "post-commit"],
+        })
+    );
+    if by_git.list {
+        // A hook set in Git's settings, which `git hook run` runs too and
+        // no file shows.
+        assert!(git(&repo, &["config", "hook.ticket.command", "true"]));
+        assert!(git(
+            &repo,
+            &["config", "hook.ticket.event", "prepare-commit-msg"]
+        ));
+        assert_eq!(
+            hooks_of(&repo, by_git).unwrap().run,
+            ["prepare-commit-msg", "commit-msg"]
+        );
+    }
+}
+
+#[test]
+fn a_hook_is_found_by_the_second_name_git_tries() {
+    let f = Fixture::new();
+    let hooks = f.dir("hooks");
+    let exe = hooks.join("commit-msg.exe");
+    if !script(&exe, "exit 0\n") {
+        return;
+    }
+    let base = hooks.join("commit-msg");
+    let runs = crate::platform::is_program;
+    // As Git for Windows looks for it, and as Git elsewhere doesn't.
+    assert!(hook_file(&base, ".exe", runs));
+    assert!(!hook_file(&base, "", runs));
+    assert!(!hook_file(&hooks.join("pre-commit"), ".exe", runs));
+    assert!(script(&base, "exit 0\n"));
+    assert!(hook_file(&base, "", runs));
+}
+
+#[test]
+fn only_a_git_whose_usage_says_so_runs_hooks() {
+    let none = HookCommand::default();
+    // Git 2.34, with no `git hook`, and anything else kennel can't read.
+    assert_eq!(
+        hook_usage("git: 'hook' is not a git command. See 'git --help'.\n"),
+        none
+    );
+    assert_eq!(hook_usage(""), none);
+    // Git 2.36, which can run them, and one that can list them too.
+    assert_eq!(
+        hook_usage("usage: git hook run [--ignore-missing] <hook-name> [-- <hook-args>]\n"),
+        HookCommand {
+            run: true,
+            list: false
+        }
+    );
+    assert_eq!(
+        hook_usage(
+            "usage: git hook run [--allow-unknown-hook-name] [--ignore-missing] [--to-stdin=<path>] [(-j|--jobs) <n>]\n       <hook-name> [-- <hook-args>]\n   or: git hook list [--allow-unknown-hook-name] [-z] [--show-scope] <hook-name>\n"
+        ),
+        HookCommand {
+            run: true,
+            list: true
+        }
+    );
+}
+
+#[test]
+fn messages_are_cleaned_up_as_commit_cleanup_says() {
+    assert_eq!(cleanup_of(None), Ok(Cleanup::Whitespace));
+    for (setting, cleanup) in [
+        ("default", Cleanup::Whitespace),
+        ("whitespace", Cleanup::Whitespace),
+        ("scissors", Cleanup::Whitespace),
+        ("strip", Cleanup::Strip),
+        ("verbatim", Cleanup::Verbatim),
+    ] {
+        assert_eq!(cleanup_of(Some(setting)), Ok(cleanup));
+    }
+    assert!(cleanup_of(Some("tidy")).is_err());
+
+    let mut f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "a\n")]) else {
+        return;
+    };
+    edit(&mut f, &repo, "aaaa-0001", "a", "a.rs", "a\n", "a2\n");
+    let plan = planned(&f, &repo).unwrap();
+    let typed = ["Mine  \n\n\n# a note\n".to_string()];
+    let body = |sha: &str| out(&repo, &["log", "-1", "--format=%B", sha]);
+    for (setting, kept) in [
+        (None, "Mine\n\n# a note\n\n"),
+        (Some("strip"), "Mine\n\n"),
+        (Some("verbatim"), "Mine  \n\n\n# a note\n\n"),
+    ] {
+        if let Some(setting) = setting {
+            assert!(git(&repo, &["config", "commit.cleanup", setting]));
+        }
+        let made = commit(&plan, Some(&typed)).unwrap();
+        assert_eq!(body(&made.commits[0]), kept, "{setting:?}");
+        assert!(git(&repo, &["reset", "-q", "HEAD~1"]));
+    }
+    // Only comments, taken out, leave nothing to commit.
+    assert!(git(&repo, &["config", "commit.cleanup", "strip"]));
+    assert!(matches!(
+        commit(&plan, Some(&["# only\n".to_string()])),
+        Err(Problem::Git(_))
+    ));
+    assert!(git(&repo, &["config", "commit.cleanup", "tidy"]));
+    assert!(matches!(commit(&plan, Some(&typed)), Err(Problem::Git(_))));
+    assert_eq!(subjects(&repo), ["base"]);
+}
+
+#[test]
+fn a_sign_off_goes_on_each_message_only_when_asked() {
+    let mut f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "a\n"), ("b.rs", "b\n")]) else {
+        return;
+    };
+    edit(&mut f, &repo, "aaaa-0001", "a", "a.rs", "a\n", "a2\n");
+    edit(&mut f, &repo, "bbbb-0002", "b", "b.rs", "b\n", "b2\n");
+    // The setting `git format-patch` reads is not one `git commit` reads.
+    assert!(git(&repo, &["config", "format.signOff", "true"]));
+    let mut plan = planned(&f, &repo).unwrap();
+    assert!(!plan.signoff);
+    let body = |sha: &str| out(&repo, &["log", "-1", "--format=%B", sha]);
+    let made = commit(&plan, None).unwrap();
+    assert!(!body(&made.commits[0]).contains("Signed-off-by"));
+    assert!(git(&repo, &["reset", "-q", "HEAD~2"]));
+
+    plan = planned(&f, &repo).unwrap();
+    plan.signoff = true;
+    // The second message you wrote, signed off already.
+    let messages = [String::new(), "Mine\n\nSigned-off-by: t <t@t>\n".into()];
+    let made = commit(&plan, Some(&messages)).unwrap();
+    let first = body(&made.commits[0]);
+    assert!(first.starts_with("A\n"), "{first}");
+    // %B prints a newline of its own after each message.
+    assert!(
+        first.ends_with("\n\nSigned-off-by: t <t@t>\n\n"),
+        "{first:?}"
+    );
+    assert_eq!(body(&made.commits[1]), "Mine\n\nSigned-off-by: t <t@t>\n\n");
+}
+
+#[test]
+fn a_sign_off_joins_the_trailers_a_message_ends_with() {
+    let me = "t <t@t>";
+    let sob = "Signed-off-by: t <t@t>";
+    assert_eq!(signed_off("Subject", me), format!("Subject\n\n{sob}\n"));
+    assert_eq!(
+        signed_off("Subject\n\nMade in claude session x\n", me),
+        format!("Subject\n\nMade in claude session x\n\n{sob}\n")
+    );
+    // A subject that looks like a trailer is still a subject.
+    assert_eq!(signed_off("Fix: it", me), format!("Fix: it\n\n{sob}\n"));
+    assert_eq!(
+        signed_off("S\n\nBody\n\nChange-Id: I1\nSigned-off-by: o <o@o>\n", me),
+        format!("S\n\nBody\n\nChange-Id: I1\nSigned-off-by: o <o@o>\n{sob}\n")
+    );
+    // Not twice in a row, though again after someone else's.
+    assert_eq!(
+        signed_off(&format!("S\n\n{sob}\n\n"), me),
+        format!("S\n\n{sob}\n")
+    );
+    assert_eq!(
+        signed_off(&format!("S\n\n{sob}\nSigned-off-by: o <o@o>"), me),
+        format!("S\n\n{sob}\nSigned-off-by: o <o@o>\n{sob}\n")
+    );
+    // A wrapped trailer, and a paragraph of prose with one colon.
+    assert_eq!(
+        signed_off("S\n\nCo-authored-by: a\n  <a@a>", me),
+        format!("S\n\nCo-authored-by: a\n  <a@a>\n{sob}\n")
+    );
+    assert_eq!(
+        signed_off("S\n\nThis: is prose\nthat goes on", me),
+        format!("S\n\nThis: is prose\nthat goes on\n\n{sob}\n")
+    );
+}
+
+#[test]
 fn commits_are_signed_when_commit_gpgsign_is_set_and_never_made_unsigned() {
     let mut f = Fixture::new();
     let Some(repo) = repo(&f, &[("a.rs", "a\n")]) else {
@@ -1455,4 +1773,72 @@ fn thousands_of_changed_files_are_asked_about_without_git_and_kennel_waiting_on_
     });
     let found = rx.recv_timeout(Duration::from_secs(60)).expect("git hung");
     assert_eq!(found.unwrap(), 0);
+}
+
+// `n` lines that repeat, so none anchors a diff, with a line near each end
+// as given.
+fn repeating(n: usize, top: &str, end: &str) -> Vec<String> {
+    let mut lines: Vec<String> = (0..n).map(|k| format!("x{}", k % 50)).collect();
+    lines[10] = top.to_string();
+    lines[n - 10] = end.to_string();
+    lines
+}
+
+fn joined(lines: &[String]) -> String {
+    lines.iter().map(|l| format!("{l}\n")).collect()
+}
+
+// What each commit of a plan adds, by session id.
+fn added(plan: &Plan) -> Vec<(Option<&str>, usize)> {
+    (plan.commits.iter())
+        .map(|c| {
+            (
+                c.by.as_ref().map(|b| b.session.id.as_str()),
+                c.files.iter().map(|f| f.added).sum(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn lines_a_diff_out_of_time_couldnt_place_are_never_committed_as_no_sessions() {
+    let mut f = Fixture::new();
+    let Some(repo) = repo(&f, &[("a.rs", "a\n")]) else {
+        return;
+    };
+    // A session writes a long file whose lines repeat, and you change it
+    // in five places far apart by hand.
+    let v1 = repeating(1_900, "only top", "only end");
+    create(
+        &mut f,
+        &repo,
+        "aaaa-0001",
+        "write it",
+        "big.txt",
+        &joined(&v1),
+    );
+    let n = v1.len();
+    let mut v2 = repeating(n, "my top", "my end");
+    v2.insert(n / 3, "mine a".to_string());
+    v2.insert(2 * n / 3, "mine b".to_string());
+    v2.remove(n / 2);
+    v2[n / 4] = "mine c".to_string();
+    write(&repo, "big.txt", &joined(&v2));
+    let plan = planned(&f, &repo).unwrap();
+    assert_eq!(added(&plan), [(Some("aaaa-0001"), n - 4), (None, 5)]);
+    // With no time for a diff, kennel can't tell who wrote the lines it
+    // couldn't place: it commits nothing rather than call them yours (320
+    // of them were) or the session's, and says why.
+    crate::edits::tests::OUT_OF_TIME.with(|t| t.set(true));
+    let late = planned(&f, &repo);
+    crate::edits::tests::OUT_OF_TIME.with(|t| t.set(false));
+    let Err(Problem::Unplaced(places)) = &late else {
+        panic!("{:?}", late.as_ref().map(added));
+    };
+    assert_eq!(places, &["big.txt:1"]);
+    assert!(
+        late.unwrap_err()
+            .message()
+            .contains("couldn't tell who wrote")
+    );
 }

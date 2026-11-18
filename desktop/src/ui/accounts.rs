@@ -245,7 +245,7 @@ fn new_account_name(kennel: &Kennel, space: &str, env: &BTreeMap<String, String>
 
 // A question about tabs a sidebar change would take off their account:
 // title, body and the yes button. Nothing is kept for them; they wait at
-// launch until they are back on it (Kennel::account_check).
+// launch until they are back on it (Kennel::moved).
 pub(super) fn leave_words(
     kennel: &Kennel,
     tabs: &[u64],
@@ -278,7 +278,7 @@ pub(super) fn leave_words(
         n => format!("{n} tabs"),
     };
     match change {
-        AccountChange::Tabs { .. } | AccountChange::Step { .. } | AccountChange::NewFolder => {
+        AccountChange::Tabs { .. } | AccountChange::Step { .. } | AccountChange::NewFolder(_) => {
             let title = match tabs {
                 [one] => {
                     let name = kennel.by_id(*one).map(|t| t.name()).unwrap_or_default();
@@ -352,6 +352,23 @@ pub(super) fn moved_body(n: usize, on: &str) -> String {
 }
 
 // The tabs and the first variable of shifts.
+// The question "Move to new folder" asks first, if any: it names only the
+// tabs whose account changes, and all of `tabs` move once you say.
+pub(super) fn new_folder_ask(kennel: &mut Kennel, tabs: &[u64]) -> Option<Confirm> {
+    let shifts = kennel.account_shifts(|k| {
+        k.move_to_new_folder(tabs);
+    });
+    if shifts.is_empty() {
+        return None;
+    }
+    let (leaving, var) = shift_ids(&shifts);
+    Some(Confirm::LeaveAccount {
+        tabs: leaving,
+        var,
+        change: AccountChange::NewFolder(tabs.to_vec()),
+    })
+}
+
 fn shift_ids(shifts: &[Shift]) -> (Vec<u64>, &'static str) {
     let ids = shifts.iter().map(|s| s.tab).collect();
     (ids, shifts.first().map_or("", |s| s.var))
@@ -665,9 +682,16 @@ impl Workspace {
             }
             return;
         }
+        // Asked about already, so the save after the change doesn't say
+        // they moved (Workspace::save).
+        self.kennel.asked_off(&tabs);
         match change {
-            AccountChange::Tabs { group, before } => {
-                if self.kennel.place_all(&tabs, group, before) {
+            AccountChange::Tabs {
+                tabs: moved,
+                group,
+                before,
+            } => {
+                if self.kennel.place_all(&moved, group, before) {
                     self.save(cx);
                 }
             }
@@ -685,7 +709,7 @@ impl Workspace {
                     self.save(cx);
                 }
             }
-            AccountChange::NewFolder => self.make_folder_now(&tabs, window, cx),
+            AccountChange::NewFolder(moved) => self.make_folder_now(&moved, window, cx),
         }
         cx.notify();
     }
@@ -838,8 +862,12 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{changed_body, keep_accounts_words, keep_words, kept_body, moved_body};
-    use crate::app::{Keep, KeepIn, Kennel};
+    use super::{
+        changed_body, keep_accounts_words, keep_words, kept_body, leave_words, moved_body,
+        new_folder_ask,
+    };
+    use crate::app::{AccountChange, Confirm, Keep, KeepIn, Kennel};
+    use kennel::state::TabSpec;
     use std::collections::BTreeMap;
 
     #[test]
@@ -943,5 +971,44 @@ mod tests {
             "kennel keeps them on default: 2 in a folder called default, and the folder \
              api keeps default too."
         );
+    }
+
+    // A claude tab whose folder gives it work, moved with a shell into a
+    // new folder: only the claude tab is asked about, and both move.
+    #[test]
+    fn move_to_new_folder_asks_only_about_the_tabs_that_change_account() {
+        let missing = std::path::PathBuf::from("/nonexistent/kennel-state");
+        let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let work = k.new_folder("work");
+        let env = [(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            "/home/me/.claude-work".to_string(),
+        )];
+        k.set_folder_env(&work, env.into_iter().collect());
+        let mut tab = |name: &str, provider: &str, session: Option<&str>| {
+            let spec: TabSpec = serde_json::from_value(serde_json::json!({
+                "name": name,
+                "cwd": "/",
+                "provider": provider,
+                "session": session,
+                "folder": work,
+            }))
+            .unwrap();
+            let index = k.insert(spec, None);
+            k.tabs[index].id
+        };
+        let c = tab("c", "claude", Some("0b5c8f9e-1111-4222-8333-444455556666"));
+        let sh = tab("sh", "shell", None);
+        let Some(Confirm::LeaveAccount { tabs, var, change }) = new_folder_ask(&mut k, &[c, sh])
+        else {
+            panic!("no question");
+        };
+        assert_eq!(tabs, [c]);
+        assert_eq!(change, AccountChange::NewFolder(vec![c, sh]));
+        let (title, body, _) = leave_words(&k, &tabs, var, &change);
+        assert_eq!(title, "Take “c” out of its account?");
+        assert!(body.starts_with("Its session is on"), "{body}");
+        // The shell alone has nothing to lose.
+        assert!(new_folder_ask(&mut k, &[sh]).is_none());
     }
 }

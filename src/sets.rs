@@ -335,7 +335,7 @@ pub fn open(set: &Set, base: &Path) -> Result<Vec<TabSpec>, String> {
                 not_run: None,
                 workspace: None,
                 pane: None,
-                ran_on: None,
+                account: None,
             })
         })
         .collect()
@@ -416,7 +416,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
-            ran_on: None,
+            account: None,
         }
     }
 
@@ -440,6 +440,7 @@ mod tests {
             folders: vec![folder],
             workspaces: Vec::new(),
             workspace: None,
+            snoozes: Vec::new(),
         }
     }
 

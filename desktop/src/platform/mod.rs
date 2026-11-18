@@ -13,7 +13,7 @@
 //! | concern | Linux | macOS | Windows |
 //! |---|---|---|---|
 //! | ipc: the doorbell a second launch rings | a unix socket in the state folder, answering only its user (`SO_PEERCRED`) | the same, in the per-user temporary folder (confstr, never `$TMPDIR`) when the folder's path is too long for one (`getpeereid`) | a named pipe for this user and state folder, closed to other machines and users |
-//! | process: groups, stopping them, the status line command, a process's folder, a tab's tree, the user's processes | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup | the same, dying with the parent through a watcher, libproc, the hangup, libproc and `KERN_PROCARGS2` | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it, Toolhelp and the PEB |
+//! | process: groups, stopping them, the status line command, a process's folder, a tab's tree, the user's processes, the files a tab holds open | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup, `/proc/PID/fd` | the same, dying with the parent through a watcher, libproc, the hangup, libproc and `KERN_PROCARGS2`, `PROC_PIDLISTFDS` | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it, Toolhelp and the PEB, not read yet |
 //! | console: what runs outside a terminal, and the command line's output | nothing to do | nothing to do | the parent's console for `open`, `quit` and `--help`; claude reaches the status line by name on PATH; npm's codex.cmd gives way to its codex.exe |
 //! | memory: what a tab's programs use and their CPU time, whether it is busy, kennel's own CPU time, whether the machine is short of memory | `/proc`, PSS, `getrusage`, `/proc/pressure/memory` and `MemAvailable`, read with each sample | libproc, the physical footprint, `getrusage`, the kernel's memory pressure level and libdispatch's memory pressure source | the tab's job object and Toolhelp, the private working set, `GetProcessTimes`, `GlobalMemoryStatusEx`, read with each sample |
 //! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from kennel.app only | gpui's toasts, under kennel's AppUserModelID |
@@ -22,8 +22,8 @@
 //! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
 //! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
 //! | env: the environment tabs start with | kennel's own | the login shell's, when opened from Finder or the Dock | kennel's own |
-//! | power: staying awake while agents work, hearing the machine wake, whether the screen is locked | logind, its LockedHint | an IOKit power assertion, IOKit's system power notifications, not read | `SetThreadExecutionState`, suspend and resume notifications, not read |
-//! | time: the local wall clock | the C library | the C library | the C runtime |
+//! | power: staying awake while agents work, hearing the machine wake, whether the screen is locked, the time since any input | logind, its LockedHint, not read | an IOKit power assertion, IOKit's system power notifications, `CGSessionCopyCurrentDictionary`, `CGEventSourceSecondsSinceLastEventType` | `SetThreadExecutionState`, suspend and resume notifications, not read, not read |
+//! | time: the local wall clock, a named zone | the C library, /usr/share/zoneinfo | the C library, /usr/share/zoneinfo | the C runtime, none (read as local) |
 //! | files: editors installed as apps, showing a file in its folder | PATH only, the folder | the editors' bundles in `/Applications` and `~/Applications`, `open -R` | PATH only, `explorer /select,` |
 //! | `uri_path`: the file an editor's `file:` URI names (lsp.rs) | the path, no other host | the same | a drive (`file:///C:/a`) or a share (`file://host/share`) |
 //! | `SYSTEM`: whose default keys and key labels keys.rs uses | `System::Linux` | `System::Mac` | `System::Windows` |
@@ -49,7 +49,12 @@ mod gpui_notify;
 // tests and since the views ask it which buttons to draw.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod client_frame;
+// A named time zone from the bytes of its tz database file, which Linux and
+// macOS keep in /usr/share/zoneinfo. Built on Windows too, for its tests.
+#[cfg_attr(windows, allow(dead_code))]
+mod zone;
 pub use client_frame::{FrameLook, buttons as client_buttons};
+pub use zone::Zone;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -147,6 +152,10 @@ pub use imp::console;
 // - `cwd(pid)`: the folder a process is in now, which for a shell is where
 //   you cd'd to, so a relative path it printed resolves against that. None
 //   where the system won't say, and paths resolve against the tab's folder.
+// - `open_files(pid)`: the files the processes in the tab whose program runs
+//   as `pid` hold open, so a codex tab learns the rollout its own codex
+//   writes (launch::codex_held). None where they can't be read, and the
+//   tab goes by time alone (launch::discover_codex).
 // - `program_path(program, env)`: the full path a tab's program is started
 //   by, where the PTY's own search of PATH could pick the wrong file; None
 //   leaves the search to it. `env` is the tab's own variables.
@@ -203,7 +212,7 @@ pub use imp::clipboard;
 
 // The window.
 //
-// - `window_options(saved_size)`: how it opens.
+// - `window_options(Place)`: how it opens, where placement.rs says.
 // - `app_menus(cx)`: the menu bar, where the system has one (the Mac's),
 //   with whatever its items need to work. Nothing elsewhere.
 // - `match_theme(window, TitleBar)`: a title bar the system draws takes the
@@ -269,11 +278,19 @@ pub use imp::env;
 //   when asking again could never work (nothing to ask), so kennel stops.
 // - `wakes()`: a stream that yields once each time the machine wakes from
 //   sleep, or None where nobody says.
+// - `locked()`: whether the screen is locked, or None where kennel can't
+//   tell.
+// - `idle()`: how long since the last key or pointer input in any app, or
+//   None where kennel can't tell. Asked with `locked` when the brakes look,
+//   never on a timer (ui/brake.rs, ask_lock).
 pub use imp::power;
 
 // The local wall clock: `local(unix_seconds) -> Option<LocalTime>`, and
 // `to_unix(year, month, day, hour, minute) -> Option<i64>`, where a day past
-// the month's end rolls over into the next, as C's mktime does.
+// the month's end rolls over into the next, as C's mktime does. And
+// `zone(name) -> Option<Zone>`, a named zone such as "America/New_York"
+// that an agent printed beside a time, or None where the system keeps no
+// tz database (Windows), so the time reads as local.
 pub use imp::time;
 
 // Files and folders in the user's other apps.
@@ -500,6 +517,68 @@ pub(crate) fn without_verbatim(path: &str) -> String {
         return format!(r"\\{share}");
     }
     path.strip_prefix(r"\\?\").unwrap_or(path).to_string()
+}
+
+// What ctrl+c or a right click in a terminal tab does before the program
+// in it hears of it. Windows' own terminals copy a selection with either,
+// clearing it, and paste with a right click when nothing is selected, so
+// people there press ctrl+c to copy. Elsewhere ctrl+c always interrupts
+// and a right click is the program's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Console {
+    Copy,
+    Paste,
+    Program,
+}
+
+// ctrl+c, with or without text `selected`. Without one it goes to the
+// program everywhere, so claude's turn can still be stopped.
+pub fn ctrl_c(system: System, selected: bool) -> Console {
+    match (system, selected) {
+        (System::Windows, true) => Console::Copy,
+        _ => Console::Program,
+    }
+}
+
+// A right click the program didn't ask for (it isn't reporting the mouse).
+pub fn right_click(system: System, selected: bool) -> Console {
+    match (system, selected) {
+        (System::Windows, true) => Console::Copy,
+        (System::Windows, false) => Console::Paste,
+        _ => Console::Program,
+    }
+}
+
+// A key a program reads an image off the clipboard with: what to send, and
+// its name for the note a paste shows in other tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageKey {
+    pub bytes: &'static [u8],
+    pub name: &'static str,
+}
+
+const CTRL_V: ImageKey = ImageKey {
+    bytes: b"\x16",
+    name: "ctrl+v",
+};
+const ALT_V: ImageKey = ImageKey {
+    bytes: b"\x1bv",
+    name: "alt+v",
+};
+
+// The key a program presses to read an image off the clipboard itself,
+// sent when you paste one (TerminalView::paste), or None when it has none.
+// claude takes alt+v on Windows, where terminals keep ctrl+v for pasting
+// text, and ctrl+v elsewhere. codex takes ctrl+v on Linux and macOS; on
+// Windows ctrl+v reaches it too (kennel pastes with ctrl+shift+v there),
+// but whether codex reads an image on it there is not checked yet.
+pub fn image_paste_key(provider: kennel::provider::Provider, system: System) -> Option<ImageKey> {
+    use kennel::provider::Provider;
+    match (provider, system) {
+        (Provider::Claude, System::Windows) => Some(ALT_V),
+        (Provider::Claude | Provider::Codex, _) => Some(CTRL_V),
+        (Provider::Shell, _) => None,
+    }
 }
 
 // How claude's status line command names `kennel-desktop statusline`.
@@ -1361,6 +1440,39 @@ mod tests {
         assert_eq!(found[3].words[1..], ["--line", "{line}", "{file}"]);
         // A bundle without its command line program is not an editor here.
         assert!(mac_editor_apps(&folders, |_| false).is_empty());
+    }
+
+    #[test]
+    fn on_windows_ctrl_c_copies_a_selection_and_interrupts_without_one() {
+        assert_eq!(ctrl_c(System::Windows, true), Console::Copy);
+        assert_eq!(ctrl_c(System::Windows, false), Console::Program);
+        for system in [System::Linux, System::Mac] {
+            assert_eq!(ctrl_c(system, true), Console::Program);
+            assert_eq!(ctrl_c(system, false), Console::Program);
+        }
+    }
+
+    #[test]
+    fn on_windows_a_right_click_copies_a_selection_and_pastes_without_one() {
+        assert_eq!(right_click(System::Windows, true), Console::Copy);
+        assert_eq!(right_click(System::Windows, false), Console::Paste);
+        for system in [System::Linux, System::Mac] {
+            assert_eq!(right_click(system, true), Console::Program);
+            assert_eq!(right_click(system, false), Console::Program);
+        }
+    }
+
+    #[test]
+    fn a_pasted_image_presses_the_key_the_agent_reads_images_with() {
+        use kennel::provider::Provider;
+        let key = |provider, system| image_paste_key(provider, system).map(|key| key.bytes);
+        assert_eq!(key(Provider::Claude, System::Mac), Some(&b"\x16"[..]));
+        assert_eq!(key(Provider::Claude, System::Linux), Some(&b"\x16"[..]));
+        assert_eq!(key(Provider::Claude, System::Windows), Some(&b"\x1bv"[..]));
+        for system in [System::Linux, System::Mac, System::Windows] {
+            assert_eq!(key(Provider::Codex, system), Some(&b"\x16"[..]));
+            assert_eq!(key(Provider::Shell, system), None);
+        }
     }
 
     #[test]

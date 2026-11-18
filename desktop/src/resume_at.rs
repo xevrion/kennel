@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
 // The machine's clock: what a unix time reads as here, and back.
-use crate::platform::time::{local, to_unix};
+use crate::platform::time::{self, local, to_unix};
+use crate::platform::{LocalTime, Zone};
 use crate::usage::Limits;
 
 // "Continue when the limit resets": a claude or codex tab whose turn ended
@@ -18,6 +19,23 @@ pub const CONTINUE: &str = "continue";
 // How long after the reset time it goes in: the plan's clock and this
 // machine's may be a little apart.
 pub const GRACE: i64 = 30;
+// A tab found busy at its reset (waiting on you, or a background agent
+// still at work) is looked at again this much later, this many times,
+// before kennel leaves it be.
+pub const BUSY_WAIT: i64 = 60;
+pub const BUSY_TRIES: u8 = 5;
+// A brake that holds a tab with no known end is looked at again this often.
+pub const HELD_WAIT: i64 = 15 * 60;
+// The limit message again this soon after continue went in means the reset
+// came later than the rounded time said: the tab is stopped again rather
+// than given up, at most this many times in a row. Only when the screen or
+// the account says a time still ahead: without one, kennel can't tell a
+// new limit from an old one still in view, and leaves the tab be.
+pub const AGAIN_WITHIN: i64 = 60;
+pub const AGAIN_TRIES: u8 = 3;
+// How much of what kennel typed is looked for on the screen: enough to
+// know it, short enough not to wrap on a narrow pane.
+const TYPED_CHARS: usize = 20;
 // How far up the screen the limit message may be: claude's input box and
 // footer sit under it. Further up it is an old one, from an earlier turn.
 const LINES: usize = 14;
@@ -36,6 +54,16 @@ pub struct Stall {
     // on its mark arms it again, never the setting or a queued message:
     // two agents would work the same task.
     pub handed_on: bool,
+    // When kennel looks at it next: a little after the reset, later when
+    // it was busy or held by a brake then.
+    due_at: i64,
+    // A brake holds it at its reset. Cleared when the brake lets go, so a
+    // later brake change doesn't cut short a wait for something else.
+    held: bool,
+    // The hold was said, once per stop.
+    told: bool,
+    // How many times it was found busy at its reset.
+    busy: u8,
 }
 
 // What the end of a turn left on the screen.
@@ -52,6 +80,11 @@ pub enum Seen {
 
 // Reads the last lines of a tab's screen, oldest first, at `now`.
 pub fn read_screen(lines: &[String], now: i64) -> Seen {
+    read_screen_in(lines, now, time::zone)
+}
+
+// The same, with the zones an agent names looked up by `zones`.
+fn read_screen_in(lines: &[String], now: i64, zones: impl Fn(&str) -> Option<Zone>) -> Seen {
     let start = lines.len().saturating_sub(LINES);
     let lines = &lines[start..];
     let lower: Vec<String> = lines.iter().map(|l| l.to_lowercase()).collect();
@@ -67,7 +100,7 @@ pub fn read_screen(lines: &[String], now: i64) -> Seen {
         text.push(' ');
         text.push_str(next.trim());
     }
-    Seen::Limit(reset_time(&text, now).filter(|&t| t > now))
+    Seen::Limit(reset_time_in(&text, now, zones).filter(|&t| t > now))
 }
 
 fn limit_hit(line: &str) -> bool {
@@ -87,11 +120,51 @@ fn waits_itself(line: &str) -> bool {
         || line.contains("continuing shortly")
 }
 
+// The clock a reset time is read on: this machine's, or the zone claude
+// named after it ("resets 3:40pm (America/New_York)"), which differ when
+// the account's zone isn't the machine's.
+enum Clock {
+    Here,
+    Zone(Zone),
+}
+
+impl Clock {
+    fn local(&self, unix: i64) -> Option<LocalTime> {
+        match self {
+            Clock::Here => local(unix),
+            Clock::Zone(zone) => Some(zone.local(unix)),
+        }
+    }
+
+    fn to_unix(&self, year: i32, month: i32, day: i32, hour: i32, minute: i32) -> Option<i64> {
+        match self {
+            Clock::Here => to_unix(year, month, day, hour, minute),
+            Clock::Zone(zone) => zone.to_unix(year, month, day, hour, minute),
+        }
+    }
+}
+
+// The first "(Area/City)" in `text`, as claude writes the zone.
+fn zone_name(text: &str) -> Option<&str> {
+    text.split('(')
+        .skip(1)
+        .filter_map(|after| after.split_once(')'))
+        .map(|(inside, _)| inside.trim())
+        .find(|name| name.contains('/') || *name == "UTC")
+}
+
 // The time after "resets", "reset at" or "try again at" in `text`, read in
-// local time: "3pm", "3:40pm", "3:40 PM", "15:40", optionally after a date
-// ("Oct 20, 2pm", "Oct 20th, 2026 3:40 PM"). A time without a date that has
-// passed today is tomorrow's, if that is a few hours away.
-pub fn reset_time(text: &str, now: i64) -> Option<i64> {
+// the zone named after it, else in local time: "3pm", "3:40pm", "3:40 PM",
+// "15:40", optionally after a date ("Oct 20, 2pm", "Oct 20th, 2026 3:40
+// PM"). A time without a date that has passed today is tomorrow's, if that
+// is a few hours away. Zones are looked up by `zones` (time::zone).
+fn reset_time_in(text: &str, now: i64, zones: impl Fn(&str) -> Option<Zone>) -> Option<i64> {
+    let on = match zone_name(text).and_then(zones) {
+        Some(zone) => Clock::Zone(zone),
+        None => Clock::Here,
+    };
+    let local = |unix| on.local(unix);
+    let to_unix = |year, month, day, hour, minute| on.to_unix(year, month, day, hour, minute);
     let lower = text.to_lowercase();
     let after = ["resets at ", "reset at ", "resets ", "try again at "]
         .iter()
@@ -234,6 +307,43 @@ pub fn clock_label(at: i64, now: i64) -> String {
 #[derive(Default)]
 pub struct Stalls {
     stalls: HashMap<u64, Stall>,
+    // What kennel last typed into each tab at its reset.
+    sent: HashMap<u64, Sent>,
+}
+
+struct Sent {
+    at: i64,
+    // How many times in a row the limit came back right after.
+    again: u8,
+    // Continue, or the message queued for the tab.
+    typed: String,
+}
+
+// What a due tab's look at its reset came to (Stalls::look).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    // Idle and free: what it waits for goes in now, then Stalls::continued.
+    Go,
+    // Its brake holds it, and it stays armed; `say` so the first time.
+    Held { say: bool },
+    // Busy: looked at again a little later, or `left` for good, which is
+    // said.
+    Busy { left: bool },
+}
+
+// Whether the last limit message on the screen came after `typed`, so is
+// a new one rather than the old one still in view above it. Not when
+// `typed` isn't on the screen at all: there's no telling then.
+fn limit_after(lines: &[String], typed: &str) -> bool {
+    let Some(first) = typed.lines().map(str::trim).find(|l| !l.is_empty()) else {
+        return false;
+    };
+    let needle: String = first.to_lowercase().chars().take(TYPED_CHARS).collect();
+    let start = lines.len().saturating_sub(LINES);
+    let lower: Vec<String> = lines.iter().map(|l| l.to_lowercase()).collect();
+    let limit = (start..lower.len()).rfind(|&i| limit_hit(&lower[i]));
+    let typed = lower.iter().rposition(|l| l.contains(&needle));
+    matches!((limit, typed), (Some(limit), Some(typed)) if typed < limit)
 }
 
 impl Stalls {
@@ -241,15 +351,141 @@ impl Stalls {
         self.stalls.get(&tab).copied()
     }
 
-    // A stop read again before the tab worked keeps being handed on.
+    // A stop read again before the tab worked keeps being handed on. A new
+    // stop counts the limit coming back after continue afresh.
     pub fn stalled(&mut self, tab: u64, resets_at: i64, armed: bool) {
+        self.sent.remove(&tab);
         let handed_on = self.stalls.get(&tab).is_some_and(|s| s.handed_on);
         let stall = Stall {
             resets_at,
             armed: armed && !handed_on,
             handed_on,
+            due_at: resets_at + GRACE,
+            held: false,
+            told: false,
+            busy: 0,
         };
         self.stalls.insert(tab, stall);
+    }
+
+    // Whether the limit came back on `tab` so soon after kennel typed
+    // continue that the reset hasn't really come yet, and kennel may try
+    // again (AGAIN_TRIES). The limit message in `lines`, the screen's last
+    // rows, has to be under what kennel typed: a short turn after a
+    // continue that worked ends with the old one still in view above it.
+    pub fn came_back(&self, tab: u64, now: i64, lines: &[String]) -> bool {
+        self.sent.get(&tab).is_some_and(|sent| {
+            now - sent.at <= AGAIN_WITHIN
+                && sent.again < AGAIN_TRIES
+                && limit_after(lines, &sent.typed)
+        })
+    }
+
+    // The limit came back: stopped again and armed, at the time the screen
+    // or the account says.
+    pub fn stalled_again(&mut self, tab: u64, resets_at: i64) {
+        let sent = self.sent.remove(&tab);
+        self.stalls.remove(&tab);
+        self.stalled(tab, resets_at, true);
+        if let Some(sent) = sent {
+            let again = sent.again + 1;
+            self.sent.insert(tab, Sent { again, ..sent });
+        }
+    }
+
+    // `typed` went in: the stop is over, unless the limit comes back.
+    pub fn continued(&mut self, tab: u64, now: i64, typed: &str) {
+        self.stalls.remove(&tab);
+        let again = self.sent.get(&tab).map_or(0, |sent| sent.again);
+        let typed = typed.to_string();
+        self.sent.insert(
+            tab,
+            Sent {
+                at: now,
+                again,
+                typed,
+            },
+        );
+    }
+
+    // A due tab at `now`: held by its brake (until its window starts over,
+    // when that is known), or else idle or not. Each way it either goes on
+    // (the caller types and calls continued), or waits with a later time,
+    // or is let go, so it never comes due again at once.
+    pub fn look(&mut self, tab: u64, now: i64, held: Option<Option<i64>>, idle: bool) -> Look {
+        if let Some(until) = held {
+            let until = until.map_or(now + HELD_WAIT, |at| at + GRACE);
+            return Look::Held {
+                say: self.held(tab, until),
+            };
+        }
+        if !idle {
+            return Look::Busy {
+                left: !self.busy(tab, now),
+            };
+        }
+        Look::Go
+    }
+
+    // The brakes changed: each tab a brake held at its reset, and `holds`
+    // no more, is due now. Returns whether any is.
+    pub fn brakes_changed(&mut self, now: i64, holds: impl Fn(u64) -> bool) -> bool {
+        let mut free = false;
+        for tab in self.held_tabs() {
+            if !holds(tab) {
+                free |= self.let_go(tab, now);
+            }
+        }
+        free
+    }
+
+    // A brake held the tab at its reset: it stays armed, and is looked at
+    // again `until` then. Returns whether this is the first time, to say so.
+    pub fn held(&mut self, tab: u64, until: i64) -> bool {
+        let Some(stall) = self.stalls.get_mut(&tab) else {
+            return false;
+        };
+        stall.due_at = until;
+        stall.held = true;
+        !std::mem::replace(&mut stall.told, true)
+    }
+
+    // The tabs a brake held, to look at again when the brakes change.
+    pub fn held_tabs(&self) -> Vec<u64> {
+        let mut held: Vec<u64> = (self.stalls.iter())
+            .filter(|(_, s)| s.armed && s.held)
+            .map(|(id, _)| *id)
+            .collect();
+        held.sort_unstable();
+        held
+    }
+
+    // A held tab whose brake let go is due now, and held no more: once it
+    // is found busy, its minute's wait (busy) is not cut short again.
+    pub fn let_go(&mut self, tab: u64, now: i64) -> bool {
+        let Some(stall) = self.stalls.get_mut(&tab) else {
+            return false;
+        };
+        if !std::mem::replace(&mut stall.held, false) || stall.due_at <= now {
+            return false;
+        }
+        stall.due_at = now;
+        true
+    }
+
+    // The tab was busy at its reset: looked at again a little later, a few
+    // times. Returns false once kennel gives up, and the stall is gone.
+    pub fn busy(&mut self, tab: u64, now: i64) -> bool {
+        let Some(stall) = self.stalls.get_mut(&tab) else {
+            return false;
+        };
+        stall.busy += 1;
+        if stall.busy > BUSY_TRIES {
+            self.stalls.remove(&tab);
+            return false;
+        }
+        stall.due_at = now + BUSY_WAIT;
+        true
     }
 
     // The task went on in another tab: disarmed, and kept so (Stall).
@@ -297,9 +533,16 @@ impl Stalls {
         }
     }
 
-    // The tab moved on (it works again, slept, closed): nothing to do.
+    // The tab works again: nothing to do, though the limit may come back
+    // right after a continue (came_back).
     pub fn clear(&mut self, tab: u64) -> bool {
         self.stalls.remove(&tab).is_some()
+    }
+
+    // The tab is yours now, or slept or closed: forgotten altogether.
+    pub fn forget(&mut self, tab: u64) -> bool {
+        self.sent.remove(&tab);
+        self.clear(tab)
     }
 
     // When the next armed tab is due, in unix seconds.
@@ -307,22 +550,20 @@ impl Stalls {
         self.stalls
             .values()
             .filter(|s| s.armed)
-            .map(|s| s.resets_at + GRACE)
+            .map(|s| s.due_at)
             .min()
     }
 
-    // The armed tabs due at `now`, taken off the list.
-    pub fn due(&mut self, now: i64) -> Vec<u64> {
+    // The armed tabs due at `now`. They stay on the list: continue_due
+    // takes off the ones it continued (continued), and the others wait.
+    pub fn due(&self, now: i64) -> Vec<u64> {
         let mut due: Vec<u64> = self
             .stalls
             .iter()
-            .filter(|(_, s)| s.armed && s.resets_at + GRACE <= now)
+            .filter(|(_, s)| s.armed && s.due_at <= now)
             .map(|(id, _)| *id)
             .collect();
         due.sort_unstable();
-        for id in &due {
-            self.stalls.remove(id);
-        }
         due
     }
 }
@@ -342,6 +583,60 @@ mod tests {
 
     fn lines(text: &[&str]) -> Vec<String> {
         text.iter().map(|l| l.to_string()).collect()
+    }
+
+    // The zones named in these screens are not looked up, so the times
+    // read in whatever zone the tests run in (the_named_zone_is_the_clock
+    // looks them up).
+    fn reset_time(text: &str, now: i64) -> Option<i64> {
+        reset_time_in(text, now, |_| None)
+    }
+
+    fn read_screen(lines: &[String], now: i64) -> Seen {
+        read_screen_in(lines, now, |_| None)
+    }
+
+    #[test]
+    fn the_named_zone_is_the_clock() {
+        let zones = |name: &str| match name {
+            "America/New_York" => Zone::from_rule("EST5EDT,M3.2.0,M11.1.0"),
+            "Asia/Calcutta" => Zone::from_rule("IST-5:30"),
+            _ => None,
+        };
+        let utc = Zone::from_rule("UTC0").unwrap();
+        let utc = |day, hour, minute| utc.to_unix(2026, 10, day, hour, minute);
+        // Noon in New York is 16:00 UTC, whatever this machine's zone.
+        let now = utc(18, 16, 0).unwrap();
+        let read = |text: &str| reset_time_in(text, now, zones);
+        assert_eq!(
+            read("You've hit your session limit · resets 3:40pm (America/New_York)"),
+            utc(18, 19, 40)
+        );
+        // Late evening in India: 2am there is tomorrow's.
+        assert_eq!(
+            read("You've hit your session limit · resets 2am (Asia/Calcutta)"),
+            utc(18, 20, 30)
+        );
+        assert_eq!(
+            read("You've hit your weekly limit · resets Oct 20, 2pm (America/New_York)"),
+            utc(20, 18, 0)
+        );
+        // A zone that can't be looked up reads as local time.
+        assert_eq!(
+            read("resets 3:40pm (Mars/Olympus)"),
+            reset_time_in("resets 3:40pm", now, |_| None)
+        );
+        // The wrapped row carries the zone too.
+        let screen = lines(&[
+            "  ⎿  You've hit your session limit · resets 3:40pm",
+            "     (America/New_York)",
+        ]);
+        assert_eq!(
+            read_screen_in(&screen, now, zones),
+            Seen::Limit(utc(18, 19, 40))
+        );
+        assert_eq!(zone_name("resets 3pm (esc to cancel) (UTC)"), Some("UTC"));
+        assert_eq!(zone_name("resets 3pm"), None);
     }
 
     #[test]
@@ -484,7 +779,9 @@ mod tests {
         assert_eq!(stalls.next(), Some(100 + GRACE));
         assert!(stalls.due(100).is_empty());
         assert_eq!(stalls.due(100 + GRACE), [1]);
+        stalls.continued(1, 100 + GRACE, CONTINUE);
         assert_eq!(stalls.due(1000), [2]);
+        stalls.continued(2, 1000, CONTINUE);
         assert_eq!(stalls.next(), None);
         stalls.stalled(3, 100, false);
         assert!(stalls.due(1000).is_empty());
@@ -496,6 +793,244 @@ mod tests {
         stalls.arm_all();
         assert_eq!(stalls.next(), Some(300 + GRACE));
         assert_eq!(stalls.due(1000), [4, 5]);
+    }
+
+    #[test]
+    fn a_due_tab_that_was_not_continued_stays_stopped() {
+        let mut stalls = Stalls::default();
+        stalls.stalled(1, 100, true);
+        let due = 100 + GRACE;
+        assert_eq!(stalls.due(due), [1]);
+        // Looking does not take it off: the mark stays, and so does the
+        // wait for the reset.
+        assert!(stalls.get(1).is_some_and(|s| s.armed));
+        assert_eq!(stalls.next(), Some(due));
+        assert!(stalls.arm(1, true));
+    }
+
+    #[test]
+    fn a_tab_held_by_its_brake_waits_and_is_told_once() {
+        let mut stalls = Stalls::default();
+        stalls.stalled(1, 100, true);
+        let now = 100 + GRACE;
+        assert!(stalls.held(1, 5000));
+        assert!(stalls.due(now).is_empty());
+        assert_eq!(stalls.next(), Some(5000));
+        assert_eq!(stalls.held_tabs(), [1]);
+        // Still held at that time: no second toast.
+        assert!(!stalls.held(1, 9000));
+        // The brake let go before then: due at once.
+        assert!(stalls.let_go(1, 6000));
+        assert!(!stalls.let_go(1, 6000));
+        assert_eq!(stalls.due(6000), [1]);
+        assert!(!stalls.held(9, 5000));
+        assert!(!stalls.let_go(9, 0));
+    }
+
+    #[test]
+    fn a_busy_tab_is_tried_a_few_more_times_then_left_be() {
+        let mut stalls = Stalls::default();
+        stalls.stalled(1, 100, true);
+        let mut now = 100 + GRACE;
+        for _ in 0..BUSY_TRIES {
+            assert_eq!(stalls.due(now), [1]);
+            assert!(stalls.busy(1, now));
+            assert!(stalls.due(now).is_empty());
+            assert_eq!(stalls.next(), Some(now + BUSY_WAIT));
+            now += BUSY_WAIT;
+        }
+        assert_eq!(stalls.due(now), [1]);
+        assert!(!stalls.busy(1, now));
+        assert_eq!(stalls.get(1), None);
+        assert!(!stalls.busy(1, now));
+    }
+
+    // claude's screen after kennel typed `typed` into a tab stopped at 9,
+    // and the limit came straight back.
+    fn back(typed: &str) -> Vec<String> {
+        let typed = format!("> {typed}");
+        lines(&[
+            "  ⎿  You've hit your session limit · resets 11:40am",
+            "",
+            typed.as_str(),
+            "  ⎿  You've hit your session limit · resets 12:40pm",
+            "",
+            "╭──────────────────────╮",
+            "│ >                    │",
+            "╰──────────────────────╯",
+            "  ? for shortcuts",
+        ])
+    }
+
+    #[test]
+    fn the_limit_back_right_after_continue_stops_the_tab_again() {
+        let mut stalls = Stalls::default();
+        stalls.stalled(1, 100, false);
+        assert!(stalls.arm(1, true));
+        let now = 100 + GRACE;
+        stalls.continued(1, now, CONTINUE);
+        // Continue made it work: cleared, but kennel remembers it went in.
+        assert!(!stalls.clear(1));
+        assert!(stalls.came_back(1, now + 5, &back(CONTINUE)));
+        assert!(!stalls.came_back(1, now + AGAIN_WITHIN + 1, &back(CONTINUE)));
+        assert!(!stalls.came_back(2, now, &back(CONTINUE)));
+        // It waits for the time the screen or the account says, armed
+        // though the setting is off.
+        stalls.stalled_again(1, now + 600);
+        assert!(
+            stalls
+                .get(1)
+                .is_some_and(|s| s.armed && s.resets_at == now + 600)
+        );
+        // A few times in a row, then it is a stop like any.
+        let mut at = now + 600 + GRACE;
+        stalls.continued(1, at, CONTINUE);
+        assert!(stalls.came_back(1, at + 5, &back(CONTINUE)));
+        stalls.stalled_again(1, at + 600);
+        at += 600 + GRACE;
+        stalls.continued(1, at, CONTINUE);
+        assert!(stalls.came_back(1, at + 5, &back(CONTINUE)));
+        stalls.stalled_again(1, at + 600);
+        at += 600 + GRACE;
+        stalls.continued(1, at, CONTINUE);
+        assert!(!stalls.came_back(1, at + 5, &back(CONTINUE)));
+        // A new stop, or the tab taken over, starts the count over.
+        stalls.stalled(1, at + 900, true);
+        stalls.continued(1, at + 900, CONTINUE);
+        assert!(stalls.came_back(1, at + 905, &back(CONTINUE)));
+        assert!(!stalls.forget(1));
+        assert!(!stalls.came_back(1, at + 905, &back(CONTINUE)));
+    }
+
+    #[test]
+    fn the_old_limit_still_in_view_after_a_short_turn_is_not_a_new_stop() {
+        let mut stalls = Stalls::default();
+        stalls.stalled(1, 100, false);
+        let now = 100 + GRACE;
+        stalls.continued(1, now, CONTINUE);
+        // Continue worked, and the turn ended within the minute, with the
+        // old limit message still in view above it.
+        let done = lines(&[
+            "  ⎿  You've hit your session limit · resets 11:40am",
+            "",
+            "> continue",
+            "",
+            "⏺ All tests pass. Done.",
+            "",
+            "╭──────────────────────╮",
+            "│ >                    │",
+            "╰──────────────────────╯",
+            "  ? for shortcuts",
+        ]);
+        assert_eq!(read_screen(&done, noon()), Seen::Limit(None));
+        assert!(!stalls.came_back(1, now + 30, &done));
+        assert_eq!(stalls.get(1), None);
+        assert_eq!(stalls.next(), None);
+        // The same after a stop kennel had already come back to once.
+        let mut twice = back(CONTINUE);
+        twice.truncate(4);
+        twice.extend(lines(&["> continue", "⏺ Done.", "│ >  │"]));
+        assert!(!stalls.came_back(1, now + 30, &twice));
+        // Not on screen at all: no telling, so not a stop.
+        assert!(!stalls.came_back(1, now + 30, &lines(&["You've hit your session limit"])));
+    }
+
+    #[test]
+    fn the_queued_message_is_what_is_looked_for_above_the_limit() {
+        let mut stalls = Stalls::default();
+        stalls.stalled(1, 100, true);
+        let message = "Now also update the README\nand the changelog";
+        stalls.continued(1, 100 + GRACE, message);
+        let now = 100 + GRACE + 5;
+        assert!(stalls.came_back(1, now, &back("Now also update the README")));
+        assert!(!stalls.came_back(1, now, &back(CONTINUE)));
+    }
+
+    #[test]
+    fn a_due_tab_is_held_busy_or_goes_on() {
+        let mut stalls = Stalls::default();
+        let now = 100 + GRACE;
+        // Held with its window's end known: told once, looked at again
+        // a little after it, still armed.
+        stalls.stalled(1, 100, true);
+        assert_eq!(
+            stalls.look(1, now, Some(Some(5000)), true),
+            Look::Held { say: true }
+        );
+        assert_eq!(stalls.next(), Some(5000 + GRACE));
+        assert!(stalls.get(1).is_some_and(|s| s.armed));
+        let later = 5000 + GRACE;
+        assert_eq!(
+            stalls.look(1, later, Some(None), true),
+            Look::Held { say: false }
+        );
+        assert_eq!(stalls.next(), Some(later + HELD_WAIT));
+        // A brake wins over busy, and once free and idle it goes on.
+        let later = later + HELD_WAIT;
+        assert_eq!(
+            stalls.look(1, later, Some(None), false),
+            Look::Held { say: false }
+        );
+        assert_eq!(stalls.look(1, later, None, true), Look::Go);
+        // Busy: tried again, then left with a word.
+        stalls.stalled(2, 100, true);
+        for _ in 0..BUSY_TRIES {
+            assert_eq!(stalls.look(2, now, None, false), Look::Busy { left: false });
+        }
+        assert_eq!(stalls.look(2, now, None, false), Look::Busy { left: true });
+        assert_eq!(stalls.get(2), None);
+    }
+
+    #[test]
+    fn a_tab_its_brake_lets_go_is_due_at_once() {
+        let mut stalls = Stalls::default();
+        stalls.stalled(1, 100, true);
+        stalls.stalled(2, 100, true);
+        stalls.stalled(3, 100, true);
+        let now = 100 + GRACE;
+        stalls.look(1, now, Some(Some(5000)), true);
+        stalls.look(2, now, Some(Some(5000)), true);
+        // Tab 3 was never held: the brakes say nothing about it.
+        assert!(!stalls.brakes_changed(now + 60, |_| true));
+        assert!(stalls.brakes_changed(now + 60, |tab| tab == 2));
+        assert_eq!(stalls.due(now + 60), [1, 3]);
+        // Already due: nothing more to do.
+        assert!(!stalls.brakes_changed(now + 60, |tab| tab == 2));
+    }
+
+    #[test]
+    fn a_busy_tab_its_brake_let_go_still_waits_a_minute_each_try() {
+        let mut stalls = Stalls::default();
+        stalls.stalled(1, 100, true);
+        let start = 100 + GRACE;
+        assert_eq!(
+            stalls.look(1, start, Some(None), true),
+            Look::Held { say: true }
+        );
+        assert!(stalls.brakes_changed(start + 1, |_| false));
+        assert_eq!(stalls.held_tabs(), Vec::<u64>::new());
+        // Usage is read every second while a tab works; none of those
+        // reads may bring the busy tab due before its minute is up.
+        let mut looks = 0;
+        let mut now = start + 1;
+        while stalls.get(1).is_some() {
+            stalls.brakes_changed(now, |_| false);
+            if stalls.due(now).contains(&1) {
+                looks += 1;
+                stalls.look(1, now, None, false);
+            }
+            now += 1;
+        }
+        assert_eq!(looks, usize::from(BUSY_TRIES) + 1);
+        assert!(now - start >= i64::from(BUSY_TRIES) * BUSY_WAIT);
+        // Held again later, the hold is not said a second time.
+        stalls.stalled(2, 100, true);
+        stalls.look(2, start, Some(None), true);
+        stalls.brakes_changed(start + 1, |_| false);
+        assert_eq!(
+            stalls.look(2, start + 1, Some(None), true),
+            Look::Held { say: false }
+        );
     }
 
     #[test]
@@ -517,6 +1052,7 @@ mod tests {
         // A click on its mark still does.
         assert!(stalls.arm(1, true));
         assert_eq!(stalls.due(100 + GRACE), [1]);
+        stalls.continued(1, 100 + GRACE, CONTINUE);
         // Once it worked again (cleared), a new stop is a stop like any.
         stalls.stalled(2, 100, true);
         assert!(stalls.hand_on(2));

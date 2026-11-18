@@ -60,6 +60,15 @@ pub fn alive(pid: u32) -> bool {
     })
 }
 
+// The tab's processes, its program first, by the rules sample counts them by.
+pub(super) fn tab_tree(pid: u32) -> Vec<u32> {
+    let table = processes();
+    match table.contains_key(&pid) {
+        true => tree::tree(pid, &table, &tree::children(&table)),
+        false => Vec::new(),
+    }
+}
+
 fn processes() -> HashMap<u32, Stat> {
     let Ok(dir) = fs::read_dir("/proc") else {
         return HashMap::new();

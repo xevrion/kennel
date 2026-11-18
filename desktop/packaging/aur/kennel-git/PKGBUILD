@@ -25,6 +25,7 @@ depends=(
     'vulkan-icd-loader'
     'wayland'
 )
+optdepends=('ttf-jetbrains-mono: the terminal font kennel looks for first')
 # fontconfig and freetype2 only for building: their -sys crates find them
 # with pkg-config, but the finished binary links neither.
 makedepends=('cargo' 'git' 'pkgconf' 'fontconfig' 'freetype2')

@@ -37,7 +37,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "How does the brake count my usage?",
-        a: "From each session's own token counts. Sessions from before kennel last started aren't counted.",
+        a: "From each session's own token counts. A claude tab's sessions from before a /clear count after kennel starts again; a codex tab's from before kennel last started aren't counted.",
     },
     {
         q: "Can the brake stop a tab before the window runs out?",

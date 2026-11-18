@@ -1289,9 +1289,13 @@ impl Workspace {
         }
         if let Some(var) = self.kennel.place_leaves_account(&tabs, &group) {
             let ask = Confirm::LeaveAccount {
-                tabs,
+                tabs: self.kennel.place_leavers(&tabs, &group),
                 var,
-                change: AccountChange::Tabs { group, before },
+                change: AccountChange::Tabs {
+                    tabs,
+                    group,
+                    before,
+                },
             };
             self.confirm(ask, window, cx);
         } else if self.kennel.place_all(&tabs, group, before) {

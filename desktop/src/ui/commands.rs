@@ -10,7 +10,7 @@ use super::tab_row::Renaming;
 use super::workspace::{Overlay, Workspace};
 use super::{style, theme};
 use crate::actions::*;
-use crate::app::{AccountChange, Confirm};
+use crate::app::Confirm;
 use crate::keys;
 use crate::prefs::{self, FONT_DEFAULT, FONT_MAX, FONT_MIN, INTERFACE_DEFAULT};
 
@@ -132,27 +132,20 @@ impl Workspace {
         }
     }
 
-    // A new folder, named by typing right away. With tabs, they go in.
-    // "Move to new folder": a new folder at the top of the workspace,
-    // which sets nothing, so a claude or codex tab whose folder gives it
-    // its account asks first. The folder is made only on the answer.
+    // A new folder, named by typing right away. With tabs, they go in:
+    // "Move to new folder". The folder is made at the end of the folders
+    // and sets nothing, so a claude or codex tab whose folder gives it its
+    // account asks first, and the folder is made only on the answer.
     pub(super) fn make_folder(
         &mut self,
         tabs: &[u64],
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let shifts = self.kennel.account_shifts(|k| {
-            k.move_to_new_folder(tabs);
-        });
-        if shifts.is_empty() {
-            self.make_folder_now(tabs, window, cx);
-            return;
+        match super::accounts::new_folder_ask(&mut self.kennel, tabs) {
+            Some(ask) => self.confirm(ask, window, cx),
+            None => self.make_folder_now(tabs, window, cx),
         }
-        let tabs: Vec<u64> = tabs.to_vec();
-        let var = shifts[0].var;
-        let change = AccountChange::NewFolder;
-        self.confirm(Confirm::LeaveAccount { tabs, var, change }, window, cx);
     }
 
     pub(super) fn make_folder_now(

@@ -27,37 +27,39 @@ kennel left readable when it starts. On Windows your own `%LOCALAPPDATA%` is clo
 users already. In it:
 
 - `tabs.json`: each tab's name, folder and place in the sidebar, program, session id, note,
-  its brake if you set one, the name of the file that holds its last screen, and for a
+  its brake if you set one, the name of the file that holds its last screen, for a claude or
+  codex tab the path of the account folder its session last ran under (`~/.claude`, or
+  where `CLAUDE_CONFIG_DIR` or `CODEX_HOME` pointed), and for a
   forked tab whose fork claude hasn't written yet, the id of the session it was forked from;
   the pane it is in while the window is split, and the split's layout (each column's share
   of the width, where its two panes divide, and which pane had the keys); once you make a
   second workspace, each workspace's name, its own layout, which one each tab and top
   folder is in, and which one was on screen; the environment variables you gave a
   workspace (values included, as you typed them) and the account name you gave it, if any,
-  which a lone Main is written for too once it has them; for each claude or codex tab that
-  last ran on another account than kennel's own, the folder that account keeps its
-  sessions in (its `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, with `~` for your home);
-  and your folders, with the folder each one sits in, the account name you gave it if any,
+  which a lone Main is written for too once it has them; and your folders, with the folder each one sits in, the account name you gave it if any,
   and the environment variables you gave it, values included, as you typed them. Those can
   be secrets, such as an API key for a second account. For qwen, pi and goose tabs the
   session id is one kennel made and gave the agent when the tab started; kennel reads none of
   their files. A new session that was still waiting for undo's first copy when it slept or
-  kennel quit also keeps the task you typed for it, until its agent runs.
+  kennel quit also keeps the task you typed for it, until its agent runs. A snoozed tab keeps
+  until when (`snoozed_until`, the time in seconds since 1970) or that it waits until you
+  open it (`snoozed_until_opened`), so a restart keeps the snooze.
 - `screens/`: the last screen of each sleeping tab, its text and colors, so you can see what it
   was doing.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back, with what
   `tabs.json` keeps of each. A new session closed while it still waited for undo's first copy
   keeps the task you typed for it there too, so reopening it starts it with that task.
 - `desktop.json` and `keys.json`: your settings and your own keys. `desktop.json` also keeps
-  when kennel last ran, the day it last offered to pick up your sessions, the name of the
-  agent you last opened a tab with (for the new tab dialog's row), the brake for while
+  the window's size and place, the id your system gives the display it was on, and whether
+  it was maximized or full screen, when kennel last ran, the day it last offered to pick up
+  your sessions, the name of the agent you last opened a tab with (for the new tab dialog's
+  row), the brake for while
   you're away, the share of the 5-hour window you keep for yourself, whether the loop
   stop is on, after how many minutes a waiting tab reminds you (`remind_after_min`), and
   how far you got in getting started and which tips you've seen, and the terminal's font
   family, line height, cursor, blink and scrollback length from Settings › Terminal. To
   offer the fonts there, kennel lists the font families installed on this computer as it
-  starts and keeps their names in memory only. Which tabs you snoozed is kept in memory
-  only and never written anywhere, so a restart clears it.
+  starts and keeps their names in memory only.
 - `sets.json`: the project sets you saved from a folder's menu. Each keeps the folder it was
   saved from, the environment variables of that folder, values included, as you typed them
   (those can be secrets, as in `tabs.json`), and for each tab what it runs, its folder under
@@ -88,15 +90,20 @@ users already. In it:
   anywhere, and only you can read them: on Linux and macOS `snapshots/` is mode 0700, and on
   Windows it is in your own `%LOCALAPPDATA%`, which other users can't open (an administrator
   can, as with any of your files). To keep a file out, add it to `.gitignore` or to Settings ›
-  Undo › "Leave out". kennel keeps no copies of folders made for keys and tokens: a tab in
-  `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gcloud`, `~/.kube`, `~/.azure`, `~/.docker`,
+  Undo › "Leave out", which starts with SSH private keys (`id_rsa`, `id_ed25519` and the like,
+  not their `.pub` halves), `*.pem`, `*.key`, `*.p12`, `.npmrc`, `.netrc` and `.pypirc`; a
+  list an earlier build saved and you never changed gains them. `*.key` also matches slide
+  decks saved as `.key` on a Mac, so take it off the list to keep them. kennel keeps no copies of folders made for keys
+  and tokens: a tab in `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gcloud`, `~/.kube`, `~/.azure`, `~/.docker`,
   `~/.password-store`, `~/.config/gh`, `~/.local/share/keyrings`, `~/Library/Keychains` or
   Windows' `Credentials` and `Protect` folders, in a folder inside one or holding one (such as
   `~/.config`), in your home folder itself or at the top of a disk gets none, and says so once.
   On macOS `snapshots/` carries Time Machine's exclusion mark (the one `tmutil addexclusion`
   sets), so Time Machine leaves the copies out of its backups; other backup apps may not read
-  it. Linux and Windows have no such mark that every backup tool reads, so there a backup of
-  your home folder includes the copies unless you leave out kennel's state folder yourself.
+  it. On every system `snapshots/CACHEDIR.TAG` tells backup tools that follow that convention
+  to pass the copies over. Linux and Windows have no mark that every backup tool reads, so
+  there a backup of your home folder made by a tool that ignores the tag includes the copies
+  unless you leave out kennel's state folder yourself.
 - `drill/`: only while `kennel-desktop drill` runs, a throwaway project of files kennel makes
   up, its copies, and a stand-in's transcript with made-up token counts. The drill removes it
   when it ends (`--keep` leaves it). It holds nothing of yours, and its report is only printed.
@@ -178,8 +185,8 @@ belong to Claude and Codex.
   "Who wrote this?" also lists the names of the open tab's project files (leaving out what
   git ignores) to find one by, and keeps what the transcripts said in memory until kennel
   quits, so the next lookup is quicker. `kennel-desktop why` reads kennel's own `tabs.json`
-  for the second accounts your workspaces and folders point to, and changes nothing in it. All of it
-  happens locally and in memory; nothing is stored or sent anywhere.
+  for the second accounts your workspaces and folders point to, and changes nothing in it.
+  All of it happens locally and in memory; nothing is stored or sent anywhere.
 - **The claude or codex version each transcript names**, read with its edits and token
   counts, to tell a format kennel was checked on from a newer one. The range it was checked on
   is built into kennel; it looks nothing up, and the version is kept in memory only.
@@ -192,14 +199,17 @@ belong to Claude and Codex.
   anything that looks like a key or a token masked) and the session's full id, so both become
   part of the history and go to anyone you push it to; you can read every message in the plan
   before saying yes. When `commit.gpgsign` is set, Git signs the commits with the signing
-  program and key its settings name, as `git commit` does. The plan never runs a Git filter
+  program and key its settings name, as `git commit` does. Making them runs the checkout's
+  prepare-commit-msg and commit-msg hooks on each message through `git hook run`, as
+  `git commit` would; the plan only looks at which hooks are there (with `git hook list`, when
+  your Git has it) and runs none. The plan never runs a Git filter
   on what HEAD holds (Git LFS, say, whose smudge may download files), so such files go whole
   into the last commit; making the commits stages them as `git add` does, which runs their
   clean filter.
 - **The same, for `kennel-desktop log` and `kennel-desktop lsp`.** `log` reads the edits,
   prompts and commands your sessions and the agents they started recorded in a project (and
-  `tabs.json` for the second accounts of workspaces and folders, as `why` does) and prints them. `lsp`, which your editor
-  starts, also gets the text of the files you open from the editor, over its standard input;
+  `tabs.json` for the second accounts of workspaces and folders, as `why` does) and prints
+  them. `lsp`, which your editor starts, also gets the text of the files you open from the editor, over its standard input;
   it keeps that and what the transcripts said in memory only while the editor runs it, and
   opens no socket and no network connection. Opening a session from it asks the running
   kennel through its doorbell, as `why --open` does.
@@ -224,8 +234,13 @@ belong to Claude and Codex.
   kept in memory only, until the tab stops waiting or works again.
 - **The token counts in your transcripts**, for each tab's share of your plan's 5-hour and
   weekly windows and for the brakes: the usage numbers on every Claude assistant message and
-  every Codex token count (with the rate limit percentages Codex writes next to them), from
-  the transcripts written in those windows. Only the counts and their times are kept, in
+  every Codex token count (with the rate limit percentages Codex writes next to them), and
+  the model each message or Codex turn names, from the transcripts written in those windows.
+  For a claude tab it also reads the end of each transcript in its project's folder written
+  in the 5-hour window, once per project folder after kennel starts, and for a tab asleep
+  then when it wakes, for the record claude leaves when `/clear` moves on to a new
+  session, so the sessions the tab ran before count; only their ids are kept, in memory.
+  Only the counts, their times and those models are kept, in
   memory, until kennel quits. For the forecast, kennel keeps the 5-hour percentages the
   account reported in the last 15 minutes, with their times, in memory.
   The library's usage view and `kennel-desktop usage` read the same counts from the
@@ -250,9 +265,11 @@ belong to Claude and Codex.
   when you or the session typed something. Only a hash of each call with its result, a count,
   and the ids of the calls still waiting for their result and of the message each was sent in
   are kept, in memory, while the tab runs; never what the call ran or said.
-- **Whether you're at the computer**, for the brake while you're away: when you last pressed
-  a key or clicked in kennel (kept in memory), and on Linux whether the screen is locked, as
-  systemd-logind tells it.
+- **Whether you're at the computer**, for the brake while you're away and the reserve: when
+  you last pressed a key or clicked in kennel (kept in memory); on macOS how long since any
+  key or pointer input on the computer, as a number of seconds CoreGraphics gives, never
+  which keys or where; and whether the screen is locked, as systemd-logind tells it on Linux
+  and the login session on macOS. Asked only when the brakes look, kept in memory.
 - **The files in your agent tabs' folders**, to keep the copies above, and your git ignore rules
   (the folder's `.gitignore` files, `.git/info/exclude` and your global excludes) to leave out
   what git leaves out, and where the repository's branches and stash point (`packed-refs`,
@@ -269,10 +286,17 @@ belong to Claude and Codex.
   the desktop notifications it asks the terminal for (it counts them and doesn't show or keep
   their text) and when its output arrives, in memory only, to tell working, finished and
   waiting on you.
+- **Your system's time zone files**, on Linux and macOS: when a tab stops at its usage limit
+  and claude names a zone beside the reset time ("resets 3:40pm (America/New_York)"), kennel
+  reads that zone's file in `/usr/share/zoneinfo` to know when it resets, and keeps nothing.
 - **The text on a tab's screen, for keyboard hints** (`alt+h`): the paths, links, git hashes
   and session ids in view, found once when you press the key and kept in memory only until
   you pick one or put the labels away. A path you pick is looked up on disk then; what you
   copy goes only to your clipboard. Nothing is stored.
+- **What a program in a tab asks to copy** (OSC 52): kennel puts the text on your clipboard,
+  up to 1 MB, and keeps no copy of it; the toast says only its size and the tab. A program
+  can never read your clipboard through kennel. Settings › Tabs › "Let programs copy to the
+  clipboard" turns this off, and then the text is dropped as it arrives.
 - **How much memory and CPU kennel and its tabs use**, as the system reports them for your own
   processes, for the memory on each tab and Settings › About › Footprint. The readings stay in
   memory and are never stored. "Copy as Markdown" puts them on your clipboard only when you
@@ -300,6 +324,11 @@ belong to Claude and Codex.
   its command line program in `/Applications` or `~/Applications`, asked once a run and each
   time Settings › Editor opens. The answers stay in memory only, and kennel never lists what
   else is installed. The editor's command you pick is saved in `desktop.json`.
+- **The files a codex tab's programs hold open, on Linux and macOS**: the paths only, read
+  from the system for the tab's own processes, every 2 seconds for up to 30 seconds while a
+  new codex tab looks for its session, and for a codex tab that has one, at most once every
+  2 seconds while codex says it is working, to find the rollout its codex writes. Everything
+  but that rollout's path is dropped at once; nothing is stored but the session id it names.
 
 kennel never writes to `~/.claude`, `~/.codex` or any other tool's files, never installs
 hooks or plugins, and never reads your Claude or Codex login.

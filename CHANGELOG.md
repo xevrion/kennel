@@ -17,9 +17,9 @@ The first release. Everything below is new.
   folder's name, or by a name you give it in the folder environment dialog, and `acct:` in
   the picker takes that name. A running tab keeps the account it started on, wherever it
   is moved, and two accounts never show the same name. Editing, deleting or moving a folder,
-  or moving a tab by dragging it, from its menu (a new folder too) or with the keys, asks first when a claude
-  or codex tab would end up on another account than its session's. One that does waits with
-  a message saying how to get back, instead of starting an empty session.
+  or moving a tab by dragging it, from its menu (into a new folder too) or with the keys,
+  asks first when a claude or codex tab would end up on another account than its
+  session's, and the question names only the tabs that would.
 - A sidebar of named tabs, each running the real `claude`, `codex`, your shell or any other
   agent CLI. Every tab comes back after a restart; claude and codex tabs resume their exact
   session.
@@ -81,13 +81,16 @@ The first release. Everything below is new.
   the workspaces when it saves; no tab is lost.
 - A workspace can run claude and codex on an account of its own, like a browser profile:
   the person button on its row in the workspace switcher, or `a` there, picks "default",
-  another account kennel knows or "Another account…". Its new tabs start there unless their
-  folder sets one, and the switcher, the strip and "Move to workspace" name it. Changing a
-  workspace's account, moving a tab or folder to a workspace on another one and deleting a
-  workspace ask first, and keep each claude and codex tab with a session on its own account.
-  "Account…" in a folder's menu picks a folder's account the same way. An older kennel
-  forgets a workspace's account when it saves, and a claude tab it starts there begins an
-  empty session; no transcript is lost. Not yet tried on a real screen.
+  another account kennel knows or "Another account…". Its new tabs start there unless
+  their folder sets one, and the switcher, the strip and "Move to workspace" name it.
+  Changing a workspace's account, moving a tab or folder to a workspace on another one and
+  deleting a workspace ask first, and keep each claude and codex tab with a session on its
+  own account. "Account…" in a folder's menu picks a folder's account the same way. A tab
+  whose session is on another account than its workspace and folder give it waits with
+  the way back instead of starting an empty session, and so does a session opened from
+  the picker where no workspace or folder has its account. An older kennel forgets a
+  workspace's account when it saves, and a claude tab it starts there begins an empty
+  session; no transcript is lost. Not yet tried on a real screen.
 - `alt+g` opens any Claude or Codex session on disk, including ones started in another
   terminal, and `tab` in there searches inside all of them. Under the list, the highlighted
   session's first prompt and last four messages show as plain lines, read from the start
@@ -127,6 +130,10 @@ The first release. Everything below is new.
 - A new tab's task that Windows would change on its way to an npm install of claude or codex
   (a quote, a line break or one of `% & | < > ^ ( )`) is typed into the tab once the agent is
   ready, instead of left out. Not tried on a Windows PC yet.
+- On Windows, an agent installed while kennel runs, with `npm i -g` say, is found by the
+  welcome screen, the new tab dialog and the tab it starts without restarting kennel: they
+  look on the PATH a tab gets, which Windows reads fresh, not on the one kennel started with.
+  Not tried on a Windows PC yet.
 - `alt+shift+a` (`shift+cmd+y` on a Mac, `ctrl+shift+insert` on Windows), or "Copy last
   answer" in the tab menu, copies the agent's latest reply exactly as the model wrote it,
   Markdown and code fences intact, with no box drawing, wrapped lines or gutter. It is read
@@ -175,7 +182,7 @@ The first release. Everything below is new.
   its menu, `s` in the inbox, or `alt+shift+s` (`alt+cmd+z` on macOS, `ctrl+shift+end` on
   Windows), which steps through them and then off: `alt+u`, notifications and the away
   summary pass it by, and its row says "snoozed till 15:40". A brake's notification still
-  comes. Snoozes live in memory only, so a restart clears them.
+  comes. Snoozes are saved with the tabs, so a restart keeps them until they end.
 - Watch a tab for some text: "Notify me when it prints…" in the tab's menu, or
   `alt+shift+o` (`alt+cmd+o` on macOS, `ctrl+shift+f3` on Windows). kennel reads the tab's
   new output for it, ignoring case, colors and extra spaces, with `*` for anything on the
@@ -260,7 +267,11 @@ The first release. Everything below is new.
   whose CLI takes an id can do the same, with `command_with_id` and `resume_with_id` in
   `agents.json`.
 - Claude and Codex plan limits (`alt+l`), and "continue" typed into stopped tabs the minute a
-  limit resets.
+  limit resets. The reset time is read in the time zone claude names beside it, on Linux and
+  macOS. A tab its brake holds then stays armed, says so once, and goes on when the brake lets
+  go; a tab still busy then is tried again each minute, five times, before a toast says kennel
+  left it. If a new limit message shows under the continue right after, the tab waits for the
+  reset time it or the account gives and tries again; an old one still in view never does.
 - Plan usage always in view: a quiet meter at the foot of the sidebar shows the open tab's
   account ("5h 42%", "Week 91%") with when each resets on hover, turns porchlight at 80% and
   flare at 95%, and sends one notification per window at 80%. A click, `alt+l`, or "Plan
@@ -268,7 +279,8 @@ The first release. Everything below is new.
 - Each tab's share of your 5-hour and weekly windows, worked out from the token counts in its
   own session file and laid over the percentage the account reports: on the tab's row once
   it is 5% or more (`~12%`), and for every tab in the usage popover. They are estimates; the
-  plans don't publish how they count.
+  plans don't publish how they count. Each call is weighed by the model it ran on, so a codex
+  tab on a mini model counts a fifth of one on the full model for the same tokens.
 - A brake on any claude or codex tab, from its menu: "Stop at 20% of my 5-hour window", and
   one in Settings › Background for while you're away ("While you're away, stop any tab past
   25%", away after 15 minutes to 2 hours without a key or click, or a locked screen on
@@ -358,15 +370,20 @@ The first release. Everything below is new.
   running, and its copy says "After", even while a background agent of the tab waits on you.
   If the turn then deleted or emptied 50 files or more, a toast says how many, counted from
   the copy before the command, and opens the timeline on it; a command aimed outside the
-  tab's folder says undo doesn't cover where it reaches. A best effort that never stops a
-  command.
+  tab's folder says undo can't bring it back, unless it only reaches a temp folder. A best
+  effort that never stops a command.
 - `kennel-desktop why FILE:LINE` says which Claude or Codex session wrote those lines, when,
   and what you had asked it, from the sessions on your machine (a second account a folder
   points to included); `--open` wakes that session in a tab so you can ask the agent that
   wrote it, and on text several sessions wrote it opens none and lists the sessions that
   edited the file. `--json` is for editors. An escape or other control character in a prompt,
   a session title or a line `--was` lists prints as `^[` and so on, so it can't write your
-  clipboard or retitle the terminal.
+  clipboard or retitle the terminal. A place as compilers print it, `FILE:LINE:COLUMN`,
+  works too. When a long file's diff runs out of time, lines that still match keep the
+  session that wrote them, at most `likely`, a line you put in or took out by hand costs only
+  that line, and lines it couldn't place say "kennel couldn't tell", here, in `--open`, in
+  "Who wrote this?" and in the editor's hover, rather than that no session wrote them;
+  `--json` marks every span such a diff placed `"rough": true`.
 - `kennel-desktop why --was FILE:LINE` shows what sessions took out at those lines that the
   file no longer has: the lines, where they were, the agent, when, what you had asked it and
   how sure kennel is (`exact`, `likely` or `unknown`, as for `why`). Lines with others put in
@@ -415,7 +432,9 @@ The first release. Everything below is new.
   and never writing your files. Lines two authors added side by side are split between them;
   when one change also takes lines out among them, or puts a session's lines in where lines it
   didn't take out went (other than beside the ones it replaced), it commits nothing and says
-  where, naming the session that took them out if one did. A session's lines go in its commit
+  where, naming the session that took them out if one did. Lines a long file's diff ran out of
+  time on and couldn't place are never committed, as no session's or as a session's: it
+  commits nothing, says where, and says to try again. A session's lines go in its commit
   with the lines they replaced when one edit put them in their place, or when its edits, one
   or several, took out those very lines (or an equal one beside them), not other copies of
   them, after the file's last commit, and left the lines there just as they are now, each edit
@@ -424,8 +443,15 @@ The first release. Everything below is new.
   when it took that line out after the file's last commit, no edit put it back since, and the
   line is in the committed file once, or when its edits, checked the same way, took out just
   that line there. Commits are signed when `commit.gpgsign` is
-  set, and while another Git command holds the index nothing is committed. `--dry-run` only
-  shows the plan. Tried only on a Mac, in throwaway repositories, so far.
+  set, and while another Git command holds the index nothing is committed. Each message goes
+  through your prepare-commit-msg and commit-msg hooks (Git 2.36 or later), so a Change-Id or
+  ticket hook still adds its line, and one that refuses commits nothing and kennel says which
+  commit's message it refused; they see each commit's files as Git's index, but HEAD stays where
+  it was until the last commit is made. The message is then cleaned up as `commit.cleanup` says.
+  The plan says which hooks run, and that pre-commit and post-commit don't. `--signoff`,
+  or "Sign off each commit" under the plan, ends each message with your Signed-off-by line, as
+  `git commit -s` does. `--dry-run` only shows the plan. Tried only on a Mac, in throwaway
+  repositories, so far; the hooks are untried on Windows.
 - `kennel-desktop recover FOLDER` rebuilds files Claude sessions wrote in a project that are
   gone or differ now, from what each session recorded with its last edit, and only when that
   checks out byte for byte; the rest are listed with why. They go into a new folder beside the
@@ -487,7 +513,7 @@ The first release. Everything below is new.
 - On Linux without JetBrains Mono the terminal draws in Adwaita Mono, Noto Sans Mono,
   Liberation Mono, Ubuntu Mono or DejaVu Sans Mono, else any installed font whose name says it
   is monospace, instead of asking for a font that isn't there, which GPUI draws in a
-  proportional sans.
+  proportional sans. The .deb, .rpm and AUR packages recommend JetBrains Mono.
 - Keyboard hints (`alt+h`, `shift+cmd+j` on a Mac, `ctrl+shift+;` on Windows): every file path,
   URL, git hash and session id on screen gets a one- or two-letter label, the shortest nearest
   the prompt. Typing a label opens a path in your editor at its line, a URL in your browser and
@@ -500,6 +526,10 @@ The first release. Everything below is new.
   `~/.config/gcloud`, `~/.kube` and the like, a keychain or Windows' credential folders), nor of
   your home folder or a whole disk: a tab started in one says so once in a toast, and its
   timeline says why it is empty. On macOS Time Machine leaves undo's copies out of its backups.
+- Undo leaves out SSH private keys, `*.pem`, `*.key`, `*.p12`, `.npmrc`, `.netrc` and `.pypirc`
+  in any folder, listed in Settings › Undo › "Leave out", where you can take one off (`*.key`
+  also matches slide decks saved as `.key` on a Mac); a list an earlier build saved and you never changed gains them.
+  The copies' folder carries a `CACHEDIR.TAG`, so backup tools that read it pass it over.
 - Searching inside always lists the newest sessions that said it, however long an older one
   takes to read, and finds what a running session said since the search before, reading only
   what it added. It keeps 256 MB of text at most: past that it searches the newest sessions
@@ -547,6 +577,11 @@ The first release. Everything below is new.
 - Dragging the empty part of the sidebar's header, or the "kennel" in it, moves the window,
   as a title bar does, and a double click there does what one on a title bar does. While
   another app is in front, that name and the header's buttons turn gray.
+- The window opens where you left it, on the display it was on, and full screen or maximized
+  again if it was. When that display is unplugged, or too little of the window would be on
+  it to drag, it opens in the middle of the main display; on X11, where several monitors
+  count as one display, it opens at the top left instead. Moving or resizing it is saved a
+  second after you stop. On Wayland the compositor still picks the place.
 - On a Mac the window has one 40 px bar in the theme's colors: the traffic lights sit in the
   sidebar's header, in place of the "kennel" there, instead of in a separate strip in the
   system's light or dark above it. With the sidebar hidden, the pane's header makes room for
@@ -633,8 +668,16 @@ The first release. Everything below is new.
   (`.rpm`), and a one-line install: `curl -fsSL https://getkennel.dev/install.sh | sh`.
   When there is no release to download yet, it says "no kennel release is published yet",
   not that it couldn't reach GitHub, which it says only when the network is the problem.
+- On Windows, installing again over an old kennel moves the old copy aside first and deletes it
+  only once the new one is in place, so a file in use or a move that fails leaves your old
+  kennel as it was instead of none at all. Not tried on a Windows PC yet.
 - On Windows, tabs run on kennel's own copy of ConPTY, beside the app, instead of
   the older one Windows ships.
+- On Windows a terminal tab copies and pastes as the system's own terminals do: with text
+  selected, `ctrl+c` or a right click copies it and clears the selection; with none, `ctrl+c`
+  still goes to the program and a right click pastes. `ctrl+v` pastes too (keys.json can take
+  it away), and claude keeps `alt+v` for pasting images. A program that uses the mouse still
+  gets the right click. Not tried on a Windows PC yet.
 - kennel never saves over a file of yours it couldn't read. A `tabs.json`, `closed.json`,
   `agents.json` or `desktop.json` that is broken is moved aside to `.bad` and kennel says so.
   One it can't read for a moment (a failing disk, or another program holding it) stays where
@@ -649,11 +692,22 @@ The first release. Everything below is new.
 - An empty `keys.json` says so, and changing a key in settings keeps a line of `keys.json`
   that kennel can't read (a typo, or a key only a newer kennel knows) as you wrote it, so
   it's still there to fix.
-- A new codex tab learns its session once codex has started working, and only when no other
-  session that began in its folder since the tab opened could be it. One whose session
-  kennel never learned wakes into a new session and says so.
+- A new codex tab learns its session once codex has started working: on macOS, and in
+  testing on Linux, by the rollout its own codex holds open, so two codex tabs opened a
+  second apart in one folder, or a codex started in a terminal there, no longer leave it
+  guessing; on Windows, and wherever its open files can't be read, only when no other
+  session that began in its folder since the tab opened could be it. A codex tab follows
+  codex's `/new` and `/resume` the same way, and never a `codex exec` or sub-agent its codex
+  starts. One whose session kennel never learned wakes into a new session and says so.
 - The folder dialog asks for a full path (`~/` works) for `CLAUDE_CONFIG_DIR` and
   `CODEX_HOME`, since claude and codex would read a relative one from each tab's folder.
+- A claude or codex tab remembers which account its session is under. Moved out of the
+  folder that sets that account, by a drag, a key, its folder being deleted or a change to
+  the folder's environment, it says so, and waking it finds the session where it is instead
+  of starting a blank one under the other account: its card offers "Move back" and "New
+  session", and moving back to a folder in another workspace takes the tab there. Deleting
+  the folder or saving the new environment asks first. Its "Copy resume command" names the
+  account the session is under, so the command never starts a blank one under the same id.
 - A link to a `file://` address in a tab opens like a file path does, in your editor (or
   shown in its folder when no editor is found), and its card names the file, since the
   link's text may say something else. A link to a folder, or to no file at all
@@ -667,6 +721,10 @@ The first release. Everything below is new.
   program that uses the mouse, like vim or tmux, still gets plain clicks on links in its
   text, and only the links it marks itself open on one. Settings › "Open links with a plain
   click" turns it off.
+- What a program in a tab copies (OSC 52), as vim's `"+y`, tmux and codex do, also over
+  ssh, lands on your clipboard, up to 1 MB at a time, with a toast saying how much and from
+  which tab. Programs can never read the clipboard. Settings › Tabs › "Let programs copy to
+  the clipboard" turns it off.
 - On Linux and macOS only you can open kennel's state folder and read its files, the
   variables your folders give their tabs included, and a folder an older kennel left
   readable is closed when kennel starts.
@@ -678,6 +736,10 @@ The first release. Everything below is new.
   is, never typed into a shell, so a name made to look like a command can't run one. On
   Windows, where it is typed, and for files dropped on a tab, the name is quoted the way
   that tab's shell reads quotes: fish, PowerShell and nushell each their own way.
+- Pasting a screenshot (`cmd+v` on a Mac) in a claude or codex tab attaches it: with only
+  an image on the clipboard, kennel presses the key the agent reads images with (`ctrl+v`,
+  or `alt+v` for claude on Windows; codex on Windows is in testing). In other tabs kennel
+  sends nothing, and a note says to press that key if the program reads images itself.
 - A first run that shows you around: a welcome that says how many Claude and Codex sessions
   kennel found on this computer and reopens the newest with `enter`, a getting started list
   at the bottom of the sidebar that ticks off the basic keys as you use them and then undo,
@@ -695,3 +757,32 @@ The first release. Everything below is new.
   keys are once you use the keyboard.
 - Buttons, switches and choices have names and roles for screen readers, not yet tried with
   one.
+- A tab whose program crashed says "Exited with code N" in the sidebar's tooltip and the
+  session list as well as on the card, so it reads apart from one that quit cleanly
+  ("Exited") without its color.
+- A toast stays while the keys are on its button, so an Undo you reach with `tab` is still
+  there when you press it.
+- Menus and their submenus stay inside the window: an earlier session's long title is cut
+  off instead of running the submenu past the edge, and the submenu opens on the side with
+  room, level with its line even in a menu pushed up from the window's bottom.
+- The pane header keeps the path's folder in view beside a tab name in Chinese, Japanese,
+  Korean or with emoji, which it used to count as half as wide as they are drawn.
+- The new tab dialog says which sidebar folder the tab goes in ("In the Work folder"), with
+  "Change" to pick another folder of the workspace or none. When the active folder's
+  variables set something, such as another Claude account, a path outside where its tabs
+  work no longer joins that folder and that account: it goes in the folder whose tabs work
+  closest to it, or in none. A folder that sets no variables is joined as before. Not yet
+  checked on the real screen.
+- A claude tab's share of your 5-hour window still counts the sessions it left with `/clear`
+  after kennel starts again, read from the record claude writes into the old transcript, so
+  its brake no longer lets it spend its share twice. Only transcripts written in the window
+  are read, once per project, and a tab asleep is looked at when it wakes. Nothing new is
+  stored. A codex tab's
+  sessions from before the restart still aren't counted.
+- On macOS, working in another app counts as being here for the away brake and the reserve:
+  away now means no key or click in any app, as the system says, so they no longer treat
+  the tab you just left as abandoned while you work in your editor. A locked screen counting
+  as away on macOS is in testing. On Linux and Windows only keys and clicks in kennel count,
+  as before.
+- Programs in a tab no longer get the activation token kennel was launched with
+  (`XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`), which was spent on kennel's own window.

@@ -289,9 +289,53 @@ pub trait TypeExt: Styled + Sized {
 
 impl<E: Styled> TypeExt for E {}
 
+// The scripts drawn about twice as wide: Hangul Jamo, CJK and kana with
+// their punctuation, Hangul syllables, the fullwidth forms, emoji, and the
+// rarer CJK ideographs. Punctuation common in tab names, like "…", "—",
+// curly quotes and arrows, sits between them and draws narrow.
+const WIDE: [(char, char); 9] = [
+    ('\u{1100}', '\u{115F}'),
+    ('\u{2E80}', '\u{A4CF}'),
+    ('\u{AC00}', '\u{D7A3}'),
+    ('\u{F900}', '\u{FAFF}'),
+    ('\u{FE30}', '\u{FE4F}'),
+    ('\u{FF00}', '\u{FF60}'),
+    ('\u{FFE0}', '\u{FFE6}'),
+    ('\u{1F000}', '\u{1FAFF}'),
+    ('\u{20000}', '\u{3FFFD}'),
+];
+
+// About how many average characters wide a character is drawn.
+pub fn advance(c: char) -> usize {
+    if WIDE.iter().any(|(from, to)| (*from..=*to).contains(&c)) {
+        2
+    } else {
+        1
+    }
+}
+
+// About how wide `text` is drawn, in design px, before layout, from the
+// average advance `avg` of its font: a CJK name is twice as wide as its
+// count of characters says.
+pub fn text_width(text: &str, avg: f32) -> f32 {
+    avg * text.chars().map(advance).sum::<usize>() as f32
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{FontWeight, Type, stroke_at};
+    use super::{FontWeight, Type, stroke_at, text_width};
+
+    #[test]
+    fn wide_scripts_and_emoji_count_twice_in_an_estimated_width() {
+        assert_eq!(text_width("api", 7.), 21.);
+        // A 12 character CJK name draws about 156 px at 13 px, not 84.
+        assert_eq!(text_width("日本語のタブ名前です日本", 7.), 168.);
+        assert_eq!(text_width("한국", 7.), 28.);
+        assert_eq!(text_width("ship 🚀", 7.), 49.);
+        assert_eq!(text_width("ＡＢ", 7.), 28.);
+        // Punctuation and arrows above Latin are narrow.
+        assert_eq!(text_width("a…b—c “d” →", 7.), 77.);
+    }
 
     #[test]
     fn a_stroke_is_a_whole_number_of_device_pixels() {

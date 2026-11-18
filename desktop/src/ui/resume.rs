@@ -13,7 +13,7 @@ use super::theme::Tokens;
 use super::workspace::Workspace;
 use crate::app::Tab;
 use crate::platform::power;
-use crate::resume_at::{self, CONTINUE, Seen, Stalls};
+use crate::resume_at::{self, CONTINUE, Look, Seen, Stalls};
 use crate::usage;
 
 // After a turn ends, the screen is read this much later: the limit message
@@ -64,7 +64,7 @@ impl Workspace {
     pub(super) fn resume_stopped(&mut self, id: u64, cx: &mut Context<Workspace>) {
         self.resume.checks.remove(&id);
         self.continue_stopped(id);
-        if self.resume.stalls.clear(id) {
+        if self.resume.stalls.forget(id) {
             self.schedule_resume(cx);
         }
     }
@@ -75,7 +75,7 @@ impl Workspace {
     pub(super) fn resume_typed(&mut self, id: u64, cx: &mut Context<Workspace>) -> bool {
         // A cut-off tab you type into is yours too (turns.rs).
         self.continue_typed(id);
-        let had = self.resume.stalls.clear(id);
+        let had = self.resume.stalls.forget(id);
         if had {
             self.schedule_resume(cx);
         }
@@ -116,16 +116,22 @@ impl Workspace {
         }
         let now = usage::now();
         let lines = view.read(cx).last_lines(SCREEN_ROWS);
-        let resets_at = match resume_at::read_screen(&lines, now) {
-            Seen::Limit(at) => at.or_else(|| {
-                let limits = self.limits_of(tab)?;
-                resume_at::exhausted(limits, now)
-            }),
-            Seen::Nothing | Seen::WaitsItself => None,
-        };
-        let Some(resets_at) = resets_at else {
+        let Seen::Limit(at) = resume_at::read_screen(&lines, now) else {
             return;
         };
+        let account = || resume_at::exhausted(self.limits_of(tab)?, now);
+        let Some(resets_at) = at.or_else(account) else {
+            return;
+        };
+        // Right after kennel typed continue, a new limit message under it:
+        // the reset came later than the rounded time on screen said.
+        // Stopped again and armed, rather than given up.
+        if self.resume.stalls.came_back(id, now, &lines) {
+            self.resume.stalls.stalled_again(id, resets_at);
+            self.schedule_resume(cx);
+            cx.notify();
+            return;
+        }
         let new = self.resume.stalls.get(id).is_none();
         self.resume
             .stalls
@@ -201,25 +207,49 @@ impl Workspace {
     }
 
     // Types "continue" into each armed tab whose limit has reset, or the
-    // message queued for it, if it is still idle; one that went on by
-    // itself, or waits on you, is left alone.
+    // message queued for it, if it is still idle. Each due tab either goes
+    // on, or waits with a later time, or is let go, so the timer never
+    // fires for it again at once.
     fn continue_due(&mut self, cx: &mut Context<Workspace>) {
-        let due = self.resume.stalls.due(usage::now());
+        let now = usage::now();
         let mut continued = Vec::new();
-        for id in due {
+        for id in self.resume.stalls.due(now) {
             let Some(tab) = self.kennel.by_id(id) else {
+                self.resume.stalls.forget(id);
                 continue;
             };
             let Some(view) = tab.view().cloned() else {
+                self.resume.stalls.forget(id);
                 continue;
             };
+            let name = fit(&tab.name(), 24);
+            let idle = tab.activity == Activity::Idle;
             // Held by its brake, it stays stopped until its window starts
-            // over.
-            if tab.activity != Activity::Idle || self.brake_holds(id) {
-                continue;
+            // over, and is looked at again then, or sooner when the brakes
+            // change (resume_brakes_changed). The queued message waits too.
+            // Waiting on you, or a background agent still at work, it is
+            // looked at again a little later, a few times.
+            let held = self.brake_holds(id).then(|| self.shown_until(id, now));
+            match self.resume.stalls.look(id, now, held, idle) {
+                Look::Held { say: true } => {
+                    let text = format!(
+                        "{name} stays stopped: its brake holds it until its window starts over"
+                    );
+                    self.toast(text, false, cx);
+                    continue;
+                }
+                Look::Busy { left: true } => {
+                    let text =
+                        format!("{name} stayed busy after its limit reset, so kennel left it");
+                    self.toast(text, false, cx);
+                    continue;
+                }
+                Look::Held { .. } | Look::Busy { .. } => continue,
+                Look::Go => {}
             }
-            continued.push(fit(&tab.name(), 24));
             let text = (self.prompts.queue.take(id)).unwrap_or_else(|| CONTINUE.into());
+            self.resume.stalls.continued(id, now, &text);
+            continued.push(name);
             view.update(cx, |view, cx| view.send_message(&text, cx));
         }
         match continued.as_slice() {
@@ -229,6 +259,19 @@ impl Workspace {
         }
         self.schedule_resume(cx);
         cx.notify();
+    }
+
+    // A brake let go or a setting changed (check_brakes): a tab a brake
+    // held at its reset, and holds no more, is due now.
+    pub(super) fn resume_brakes_changed(&mut self, cx: &mut Context<Workspace>) {
+        let now = usage::now();
+        let holds: Vec<u64> = (self.resume.stalls.held_tabs().into_iter())
+            .filter(|&id| self.brake_holds(id))
+            .collect();
+        let free = (self.resume.stalls).brakes_changed(now, |id| holds.contains(&id));
+        if free {
+            self.schedule_resume(cx);
+        }
     }
 
     // In the pane header of a stalled tab: "Continue at 3:40pm" offers it,

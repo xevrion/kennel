@@ -131,7 +131,7 @@ const NOTES = [
   {
     title: "A reminder, or a snooze",
     keys: "alt+shift+s",
-    text: "A tab still waiting after 20 minutes, or the time you set, sends one more notification. Snooze one to let it wait; a restart clears snoozes.",
+    text: "A tab still waiting after 20 minutes, or the time you set, sends one more notification. Snooze one to let it wait, even across a restart.",
   },
 ];
 

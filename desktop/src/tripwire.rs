@@ -391,16 +391,64 @@ pub fn hits(calls: &[Queued], cwd: &Path, home: &Path) -> Vec<Hit> {
         .collect()
 }
 
-// "rm -rf ~/old is outside what undo covers", for a command aimed at a
-// path the tab's folder doesn't hold.
-pub fn outside(hit: &Hit, cwd: &Path, home: &Path) -> Option<String> {
-    let risk = hit.risks.iter().find(|r| r.outside)?;
-    let path = risk.paths.iter().find(|p| !p.starts_with(cwd))?;
+// "Undo can't bring back ~/old: it is outside the tab's folder (rm -rf
+// ~/old)", for a command aimed at a path the tab's folder doesn't hold.
+// Temp folders (`temp`) are left alone: a log or a scratch file there is
+// nothing anyone wants back, and agents write to them all the time.
+pub fn outside(hit: &Hit, cwd: &Path, home: &Path, temp: &[PathBuf]) -> Option<String> {
+    let path = (hit.risks.iter())
+        .filter(|r| r.outside)
+        .flat_map(|r| &r.paths)
+        .find(|p| !p.starts_with(cwd) && !temp.iter().any(|t| p.starts_with(t)))?;
     Some(format!(
-        "{} reaches {}, outside what undo covers",
-        shown(&hit.command),
-        tilde(path, home)
+        "Undo can't bring back {}: it is outside the tab's folder ({})",
+        short_path(&tilde(path, home)),
+        shown(&short_paths(&hit.command))
     ))
+}
+
+// A command with each long path in it cut like short_path, so the toast
+// wraps between words instead of cutting a folder name in half.
+fn short_paths(command: &str) -> String {
+    let words: Vec<String> = (command.split_whitespace())
+        .map(|w| {
+            if w.contains('/') {
+                short_path(w)
+            } else {
+                w.to_string()
+            }
+        })
+        .collect();
+    words.join(" ")
+}
+
+// The system's temp folders, as written and with links resolved (on a Mac
+// /tmp is /private/tmp, and the per-user one sits under /private/var).
+pub fn temp_folders() -> Vec<PathBuf> {
+    let mut list = vec![
+        std::env::temp_dir(),
+        PathBuf::from("/tmp"),
+        PathBuf::from("/var/tmp"),
+    ];
+    let resolved: Vec<PathBuf> = list.iter().filter_map(|p| p.canonicalize().ok()).collect();
+    list.extend(resolved);
+    list.sort();
+    list.dedup();
+    list
+}
+
+// A long path cut to its last two names, so a toast never shows half a
+// folder name: "…/scratchpad/build.log".
+fn short_path(path: &str) -> String {
+    const LONG: usize = 40;
+    if path.chars().count() <= LONG {
+        return path.to_string();
+    }
+    let names: Vec<&str> = path.rsplit('/').filter(|n| !n.is_empty()).take(2).collect();
+    match names.as_slice() {
+        [name, parent] => format!("…/{parent}/{name}"),
+        _ => path.to_string(),
+    }
 }
 
 // A command as a toast or a timeline row shows it: secrets masked, on one
@@ -828,8 +876,8 @@ mod tests {
         let calls = vec![queued("a", "rm -rf ~/old", false)];
         let hits = hits(&calls, Path::new("/h/w/api"), Path::new("/h"));
         assert_eq!(
-            outside(&hits[0], Path::new("/h/w/api"), Path::new("/h")).as_deref(),
-            Some("rm -rf ~/old reaches ~/old, outside what undo covers")
+            outside(&hits[0], Path::new("/h/w/api"), Path::new("/h"), &[]).as_deref(),
+            Some("Undo can't bring back ~/old: it is outside the tab's folder (rm -rf ~/old)")
         );
         let inside = super::hits(
             &[queued("b", "rm -rf build", false)],
@@ -837,8 +885,35 @@ mod tests {
             Path::new("/h"),
         );
         assert_eq!(
-            outside(&inside[0], Path::new("/h/w/api"), Path::new("/h")),
+            outside(&inside[0], Path::new("/h/w/api"), Path::new("/h"), &[]),
             None
+        );
+    }
+
+    #[test]
+    fn a_command_writing_to_a_temp_folder_says_nothing() {
+        let temp = [PathBuf::from("/private/tmp")];
+        let calls = vec![queued("a", "sh run.sh > /private/tmp/s/run.log", false)];
+        let hits = hits(&calls, Path::new("/h/w/api"), Path::new("/h"));
+        assert_eq!(hits.len(), 1);
+        assert_eq!(
+            outside(&hits[0], Path::new("/h/w/api"), Path::new("/h"), &temp),
+            None
+        );
+    }
+
+    #[test]
+    fn a_long_path_outside_shows_its_last_two_names_whole() {
+        let calls = vec![queued(
+            "a",
+            "rm -rf ~/Coding/scratch-2f8c7f8a-4f3b-41d9-b10f/out/build",
+            false,
+        )];
+        let hits = hits(&calls, Path::new("/h/w/api"), Path::new("/h"));
+        let text = outside(&hits[0], Path::new("/h/w/api"), Path::new("/h"), &[]).unwrap();
+        assert!(
+            text.starts_with("Undo can't bring back …/out/build: "),
+            "{text}"
         );
     }
 

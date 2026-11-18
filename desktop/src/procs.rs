@@ -3,12 +3,12 @@
 // system can't give is None, which callers take as "unknown", so no tab is
 // ever slept on a guess.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use kennel::platform::{find_program, find_program_on, is_program, names_a_path};
+use kennel::platform::{find_program_on, is_program, names_a_path};
 
 use crate::platform::memory;
 pub use crate::platform::memory::METHOD;
@@ -82,35 +82,36 @@ fn shown(bytes: u64) -> Shown {
     }
 }
 
+// The PATH a new tab starts with before its own variables, read again on
+// every call. It is kennel's own on Linux and macOS, but on Windows
+// portable-pty builds it from the registry, so a program installed after
+// kennel started is on it. Reads the registry there, so off the UI thread.
+pub fn tab_path() -> Option<OsString> {
+    portable_pty::CommandBuilder::new_default_prog()
+        .get_env("PATH")
+        .map(OsStr::to_os_string)
+}
+
 // Whether the program a command line starts is there to run: its first word
-// as an executable file when it is a path, else found on PATH. It reads the
-// disk, so it runs off the UI thread. For the welcome screen and the new tab
-// dialog, which come after it.
-#[allow(dead_code)]
-pub fn installed(command_line: &str) -> bool {
+// as an executable file when it is a path, else found on `path`, which is
+// `tab_path()` for what a tab would find. It reads the disk, so it runs off
+// the UI thread. For the welcome screen and the new tab dialog.
+pub fn installed(command_line: &str, path: Option<&OsStr>) -> bool {
     let Some(program) = command_line.split_whitespace().next() else {
         return false;
     };
     if names_a_path(program) {
         return Path::new(program).is_absolute() && is_program(Path::new(program));
     }
-    find_program(program).is_some()
+    find_program_on(program, path).is_some()
 }
 
 // As `installed`, for a tab in a folder whose variables are `vars`: the last
-// PATH they set is the one the tab searches, else kennel's own.
-pub fn installed_with(command_line: &str, vars: &[(String, String)]) -> bool {
+// PATH they set is the one the tab searches, else `path`.
+pub fn installed_with(command_line: &str, vars: &[(String, String)], path: Option<&OsStr>) -> bool {
     match vars.iter().rev().find(|(key, _)| statusline::is_path(key)) {
-        Some((_, path)) => {
-            let Some(program) = command_line.split_whitespace().next() else {
-                return false;
-            };
-            if names_a_path(program) {
-                return installed(program);
-            }
-            find_program_on(program, Some(OsStr::new(path))).is_some()
-        }
-        None => installed(command_line),
+        Some((_, own)) => installed(command_line, Some(OsStr::new(own))),
+        None => installed(command_line, path),
     }
 }
 
@@ -129,17 +130,50 @@ mod tests {
         crate::platform::process::make_executable(&file);
         let path = std::env::join_paths([&bin]).unwrap();
         let vars = vec![("PATH".to_string(), path.into_string().unwrap())];
-        assert!(!installed(name));
-        assert!(installed_with(name, &vars));
-        assert!(!installed_with(name, &[]));
-        // A PATH without it hides what kennel's own has.
+        let tabs = tab_path();
+        let tabs = tabs.as_deref();
+        assert!(!installed(name, tabs));
+        assert!(installed_with(name, &vars, tabs));
+        assert!(!installed_with(name, &[], tabs));
+        // A PATH without it hides what a tab's own has.
         let empty = vec![("PATH".to_string(), tmp.path().display().to_string())];
-        assert!(installed_with("sh", &[]));
-        assert!(!installed_with("sh", &empty));
+        assert!(installed_with("sh", &[], tabs));
+        assert!(!installed_with("sh", &empty, tabs));
+    }
+
+    // On Windows the PATH a tab gets comes from the registry, so a program
+    // installed while kennel runs is on it and not on kennel's own: the
+    // check goes by the PATH it is given, never kennel's.
+    #[test]
+    fn a_program_on_the_path_a_tab_gets_counts_though_kennel_never_saw_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("new");
+        std::fs::create_dir(&bin).unwrap();
+        let name = "kennel-test-just-installed";
+        let file = bin.join(name);
+        std::fs::write(&file, "#!/bin/sh\n").unwrap();
+        crate::platform::process::make_executable(&file);
+        let fresh = std::env::join_paths([&bin]).unwrap();
+        assert!(std::env::var_os("PATH").is_none_or(|own| own != fresh));
+        assert!(installed(name, Some(&fresh)));
+        assert!(installed(&format!("{name} --flag"), Some(&fresh)));
+        assert!(installed_with(name, &[], Some(&fresh)));
+        assert!(!installed(name, None));
+        // And kennel's own PATH no longer counts when the tab's lacks it.
+        assert!(!installed("sh", Some(tmp.path().as_os_str())));
+    }
+
+    #[test]
+    fn a_tab_starts_with_kennels_own_path_on_linux_and_macos() {
+        if crate::platform::SYSTEM != crate::platform::System::Windows {
+            assert_eq!(tab_path(), std::env::var_os("PATH"));
+        }
     }
 
     #[test]
     fn installed_programs_are_found_by_path_or_on_path() {
+        let tabs = tab_path();
+        let installed = |line: &str| installed(line, tabs.as_deref());
         assert!(installed("sh -c 'exit 0'"));
         assert!(installed("/bin/sh"));
         assert!(!installed("kennel-no-such-program --flag"));

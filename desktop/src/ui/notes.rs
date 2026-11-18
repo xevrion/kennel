@@ -11,7 +11,7 @@ use super::controls::{TOOLTIP_DELAY, icon, tooltip};
 use super::marks;
 use super::sidebar::ROW_X;
 use super::style::px;
-use super::style::{ICON, S2, S4, S8, S12, Type, TypeExt};
+use super::style::{ICON, S2, S4, S8, S12, Type, TypeExt, advance};
 use super::tab_row::{Renaming, rename_input};
 use super::theme::{self, Tokens};
 use super::workspace::{SidebarMode, Workspace};
@@ -27,8 +27,6 @@ const NOTE_MIN: usize = 8;
 // About how wide a character of Small text is, to size the header before
 // layout.
 const SMALL_ADVANCE: f32 = 6.5;
-// Where the scripts drawn about twice as wide begin (Hangul Jamo, then CJK).
-const WIDE: char = '\u{1100}';
 
 impl Workspace {
     // alt+shift+e: the active tab's note.
@@ -193,12 +191,6 @@ impl HeaderNote {
             .child(shown);
         Some((el.into_any_element(), px(SMALL_ADVANCE * used as f32)))
     }
-}
-
-// About how many average characters wide a character is drawn: CJK and
-// the like take two.
-fn advance(c: char) -> usize {
-    if c >= WIDE { 2 } else { 1 }
 }
 
 // The text in at most `most` characters' width, ending in an ellipsis

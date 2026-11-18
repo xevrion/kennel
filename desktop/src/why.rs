@@ -61,7 +61,12 @@ session kennel can see explains are a person's, or another tool's.
          that took out the newest of them
 --json   the same as JSON, for editors";
 
-fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> {
+// `exists` says whether a FILE as written names a file, which tells
+// `src/a.rs:12:5` (a column after the line) from a file named `src/a.rs:12`.
+fn parse(
+    args: impl IntoIterator<Item = String>,
+    exists: impl Fn(&str) -> bool,
+) -> Result<Option<Ask>, String> {
     let (mut file, mut open, mut json, mut was) = (None, false, false, false);
     for arg in args {
         match arg.as_str() {
@@ -75,7 +80,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> 
         }
     }
     let file = file.ok_or("name a file: kennel-desktop why src/app.rs:42")?;
-    let (file, lines) = split_lines(&file)?;
+    let (file, lines) = split_place(&file, exists)?;
     Ok(Some(Ask {
         file: PathBuf::from(file),
         lines,
@@ -86,9 +91,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Ask>, String> 
 }
 
 // `src/a.rs:12` or `src/a.rs:12-30`. A colon that is not followed by line
-// numbers is part of the name. "Who wrote this?" reads a pasted path the
-// same way.
-pub(crate) fn split_lines(text: &str) -> Result<(&str, Option<Lines>), String> {
+// numbers is part of the name.
+fn split_lines(text: &str) -> Result<(&str, Option<Lines>), String> {
     let Some((file, range)) = text.rsplit_once(':') else {
         return Ok((text, None));
     };
@@ -107,8 +111,44 @@ pub(crate) fn split_lines(text: &str) -> Result<(&str, Option<Lines>), String> {
     }
 }
 
+// split_lines, but when that doesn't name a file and the text ends in
+// `:LINE:COLUMN`, as compilers print a place, the column is left out.
+// `exists` says whether a file part, as written, names a file. The CLI and
+// "Who wrote this?" both read a place this way.
+pub(crate) fn split_place(
+    text: &str,
+    exists: impl Fn(&str) -> bool,
+) -> Result<(&str, Option<Lines>), String> {
+    let first = split_lines(text);
+    if let Ok((file, _)) = first
+        && exists(file)
+    {
+        return first;
+    }
+    let without_column = text.rsplit_once(':').and_then(|(place, column)| {
+        column.parse::<usize>().ok()?;
+        match split_lines(place) {
+            Ok((file, Some(lines))) if exists(file) => Some((file, Some(lines))),
+            _ => None,
+        }
+    });
+    without_column.map_or(first, Ok)
+}
+
+// A FILE as written on the command line, as a path from `here`.
+fn resolve(file: &str, home: &Path, here: Option<&Path>) -> PathBuf {
+    let file = paths::expand_home(file, home);
+    match here {
+        Some(here) if file.is_relative() => here.join(file),
+        _ => file,
+    }
+}
+
 pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
-    let ask = match parse(args) {
+    let home = launch::home();
+    let here = std::env::current_dir().ok();
+    let exists = |file: &str| resolve(file, &home, here.as_deref()).is_file();
+    let ask = match parse(args, exists) {
         Ok(Some(ask)) => ask,
         Ok(None) => {
             println!("{USAGE}");
@@ -119,12 +159,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
             return Outcome::Done(ExitCode::FAILURE);
         }
     };
-    let home = launch::home();
-    let file = paths::expand_home(&ask.file.to_string_lossy(), &home);
-    let file = match std::env::current_dir() {
-        Ok(here) if file.is_relative() => here.join(file),
-        _ => file,
-    };
+    let file = resolve(&ask.file.to_string_lossy(), &home, here.as_deref());
     if !file.is_file() {
         eprintln!("kennel-desktop why: {} is not a file", file.display());
         return Outcome::Done(ExitCode::FAILURE);
@@ -194,9 +229,30 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
             Outcome::Done(ExitCode::FAILURE)
         }
         None => {
-            eprintln!("no session kennel can see wrote those lines, so there is none to open");
+            eprintln!("{}", none_to_open(&spans));
             Outcome::Done(ExitCode::FAILURE)
         }
+    }
+}
+
+// What `print` says of lines no session it can see is known to have
+// written. A diff that ran out of time on a long file doesn't know, and
+// saying a person wrote them would be wrong as often as right.
+fn nobody(span: &Span) -> &'static str {
+    if span.rough {
+        "kennel couldn't tell"
+    } else {
+        "not from a session kennel can see"
+    }
+}
+
+// What `--open` says when none of the lines asked about has a session, for
+// the same reason as `nobody`.
+fn none_to_open(spans: &[Span]) -> &'static str {
+    if spans.iter().any(|s| s.rough) {
+        "kennel couldn't tell which session wrote those lines, so it opens none"
+    } else {
+        "no session kennel can see wrote those lines, so there is none to open"
     }
 }
 
@@ -208,7 +264,7 @@ fn print(index: &Index, file: &Path, home: &Path, spans: &[Span]) {
     for span in spans {
         let lines = format!("{:>width$}", range(span));
         let Some(edit) = span.edit.map(|i| &index.edits()[i]) else {
-            println!("  {lines}  not from a session kennel can see");
+            println!("  {lines}  {}", nobody(span));
             continue;
         };
         let session = &index.sessions()[edit.session].session;
@@ -437,6 +493,9 @@ fn as_json(index: &Index, file: &Path, lines: Option<Lines>, spans: &[Span]) -> 
                 "start": span.start,
                 "end": span.end,
                 "confidence": span.confidence.label(),
+                // Placed by a diff that ran out of time: with a session, at
+                // most likely; with none, kennel couldn't tell who wrote them.
+                "rough": span.rough,
             });
             if let Some(edit) = span.edit.map(|i| &index.edits()[i]) {
                 let session = &index.sessions()[edit.session].session;
@@ -617,7 +676,9 @@ mod tests {
     }
 
     fn ask(line: &str) -> Result<Option<Ask>, String> {
-        parse(line.split_whitespace().map(String::from))
+        parse(line.split_whitespace().map(String::from), |file| {
+            ["src/app.rs", "notes:draft.md"].contains(&file)
+        })
     }
 
     // OSC 52 writes the clipboard, OSC 0 retitles the window, and \x9b is
@@ -672,6 +733,21 @@ mod tests {
         assert!(ask("-h").unwrap().is_none());
     }
 
+    // As compilers print it, with the column after the line.
+    #[test]
+    fn a_column_after_the_line_is_left_out() {
+        let a = ask("src/app.rs:12:5").unwrap().unwrap();
+        assert_eq!(
+            (a.file, a.lines),
+            (PathBuf::from("src/app.rs"), Some((12, 12)))
+        );
+        let b = ask("src/app.rs:12-30").unwrap().unwrap();
+        assert_eq!(
+            (b.file, b.lines),
+            (PathBuf::from("src/app.rs"), Some((12, 30)))
+        );
+    }
+
     #[test]
     fn open_never_wakes_a_session_that_is_only_a_guess() {
         let span = |edit, confidence| Span {
@@ -679,6 +755,7 @@ mod tests {
             end: 1,
             edit,
             confidence,
+            rough: false,
         };
         let (exact, likely, unknown) = (Confidence::Exact, Confidence::Likely, Confidence::Unknown);
         assert_eq!(
@@ -696,6 +773,27 @@ mod tests {
         assert_eq!(pick(&rest), Some(4));
         assert_eq!(pick(&[span(None, unknown), span(Some(9), unknown)]), None);
         assert_eq!(pick(&[]), None);
+    }
+
+    #[test]
+    fn lines_a_diff_out_of_time_couldnt_place_are_not_called_a_persons() {
+        let span = |rough| Span {
+            start: 1,
+            end: 1,
+            edit: None,
+            confidence: Confidence::Unknown,
+            rough,
+        };
+        assert_eq!(nobody(&span(true)), "kennel couldn't tell");
+        assert_eq!(nobody(&span(false)), "not from a session kennel can see");
+        assert_eq!(
+            none_to_open(&[span(false), span(true)]),
+            "kennel couldn't tell which session wrote those lines, so it opens none"
+        );
+        assert_eq!(
+            none_to_open(&[span(false)]),
+            "no session kennel can see wrote those lines, so there is none to open"
+        );
     }
 
     #[test]

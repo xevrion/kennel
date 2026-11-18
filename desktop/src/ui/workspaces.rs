@@ -367,7 +367,7 @@ impl Workspace {
     // workspace, after one was deleted or after the tab on screen moved to
     // another: the program in the old one hears
     // it lost them, the new one hears it has them and counts as seen.
-    fn hand_focus(&mut self, before: Option<u64>, cx: &mut Context<Workspace>) {
+    pub(super) fn hand_focus(&mut self, before: Option<u64>, cx: &mut Context<Workspace>) {
         let now = self.kennel.tab().map(|t| t.id);
         if now == before {
             return;

@@ -2,7 +2,8 @@
 //! the Mac from sleeping on its own while an agent works: the display still
 //! sleeps and locks, and closing the lid or choosing Sleep still sleeps.
 //! `pmset -g assertions` lists it while kennel holds it. The system power
-//! notifications say when the Mac wakes.
+//! notifications say when the Mac wakes. Whether you are at the Mac comes
+//! from CoreGraphics: the time since any input, and the session's lock.
 
 use std::ffi::{CStr, c_char, c_void};
 use std::io;
@@ -10,6 +11,7 @@ use std::ptr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
+use std::time::Duration;
 
 use futures_lite::StreamExt;
 use futures_lite::stream::Boxed;
@@ -33,6 +35,12 @@ const SYSTEM_WILL_SLEEP: u32 = 0xE000_0280;
 const SYSTEM_HAS_POWERED_ON: u32 = 0xE000_0300;
 // CFRunLoop.h: kCFRunLoopRunFinished, a run with no sources to wait on.
 const RUN_FINISHED: i32 = 1;
+// CGEventSource.h: kCGEventSourceStateCombinedSessionState, and
+// CGEventTypes.h: kCGAnyInputEventType, which is ~0.
+const COMBINED_SESSION: i32 = 0;
+const ANY_INPUT: u32 = !0;
+// The key CGSession.h documents for a locked screen.
+const SCREEN_IS_LOCKED: &CStr = c"CGSSessionScreenIsLocked";
 
 // An assertion, released when dropped. Unlike a thread's execution state on
 // Windows, any thread may release it.
@@ -76,10 +84,40 @@ pub fn hopeless(err: &Error) -> bool {
     err.kind() == io::ErrorKind::Unsupported
 }
 
-// Whether the screen is locked. Not read on macOS yet, so being away is
-// only the time without a key or a click in kennel.
+// Whether the screen is locked: the login session's dictionary carries
+// CGSSessionScreenIsLocked only while it is. None outside a login session,
+// where there is no dictionary.
 pub async fn locked() -> Option<bool> {
-    None
+    // SAFETY: takes nothing; the dictionary it returns is ours to release.
+    let session = unsafe { CGSessionCopyCurrentDictionary() };
+    if session.is_null() {
+        return None;
+    }
+    let locked = cf_string(SCREEN_IS_LOCKED).ok().map(|key| {
+        // SAFETY: `session` is a live CFDictionary and `key` a live
+        // CFString; the value is borrowed from the dictionary, checked to
+        // be a CFBoolean before it is read, and not kept.
+        let locked = unsafe {
+            let value = CFDictionaryGetValue(session, key);
+            !value.is_null()
+                && CFGetTypeID(value) == CFBooleanGetTypeID()
+                && CFBooleanGetValue(value) != 0
+        };
+        // SAFETY: made above and not used after.
+        unsafe { CFRelease(key) };
+        locked
+    });
+    // SAFETY: copied above and not used after.
+    unsafe { CFRelease(session) };
+    locked
+}
+
+// How long since the last key, click or pointer move anywhere in this
+// login session, in any app.
+pub async fn idle() -> Option<Duration> {
+    // SAFETY: plain values in, a number of seconds out.
+    let seconds = unsafe { CGEventSourceSecondsSinceLastEventType(COMBINED_SESSION, ANY_INPUT) };
+    (seconds.is_finite() && seconds >= 0.).then(|| Duration::from_secs_f64(seconds))
 }
 
 fn cf_string(text: &CStr) -> io::Result<CFStringRef> {
@@ -238,6 +276,12 @@ unsafe extern "C" {
     fn IOServiceClose(connection: Port) -> IOReturn;
 }
 
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGSessionCopyCurrentDictionary() -> *const c_void;
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, event: u32) -> f64;
+}
+
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     static kCFRunLoopDefaultMode: CFStringRef;
@@ -248,8 +292,28 @@ unsafe extern "C" {
     ) -> CFStringRef;
     fn CFRetain(object: *const c_void) -> *const c_void;
     fn CFRelease(object: *const c_void);
+    fn CFDictionaryGetValue(dictionary: *const c_void, key: *const c_void) -> *const c_void;
+    fn CFGetTypeID(object: *const c_void) -> usize;
+    fn CFBooleanGetTypeID() -> usize;
+    fn CFBooleanGetValue(boolean: *const c_void) -> u8;
     fn CFRunLoopGetCurrent() -> *mut c_void;
     fn CFRunLoopAddSource(run_loop: *mut c_void, source: *mut c_void, mode: CFStringRef);
     fn CFRunLoopRunInMode(mode: CFStringRef, seconds: f64, return_after_source: u8) -> i32;
     fn CFRunLoopStop(run_loop: *mut c_void);
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_lite::future::block_on;
+
+    // Only reads: no window, no event, nothing changed.
+    #[test]
+    fn the_mac_says_how_long_since_any_input() {
+        let idle = block_on(super::idle()).expect("CoreGraphics answers in a login session");
+        assert!(idle.as_secs() < 100 * 24 * 3600);
+        // In a login session the lock is known, either way.
+        if block_on(super::locked()).is_none() {
+            eprintln!("no login session dictionary here");
+        }
+    }
 }

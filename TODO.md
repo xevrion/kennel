@@ -112,8 +112,9 @@ The three:
    Left: Windows and macOS testers, a real claude and codex run (esc as
    their stop key is from their own UIs, not tried here), the screen lock
    on macOS and Windows, a fork that copied all of its original (both
-   start at the same call, so the first read keeps the turns), and a tab's
-   sessions from before kennel last started, which are not counted.
+   start at the same call, so the first read keeps the turns), and a codex
+   tab's sessions from before kennel last started, which are not counted
+   (a claude tab's are, from claude's continued-in records).
    It looks ahead since 2026-11-15 (`src/calls.rs`, `brake::Pace`): the
    meter and the popover say when the 5-hour window runs out at the pace
    the account's percentage grew at in the last 15 minutes (shown only,
@@ -381,7 +382,7 @@ commit once it lands and is tried on a real screen.
       for Work" and "Account…" in a folder's menu, the questions ("Change
       Work's account?", "Change api's account?", "Delete api?", "Move api
       out of its account?", a move to a workspace on another account), the
-      failed tab's message, the picker's and library's `acct:` chip with its
+      failed tab's card and its "Move back" to a workspace, the picker's and library's `acct:` chip with its
       tooltip, and "Continue in…" offering a workspace. KENNEL_DEMO has
       `space-account`, `space-account-pick=NAME`, `space-account-env` and
       `folder-account=N` for screenshots; these need weston, so not on a
@@ -391,24 +392,33 @@ commit once it lands and is tried on a real screen.
       `--workspace NAME` flag for `open`, only if people ask for it.
 - [ ] **The launch check's codex lookup off the UI thread** (S): when a
       codex tab's place gives another account than it last ran on,
-      `Kennel::account_check` walks `sessions/` with `sessions::find` once
-      or twice (under every account for a tab from before `ran_on`). On a
-      Mac with a warm cache `codex_find_bench` measured 1 to 4 ms a walk
-      for 2,000 rollouts and 61 to 76 ms for 20,000. Only that case walks;
-      a tab on the account it last ran on looks nothing up. Move it to the
+      `launch::moved_from` walks `sessions/` for its rollout under that
+      account and then under every other one kennel knows. On a Mac with a
+      warm cache `codex_find_bench` measured 1 to 4 ms a walk for 2,000
+      rollouts and 61 to 76 ms for 20,000. Only that case walks; a tab on
+      the account it last ran on looks nothing up. Move it to the
       background, or look in the day folder the id's time names first, if
       big homes show a stall.
-- [ ] **The approved fixes from the persona reviews** (M): twelve branches
-      (`critique-fix-1`, 3 to 10, 13 to 15) passed review but predate split
-      view and conflict in 23 files; rebase and land them. `critique-fix-1`
-      holds the worst one: a tab moved to another folder resumes blank, on
-      the wrong account.
-- [ ] **The four fixes that failed review** (M): `critique-fix-0` (8 UI
-      bugs, among them a new tab silently joining the focused tab's folder
-      and account), `critique-fix-2` (an agent inside a tab can quit kennel
-      or open tabs through `KENNEL_SOCKET`: a security fix that needs a
-      design), `critique-fix-11` (edits.rs) and `critique-fix-12`
-      (commits.rs).
+- [ ] **The four fixes that failed review** (M): three are rebuilt on main
+      and landed 2026-11-18: `critique-fix-0` (8 UI bugs, among them a new
+      tab silently joining the focused tab's folder and account),
+      `critique-fix-11` (edits.rs, A20: a long file's diff that runs out of
+      time keeps who wrote the lines that still match, at most `likely`, and
+      lines it couldn't place say "kennel couldn't tell"; commit by session
+      refuses a change with such lines) and `critique-fix-12` (commits.rs: commit by session runs the
+      prepare-commit-msg and commit-msg hooks through `git hook run`, says
+      which hooks run, and signs off only when asked; still to try on a
+      Windows PC, on Linux with Git 2.34, and its box on a real screen).
+      Left: `critique-fix-2` (an agent inside a tab can quit kennel or open
+      tabs through `KENNEL_SOCKET`), being rebuilt on
+      `fix-doorbell-security`. Still to try on a real screen: the new tab
+      dialog's folder line and "Change", a toast holding while `tab` is on
+      its Undo, a submenu near the window's right and bottom edges, a CJK
+      tab name in the pane header, and on a Mac the away brake while you
+      type in another app and with the screen locked. The away brake still
+      counts only kennel's own keys on Linux and Windows (`power::idle`
+      returns None there: GNOME's idle monitor and `GetLastInputInfo` are
+      the way, each to be built and tried on one).
 - [ ] **Sound and dock badge** (S): `feature-sound-badge` failed review;
       rebase it onto `send_news`, and its Linux and Windows code has never
       been compiled.
@@ -418,6 +428,22 @@ commit once it lands and is tried on a real screen.
 - [ ] **Linux and Windows compile everything from 2026-11-15 and 16** (S):
       `scripts/check.sh --all` on Linux; a lot of platform code went in from
       a Mac and has only been type-checked for macOS.
+- [ ] **Try the review fixes of 2026-11-18 on a real PC** (M): landed on
+      `land-review-fixes` from a Mac, where the Windows and Linux code was
+      only type-checked. Still to try: on a Windows PC, an agent installed
+      while kennel runs being found without a restart (`critique-fix-5`),
+      `ctrl+c` and a right click copying a selection, a right click with none
+      pasting and `ctrl+v` pasting (`critique-fix-6`), and installing again
+      keeping the old kennel, with an install stopped halfway bringing it
+      back (`critique-fix-14`); the image paste key there (claude's `alt+v`,
+      codex's still in testing, `critique-fix-7`); "Continue at the reset"
+      reading the zone claude names on Windows (`critique-fix-8`); the
+      window reopening where it was, on its display and maximized or full
+      screen, on Linux and Windows, and on X11 with several monitors at the
+      top left (`critique-fix-4`); and OSC 52 copies from real vim, tmux and
+      codex on a screen, with the setting and the toast (`critique-fix-3`).
+      The Linux `open_files` build is in the "Codex tabs that can't tell"
+      item below. Also `scripts/check.sh --all` on Linux for these commits.
 - [ ] **Not built yet**: race the agents (one task to several agents side
       by side, keep the best), and a mini window (a small always-on-top
       list of tabs and what they wait on).
@@ -636,14 +662,19 @@ commit once it lands and is tried on a real screen.
       `ui/task.rs`) have unit tests on a Mac only. Run
       `desktop/packaging/windows/build.sh clippy` on Linux, then give each its
       line in CHANGELOG.md under 0.1.0.
-- [ ] **Codex tabs that can't tell their session from another**: a tab
+- [ ] **Codex tabs that can't tell their session from another, on Windows**:
+      on Linux and macOS a codex tab now learns the rollout its own codex
+      holds open (`platform::process::open_files`, `launch::codex_held`) and
+      follows `/new` and `/resume`. Windows still goes by time alone: a tab
       learns none while a second unclaimed rollout in its folder began after
       it started, so it starts a new session on its next wake and says so.
-      That happens to two codex tabs opened a few seconds apart in
-      one folder whose codex both wrote a rollout, to a tab whose folder has a
-      codex in a terminal started after it, and to a tab started before a
-      later one in its folder that closed before claiming its rollout. Telling
-      them apart needs which process has which rollout open, on each system.
+      Filling `open_files` there needs the process's handle table
+      (NtQuerySystemInformation) or the Restart Manager, tried on a PC.
+      The Linux side (`platform/linux/process.rs`, `linux/memory.rs`) has
+      never been built: run `scripts/check.sh` and its test
+      `a_file_a_child_holds_open_is_the_tabs` on Linux, and
+      `desktop/packaging/windows/build.sh clippy` for the Windows stub,
+      before this ships.
 - [ ] **Tasks for an npm claude or codex on Windows refuse too much**: any
       `(` or `)` leaves the task out, so plain ones like "rename foo() to
       bar" have to be typed in the tab. Quoting for cmd's own rules would let
@@ -947,6 +978,15 @@ commit once it lands and is tried on a real screen.
       bring the window up. On niri this relies on
       `debug { honor-xdg-activation-with-invalid-serial }` in the niri
       config; without it the window stays where it is.
+- [ ] **Raise the window on niri without the debug flag** (S, bug): tabs no
+      longer get kennel's launch token (`XDG_ACTIVATION_TOKEN`,
+      `DESKTOP_STARTUP_ID`, stripped in `src/launch.rs`), but kennel still
+      raises its own window from a notification click or a second launch
+      with no valid serial, so niri ignores it unless the flag above is set.
+      What the user gets: the window comes up on niri as it does elsewhere.
+      Needs a fresh activation token for each raise (the notification's
+      `activation-token` signal, or the second launch's own token passed
+      over the doorbell), tried on niri.
 - [ ] Check on the real screen, with a real claude: searching inside finds what a
       running session just wrote, a session started while the picker or library is
       open is searched, and the library narrowed to a project before it is grouped
@@ -1521,8 +1561,6 @@ before it is built.
 
 - Send a prompt to several tabs: Run /compact on every idle agent, or git pull
   in every worktree, safely.
-- Copy from programs (OSC 52): Copy commands inside codex, nvim or tmux-aware
-  tools reach your clipboard.
 - Jump between turns and prompts: Jump back to where the agent's last turn
   began, or to the previous shell prompt.
 - Open scrollback in your editor: Search or save a tab's whole output with
@@ -1721,16 +1759,114 @@ Kept from the original PRD, so new ideas stay small:
       `AccountChange`); "Keep it" changes nothing and brings the
       environment dialog back as typed. So does moving a tab up or down
       past its folder's edge, from the keys or its menu (`Kennel::step_tab`,
-      `AccountChange::Step`), and changing a workspace's account brings its
-      dialog back too. A keep checks each folder it gives a variable
-      against every tab that minds, so a second tab in that folder on
-      another account never moves (`Kennel::keep_by_folder`). Each tab
-      remembers the account folder it last ran on (`TabSpec::ran_on`,
-      none for kennel's own), and the launch check fails a tab whose session is on another account
-      than its place gives it, with a message, instead of starting an empty
-      session; one from before `ran_on` is looked for under every known
-      account. Unit tested against throwaway homes with real transcripts;
-      the questions and the message still need a real screen.
+      `AccountChange::Step`), and "Move to new folder"
+      (`AccountChange::NewFolder`); each question names only the tabs whose
+      account changes. Changing a workspace's account brings its dialog
+      back too. A keep checks each folder it gives a variable against every
+      tab that minds, so a second tab in that folder on another account
+      never moves (`Kennel::keep_by_folder`). A tab counts as on the
+      account its session is on (`Kennel::session_dir`: where it started
+      while it runs, else where its transcript is), never just where it
+      sits, and one already off its account is never asked about or kept
+      on the wrong one. Merged with main's `TabSpec::account` and
+      `launch::moved_from`: the launch looks for the session under the
+      account the tab last ran on, then every account kennel knows, and a
+      tab whose session is elsewhere fails with "Move back" to a workspace
+      or folder on that account instead of starting an empty session. A
+      tab opened, forked or brought back from a session records that
+      session's account at once. Unit tested against throwaway homes with
+      real transcripts; the questions and the message still need a real
+      screen.
+- [x] **`critique-fix-0` rebuilt** on `redo-critique-fix-0` (2026-11-18), on
+      top of split view, workspaces and the account labels, each fix with a
+      test that fails without it:
+      - A1: the new tab dialog says which sidebar folder the tab goes in,
+        for the folder enter really opens, with "Change"; when the active
+        folder's variables set something, a path outside where its tabs
+        work no longer joins it and its account (a folder that sets none
+        is joined as before), only a folder of the workspace on screen is chosen for a
+        path, and the account line under the run choice follows the same
+        folder (`tabs::dialog_folder`, `new_tab::tab_joins`).
+      - A6: on macOS input in any app counts as being here, from
+        CoreGraphics, and a locked screen as away (in testing); Linux and
+        Windows stay on kennel's own keys.
+      - A14: a toast holds while the keys are on its button.
+      - A17: the pane header and the tab row count CJK and emoji at their
+        drawn width.
+      - A18: menus and submenus stay inside the window.
+      - A19: a crash says its exit code in the status tooltip and the
+        session list.
+      - A23: a claude tab's share counts the sessions before its `/clear`s
+        after a restart, from claude's continued-in records
+        (`launch::claude_earlier`, landed on main since), so nothing new
+        goes in `tabs.json`, unlike the first attempt; codex tabs still
+        count from the restart. Each project folder is read once for all
+        its tabs, only transcripts written in the window are read
+        (`launch::Clears`), and asleep tabs wait until they wake; a test
+        checks the share and the brake after a restart.
+      - A25: tabs no longer get kennel's launch activation token; raising
+        the window on niri is its own item above.
+      The first attempt's source-reading tests (`include_str!` on the
+      code) were left out; the logic they guarded is unit tested instead.
+      The review's second round is done too: A14's focus bookkeeping
+      (`toasts::keys_moved`) and A17's row clip (`tab_row::name_clipped`)
+      are tested as helpers the wiring calls; the wiring itself has no test,
+      as kennel has no GPUI view tests.
+- [x] **The approved fixes from the persona reviews**, landed on
+      `land-review-fixes` (2026-11-18) on top of split view and workspaces.
+      Unit tested on a Mac; the Windows and Linux parts are only
+      type-checked there, and what is left to try is the open item "Try the
+      review fixes of 2026-11-18 on a real PC" above. The hashes below are
+      the branch's before it merges; a rebase changes them, so search the
+      log by the commit message if one is missing. What each branch fixed:
+      - `critique-fix-1` (7952146, 8e4d146, 23c39fb, 3e91840): a claude or
+        codex tab moved off the account its session is under (dragged out,
+        its folder deleted, the folder's `CLAUDE_CONFIG_DIR` or
+        `CODEX_HOME` changed) no longer wakes into a blank session under
+        the other account: tabs.json keeps the account (`account`), waking
+        fails with "Move back" and "New session", deleting such a folder or
+        saving such an environment asks, and "Copy resume command" names the
+        right account. Moving back reaches a folder in another workspace and
+        takes the tab there; a move main already asked about (the
+        LeaveAccount question) isn't toasted again. Codex tabs learn the
+        rollout their own codex holds open on Linux and macOS
+        (`open_files`), follow `/new` and `/resume`, and never take a
+        `codex exec` or sub-agent rollout.
+      - `critique-fix-3` (b35f922): OSC 52 copies from vim, tmux or codex
+        reach the clipboard behind a setting, with a toast naming the tab;
+        programs can never read the clipboard.
+      - `critique-fix-4` (6606c52, 5ffd29b, 04b6fee): the window opens where
+        it was, on the same display, maximized or full screen again; on X11
+        with several monitors at the top left. Its Linux font fallback was
+        left out, since main's own (any installed monospace family) already
+        covers it; only the packages' JetBrains Mono recommendation landed.
+      - `critique-fix-5` (1d8ed38): on Windows an agent installed while
+        kennel runs is found without a restart.
+      - `critique-fix-6` (9834d07): on Windows ctrl+c and a right click copy
+        a selection, a right click with none pastes, and ctrl+v pastes.
+      - `critique-fix-7` (4ce1d4a, its two commits as one): pasting an image
+        in a claude or codex tab presses the agent's image key; other tabs
+        say which key to press. The right-click paste from fix-6 goes the
+        same way.
+      - `critique-fix-8` (1f05e41, 1e93252, 8c8c13d): "Continue at the
+        reset" keeps a tab its brake holds or that is busy, reads the zone
+        claude names, never stops a tab over an old limit message still in
+        view, and a busy tab its brake let go is looked at five times a
+        minute apart before kennel leaves it.
+      - `critique-fix-9` (b8ff6bf): `kennel-desktop why` reads
+        FILE:LINE:COLUMN.
+      - `critique-fix-10` (c90de73, from `critique-fix-10-rebuilt`): undo
+        leaves out key and token files and writes CACHEDIR.TAG. The rest of
+        the first `critique-fix-10` (no copies of ~/.ssh and other key
+        folders, out of Time Machine) was on main already.
+      - `critique-fix-13` (81d370d): snoozes are saved in tabs.json and
+        outlast a restart; a snooze stays with its tab when loading puts
+        each workspace's tabs together (`spaces::tidy` returns the order).
+      - `critique-fix-14` (565905f, d6c5107, 43ef617): installing again on
+        Windows keeps the old kennel until the new one is in place, and an
+        install stopped halfway brings it back.
+      - `critique-fix-15` (e1e7baa): a codex tab on a mini model counts a
+        fifth toward its share.
 
 - [x] Two tabs side by side, and more: split view of up to four tabs,
       dragging tabs and panes into it with a preview, and workspaces of
@@ -1814,3 +1950,7 @@ Kept from the original PRD, so new ideas stay small:
       open the session; tested by scripted sessions over pipes on a Mac.
       Left: a real editor, Linux, and Windows (stdin and stdout in a
       program with no console window of its own)
+- [x] Copy from programs (OSC 52): what codex, nvim or tmux copy reaches
+      your clipboard, up to 1 MB, with a toast and a switch in settings;
+      programs can't read it back. Tested by feeding the escape to the
+      terminal; not yet tried with real programs on a screen

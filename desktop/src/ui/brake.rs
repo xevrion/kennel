@@ -36,6 +36,9 @@ use crate::usage::{self, Limits};
 const BRAKED_EVERY: Duration = Duration::from_secs(1);
 const WATCH_EVERY: Duration = Duration::from_secs(20);
 const READ_GAP: Duration = Duration::from_secs(1);
+// How long you count as here while the system is asked whether you are
+// (Watch::away), before its last answer is used anyway.
+const ASK_WAIT: Duration = Duration::from_secs(5);
 // An account's percentage older than this is too old to brake on: the
 // share laid over it would read low.
 const FRESH: i64 = 15 * 60;
@@ -126,9 +129,13 @@ pub struct Watch {
     // The last key or click anywhere in kennel.
     input_at: Instant,
     locked: Option<bool>,
-    // An ask whether the screen is locked is out. It runs on its own, so a
-    // system bus slow to answer, or never answering, holds up no read.
-    asking_lock: bool,
+    // How long the system said it had been since any input in any app,
+    // and when it said so (power::idle), asked with the lock.
+    idle: Option<(Duration, Instant)>,
+    // An ask whether the screen is locked is out, since when. It runs on
+    // its own, so a system bus slow to answer, or never answering, holds up
+    // no read.
+    asking_lock: Option<Instant>,
     // The windows that had their 80% notification: account, window name,
     // when it resets.
     alerted: HashSet<(PathBuf, String, i64)>,
@@ -137,6 +144,9 @@ pub struct Watch {
     // Every session each tab ran while kennel was up, newest last: /clear
     // moves a tab to a new one, and what it spent before still counts.
     ran: HashMap<u64, Vec<String>>,
+    // Tabs whose sessions from before their /clears were looked for since
+    // kennel started (earlier_in_window), once each.
+    looked_back: HashSet<u64>,
     // Each tab whose session is failing the same call: which run, and in
     // how many turns so far (kennel::calls).
     loops: HashMap<u64, Looping>,
@@ -164,10 +174,12 @@ impl Default for Watch {
             brakes: Brakes::default(),
             input_at: Instant::now(),
             locked: None,
-            asking_lock: false,
+            idle: None,
+            asking_lock: None,
             alerted: HashSet::new(),
             stopping: HashMap::new(),
             ran: HashMap::new(),
+            looked_back: HashSet::new(),
             loops: HashMap::new(),
             pace: HashMap::new(),
             seen: HashMap::new(),
@@ -177,6 +189,32 @@ impl Default for Watch {
 }
 
 impl Watch {
+    // Whether you count as away after `after` without input: in kennel, or
+    // in any app as the system last said. While the system is being asked,
+    // you count as here: its last answer may be from before an agent last
+    // ran, hours ago, and would count someone typing in their editor away
+    // (answered checks the brakes again once it says). A system that never
+    // answers holds that up for ASK_WAIT at most.
+    fn away(&self, after: Duration) -> bool {
+        if self.asking_lock.is_some_and(|at| at.elapsed() < ASK_WAIT) {
+            return false;
+        }
+        let system = self.idle.map(|(idle, at)| (idle, at.elapsed()));
+        let idle = brake::idle_for(self.input_at.elapsed(), system);
+        brake::away(idle, after, self.locked)
+    }
+
+    // The system's answer to ask_lock. True when it changes whether you
+    // are away, or the lock, so the brakes look again.
+    fn answered(&mut self, locked: Option<bool>, idle: Option<Duration>, after: Duration) -> bool {
+        let was = self.away(after);
+        self.asking_lock = None;
+        self.idle = idle.map(|idle| (idle, Instant::now()));
+        let lock_changed = self.locked != locked;
+        self.locked = locked;
+        lock_changed || self.away(after) != was
+    }
+
     fn reader(&self, span: Span) -> &Reader {
         match span {
             Span::Five => &self.five,
@@ -256,6 +294,62 @@ fn claim(ran: &mut HashMap<u64, Vec<String>>, id: u64, session: &str, live: &Has
     remember(ran.entry(id).or_default(), session);
 }
 
+// For each claude tab (id, its account's folders, the session it runs),
+// the sessions it went through before its /clears (launch::Clears),
+// oldest first, that claude wrote to in the 5-hour window before `now`:
+// what the tab spent before a restart, which `ran` alone forgets. Each
+// project folder is read once for all its tabs, and only its transcripts
+// written in the window are read, so a folder of old sessions costs a
+// listing. Reads transcripts, so off the UI thread.
+fn earlier_in_window(looks: Vec<(u64, Roots, String)>, now: i64) -> Vec<(u64, Vec<String>)> {
+    let since = UNIX_EPOCH + Duration::from_secs(now.saturating_sub(FIVE_HOURS).max(0) as u64);
+    let mut read: HashMap<PathBuf, launch::Clears> = HashMap::new();
+    looks
+        .into_iter()
+        .filter_map(|(id, roots, session)| {
+            let dir = launch::claude_project(&roots, &session)?;
+            let clears = read
+                .entry(dir)
+                .or_insert_with_key(|dir| launch::Clears::read(dir, Some(since)));
+            let mut earlier = clears.earlier(&session);
+            earlier.reverse();
+            Some((id, earlier))
+        })
+        .collect()
+}
+
+// What look_back found, put in `ran` for each tab still there (`exists`).
+fn take_found(
+    ran: &mut HashMap<u64, Vec<String>>,
+    found: Vec<(u64, Vec<String>)>,
+    exists: impl Fn(u64) -> bool,
+) {
+    for (id, earlier) in found {
+        if !earlier.is_empty() && exists(id) {
+            seed_earlier(ran, id, earlier);
+        }
+    }
+}
+
+// Puts the sessions tab `id` ran before kennel started (`earlier`, oldest
+// first) ahead of the ones it ran since, so its share counts them. One
+// another tab ran since is that tab's, and stays so (claim).
+fn seed_earlier(ran: &mut HashMap<u64, Vec<String>>, id: u64, earlier: Vec<String>) {
+    let taken: HashSet<String> = ran
+        .iter()
+        .filter(|(other, _)| **other != id)
+        .flat_map(|(_, sessions)| sessions.iter().cloned())
+        .collect();
+    let list = ran.entry(id).or_default();
+    let mut seeded: Vec<String> = earlier
+        .into_iter()
+        .filter(|s| !taken.contains(s) && !list.contains(s))
+        .collect();
+    seeded.append(list);
+    let skip = seeded.len().saturating_sub(RAN_KEPT);
+    *list = seeded.split_off(skip);
+}
+
 // Whether a look wanted this often should take the place of the ticker
 // waiting `running` between looks.
 fn sooner(running: Option<Duration>, want: Duration) -> bool {
@@ -294,8 +388,11 @@ impl Workspace {
 
     // Whether you count as away, for the away brake.
     fn away(&self) -> bool {
-        let after = Duration::from_secs(u64::from(self.prefs.away_after.max(1)) * 60);
-        brake::away(self.watch.input_at.elapsed(), after, self.watch.locked)
+        self.watch.away(self.away_after())
+    }
+
+    fn away_after(&self) -> Duration {
+        Duration::from_secs(u64::from(self.prefs.away_after.max(1)) * 60)
     }
 
     // The account a tab's agent spends: its folder's claude or codex
@@ -529,6 +626,7 @@ impl Workspace {
             return;
         }
         self.note_sessions();
+        self.look_back(cx);
         let asks = self.asks(span);
         if asks.is_empty() {
             return;
@@ -556,19 +654,20 @@ impl Workspace {
         .detach();
     }
 
-    // Whether the screen is locked, for the away brake; the brakes look
-    // again once it is known.
+    // Whether the screen is locked and how long since any input in any
+    // app, for the away brake and the reserve; the brakes look again once
+    // that changes whether you are away.
     fn ask_lock(&mut self, cx: &mut Context<Workspace>) {
-        if self.watch.asking_lock {
+        if self.watch.asking_lock.is_some() {
             return;
         }
-        self.watch.asking_lock = true;
+        self.watch.asking_lock = Some(Instant::now());
         cx.spawn(async move |this, cx| {
             let locked = power::locked().await;
+            let idle = power::idle().await;
             let _ = this.update(cx, |this, cx| {
-                this.watch.asking_lock = false;
-                if this.watch.locked != locked {
-                    this.watch.locked = locked;
+                let after = this.away_after();
+                if this.watch.answered(locked, idle, after) {
                     this.check_brakes(cx);
                 }
             });
@@ -601,6 +700,43 @@ impl Workspace {
         for (id, session) in now {
             claim(&mut self.watch.ran, id, &session, &live);
         }
+    }
+
+    // Each claude tab's sessions from before its /clears that may have
+    // spent in the window, looked for once per tab since kennel started:
+    // without them a tab that ran /clear before a restart would count from
+    // zero, and its brake let it spend its share again. Codex writes no
+    // record of a /new, so its tabs count from the restart. A tab asleep
+    // spends nothing and trips no brake, so it is looked at once it wakes.
+    fn look_back(&mut self, cx: &mut Context<Workspace>) {
+        let looks: Vec<(u64, Roots, String)> = self
+            .kennel
+            .tabs
+            .iter()
+            .filter(|tab| tab.spec.agent.is_none() && tab.spec.provider == Provider::Claude)
+            .filter(|tab| tab.running())
+            .filter(|tab| !self.watch.looked_back.contains(&tab.id))
+            .filter_map(|tab| {
+                let session = tab.spec.session.clone()?;
+                Some((tab.id, self.kennel.tab_roots(tab), session))
+            })
+            .collect();
+        if looks.is_empty() {
+            return;
+        }
+        self.watch
+            .looked_back
+            .extend(looks.iter().map(|(id, _, _)| *id));
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_spawn(async move { earlier_in_window(looks, usage::now()) })
+                .await;
+            let _ = this.update(cx, |this, _| {
+                let kennel = &this.kennel;
+                take_found(&mut this.watch.ran, found, |id| kennel.by_id(id).is_some());
+            });
+        })
+        .detach();
     }
 
     // One ask per account that has a claude or codex tab.
@@ -798,6 +934,7 @@ impl Workspace {
                 }
             }
         }
+        self.resume_brakes_changed(cx);
     }
 
     // esc first, which claude and codex both take as "stop"; a tab still
@@ -1161,16 +1298,125 @@ fn run_id(path: &Path, began: u64) -> u64 {
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
-        Ask, FIVE, FIVE_HOURS, FRESH, Limits, RAN_KEPT, Shares, WEEK, WEEKLY, claim, fresh_used,
-        full_windows, read, remember, sooner, window, window_words,
+        ASK_WAIT, Ask, FIVE, FIVE_HOURS, FRESH, Limits, RAN_KEPT, Shares, WEEK, WEEKLY, Watch,
+        claim, earlier_in_window, fresh_used, full_windows, read, remember, seed_earlier, sooner,
+        take_found, window, window_words,
     };
     use crate::brake;
+    use crate::brake::Why;
     use crate::prefs;
     use crate::usage::{Limit, Window};
     use kennel::provider::Provider;
     use std::collections::{HashMap, HashSet};
     use std::sync::Mutex;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
+
+    // What Workspace::away and ask_lock go by: nothing in kennel for 30
+    // minutes, the away brake after 15.
+    #[test]
+    fn typing_in_your_editor_keeps_you_here_once_the_system_says_so() {
+        let min = |m: u64| Duration::from_secs(m * 60);
+        let ago = |d: Duration| Instant::now().checked_sub(d).unwrap();
+        let after = min(15);
+        let mut watch = Watch {
+            input_at: ago(min(30)),
+            ..Watch::default()
+        };
+        // Where the system can't tell, only kennel's own keys count.
+        assert!(watch.away(after));
+        // An answer from hours ago, while a new ask is out: here, until it
+        // comes back; the brakes are not looked at again when it says the
+        // same.
+        watch.idle = Some((Duration::from_secs(5), ago(min(180))));
+        watch.asking_lock = Some(Instant::now());
+        assert!(!watch.away(after));
+        assert!(!watch.answered(None, Some(Duration::from_secs(5)), after));
+        assert!(!watch.away(after));
+        // Quiet in every app too: away, and the brakes look again.
+        watch.asking_lock = Some(Instant::now());
+        assert!(watch.answered(None, Some(min(30)), after));
+        assert!(watch.away(after));
+        // A system that never answers holds nothing up for long.
+        watch.idle = Some((Duration::from_secs(5), ago(min(180))));
+        watch.asking_lock = Some(ago(ASK_WAIT * 2));
+        assert!(watch.away(after));
+        // A locked screen is away, and a change to it looks again.
+        let mut watch = Watch::default();
+        assert!(!watch.away(after));
+        assert!(watch.answered(Some(true), Some(Duration::ZERO), after));
+        assert!(watch.away(after));
+    }
+
+    const A: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+    const B: &str = "bbbbbbbb-0000-4000-8000-000000000002";
+    const C: &str = "cccccccc-0000-4000-8000-000000000003";
+
+    // A tab that ran A, then /clear into B, then /clear into C, before
+    // kennel started again: claude's continued-in records in a fake home,
+    // A written to six hours ago.
+    fn cleared_twice(home: &std::path::Path, now: i64) {
+        let dir = home.join(".claude/projects/-home-me-proj");
+        std::fs::create_dir_all(&dir).unwrap();
+        let cont = |old: &str, new: &str| {
+            format!(
+                r#"{{"type":"continued-in","sessionId":"{old}","continuedInSessionId":"{new}"}}"#
+            ) + "\n"
+        };
+        let user = |id: &str| {
+            format!(
+                r#"{{"type":"user","sessionId":"{id}","message":{{"role":"user","content":"hi"}}}}"#
+            ) + "\n"
+        };
+        for (id, text, ago) in [
+            (A, user(A) + &cont(A, B), 6 * 3600),
+            (B, user(B) + &cont(B, C), 3600),
+            (C, user(C), 60),
+        ] {
+            let path = dir.join(format!("{id}.jsonl"));
+            std::fs::write(&path, text).unwrap();
+            let at = std::time::UNIX_EPOCH + Duration::from_secs((now - ago) as u64);
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(at).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_tab_that_cleared_before_a_restart_still_counts_what_it_spent() {
+        let home = tempfile::tempdir().unwrap();
+        let now = 2_000_000_000;
+        cleared_twice(home.path(), now);
+        let roots = kennel::launch::Roots::home(home.path());
+        let earlier = |session: &str, now: i64| {
+            let looks = vec![(7, roots.clone(), session.to_string())];
+            earlier_in_window(looks, now).pop().map(|(_, e)| e)
+        };
+        // B was written to in the window; A only before it, so it spent
+        // nothing there and is left to whoever resumes it.
+        assert_eq!(earlier(C, now), Some(vec![B.to_string()]));
+        assert_eq!(earlier(C, now + 4 * 3600 + 1800), Some(vec![]));
+        assert_eq!(earlier(A, now), Some(vec![]));
+        assert_eq!(earlier("eeeeeeee-0000-4000-8000-000000000005", now), None);
+
+        // After the restart kennel only knows C, the session the tab runs.
+        let mut ran: HashMap<u64, Vec<String>> = HashMap::from([(7, vec![C.to_string()])]);
+        seed_earlier(&mut ran, 7, earlier(C, now).unwrap());
+        assert_eq!(ran[&7], [B, C]);
+        // Looked again, nothing is counted twice.
+        seed_earlier(&mut ran, 7, vec![B.to_string()]);
+        assert_eq!(ran[&7], [B, C]);
+        // A session another tab ran since stays that tab's.
+        let mut ran: HashMap<u64, Vec<String>> =
+            HashMap::from([(7, vec![C.to_string()]), (8, vec![B.to_string()])]);
+        seed_earlier(&mut ran, 7, vec![A.to_string(), B.to_string()]);
+        assert_eq!(ran[&7], [A, C]);
+        assert_eq!(ran[&8], [B]);
+        // Never more than RAN_KEPT, the newest kept.
+        let mut ran: HashMap<u64, Vec<String>> = HashMap::from([(1, vec!["now".to_string()])]);
+        let many: Vec<String> = (0..RAN_KEPT + 4).map(|i| format!("s{i}")).collect();
+        seed_earlier(&mut ran, 1, many);
+        assert_eq!(ran[&1].len(), RAN_KEPT);
+        assert_eq!(ran[&1].last().map(String::as_str), Some("now"));
+    }
 
     #[test]
     fn shares_from_a_window_that_started_over_show_nothing() {
@@ -1241,26 +1487,99 @@ mod tests {
         assert!(!sooner(Some(fast), slow));
     }
 
+    // An ISO time claude writes in a transcript, for unix time `at`.
+    fn stamp(at: i64) -> String {
+        let (y, m, d) = kennel::text::civil_from_days(at.div_euclid(86_400));
+        let s = at.rem_euclid(86_400);
+        format!(
+            "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.000Z",
+            s / 3600,
+            s % 3600 / 60,
+            s % 60
+        )
+    }
+
+    // One claude reply, message `id`, at `at`, that took `input` tokens.
+    fn line(id: &str, at: i64, input: u64) -> String {
+        format!(
+            r#"{{"type":"assistant","timestamp":"{}","message":{{"id":"{id}","model":"claude-sonnet-4-5","usage":{{"input_tokens":{input},"output_tokens":0}}}}}}"#,
+            stamp(at)
+        ) + "\n"
+    }
+
+    // Kennel starts again while tab 7 runs C, which it /cleared into from
+    // B and B from A, and tab 8 runs D in the same project. The look back
+    // (earlier_in_window, then take_found, as look_back does) gives tab 7
+    // B, which spent in the window, so its share after the restart is what
+    // it was before and its brake trips at it; A spent only before the
+    // window, and counts for nobody.
+    #[test]
+    fn after_a_restart_a_cleared_tab_keeps_its_share_and_its_brake() {
+        let home = tempfile::tempdir().unwrap();
+        let now = kennel::share::now();
+        let claude = home.path().join(".claude");
+        let dir = claude.join("projects/-home-me-proj");
+        std::fs::create_dir_all(&dir).unwrap();
+        let cont = |old: &str, new: &str| {
+            format!(
+                r#"{{"type":"continued-in","sessionId":"{old}","continuedInSessionId":"{new}"}}"#
+            ) + "\n"
+        };
+        let d = "dddddddd-0000-4000-8000-000000000004";
+        for (id, text, ago) in [
+            (A, line("m1", now - 6 * 3600, 5000) + &cont(A, B), 6 * 3600),
+            (B, line("m2", now - 3600, 300) + &cont(B, C), 3600),
+            (C, line("m3", now - 60, 100), 60),
+            (d, line("m4", now - 60, 600), 60),
+        ] {
+            let path = dir.join(format!("{id}.jsonl"));
+            std::fs::write(&path, text).unwrap();
+            let at = std::time::UNIX_EPOCH + Duration::from_secs((now - ago) as u64);
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(at).unwrap();
+        }
+        let roots = kennel::launch::Roots::home(home.path());
+        let mut ran: HashMap<u64, Vec<String>> =
+            HashMap::from([(7, vec![C.to_string()]), (8, vec![d.to_string()])]);
+        let share_of = |ran: &HashMap<u64, Vec<String>>| {
+            let ask = Ask {
+                root: claude.clone(),
+                provider: Provider::Claude,
+                start: now - FIVE_HOURS,
+                tabs: vec![(7, ran[&7].clone()), (8, ran[&8].clone())],
+                loops: HashSet::new(),
+            };
+            let found = read(&Mutex::default(), &Mutex::default(), vec![ask], now);
+            let spent = found[0].tabs.iter().find(|t| t.0 == 7).unwrap().1.unwrap();
+            // The account says 50% of its window is used.
+            kennel::share::share(spent, found[0].total, 50.)
+        };
+        // Without the look back, tab 7 counts only C: 100 of 1000.
+        assert_eq!(share_of(&ran), Some(5.));
+        let looks = vec![
+            (7, roots.clone(), C.to_string()),
+            (8, roots.clone(), d.to_string()),
+        ];
+        let found = earlier_in_window(looks, now);
+        assert_eq!(found, [(7, vec![B.to_string()]), (8, vec![])]);
+        // A tab closed while the look ran gets nothing.
+        take_found(&mut ran, found.clone(), |id| id != 7);
+        assert_eq!(ran[&7], [C]);
+        take_found(&mut ran, found, |_| true);
+        assert_eq!(ran[&7], [B, C]);
+        // B and C: 400 of 1000, of the 50% used.
+        let share = share_of(&ran);
+        assert_eq!(share, Some(20.));
+        let brake = Some((15, Why::Tab));
+        assert!(crate::brake::over_share(share, brake).is_some());
+        assert!(crate::brake::over_share(Some(5.), brake).is_none());
+        assert_eq!(ran[&8], [d]);
+    }
+
     #[test]
     fn a_tab_that_moved_to_a_new_session_counts_both() {
         let tmp = tempfile::tempdir().unwrap();
         let now = kennel::share::now();
-        let stamp = |at: i64| {
-            let (y, m, d) = kennel::text::civil_from_days(at.div_euclid(86_400));
-            let s = at.rem_euclid(86_400);
-            format!(
-                "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.000Z",
-                s / 3600,
-                s % 3600 / 60,
-                s % 60
-            )
-        };
-        let line = |id: &str, at: i64, input: u64| {
-            format!(
-                r#"{{"type":"assistant","timestamp":"{}","message":{{"id":"{id}","model":"claude-sonnet-4-5","usage":{{"input_tokens":{input},"output_tokens":0}}}}}}"#,
-                stamp(at)
-            ) + "\n"
-        };
         let (old, new) = (
             "5e550000-0000-4000-8000-0000000000a1",
             "5e550000-0000-4000-8000-0000000000a2",

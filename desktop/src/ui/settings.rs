@@ -181,6 +181,7 @@ enum Setting {
     KeepScreens,
     Editor,
     PlainClick,
+    ProgramCopy,
     OptionAsMeta,
     PickUp,
     Elsewhere,
@@ -393,6 +394,13 @@ const ENTRIES: &[Entry] = &[
         keywords: "links url browser open click cmd ctrl hyperlink path mouse",
     },
     Entry {
+        setting: Setting::ProgramCopy,
+        section: Section::Tabs,
+        label: "Let programs copy to the clipboard",
+        description: "What vim, tmux or codex copy, also over ssh, lands on the clipboard. They can't read it",
+        keywords: "clipboard copy yank osc 52 ssh vim nvim tmux paste",
+    },
+    Entry {
         setting: Setting::Sets,
         section: Section::Tabs,
         label: "Project sets",
@@ -469,7 +477,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::AwayAfter,
         section: Section::Background,
         label: "You're away after",
-        description: "No key or click in kennel for this long, or a locked screen where kennel can tell",
+        description: "No key or click for this long, in kennel or on a Mac in any app, or a locked screen where kennel can tell",
         keywords: "away idle brake overnight lock screen",
     },
     Entry {
@@ -504,8 +512,8 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::UndoExclude,
         section: Section::Undo,
         label: "Leave out",
-        description: "Patterns like a .gitignore's, with commas between. What the folder's own .gitignore leaves out, .git and files over 50 MB are never copied",
-        keywords: "undo exclude ignore gitignore pattern node_modules build",
+        description: "Patterns like a .gitignore's, with commas between. What the folder's own .gitignore leaves out, .git and files over 50 MB are never copied. Slide decks saved as .key on a Mac match *.key, so take it off to keep them",
+        keywords: "undo exclude ignore gitignore pattern node_modules build keys ssh pem slides presentation",
     },
     Entry {
         setting: Setting::UndoCovers,
@@ -1187,6 +1195,7 @@ impl Workspace {
                 self.prefs.plain_click = !self.prefs.plain_click;
                 cx.set_global(crate::terminal::PlainClick(self.prefs.plain_click));
             }
+            "program-copy" => self.prefs.program_copy = !self.prefs.program_copy,
             "undo" => {
                 self.prefs.undo = !self.prefs.undo;
                 self.sync_keeping(cx);
@@ -1896,6 +1905,10 @@ impl Workspace {
             Setting::PlainClick => {
                 let on = self.prefs.plain_click;
                 knob(self, "plain-click", on)
+            }
+            Setting::ProgramCopy => {
+                let on = self.prefs.program_copy;
+                knob(self, "program-copy", on)
             }
             Setting::OptionAsMeta => {
                 let now = self.prefs.option_as_meta;

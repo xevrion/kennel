@@ -112,6 +112,10 @@ pub struct Toast {
     act: Option<Act>,
     serial: u64,
     hovered: bool,
+    // Held around the toast, so the keys on its action or close button
+    // hold it as the pointer does (render_toasts notes `focused`).
+    focus: FocusHandle,
+    focused: bool,
     // On its way out: drawn while it fades, but it takes no clicks.
     leaving: bool,
     _dismiss: Task<()>,
@@ -134,6 +138,28 @@ impl Toast {
     fn holds(&self) -> bool {
         self.act.is_some() || self.note == Note::Error
     }
+
+    fn goes_on_its_own(&self) -> bool {
+        times_out(self.hovered, self.focused, self.leaving, self.stays())
+    }
+}
+
+// Whether a toast's timer may send it away: not under the pointer, not
+// holding the keys (an Undo you tabbed to is still there when you press
+// it), not already going and not one that stays.
+fn times_out(hovered: bool, focused: bool, leaving: bool, stays: bool) -> bool {
+    !hovered && !focused && !leaving && !stays
+}
+
+// A frame's look at whether a toast holds the keys (`focused`), noted in
+// its `was`. True when its timer starts over: the keys just left a toast
+// that is neither under the pointer nor already going.
+fn keys_moved(was: &mut bool, focused: bool, leaving: bool, hovered: bool) -> bool {
+    if focused == *was {
+        return false;
+    }
+    *was = focused;
+    !focused && !leaving && !hovered
 }
 
 // What pushed_out needs to know of a toast on screen.
@@ -244,6 +270,8 @@ impl Workspace {
             act,
             serial,
             hovered: false,
+            focus: cx.focus_handle(),
+            focused: false,
             leaving: false,
             _dismiss: dismiss_later(serial, note, cx),
             copied: None,
@@ -295,7 +323,7 @@ impl Workspace {
             return;
         }
         for toast in &mut self.toasts.list {
-            if !toast.leaving && !toast.hovered {
+            if !toast.leaving && !toast.hovered && !toast.focused {
                 toast._dismiss = dismiss_later(toast.serial, toast.note, cx);
             }
         }
@@ -314,6 +342,17 @@ impl Workspace {
         let newest = self.toasts.list.iter().rev().find(|t| !t.leaving);
         if let Some(serial) = newest.map(|t| t.serial) {
             self.copy_toast(serial, cx);
+        }
+    }
+
+    // KENNEL_DEMO's toast-focus: the keys on the newest toast's first
+    // button, as tab would put them, so a screenshot after SHOW_FOR shows
+    // it still there.
+    #[cfg(debug_assertions)]
+    pub(super) fn focus_newest_toast(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(toast) = self.toasts.list.iter().rev().find(|t| !t.leaving) {
+            window.focus(&toast.focus, cx);
+            window.focus_next(cx);
         }
     }
 
@@ -431,6 +470,7 @@ impl Workspace {
             return None;
         }
         self.place_toasts(window, cx);
+        self.note_toast_focus(window, cx);
         let toasts: Vec<AnyElement> = self
             .toasts
             .list
@@ -462,6 +502,18 @@ impl Workspace {
                     }
                 }),
         )
+    }
+
+    // Which toast holds the keys, read as each frame is drawn (a focus
+    // change draws one). A toast the keys just left gets its full time
+    // again, as one the pointer just left does.
+    fn note_toast_focus(&mut self, window: &Window, cx: &mut Context<Workspace>) {
+        for toast in &mut self.toasts.list {
+            let focused = toast.focus.contains_focused(window, cx);
+            if keys_moved(&mut toast.focused, focused, toast.leaving, toast.hovered) {
+                toast._dismiss = dismiss_later(toast.serial, toast.note, cx);
+            }
+        }
     }
 
     // Each toast's slot: the newest lowest, each one above standing on the
@@ -660,6 +712,10 @@ fn render_toast(
         // The toast itself is no button: clicking its text to read it, or
         // a path, keeps it. The close button, the action and the timer let
         // it go.
+        // Tracked only to know when the keys are inside it. A press on its
+        // text keeps the keys where they were instead of taking them.
+        .track_focus(&toast.focus)
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
         .when(!toast.leaving, |el| {
             el.occlude()
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -695,8 +751,9 @@ fn split(text: &str, error: bool) -> (&str, Option<&str>) {
     }
 }
 
-// Hovering the toast holds it, and so does the window being in the
-// background; leaving, or coming back (hold_toasts), starts the clock again.
+// Hovering the toast or holding the keys on its buttons holds it, and so
+// does the window being in the background; leaving, taking the keys away
+// or coming back (hold_toasts) starts the clock again.
 // A toast that stays (Toast::stays) never goes on its own.
 fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<()> {
     let wait = if matches!(note, Note::Error | Note::Away | Note::Warn) {
@@ -712,7 +769,7 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
                     .toasts
                     .list
                     .iter()
-                    .any(|t| t.serial == serial && !t.hovered && !t.leaving && !t.stays());
+                    .any(|t| t.serial == serial && t.goes_on_its_own());
             if still {
                 this.dismiss_toast(serial, cx);
             }
@@ -722,7 +779,36 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
 
 #[cfg(test)]
 mod tests {
-    use super::{Act, Note, Showing, merges, pushed_out, split};
+    use super::{Act, Note, Showing, keys_moved, merges, pushed_out, split, times_out};
+
+    // What note_toast_focus does with each frame's look at the keys: the
+    // toast holds them until they leave, and only then does its clock
+    // start again, unless the pointer still holds it or it is going.
+    #[test]
+    fn a_toast_notes_the_keys_arriving_and_starts_over_when_they_leave() {
+        let mut focused = false;
+        assert!(!keys_moved(&mut focused, true, false, false));
+        assert!(focused && !times_out(false, focused, false, false));
+        assert!(!keys_moved(&mut focused, true, false, false));
+        assert!(keys_moved(&mut focused, false, false, false));
+        assert!(!focused && times_out(false, focused, false, false));
+        assert!(!keys_moved(&mut focused, false, false, false));
+        for (leaving, hovered) in [(true, false), (false, true)] {
+            let mut focused = true;
+            assert!(!keys_moved(&mut focused, false, leaving, hovered));
+            assert!(!focused);
+        }
+    }
+
+    #[test]
+    fn a_toast_holding_the_keys_never_times_out() {
+        // (hovered, focused, leaving, stays)
+        assert!(times_out(false, false, false, false));
+        assert!(!times_out(false, true, false, false));
+        assert!(!times_out(true, false, false, false));
+        assert!(!times_out(false, false, true, false));
+        assert!(!times_out(false, false, false, true));
+    }
 
     #[test]
     fn passing_word_never_replaces_an_offer_to_continue_elsewhere() {

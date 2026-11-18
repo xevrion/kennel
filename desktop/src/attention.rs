@@ -6,8 +6,9 @@
 // ui/snooze.rs draw it.
 
 use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use kennel::state::Snooze;
 use kennel::term::Activity;
 
 use crate::brake::Why;
@@ -301,9 +302,10 @@ struct Wait {
 }
 
 // The reminders for tabs that have waited on you a while, and the tabs you
-// snoozed. Kept in memory only, so a restart clears every snooze. The app
-// sets one timer for `next_deadline` (ui/snooze.rs), and none while no tab
-// waits or is snoozed for a time.
+// snoozed. The snoozes are saved in tabs.json (`kept` and `restore`), so a
+// restart keeps them; the waits start over. The app sets one timer for
+// `next_deadline` (ui/snooze.rs), and none while no tab waits or is
+// snoozed for a time.
 #[derive(Default)]
 pub struct Nudges {
     // How long a tab waits before its reminder; None is off.
@@ -344,6 +346,41 @@ impl Nudges {
     // Returns whether the tab was snoozed.
     pub fn unsnooze(&mut self, tab: u64) -> bool {
         self.snoozed.remove(&tab).is_some()
+    }
+
+    // The tab's snooze as tabs.json keeps it: none once it ended. Seconds
+    // round up, so a snooze read back never ends before its toast said.
+    pub fn kept(&self, tab: u64, now: SystemTime) -> Snooze {
+        match self.snoozed(tab, now) {
+            Some(Until::At(at)) => {
+                let since = at.duration_since(UNIX_EPOCH).unwrap_or_default();
+                let secs = since.as_secs() + u64::from(since.subsec_nanos() > 0);
+                Snooze {
+                    until: i64::try_from(secs).ok(),
+                    until_opened: false,
+                }
+            }
+            Some(Until::Opened) => Snooze {
+                until: None,
+                until_opened: true,
+            },
+            None => Snooze::default(),
+        }
+    }
+
+    // A snooze tabs.json kept from the last run, unless it ended while
+    // kennel was closed.
+    pub fn restore(&mut self, tab: u64, kept: Snooze, now: SystemTime) {
+        let at = kept
+            .until
+            .and_then(|secs| u64::try_from(secs).ok())
+            .and_then(|secs| UNIX_EPOCH.checked_add(Duration::from_secs(secs)));
+        let until = match at {
+            Some(at) if at > now => Until::At(at),
+            _ if kept.until_opened => Until::Opened,
+            _ => return,
+        };
+        self.snoozed.insert(tab, until);
     }
 
     // You switched to the tab, which ends a snooze until you did. You have

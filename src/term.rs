@@ -8,7 +8,7 @@ use alacritty_terminal::index::{Column, Direction, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::search::{RegexIter, RegexSearch};
-use alacritty_terminal::term::{Config, RenderableContent, Term, TermMode};
+use alacritty_terminal::term::{ClipboardType, Config, Osc52, RenderableContent, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle, NamedColor, Processor};
 
 use crate::search::{self, Hit};
@@ -44,6 +44,30 @@ const DEFAULT_CELL_PX: (u16, u16) = (8, 16);
 // looking for them in what the program prints again (see Hold).
 const MARK_LINES: usize = 3;
 const HOLD_FOR: Duration = Duration::from_secs(2);
+
+// The most text a program may put on the clipboard at once (OSC 52). More
+// than this is a program gone wrong, not a yank, and is left out.
+pub const COPY_LIMIT: usize = 1024 * 1024;
+
+// What a program asked to put on the clipboard with OSC 52, as vim's "+y,
+// tmux and codex do, also over ssh. The desktop app writes it to the
+// clipboard when the setting allows (ui/tabs.rs).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProgramCopy {
+    Text(String),
+    // Over COPY_LIMIT, with its size in bytes.
+    TooLarge(usize),
+}
+
+impl ProgramCopy {
+    fn of(text: String) -> ProgramCopy {
+        if text.len() > COPY_LIMIT {
+            ProgramCopy::TooLarge(text.len())
+        } else {
+            ProgramCopy::Text(text)
+        }
+    }
+}
 
 #[derive(Clone)]
 struct Events(Sender<Event>);
@@ -113,6 +137,9 @@ pub struct Screen {
     // here, as alacritty parses them, so the BEL that ends an OSC string,
     // like a window title, is never taken for one.
     bells: usize,
+    // The last copy a program asked for since `take_copy` looked; one
+    // read's later copy replaces an earlier one, as the clipboard would.
+    copy: Option<ProgramCopy>,
 }
 
 // A program that redraws everything (claude does at times) clears the
@@ -134,8 +161,12 @@ impl Screen {
     pub fn new(cols: u16, rows: u16) -> Screen {
         let (cols, rows) = (cols.max(GRID_MIN_COLS), rows.max(GRID_MIN_ROWS));
         let (tx, events) = channel();
+        // Programs may write the clipboard but never read it: a read would
+        // hand whatever you copied last, a password even, to any program
+        // in any tab, or to a machine at the other end of ssh.
         let config = Config {
             scrolling_history: SCROLLBACK,
+            osc52: Osc52::OnlyCopy,
             ..Config::default()
         };
         let term = Term::new(config, &size(cols, rows), Events(tx));
@@ -149,11 +180,16 @@ impl Screen {
             hold: None,
             scrollback: SCROLLBACK,
             bells: 0,
+            copy: None,
         }
     }
 
     pub fn take_bells(&mut self) -> usize {
         std::mem::take(&mut self.bells)
+    }
+
+    pub fn take_copy(&mut self) -> Option<ProgramCopy> {
+        self.copy.take()
     }
 
     pub fn feed(&mut self, bytes: &[u8], colors: &Colors) -> Vec<u8> {
@@ -186,6 +222,11 @@ impl Screen {
                     reply.extend_from_slice(format(size).as_bytes());
                 }
                 Event::Bell => self.bells += 1,
+                // The primary selection ('p' or 's') is left alone: it is
+                // what you last selected in kennel, for a middle click.
+                Event::ClipboardStore(ClipboardType::Clipboard, text) => {
+                    self.copy = Some(ProgramCopy::of(text))
+                }
                 _ => {}
             }
         }
@@ -1453,6 +1494,44 @@ mod tests {
         assert_eq!(s.take_bells(), 2);
         s.feed(b" in two\x07", &COLORS);
         assert_eq!(s.take_bells(), 0);
+    }
+
+    #[test]
+    fn a_program_can_copy_to_the_clipboard_but_never_read_it() {
+        let mut s = Screen::new(20, 2);
+        // "hello", as vim's "+y and tmux send it; no clipboard named is
+        // the clipboard.
+        s.feed(b"\x1b]52;c;aGVsbG8=\x07", &COLORS);
+        assert_eq!(s.take_copy(), Some(ProgramCopy::Text("hello".into())));
+        assert_eq!(s.take_copy(), None);
+        s.feed(b"\x1b]52;;aGk=\x1b\\", &COLORS);
+        assert_eq!(s.take_copy(), Some(ProgramCopy::Text("hi".into())));
+        // Cut between reads, the later of two copies wins.
+        s.feed(b"\x1b]52;c;aGVs", &COLORS);
+        s.feed(b"bG8=\x07\x1b]52;c;aGk=\x07", &COLORS);
+        assert_eq!(s.take_copy(), Some(ProgramCopy::Text("hi".into())));
+        // The primary selection is kennel's own.
+        s.feed(b"\x1b]52;p;aGVsbG8=\x07", &COLORS);
+        assert_eq!(s.take_copy(), None);
+        // A request to read the clipboard gets no answer.
+        let reply = s.feed(b"\x1b]52;c;?\x07", &COLORS);
+        assert!(reply.is_empty(), "{reply:?}");
+        assert_eq!(s.take_copy(), None);
+    }
+
+    #[test]
+    fn a_copy_over_the_limit_is_left_out_with_its_size() {
+        let mut s = Screen::new(20, 2);
+        // "AAA" for every "QUFB": one group past the limit.
+        let groups = COPY_LIMIT / 3 + 1;
+        let osc = format!("\x1b]52;c;{}\x07", "QUFB".repeat(groups));
+        s.feed(osc.as_bytes(), &COLORS);
+        assert_eq!(s.take_copy(), Some(ProgramCopy::TooLarge(groups * 3)));
+        let fits = format!("\x1b]52;c;{}\x07", "QUFB".repeat(COPY_LIMIT / 3));
+        s.feed(fits.as_bytes(), &COLORS);
+        assert!(
+            matches!(s.take_copy(), Some(ProgramCopy::Text(t)) if t.len() == COPY_LIMIT / 3 * 3)
+        );
     }
 
     #[test]

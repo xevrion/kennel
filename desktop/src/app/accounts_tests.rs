@@ -31,7 +31,7 @@ fn spec(name: &str, cwd: &Path) -> TabSpec {
         not_run: None,
         workspace: None,
         pane: None,
-        ran_on: None,
+        account: None,
     }
 }
 
@@ -377,10 +377,7 @@ fn the_launch_check_never_starts_a_session_under_an_account_that_lacks_it() {
     let index = w.k.index_of(t).unwrap();
     // It starts on work, and remembers so.
     assert!(w.k.launch(index, false).is_some());
-    assert_eq!(
-        w.k.tabs[index].spec.ran_on.as_deref(),
-        Some("~/.claude-work")
-    );
+    assert_eq!(w.k.tabs[index].spec.account, Some(w.work_dir()));
     w.k.tabs[index].account = None;
 
     // Work goes back to default with nothing pointing to work any more:
@@ -390,25 +387,18 @@ fn the_launch_check_never_starts_a_session_under_an_account_that_lacks_it() {
     assert!(w.k.launch(index, false).is_none());
     let message = failed(&w.k, t).unwrap();
     assert!(message.contains("~/.claude-work"), "{message}");
-    // It is loose, so the variable would go on its workspace.
     assert!(
-        message.contains("or set CLAUDE_CONFIG_DIR=~/.claude-work on its workspace,"),
+        message.contains("Set CLAUDE_CONFIG_DIR=~/.claude-work on a workspace or folder"),
         "{message}"
     );
-    assert!(
-        message.contains("here it would run on default"),
-        "{message}"
-    );
-    assert_eq!(
-        w.k.tabs[index].spec.ran_on.as_deref(),
-        Some("~/.claude-work")
-    );
+    assert_eq!(w.k.tabs[index].moved.as_ref().unwrap().back, None);
+    assert_eq!(w.k.tabs[index].spec.account, Some(w.work_dir()));
 
     // Copied to the new account, it starts there and remembers that.
     transcript(&w.own_dir(), ID);
     w.k.tabs[index].status = Status::Sleeping;
     assert!(w.k.launch(index, false).is_some());
-    assert_eq!(w.k.tabs[index].spec.ran_on, None);
+    assert_eq!(w.k.tabs[index].spec.account, Some(w.own_dir()));
     w.k.tabs[index].account = None;
 
     // A new session starts as before, wherever.
@@ -417,47 +407,42 @@ fn the_launch_check_never_starts_a_session_under_an_account_that_lacks_it() {
 }
 
 #[test]
-fn a_tab_from_before_ran_on_is_looked_for_under_every_account() {
+fn a_tab_that_never_recorded_its_account_is_looked_for_under_every_account() {
     let mut w = world();
     let cwd = w.cwd.clone();
     transcript(&w.own_dir(), ID);
     let t = claude(&mut w.k, "t", &cwd, Some(ID), None);
     let index = w.k.index_of(t).unwrap();
-    // No ran_on, and its session is on kennel's own account, which Work's
-    // isn't: it fails rather than start empty on work.
+    // No account, and its session is on kennel's own, which Work's isn't:
+    // it fails rather than start empty on work, with Main as the way back.
     assert!(w.k.launch(index, false).is_none());
     let message = failed(&w.k, t).unwrap();
-    assert!(message.contains("on the default account"), "{message}");
-    // The default account is the empty variable kennel writes itself,
-    // never ~/.claude written out, which claude would take for another
-    // login.
-    assert!(
-        message.contains("or set CLAUDE_CONFIG_DIR= with nothing after it on its workspace,"),
-        "{message}"
-    );
-    assert!(!message.contains("CLAUDE_CONFIG_DIR=~"), "{message}");
-    // In a folder, the advice names the folder.
-    let api = w.k.new_folder("api");
-    let f = claude(&mut w.k, "f", &cwd, Some(ID), Some(&api));
+    assert!(message.contains("Move the tab back to Main"), "{message}");
+    assert!(w.k.move_back(t));
+    assert_eq!(w.k.space, 0);
+    assert!(w.k.launch(w.k.index_of(t).unwrap(), false).is_some());
+    // With no place on the default account left, the advice is the empty
+    // variable kennel writes itself, never ~/.claude written out, which
+    // claude would take for another login.
+    w.k.set_space_env(0, env(&[("CLAUDE_CONFIG_DIR", "~/.claude-x")]), "");
+    let f = claude(&mut w.k, "f", &cwd, Some(ID), None);
     let index = w.k.index_of(f).unwrap();
     assert!(w.k.launch(index, false).is_none());
     let message = failed(&w.k, f).unwrap();
     assert!(
-        message.contains("or set CLAUDE_CONFIG_DIR= with nothing after it on its folder,"),
+        message.contains("Set CLAUDE_CONFIG_DIR= with nothing after it on a workspace"),
         "{message}"
     );
+    assert!(!message.contains("CLAUDE_CONFIG_DIR=~"), "{message}");
     // One whose transcript is nowhere starts, as a new claude tab does.
     let n = claude(&mut w.k, "n", &cwd, Some(OTHER), None);
     let index = w.k.index_of(n).unwrap();
     assert!(w.k.launch(index, false).is_some());
-    assert_eq!(
-        w.k.tabs[index].spec.ran_on.as_deref(),
-        Some("~/.claude-work")
-    );
+    assert_eq!(w.k.tabs[index].spec.account, Some(w.home.join(".claude-x")));
 }
 
 #[test]
-fn ran_on_is_kept_for_a_second_account_only_and_saved() {
+fn a_tabs_account_is_kept_where_it_ran_and_saved() {
     let tmp = tempfile::tempdir().unwrap();
     let state = tmp.path().join("state");
     let home = tmp.path().join("home");
@@ -467,21 +452,16 @@ fn ran_on_is_kept_for_a_second_account_only_and_saved() {
     let (mut k, _) = Kennel::load(state.clone(), home.clone(), "/".into());
     let work = k.new_workspace("Work");
     k.set_space_env(work, env(&[("CLAUDE_CONFIG_DIR", "~/.claude-work")]), "");
-    // On kennel's own account: nothing to remember.
     let own = claude(&mut k, "own", &cwd, Some(ID), None);
     let i = k.index_of(own).unwrap();
     k.launch(i, true).unwrap();
-    assert_eq!(k.tabs[i].spec.ran_on, None);
-    // On a second one it is written, with ~ for home.
     k.switch_workspace(work);
     let second = claude(&mut k, "second", &cwd, Some(OTHER), None);
     let i = k.index_of(second).unwrap();
     k.launch(i, true).unwrap();
-    assert_eq!(k.tabs[i].spec.ran_on.as_deref(), Some("~/.claude-work"));
     // A shell and a custom agent never get one, there either.
     let s = k.insert(spec("sh", &cwd), None);
     k.launch(s, true).unwrap();
-    assert_eq!(k.tabs[s].spec.ran_on, None);
     k.add_agent(Agent {
         name: "helper".into(),
         command: "helper".into(),
@@ -494,19 +474,117 @@ fn ran_on_is_kept_for_a_second_account_only_and_saved() {
     custom.session = Some(ID.into());
     let c = k.insert(custom, None);
     assert!(k.launch(c, true).is_some());
-    assert_eq!(k.tabs[c].spec.ran_on, None);
     let ids = [own, second, k.tabs[s].id, k.tabs[c].id];
     // Saved and loaded again, each says what it said.
     k.save().unwrap();
-    let (back, _) = Kennel::load(state, home, "/".into());
-    let ran_on = |k: &Kennel| -> Vec<Option<String>> {
+    let (back, _) = Kennel::load(state, home.clone(), "/".into());
+    let account = |k: &Kennel| -> Vec<Option<PathBuf>> {
         (ids.iter())
-            .map(|&id| k.by_id(id).unwrap().spec.ran_on.clone())
+            .map(|&id| k.by_id(id).unwrap().spec.account.clone())
             .collect()
     };
-    let expected = vec![None, Some("~/.claude-work".to_string()), None, None];
-    assert_eq!(ran_on(&k), expected);
-    assert_eq!(ran_on(&back), expected);
+    let expected = vec![
+        Some(home.join(".claude")),
+        Some(home.join(".claude-work")),
+        None,
+        None,
+    ];
+    assert_eq!(account(&k), expected);
+    assert_eq!(account(&back), expected);
+}
+
+// A tab that failed because its workspace went back to default, its
+// session still on work: following its advice from the workspace's own
+// account list asks nothing and keeps nothing on default for it, and it
+// starts. Before, it counted as on default by where it sat, and "Change
+// account" put it in a new default folder that failed again.
+#[test]
+fn the_failed_tabs_advice_works_from_the_workspaces_account_list() {
+    let mut w = world();
+    let cwd = w.cwd.clone();
+    transcript(&w.work_dir(), ID);
+    let t = claude(&mut w.k, "t", &cwd, Some(ID), None);
+    let index = w.k.index_of(t).unwrap();
+    assert!(w.k.launch(index, false).is_some());
+    w.k.tabs[index].stop();
+    w.k.tabs[index].status = Status::Sleeping;
+    w.k.set_space_env(w.work, BTreeMap::new(), "");
+    assert!(w.k.launch(index, false).is_none());
+    // Its account is the one its session is on, not where it sits.
+    let tab = w.k.by_id(t).unwrap();
+    assert_eq!(w.k.session_dir(tab), Some(w.work_dir()));
+    assert_eq!(w.k.on_account(tab), None);
+    // Nothing else is asked about it either: it is off already.
+    let other = w.k.new_folder("other");
+    let shifts =
+        w.k.account_shifts(|k| k.set_folder_env(&other, env(&[("X", "1")])));
+    assert!(shifts.is_empty(), "{shifts:?}");
+    assert_eq!(w.k.account_moves(index, Some(&other)), None);
+    // Back on work, from the list: no keep, and it wakes there.
+    let pick = (w.k.accounts_to_pick().into_iter())
+        .find(|(p, _)| matches!(p, Pick::Account(r) if r.claude == w.work_dir()));
+    let pick = match pick {
+        Some((pick, _)) => pick,
+        // Nothing lists work any more; the dialog's text is the same change.
+        None => Pick::Account(Roots {
+            claude: w.work_dir(),
+            ..Roots::new(&w.home, &[])
+        }),
+    };
+    let space_env = w.k.space_env_with(w.work, &pick);
+    let keeps = {
+        let (e, space) = (space_env.clone(), w.work);
+        w.k.keeps_for(move |k| k.set_space_env(space, e, ""))
+    };
+    assert!(keeps.is_empty(), "{keeps:?}");
+    w.k.set_space_env(w.work, space_env, "");
+    let index = w.k.index_of(t).unwrap();
+    w.k.tabs[index].status = Status::Sleeping;
+    assert_eq!(w.k.launch(index, false).unwrap().args, ["--resume", ID]);
+}
+
+// Opened from the picker where no place has its account: the tab knows
+// the account its session is on, so it fails with the way back instead of
+// starting an empty session under the same id.
+#[test]
+fn a_session_opened_where_no_place_has_its_account_never_starts_empty() {
+    let mut w = world();
+    let old = w.home.join(".claude-old");
+    transcript(&old, ID);
+    let mut s = session(Provider::Claude, &old.to_string_lossy());
+    s.cwd = w.cwd.clone();
+    let added = w.k.bring_back(std::slice::from_ref(&s));
+    let tab = w.k.by_id(added[0]).unwrap();
+    assert_eq!(tab.spec.account, Some(old.clone()));
+    let index = w.k.index_of(added[0]).unwrap();
+    assert!(w.k.launch(index, false).is_none());
+    assert!(failed(&w.k, added[0]).unwrap().contains("~/.claude-old"));
+    // Forked, the copy waits for the same account.
+    let fork = w.k.fork(&s, None);
+    assert_eq!(w.k.tabs[fork].spec.account, Some(old.clone()));
+    let fork_id = w.k.tabs[fork].id;
+    assert!(w.k.launch(fork, false).is_none());
+    assert!(failed(&w.k, fork_id).unwrap().contains("~/.claude-old"));
+}
+
+// A tab that never recorded its account, in a place on default, whose
+// session is under another account kennel knows (a folder's): looked for
+// there first, so it fails with the way back.
+#[test]
+fn a_tab_with_no_account_whose_session_is_elsewhere_is_found_before_starting() {
+    let mut w = world();
+    let cwd = w.cwd.clone();
+    let old = w.home.join(".claude-old");
+    transcript(&old, ID);
+    w.k.switch_workspace(0);
+    let folder = w.k.new_folder("old");
+    w.k.set_folder_env(&folder, env(&[("CLAUDE_CONFIG_DIR", "~/.claude-old")]));
+    let t = claude(&mut w.k, "t", &cwd, Some(ID), None);
+    let index = w.k.index_of(t).unwrap();
+    assert!(w.k.launch(index, false).is_none());
+    let moved = w.k.tabs[index].moved.clone().unwrap();
+    assert_eq!(moved.account, old);
+    assert_eq!(moved.back.and_then(|b| b.folder), Some(folder));
 }
 
 // The three changes that moved a tab's account without a word.
@@ -787,6 +865,7 @@ fn why_reads_a_workspaces_account_from_tabs_json() {
         folders: Vec::new(),
         workspaces: w.k.spaces.clone(),
         workspace: None,
+        snoozes: Vec::new(),
     };
     state::save(tmp.path(), &state).unwrap();
     let roots = crate::why::accounts_in(tmp.path(), &w.home);
@@ -902,4 +981,28 @@ fn a_keep_never_moves_another_tab_in_the_same_folder() {
             .env
             .contains_key("CLAUDE_CONFIG_DIR")
     );
+}
+
+// Dragged out of its folder with a shell, a claude tab whose folder gives
+// it work is the only one the question names; both move.
+#[test]
+fn a_drag_names_only_the_tabs_whose_account_changes() {
+    let mut w = world();
+    let cwd = w.cwd.clone();
+    w.k.switch_workspace(0);
+    let job = w.k.new_folder("job");
+    w.k.set_folder_env(&job, env(&[("CLAUDE_CONFIG_DIR", "~/.claude-work")]));
+    let c = claude(&mut w.k, "c", &cwd, Some(ID), Some(&job));
+    let mut sh = spec("sh", &cwd);
+    sh.folder = Some(job.clone());
+    let sh = {
+        let index = w.k.insert(sh, None);
+        w.k.tabs[index].id
+    };
+    let loose = Group::Loose(None);
+    assert_eq!(
+        w.k.place_leaves_account(&[c, sh], &loose),
+        Some("CLAUDE_CONFIG_DIR")
+    );
+    assert_eq!(w.k.place_leavers(&[c, sh], &loose), [c]);
 }

@@ -132,6 +132,16 @@ const INLINE_FOLDERS: usize = 3;
 // The narrowest a menu is drawn, and a submenu.
 const MENU_WIDTH: f32 = 220.;
 const SUB_WIDTH: f32 = 180.;
+// The widest they grow to fit their lines, which cut off past it: an
+// earlier session's title and age would otherwise run the submenu off the
+// window (see sub_side).
+const MENU_MAX: f32 = 320.;
+const SUB_MAX: f32 = 360.;
+// The narrowest a submenu is squeezed to where neither side has room, so
+// it still reads, even if it then crosses the window's edge.
+const SUB_MIN: f32 = 120.;
+// Between the submenu and the window's edge.
+const SUB_CLEAR: f32 = 16.;
 // A separator: the hairline and 4 px above and below it.
 const SEPARATOR: f32 = 1. + 2. * S4;
 
@@ -534,7 +544,7 @@ fn move_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
 
 // Every folder of the workspace on screen, by its place in the folder
 // list, as the sidebar shows them.
-fn in_order(kennel: &Kennel) -> impl Iterator<Item = usize> {
+pub(super) fn in_order(kennel: &Kennel) -> impl Iterator<Item = usize> {
     let here = |i: &usize| {
         kennel::spaces::folder_space(&kennel.spaces, &kennel.folders, *i) == kennel.space
     };
@@ -986,8 +996,80 @@ pub(super) struct MenuLook {
     lines: Vec<Line>,
     // The submenu, beside the line that opened it.
     sub: Option<SubLook>,
-    // The submenu opens to the left when there is no room on the right.
+    // The submenu opens to the left when there is no room on the right,
+    // and is never wider than `sub_max` px, the room on the side it opens.
     flip: bool,
+    sub_max: f32,
+    // The lowest the submenu's bottom may reach, from the menu's top.
+    sub_bottom: f32,
+}
+
+// Which side the submenu opens on, and how wide it may be there. The menu
+// hangs from `x` px into a window `width` px wide, by its right edge when
+// `by_right`, and is pushed back inside the window to keep `clear` (left,
+// right) px from its edges (keep_clear). It is drawn from MENU_WIDTH to
+// MENU_MAX wide, so the room on each side is taken from the furthest that
+// side's edge can end up, and a submenu there fits however wide the menu
+// turns out. Never under SUB_MIN.
+fn sub_side(x: f32, by_right: bool, width: f32, clear: (f32, f32)) -> (bool, f32) {
+    let (clear_left, clear_right) = clear;
+    let inner = width - clear_right;
+    let edge = x.min(inner).max(clear_left);
+    let (left, right) = if by_right {
+        let left = (edge - MENU_MAX).max(clear_left);
+        (left, edge.max((clear_left + MENU_MAX).min(inner)))
+    } else {
+        let left = edge.min(inner - MENU_MAX).max(clear_left);
+        (left, (edge + MENU_MAX).min(inner))
+    };
+    let after = width - right - SUB_CLEAR;
+    let before = left - SUB_CLEAR;
+    if after >= SUB_MAX || after >= before {
+        (false, after.clamp(SUB_MIN, SUB_MAX))
+    } else {
+        (true, before.clamp(SUB_MIN, SUB_MAX))
+    }
+}
+
+// How tall a list of lines is, and the surface around it with the padding
+// and border popover_surface draws.
+fn lines_height(lines: &[Line]) -> f32 {
+    lines
+        .iter()
+        .map(|l| {
+            if l.item.is_some() {
+                H_MENU_ITEM
+            } else {
+                SEPARATOR
+            }
+        })
+        .sum()
+}
+
+fn surface_height(lines: &[Line]) -> f32 {
+    lines_height(lines) + 2. * S4 + 2.
+}
+
+// Where the menu's top ends up in a window `window` px tall: it hangs from
+// `y` by its top, or by its bottom when `by_bottom`, and is pushed back
+// inside to keep `clear` (top, bottom) px from the edges it runs past, as
+// snap_to_window_with_margin does.
+fn menu_top(y: f32, by_bottom: bool, height: f32, window: f32, clear: (f32, f32)) -> f32 {
+    let (clear_top, clear_bottom) = clear;
+    let mut top = if by_bottom { y - height } else { y };
+    if top + height > window {
+        top -= top + height - window + clear_bottom;
+    }
+    if top < 0. {
+        top = clear_top;
+    }
+    top
+}
+
+// Where the submenu's top sits from the menu's top: level with its line,
+// moved up when it would run past `bottom`, never above the menu's top.
+fn sub_top(level: f32, height: f32, bottom: f32) -> f32 {
+    level.min(bottom - height).max(0.)
 }
 
 #[derive(Clone)]
@@ -1476,13 +1558,11 @@ impl Workspace {
     }
 
     // What you would type in another terminal to get this session back,
-    // with the folder's variables in front.
+    // with the folder's variables, or the session's account, in front
+    // (Kennel::resume_elsewhere).
     fn resume_command(&self, index: usize) -> String {
         let spec = &self.kennel.tabs[index].spec;
-        let vars = self.kennel.vars(folders::Place::of(spec));
-        let Ok((launch, _)) =
-            launch::for_tab(spec, &self.kennel.agents, &vars, &self.kennel.home, false)
-        else {
+        let Some((vars, launch)) = self.kennel.resume_elsewhere(index) else {
             return String::new();
         };
         let mut words: Vec<String> = vars
@@ -1543,13 +1623,23 @@ impl Workspace {
             })
             .flatten();
         let sub_bounds = menu.sub_bounds.clone();
-        // From the menu's left edge; one hanging by its right edge is at
-        // least MENU_WIDTH wide.
-        let left = match menu.anchor {
-            Anchor::TopRight => menu.position.x - px(MENU_WIDTH),
-            _ => menu.position.x,
-        };
-        let room = window.viewport_size().width - left;
+        let viewport = window.viewport_size();
+        let clear = keep_clear(window);
+        let (flip, sub_max) = sub_side(
+            f32::from(menu.position.x),
+            matches!(menu.anchor, Anchor::TopRight | Anchor::BottomRight),
+            f32::from(viewport.width),
+            (f32::from(clear.left), f32::from(clear.right)),
+        );
+        let window_height = f32::from(viewport.height);
+        let top = menu_top(
+            f32::from(menu.position.y),
+            matches!(menu.anchor, Anchor::BottomLeft | Anchor::BottomRight),
+            surface_height(&main),
+            window_height,
+            (f32::from(clear.top), f32::from(clear.bottom)),
+        );
+        let sub_bottom = window_height - f32::from(clear.bottom) - top;
         let sub_of = menu.sub_of;
         let (position, anchor) = (menu.position, menu.anchor);
         self.fx.popover.turn(true, calm);
@@ -1562,7 +1652,9 @@ impl Workspace {
             anchor,
             lines: main,
             sub,
-            flip: room < px(MENU_WIDTH + SUB_WIDTH + 16.),
+            flip,
+            sub_max,
+            sub_bottom,
         };
         self.popover_out = Some(Leaving::Menu(look.clone()));
         let presence = self.fx.popover;
@@ -1727,17 +1819,10 @@ fn draw_menu(
         .map(|(i, line)| draw_line(i, line, false, opened, t, cx.as_deref_mut()))
         .collect();
     let sub = look.sub.as_ref().map(|sub| {
-        // Lined up so its first folder sits level with "move to".
-        let top: f32 = look.lines[..sub.at]
-            .iter()
-            .map(|l| {
-                if l.item.is_some() {
-                    H_MENU_ITEM
-                } else {
-                    SEPARATOR
-                }
-            })
-            .sum();
+        // Lined up so its first folder sits level with "move to", unless
+        // that would run it off the window's bottom.
+        let height = surface_height(&sub.lines);
+        let top = sub_top(lines_height(&look.lines[..sub.at]), height, look.sub_bottom);
         let rows: Vec<AnyElement> = sub
             .lines
             .iter()
@@ -1748,7 +1833,8 @@ fn draw_menu(
             })
             .collect();
         let surface = popover_surface(t)
-            .min_w(px(SUB_WIDTH))
+            .min_w(px(SUB_WIDTH.min(look.sub_max)))
+            .max_w(px(look.sub_max))
             .when(sub.opacity < 1., |el| el.opacity(sub.opacity))
             .children(rows);
         // On its way in it is drawn `offset` px over toward the menu.
@@ -1762,7 +1848,12 @@ fn draw_menu(
     });
     div()
         .relative()
-        .child(popover_surface(t).min_w(px(MENU_WIDTH)).children(main))
+        .child(
+            popover_surface(t)
+                .min_w(px(MENU_WIDTH))
+                .max_w(px(MENU_MAX))
+                .children(main),
+        )
         .children(sub)
         .when_some(sub_bounds, |el, bounds| {
             el.occlude()
@@ -1954,11 +2045,87 @@ mod tests {
     use gpui_kit::{Edges, point, px};
 
     use super::{
-        Branches, Entry, Item, Kennel, Menu, clear_of, in_triangle, lines, next_usable, quote,
-        tab_entries,
+        Branches, Entry, Item, Kennel, MENU_MAX, MENU_WIDTH, Menu, SUB_CLEAR, SUB_MAX, SUB_MIN,
+        clear_of, in_triangle, lines, menu_top, next_usable, quote, sub_side, sub_top, tab_entries,
     };
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
+
+    #[test]
+    fn a_submenu_always_fits_in_the_window() {
+        let clear = (8., 8.);
+        // Where the menu ends up once drawn `w` wide and pushed back inside
+        // the window, as snap_to_window_with_margin does.
+        let placed = |x: f32, by_right: bool, w: f32, width: f32| {
+            let left = if by_right { x - w } else { x };
+            let left = left.min(width - clear.1 - w).max(clear.0);
+            (left, left + w)
+        };
+        // Half a 1366 px screen, the 640 px narrowest window, and a wide
+        // one; menus hanging by either edge, right up to the window's.
+        for width in [640., 683., 1366.] {
+            for x in [0., 40., 200., 330., 600., width - 40., width] {
+                for by_right in [false, true] {
+                    let (flip, max) = sub_side(x, by_right, width, clear);
+                    assert!((SUB_MIN..=SUB_MAX).contains(&max));
+                    for w in [MENU_WIDTH, 270., MENU_MAX] {
+                        let (left, right) = placed(x, by_right, w, width);
+                        let fits = if flip {
+                            left - max >= SUB_CLEAR - 0.01
+                        } else {
+                            right + max <= width - SUB_CLEAR + 0.01
+                        };
+                        assert!(fits || max == SUB_MIN, "{x} {by_right} {w} {width}");
+                    }
+                }
+            }
+        }
+        // A tab's menu at x 600 in half a 1366 px screen: no room for the
+        // earlier sessions on the right, so it opens left.
+        assert!(sub_side(600., false, 683., clear).0);
+        assert_eq!(sub_side(100., false, 1366., clear), (false, SUB_MAX));
+        // A menu hanging by its right edge near the window's left one is
+        // pushed right, and the room on the right is counted from there.
+        let (flip, max) = sub_side(40., true, 683., clear);
+        assert!(!flip);
+        assert!(clear.0 + MENU_MAX + max <= 683. - SUB_CLEAR + 0.01);
+        // Too little room on either side: still a submenu to read.
+        assert_eq!(sub_side(0., false, 200., clear).1, SUB_MIN);
+    }
+
+    // The submenu sits level with its line from where the menu's top
+    // really is: a menu hanging by its bottom, or pushed up off the
+    // window's bottom, starts higher than the point it hangs from.
+    #[test]
+    fn a_submenu_lines_up_with_its_line_however_the_menu_hangs() {
+        let clear = (8., 8.);
+        // Hanging by its top, room to spare: where it was asked.
+        assert_eq!(menu_top(100., false, 200., 800., clear), 100.);
+        // By its bottom: its height above the point.
+        assert_eq!(menu_top(500., true, 200., 800., clear), 300.);
+        // Run past the window's bottom: pushed up to keep clear of it.
+        assert_eq!(menu_top(700., false, 200., 800., clear), 800. - 8. - 200.);
+        // Above the top: down to keep clear of it.
+        assert_eq!(menu_top(100., true, 200., 800., clear), 8.);
+        // So for a menu pushed up to 592, a submenu for a line near its top
+        // sits level with that line, and one for a line near its bottom
+        // moves up only as far as the window's bottom makes it.
+        let top = menu_top(700., false, 200., 800., clear);
+        let bottom = 800. - clear.1 - top;
+        assert_eq!(sub_top(40., 100., bottom), 40.);
+        assert_eq!(sub_top(150., 100., bottom), 100.);
+        assert_eq!(top + 100. + 100., 800. - clear.1);
+        // Measured from the point it was asked for instead, as it was, the
+        // submenu would have been pushed to the menu's very top.
+        assert_eq!(sub_top(40., 100., 800. - clear.1 - 700.), 0.);
+    }
+
+    #[test]
+    fn a_submenu_near_the_bottom_moves_up_to_fit() {
+        assert_eq!(sub_top(100., 200., 500.), 100.);
+        assert_eq!(sub_top(100., 200., 250.), 50.);
+        assert_eq!(sub_top(100., 400., 250.), 0.);
+    }
 
     #[test]
     fn a_menu_keeps_clear_of_the_frames_margin() {
@@ -1997,7 +2164,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
-            ran_on: None,
+            account: None,
         };
         kennel.insert(shell, None);
         let id = kennel.tabs[0].id;
@@ -2044,7 +2211,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
-            ran_on: None,
+            account: None,
         };
         kennel.insert(shell.clone(), None);
         kennel.insert(shell.clone(), None);
@@ -2090,7 +2257,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
-            ran_on: None,
+            account: None,
         };
         for s in [
             spec(Provider::Claude, None),

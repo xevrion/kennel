@@ -36,6 +36,8 @@ Requires:       libvulkan.so.1()(64bit)
 Requires:       libwayland-client.so.0()(64bit)
 Requires:       hicolor-icon-theme
 Recommends:     mesa-vulkan-drivers
+# The terminal's font; without it the grid takes another monospace family.
+Recommends:     jetbrains-mono-fonts
 
 %description
 kennel keeps every coding agent you run in one window, as a sidebar of named

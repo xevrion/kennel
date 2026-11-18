@@ -40,6 +40,42 @@ if (-not [Environment]::Is64BitOperatingSystem) { Fail "kennel needs 64-bit Wind
 if (Get-Process -Name "kennel-desktop" -ErrorAction SilentlyContinue) {
     Fail "kennel is running. Quit it first (the tray icon's menu, Quit kennel), then run this again."
 }
+# A tab's console host can outlive kennel for a moment, and it runs from
+# kennel's folder, so the old copy couldn't be moved while it does.
+$console = Get-Process -Name "OpenConsole" -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) }
+if ($console) { Fail "a tab of kennel's is still closing (OpenConsole.exe). Wait a moment, then run this again." }
+
+# A run that stopped halfway can leave the old copy aside as kennel.old-*.
+# If no whole copy is in its place, the newest one goes back now. None is
+# deleted here: the spares go only once a new copy is in place, below.
+$programs = Split-Path $dir
+function Test-Whole {
+    # A move that stopped partway, or a cleanup that couldn't delete a file
+    # still being scanned, can leave kennel-desktop.exe alone in $dir, so a
+    # whole install also has the ConPTY beside it.
+    (Test-Path (Join-Path $dir "kennel-desktop.exe")) -and
+        (Test-Path (Join-Path $dir "conpty.dll")) -and
+        (Test-Path (Join-Path $dir "x64\OpenConsole.exe"))
+}
+$aside = @(Get-ChildItem -Directory -Path $programs -Filter "kennel.old-*" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+if ($aside.Count -gt 0 -and -not (Test-Whole)) {
+    # A folder there that isn't whole is a half-made copy from a move that
+    # failed and couldn't be cleared, so it goes aside as kennel.half-*, to
+    # be deleted once a new copy is in place.
+    if (Test-Path $dir) {
+        try {
+            Rename-Item -Path $dir -NewName ("kennel.half-" + [Guid]::NewGuid())
+        } catch {
+            Fail "the last install stopped halfway and a file in $dir is in use: $_. Your old kennel is at $($aside[0].FullName)."
+        }
+    }
+    try {
+        Rename-Item -Path $aside[0].FullName -NewName (Split-Path $dir -Leaf)
+    } catch {
+        Fail "couldn't put your old kennel back from $($aside[0].FullName): $_. It is still there; run this again."
+    }
+}
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("kennel-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
@@ -66,10 +102,42 @@ try {
 
     Expand-Archive -Path "$tmp\$name" -DestinationPath "$tmp\app"
     if (-not (Test-Path "$tmp\app\kennel-desktop.exe")) { Fail "the download has no kennel-desktop.exe in it" }
-    # The old copy goes only once the new one is unpacked and whole.
-    if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
-    New-Item -ItemType Directory -Force -Path (Split-Path $dir) | Out-Null
-    Move-Item "$tmp\app" $dir
+    # The old copy is renamed aside, not deleted, so a file in use there
+    # stops the install before anything is lost, and a move that fails puts
+    # it back. It is deleted only once the new copy is in its place.
+    $old = Join-Path $programs ("kennel.old-" + [Guid]::NewGuid())
+    if (Test-Path $dir) {
+        try {
+            Rename-Item -Path $dir -NewName (Split-Path $old -Leaf)
+        } catch {
+            Fail "couldn't move the old kennel aside, a file in $dir is in use: $_. Nothing was deleted."
+        }
+    }
+    New-Item -ItemType Directory -Force -Path $programs | Out-Null
+    try {
+        Move-Item "$tmp\app" $dir
+    } catch {
+        $why = $_
+        # A move between drives copies, and can stop partway.
+        if (Test-Path $dir) { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue }
+        if (Test-Path $old) {
+            try {
+                Rename-Item -Path $old -NewName (Split-Path $dir -Leaf)
+            } catch {
+                # The half-made copy couldn't be cleared, so the old one
+                # can't go back yet; the next run of this puts it back.
+                Fail "couldn't put the new kennel in place: $why. Your old kennel is at $old; run this again to put it back."
+            }
+        }
+        Fail "couldn't put the new kennel in place: $why. Your old one is untouched."
+    }
+    if (Test-Path $old) { Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue }
+    # Old copies and half-made ones left by runs that stopped halfway go
+    # too, now that a whole new copy is in place.
+    Get-ChildItem -Directory -Path $programs -Filter "kennel.old-*" -ErrorAction SilentlyContinue |
+        ForEach-Object { Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue }
+    Get-ChildItem -Directory -Path $programs -Filter "kennel.half-*" -ErrorAction SilentlyContinue |
+        ForEach-Object { Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue }
     # Files from the internet carry a mark that makes Windows ask before
     # running them; this copy was checked against its SHA-256 above.
     Get-ChildItem -Recurse -File $dir | Unblock-File

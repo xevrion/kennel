@@ -77,6 +77,11 @@ pub use imp::run_then_shell;
 // `find_program_on` searches another PATH the same way, a tab's own say.
 pub use imp::{find_program, find_program_on, is_program, names_a_path};
 
+// Whether Git runs a hook file it finds (on Linux and macOS one with an
+// exec bit; on Windows any file), and the extension Git tries next when
+// the hook's own name isn't there ("" for none, ".exe" on Windows).
+pub use imp::{HOOK_EXTENSION, runs_as_hook};
+
 // Variables from the terminal kennel was started in that must not reach a
 // tab, on top of the ones every system shares (see launch.rs).
 pub use imp::{INHERITED_EXTRA, INHERITED_PREFIXES_EXTRA};

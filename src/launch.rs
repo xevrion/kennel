@@ -29,7 +29,10 @@ const META_LIMIT: u64 = 1024 * 1024;
 // which sets them again on the claude tabs it starts itself. An editor's
 // terminal names its window to claude (CLAUDE_CODE_SSE_PORT), which would
 // send every tab's diffs and selections to that window, and names itself
-// to the shell.
+// to the shell. The launcher's activation token (Wayland's
+// XDG_ACTIVATION_TOKEN, X11's DESKTOP_STARTUP_ID) was for kennel's own
+// window and is used up once it opens; a program in a tab that passed it on
+// would ask to come to the front with a stale one.
 const INHERITED: &[&str] = &[
     "TMUX",
     "TMUX_PANE",
@@ -47,10 +50,12 @@ const INHERITED: &[&str] = &[
     "CLAUDE_CODE_SESSION_ATTENDED",
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_CODE_SSE_PORT",
+    "DESKTOP_STARTUP_ID",
     "ENABLE_IDE_INTEGRATION",
     "KENNEL_TAB",
     "KENNEL_SOCKET",
     "TERMINAL_EMULATOR",
+    "XDG_ACTIVATION_TOKEN",
     "ZED_TERM",
 ];
 
@@ -413,12 +418,57 @@ pub fn resume(
     }
 }
 
+// Where a tab's saved claude or codex session is when the account its folder
+// gives it (`roots`) doesn't have it: the account it last ran under, then
+// any other kennel knows (`accounts`). Waking it under `roots` would start a
+// blank session there, for claude under the very same id, and leave the
+// conversation behind. None when the session is under `roots`, or nowhere.
+// A fork whose own transcript isn't written yet goes by the session it
+// copies (fork_pending), which has to be under the same account.
+pub fn moved_from(spec: &TabSpec, roots: &Roots, accounts: &[PathBuf]) -> Option<PathBuf> {
+    let id = spec.session.as_deref().filter(|id| is_session_id(id))?;
+    if spec.agent.is_some() {
+        return None;
+    }
+    let from = (spec.forked_from.as_deref()).filter(|_| spec.provider == Provider::Claude);
+    let here = roots.dir(spec.provider)?;
+    // Still where it ran: nothing to look for, and no rollouts to walk.
+    if spec
+        .account
+        .as_deref()
+        .is_some_and(|account| platform::same_path(account, here))
+    {
+        return None;
+    }
+    let has = |dir: &Path| match spec.provider {
+        Provider::Claude => {
+            claude_transcript_in(dir, id).is_some()
+                || from.is_some_and(|from| claude_transcript_in(dir, from).is_some())
+        }
+        Provider::Codex => crate::sessions::rollout_in(dir, id).is_some(),
+        Provider::Shell => false,
+    };
+    if has(here) {
+        return None;
+    }
+    spec.account
+        .iter()
+        .chain(accounts)
+        .filter(|dir| !platform::same_path(dir, here))
+        .find(|dir| has(dir))
+        .cloned()
+}
+
 pub fn claude_transcript(roots: &Roots, id: &str) -> Option<PathBuf> {
+    claude_transcript_in(&roots.claude, id)
+}
+
+fn claude_transcript_in(claude: &Path, id: &str) -> Option<PathBuf> {
     if !is_session_id(id) {
         return None;
     }
     let name = format!("{id}.jsonl");
-    fs::read_dir(roots.claude.join("projects"))
+    fs::read_dir(claude.join("projects"))
         .ok()?
         .flatten()
         .map(|entry| entry.path().join(&name))
@@ -502,7 +552,7 @@ pub fn hold_back(launch: &mut Launch, latest: &str, id: &str) {
 // since) ends it there. A big project folder takes a moment, so callers run
 // it off the UI thread.
 pub fn claude_earlier(roots: &Roots, id: &str) -> Vec<String> {
-    match claude_transcript(roots, id).and_then(|path| path.parent().map(Path::to_owned)) {
+    match claude_project(roots, id) {
         Some(dir) => earlier_in(&dir, id, EARLIER_STEPS),
         None => Vec::new(),
     }
@@ -529,41 +579,76 @@ pub fn claude_around(transcript: &Path) -> (Option<String>, Option<String>) {
 
 // claude_earlier's walk, at most `steps` back, over the transcripts in `dir`.
 fn earlier_in(dir: &Path, id: &str, steps: usize) -> Vec<String> {
-    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|e| e == "jsonl") && path.is_file())
-        .collect();
-    // Two sessions that both say they went on in one would be a claude bug;
-    // sorted, the same one wins every time.
-    paths.sort();
-    let mut before: HashMap<String, String> = HashMap::new();
-    for path in paths {
-        let Some(old) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        if !is_session_id(old) {
-            continue;
-        }
-        if let Some(next) = continued_in(&path).filter(|next| is_session_id(next)) {
-            before.entry(next).or_insert_with(|| old.to_string());
-        }
-    }
-    let mut earlier = Vec::new();
-    let mut seen = HashSet::from([id.to_string()]);
-    let mut current = id;
-    while earlier.len() < steps {
-        match before.get(current) {
-            Some(prev) if seen.insert(prev.clone()) => {
-                earlier.push(prev.clone());
-                current = prev;
+    Clears::read(dir, None).walk(id, steps)
+}
+
+// The project folder a claude session's transcript is in: what
+// Clears::read is asked for, once for every tab working there.
+pub fn claude_project(roots: &Roots, id: &str) -> Option<PathBuf> {
+    claude_transcript(roots, id).and_then(|path| path.parent().map(Path::to_owned))
+}
+
+// The /clears in one claude project folder, read once for as many sessions
+// as are walked back from in it: each session that went on in another, by
+// the one it went on in.
+pub struct Clears {
+    before: HashMap<String, String>,
+}
+
+impl Clears {
+    // Reads the tail of each transcript in `dir`. With `since`, only those
+    // claude wrote to at or after it: a folder of a thousand old sessions
+    // then costs a listing, not a thousand reads. A chain walked back
+    // through it stops at the first session last written before `since`,
+    // as one through a deleted transcript does.
+    pub fn read(dir: &Path, since: Option<SystemTime>) -> Clears {
+        let mut paths: Vec<PathBuf> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|e| e == "jsonl") && path.is_file())
+            .filter(|path| since.is_none_or(|since| modified(path).is_some_and(|at| at >= since)))
+            .collect();
+        // Two sessions that both say they went on in one would be a claude
+        // bug; sorted, the same one wins every time.
+        paths.sort();
+        let mut before: HashMap<String, String> = HashMap::new();
+        for path in paths {
+            let Some(old) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if !is_session_id(old) {
+                continue;
             }
-            _ => break,
+            if let Some(next) = continued_in(&path).filter(|next| is_session_id(next)) {
+                before.entry(next).or_insert_with(|| old.to_string());
+            }
         }
+        Clears { before }
     }
-    earlier
+
+    // The sessions `id` went through before its /clears, newest first, as
+    // claude_earlier gives them.
+    pub fn earlier(&self, id: &str) -> Vec<String> {
+        self.walk(id, EARLIER_STEPS)
+    }
+
+    fn walk(&self, id: &str, steps: usize) -> Vec<String> {
+        let mut earlier = Vec::new();
+        let mut seen = HashSet::from([id.to_string()]);
+        let mut current = id;
+        while earlier.len() < steps {
+            match self.before.get(current) {
+                Some(prev) if seen.insert(prev.clone()) => {
+                    earlier.push(prev.clone());
+                    current = prev;
+                }
+                _ => break,
+            }
+        }
+        earlier
+    }
 }
 
 // The session a codex tab started in `cwd` at `since` writes, once there is
@@ -600,11 +685,51 @@ pub fn discover_codex(
         .flat_map(|entries| entries.flatten().map(|entry| entry.path()))
         .filter(|path| is_rollout(path) && modified(path).is_some_and(|t| t >= cutoff))
         .filter_map(|path| session_meta(&path))
-        .filter(|meta| meta.timestamp >= started)
+        .filter(|meta| meta.timestamp >= started && !meta.child())
         .filter(|meta| !taken.contains(&meta.id) && platform::same_path(&meta.cwd, cwd))
         .collect();
     match found.as_slice() {
         [meta] => Some(meta.id.clone()),
+        _ => None,
+    }
+}
+
+// The codex session a tab's own codex writes: the rollout under its account
+// that a process of the tab holds open (`open`, from the desktop app's
+// platform::process::open_files), when it is one rollout no other tab has
+// (`taken`). Unlike discover_codex's match by time, a second codex started
+// in the same folder at the same moment can't confuse it, and it follows
+// codex's /new and /resume, which write another rollout.
+//
+// The tree also holds what its codex starts: a `codex exec` run as a tool
+// call, or a sub-agent, each writing a rollout of its own, which is never
+// the tab's conversation (Meta::child). And a tab that knows its session
+// (`current`) keeps it while that rollout is still held open, so a child
+// codex nobody can tell apart never takes the tab from it.
+pub fn codex_held(
+    roots: &Roots,
+    open: &[PathBuf],
+    current: Option<&str>,
+    taken: &[String],
+) -> Option<String> {
+    let sessions = roots.codex.join("sessions");
+    let real = platform::canonical(&sessions);
+    let mut ids: Vec<String> = open
+        .iter()
+        .filter(|path| is_rollout(path) && (path.starts_with(&real) || path.starts_with(&sessions)))
+        .filter_map(|path| session_meta(path))
+        .filter(|meta| !meta.child())
+        .map(|meta| meta.id)
+        .filter(|id| is_session_id(id))
+        .collect();
+    if current.is_some_and(|current| ids.iter().any(|id| id == current)) {
+        return None;
+    }
+    ids.retain(|id| !taken.contains(id));
+    ids.sort();
+    ids.dedup();
+    match ids.as_slice() {
+        [id] => Some(id.clone()),
         _ => None,
     }
 }
@@ -686,6 +811,26 @@ struct Meta {
     cwd: PathBuf,
     #[serde(default)]
     timestamp: String,
+    #[serde(default)]
+    originator: String,
+    #[serde(default)]
+    source: serde_json::Value,
+}
+
+impl Meta {
+    // Whether another program or codex itself started this session rather
+    // than someone typing in a tab: `codex exec` (originator "codex_exec",
+    // source "exec"), codex serving an MCP client (source "mcp"), or a
+    // sub-agent, whose source is an object naming what spawned it. Its
+    // rollout is never a tab's conversation.
+    fn child(&self) -> bool {
+        self.originator.contains("exec")
+            || match &self.source {
+                serde_json::Value::String(source) => source == "exec" || source == "mcp",
+                serde_json::Value::Object(_) => true,
+                _ => false,
+            }
+    }
 }
 
 fn session_meta(path: &Path) -> Option<Meta> {
@@ -807,7 +952,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
-            ran_on: None,
+            account: None,
         }
     }
 
@@ -844,9 +989,14 @@ mod tests {
         let (launch, _) = for_tab(&tab, &[], &vars, home.path(), false).unwrap();
         assert_eq!(launch.args, ["--resume", A]);
         assert!(launch.env.contains(&vars[0]));
-        // Under the default account the same id has no transcript yet.
-        let (launch, _) = for_tab(&tab, &[], &[], home.path(), false).unwrap();
-        assert_eq!(launch.args, ["--session-id", A]);
+        // Under the default account the same id has no transcript, and
+        // waking it there would start it blank: the desktop app asks
+        // moved_from first and fails the tab instead.
+        let roots = Roots::home(home.path());
+        assert_eq!(
+            moved_from(&tab, &roots, std::slice::from_ref(&work)),
+            Some(work)
+        );
     }
 
     #[test]
@@ -1028,6 +1178,13 @@ mod tests {
     }
 
     #[test]
+    fn the_launchers_activation_token_never_reaches_a_tab() {
+        for key in ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"] {
+            assert!(inherited(key), "{key}");
+        }
+    }
+
+    #[test]
     fn an_editors_terminal_stays_outside_on_every_system() {
         let keys = |list: &[&str]| list.iter().map(|k| k.to_string()).collect::<Vec<_>>();
         let editor = keys(&[
@@ -1165,6 +1322,34 @@ mod tests {
         assert_eq!(claude_earlier(home.path(), D), [C, B, A]);
         assert_eq!(claude_earlier(home.path(), B), [A]);
         assert!(claude_earlier(home.path(), A).is_empty());
+    }
+
+    // One read of a project folder serves every session in it, and with a
+    // time leaves out what claude last wrote before it: here A, written
+    // long ago, ends the chain as a deleted transcript would.
+    #[test]
+    fn clears_read_once_walk_back_any_session_and_skip_old_transcripts() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[user(A), cont(A, B)]);
+        write_claude(home.path(), B, &[user(B), cont(B, C)]);
+        write_claude(home.path(), C, &[user(C), cont(C, D)]);
+        write_claude(home.path(), D, &[user(D)]);
+        let dir = super::claude_project(&Roots::home(home.path()), D).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(6 * 3600);
+        let stale = File::options()
+            .write(true)
+            .open(dir.join(format!("{A}.jsonl")))
+            .unwrap();
+        stale.set_modified(old).unwrap();
+        let all = super::Clears::read(&dir, None);
+        assert_eq!(all.earlier(D), [C, B, A]);
+        assert_eq!(all.earlier(B), [A]);
+        let since = SystemTime::now() - Duration::from_secs(5 * 3600);
+        let recent = super::Clears::read(&dir, Some(since));
+        assert_eq!(recent.earlier(D), [C, B]);
+        assert_eq!(recent.earlier(C), [B]);
+        assert!(recent.earlier(B).is_empty());
+        assert!(super::claude_project(&Roots::home(home.path()), "nope").is_none());
     }
 
     #[test]
@@ -1750,5 +1935,267 @@ mod tests {
             discover_codex(home.path(), Path::new("/w"), SystemTime::now(), &[]),
             None
         );
+    }
+
+    // Two codex tabs opened a second apart in one folder: by time alone
+    // neither can tell which rollout is its own, but each codex holds its
+    // own open.
+    #[test]
+    fn two_codex_tabs_a_second_apart_learn_their_sessions_from_what_they_hold_open() {
+        let home = TempDir::new().unwrap();
+        let work = TempDir::new().unwrap();
+        let now = SystemTime::now();
+        let since = now - Duration::from_secs(60);
+        let at = |secs| format!("{}.000Z", iso_utc(since + Duration::from_secs(secs)));
+        let first = write_rollout(home.path(), utc_date(now), C, work.path(), &at(2));
+        let second = write_rollout(home.path(), utc_date(now), D, work.path(), &at(3));
+        let later = since + Duration::from_secs(1);
+        assert_eq!(discover_codex(home.path(), work.path(), since, &[]), None);
+        assert_eq!(discover_codex(home.path(), work.path(), later, &[]), None);
+        let roots = Roots::home(home.path());
+        let socket = PathBuf::from("/dev/null");
+        let open = [socket.clone(), first.clone()];
+        assert_eq!(codex_held(&roots, &open, None, &[]).as_deref(), Some(C));
+        assert_eq!(
+            codex_held(&roots, std::slice::from_ref(&second), None, &[]).as_deref(),
+            Some(D)
+        );
+        // Its own session, once known, is not news; one another tab has
+        // is not this tab's.
+        assert_eq!(codex_held(&roots, &open, Some(C), &[C.into()]), None);
+        assert_eq!(codex_held(&roots, &open, None, &[C.into()]), None);
+        // Holding two at once says nothing for sure.
+        assert_eq!(
+            codex_held(&roots, &[first, second.clone()], None, &[]),
+            None
+        );
+        // A rollout under another account is another codex's.
+        let other = Roots::home(work.path());
+        assert_eq!(codex_held(&other, &[second], None, &[]), None);
+    }
+
+    // A rollout whose session_meta says another program or codex itself
+    // started it, with the rest as write_rollout writes it.
+    fn write_child_rollout(
+        home: &Path,
+        id: &str,
+        cwd: &Path,
+        started: serde_json::Value,
+    ) -> PathBuf {
+        let path = write_rollout(home, (2026, 1, 2), id, cwd, "2026-01-02T00:00:00Z");
+        let mut payload =
+            serde_json::json!({ "id": id, "timestamp": "2026-01-02T00:00:00Z", "cwd": cwd });
+        for (key, value) in started.as_object().unwrap() {
+            payload[key] = value.clone();
+        }
+        let meta = serde_json::json!({ "type": "session_meta", "payload": payload });
+        fs::write(&path, format!("{meta}\n")).unwrap();
+        path
+    }
+
+    // The agent in a tab runs `codex exec` as a tool call, or codex starts
+    // a sub-agent: the tab's tree then holds that rollout beside its own.
+    // The tab keeps its conversation, and a new tab never takes the child's.
+    #[test]
+    fn a_codex_tab_never_takes_the_rollout_of_a_codex_its_own_codex_started() {
+        let home = TempDir::new().unwrap();
+        let work = TempDir::new().unwrap();
+        let roots = Roots::home(home.path());
+        let own = write_rollout(
+            home.path(),
+            (2026, 1, 2),
+            C,
+            work.path(),
+            "2026-01-02T00:00:00Z",
+        );
+        let exec = write_child_rollout(
+            home.path(),
+            "0eeeeeee-0000-4000-8000-0000000000e1",
+            work.path(),
+            serde_json::json!({ "originator": "codex_exec", "source": "exec" }),
+        );
+        let agent = write_child_rollout(
+            home.path(),
+            "0eeeeeee-0000-4000-8000-0000000000e2",
+            work.path(),
+            serde_json::json!({ "originator": "codex_cli_rs", "source": { "subagent": "review" } }),
+        );
+        let mcp = write_child_rollout(
+            home.path(),
+            "0eeeeeee-0000-4000-8000-0000000000e3",
+            work.path(),
+            serde_json::json!({ "source": "mcp" }),
+        );
+        let taken = [C.to_string()];
+        for child in [&exec, &agent, &mcp] {
+            let open = [own.clone(), child.clone()];
+            assert_eq!(codex_held(&roots, &open, Some(C), &taken), None);
+            assert_eq!(codex_held(&roots, &open, None, &[]).as_deref(), Some(C));
+            // Between the tab's codex closing its rollout and opening the
+            // next, the child's is all it holds, and still not the tab's.
+            assert_eq!(
+                codex_held(&roots, std::slice::from_ref(child), Some(C), &taken),
+                None
+            );
+        }
+        // A session typed in, under codex's own originator, is a tab's.
+        let typed = write_child_rollout(
+            home.path(),
+            D,
+            work.path(),
+            serde_json::json!({ "originator": "codex_cli_rs", "source": "cli" }),
+        );
+        assert_eq!(
+            codex_held(&roots, &[typed], Some(C), &taken).as_deref(),
+            Some(D)
+        );
+    }
+
+    // While the tab's codex still holds the rollout the tab knows, a second
+    // one it holds (say, one a child codex of an unknown kind writes) never
+    // moves the tab.
+    #[test]
+    fn a_codex_tab_keeps_its_session_while_its_codex_still_holds_it() {
+        let home = TempDir::new().unwrap();
+        let work = TempDir::new().unwrap();
+        let roots = Roots::home(home.path());
+        let own = write_rollout(
+            home.path(),
+            (2026, 1, 2),
+            C,
+            work.path(),
+            "2026-01-02T00:00:00Z",
+        );
+        let other = write_rollout(
+            home.path(),
+            (2026, 1, 2),
+            D,
+            work.path(),
+            "2026-01-02T00:00:01Z",
+        );
+        let taken = [C.to_string()];
+        assert_eq!(
+            codex_held(&roots, &[own.clone(), other.clone()], Some(C), &taken),
+            None
+        );
+        assert_eq!(
+            codex_held(&roots, &[other], Some(C), &taken).as_deref(),
+            Some(D)
+        );
+    }
+
+    // After codex's /resume or /new the tab's codex holds another rollout,
+    // and the tab follows it.
+    #[test]
+    fn a_codex_tab_follows_the_rollout_its_codex_moved_to() {
+        let home = TempDir::new().unwrap();
+        let work = TempDir::new().unwrap();
+        let old = "0aaaaaaa-0000-4000-8000-00000000000a";
+        let resumed = write_rollout(
+            home.path(),
+            (2026, 1, 2),
+            old,
+            work.path(),
+            "2026-01-02T00:00:00Z",
+        );
+        let roots = Roots::home(home.path());
+        let taken = [C.to_string()];
+        assert_eq!(
+            codex_held(&roots, &[resumed], Some(C), &taken).as_deref(),
+            Some(old)
+        );
+    }
+
+    fn claude_tab(id: &str) -> TabSpec {
+        let mut tab = spec(Path::new("/w"), None);
+        tab.provider = Provider::Claude;
+        tab.session = Some(id.into());
+        tab
+    }
+
+    // The tab was dragged out of a folder whose CLAUDE_CONFIG_DIR is
+    // ~/.claude-acme, its folder was deleted, or the variable was edited:
+    // its conversation is still in ~/.claude-acme.
+    #[test]
+    fn a_tab_moved_off_its_account_finds_its_session_there_instead_of_starting_blank() {
+        let home = TempDir::new().unwrap();
+        let other = TempDir::new().unwrap();
+        write_claude(other.path(), A, &[user(A)]);
+        let acme = other.path().join(".claude");
+        let here = Roots::home(home.path());
+        let mut tab = claude_tab(A);
+        let accounts = [here.claude.clone(), acme.clone()];
+        assert_eq!(moved_from(&tab, &here, &accounts), Some(acme.clone()));
+        // Known by the account it last ran under, even with no folder
+        // pointing there any more.
+        tab.account = Some(acme.clone());
+        assert_eq!(moved_from(&tab, &here, &[]), Some(acme.clone()));
+        // Back under its own account it resumes.
+        let acme_roots = Roots {
+            claude: acme.clone(),
+            codex: here.codex.clone(),
+        };
+        assert_eq!(moved_from(&tab, &acme_roots, &accounts), None);
+        // A session written nowhere yet starts under the account it has.
+        assert_eq!(moved_from(&claude_tab(B), &here, &accounts), None);
+        // A custom agent keeps its sessions its own way.
+        tab.agent = Some("x".into());
+        assert_eq!(moved_from(&tab, &here, &accounts), None);
+    }
+
+    // A fork not written yet copies its original when it starts, so it is
+    // moved when the original is under another account.
+    #[test]
+    fn a_fork_not_written_yet_is_moved_with_the_session_it_copies() {
+        let home = TempDir::new().unwrap();
+        let other = TempDir::new().unwrap();
+        write_claude(other.path(), A, &[user(A)]);
+        let acme = other.path().join(".claude");
+        let here = Roots::home(home.path());
+        let mut fork = claude_tab(B);
+        fork.forked_from = Some(A.into());
+        let accounts = [acme.clone()];
+        assert_eq!(moved_from(&fork, &here, &accounts), Some(acme.clone()));
+        let acme_roots = Roots {
+            claude: acme.clone(),
+            codex: here.codex.clone(),
+        };
+        assert_eq!(moved_from(&fork, &acme_roots, &accounts), None);
+    }
+
+    #[test]
+    fn a_codex_tab_moved_off_its_account_finds_its_rollout_there() {
+        let home = TempDir::new().unwrap();
+        let work = TempDir::new().unwrap();
+        let acme = TempDir::new().unwrap();
+        write_rollout(
+            acme.path(),
+            (2026, 1, 2),
+            C,
+            work.path(),
+            "2026-01-02T00:00:00Z",
+        );
+        let acme_codex = acme.path().join(".codex");
+        let here = Roots::home(home.path());
+        let mut tab = claude_tab(C);
+        tab.provider = Provider::Codex;
+        assert_eq!(
+            moved_from(&tab, &here, std::slice::from_ref(&acme_codex)),
+            Some(acme_codex.clone())
+        );
+        let acme_roots = Roots {
+            claude: here.claude.clone(),
+            codex: acme_codex.clone(),
+        };
+        assert_eq!(moved_from(&tab, &acme_roots, &[acme_codex]), None);
+    }
+
+    #[test]
+    fn an_older_tabs_file_has_no_account_and_loads_as_it_did() {
+        let old =
+            r#"{"cwd":"/w","provider":"claude","session":"aaaaaaaa-0000-4000-8000-000000000001"}"#;
+        let tab: TabSpec = serde_json::from_str(old).unwrap();
+        assert_eq!(tab.account, None);
+        assert!(!serde_json::to_string(&tab).unwrap().contains("account"));
     }
 }

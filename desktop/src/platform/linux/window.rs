@@ -7,15 +7,14 @@ use gpui_kit::*;
 // GNOME's and KDE's dialogs end with their main button.
 pub const PRIMARY_FIRST: bool = false;
 
-// Where a window opens: at the size it last had, never below the minimum.
-pub fn window_options(saved: Size<Pixels>) -> WindowOptions {
-    let min = size(px(640.), px(400.));
+// Where a window opens: where placement.rs says, maximized or full screen
+// again if it was. On X11 that is the place it had; a Wayland compositor
+// picks the place itself and takes only the size and the state.
+pub fn window_options(place: crate::placement::Place) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds {
-            origin: point(px(0.), px(0.)),
-            size: saved.max(&min),
-        })),
-        window_min_size: Some(min),
+        window_bounds: Some(place.bounds),
+        display_id: place.display,
+        window_min_size: Some(crate::placement::min_size()),
         titlebar: Some(TitlebarOptions {
             title: Some("kennel".into()),
             ..Default::default()

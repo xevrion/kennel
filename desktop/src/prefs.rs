@@ -367,6 +367,16 @@ fn lenient_list<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Lis
     Ok(serde_json::from_value(value).unwrap_or(ListState::Finished))
 }
 
+// How the window was shown when kennel last saved it (placement.rs).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowShown {
+    #[default]
+    Windowed,
+    Maximized,
+    Fullscreen,
+}
+
 // The one-time tips, by the ids `seen` keeps.
 pub const TIPS: [&str; 10] = [
     "waiting", "finished", "asleep", "folders", "switcher", "sessions", "copy", "brake", "sleep",
@@ -447,6 +457,18 @@ pub struct Prefs {
     pub sidebar: Option<bool>,
     pub window_width: f32,
     pub window_height: f32,
+    // Where the window's top left was, as the system gives it: from the top
+    // left of its display on a Mac, of the whole desktop elsewhere. None in
+    // a file from before kennel kept it, and the window opens in the middle
+    // of the main display (placement.rs).
+    pub window_x: Option<f32>,
+    pub window_y: Option<f32>,
+    // The display it was on, by the id the system keeps for it across
+    // restarts.
+    pub window_display: Option<String>,
+    // Whether it was maximized or full screen; the size and place above are
+    // then where it goes back to.
+    pub window_shown: WindowShown,
     pub font_size: f32,
     // The terminal's font family. Empty, or one that isn't installed, is
     // the one kennel picks (platform/*/fonts.rs MONO).
@@ -530,6 +552,9 @@ pub struct Prefs {
     // tab opens it, also in programs that use the mouse. Off, only
     // ctrl+click (cmd-click on a Mac) does (terminal/mouse.rs).
     pub plain_click: bool,
+    // Whether a program in a tab may put text on the clipboard (OSC 52), as
+    // vim's "+y does over ssh (ui/program_copy.rs). Never read back.
+    pub program_copy: bool,
     // Only a Mac has the setting. Left out of the file while off, so the
     // file elsewhere stays as it was.
     #[serde(
@@ -554,8 +579,8 @@ pub struct Prefs {
     // off.
     #[serde(deserialize_with = "kennel::state::lenient_percent")]
     pub away_brake: Option<u8>,
-    // How long without a key or a click in kennel counts as away, in
-    // minutes.
+    // How long without a key or a click counts as away, in minutes: in
+    // kennel, or on a Mac in any app (platform::power::idle).
     #[serde(deserialize_with = "lenient_minutes")]
     pub away_after: u32,
     // The end of the 5-hour window kept for the tab you are in, in percent
@@ -637,6 +662,10 @@ impl Default for Prefs {
             sidebar: None,
             window_width: 1280.,
             window_height: 800.,
+            window_x: None,
+            window_y: None,
+            window_display: None,
+            window_shown: WindowShown::Windowed,
             font_size: FONT_DEFAULT,
             font_family: String::new(),
             line_height: LINE_HEIGHTS[0],
@@ -667,6 +696,7 @@ impl Default for Prefs {
             keep_screens: true,
             editor: String::new(),
             plain_click: true,
+            program_copy: true,
             option_as_meta: OptionAsMeta::Off,
             pick_up: true,
             elsewhere: true,
@@ -819,6 +849,12 @@ fn parse(text: &str) -> Result<Prefs, String> {
             (!read).then_some((name, written, loaded_as))
         })
         .collect();
+    // The list kennel wrote before keys and token files joined it, never
+    // changed since: it gets them too. After `unread`, so saving writes
+    // the new list instead of putting the old one back.
+    if prefs.undo_exclude == kennel::snapshots::EXCLUDE_BEFORE_KEYS {
+        prefs.undo_exclude = undo_exclude();
+    }
     Ok(prefs)
 }
 
@@ -1031,6 +1067,7 @@ mod tests {
         assert!(load(tmp.path()).0.keep_screens);
         assert_eq!(load(tmp.path()).0.editor, "");
         assert!(load(tmp.path()).0.plain_click);
+        assert!(load(tmp.path()).0.program_copy);
         // Nor offers yesterday's sessions before it knows when it last ran.
         assert!(load(tmp.path()).0.pick_up);
         // The sessions running elsewhere show, in an open group.
@@ -1104,6 +1141,27 @@ mod tests {
         assert!(load(tmp.path()).0.undo);
         assert_eq!(load(tmp.path()).0.undo_cap, UndoCap::Gb2);
         assert_eq!(load(tmp.path()).0.undo_exclude, undo_exclude());
+    }
+
+    // The list an older kennel wrote and you never changed gains the keys
+    // and token files, and saving writes them; a list you changed stays.
+    #[test]
+    fn an_untouched_leave_out_list_gains_keys_and_tokens() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = r#"{"undo_exclude": ["node_modules/", ".venv/", "__pycache__/"]}"#;
+        fs::write(tmp.path().join(FILE), old).unwrap();
+        let loaded = load(tmp.path()).0;
+        assert_eq!(loaded.undo_exclude, undo_exclude());
+        assert!(loaded.undo_exclude.iter().any(|p| p == "id_rsa*"));
+        save(tmp.path(), &loaded).unwrap();
+        let written = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(written.contains("id_rsa*"), "{written}");
+        let changed = r#"{"undo_exclude": ["node_modules/", "*.sqlite"]}"#;
+        fs::write(tmp.path().join(FILE), changed).unwrap();
+        assert_eq!(
+            load(tmp.path()).0.undo_exclude,
+            ["node_modules/", "*.sqlite"]
+        );
     }
 
     // A step a newer kennel added, or a hand edit, costs only its own

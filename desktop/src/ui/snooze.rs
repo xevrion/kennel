@@ -122,6 +122,8 @@ impl Workspace {
         };
         self.toast(text, false, cx);
         self.sync_nudges(cx);
+        // tabs.json keeps the snooze, so a restart doesn't end it.
+        self.save(cx);
         cx.notify();
     }
 

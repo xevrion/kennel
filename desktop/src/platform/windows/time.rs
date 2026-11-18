@@ -1,6 +1,12 @@
 //! The local wall clock, through the C runtime's localtime_s and mktime.
 
-use crate::platform::LocalTime;
+use crate::platform::{LocalTime, Zone};
+
+// Windows keeps no tz database by IANA names, so a time an agent printed
+// with one reads as local time.
+pub fn zone(_name: &str) -> Option<Zone> {
+    None
+}
 
 unsafe extern "C" {
     // mktime for a 64-bit time_t; the libc crate has no binding for it.

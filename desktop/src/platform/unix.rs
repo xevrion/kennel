@@ -280,6 +280,15 @@ pub fn to_unix(year: i32, month: i32, day: i32, hour: i32, minute: i32) -> Optio
     (at != -1).then_some(at)
 }
 
+// Both keep the tz database here.
+pub fn zone(name: &str) -> Option<super::Zone> {
+    if !super::zone::valid_name(name) {
+        return None;
+    }
+    let bytes = fs::read(Path::new("/usr/share/zoneinfo").join(name)).ok()?;
+    super::Zone::from_tzif(&bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

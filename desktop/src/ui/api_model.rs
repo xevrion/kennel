@@ -221,7 +221,7 @@ mod tests {
                 not_run: None,
                 workspace: None,
                 pane: None,
-                ran_on: None,
+                account: None,
             };
             kennel.insert(spec, None);
         }

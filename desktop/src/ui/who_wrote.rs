@@ -105,6 +105,8 @@ struct Group {
     who: Option<Who>,
     confidence: Confidence,
     several: bool,
+    // Placed by a diff that ran out of time (edits::Origin).
+    rough: bool,
     // Written by a session kennel can't fully read: why, in its place.
     unread: Option<String>,
 }
@@ -437,22 +439,18 @@ fn pasted(query: &str, root: Option<&Path>, home: &Path) -> Option<(PathBuf, Opt
     if text.is_empty() {
         return None;
     }
-    let found = |text: &str| {
-        let (file, lines) = why::split_lines(text).ok()?;
+    let resolve = |file: &str| {
         let path = expand_home(file, home);
-        let path = if path.is_absolute() {
-            path
+        if path.is_absolute() {
+            Some(path)
         } else {
-            root?.join(path)
-        };
-        path.is_file()
-            .then(|| (platform::canonical(&path), lines.map(|(first, _)| first)))
+            root.map(|root| root.join(path))
+        }
+        .filter(|path| path.is_file())
     };
-    found(text).or_else(|| {
-        let (place, column) = text.rsplit_once(':')?;
-        column.parse::<usize>().ok()?;
-        found(place).filter(|(_, line)| line.is_some())
-    })
+    let (file, lines) = why::split_place(text, |file| resolve(file).is_some()).ok()?;
+    let path = resolve(file)?;
+    Some((platform::canonical(&path), lines.map(|(first, _)| first)))
 }
 
 // Where each line of `file` came from, and the sessions that worked on it,
@@ -500,6 +498,7 @@ fn look_up(
                 who: span.edit.filter(|_| sure).map(|i| who(&index, i)),
                 confidence: span.confidence,
                 several: span.edit.is_some() && !sure && unread.is_none(),
+                rough: span.rough,
                 unread,
             }
         })
@@ -589,6 +588,20 @@ fn removed_place(gone: &Gone, lines: usize) -> (&'static str, String) {
         None if gone.line > lines => ("removed", "at the end".to_string()),
         None => ("removed", format!("above line {}", gone.line)),
         Some(first) => ("changed", format!("at line {first}")),
+    }
+}
+
+// What a group with no session to name says in its place. A diff that ran
+// out of time on a long file doesn't know who wrote its lines, which is not
+// saying a person did.
+fn nobody(group: &Group) -> String {
+    match &group.unread {
+        Some(why) => format!("{why}, so kennel won't guess"),
+        None if group.several => {
+            "Several sessions wrote the same text, so kennel won't guess".into()
+        }
+        None if group.rough => "kennel couldn't tell".into(),
+        None => "Not from a session kennel can see".into(),
     }
 }
 
@@ -1364,17 +1377,12 @@ impl Workspace {
                                     this.who_open_group(g, window, cx)
                                 }))
                         }
-                        None => {
-                            let text = match &group.unread {
-                                Some(why) => format!("{why}, so kennel won't guess"),
-                                None if group.several => {
-                                    "Several sessions wrote the same text, so kennel won't guess"
-                                        .into()
-                                }
-                                None => "Not from a session kennel can see".into(),
-                            };
-                            base.child(div().typ(Type::Small).text_color(t.text_muted).child(text))
-                        }
+                        None => base.child(
+                            div()
+                                .typ(Type::Small)
+                                .text_color(t.text_muted)
+                                .child(nobody(group)),
+                        ),
                     },
                     Row::Prompt(_) => {
                         let prompt = group
@@ -1772,8 +1780,8 @@ mod tests {
     use kennel::platform;
 
     use super::{
-        Found, Group, Listed, Look, Row, Who, asked_tab, list_files, pasted, question, ranked,
-        removed_place, rows,
+        Found, Group, Listed, Look, Row, Who, asked_tab, list_files, nobody, pasted, question,
+        ranked, removed_place, rows,
     };
     use crate::app::Kennel;
     use crate::doorbell::Resume;
@@ -1799,6 +1807,21 @@ mod tests {
     }
 
     #[test]
+    fn lines_a_diff_out_of_time_couldnt_place_are_not_called_a_persons() {
+        let group = |rough| Group {
+            start: 1,
+            end: 1,
+            who: None,
+            confidence: Confidence::Unknown,
+            several: false,
+            rough,
+            unread: None,
+        };
+        assert_eq!(nobody(&group(true)), "kennel couldn't tell");
+        assert_eq!(nobody(&group(false)), "Not from a session kennel can see");
+    }
+
+    #[test]
     fn the_question_goes_only_to_the_tab_that_has_the_session_now() {
         let missing = PathBuf::from("/nonexistent/kennel-state");
         let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
@@ -1818,7 +1841,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
-            ran_on: None,
+            account: None,
         };
         k.insert(spec("aaaa"), None);
         k.insert(spec("bbbb"), None);
@@ -1916,6 +1939,7 @@ mod tests {
                     who: None,
                     confidence: Confidence::Unknown,
                     several: false,
+                    rough: false,
                     unread: None,
                 },
                 Group {
@@ -1924,6 +1948,7 @@ mod tests {
                     who: Some(who),
                     confidence: Confidence::Exact,
                     several: false,
+                    rough: false,
                     unread: None,
                 },
             ],

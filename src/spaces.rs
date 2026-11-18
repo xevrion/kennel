@@ -1295,8 +1295,9 @@ impl<T: Spec> World<'_, T> {
 // each workspace's tabs together, and every layout whole, with each pane
 // holding one tab and the active tab in the current one's focused pane.
 // A file without workspaces is one, Main, with one pane, and stays a file
-// without them.
-pub fn tidy(state: &mut State) {
+// without them. Returns where each tab came from, as arrange does, for
+// what is kept beside the tabs (a snooze).
+pub fn tidy(state: &mut State) -> Vec<usize> {
     let mut seen = HashSet::new();
     state.workspaces.retain(|s| seen.insert(s.id.clone()));
     let unlisted = state.workspaces.is_empty();
@@ -1404,6 +1405,7 @@ pub fn tidy(state: &mut State) {
     if unlisted && only_main(spaces) {
         spaces.clear();
     }
+    order
 }
 
 #[cfg(test)]

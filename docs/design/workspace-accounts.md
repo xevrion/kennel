@@ -35,8 +35,11 @@ without logging out and in.
   today (a folder's variables edited, a folder deleted, a folder moved
   inside a workspace; see "A folder changing under its tabs"). The last
   check at launch, which knows the account each tab last ran on, catches
-  anything that still gets through: the tab fails with a message, it never
-  starts an empty session. (For codex the harm is smaller but real:
+  what gets through from those (an "anyway", a session opened where its
+  account isn't, a hand edit): the tab fails with a message instead of
+  starting an empty session. The one case it can't catch is a tab whose
+  record an older kennel dropped, on an account nothing kennel knows points
+  to any more (see "The last check, at launch"). (For codex the harm is smaller but real:
   `codex resume` on the wrong account fails rather than starting empty, so
   the check gives it kennel's clear message instead of codex's.)
 - Every new field in tabs.json is optional with a default. A file without
@@ -95,33 +98,27 @@ pub account: Option<String>,
   folders treat one today (one account per tab folder, `Roots::at`).
 - `only_main` is false once Main has an `env` or an `account`, so a lone
   Main on another account is still written.
-- `version` stays 1. No folder gains a field. Tabs gain one, `ran_on`,
-  below.
+- `version` stays 1. No folder gains a field, and tabs use the one main
+  already has, `account`, below.
 
 ### The account a tab last ran on
 
-`TabSpec` gets one optional field, written by `Kennel::launch` each time a
-claude or codex tab (not a custom agent) starts, fresh or resumed:
-
-```rust
-// Where claude or codex kept this tab's sessions the last time it
-// started (its CLAUDE_CONFIG_DIR or CODEX_HOME), with ~ for home. None is
-// kennel's own account, or a tab from before this field.
-#[serde(default, skip_serializing_if = "Option::is_none")]
-pub ran_on: Option<String>,
-```
+`TabSpec::account` (from main, `launch::moved_from`) is written by
+`Kennel::launch` each time a claude or codex tab (not a custom agent)
+starts, fresh or resumed: the account folder its agent keeps sessions in,
+kennel's own included. A tab made from a session (opened from the picker,
+forked, brought back after a restart) gets the session's own account folder
+at once, before it ever starts, so one put where no workspace or folder has
+that account still knows where its session is.
 
 - It holds the account folder, not a name: names change, the folder is
   what claude and codex read.
-- kennel's own account (`Roots::new(home, &[])` for that agent) is written
-  as none, so a file of someone with one account doesn't change. None
-  therefore means "kennel's own, or unknown"; both read the same way at
-  launch, since kennel's own account is always one kennel looks under.
-- A hand-edited value that isn't a string loads as none; a relative one is
-  read against the tab's folder, as `Roots::at` does.
+- None means unknown: a tab from before the field, or one whose value was
+  hand-edited into something that isn't a path (which loads as none, never
+  costing the file).
 - An older kennel drops it when it saves (TabSpec keeps no unknown
-  fields). The tab then reads as "unknown", and the launch check falls back
-  to looking under every account kennel knows. Nothing else depends on it.
+  fields). The tab then reads as unknown, and the launch check falls back
+  to looking under every account kennel knows.
 
 ### An older kennel reading a newer file
 
@@ -383,10 +380,17 @@ changes until you answer, "Keep it" leaves everything as it was.
     "Move anyway". A drag that would ask draws its drop line as usual and
     asks on drop.
 - **"Anyway" is safe.** The tabs move to the new account in tabs.json, and
-  each still remembers the account it last ran on (`ran_on`), so the
+  each still remembers the account it last ran on (`account`), so the
   launch check below fails it with a message instead of starting it empty.
   Moving it back, or setting the variable again, lets it start. A running
-  tab keeps running on its old account until it stops.
+  tab keeps running on its old account until it stops. The question names
+  only the tabs whose account changes, though every tab picked moves.
+- **A tab counts as on the account its session is on.** The trial, the
+  keeps and `shift` read it from `Kennel::session_dir`: the account it
+  started on while it runs, else where its saved session is
+  (`launch::moved_from`), never just where it sits. A tab already off its
+  account is not asked about and not kept there; a change that brings it
+  back simply lets it start.
 
 `keep_accounts` (moving such tabs into a folder on their old account) is
 not offered here: in the sidebar you are looking at the tabs, and the
@@ -395,33 +399,34 @@ where the tabs are out of sight, keep them as above.
 
 ### The last check, at launch
 
-`Kennel::launch` gets one more check, for claude and codex tabs with a
-session that aren't started fresh. Let `now` be the account the tab's place
-gives it and `last` the one it last ran on (`ran_on`, none read as kennel's
-own):
+`Kennel::launch` checks claude and codex tabs with a session that aren't
+started fresh (`Kennel::moved`, `launch::moved_from`). Let `now` be the
+account the tab's place gives it:
 
-1. `last` equals `now`: start as today.
-2. Else, the transcript is under `now` (`sessions::find` with `now`'s
-   roots; someone copied it there): start, and `ran_on` becomes `now`.
-3. Else, the transcript is under `last`, or (for a tab whose `ran_on` is
-   none, from an older file) under any other account kennel knows: the tab
-   fails instead of starting: "Its session is on the work account
-   (~/.claude-work), and here it would run on default. Put it back in a
-   workspace or folder on work, or set CLAUDE_CONFIG_DIR=~/.claude-work on
-   its folder, and press enter." A tab in no folder says "on its
-   workspace", and a session on the default account says to set
-   `CLAUDE_CONFIG_DIR=` with nothing after it (`account_value`), never
-   `~/.claude` written out. The account named comes from `last` even
-   when no folder or workspace points to it any more, which is why it is
-   remembered: an edited folder takes the old account out of
-   `Kennel::accounts`, and looking only there would miss it.
+1. The tab last ran on `now`: start as today.
+2. Else, the transcript is under `now` (someone copied it there, or the tab
+   never recorded its account and sits where its session is): start, and
+   `account` becomes `now`.
+3. Else, the transcript is under the account it last ran on, or under any
+   other account kennel knows (every workspace's and folder's, and those
+   running tabs started on): the tab fails instead of starting, with
+   "This session is in ~/.claude-work. Move the tab back to Work, or start
+   a new session." and a "Move back" button, which takes it to the first
+   place on that account: loose in its own workspace, its folders, then
+   the other workspaces the same way. With no such place it says "no
+   workspace or folder points there now" and which variable to set, as
+   `CLAUDE_CONFIG_DIR=` with nothing after it for the default account
+   (`account_value`), never `~/.claude` written out. A fork that hasn't
+   written its own transcript yet goes by the session it copies.
 4. Else (no transcript anywhere, as for a new claude tab that never got
-   one): start as today, and `ran_on` becomes `now`.
+   one): start as today, and `account` becomes `now`.
 
-`ran_on` is written only after a start passes this check, so a failed
-start never forgets where the session is. It catches the folder changes
-answered "anyway", a hand-edited file, a file saved by an older kennel,
-and anything this design missed.
+It catches the folder and workspace changes answered "anyway", a tab
+opened somewhere its session's account isn't, and a hand-edited file. It
+can't catch everything: a tab whose record was dropped by an older kennel,
+on an account nothing kennel knows points to any more, is looked for only
+under the accounts kennel knows, and so still starts an empty session
+under its id there, as the section on older kennels says.
 
 ### Running tabs use the account they started on
 
@@ -632,13 +637,19 @@ In desktop/src/app.rs, against a throwaway state folder and a fake home:
 - a running tab says the account it started on throughout;
 - `place_for` opens a work session in Work from Main, and stays on screen
   when the workspace on screen fits;
-- the launch check fails a tab whose session is under its `ran_on` account
-  even when nothing points there any more, falls back to every known
-  account for a tab with no `ran_on`, starts one whose transcript is under
+- the launch check fails a tab whose session is under the account it last
+  ran on even when nothing points there any more, falls back to every known
+  account for a tab with no record, starts one whose transcript is under
   its new account, and starts a new tab's session as before; a failed start
-  leaves `ran_on` as it was;
-- `ran_on` is written for a tab on a second account, skipped for kennel's
-  own, and a tabs.json without it loads and saves unchanged;
+  leaves `account` as it was;
+- `account` is written for every claude and codex tab that starts, never
+  for a shell or a custom agent, and saved; a tab opened, forked or brought
+  back from a session where no place has its account fails instead of
+  starting empty;
+- the failed tab's advice, followed from the workspace's account list,
+  asks nothing and lets it start; a tab already off its account is never
+  asked about;
+- "Move to new folder" and a drag name only the tabs whose account changes;
 - editing a folder's account variable, deleting a folder (with a folder
   inside it holding a tab on its account) and moving a folder out of one
   that sets the variable each ask when a claude or codex tab with a session

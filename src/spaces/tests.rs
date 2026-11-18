@@ -19,7 +19,7 @@ fn tab(name: &str) -> TabSpec {
         not_run: None,
         workspace: None,
         pane: None,
-        ran_on: None,
+        account: None,
     }
 }
 
@@ -441,6 +441,7 @@ impl Model {
             folders: self.folders.clone(),
             workspaces: self.spaces.clone(),
             workspace: id_for(&self.spaces, self.current),
+            snoozes: Vec::new(),
         }
     }
 

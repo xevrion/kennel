@@ -440,6 +440,67 @@ fn what_git_ignores_and_big_files_are_left_out_and_said() {
     );
 }
 
+// What the list starts with: private keys and token files stay out, their
+// public halves and files that only look alike stay in.
+#[test]
+fn keys_and_token_files_are_left_out_and_public_keys_kept() {
+    let s = Setup::new();
+    let f = s.folder();
+    for path in [
+        "id_rsa",
+        "id_ed25519",
+        "deploy/id_ecdsa",
+        "deploy/server.pem",
+        "tls/site.key",
+        "cert.p12",
+        ".npmrc",
+        ".netrc",
+        ".pypirc",
+    ] {
+        write(f, path, b"secret");
+    }
+    write(f, "id_rsa.pub", b"ssh-rsa public");
+    write(f, "id_ed25519.pub", b"ssh-ed25519 public");
+    write(f, "id_generator.rs", b"fn next() {}");
+    write(f, "src/main.rs", b"fn main() {}");
+    let store = s.store();
+    let snapshot = take(&store);
+    let names: Vec<String> = store.files(&snapshot).unwrap().into_keys().collect();
+    assert_eq!(
+        names,
+        [
+            "id_ed25519.pub",
+            "id_generator.rs",
+            "id_rsa.pub",
+            "src/main.rs"
+        ]
+    );
+}
+
+// Backup tools that read CACHEDIR.TAG pass the copies over. The tag is
+// kennel's, so clearing the copies keeps it and the room they take leaves
+// it out, and a tag that can't be written never stops the copies.
+#[test]
+fn the_copies_carry_a_cache_tag_that_clearing_keeps() {
+    let s = Setup::new();
+    project(&s);
+    let store = s.store();
+    take(&store);
+    let tag = s.state.path().join(DIR).join(CACHEDIR_TAG);
+    let text = fs::read_to_string(&tag).unwrap();
+    assert!(text.starts_with("Signature: 8a477f597d28d172789f06886806bc55"));
+    clear_all(s.state.path()).unwrap();
+    assert!(tag.is_file());
+    assert_eq!(total_size(s.state.path()), 0);
+
+    let other = Setup::new();
+    project(&other);
+    fs::create_dir_all(other.state.path().join(DIR).join(CACHEDIR_TAG)).unwrap();
+    let store = other.store();
+    take(&store);
+    assert_eq!(store.list().len(), 1);
+}
+
 #[test]
 fn a_restore_keeps_whole_the_ignored_and_big_files_it_replaces() {
     let s = Setup::new();

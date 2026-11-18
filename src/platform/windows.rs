@@ -46,8 +46,9 @@ pub fn names_a_path(program: &str) -> bool {
 }
 
 // Only the process's PATH, not the one in the registry that a sign-out
-// would bring in: a program installed since kennel started is found once
-// kennel restarts.
+// would bring in: a program installed since kennel started is not on it.
+// What a tab would find is searched with `find_program_on` over the PATH
+// tabs get (the desktop's procs::tab_path).
 pub fn find_program(name: &str) -> Option<PathBuf> {
     find_program_on(name, env::var_os("PATH").as_deref())
 }
@@ -66,6 +67,16 @@ pub fn is_program(path: &Path) -> bool {
         .is_some_and(|name| super::has_pathext(name, env::var_os("PATHEXT").as_deref()));
     named && path.is_file()
 }
+
+// Git for Windows' access() ignores the exec check, so it runs any hook
+// file that is there; one it can't start (a script with no "#!" line)
+// makes `git commit` fail, and `git hook run` fails the same way here.
+pub fn runs_as_hook(path: &Path) -> bool {
+    path.is_file()
+}
+
+// The second name Git for Windows tries for a hook: commit-msg.exe.
+pub const HOOK_EXTENSION: &str = ".exe";
 
 // std's canonicalize gives `\\?\C:\...`, which Windows reads but nobody
 // writes; dunce drops the prefix whenever the path means the same without

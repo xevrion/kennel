@@ -1854,7 +1854,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
-            ran_on: None,
+            account: None,
         };
         closed::remember(
             &mut k.closed,
@@ -1915,7 +1915,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
-            ran_on: None,
+            account: None,
         };
         closed::remember(&mut k.closed, Closed::new(tab, None));
         assert_eq!(filter(&list, &k, "agent:codex"), [Item::Session(1)]);
@@ -2025,7 +2025,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
-            ran_on: None,
+            account: None,
         };
         closed::remember(&mut k.closed, Closed::new(tab.clone(), None));
         let found = session_of(Item::Closed(0), &list, &k).map(|s| s.id.as_str());
@@ -2077,7 +2077,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
-            ran_on: None,
+            account: None,
         };
         let title = Some("fix the parser".into());
         closed::remember(&mut k.closed, Closed::new(tab, title));

@@ -70,8 +70,8 @@ did. Three things stand on that, with no hooks and nothing installed into your a
   brings the files back, and the restore can itself be undone. It covers what a shell command
   did too, not only the agent's own edits. Limits: the files under the tab's folder that git's
   ignore rules don't exclude (read even in a folder that isn't a repository), up to 50 MB
-  each, minus what Settings › Undo leaves out (`node_modules` and the like); not databases,
-  and nothing outside the folder.
+  each, minus what Settings › Undo leaves out (`node_modules`, private keys and the like); not
+  databases, and nothing outside the folder.
 - **Ask who wrote a line** (`alt+shift+y`, or `kennel-desktop why src/app.rs:42`). kennel
   replays the edits recorded in your sessions against the file as it is now, and names the
   session that wrote each line, when, and what you had asked it. Pick it and that exact session
