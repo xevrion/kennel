@@ -92,6 +92,7 @@ gpui_kit::actions!(
         CopyAnswer,
         WatchTab,
         OpenInEditor,
+        ToggleMini,
     ]
 );
 

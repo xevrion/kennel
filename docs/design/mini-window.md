@@ -68,8 +68,12 @@ lacks:
   Wayland has no way for an app to stay on top at all. The window is
   titled "kennel mini" so a window rule can float it and keep it on top
   (GNOME and KDE also have "Always on top" in the window's menu); the
-  README says how. It takes the keys when you open it, as any new window
-  does there, and never again: it does not come and go by itself.
+  README says how. It asks for client decorations, so it draws the same
+  header on X11 and Wayland (a compositor that refuses adds its own frame),
+  and a right click on that header opens the desktop's window menu, where
+  GNOME and KDE keep "Always on top". It takes the keys when you open it,
+  as any new window does there, and never again: it does not come and go
+  by itself. At start kennel gives the keys back to the main window.
 
 ## Toggling it
 

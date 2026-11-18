@@ -29,6 +29,29 @@ pub fn window_options(place: crate::placement::Place) -> WindowOptions {
     }
 }
 
+// The mini window (ui/mini.rs): a pop-up, which GPUI makes a topmost tool
+// window, above other apps' windows and without a taskbar button, shown
+// without taking the keys. Its header is a drag area, which Windows moves
+// without activating it.
+pub fn mini_options(place: crate::placement::Place) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(place.bounds),
+        display_id: place.display,
+        titlebar: Some(TitlebarOptions {
+            title: Some(crate::ui::mini::TITLE.into()),
+            ..Default::default()
+        }),
+        focus: false,
+        kind: WindowKind::PopUp,
+        is_resizable: false,
+        is_minimizable: false,
+        ..Default::default()
+    }
+}
+
+// Topmost already: nothing more to ask.
+pub fn keep_up(_: &Window) {}
+
 // The caption is Windows' own, above kennel's header, with its buttons.
 pub fn title_inset(_: &Window) -> Pixels {
     px(0.)

@@ -57,6 +57,27 @@ pub unsafe fn tell(receiver: Id, selector: &CStr, argument: Id) {
     }
 }
 
+// `[receiver selector:flag]` for a method that takes one BOOL and returns
+// nothing. A null receiver does nothing, as messages to nil do.
+//
+// SAFETY: as for `ask`.
+pub unsafe fn tell_flag(receiver: Id, selector: &CStr, flag: bool) {
+    if receiver.is_null() {
+        return;
+    }
+    // BOOL is a C bool on arm64 and a signed char on x86_64: one byte,
+    // passed in a register either way.
+    type Message = unsafe extern "C" fn(Id, Id, i8);
+    unsafe {
+        let message = std::mem::transmute::<unsafe extern "C" fn(), Message>(objc_msgSend);
+        message(
+            receiver,
+            sel_registerName(selector.as_ptr()),
+            i8::from(flag),
+        );
+    }
+}
+
 // `[NSString stringWithUTF8String:text]`: an autoreleased string, or null
 // when Foundation isn't there.
 pub fn string(text: &CStr) -> Id {

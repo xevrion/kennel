@@ -444,8 +444,23 @@ commit once it lands and is tried on a real screen.
       The Linux `open_files` build is in the "Codex tabs that can't tell"
       item below. Also `scripts/check.sh --all` on Linux for these commits.
 - [ ] **Not built yet**: race the agents (one task to several agents side
-      by side, keep the best), and a mini window (a small always-on-top
-      list of tabs and what they wait on).
+      by side, keep the best).
+- [ ] **The mini window on a real screen** (S): built on
+      `feature-mini-window` (docs/design/mini-window.md), unit tested and
+      drawn in GPUI's headless test window only. On a Mac: it stays up while
+      another app is in front (`keep_up` sets the panel's
+      `hidesOnDeactivate` to NO), over a full screen app and on every Space,
+      a click on a row brings kennel forward on that tab, the header drags
+      it, and it comes back where it was. On Windows: topmost, no taskbar
+      button, no focus taken when it opens, the header drags it without
+      activating it. On Linux: GNOME and KDE "Always on top" from the
+      header's right click, the sway and niri rules in the README, X11 with
+      several monitors. Everywhere: the spinner holds still under reduced
+      motion, the theme follows with the main window closed, closing the
+      main window with nothing running quits with it, and a display
+      unplugged brings it back at the main one's top right. Not built: a
+      setting for it on the settings page, and a size that follows the
+      interface size while it is open (it takes the size it opens with).
 
 - [ ] **The tripwire, the rest** (M): built on a branch (src/risk.rs,
       desktop/src/tripwire.rs, ui/tripwire.rs): a copy as soon as a working

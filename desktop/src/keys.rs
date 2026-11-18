@@ -27,8 +27,9 @@ use crate::actions::{
     MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextSpan, NextTab, NoteTab,
     OpenInEditor, OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage, QuickSwitch, Quit,
     RenameTab, ReopenTab, RetryTab, SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage,
-    SleepIdle, SleepTab, SnoozeTab, SplitPane, Submit, TIMELINE, ThisFolder, ToggleSidebar,
-    ToggleWorktree, WakeTab, WatchTab, WhoWrote, ZoomIn, ZoomOut, ZoomPane, ZoomReset,
+    SleepIdle, SleepTab, SnoozeTab, SplitPane, Submit, TIMELINE, ThisFolder, ToggleMini,
+    ToggleSidebar, ToggleWorktree, WakeTab, WatchTab, WhoWrote, ZoomIn, ZoomOut, ZoomPane,
+    ZoomReset,
 };
 use crate::actions::{NextWorkspace, PrevWorkspace, SPACES, ShowWorkspaces};
 use crate::keymap_file::{self, Problem};
@@ -277,6 +278,13 @@ pub const ENTRIES: &[Entry] = &[
         id: "toggle-sidebar",
         name: "Show or hide the sidebar",
         binds: &[(CONTEXT, &ToggleSidebar)],
+    },
+    // Handled for the whole app too (main.rs), so the View menu works while
+    // the main window is closed.
+    Entry {
+        id: "mini-window",
+        name: "Show or hide the mini window",
+        binds: &[(CONTEXT, &ToggleMini)],
     },
     // Split view (ui/panes.rs). Splitting opens the switcher to pick what
     // goes in the new pane; esc there leaves the layout as it was.
@@ -597,6 +605,7 @@ const LINUX: Table = &[
     ("timeline", &["alt+shift+u"]),
     ("new-folder", &["ctrl+shift+n"]),
     ("toggle-sidebar", &["alt+s"]),
+    ("mini-window", &["alt+shift+m"]),
     // A line between two panes, with ctrl+shift, which a terminal can't
     // tell from ctrl+\ and so leaves to kennel. | is shift+\ on most
     // layouts, so both spellings are bound.
@@ -767,6 +776,7 @@ const WINDOWS: Table = &[
     ("new-folder", &["ctrl+shift+d"]),
     // VS Code's ctrl+b, which a terminal tab needs for itself.
     ("toggle-sidebar", &["ctrl+shift+b"]),
+    ("mini-window", &["ctrl+shift+f9"]),
     // As Windows Terminal splits a pane, without alt.
     ("split-pane", &["ctrl+shift+\\", "ctrl+|"]),
     // ctrl+f4 closes a document in Windows' own apps.
@@ -904,6 +914,7 @@ const MAC: Table = &[
     ("new-folder", &["shift+cmd+n"]),
     // As in VS Code and Zed.
     ("toggle-sidebar", &["cmd+b"]),
+    ("mini-window", &["ctrl+cmd+m"]),
     // cmd for the app, option for the panes' own keys, as editors split.
     ("split-pane", &["cmd+\\"]),
     ("close-pane", &["alt+cmd+w"]),
@@ -1939,6 +1950,7 @@ mod tests {
             "Kennel alt-shift-z kennel::SleepIdle",
             "Kennel alt-w kennel::CloseTab",
             "Kennel alt-s kennel::ToggleSidebar",
+            "Kennel alt-shift-m kennel::ToggleMini",
             "Kennel ctrl-f6 kennel::FocusControls",
             "Kennel alt-shift-h kennel::HideSleeping",
             "Kennel alt-/ kennel::Help",

@@ -19,7 +19,7 @@
 //! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from kennel.app only | gpui's toasts, under kennel's AppUserModelID |
 //! | alert: a short sound, unless the system says not to disturb, and the count waiting on you on the app's icon | canberra-gtk-play's "complete", not while the notification server's Inhibited or GNOME's show-banners says so; the launcher entry signal on the session bus | `NSBeep` (a Focus can't be asked); the Dock tile's badge | `MessageBeep`, not in quiet time, a presentation or full screen (`SHQueryUserNotificationState`); the taskbar button flashing, with no number |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
-//! | window: how the window opens, its menus, its title bar's colors, its frame, dialog button order | server-side decorations, else kennel's own frame and buttons (client_frame.rs), `app_id` kennel, main button last | the traffic lights in kennel's header, the app menu, main button last | the native title bar and the window's edge, tinted to the theme through DWM, main button first |
+//! | window: how the window opens, its menus, its title bar's colors, its frame, dialog button order, the mini window | server-side decorations, else kennel's own frame and buttons (client_frame.rs), `app_id` kennel, main button last; the mini window an ordinary one the desktop stacks | the traffic lights in kennel's header, the app menu, main button last; the mini window a non-activating pop-up panel on every Space | the native title bar and the window's edge, tinted to the theme through DWM, main button first; the mini window a topmost tool window |
 //! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
 //! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
 //! | env: the environment tabs start with | kennel's own | the login shell's, when opened from Finder or the Dock | kennel's own |
@@ -265,6 +265,12 @@ pub use imp::clipboard;
 // The window.
 //
 // - `window_options(Place)`: how it opens, where placement.rs says.
+// - `mini_options(Place)`: how the mini window (ui/mini.rs) opens: above
+//   other apps' windows without taking the keys where the system can do
+//   that (a non-activating pop-up panel on macOS, a topmost tool window on
+//   Windows), an ordinary window on Linux, where stacking is the desktop's.
+// - `keep_up(window)`: whatever the mini window needs once open to stay up
+//   while kennel is in the background (the Mac's panel would hide).
 // - `app_menus(cx)`: the menu bar, where the system has one (the Mac's),
 //   with whatever its items need to work. Nothing elsewhere.
 // - `match_theme(window, TitleBar)`: a title bar the system draws takes the

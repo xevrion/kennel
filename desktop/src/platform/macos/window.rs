@@ -3,11 +3,12 @@
 //! closed brings it back (main.rs, through `on_reopen`).
 
 use gpui_kit::*;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::objc;
 use crate::actions::{
-    CloseTab, Help, NewFolder, NewTab, Quit, ReopenTab, Settings, ToggleSidebar, ZoomIn, ZoomOut,
-    ZoomReset,
+    CloseTab, Help, NewFolder, NewTab, Quit, ReopenTab, Settings, ToggleMini, ToggleSidebar,
+    ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::platform::TitleBar;
 use crate::terminal::{ClearScreen, CopySelection, OpenFind, Paste, SelectAll};
@@ -49,6 +50,45 @@ pub fn window_options(place: crate::placement::Place) -> WindowOptions {
             traffic_light_position: Some(point(px(LIGHTS.0), px(LIGHTS.1))),
         }),
         ..Default::default()
+    }
+}
+
+// The mini window (ui/mini.rs): a pop-up, which GPUI makes a panel that
+// never brings kennel to the front, above other apps' windows, on every
+// Space and over full screen apps. No title bar and no lights: its own
+// header drags it (`app_owns_titlebar_drag`, so AppKit doesn't hold a
+// click there to see whether it is a double one).
+pub fn mini_options(place: crate::placement::Place) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(place.bounds),
+        display_id: place.display,
+        titlebar: None,
+        focus: false,
+        kind: WindowKind::PopUp,
+        app_owns_titlebar_drag: true,
+        is_resizable: false,
+        is_minimizable: false,
+        ..Default::default()
+    }
+}
+
+// An NSPanel hides whenever its app is not in front, unless told not to,
+// which would take the mini window away just as you switch to another app.
+// `[[view window] setHidesOnDeactivate:NO]`.
+pub fn keep_up(window: &Window) {
+    // Spelled out: GPUI's Window has an inherent `window_handle` of its own.
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return;
+    };
+    // SAFETY: the view is the window's live content view, asked on the main
+    // thread; `window` returns its NSWindow (nil answers nil), and
+    // setHidesOnDeactivate: takes one BOOL and returns nothing.
+    unsafe {
+        let panel = objc::ask(handle.ns_view.as_ptr(), c"window");
+        objc::tell_flag(panel, c"setHidesOnDeactivate:", false);
     }
 }
 
@@ -150,6 +190,7 @@ pub fn app_menus(cx: &mut App) {
         ]),
         Menu::new("View").items([
             MenuItem::action("Show or hide sidebar", ToggleSidebar),
+            MenuItem::action("Show or hide mini window", ToggleMini),
             MenuItem::separator(),
             MenuItem::action("Bigger text", ZoomIn),
             MenuItem::action("Smaller text", ZoomOut),
