@@ -739,3 +739,8 @@ The first release. Everything below is new.
   room, level with its line even in a menu pushed up from the window's bottom.
 - The pane header keeps the path's folder in view beside a tab name in Chinese, Japanese,
   Korean or with emoji, which it used to count as half as wide as they are drawn.
+- The new tab dialog says which sidebar folder the tab goes in ("In the Work folder"), with
+  "Change" to pick another folder of the workspace or none. A path outside where the active
+  folder's tabs work no longer joins that folder and the account its variables set: it goes
+  in the folder whose tabs work closest to it, or in none. Not yet checked on the real
+  screen.

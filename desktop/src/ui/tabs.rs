@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Instant, SystemTime};
 
@@ -7,6 +7,7 @@ use futures_lite::StreamExt;
 use gpui_kit::*;
 use kennel::agents::Program;
 use kennel::launch;
+use kennel::platform;
 use kennel::provider::Provider;
 use kennel::sessions::Session;
 use kennel::signs::Listen;
@@ -19,7 +20,7 @@ use super::pane::HOLD_SAYS;
 use super::theme;
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
-use crate::app::{Confirm, ForkCheck, Reopened, Run, Status, Tab};
+use crate::app::{Confirm, ForkCheck, Kennel, Reopened, Run, Status, Tab};
 use crate::attention::What;
 use crate::doorbell::Open;
 use crate::keys;
@@ -768,19 +769,6 @@ impl Workspace {
         folder_for_tab(asked, exact, |f| self.kennel.folder(f).is_some(), active)
     }
 
-    // The folder the next new tab goes in, as new_folder_for_tab will pick
-    // it, without taking the + button's ask: the new tab dialog says which
-    // account that folder gives before the tab starts.
-    pub(super) fn next_tab_folder(&self) -> Option<String> {
-        let active = self.kennel.tab().and_then(|t| t.spec.folder.clone());
-        folder_for_tab(
-            self.new_tab_folder.clone(),
-            self.new_tab_exact,
-            |f| self.kennel.folder(f).is_some(),
-            active,
-        )
-    }
-
     // A session that already has a tab switches to it instead of opening a
     // second copy that would write the same transcript.
     pub fn open(&mut self, session: &Session, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -971,6 +959,84 @@ pub(super) fn folder_for_tab(
     asked.or(active)
 }
 
+// The sidebar folder a tab made in the new tab dialog at `path` goes in:
+// the one `picked` in the dialog (Some(None) is none), else the one whose
+// + button `asked` for it, else the one the path belongs with among this
+// workspace's folders (folder_for_path). What the dialog says and where
+// submit_new_tab puts the tab both come from here, with `path` canonical
+// as tabs' folders are stored, so the two never disagree.
+pub(super) fn dialog_folder(
+    kennel: &Kennel,
+    picked: Option<&Option<String>>,
+    asked: Option<&str>,
+    path: &Path,
+) -> Option<String> {
+    let exists = |f: &String| kennel.folder(f).is_some();
+    if let Some(picked) = picked {
+        return picked.clone().filter(exists);
+    }
+    if let Some(asked) = asked.map(String::from).filter(exists) {
+        return Some(asked);
+    }
+    let active = kennel.tab().and_then(|t| t.spec.folder.as_deref());
+    let dirs: Vec<(&str, &Path)> = (0..kennel.tabs.len())
+        .filter(|&i| kennel.space_of(i) == kennel.space)
+        .filter_map(|i| {
+            let spec = &kennel.tabs[i].spec;
+            Some((spec.folder.as_deref()?, spec.cwd.as_path()))
+        })
+        .collect();
+    let home = platform::canonical(&kennel.home);
+    folder_for_path(path, active, &dirs, &home, platform::same_folder_text)
+}
+
+// The folder a tab made in the new tab dialog at `path` joins when neither
+// a folder's + button nor a pick in the dialog says: the active tab's
+// while the path is in or around where that folder's tabs work, else the
+// folder whose tabs work closest to it, else none. A folder's variables
+// can set another Claude account or cloud profile, so typing another
+// project's path never puts it on the active folder's. `dirs` is each tab
+// in a folder as (folder, where it works). `same` compares two canonical
+// paths by the system's case rule (platform::same_folder_text).
+pub(super) fn folder_for_path(
+    path: &Path,
+    active: Option<&str>,
+    dirs: &[(&str, &Path)],
+    home: &Path,
+    same: impl Fn(&Path, &Path) -> bool,
+) -> Option<String> {
+    let within = |inner: &Path, outer: &Path| inner.ancestors().any(|a| same(a, outer));
+    // How deep the two share a folder, or None when neither is in the
+    // other. Your home or the root holds every project, so it is near
+    // nothing but itself.
+    let broad = |p: &Path| same(p, home) || p.parent().is_none();
+    let near = |dir: &Path| -> Option<usize> {
+        if same(dir, path) || (within(path, dir) && !broad(dir)) {
+            Some(dir.components().count())
+        } else if within(dir, path) && !broad(path) {
+            Some(path.components().count())
+        } else {
+            None
+        }
+    };
+    if let Some(active) = active
+        && dirs
+            .iter()
+            .any(|(f, dir)| *f == active && near(dir).is_some())
+    {
+        return Some(active.to_string());
+    }
+    let mut best: Option<(&str, usize)> = None;
+    for (folder, dir) in dirs {
+        if let Some(depth) = near(dir)
+            && best.is_none_or(|(_, d)| depth > d)
+        {
+            best = Some((folder, depth));
+        }
+    }
+    best.map(|(folder, _)| folder.to_string())
+}
+
 // Puts `tab` to sleep (sleep above). False when it slept already. One
 // still waiting for undo's copy never ran its agent: a task held back from
 // its command line (Queue::set_starting) goes from the queue, since the tab
@@ -1144,6 +1210,96 @@ mod tests {
     };
     use super::{open_program, opened};
     use crate::doorbell::Open;
+
+    use std::path::Path;
+
+    use super::{dialog_folder, folder_for_path};
+
+    #[test]
+    fn a_new_tab_in_another_project_does_not_join_the_active_folder() {
+        let home = Path::new("/home/me");
+        let acme = Path::new("/home/me/clients/acme");
+        let globex_api = Path::new("/home/me/clients/globex/api");
+        let dirs = [("acme", acme), ("globex", globex_api), ("dots", home)];
+        let same = |a: &Path, b: &Path| a == b;
+        let lands = |path: &str| folder_for_path(Path::new(path), Some("acme"), &dirs, home, same);
+        // Another client's project goes in that client's folder, not the
+        // active one with its account, and an unknown one in none.
+        assert_eq!(lands("/home/me/clients/globex"), Some("globex".into()));
+        assert_eq!(lands("/home/me/scratch/thing"), None);
+        // In or above where the active folder's tabs work, it joins it.
+        assert_eq!(lands("/home/me/clients/acme"), Some("acme".into()));
+        assert_eq!(lands("/home/me/clients/acme/web"), Some("acme".into()));
+        // A tab working in your home is near only your home.
+        assert_eq!(lands("/home/me"), Some("dots".into()));
+        let nothing: [(&str, &Path); 0] = [];
+        assert_eq!(
+            folder_for_path(Path::new("/srv/x"), None, &nothing, home, same),
+            None
+        );
+        // Where the disk ignores case, so does the match.
+        let blind = |a: &Path, b: &Path| {
+            a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+        };
+        let globex = Path::new("/home/me/Clients/Globex");
+        assert_eq!(
+            folder_for_path(globex, None, &dirs, home, blind),
+            Some("globex".into())
+        );
+        assert_eq!(folder_for_path(globex, None, &dirs, home, same), None);
+    }
+
+    // A kennel with folder "Acme" whose tab works in clients/acme, focused,
+    // and the dialog's path somewhere else: the tab no longer lands in Acme
+    // (with its CLAUDE_CONFIG_DIR) as the active tab's folder.
+    #[test]
+    fn the_new_tab_dialog_puts_another_project_in_no_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = kennel::platform::canonical(tmp.path());
+        let acme = root.join("clients/acme");
+        let globex = root.join("clients/globex");
+        std::fs::create_dir_all(acme.join("web")).unwrap();
+        std::fs::create_dir_all(&globex).unwrap();
+        let missing = std::path::PathBuf::from("/nonexistent/kennel-state");
+        let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let folder = k.new_folder("Acme");
+        let spec: TabSpec = serde_json::from_value(serde_json::json!({
+            "cwd": acme,
+            "provider": "claude",
+            "folder": folder,
+        }))
+        .unwrap();
+        k.insert(spec, None);
+        assert_eq!(k.tab().unwrap().spec.folder.as_deref(), Some(&*folder));
+        assert_eq!(dialog_folder(&k, None, None, &globex), None);
+        assert_eq!(
+            dialog_folder(&k, None, None, &acme.join("web")),
+            Some(folder.clone())
+        );
+        // A pick in the dialog wins, and "none" is none.
+        assert_eq!(
+            dialog_folder(&k, Some(&None), None, &acme.join("web")),
+            None
+        );
+        assert_eq!(
+            dialog_folder(&k, Some(&Some(folder.clone())), None, &globex),
+            Some(folder.clone())
+        );
+        // A + button's folder holds while it is there.
+        assert_eq!(
+            dialog_folder(&k, None, Some(&folder), &globex),
+            Some(folder.clone())
+        );
+        assert_eq!(dialog_folder(&k, None, Some("gone"), &globex), None);
+        // A folder in another workspace is never picked for a path near its
+        // tabs: the tab would leave the workspace you are in.
+        let other = k.new_workspace("Side");
+        k.move_folder_to_workspace(&folder, other);
+        k.switch_workspace(0);
+        assert_eq!((k.space, k.folders.len()), (0, 1));
+        assert!(k.tab().is_none_or(|t| t.spec.folder.is_none()));
+        assert_eq!(dialog_folder(&k, None, None, &acme.join("web")), None);
+    }
     use kennel::agents::Program;
     use kennel::provider::Provider;
 

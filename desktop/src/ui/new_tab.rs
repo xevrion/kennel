@@ -16,18 +16,19 @@ use kennel::sessions::Session;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Slide, TOOLTIP_DELAY, bare_input, divider, hint, icon, icon_button, input_frame,
-    key_button, keycap, keycap_disabled, popover_surface, ringed, section_label, slid, switch,
-    tooltip,
+    Kind, Size, Slide, TOOLTIP_DELAY, bare_input, button_sized, divider, hint, icon, icon_button,
+    input_frame, key_button, keycap, keycap_disabled, popover_surface, ringed, section_label, slid,
+    switch, tooltip,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, field_label};
 use super::fx::{Presence, SlideKey};
-use super::hand_off::HandOff;
+use super::hand_off::{HandOff, Places};
 use super::marks;
 use super::style::px;
 use super::style::{
     H_INPUT, H_MENU_ITEM, ICON_SM, R_SEGMENT, R_SM, S2, S4, S6, S8, S16, S20, Type, TypeExt,
 };
+use super::tabs::dialog_folder;
 use super::theme::{self, Tokens, mono};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::MoreAgents;
@@ -105,6 +106,13 @@ pub struct NewTab {
     // tab (ui/sets.rs).
     pub sets: Vec<SetOffer>,
     pub set: Option<String>,
+    // The sidebar folder the tab goes in, once picked with "Change":
+    // Some(None) is no folder. Until then it follows the folder text
+    // (new_tab_place).
+    place: Option<Option<String>>,
+    // Where the tab goes once a worktree being made is ready: worked out
+    // as enter was pressed, so a refusal leaves the dialog as it was.
+    going: Option<String>,
 }
 
 // A project set as the dialog lists it.
@@ -153,6 +161,26 @@ impl Listed {
         }
         let parent = self.text.rfind('/').map_or("", |i| &self.text[..=i]);
         format!("{parent}{name}")
+    }
+
+    // What taking folder row `index` leaves in the field (take): a recent
+    // folder whole, a subfolder with a slash for the next tab. None for a
+    // set's row.
+    fn taken(&self, index: usize) -> Option<String> {
+        let next = self.folder(self.names.get(index)?);
+        Some(if self.recent { next } else { next + "/" })
+    }
+}
+
+// The folder text a tab made now would start in: the highlighted row's
+// while enter would take it (enter_takes), else the text typed. The place
+// line reads the folder from it, so it names the folder enter really gives
+// the tab, which submit_new_tab works out once take() has put the same
+// text in the field.
+fn enter_text(listed: Option<&Listed>, selected: usize, in_field: bool, typed: String) -> String {
+    match enter_takes(listed, selected, in_field) {
+        EnterTakes::Folder => listed.and_then(|l| l.taken(selected)).unwrap_or(typed),
+        EnterTakes::Typed | EnterTakes::Set => typed,
     }
 }
 
@@ -244,6 +272,8 @@ impl NewTab {
             handoff: None,
             sets: Vec::new(),
             set: None,
+            place: None,
+            going: None,
         }
     }
 
@@ -493,6 +523,12 @@ impl NewTab {
             .filter(|listed| listed.text == text && listed.len() > 0)
     }
 
+    // The folder text enter would start the tab in (enter_text).
+    fn place_text(&self, window: &Window, cx: &App) -> String {
+        let in_field = self.input.focus_handle(cx).is_focused(window);
+        enter_text(self.listed(cx), self.selected, in_field, self.text(cx))
+    }
+
     // Esc closes the folder list before it closes the dialog.
     pub fn close_list(&mut self, cx: &App) -> bool {
         let open = self.listed(cx).is_some();
@@ -605,12 +641,9 @@ impl NewTab {
             self.pick_set(offer, window, cx);
             return;
         }
-        let Some(name) = listed.names.get(index) else {
-            return;
-        };
-        let next = listed.folder(name);
-        let next = if listed.recent { next } else { next + "/" };
-        self.set_text(next, window, cx);
+        if let Some(next) = listed.taken(index) {
+            self.set_text(next, window, cx);
+        }
     }
 
     pub fn set_text(&self, text: String, window: &mut Window, cx: &mut App) {
@@ -866,17 +899,17 @@ impl Workspace {
             return;
         }
         if path.is_dir() {
-            let path = platform::canonical(&path);
-            // Handing a session on, the tab goes in the folder whose
-            // variables give the chosen agent its account, or in none for
-            // kennel's own, whichever folder the active tab is in.
-            if let Some(handoff) = &dialog.handoff {
-                self.new_tab_folder = handoff.places.folder_for(&dialog.program);
-                self.new_tab_exact = true;
-            }
+            // The folder the dialog says the tab goes in, worked out from
+            // the same canonical path and, once take() has run, the same
+            // text (place_line).
+            let path = dialog_path(&text, &self.kennel.home);
+            let place = self.new_tab_place(&dialog, &path);
             if dialog.worktree {
+                dialog.going = place;
                 self.make_worktree(dialog, path, window, cx);
             } else {
+                self.new_tab_folder = place;
+                self.new_tab_exact = true;
                 self.next_task = dialog.task_text(cx);
                 // The tab the task came from no longer continues it at the
                 // reset: the new tab has it now.
@@ -903,6 +936,83 @@ impl Workspace {
         dialog.error = Some((text, message));
         self.overlay = Some(Overlay::NewTab(dialog));
         cx.notify();
+    }
+
+    // The sidebar folder a tab made from the dialog at `path` (from
+    // dialog_path) goes in (tab_joins).
+    fn new_tab_place(&self, dialog: &NewTab, path: &Path) -> Option<String> {
+        tab_joins(
+            &self.kennel,
+            dialog.handoff.as_ref().map(|h| &h.places),
+            &dialog.program,
+            dialog.place.as_ref(),
+            self.new_tab_folder.as_deref(),
+            path,
+        )
+    }
+
+    // Where the tab made now would go, from the text enter would open.
+    fn new_tab_place_now(&self, dialog: &NewTab, window: &Window, cx: &App) -> Option<String> {
+        let path = dialog_path(&dialog.place_text(window, cx), &self.kennel.home);
+        self.new_tab_place(dialog, &path)
+    }
+
+    // "Change" beside where the tab goes: the next folder of this
+    // workspace, in the sidebar's order, then none, then round again.
+    fn next_new_tab_place(&mut self, window: &Window, cx: &mut Context<Workspace>) {
+        let Some(Overlay::NewTab(dialog)) = &self.overlay else {
+            return;
+        };
+        let now = self.new_tab_place_now(dialog, window, cx);
+        let ids: Vec<String> = super::menu::in_order(&self.kennel)
+            .map(|f| self.kennel.folders[f].id.clone())
+            .collect();
+        let next = next_place(&ids, now.as_deref());
+        if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
+            dialog.place = Some(next);
+        }
+        cx.notify();
+    }
+
+    // Where the tab goes, said under the folder field so a tab never
+    // joins a folder, and the account its variables set, unseen. Handing a
+    // session on, the places list says it (hand_off.rs); a set opens its
+    // own tabs.
+    fn place_line(
+        &self,
+        dialog: &NewTab,
+        t: &Tokens,
+        window: &Window,
+        cx: &mut Context<Workspace>,
+    ) -> Option<Div> {
+        if self.kennel.folders.is_empty() || dialog.handoff.is_some() || dialog.set.is_some() {
+            return None;
+        }
+        let place = self.new_tab_place_now(dialog, window, cx);
+        let name = place
+            .as_deref()
+            .and_then(|id| self.kennel.folder(id))
+            .map(|f| f.name.as_str());
+        let change = button_sized("new-tab-place", "Change", Kind::Ghost, Size::Md, t)
+            .mr(px(-S6))
+            .on_click(cx.listener(|this, _, window, cx| this.next_new_tab_place(window, cx)));
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S8))
+                .mt(px(S6))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .typ(Type::Small)
+                        .text_color(t.text_secondary)
+                        .child(place_words(name)),
+                )
+                .child(change),
+        )
     }
 
     // Runs `git worktree add` off the UI thread with the dialog left open,
@@ -1001,6 +1111,8 @@ impl Workspace {
         match (made, waiting) {
             (Ok(()), true) => {
                 if let Some(Overlay::NewTab(dialog)) = self.overlay.take() {
+                    self.new_tab_folder = dialog.going.clone();
+                    self.new_tab_exact = true;
                     self.next_task = dialog.task_text(cx);
                     self.adopt_preset(&dialog);
                     self.remember_agent(&dialog);
@@ -1329,7 +1441,8 @@ impl Workspace {
                         .child(list),
                 )
             })))
-            .children(error.map(|message| field_error(message.to_string(), &t)));
+            .children(error.map(|message| field_error(message.to_string(), &t)))
+            .children(self.place_line(dialog, &t, window, cx));
         let program = dialog.program.clone();
         let offered = dialog.offered(&self.kennel.agents);
         // ctrl+1–4 while the four keys go together; keys.json pulling them
@@ -1371,7 +1484,7 @@ impl Workspace {
                     })),
             )
             .child(wake_note(&program, &offered, &t))
-            .children(self.account_note(dialog, &home, &t));
+            .children(self.account_note(dialog, &home, &t, window, cx));
         let targets = super::hand_off::targets_section(dialog, &t, cx);
         let task = super::task::section(dialog, &t, window, cx);
         // Handing a session on, the task goes on in its own folder.
@@ -1435,14 +1548,21 @@ impl Workspace {
     // Under the wake note, once folders give claude or codex more than one
     // account: which one the new tab will use, from the folder it goes in.
     // Handing a session on, the places list says it instead (hand_off.rs).
-    fn account_note(&self, dialog: &NewTab, home: &Path, t: &Tokens) -> Option<Div> {
+    fn account_note(
+        &self,
+        dialog: &NewTab,
+        home: &Path,
+        t: &Tokens,
+        window: &Window,
+        cx: &App,
+    ) -> Option<Div> {
         let Program::Builtin(provider) = dialog.program else {
             return None;
         };
         if dialog.handoff.is_some() {
             return None;
         }
-        let folder = self.next_tab_folder();
+        let folder = self.new_tab_place_now(dialog, window, cx);
         let label = self.kennel.account_label(folder.as_deref(), provider)?;
         let dir = tilde(&label.dir, home);
         Some(
@@ -1517,6 +1637,50 @@ fn wake_note(program: &Program, agents: &[Agent], t: &Tokens) -> Div {
         .typ(Type::Prose)
         .text_color(t.text_muted)
         .child(text)
+}
+
+// The folder the dialog's text names, resolved the way a tab's folder is
+// stored: links and `..` followed, so `/tmp` is `/private/tmp` on a Mac.
+// What the dialog says and where the tab goes both start from it.
+pub(super) fn dialog_path(text: &str, home: &Path) -> PathBuf {
+    platform::canonical(&expand_home(text.trim(), home))
+}
+
+// The sidebar folder a tab made from the dialog at `path` goes in. Handing
+// a session on (`handoff`), the folder whose variables give `program` its
+// account, or none for kennel's own, whichever folder the active tab is in.
+// Otherwise the one picked in the dialog, else the one whose + button
+// opened it (or the tab's, for a worktree from its menu), else the one the
+// path belongs with (tabs.rs, dialog_folder).
+fn tab_joins(
+    kennel: &Kennel,
+    handoff: Option<&Places>,
+    program: &Program,
+    picked: Option<&Option<String>>,
+    asked: Option<&str>,
+    path: &Path,
+) -> Option<String> {
+    match handoff {
+        Some(places) => places.folder_for(program),
+        None => dialog_folder(kennel, picked, asked, path),
+    }
+}
+
+// The place after `now` in "Change"'s round: each of `ids` in order, then
+// none, then the first again.
+fn next_place(ids: &[String], now: Option<&str>) -> Option<String> {
+    let at = now.and_then(|now| ids.iter().position(|id| id == now));
+    match at {
+        Some(at) => ids.get(at + 1).cloned(),
+        None => ids.first().cloned(),
+    }
+}
+
+fn place_words(folder: Option<&str>) -> String {
+    match folder {
+        Some(folder) => format!("In the {} folder", fit(folder, 32)),
+        None => "Not in a sidebar folder".to_string(),
+    }
 }
 
 // What the new tab dialog says about the account a new tab starts on.
@@ -2014,11 +2178,97 @@ fn worktree_section(
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::{
-        EnterTakes, Listed, SetOffer, enter_takes, matches_filter, matching_sets, others, top_row,
+        EnterTakes, Listed, Places, SetOffer, dialog_path, enter_takes, enter_text, matches_filter,
+        matching_sets, next_place, others, place_words, tab_joins, top_row,
     };
+    use crate::app::Kennel;
     use kennel::agents::{self, Agent, Program};
+    use kennel::platform;
     use kennel::provider::Provider;
+    use kennel::state::TabSpec;
+
+    #[test]
+    fn change_goes_round_the_folders_then_none() {
+        let ids = vec!["a".to_string(), "b".to_string()];
+        assert_eq!(next_place(&ids, None), Some("a".into()));
+        assert_eq!(next_place(&ids, Some("a")), Some("b".into()));
+        assert_eq!(next_place(&ids, Some("b")), None);
+        // A folder of another workspace, or one gone, starts the round.
+        assert_eq!(next_place(&ids, Some("elsewhere")), Some("a".into()));
+        assert_eq!(next_place(&[], None), None);
+        assert_eq!(place_words(Some("Acme")), "In the Acme folder");
+        assert_eq!(place_words(None), "Not in a sidebar folder");
+    }
+
+    // With the folder list open in the field, enter opens the highlighted
+    // row, so the line and the tab go by that row's folder, not the text
+    // typed: typing `clients/glo` with globex lit puts the tab in Globex,
+    // and `clients/acme` with acme-archive lit puts it in no folder.
+    #[test]
+    fn the_line_names_the_folder_enter_gives_the_tab() {
+        let tmp = tempfile::tempdir().unwrap();
+        let clients = tmp.path().join("clients");
+        for name in ["acme", "acme-archive", "globex"] {
+            std::fs::create_dir_all(clients.join(name)).unwrap();
+        }
+        let missing = PathBuf::from("/nonexistent/kennel-state");
+        let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let mut folder_with_tab = |name: &str, dir: &str| {
+            let folder = k.new_folder(name);
+            let spec: TabSpec = serde_json::from_value(serde_json::json!({
+                "cwd": platform::canonical(&clients.join(dir)),
+                "provider": "claude",
+                "folder": folder,
+            }))
+            .unwrap();
+            k.insert(spec, None);
+            folder
+        };
+        let globex = folder_with_tab("Globex", "globex");
+        let acme = folder_with_tab("Acme", "acme");
+        let claude = Program::Builtin(Provider::Claude);
+        let joins = |text: &str| {
+            let path = dialog_path(text, &k.home);
+            tab_joins(&k, None, &claude, None, None, &path)
+        };
+        let listing = |text: &str, name: &str| Listed {
+            text: text.to_string(),
+            names: vec![name.into()],
+            recent: false,
+            sets: Vec::new(),
+        };
+        let at = |name: &str| format!("{}/{name}", clients.display());
+
+        let glo = listing(&at("glo"), "globex");
+        let going = enter_text(Some(&glo), 0, true, at("glo"));
+        assert_eq!(going, at("globex/"));
+        assert_eq!(joins(&going), Some(globex.clone()));
+        assert_eq!(joins(&at("glo")), None);
+        // Enter elsewhere opens the text typed, and the line says so.
+        assert_eq!(enter_text(Some(&glo), 0, false, at("glo")), at("glo"));
+
+        let archive = listing(&at("acme"), "acme-archive");
+        let going = enter_text(Some(&archive), 0, true, at("acme"));
+        assert_eq!(joins(&going), None);
+        assert_eq!(joins(&at("acme")), Some(acme));
+        // A path typed through `..` is the folder it names.
+        assert_eq!(joins(&at("globex/../acme")), joins(&at("acme")));
+        assert_eq!(enter_text(None, 0, true, at("acme")), at("acme"));
+
+        // Handing a session on goes by the places, not the path.
+        let places = Places {
+            own: Some(globex.clone()),
+            ..Places::default()
+        };
+        let path = dialog_path(&at("acme"), &k.home);
+        assert_eq!(
+            tab_joins(&k, Some(&places), &claude, None, None, &path),
+            Some(globex)
+        );
+    }
 
     #[test]
     fn enter_in_a_hand_offs_brief_opens_neither_the_highlighted_folder_nor_set() {

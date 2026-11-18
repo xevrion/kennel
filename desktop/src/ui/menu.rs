@@ -535,7 +535,7 @@ fn move_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
 
 // Every folder of the workspace on screen, by its place in the folder
 // list, as the sidebar shows them.
-fn in_order(kennel: &Kennel) -> impl Iterator<Item = usize> {
+pub(super) fn in_order(kennel: &Kennel) -> impl Iterator<Item = usize> {
     let here = |i: &usize| {
         kennel::spaces::folder_space(&kennel.spaces, &kennel.folders, *i) == kennel.space
     };
