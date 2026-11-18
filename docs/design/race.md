@@ -1,6 +1,15 @@
 # Race the agents
 
-Status: a design, decided on 2026-11-18. Nothing of it is built yet.
+Status: a design, decided on 2026-11-18, and built on `feature-race` the
+same day (src/race.rs, desktop/src/race.rs, desktop/src/ui/race.rs); in
+testing until it has been used on a screen. Where the build differs: a
+lane on another account sits in a folder of its own inside the race folder
+carrying that account's variables (the record's `env` names the source
+folder and `folder` the one made for it), the presets kennel has take no
+task on their command line so only claude and codex race, and on Windows
+`compare-race` starts with no key (every free `ctrl+shift` letter is taken)
+and `toggle-race` is `ctrl+r`; on a Mac they are `shift+cmd+r` and
+`alt+cmd+r`.
 
 One task, typed once, starts in two to four tabs at the same time, each
 running the agent you pick for it, each in a new Git worktree off the same

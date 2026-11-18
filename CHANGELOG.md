@@ -10,6 +10,13 @@ The first release. Everything below is new.
 
 ### Added
 
+- Racing, in testing: turn on "Race the task across agents" (`alt+r`) in the new tab dialog and
+  one task runs in two to four tabs at once, each the agent you pick (claude, codex, or either
+  on another account), each in a new Git worktree off the same commit, side by side. A toast says
+  when every lane is done; the compare view (`alt+shift+r`) shows what each changed with its diffs,
+  "Keep this one" cherry-picks its commits and applies its uncommitted changes to your checkout
+  (or leaves it exactly as it was when that can't be done), and the other worktrees can be
+  removed, never with uncommitted work in them.
 - Once a folder points claude or codex at another account (`CLAUDE_CONFIG_DIR` or
   `CODEX_HOME` in its environment), a tab's row says which account it is on, the pane header
   says it for every claude and codex tab ("default" for kennel's own), and the new tab
