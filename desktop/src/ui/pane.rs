@@ -20,7 +20,7 @@ use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
     H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, MEMORY_WORTH_SHOWING,
-    R_XS, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, hairline,
+    R_XS, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, hairline, text_width,
 };
 use super::tab_row::{Renaming, account_tip};
 use super::tabs::{HeldKey, held_key, offers_start_now};
@@ -815,11 +815,11 @@ fn tab_heading(
     let path = tilde(&tab.spec.cwd, home);
     let says = says(tab, t);
     // Widths estimated before layout, from average advances.
-    let name_width = px((UI_13 * name.chars().count() as f32).min(NAME_MAX));
+    let name_width = px(name_width(&name));
     let says_width = match &says {
         Says::Nothing => px(0.),
         Says::Dot => px(10. + S8 + S4),
-        Says::Word(word, _) => px(10. + S6 + 6.5 * word.len() as f32 + S8 + S4),
+        Says::Word(word, _) => px(10. + S6 + text_width(word, 6.5) + S8 + S4),
     };
     let memory_width = memory
         .as_ref()
@@ -1032,5 +1032,26 @@ pub(super) fn window_buttons_width(count: usize) -> f32 {
     match count {
         0 => 0.,
         n => n as f32 * BUTTON + (n - 1) as f32 * WINDOW_BUTTON_GAP,
+    }
+}
+
+// The room the header gives the tab's name, before layout: a CJK or emoji
+// name counted at its drawn width (text_width), so the path beside it is
+// not pushed out, and never past NAME_MAX.
+fn name_width(name: &str) -> f32 {
+    text_width(name, UI_13).min(NAME_MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NAME_MAX, UI_13, name_width};
+
+    #[test]
+    fn a_cjk_tab_name_takes_the_room_it_is_drawn_in() {
+        assert_eq!(name_width("api"), 3. * UI_13);
+        // Six wide characters draw as wide as twelve Latin ones.
+        assert_eq!(name_width("日本語のタブ"), name_width("abcdefghijkl"));
+        assert_eq!(name_width("ship 🚀"), 7. * UI_13);
+        assert_eq!(name_width(&"名".repeat(100)), NAME_MAX);
     }
 }

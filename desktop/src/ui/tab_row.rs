@@ -27,6 +27,7 @@ use super::sidebar::{
 use super::style::px;
 use super::style::{
     H_TAB_ROW, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type, TypeExt, stroke,
+    text_width,
 };
 use super::theme::{self, Elevation, MONO_12, Tokens, UI_13};
 use super::watch::{WATCH_MARK, watch_mark};
@@ -942,7 +943,7 @@ fn name_weight(tab: &Tab) -> FontWeight {
 fn name_label(tab: &Tab, color: Hsla, room: Pixels, marked: bool) -> AnyElement {
     let weight = name_weight(tab);
     let name = tab.name();
-    let clipped = px(UI_13) * name.chars().count() as f32 > room;
+    let clipped = px(text_width(&name, UI_13)) > room;
     div()
         .id(("row-name", tab.id))
         // A pinned or watched tab's marks follow the name and take the rest.

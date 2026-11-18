@@ -737,3 +737,5 @@ The first release. Everything below is new.
 - Menus and their submenus stay inside the window: an earlier session's long title is cut
   off instead of running the submenu past the edge, and the submenu opens on the side with
   room, level with its line even in a menu pushed up from the window's bottom.
+- The pane header keeps the path's folder in view beside a tab name in Chinese, Japanese,
+  Korean or with emoji, which it used to count as half as wide as they are drawn.
