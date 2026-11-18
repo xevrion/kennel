@@ -178,7 +178,8 @@ impl Workspace {
         let asks = (self.tripwire).seen((id, &cwd), hits, &read.results, waiting, now);
         for ask in asks {
             if !ask.again
-                && let Some(text) = tripwire::outside(&ask.hit, &cwd, &home)
+                && let Some(text) =
+                    tripwire::outside(&ask.hit, &cwd, &home, &tripwire::temp_folders())
             {
                 self.toast(text, true, cx);
             }

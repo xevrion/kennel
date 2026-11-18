@@ -355,8 +355,8 @@ The first release. Everything below is new.
   running, and its copy says "After", even while a background agent of the tab waits on you.
   If the turn then deleted or emptied 50 files or more, a toast says how many, counted from
   the copy before the command, and opens the timeline on it; a command aimed outside the
-  tab's folder says undo doesn't cover where it reaches. A best effort that never stops a
-  command.
+  tab's folder says undo can't bring it back, unless it only reaches a temp folder. A best
+  effort that never stops a command.
 - `kennel-desktop why FILE:LINE` says which Claude or Codex session wrote those lines, when,
   and what you had asked it, from the sessions on your machine (a second account a folder
   points to included); `--open` wakes that session in a tab so you can ask the agent that
