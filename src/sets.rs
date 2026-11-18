@@ -487,8 +487,15 @@ mod tests {
         // In the first workspace with nothing set, only the folder's.
         state.folders[0].workspace = None;
         let set = from_folder(&state, "f1", Path::new("/home/me"));
-        assert!(!set.env.contains_key("CODEX_HOME") || set.env["CODEX_HOME"].is_empty());
-        assert_eq!(set.env.len(), 2);
+        let own: BTreeMap<String, String> = [
+            (
+                "CLAUDE_CONFIG_DIR".to_string(),
+                "~/.claude-work".to_string(),
+            ),
+            ("CODEX_HOME".to_string(), String::new()),
+        ]
+        .into();
+        assert_eq!(set.env, own);
     }
 
     #[test]

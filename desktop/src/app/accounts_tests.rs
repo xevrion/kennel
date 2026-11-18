@@ -390,8 +390,9 @@ fn the_launch_check_never_starts_a_session_under_an_account_that_lacks_it() {
     assert!(w.k.launch(index, false).is_none());
     let message = failed(&w.k, t).unwrap();
     assert!(message.contains("~/.claude-work"), "{message}");
+    // It is loose, so the variable would go on its workspace.
     assert!(
-        message.contains("CLAUDE_CONFIG_DIR=~/.claude-work"),
+        message.contains("or set CLAUDE_CONFIG_DIR=~/.claude-work on its workspace,"),
         "{message}"
     );
     assert!(
@@ -425,7 +426,26 @@ fn a_tab_from_before_ran_on_is_looked_for_under_every_account() {
     // No ran_on, and its session is on kennel's own account, which Work's
     // isn't: it fails rather than start empty on work.
     assert!(w.k.launch(index, false).is_none());
-    assert!(failed(&w.k, t).unwrap().contains("on the default account"));
+    let message = failed(&w.k, t).unwrap();
+    assert!(message.contains("on the default account"), "{message}");
+    // The default account is the empty variable kennel writes itself,
+    // never ~/.claude written out, which claude would take for another
+    // login.
+    assert!(
+        message.contains("or set CLAUDE_CONFIG_DIR= with nothing after it on its workspace,"),
+        "{message}"
+    );
+    assert!(!message.contains("CLAUDE_CONFIG_DIR=~"), "{message}");
+    // In a folder, the advice names the folder.
+    let api = w.k.new_folder("api");
+    let f = claude(&mut w.k, "f", &cwd, Some(ID), Some(&api));
+    let index = w.k.index_of(f).unwrap();
+    assert!(w.k.launch(index, false).is_none());
+    let message = failed(&w.k, f).unwrap();
+    assert!(
+        message.contains("or set CLAUDE_CONFIG_DIR= with nothing after it on its folder,"),
+        "{message}"
+    );
     // One whose transcript is nowhere starts, as a new claude tab does.
     let n = claude(&mut w.k, "n", &cwd, Some(OTHER), None);
     let index = w.k.index_of(n).unwrap();
@@ -531,6 +551,19 @@ fn editing_deleting_and_moving_a_folder_ask_when_a_tab_minds() {
         })
     };
     assert_eq!(shifts.iter().map(|s| s.tab).collect::<Vec<_>>(), [t]);
+    // "Move to new folder": the new folder sets nothing, so the tab would
+    // leave its account. With the shell alongside, only the claude tab
+    // counts, and no folder is made by asking.
+    let folders = w.k.folders.len();
+    let shifts = w.k.account_shifts(move |k| {
+        k.move_to_new_folder(&[t, sh]);
+    });
+    assert_eq!(shifts.iter().map(|s| s.tab).collect::<Vec<_>>(), [t]);
+    assert_eq!(w.k.folders.len(), folders);
+    let alone = w.k.account_shifts(move |k| {
+        k.move_to_new_folder(&[sh]);
+    });
+    assert!(alone.is_empty());
     // None of it happened ("Keep it").
     assert_eq!(w.state(), before);
     // Changes no tab minds ask nothing: a name, a variable that isn't an

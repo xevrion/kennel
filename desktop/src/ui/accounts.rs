@@ -107,6 +107,7 @@ pub(super) fn keep_words(kennel: &Kennel, keeps: &[Keep]) -> String {
             .folder(id)
             .map_or(String::new(), |f| fit(&f.name, 24))
     };
+    let one = distinct_tabs(keeps) == 1;
     let mut parts: Vec<String> = Vec::new();
     for account in &accounts {
         let mine = keeps.iter().filter(|k| k.account == *account);
@@ -135,7 +136,12 @@ pub(super) fn keep_words(kennel: &Kennel, keeps: &[Keep]) -> String {
             } else {
                 "the folder"
             };
-            parts.push(format!("{n} in {what} {name}"));
+            // One tab needs no count: "kennel keeps it on work, in a folder
+            // called work."
+            parts.push(match one {
+                true => format!("in {what} {name}"),
+                false => format!("{n} in {what} {name}"),
+            });
         }
         for top in tops {
             let too = if parts.is_empty() { "" } else { " too" };
@@ -151,11 +157,11 @@ pub(super) fn keep_words(kennel: &Kennel, keeps: &[Keep]) -> String {
         [one] => format!("on {one}"),
         _ => "on their own accounts".into(),
     };
-    let them = match distinct_tabs(keeps) {
-        1 => "it",
-        _ => "them",
-    };
-    format!("kennel keeps {them} {on}: {list}.")
+    if one {
+        let sep = if list.starts_with("in ") { "," } else { ":" };
+        return format!("kennel keeps it {on}{sep} {list}.");
+    }
+    format!("kennel keeps them {on}: {list}.")
 }
 
 // How many tabs the keeps are for.
@@ -272,7 +278,7 @@ pub(super) fn leave_words(
         n => format!("{n} tabs"),
     };
     match change {
-        AccountChange::Tabs { .. } | AccountChange::Step { .. } => {
+        AccountChange::Tabs { .. } | AccountChange::Step { .. } | AccountChange::NewFolder => {
             let title = match tabs {
                 [one] => {
                     let name = kennel.by_id(*one).map(|t| t.name()).unwrap_or_default();
@@ -679,6 +685,7 @@ impl Workspace {
                     self.save(cx);
                 }
             }
+            AccountChange::NewFolder => self.make_folder_now(&tabs, window, cx),
         }
         cx.notify();
     }
@@ -873,7 +880,7 @@ mod tests {
     #[test]
     fn a_workspace_question_for_one_tab() {
         let missing = std::path::PathBuf::from("/nonexistent/kennel-state");
-        let (k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
         let keeps = [Keep {
             tab: 1,
             var: "CLAUDE_CONFIG_DIR",
@@ -883,7 +890,22 @@ mod tests {
         }];
         assert_eq!(
             keep_words(&k, &keeps),
-            "kennel keeps it on work: 1 in a folder called work."
+            "kennel keeps it on work, in a folder called work."
+        );
+        let api = k.new_folder("api");
+        let kept = |into| {
+            [Keep {
+                into,
+                ..keeps[0].clone()
+            }]
+        };
+        assert_eq!(
+            keep_words(&k, &kept(KeepIn::Folder(api.clone()))),
+            "kennel keeps it on work, in the folder api."
+        );
+        assert_eq!(
+            keep_words(&k, &kept(KeepIn::Set(api))),
+            "kennel keeps it on work: the folder api keeps work."
         );
         let space = k.spaces[0].id.clone();
         let (title, body) = keep_accounts_words(&k, &space, &BTreeMap::new(), &keeps);
@@ -893,7 +915,7 @@ mod tests {
             body,
             format!(
                 "1 tab has its session on the work account, and on default it would not find \
-                 it. kennel keeps it on work: 1 in a folder called work. New tabs in {name} run \
+                 it. kennel keeps it on work, in a folder called work. New tabs in {name} run \
                  on default. No tab closes."
             )
         );

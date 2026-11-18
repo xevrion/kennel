@@ -17,7 +17,7 @@ The first release. Everything below is new.
   folder's name, or by a name you give it in the folder environment dialog, and `acct:` in
   the picker takes that name. A running tab keeps the account it started on, wherever it
   is moved, and two accounts never show the same name. Editing, deleting or moving a folder,
-  or moving a tab by dragging it, from its menu or with the keys, asks first when a claude
+  or moving a tab by dragging it, from its menu (a new folder too) or with the keys, asks first when a claude
   or codex tab would end up on another account than its session's. One that does waits with
   a message saying how to get back, instead of starting an empty session.
 - A sidebar of named tabs, each running the real `claude`, `codex`, your shell or any other

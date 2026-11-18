@@ -459,21 +459,6 @@ fn unquote(value: &str) -> &str {
     value
 }
 
-// What a tab in `folder` starts with from its folders alone, with a
-// leading ~ expanded. Nothing else is: no $VARS. A folder inside another
-// starts from the outer one's, and its own win. Its workspace's come
-// under these (env_at).
-pub fn env_of(folders: &[Folder], folder: Option<&str>, home: &Path) -> Vec<(String, String)> {
-    let Some(index) = folder.and_then(|id| index_of(folders, id)) else {
-        return Vec::new();
-    };
-    let mut env = BTreeMap::new();
-    for i in ancestry(folders, index).into_iter().rev() {
-        env.extend(folders[i].env.iter());
-    }
-    expanded(env, home)
-}
-
 fn expanded(env: BTreeMap<&String, &String>, home: &Path) -> Vec<(String, String)> {
     env.into_iter()
         .map(|(k, v)| {
@@ -959,6 +944,12 @@ mod tests {
     use super::*;
     use crate::provider::Provider;
 
+    // A tab in `folder` where no workspace sets anything: its folders'
+    // variables alone.
+    fn env_of(folders: &[Folder], folder: Option<&str>, home: &Path) -> Vec<(String, String)> {
+        env_at(folders, &[], Place::at(folder), home)
+    }
+
     fn tab(name: &str, folder: Option<&str>) -> TabSpec {
         TabSpec {
             name: Some(name.into()),
@@ -1379,8 +1370,6 @@ mod tests {
             space: Some("work"),
         };
         assert_eq!(get(gone, "CLAUDE_CONFIG_DIR"), work);
-        // The folder chain alone, as env_of gives it, leaves the workspace out.
-        assert_eq!(env_of(&folders, Some("deep"), home).len(), 1);
     }
 
     #[test]

@@ -454,6 +454,9 @@ pub enum AccountChange {
         id: String,
         at: FolderAt,
     },
+    // The tabs into a new folder ("Move to new folder"), which sets no
+    // variable and is made only once you say.
+    NewFolder,
 }
 
 // What was asked to move to another workspace: tabs, or a folder, by id.
@@ -1350,6 +1353,14 @@ impl Kennel {
     }
 
     // A new, empty folder at the end of the folders; returns its id.
+    // "Move to new folder": the tabs in a folder of their own, made at
+    // the top of the workspace. Its id.
+    pub fn move_to_new_folder(&mut self, tabs: &[u64]) -> String {
+        let folder = self.new_folder("New folder");
+        self.place_all(tabs, Some(folder.clone()), None);
+        folder
+    }
+
     pub fn new_folder(&mut self, name: &str) -> String {
         let mut folder = Folder::new(name);
         folder.workspace = spaces::id_for(&self.spaces, self.space);
@@ -2260,9 +2271,20 @@ impl Kennel {
                 .map_or_else(String::new, |l| l.name)
         };
         let shown = tilde(was, home);
+        // The value kennel itself would write for that account: empty for
+        // the default one, since claude keys its login to the variable's
+        // text and ~/.claude written out would be another login.
+        let set = match self.account_value(provider, was) {
+            value if value.is_empty() => format!("{key}= with nothing after it"),
+            value => format!("{key}={value}"),
+        };
+        let place = match spec.folder {
+            Some(_) => "its folder",
+            None => "its workspace",
+        };
         Err(format!(
             "Its session is on the {} account ({shown}), and here it would run on {}. \
-             Put it back in a workspace or folder on {}, or set {key}={shown} on its folder, \
+             Put it back in a workspace or folder on {}, or set {set} on {place}, \
              and press enter.",
             name(was),
             name(now_dir),

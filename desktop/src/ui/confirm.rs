@@ -243,7 +243,7 @@ impl ConfirmDialog {
                 Wording {
                     title,
                     body,
-                    no: "Cancel",
+                    no: "Keep it",
                     yes: "Change account",
                 }
             }

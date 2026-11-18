@@ -164,7 +164,7 @@ A tab starts with, each on top of the one before:
 
 1. kennel's own environment (with the variables `launch.rs` strips);
 2. its workspace's `env`;
-3. its folder's chain, outermost first, as `folders::env_of` does today;
+3. its folder's chain, outermost first;
 4. what kennel adds for the tab itself (`KENNEL_*`, the status line
    bridge's `--settings`).
 
@@ -184,7 +184,7 @@ pub enum Place<'a> {
 impl Place<'_> { pub fn of(spec: &TabSpec) -> Place<'_> }
 ```
 
-- `folders::env_of(folders, folder, home)` becomes
+- `folders::env_of(folders, folder, home)` is gone, replaced by
   `env_at(folders, spaces, place, home)`: the workspace's variables (the
   folder's workspace for `In`), then the folder chain. A folder that is
   gone counts as loose in the tab's workspace.
@@ -408,7 +408,10 @@ own):
    fails instead of starting: "Its session is on the work account
    (~/.claude-work), and here it would run on default. Put it back in a
    workspace or folder on work, or set CLAUDE_CONFIG_DIR=~/.claude-work on
-   this one, and press enter." The account named comes from `last` even
+   its folder, and press enter." A tab in no folder says "on its
+   workspace", and a session on the default account says to set
+   `CLAUDE_CONFIG_DIR=` with nothing after it (`account_value`), never
+   `~/.claude` written out. The account named comes from `last` even
    when no folder or workspace points to it any more, which is why it is
    remembered: an edited folder takes the old account out of
    `Kennel::accounts`, and looking only there would miss it.
