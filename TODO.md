@@ -386,7 +386,8 @@ commit once it lands and is tried on a real screen.
       inside a tab can quit kennel or open tabs through `KENNEL_SOCKET`: a
       security fix that needs a design), `critique-fix-11` (edits.rs) and
       `critique-fix-12` (commits.rs). `critique-fix-0` was rebuilt on
-      `redo-critique-fix-0` (see Done); still to try on a real screen there:
+      `redo-critique-fix-0`, with both points of its second review fixed
+      (see Done); still to try on a real screen there:
       the new tab dialog's folder line and "Change", a toast holding while
       `tab` is on its Undo, a submenu near the window's right and bottom
       edges, a CJK tab name in the pane header, and on a Mac the away brake

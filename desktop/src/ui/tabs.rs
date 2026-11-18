@@ -1003,7 +1003,8 @@ pub(super) fn dialog_folder(
 // where its tabs work, else the tab goes in the folder whose tabs work
 // closest to it, else in none: its variables can set another Claude
 // account or cloud profile, so typing another project's path never puts
-// it on the active folder's. `dirs` is each tab
+// it on the active folder's. With no active folder the tab goes in none,
+// wherever it works. `dirs` is each tab
 // in a folder as (folder, where it works). `same` compares two canonical
 // paths by the system's case rule (platform::same_folder_text).
 pub(super) fn folder_for_path(
@@ -1027,13 +1028,15 @@ pub(super) fn folder_for_path(
             None
         }
     };
-    if let Some((active, false)) = active {
+    // With no folder focused a tab goes in none, as it always did: only a
+    // focused folder's account is worth steering a tab away from.
+    let (active, sets_vars) = active?;
+    if !sets_vars {
         return Some(active.to_string());
     }
-    if let Some((active, true)) = active
-        && dirs
-            .iter()
-            .any(|(f, dir)| *f == active && near(dir).is_some())
+    if dirs
+        .iter()
+        .any(|(f, dir)| *f == active && near(dir).is_some())
     {
         return Some(active.to_string());
     }
@@ -1254,11 +1257,24 @@ mod tests {
             a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
         };
         let globex = Path::new("/home/me/Clients/Globex");
+        let from_acme = Some(("acme", true));
         assert_eq!(
-            folder_for_path(globex, None, &dirs, home, blind),
+            folder_for_path(globex, from_acme, &dirs, home, blind),
             Some("globex".into())
         );
-        assert_eq!(folder_for_path(globex, None, &dirs, home, same), None);
+        assert_eq!(folder_for_path(globex, from_acme, &dirs, home, same), None);
+        // With no folder focused a tab joins none, even where a folder's
+        // tabs work, as before the nearest-folder rule.
+        assert_eq!(
+            folder_for_path(
+                Path::new("/home/me/clients/acme/web"),
+                None,
+                &dirs,
+                home,
+                same
+            ),
+            None
+        );
         // A folder that sets no variables gives a tab no account, so a new
         // tab joins it wherever it works: side projects, or sibling repos
         // of one client.
