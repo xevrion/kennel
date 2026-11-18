@@ -1,9 +1,18 @@
 # An account per workspace
 
-Status: designed on 2026-11-18, revised the same day after review, not
-built. TODO.md tracks it as "An account per workspace", and this design also
-fixes "A tab loses its chat when its folder's account changes under it":
-both ship together.
+Status: designed on 2026-11-18, revised the same day after review, and
+built on branch `feature-workspace-accounts` the same day; unit tested, not
+yet tried on a real screen. TODO.md tracks what is left under "Workspace
+accounts on a real screen". This design also fixes "A tab loses its chat
+when its folder's account changes under it": both ship together.
+
+Where the build differs from the text below: `Place` is a struct (a folder
+and the tab's workspace, so a folder that is gone counts as loose in the
+tab's workspace) rather than an enum; the trial that works out who minds
+(`Kennel::trial`, behind `account_shifts` and `keeps_for`) runs the real
+change on the tabs, folders and workspaces and undoes it, so every path
+compares the same way; `Confirm::DeleteWorkspace` carries its keeps; and
+the switcher's row shows the account on its one line, after the counts.
 
 Today a sidebar folder's environment can send claude or codex to a second
 account (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and an "Account name"). This

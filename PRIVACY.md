@@ -32,7 +32,11 @@ users already. In it:
   the pane it is in while the window is split, and the split's layout (each column's share
   of the width, where its two panes divide, and which pane had the keys); once you make a
   second workspace, each workspace's name, its own layout, which one each tab and top
-  folder is in, and which one was on screen;
+  folder is in, and which one was on screen; the environment variables you gave a
+  workspace (values included, as you typed them) and the account name you gave it, if any,
+  which a lone Main is written for too once it has them; for each claude or codex tab that
+  last ran on another account than kennel's own, the folder that account keeps its
+  sessions in (its `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, with `~` for your home);
   and your folders, with the folder each one sits in, the account name you gave it if any,
   and the environment variables you gave it, values included, as you typed them. Those can
   be secrets, such as an API key for a second account. For qwen, pi and goose tabs the
@@ -174,7 +178,7 @@ belong to Claude and Codex.
   "Who wrote this?" also lists the names of the open tab's project files (leaving out what
   git ignores) to find one by, and keeps what the transcripts said in memory until kennel
   quits, so the next lookup is quicker. `kennel-desktop why` reads kennel's own `tabs.json`
-  for the second accounts your folders point to, and changes nothing in it. All of it
+  for the second accounts your workspaces and folders point to, and changes nothing in it. All of it
   happens locally and in memory; nothing is stored or sent anywhere.
 - **The claude or codex version each transcript names**, read with its edits and token
   counts, to tell a format kennel was checked on from a newer one. The range it was checked on
@@ -194,7 +198,7 @@ belong to Claude and Codex.
   clean filter.
 - **The same, for `kennel-desktop log` and `kennel-desktop lsp`.** `log` reads the edits,
   prompts and commands your sessions and the agents they started recorded in a project (and
-  `tabs.json` for second accounts, as `why` does) and prints them. `lsp`, which your editor
+  `tabs.json` for the second accounts of workspaces and folders, as `why` does) and prints them. `lsp`, which your editor
   starts, also gets the text of the files you open from the editor, over its standard input;
   it keeps that and what the transcripts said in memory only while the editor runs it, and
   opens no socket and no network connection. Opening a session from it asks the running

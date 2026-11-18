@@ -371,49 +371,20 @@ commit once it lands and is tried on a real screen.
       row; nothing lifts, so no reordering, no drop on a folder, a
       workspace or a pane. A 2026-11-06 build dragged fine. Being fixed on
       `fix-tab-drag`; check folder rows and pane header drags too.
-- [ ] **A tab loses its chat when its folder's account changes under it**
-      (S, bug): three paths change a claude or codex tab's account without
-      asking, and nothing guards them today (`account_moves` and
-      `place_leaves_account` cover only moving tabs):
-      - changing a folder's CLAUDE_CONFIG_DIR or CODEX_HOME (`submit_env` in
-        `ui/forms.rs` saves through `set_folder_env` at once);
-      - deleting a folder (`delete_folder_here` in `app.rs`): its tabs, pinned
-        ones too, go to its parent or the top level and lose its variables,
-        and the menu (`Item::DeleteFolder` in `ui/menu.rs`) asks nothing;
-      - moving a folder (`place_folder` in `app.rs`) out of or into a folder
-        that sets the variable: "Take out" and up/down in the folder menu,
-        and dragging a folder onto or into another (`sidebar.rs`);
-      - all of these hit running tabs too, the next time they start, not
-        only sleeping ones.
-      The tab starts on the new account, where its transcript isn't, so a
-      claude tab starts an empty session with the same id; the old chat
-      stays on disk under the old account. While it runs there, a `/clear`
-      or anything else that gives it a new session id (`Kennel::learn`)
-      replaces the old session's id in tabs.json, and the tab no longer
-      points to its chat. Fix, designed in `docs/design/workspace-accounts.md`
-      ("A folder changing under its tabs", "The last check, at launch") and
-      built with the next entry: each path asks first, as a tab drag does
-      (`account_shifts`, `Confirm::LeaveAccount`), and tabs.json remembers
-      the account each tab last ran on (`ran_on`), so a tab moved anyway
-      fails with a message instead of starting empty.
 - [ ] **The key sheet on a real screen** (S): its right column ran off the
       sheet with its keys cut off; 75bef98 lets both columns shrink. Look at
       it again in a window as wide as the sheet's limit and in a narrow one.
-- [ ] **An account per workspace** (M): a workspace can carry the account,
-      the way a folder's environment does today, so switching to the "work"
-      workspace is like switching browser profiles: every new tab, the
-      picker's default and the meter are on that account, and its history
-      is the one shown first. Folders inside keep overriding it. Must keep
-      every tabs.json loading unchanged and never move a tab off the
-      account its session is on. Designed in
-      `docs/design/workspace-accounts.md`; nothing built yet. A kennel with
-      workspaces but without this (today's `main`) drops a workspace's
-      `env` and `account` the next time it saves (`lenient_space` reads only
-      `id`, `name`, `columns` and `focus`), so the changelog line must say
-      so. Built with it: the launch check, running tabs reading sessions from
-      the account they started on, "Account…" for a folder (an empty
-      `CLAUDE_CONFIG_DIR=` puts it back on kennel's own), saved sets keeping
-      the workspace's account, and the bug above. Left for after it: a
+- [ ] **Workspace accounts on a real screen** (S): built in 2152f37 and unit
+      tested only. Look, in a dark and a light theme, at the switcher's
+      row ("3 tabs · work" with the person mark) and its account button,
+      `a` in the switcher, the strip's person mark and its tooltip, "Account
+      for Work" and "Account…" in a folder's menu, the questions ("Keep 3
+      tabs on default?", "Change api's account?", "Delete api?", "Move api
+      out of its account?", a move to a workspace on another account), the
+      failed tab's message, the picker's and library's `acct:` chip with its
+      tooltip, and "Continue in…" offering a workspace. KENNEL_DEMO has
+      `space-account`, `space-account-pick=NAME`, `space-account-env` and
+      `folder-account=N` for screenshots. Left for after it: a
       `--workspace NAME` flag for `open`, only if people ask for it.
 - [ ] **The approved fixes from the persona reviews** (M): twelve branches
       (`critique-fix-1`, 3 to 10, 13 to 15) passed review but predate split
@@ -1708,6 +1679,41 @@ Kept from the original PRD, so new ideas stay small:
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
 ## Done
+
+- [x] **An account per workspace** (2152f37): a workspace's `env` and
+      `account` in tabs.json, layered under its folders' (`folders::env_at`,
+      `Place`); the switcher's account list and `a`, the workspace
+      environment dialog, "Account…" for a folder (an empty
+      `CLAUDE_CONFIG_DIR=` for kennel's own under a workspace on another
+      account); changing a workspace's account, moving tabs or folders to a
+      workspace on another account and deleting a workspace ask once and
+      keep each claude and codex tab with a session on its account
+      (`Kennel::keeps_for`, `apply_keeps`); running tabs read sessions,
+      brake, meter and usage from the account they started on
+      (`Kennel::tab_roots`); new tabs, the picker's and library's `acct:`,
+      `place_for`, reopening, "Continue in…", the meter with no tab, sets
+      and `why`/`log`/`usage` (`why::accounts`) follow the workspace.
+      Unit tested: tabs.json round trips (a file from before workspace
+      accounts saves byte for byte, a lone Main with an account is written,
+      hand-edited `env` and `account` load leniently), env layering kennel <
+      workspace < folder chain, naming and `unique`, every keep path and
+      that asking changes nothing, running tabs and a codex tab with no id
+      yet, the label cache, sets, hand-off ordering and `why` reading a
+      workspace's account. Not yet tried on a real screen (see "Workspace
+      accounts on a real screen" under "Next up").
+- [x] **A tab loses its chat when its folder's account changes under it**
+      (2152f37, bug): editing a folder's variables, deleting a folder and
+      moving one in the sidebar now ask first when a claude or codex tab
+      with a session, asleep or running, would change account
+      (`Kennel::account_shifts`, `Confirm::LeaveAccount` with an
+      `AccountChange`); "Keep it" changes nothing and brings the
+      environment dialog back as typed. Each tab remembers the account
+      folder it last ran on (`TabSpec::ran_on`, none for kennel's own), and
+      the launch check fails a tab whose session is on another account
+      than its place gives it, with a message, instead of starting an empty
+      session; one from before `ran_on` is looked for under every known
+      account. Unit tested against throwaway homes with real transcripts;
+      the questions and the message still need a real screen.
 
 - [x] Two tabs side by side, and more: split view of up to four tabs,
       dragging tabs and panes into it with a preview, and workspaces of

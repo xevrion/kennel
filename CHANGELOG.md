@@ -76,6 +76,25 @@ The first release. Everything below is new.
   sidebar it asks first. The window's title names the workspace after the tab. An older
   kennel opening `tabs.json` shows every tab of every workspace in one list and forgets
   the workspaces when it saves; no tab is lost.
+- A workspace can run claude and codex on an account of its own, like a browser profile:
+  its new tabs start with its `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, under the variables of
+  the folder they are in. The person button on a row of the workspace switcher, or `a`
+  there, opens "Account for Work": "default", every other account kennel knows, and
+  "Another account…", the environment dialog worded for the workspace. The switcher's row,
+  the strip and "Move to workspace" name the account; the picker and the library opened in
+  that workspace start with `acct:work` typed (its chip drops it); a session opens in the
+  workspace whose account has it; the meter with no tab shows the workspace's account;
+  "Continue in…" offers it; and a project set saved there keeps its variables. Changing a
+  workspace's account, moving a tab or folder to a workspace on another one and deleting a
+  workspace ask first, and keep each claude and codex tab with a session on its own account
+  (its top folder gets the variable, a tab in no folder goes into a folder named after the
+  account). "Account…" in a folder's menu picks a folder's account the same way, and
+  "default" there writes an empty `CLAUDE_CONFIG_DIR=` so a folder inside a workspace on
+  work can run on kennel's own. An older kennel forgets a workspace's account when it saves
+  and runs that workspace's tabs in no folder on kennel's own account until it is set
+  again; no transcript is lost, but a claude tab started there begins an empty session
+  under its id, and a `/clear` in it moves the tab off the work session. Tested in unit
+  tests on a Mac; not yet tried on a real screen.
 - `alt+g` opens any Claude or Codex session on disk, including ones started in another
   terminal, and `tab` in there searches inside all of them. Under the list, the highlighted
   session's first prompt and last four messages show as plain lines, read from the start
@@ -683,3 +702,15 @@ The first release. Everything below is new.
   keys are once you use the keyboard.
 - Buttons, switches and choices have names and roles for screen readers, not yet tried with
   one.
+
+### Fixed
+
+- Editing a folder's variables, deleting a folder and moving a folder in the sidebar no
+  longer move a claude or codex tab off the account its session is on without a word: each
+  asks first when a tab in it, asleep or running, would look for its session under another
+  account, and "Keep it" changes nothing. A claude or codex tab whose session is on another
+  account than its place gives it now (answered "anyway", a hand-edited `tabs.json`, a file
+  an older kennel saved) waits with a message naming the account and how to get back to it,
+  instead of starting an empty session with its id. Each such tab remembers the account
+  folder it last ran on in `tabs.json` when it isn't kennel's own. Tested in unit tests on a
+  Mac; the questions and the message have not yet been checked on a real screen.
