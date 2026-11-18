@@ -1275,18 +1275,8 @@ impl Workspace {
             Item::Wake => self.wake(id, window, cx),
             Item::NewSession => self.start(index, true, window, cx),
             Item::MoveUp | Item::MoveDown => {
-                // move_tab moves the active tab, which this one may not be.
-                let active = self.kennel.tab().map(|t| t.id);
-                self.kennel.active = index;
-                let moved = self
-                    .kennel
-                    .move_tab(if item == Item::MoveUp { -1 } else { 1 });
-                if let Some(active) = active.and_then(|a| self.kennel.index_of(a)) {
-                    self.kennel.active = active;
-                }
-                if moved {
-                    self.save(cx);
-                }
+                let step = if item == Item::MoveUp { -1 } else { 1 };
+                self.step_tab_asking(id, step, window, cx);
             }
             Item::MoveTo(folder) => {
                 let folder = self.kennel.folders.get(folder).map(|f| f.id.clone());

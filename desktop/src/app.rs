@@ -429,10 +429,18 @@ pub enum Confirm {
 // What waits on Confirm::LeaveAccount.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AccountChange {
-    // Tabs dragged out of a folder that gives them their account.
+    // Tabs dragged or put (the menu's "Move to folder") where their
+    // account differs: out of a folder that gives it, into one that gives
+    // another, or loose in a workspace on another.
     Tabs {
         group: Group,
         before: Option<u64>,
+    },
+    // A tab moved one place up or down (Kennel::step_tab) past its
+    // folder's edge, out of it or into the next.
+    Step {
+        tab: u64,
+        step: isize,
     },
     // A folder's variables and account name, from its dialog or its list.
     FolderEnv {
@@ -1787,6 +1795,21 @@ impl Kennel {
         self.scoped(|k| k.move_tab_here(step))
     }
 
+    // The tab `id` one place up or down, as move_tab moves the active one:
+    // the tab menu's "Move up" and "Move down". The active tab stays so.
+    pub fn step_tab(&mut self, id: u64, step: isize) -> bool {
+        let Some(index) = self.index_of(id) else {
+            return false;
+        };
+        let active = self.tab().map(|t| t.id);
+        self.active = index;
+        let moved = self.move_tab(step);
+        if let Some(active) = active.and_then(|a| self.index_of(a)) {
+            self.active = active;
+        }
+        moved
+    }
+
     fn move_tab_here(&mut self, step: isize) -> bool {
         if self.tab().is_none() {
             return false;
@@ -3134,6 +3157,16 @@ impl Kennel {
     }
 }
 
+// A claude or codex tab that minds, on the account it ran on before a
+// trial change (Kennel::trial): the account folder and its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Was {
+    pub tab: u64,
+    pub provider: Provider,
+    pub dir: PathBuf,
+    pub name: String,
+}
+
 // A claude or codex tab a change would move to another account (Kennel::
 // trial): the variable that says which, the account folder it runs on now
 // and that account's name.
@@ -3147,8 +3180,8 @@ pub struct Shift {
 }
 
 // How a tab whose workspace changes account stays on its own
-// (Kennel::keeps_for): the variable, set to `value`, on the top folder it is
-// in, or on a folder at the top of its workspace that it goes into, one
+// (Kennel::keeps_for): the variable, set to `value`, on a folder it is in,
+// or on a folder at the top of its workspace that it goes into, one
 // already there or a new one named after the account.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Keep {
@@ -3161,8 +3194,9 @@ pub struct Keep {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeepIn {
-    // The top folder the tab is in, by id, which gets the variable.
-    Top(String),
+    // A folder the tab is in, or one it sits inside, by id, which gets
+    // the variable: the highest that moves no other tab's account.
+    Set(String),
     // A folder at the top of its workspace that gives the account already.
     Folder(String),
     // A folder to make at the top of the tab's workspace, so named. Tabs
@@ -3221,106 +3255,98 @@ impl Kennel {
     }
 
     // Runs `change` on the tabs, folders and workspaces, sees which tabs it
-    // would move to another account, lets `look` see the result, and
-    // undoes it all. Each claude or codex tab that minds (minds) is
-    // compared on the account it runs on now (tab_roots, the one it
-    // started on while awake) with the one its place gives it after.
+    // would move to another account, lets `look` see (and try more
+    // changes on) the result, and undoes it all. Each claude or codex tab
+    // that minds (minds) is compared on the account it runs on now
+    // (tab_roots, the one it started on while awake) with the one its
+    // place gives it after.
     pub fn trial<R>(
         &mut self,
         change: impl FnOnce(&mut Kennel),
-        look: impl FnOnce(&Kennel, &[Shift]) -> R,
+        look: impl FnOnce(&mut Kennel, &[Shift], &[Was]) -> R,
     ) -> R {
-        let before: Vec<(u64, Provider, PathBuf, String)> = (self.tabs.iter())
+        let was: Vec<Was> = (self.tabs.iter())
             .filter(|t| minds(t))
             .filter_map(|t| {
                 let provider = t.spec.provider;
                 let dir = self.tab_roots(t).dir(provider)?.to_path_buf();
                 let name = self.labels().label(provider, &dir, None)?.name;
-                Some((t.id, provider, dir, name))
-            })
-            .collect();
-        let trial = self.snapshot();
-        change(self);
-        let shifts: Vec<Shift> = (before.into_iter())
-            .filter_map(|(id, provider, from, name)| {
-                let tab = self.by_id(id)?;
-                let after = self.roots(Place::of(&tab.spec)).at(&tab.spec.cwd);
-                let var = folders::account_key(provider)?;
-                (after.dir(provider) != Some(from.as_path())).then_some(Shift {
-                    tab: id,
+                Some(Was {
+                    tab: t.id,
                     provider,
-                    var,
-                    from,
+                    dir,
                     name,
                 })
             })
             .collect();
-        let out = look(self, &shifts);
+        let trial = self.snapshot();
+        change(self);
+        let shifts: Vec<Shift> = (was.iter())
+            .filter(|w| !self.still_on(w))
+            .filter_map(|w| {
+                Some(Shift {
+                    tab: w.tab,
+                    provider: w.provider,
+                    var: folders::account_key(w.provider)?,
+                    from: w.dir.clone(),
+                    name: w.name.clone(),
+                })
+            })
+            .collect();
+        let out = look(self, &shifts, &was);
         self.restore(trial);
         out
     }
 
+    // Whether the tab runs on the account it did before a trial change, by
+    // its place now. One gone counts as on it: nothing is asked for it.
+    fn still_on(&self, was: &Was) -> bool {
+        let Some(tab) = self.by_id(was.tab) else {
+            return true;
+        };
+        let after = self.roots(Place::of(&tab.spec)).at(&tab.spec.cwd);
+        after.dir(was.provider) == Some(was.dir.as_path())
+    }
+
     // The tabs `change` would move to another account.
     pub fn account_shifts(&mut self, change: impl FnOnce(&mut Kennel)) -> Vec<Shift> {
-        self.trial(change, |_, shifts| shifts.to_vec())
+        self.trial(change, |_, shifts, _| shifts.to_vec())
     }
 
     // How each tab `change` would move to another account stays on its
-    // own, worked out on the change done: a tab in a folder by its top
-    // folder, a loose one by going into a folder on its account at the top
-    // of its workspace. A tab with no session follows the change.
+    // own, worked out on the change done: a tab in a folder by giving the
+    // variable to the highest folder around it that moves no other tab, a
+    // loose one (or one no folder around it can hold) by going into a
+    // folder on its account at the top of its workspace. A tab with no
+    // session follows the change.
     pub fn keeps_for(&mut self, change: impl FnOnce(&mut Kennel)) -> Vec<Keep> {
-        self.trial(change, |k, shifts| k.keeps(shifts))
+        self.trial(change, |k, shifts, was| k.keeps(shifts, was))
     }
 
-    fn keeps(&self, shifts: &[Shift]) -> Vec<Keep> {
+    // Each keep is tried on the changed state as it is found, so the next
+    // one is checked against it: a folder's variable that would move a
+    // tab already kept, or one that never shifted, is not used.
+    fn keeps(&mut self, shifts: &[Shift], was: &[Was]) -> Vec<Keep> {
         let mut out: Vec<Keep> = Vec::new();
-        for shift in shifts {
+        // Folders an earlier keep in this trial gave the variable or made
+        // (which apply_keeps makes again under new ids): never one for a
+        // loose tab to go into, which only one already on its account is.
+        let mut made: Vec<String> = Vec::new();
+        for (n, shift) in shifts.iter().enumerate() {
             let Some(index) = self.index_of(shift.tab) else {
                 continue;
             };
             let value = self.account_value(shift.provider, &shift.from);
-            let into = match self.top_folder_of(index) {
-                Some(top) => KeepIn::Top(top),
+            let waiting: Vec<u64> = shifts[n + 1..].iter().map(|s| s.tab).collect();
+            let into = match self.keep_by_folder(index, shift.var, &value, was, &waiting) {
+                Some(folder) => {
+                    made.push(folder.clone());
+                    KeepIn::Set(folder)
+                }
                 None => {
-                    let space = self.space_of(index);
-                    let fits = |f: usize| {
-                        self.folders[f].parent.is_none()
-                            && spaces::folder_space(&self.spaces, &self.folders, f) == space
-                            && self
-                                .roots(Place::at(Some(&self.folders[f].id)))
-                                .dir(shift.provider)
-                                == Some(shift.from.as_path())
-                    };
-                    let here =
-                        |k: &Keep| self.index_of(k.tab).map(|i| self.space_of(i)) == Some(space);
-                    let made = out.iter().find_map(|k| match &k.into {
-                        KeepIn::New(name) if here(k) && k.var == shift.var && k.value == value => {
-                            Some(KeepIn::New(name.clone()))
-                        }
-                        _ => None,
-                    });
-                    match (0..self.folders.len()).find(|&f| fits(f)) {
-                        Some(f) => KeepIn::Folder(self.folders[f].id.clone()),
-                        None => made.unwrap_or_else(|| {
-                            let taken: Vec<String> = (out.iter())
-                                .filter(|k| here(k))
-                                .filter_map(|k| match &k.into {
-                                    KeepIn::New(name) => Some(name.clone()),
-                                    _ => None,
-                                })
-                                .chain(
-                                    (0..self.folders.len())
-                                        .filter(|&f| {
-                                            spaces::folder_space(&self.spaces, &self.folders, f)
-                                                == space
-                                        })
-                                        .map(|f| self.folders[f].name.clone()),
-                                )
-                                .collect();
-                            KeepIn::New(free_name(&taken, &shift.name))
-                        }),
-                    }
+                    let into = self.keep_loose(index, shift, &value, &out, &made);
+                    self.try_keep_loose(index, shift, &value, &into, &mut made);
+                    into
                 }
             };
             out.push(Keep {
@@ -3332,6 +3358,123 @@ impl Kennel {
             });
         }
         out
+    }
+
+    // The highest folder around the tab that, given `var` = `value`, keeps
+    // it on its account and moves no tab of `was` but those `waiting`
+    // (not kept yet) off theirs. Left set, for the keeps after it.
+    fn keep_by_folder(
+        &mut self,
+        index: usize,
+        var: &str,
+        value: &str,
+        was: &[Was],
+        waiting: &[u64],
+    ) -> Option<String> {
+        let own = self.tabs[index].spec.folder.as_deref()?;
+        let f = self.folder_index(own)?;
+        let ids: Vec<String> = (folders::ancestry(&self.folders, f).into_iter().rev())
+            .map(|f| self.folders[f].id.clone())
+            .collect();
+        let fine = |k: &Kennel| (was.iter()).all(|w| waiting.contains(&w.tab) || k.still_on(w));
+        for id in ids {
+            let folder = self.folder_mut(&id)?;
+            let old = folder.env.insert(var.to_string(), value.to_string());
+            if fine(self) {
+                return Some(id);
+            }
+            let folder = self.folder_mut(&id)?;
+            match old {
+                Some(old) => folder.env.insert(var.to_string(), old),
+                None => folder.env.remove(var),
+            };
+        }
+        None
+    }
+
+    // A folder at the top of the tab's workspace for it to go into: one
+    // that gives its account already, one made for an earlier keep there
+    // with the same variable, else a new one named after the account.
+    fn keep_loose(
+        &self,
+        index: usize,
+        shift: &Shift,
+        value: &str,
+        out: &[Keep],
+        made: &[String],
+    ) -> KeepIn {
+        let space = self.space_of(index);
+        let fits = |f: usize| {
+            self.folders[f].parent.is_none()
+                && !made.contains(&self.folders[f].id)
+                && spaces::folder_space(&self.spaces, &self.folders, f) == space
+                && self
+                    .roots(Place::at(Some(&self.folders[f].id)))
+                    .dir(shift.provider)
+                    == Some(shift.from.as_path())
+        };
+        if let Some(f) = (0..self.folders.len()).find(|&f| fits(f)) {
+            return KeepIn::Folder(self.folders[f].id.clone());
+        }
+        let here = |k: &Keep| self.index_of(k.tab).map(|i| self.space_of(i)) == Some(space);
+        let again = out.iter().find_map(|k| match &k.into {
+            KeepIn::New(name) if here(k) && k.var == shift.var && k.value == value => {
+                Some(KeepIn::New(name.clone()))
+            }
+            _ => None,
+        });
+        again.unwrap_or_else(|| {
+            let taken: Vec<String> = (out.iter())
+                .filter(|k| here(k))
+                .filter_map(|k| match &k.into {
+                    KeepIn::New(name) => Some(name.clone()),
+                    _ => None,
+                })
+                .chain(
+                    (0..self.folders.len())
+                        .filter(|&f| spaces::folder_space(&self.spaces, &self.folders, f) == space)
+                        .map(|f| self.folders[f].name.clone()),
+                )
+                .collect();
+            KeepIn::New(free_name(&taken, &shift.name))
+        })
+    }
+
+    // keep_loose done on the trial state, so the keeps after it see the
+    // tab where it goes: the folder a New keep makes is made here too.
+    fn try_keep_loose(
+        &mut self,
+        index: usize,
+        shift: &Shift,
+        value: &str,
+        into: &KeepIn,
+        made: &mut Vec<String>,
+    ) {
+        let space = self.space_of(index);
+        let folder = match into {
+            KeepIn::Set(_) => return,
+            KeepIn::Folder(id) => id.clone(),
+            KeepIn::New(name) => {
+                let workspace = spaces::id_for(&self.spaces, space);
+                let there = (self.folders.iter())
+                    .find(|f| made.contains(&f.id) && f.name == *name && f.workspace == workspace);
+                match there {
+                    Some(f) => f.id.clone(),
+                    None => {
+                        let mut folder = Folder::new(name);
+                        folder.workspace = workspace;
+                        folder.env.insert(shift.var.to_string(), value.to_string());
+                        let id = folder.id.clone();
+                        self.folders.insert(0, folder);
+                        made.push(id.clone());
+                        id
+                    }
+                }
+            }
+        };
+        let tab = &mut self.tabs[index];
+        tab.spec.folder = Some(folder);
+        tab.spec.above = None;
     }
 
     // What `provider`'s variable is set to so a tab runs on `dir`: the
@@ -3349,9 +3492,9 @@ impl Kennel {
         }
     }
 
-    // Done for real after the change keeps_for was worked out on: the
-    // variables go on the top folders, and the loose tabs into their
-    // folders, made where none was.
+    // Done for real after the change keeps_for was worked out on, in the
+    // same order: the variables go on their folders, and the other tabs
+    // into theirs, made where none was.
     pub fn apply_keeps(&mut self, keeps: &[Keep]) {
         let mut made: HashMap<(usize, String), String> = HashMap::new();
         for keep in keeps {
@@ -3359,7 +3502,7 @@ impl Kennel {
                 continue;
             };
             let folder = match &keep.into {
-                KeepIn::Top(id) => {
+                KeepIn::Set(id) => {
                     if let Some(f) = self.folder_mut(id) {
                         f.env.insert(keep.var.to_string(), keep.value.clone());
                     }

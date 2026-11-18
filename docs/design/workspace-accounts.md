@@ -294,7 +294,11 @@ same way every time (`Kennel::keep_accounts`):
 
 - A **top folder** holding such tabs gets the old account's variables
   written into its own `env` (only the account variables that differ, `~`
-  for home). Its tabs stay where they are.
+  for home). Its tabs stay where they are. When that would move another
+  tab in it off its account (one running on the new account already, or
+  kept on a third), the next folder in, toward the tab, gets it instead;
+  with no folder that works, the tab goes as a loose one does below
+  (`Kennel::keep_by_folder`, each keep tried on the changed state).
 - **Loose tabs** go into a folder on the old account at the top of the
   destination: one already there that gives exactly that account, else a
   new folder named after the account ("default", "work") with those
@@ -309,11 +313,12 @@ This is always asked first, with the existing confirm dialog
 `Instead` gains `keep: Vec<Keep>`). Nothing moves, no folder is made and no
 account is saved until you say yes. The words, for the usual cases:
 
-- Account change: "Keep 3 tabs on default?" / "Their sessions are on the
-  default account, and on work they would not find them. kennel keeps them
+- Account change: "Change Work's account?" / "3 tabs have their sessions
+  on the default account, and on work they would not find them. kennel keeps them
   on default: 2 in a folder called default, and the folder api keeps
-  default too. New tabs in Work run on work. No tab closes." / "Change
-  account".
+  default too. New tabs in Work run on work. No tab closes." / "Keep it" /
+  "Change account". "Keep it" brings the environment dialog back as typed
+  when the change came from there, as for a folder.
 - One tab moved: "Move “fix login” with its account?" / "Its session is on
   the work account, and Personal runs tabs on default, where it would not
   find it. kennel puts it in a folder called work in Personal, which keeps

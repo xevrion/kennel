@@ -378,14 +378,26 @@ commit once it lands and is tried on a real screen.
       tested only. Look, in a dark and a light theme, at the switcher's
       row ("3 tabs · work" with the person mark) and its account button,
       `a` in the switcher, the strip's person mark and its tooltip, "Account
-      for Work" and "Account…" in a folder's menu, the questions ("Keep 3
-      tabs on default?", "Change api's account?", "Delete api?", "Move api
+      for Work" and "Account…" in a folder's menu, the questions ("Change
+      Work's account?", "Change api's account?", "Delete api?", "Move api
       out of its account?", a move to a workspace on another account), the
       failed tab's message, the picker's and library's `acct:` chip with its
       tooltip, and "Continue in…" offering a workspace. KENNEL_DEMO has
       `space-account`, `space-account-pick=NAME`, `space-account-env` and
-      `folder-account=N` for screenshots. Left for after it: a
+      `folder-account=N` for screenshots; these need weston, so not on a
+      Mac. Also run `desktop/packaging/windows/build.sh clippy` and
+      `scripts/check-macos.sh clippy` on Linux for this branch. Left for
+      after it: a
       `--workspace NAME` flag for `open`, only if people ask for it.
+- [ ] **The launch check's codex lookup off the UI thread** (S): when a
+      codex tab's place gives another account than it last ran on,
+      `Kennel::account_check` walks `sessions/` with `sessions::find` once
+      or twice (under every account for a tab from before `ran_on`). On a
+      Mac with a warm cache `codex_find_bench` measured 1 to 4 ms a walk
+      for 2,000 rollouts and 61 to 76 ms for 20,000. Only that case walks;
+      a tab on the account it last ran on looks nothing up. Move it to the
+      background, or look in the day folder the id's time names first, if
+      big homes show a stall.
 - [ ] **The approved fixes from the persona reviews** (M): twelve branches
       (`critique-fix-1`, 3 to 10, 13 to 15) passed review but predate split
       view and conflict in 23 files; rebase and land them. `critique-fix-1`
@@ -1707,9 +1719,14 @@ Kept from the original PRD, so new ideas stay small:
       with a session, asleep or running, would change account
       (`Kennel::account_shifts`, `Confirm::LeaveAccount` with an
       `AccountChange`); "Keep it" changes nothing and brings the
-      environment dialog back as typed. Each tab remembers the account
-      folder it last ran on (`TabSpec::ran_on`, none for kennel's own), and
-      the launch check fails a tab whose session is on another account
+      environment dialog back as typed. So does moving a tab up or down
+      past its folder's edge, from the keys or its menu (`Kennel::step_tab`,
+      `AccountChange::Step`), and changing a workspace's account brings its
+      dialog back too. A keep checks each folder it gives a variable
+      against every tab that minds, so a second tab in that folder on
+      another account never moves (`Kennel::keep_by_folder`). Each tab
+      remembers the account folder it last ran on (`TabSpec::ran_on`,
+      none for kennel's own), and the launch check fails a tab whose session is on another account
       than its place gives it, with a message, instead of starting an empty
       session; one from before `ran_on` is looked for under every known
       account. Unit tested against throwaway homes with real transcripts;

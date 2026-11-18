@@ -166,7 +166,7 @@ fn changing_a_workspaces_account_keeps_its_tabs_with_sessions_on_the_old_one() {
     assert_eq!(loose_keep.value, "");
     assert_eq!(
         keeps.iter().find(|k| k.tab == inside).unwrap().into,
-        KeepIn::Top(api.clone())
+        KeepIn::Set(api.clone())
     );
 
     // Said yes.
@@ -230,7 +230,7 @@ fn a_folder_moved_to_a_workspace_on_another_account_keeps_its_tabs_account() {
         panic!("it asks");
     };
     assert_eq!(instead.folders, std::slice::from_ref(&api));
-    assert_eq!(instead.keep[0].into, KeepIn::Top(api.clone()));
+    assert_eq!(instead.keep[0].into, KeepIn::Set(api.clone()));
     w.k.move_instead(&instead, 0);
     assert_eq!(w.k.space_of_id(t), Some(0));
     assert_eq!(w.claude_dir_of(t), w.work_dir());
@@ -264,7 +264,7 @@ fn the_move_folder_question_and_the_keep_come_as_one() {
     assert_eq!(instead.vars, ["CODEX_HOME"]);
     assert_eq!(instead.keep.len(), 1);
     assert_eq!(instead.keep[0].tab, c);
-    assert_eq!(instead.keep[0].into, KeepIn::Top(top.clone()));
+    assert_eq!(instead.keep[0].into, KeepIn::Set(top.clone()));
     w.k.move_instead(&instead, 0);
     assert_eq!(w.claude_dir_of(c), w.work_dir());
 }
@@ -439,19 +439,54 @@ fn a_tab_from_before_ran_on_is_looked_for_under_every_account() {
 #[test]
 fn ran_on_is_kept_for_a_second_account_only_and_saved() {
     let tmp = tempfile::tempdir().unwrap();
+    let state = tmp.path().join("state");
     let home = tmp.path().join("home");
     let cwd = tmp.path().join("p");
     fs::create_dir_all(&home).unwrap();
     fs::create_dir_all(&cwd).unwrap();
-    let mut k = kennel_at(&home);
+    let (mut k, _) = Kennel::load(state.clone(), home.clone(), "/".into());
+    let work = k.new_workspace("Work");
+    k.set_space_env(work, env(&[("CLAUDE_CONFIG_DIR", "~/.claude-work")]), "");
+    // On kennel's own account: nothing to remember.
     let own = claude(&mut k, "own", &cwd, Some(ID), None);
     let i = k.index_of(own).unwrap();
     k.launch(i, true).unwrap();
     assert_eq!(k.tabs[i].spec.ran_on, None);
-    // A shell and a custom agent never get one.
+    // On a second one it is written, with ~ for home.
+    k.switch_workspace(work);
+    let second = claude(&mut k, "second", &cwd, Some(OTHER), None);
+    let i = k.index_of(second).unwrap();
+    k.launch(i, true).unwrap();
+    assert_eq!(k.tabs[i].spec.ran_on.as_deref(), Some("~/.claude-work"));
+    // A shell and a custom agent never get one, there either.
     let s = k.insert(spec("sh", &cwd), None);
     k.launch(s, true).unwrap();
     assert_eq!(k.tabs[s].spec.ran_on, None);
+    k.add_agent(Agent {
+        name: "helper".into(),
+        command: "helper".into(),
+        ..Agent::default()
+    })
+    .unwrap();
+    let mut custom = spec("custom", &cwd);
+    custom.provider = Provider::Claude;
+    custom.agent = Some("helper".into());
+    custom.session = Some(ID.into());
+    let c = k.insert(custom, None);
+    assert!(k.launch(c, true).is_some());
+    assert_eq!(k.tabs[c].spec.ran_on, None);
+    let ids = [own, second, k.tabs[s].id, k.tabs[c].id];
+    // Saved and loaded again, each says what it said.
+    k.save().unwrap();
+    let (back, _) = Kennel::load(state, home, "/".into());
+    let ran_on = |k: &Kennel| -> Vec<Option<String>> {
+        (ids.iter())
+            .map(|&id| k.by_id(id).unwrap().spec.ran_on.clone())
+            .collect()
+    };
+    let expected = vec![None, Some("~/.claude-work".to_string()), None, None];
+    assert_eq!(ran_on(&k), expected);
+    assert_eq!(ran_on(&back), expected);
 }
 
 // The three changes that moved a tab's account without a word.
@@ -509,7 +544,29 @@ fn editing_deleting_and_moving_a_folder_ask_when_a_tab_minds() {
         })
     };
     assert!(shifts.is_empty());
-    let _ = sh;
+    // A tab with nothing to lose, alone in a folder that gives an account:
+    // the shell, and a claude tab that never ran, ask nothing when it goes.
+    let free = w.k.new_folder("free");
+    w.k.set_folder_env(&free, env(&[("CLAUDE_CONFIG_DIR", "~/.claude-work")]));
+    let fresh = claude(&mut w.k, "fresh", &cwd, None, Some(&free));
+    w.k.by_id_mut(sh).unwrap().spec.folder = Some(free.clone());
+    let edits = {
+        let free = free.clone();
+        w.k.account_shifts(move |k| k.set_folder_env(&free, BTreeMap::new()))
+    };
+    let deletes = {
+        let free = free.clone();
+        w.k.account_shifts(move |k| {
+            k.delete_folder(&free);
+        })
+    };
+    assert_eq!((edits, deletes), (vec![], vec![]));
+    assert_eq!(
+        w.k.place_leaves_account(&[sh, fresh], &Group::Loose(None)),
+        None
+    );
+    w.k.by_id_mut(sh).unwrap().spec.folder = Some(inner.clone());
+    w.k.delete_folder(&free);
 
     // "Change anyway": the tab then waits at launch instead of starting
     // empty, since it last ran on work.
@@ -701,4 +758,115 @@ fn why_reads_a_workspaces_account_from_tabs_json() {
     state::save(tmp.path(), &state).unwrap();
     let roots = crate::why::accounts_in(tmp.path(), &w.home);
     assert!(roots.iter().any(|r| r.claude == w.work_dir()), "{roots:?}");
+}
+
+// The keys and the menu's "Move up" and "Move down" step a tab out of its
+// folder at the folder's edge, or into the next: that asks like a drag.
+#[test]
+fn stepping_a_tab_past_its_folders_edge_asks_first() {
+    let mut w = world();
+    let cwd = w.cwd.clone();
+    w.k.switch_workspace(0);
+    let loose = claude(&mut w.k, "loose", &cwd, Some(OTHER), None);
+    let acct = w.k.new_folder("acct");
+    w.k.set_folder_env(&acct, env(&[("CLAUDE_CONFIG_DIR", "~/.claude-work")]));
+    let t = claude(&mut w.k, "t", &cwd, Some(ID), Some(&acct));
+    let sh = {
+        let mut s = spec("sh", &cwd);
+        s.folder = Some(acct.clone());
+        let i = w.k.insert(s, None);
+        w.k.tabs[i].id
+    };
+    // Up out of acct, with loose the active tab: asked, nothing moved.
+    w.k.active = w.k.index_of(loose).unwrap();
+    let before = w.state();
+    let up = |w: &mut World, id: u64| {
+        w.k.account_shifts(move |k| {
+            k.step_tab(id, -1);
+        })
+    };
+    let shifts = up(&mut w, t);
+    assert_eq!(
+        shifts.iter().map(|s| (s.tab, s.var)).collect::<Vec<_>>(),
+        [(t, "CLAUDE_CONFIG_DIR")]
+    );
+    assert_eq!(w.state(), before);
+    assert_eq!(w.k.tab().map(|t| t.id), Some(loose));
+    // A shell steps out with nothing to ask.
+    assert!(up(&mut w, sh).is_empty());
+    // "Move anyway": out it goes, and the active tab stays.
+    while w.k.by_id(t).unwrap().spec.folder.is_some() {
+        assert!(w.k.step_tab(t, -1));
+    }
+    assert_eq!(w.k.tab().map(|t| t.id), Some(loose));
+    assert_eq!(w.claude_dir_of(t), w.own_dir());
+    // Stepping back down into the folder asks too, and finds it again.
+    let shifts =
+        w.k.account_shifts(
+            move |k| {
+                while k.by_id(t).unwrap().spec.folder.is_none() && k.step_tab(t, 1) {}
+            },
+        );
+    assert_eq!(shifts.iter().map(|s| s.tab).collect::<Vec<_>>(), [t]);
+    while w.k.by_id(t).unwrap().spec.folder.is_none() {
+        assert!(w.k.step_tab(t, 1));
+    }
+    assert_eq!(w.claude_dir_of(t), w.work_dir());
+}
+
+// A folder holding a tab kept on one account and another running on a
+// second: the variable goes where it moves neither.
+#[test]
+fn a_keep_never_moves_another_tab_in_the_same_folder() {
+    let mut w = world();
+    let cwd = w.cwd.clone();
+    w.k.switch_workspace(0);
+    let work = env(&[("CLAUDE_CONFIG_DIR", "~/.claude-work")]);
+    // Main on work for a moment: r starts there and keeps running.
+    let top = w.k.new_folder("top");
+    let r = claude(&mut w.k, "r", &cwd, Some(OTHER), Some(&top));
+    w.k.set_space_env(0, work.clone(), "");
+    let i = w.k.index_of(r).unwrap();
+    let launch = w.k.launch(i, true).unwrap();
+    w.k.tabs[i].status = Status::Holding {
+        launch: Box::new(launch),
+        since: Instant::now(),
+        _ticket: crate::undo::Ticket::detached(),
+    };
+    w.k.set_space_env(0, BTreeMap::new(), "");
+    assert_eq!(w.claude_dir_of(r), w.work_dir());
+    // a, asleep beside it, and b in a folder inside top, both on default.
+    let a = claude(&mut w.k, "a", &cwd, Some(ID), Some(&top));
+    let inner = w.k.new_folder("inner");
+    w.k.place_folder(&inner, &FolderAt::Into(top.clone()));
+    let b = claude(&mut w.k, "b", &cwd, Some(ID), Some(&inner));
+    let keeps = {
+        let work = work.clone();
+        w.k.keeps_for(move |k| k.set_space_env(0, work, ""))
+    };
+    let into = |id: u64| keeps.iter().find(|k| k.tab == id).map(|k| k.into.clone());
+    // r runs on work already and is not kept; top can't give a default
+    // without moving it, so a goes to a folder of its own and b's inner
+    // folder takes the variable.
+    assert_eq!(into(r), None);
+    assert_eq!(into(a), Some(KeepIn::New("default".into())));
+    assert_eq!(into(b), Some(KeepIn::Set(inner.clone())));
+    w.k.set_space_env(0, work, "");
+    w.k.apply_keeps(&keeps);
+    for id in [a, b] {
+        assert_eq!(w.claude_dir_of(id), w.own_dir());
+    }
+    let tab = w.k.by_id(r).unwrap();
+    let place = w.k.roots(Place::of(&tab.spec)).at(&tab.spec.cwd);
+    assert_eq!(
+        place.claude,
+        w.work_dir(),
+        "r's next start is still on work"
+    );
+    assert!(
+        !w.k.folder(&top)
+            .unwrap()
+            .env
+            .contains_key("CLAUDE_CONFIG_DIR")
+    );
 }

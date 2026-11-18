@@ -371,20 +371,26 @@ impl Workspace {
     pub(super) fn move_down(
         &mut self,
         _: &MoveTabDown,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        self.shift(1, cx);
+        self.shift(1, window, cx);
     }
 
-    pub(super) fn move_up(&mut self, _: &MoveTabUp, _: &mut Window, cx: &mut Context<Workspace>) {
-        self.shift(-1, cx);
+    pub(super) fn move_up(
+        &mut self,
+        _: &MoveTabUp,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.shift(-1, window, cx);
     }
 
-    pub(super) fn shift(&mut self, step: isize, cx: &mut Context<Workspace>) {
-        if self.idle() && self.kennel.move_tab(step) {
-            self.save(cx);
-            cx.notify();
+    // The active tab one place up or down; out of a folder that gives it
+    // its account, or into one that gives another, asks first.
+    pub(super) fn shift(&mut self, step: isize, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(id) = self.kennel.tab().map(|t| t.id).filter(|_| self.idle()) {
+            self.step_tab_asking(id, step, window, cx);
         }
     }
 
@@ -813,9 +819,16 @@ impl Workspace {
         self.overlay = Some(Overlay::Confirm(dialog));
         self.close_overlay(window, cx);
         // Its "Keep it" can bring back the dialog it was asked from.
-        if let Confirm::LeaveAccount { tabs, change, .. } = kind {
-            self.answer_leave_account(tabs, change, yes, window, cx);
-            return;
+        match kind {
+            Confirm::LeaveAccount { tabs, change, .. } => {
+                self.answer_leave_account(tabs, change, yes, window, cx);
+                return;
+            }
+            ask @ Confirm::KeepAccounts { .. } => {
+                self.answer_keep_accounts(ask, yes, window, cx);
+                return;
+            }
+            _ => {}
         }
         self.parked_env = None;
         if !yes {
@@ -850,13 +863,7 @@ impl Workspace {
             Confirm::MoveFolderInstead { instead, to, .. } => {
                 self.move_instead(&instead, to, window, cx)
             }
-            Confirm::LeaveAccount { .. } => {}
-            Confirm::KeepAccounts {
-                space,
-                env,
-                account,
-                keeps,
-            } => self.set_space_env(&space, env, &account, &keeps, cx),
+            Confirm::LeaveAccount { .. } | Confirm::KeepAccounts { .. } => {}
         }
     }
 }

@@ -146,10 +146,10 @@ pub struct Workspace {
     // The workspace the next new tab goes in loose, by id: a session handed
     // on to a workspace's account (ui/hand_off.rs).
     pub(super) new_tab_space: Option<String>,
-    // A folder's environment dialog as it was typed, while the question
-    // its tabs' accounts asked is open: "Keep it" brings it back
-    // (accounts.rs). Its folder, text and account name.
-    pub(super) parked_env: Option<(String, String, String)>,
+    // A folder's or workspace's environment dialog as it was typed, while
+    // the question its tabs' accounts asked is open: "Keep it" brings it
+    // back (accounts.rs). Whose it is, its text and account name.
+    pub(super) parked_env: Option<(super::forms::EnvFor, String, String)>,
     // Holds focus while the active tab shows a card instead of a terminal.
     pub(super) card_focus: FocusHandle,
     // Holds focus for the overlays that have no input of their own.

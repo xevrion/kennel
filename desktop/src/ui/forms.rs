@@ -266,7 +266,10 @@ impl Workspace {
                         let typed = Some((text, account.clone()));
                         self.change_folder_env(id, env, account, typed, window, cx)
                     }
-                    EnvFor::Space(id) => self.change_space_env(id, env, account, window, cx),
+                    EnvFor::Space(id) => {
+                        let typed = Some((text, account.clone()));
+                        self.change_space_env(id, env, account, typed, window, cx)
+                    }
                 }
             }
             Err(err) => {

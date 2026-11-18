@@ -14,7 +14,7 @@ use kennel::provider::Provider;
 use kennel::text::fit;
 
 use super::controls::{accent_bar, divider, hint, icon, sheet_header};
-use super::forms::EnvFor;
+use super::forms::{EnvFor, EnvForm};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X};
 use super::style::px;
 use super::style::{H_LIST_ROW, ICON_SM, INSET_X, R_SM, S8, S16, Type, TypeExt};
@@ -114,7 +114,7 @@ pub(super) fn keep_words(kennel: &Kennel, keeps: &[Keep]) -> String {
         let mut tops: Vec<String> = Vec::new();
         for keep in mine {
             let (name, made) = match &keep.into {
-                KeepIn::Top(id) => {
+                KeepIn::Set(id) => {
                     let name = folder_name(id);
                     if !tops.contains(&name) {
                         tops.push(name);
@@ -151,7 +151,19 @@ pub(super) fn keep_words(kennel: &Kennel, keeps: &[Keep]) -> String {
         [one] => format!("on {one}"),
         _ => "on their own accounts".into(),
     };
-    format!("kennel keeps them {on}: {list}.")
+    let them = match distinct_tabs(keeps) {
+        1 => "it",
+        _ => "them",
+    };
+    format!("kennel keeps {them} {on}: {list}.")
+}
+
+// How many tabs the keeps are for.
+fn distinct_tabs(keeps: &[Keep]) -> usize {
+    let mut ids: Vec<u64> = keeps.iter().map(|k| k.tab).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids.len()
 }
 
 // The accounts the kept tabs' sessions are on, said once: "the default
@@ -170,7 +182,7 @@ pub(super) fn on_words(keeps: &[Keep]) -> String {
     }
 }
 
-// Changing a workspace's account: its title, body and yes button.
+// Changing a workspace's account: its title and body.
 pub(super) fn keep_accounts_words(
     kennel: &Kennel,
     space: &str,
@@ -178,31 +190,26 @@ pub(super) fn keep_accounts_words(
     keeps: &[Keep],
 ) -> (String, String) {
     let name = (kennel.spaces.iter().find(|s| s.id == space)).map_or("", |s| s.name.as_str());
-    let tabs = {
-        let mut ids: Vec<u64> = keeps.iter().map(|k| k.tab).collect();
-        ids.dedup();
-        ids.len()
-    };
     let new = new_account_name(kennel, space, env);
-    let title = match on_words(keeps).strip_prefix("the ") {
-        Some(rest) if keeps.iter().all(|k| k.account == keeps[0].account) => {
-            let account = rest.trim_end_matches(" account");
-            format!("Keep {} on {account}?", tabs_count(tabs))
-        }
-        _ => format!("Keep {} on their accounts?", tabs_count(tabs)),
-    };
-    let (their, them) = match tabs {
-        1 => ("Its session is", "it"),
-        _ => ("Their sessions are", "them"),
-    };
+    let title = format!("Change {}'s account?", fit(name, 24));
     let body = format!(
-        "{their} on {}, and on {new} they would not find {them}. {} New tabs in {} run on \
-         {new}. No tab closes.",
-        on_words(keeps),
+        "{} {} New tabs in {} run on {new}. No tab closes.",
+        kept_body(distinct_tabs(keeps), &on_words(keeps), &new),
         keep_words(kennel, keeps),
         fit(name, 24),
     );
     (title, body)
+}
+
+// The first sentence of keep_accounts_words, for `n` tabs on `on` (from
+// on_words) that would not find their sessions on `new`.
+pub(super) fn kept_body(n: usize, on: &str, new: &str) -> String {
+    match n {
+        1 => format!("1 tab has its session on {on}, and on {new} it would not find it."),
+        n => {
+            format!("{n} tabs have their sessions on {on}, and on {new} they would not find them.")
+        }
+    }
 }
 
 // What a workspace's account would be called with these variables: the
@@ -244,29 +251,28 @@ pub(super) fn leave_words(
             .folder(id)
             .map_or(String::new(), |f| fit(&f.name, 24))
     };
-    // The account the first of them is on now, which they keep while
-    // they run and wait for at their next start.
-    let old = (tabs.first())
-        .and_then(|&id| kennel.by_id(id))
-        .and_then(|tab| kennel.tab_account(tab))
-        .map_or_else(|| "their".to_string(), |l| format!("the {}", l.name));
-    let (has, it, they) = match tabs.len() {
-        1 => ("has its session", "it", "it"),
-        _ => ("have their sessions", "them", "they"),
+    // The accounts they are on now, which they keep while they run and
+    // wait for at their next start.
+    let mut names: Vec<String> = Vec::new();
+    for tab in tabs.iter().filter_map(|&id| kennel.by_id(id)) {
+        if let Some(label) = kennel.tab_account(tab)
+            && !names.contains(&label.name)
+        {
+            names.push(label.name);
+        }
+    }
+    let on = match names.as_slice() {
+        [one] => format!("the {one} account"),
+        [] => "their account".to_string(),
+        _ => "their own accounts".to_string(),
     };
-    let shifts_body = |what: String| {
-        format!(
-            "{what} {has} on {old} account. With {var} changed {they} would look for \
-             {it} on another account and not find {it}, so kennel won't start {it} until \
-             {they} are back on it. The sessions stay on disk."
-        )
-    };
-    let count = match tabs.len() {
+    let n = tabs.len();
+    let count = match n {
         1 => "1 tab".to_string(),
         n => format!("{n} tabs"),
     };
     match change {
-        AccountChange::Tabs { .. } => {
+        AccountChange::Tabs { .. } | AccountChange::Step { .. } => {
             let title = match tabs {
                 [one] => {
                     let name = kennel.by_id(*one).map(|t| t.name()).unwrap_or_default();
@@ -274,31 +280,67 @@ pub(super) fn leave_words(
                 }
                 _ => "Take these tabs out of their account?".to_string(),
             };
-            (
-                title,
-                format!(
-                    "Its folder sets {var}, which says which account its session is in. \
-                     Out of it, the tab would look for its session under another account \
-                     and not find it. The session stays on disk, and moving the tab back \
-                     finds it again."
-                ),
-                "Move anyway",
-            )
+            (title, moved_body(n, &on), "Move anyway")
         }
         AccountChange::FolderEnv { id, .. } => (
             format!("Change {}'s account?", folder(id)),
-            shifts_body(format!("{count} in it")),
+            changed_body(&format!("{count} in it"), n, &on, var),
             "Change anyway",
         ),
         AccountChange::DeleteFolder(id) => (
             format!("Delete {}?", folder(id)),
-            shifts_body(format!("{count} in it and in the folders inside it")),
+            changed_body(
+                &format!("{count} in it and in the folders inside it"),
+                n,
+                &on,
+                var,
+            ),
             "Delete anyway",
         ),
         AccountChange::PlaceFolder { id, .. } => (
             format!("Move {} out of its account?", folder(id)),
-            shifts_body(format!("{count} in it")),
+            changed_body(&format!("{count} in it"), n, &on, var),
             "Move anyway",
+        ),
+    }
+}
+
+// A folder's variable changing under `what`, `n` tabs on `on`.
+pub(super) fn changed_body(what: &str, n: usize, on: &str, var: &str) -> String {
+    match n {
+        1 => format!(
+            "{what} has its session on {on}. With {var} changed it would look for its \
+             session under another account and not find it, so kennel won't start it until \
+             it is back on that account. The session stays on disk."
+        ),
+        _ => {
+            let back = match on.starts_with("the ") {
+                true => "that account",
+                false => "their accounts",
+            };
+            format!(
+                "{what} have their sessions on {on}. With {var} changed they would look for \
+                 their sessions under another account and not find them, so kennel won't \
+                 start them until they are back on {back}. The sessions stay on disk."
+            )
+        }
+    }
+}
+
+// `n` tabs on `on` moved, by a drag, a menu or the keys, to where they
+// would run on another account: out of a folder that gives theirs, into
+// one that gives another, or loose in a workspace on another.
+pub(super) fn moved_body(n: usize, on: &str) -> String {
+    match n {
+        1 => format!(
+            "Its session is on {on}. Where it goes it would run on another account and not \
+             find its session, so kennel won't start it until it is back. The session stays \
+             on disk, and moving the tab back finds it again."
+        ),
+        _ => format!(
+            "Their sessions are on {on}. Where they go they would run on another account \
+             and not find their sessions, so kennel won't start them until they are back. \
+             The sessions stay on disk, and moving the tabs back finds them again."
         ),
     }
 }
@@ -363,7 +405,7 @@ impl Workspace {
                     return;
                 };
                 let env = self.kennel.space_env_with(space, &pick);
-                self.change_space_env(id, env, name, window, cx);
+                self.change_space_env(id, env, name, None, window, cx);
             }
             EnvFor::Folder(id) => {
                 let env = self.kennel.folder_env_with(&id, &pick);
@@ -374,12 +416,14 @@ impl Workspace {
 
     // A workspace's variables, from its list or its dialog: tabs whose
     // sessions are on the account it leaves are kept there, after one
-    // question (Kennel::keeps_for).
+    // question (Kennel::keeps_for). `typed` is the dialog's text, which
+    // "Keep it" brings back, as for a folder.
     pub(super) fn change_space_env(
         &mut self,
         id: String,
         env: BTreeMap<String, String>,
         account: String,
+        typed: Option<(String, String)>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
@@ -395,6 +439,8 @@ impl Workspace {
             self.set_space_env(&id, env, &account, &[], cx);
             return;
         }
+        let target = EnvFor::Space(id.clone());
+        self.parked_env = typed.map(|(text, name)| (target, text, name));
         let ask = Confirm::KeepAccounts {
             space: id,
             env,
@@ -455,7 +501,8 @@ impl Workspace {
             return;
         }
         let (tabs, var) = shift_ids(&shifts);
-        self.parked_env = typed.map(|(text, name)| (id.clone(), text, name));
+        let target = EnvFor::Folder(id.clone());
+        self.parked_env = typed.map(|(text, name)| (target, text, name));
         let change = AccountChange::FolderEnv { id, env, account };
         self.confirm(Confirm::LeaveAccount { tabs, var, change }, window, cx);
     }
@@ -528,6 +575,73 @@ impl Workspace {
         false
     }
 
+    // A tab one place up or down, from the keys or its menu. At a folder's
+    // edge it steps out of the folder or into the next, which asks first
+    // when its session would be under another account there.
+    pub(super) fn step_tab_asking(
+        &mut self,
+        id: u64,
+        step: isize,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let shifts = self.kennel.account_shifts(move |k| {
+            k.step_tab(id, step);
+        });
+        if shifts.is_empty() {
+            if self.kennel.step_tab(id, step) {
+                self.save(cx);
+            }
+            cx.notify();
+            return;
+        }
+        let (tabs, var) = shift_ids(&shifts);
+        let change = AccountChange::Step { tab: id, step };
+        self.confirm(Confirm::LeaveAccount { tabs, var, change }, window, cx);
+    }
+
+    // The environment dialog back as it was typed before a question, when
+    // it was asked from there for `target`.
+    fn reopen_env(
+        &mut self,
+        target: EnvFor,
+        parked: Option<(EnvFor, String, String)>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some((from, text, name)) = parked.filter(|(from, ..)| *from == target) else {
+            return;
+        };
+        let form = EnvForm::new(from, text, name, window, cx);
+        self.open_overlay(Overlay::Env(form), window, cx);
+    }
+
+    // The answer to Confirm::KeepAccounts. "Keep it" changes nothing, and
+    // brings the workspace's environment dialog back as it was typed.
+    pub(super) fn answer_keep_accounts(
+        &mut self,
+        ask: Confirm,
+        yes: bool,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let parked = self.parked_env.take();
+        let Confirm::KeepAccounts {
+            space,
+            env,
+            account,
+            keeps,
+        } = ask
+        else {
+            return;
+        };
+        if yes {
+            self.set_space_env(&space, env, &account, &keeps, cx);
+        } else {
+            self.reopen_env(EnvFor::Space(space), parked, window, cx);
+        }
+    }
+
     // The answer to Confirm::LeaveAccount. "Keep it" changes nothing, and
     // brings the environment dialog back as it was typed.
     pub(super) fn answer_leave_account(
@@ -540,17 +654,19 @@ impl Workspace {
     ) {
         let parked = self.parked_env.take();
         if !yes {
-            if let (AccountChange::FolderEnv { id, .. }, Some((folder, text, name))) =
-                (&change, parked)
-                && *id == folder
-            {
-                self.open_env_with(folder, text, name, window, cx);
+            if let AccountChange::FolderEnv { id, .. } = &change {
+                self.reopen_env(EnvFor::Folder(id.clone()), parked, window, cx);
             }
             return;
         }
         match change {
             AccountChange::Tabs { group, before } => {
                 if self.kennel.place_all(&tabs, group, before) {
+                    self.save(cx);
+                }
+            }
+            AccountChange::Step { tab, step } => {
+                if self.kennel.step_tab(tab, step) {
                     self.save(cx);
                 }
             }
@@ -715,8 +831,73 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::keep_words;
+    use super::{changed_body, keep_accounts_words, keep_words, kept_body, moved_body};
     use crate::app::{Keep, KeepIn, Kennel};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn one_tab_is_it_and_more_are_they() {
+        let var = "CLAUDE_CONFIG_DIR";
+        assert_eq!(
+            changed_body("1 tab in it", 1, "the work account", var),
+            "1 tab in it has its session on the work account. With CLAUDE_CONFIG_DIR \
+             changed it would look for its session under another account and not find it, \
+             so kennel won't start it until it is back on that account. The session stays \
+             on disk."
+        );
+        assert_eq!(
+            changed_body("2 tabs in it", 2, "their own accounts", var),
+            "2 tabs in it have their sessions on their own accounts. With CLAUDE_CONFIG_DIR \
+             changed they would look for their sessions under another account and not find \
+             them, so kennel won't start them until they are back on their accounts. The \
+             sessions stay on disk."
+        );
+        assert_eq!(
+            moved_body(1, "the work account"),
+            "Its session is on the work account. Where it goes it would run on another \
+             account and not find its session, so kennel won't start it until it is back. \
+             The session stays on disk, and moving the tab back finds it again."
+        );
+        assert!(moved_body(3, "the work account").starts_with("Their sessions are on"));
+        assert_eq!(
+            kept_body(1, "the default account", "work"),
+            "1 tab has its session on the default account, and on work it would not find it."
+        );
+        assert_eq!(
+            kept_body(2, "the default account", "work"),
+            "2 tabs have their sessions on the default account, and on work they would not \
+             find them."
+        );
+    }
+
+    #[test]
+    fn a_workspace_question_for_one_tab() {
+        let missing = std::path::PathBuf::from("/nonexistent/kennel-state");
+        let (k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let keeps = [Keep {
+            tab: 1,
+            var: "CLAUDE_CONFIG_DIR",
+            value: "~/.claude-work".into(),
+            account: "work".into(),
+            into: KeepIn::New("work".into()),
+        }];
+        assert_eq!(
+            keep_words(&k, &keeps),
+            "kennel keeps it on work: 1 in a folder called work."
+        );
+        let space = k.spaces[0].id.clone();
+        let (title, body) = keep_accounts_words(&k, &space, &BTreeMap::new(), &keeps);
+        let name = &k.spaces[0].name;
+        assert_eq!(title, format!("Change {name}'s account?"));
+        assert_eq!(
+            body,
+            format!(
+                "1 tab has its session on the work account, and on default it would not find \
+                 it. kennel keeps it on work: 1 in a folder called work. New tabs in {name} run \
+                 on default. No tab closes."
+            )
+        );
+    }
 
     #[test]
     fn the_question_says_how_each_tab_is_kept() {
@@ -733,7 +914,7 @@ mod tests {
         let keeps = [
             keep(1, KeepIn::New("default".into())),
             keep(2, KeepIn::New("default".into())),
-            keep(3, KeepIn::Top(api)),
+            keep(3, KeepIn::Set(api)),
         ];
         assert_eq!(
             keep_words(&k, &keeps),
