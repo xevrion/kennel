@@ -20,7 +20,7 @@ use super::timeline;
 use super::who_wrote;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{
-    CONFIRM, INBOX, LIBRARY, NEW_TAB, OVERLAY, PICK_UP, PICKER, SPACES, TIMELINE,
+    CONFIRM, INBOX, LIBRARY, NEW_TAB, OVERLAY, PICK_UP, PICKER, RACE, SPACES, TIMELINE,
 };
 
 // Every modal keeps this far from the window's sides, and is never narrower
@@ -71,6 +71,7 @@ enum Kind {
     Who,
     Timeline,
     Spaces,
+    Race,
 }
 
 // How an overlay comes and goes.
@@ -116,6 +117,7 @@ impl Kind {
             Overlay::Who(_) => Kind::Who,
             Overlay::Timeline(_) => Kind::Timeline,
             Overlay::Spaces(_) => Kind::Spaces,
+            Overlay::Race(_) => Kind::Race,
         }
     }
 
@@ -128,7 +130,8 @@ impl Kind {
             | Kind::Library
             | Kind::Who
             | Kind::Timeline
-            | Kind::Spaces => Pace::Quick,
+            | Kind::Spaces
+            | Kind::Race => Pace::Quick,
             Kind::NewTab
             | Kind::Confirm
             | Kind::Settings
@@ -154,6 +157,7 @@ impl Kind {
             Kind::PickUp => (W_DIALOG, 0.18),
             Kind::Who => (who_wrote::WIDTH, who_wrote::TOP),
             Kind::Timeline => (timeline::WIDTH, timeline::TOP),
+            Kind::Race => (super::race::WIDTH, super::race::TOP),
         };
         Frame {
             width,
@@ -240,6 +244,7 @@ impl Workspace {
                 | Kind::PickUp
                 | Kind::Timeline
                 | Kind::Spaces
+                | Kind::Race
         ) || matches!(&self.overlay, Some(Overlay::Who(view))
             if view.look.is_some() || view.commits.is_some());
         if own {
@@ -332,6 +337,7 @@ impl Workspace {
             Kind::Who => self.render_who(window, cx),
             Kind::Timeline => self.render_timeline(cx),
             Kind::Spaces => self.render_spaces(cx),
+            Kind::Race => self.render_race(cx),
             Kind::Menu | Kind::Usage => Empty.into_any_element(),
         }
     }
@@ -358,6 +364,7 @@ impl Workspace {
             Kind::PickUp => format!("{OVERLAY} {PICK_UP}"),
             Kind::Timeline => format!("{OVERLAY} {TIMELINE}"),
             Kind::Spaces => format!("{OVERLAY} {SPACES}"),
+            Kind::Race => format!("{OVERLAY} {RACE}"),
             _ => OVERLAY.to_string(),
         };
         let top = (size.height * frame.top)

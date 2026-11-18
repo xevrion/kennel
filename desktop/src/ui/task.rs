@@ -136,7 +136,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         if let Some(Overlay::NewTab(dialog)) = &self.overlay
-            && takes_task(&dialog.program)
+            && (takes_task(&dialog.program) || dialog.race.is_some())
         {
             match &dialog.handoff {
                 Some(handoff) => handoff
@@ -159,7 +159,9 @@ pub(super) fn section(
     if let Some(handoff) = &dialog.handoff {
         return super::hand_off::brief_section(handoff, takes_task(&dialog.program), t, window, cx);
     }
-    let usable = takes_task(&dialog.program);
+    // Every lane of a race is claude or codex, and the task is what they race on.
+    let racing = dialog.race.is_some();
+    let usable = takes_task(&dialog.program) || racing;
     let focused = usable && dialog.task.focus_handle(cx).is_focused(window);
     let aside = if usable {
         action_hint("focus-task", "Jump here", t).unwrap_or_else(div)
@@ -178,7 +180,7 @@ pub(super) fn section(
                 .child(bare_input(&dialog.task, 13., 30.).disabled(!usable)),
         );
     // Greyed like the field, while the reason beside it stays readable.
-    let label = field_label("Task, optional", t)
+    let label = field_label(if racing { "Task" } else { "Task, optional" }, t)
         .mb_0()
         .when(!usable, |el| el.opacity(0.5));
     // As tall as the keycap either way, so the dialog keeps its height as

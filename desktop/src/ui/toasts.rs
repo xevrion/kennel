@@ -86,6 +86,8 @@ pub enum Act {
     // Opens the tab's timeline on this copy, the newest when None
     // (ui/tripwire.rs).
     Timeline(u64, Option<String>),
+    // Opens the compare view of the race in this folder (ui/race.rs).
+    Compare(String),
 }
 
 impl Act {
@@ -93,6 +95,7 @@ impl Act {
         match self {
             Act::Reopen(_) | Act::Unpick(_) | Act::Unrestore(_) => "Undo",
             Act::Timeline(..) => "Open undo",
+            Act::Compare(_) => "Compare",
             Act::HandOff(_) => "Continue in…",
             Act::Wake(_) => "Wake them",
             Act::Sleep(..) => "Sleep it",
@@ -411,6 +414,12 @@ impl Workspace {
                     self.close_overlay(window, cx);
                 }
                 self.open_timeline_at(id, snapshot, window, cx);
+            }
+            Some(Act::Compare(folder)) => {
+                if self.overlay.is_some() {
+                    self.close_overlay(window, cx);
+                }
+                self.open_race(folder, window, cx);
             }
             // A click always answers: whatever else is open gives way.
             Some(Act::Inbox)

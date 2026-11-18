@@ -819,6 +819,8 @@ impl Workspace {
                     .reduce(f32::max)
             })
             .flatten();
+        // A race folder says how far its lanes are, as "2 of 3 done".
+        let race = self.kennel.race_tally(&folder.id).filter(|_| !highlight);
         // Opaque, so tabs unfolding from under the header stay hidden.
         let fill = if highlight {
             t.bg_chrome.blend(t.accent_soft)
@@ -908,6 +910,13 @@ impl Workspace {
             .child(chevron)
             .child(name)
             .children(summary.map(|shape| marks::status_with(shape, halo, &t)))
+            .children(race.map(|tally| {
+                div()
+                    .flex_none()
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child(tally)
+            }))
             .child(count)
             .when(!lifted, |el| el.child(add))
     }

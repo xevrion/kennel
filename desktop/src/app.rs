@@ -215,6 +215,11 @@ pub struct Tab {
     // Why it failed to start, when that is its session being under another
     // account than its folder gives it now (Kennel::launch).
     pub moved: Option<Moved>,
+    // Turns its agent finished in this run, and whether the tab was made in
+    // this run for a new session, rather than loaded from tabs.json or
+    // opened on a session: a race's lane is done once one says so (race.rs).
+    pub turns: u32,
+    pub fresh: bool,
 }
 
 // A tab whose saved session is under another claude or codex account than
@@ -271,6 +276,8 @@ impl Tab {
             pid: None,
             title_due: None,
             moved: None,
+            turns: 0,
+            fresh: false,
         }
     }
 
@@ -588,6 +595,8 @@ pub struct Kennel {
     // The tabs already said to be off their session's account, so moving
     // another tab doesn't say it of them again (Kennel::newly_off_account).
     off_account: HashSet<u64>,
+    // The races whose worktrees git is making now, by folder id (race.rs).
+    pub racing: HashSet<String>,
 }
 
 impl Kennel {
@@ -629,6 +638,7 @@ impl Kennel {
             earlier: HashMap::new(),
             labels: RefCell::default(),
             off_account: HashSet::new(),
+            racing: HashSet::new(),
         };
         let now = Instant::now();
         let clock = SystemTime::now();
@@ -1967,8 +1977,12 @@ impl Kennel {
         }
         let id = self.alloc_id();
         let mine = group(&self.folders, &spec);
+        // A tab made for a new session; one reopened or opened on a session
+        // had its turns before.
+        let fresh = spec.session.is_none();
         let mut tab = Tab::new(id, spec);
         tab.title = title;
+        tab.fresh = fresh;
         self.left_active();
         let index = match self.tab() {
             None => 0,
@@ -2293,6 +2307,9 @@ impl Kennel {
         };
         if news == Some(News::Finished) && !looking {
             tab.unseen = true;
+        }
+        if tab.activity == Activity::Working && activity != Activity::Working {
+            tab.turns += 1;
         }
         if tab.activity != activity {
             tab.quiet_since = Instant::now();

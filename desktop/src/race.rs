@@ -1,0 +1,568 @@
+// Races in the window's model: the sidebar folder that holds one, the
+// lanes' tabs found by where they run, and each lane's state worked out
+// from its tab every time it is asked (kennel::race says the words and runs
+// git). The dialog, the compare view, keeping and tidying are in
+// ui/race.rs; nothing here draws.
+
+use std::path::{Path, PathBuf};
+
+use kennel::folders::Folder;
+use kennel::handoff::{self, Account, Target};
+use kennel::launch::Roots;
+use kennel::paths::tilde;
+use kennel::platform;
+use kennel::provider::Provider;
+use kennel::race::{self, Lane, Race, Seen, State};
+use kennel::spaces;
+use kennel::term::Activity;
+use kennel::text::fit;
+
+use crate::app::{Kennel, Status, Tab};
+
+// What a lane is said to be when no tab runs there and none was closed:
+// the record was saved, and kennel stopped before the tab started.
+pub const NEVER_STARTED: &str = "kennel stopped before it started";
+
+// One lane as the sidebar and the compare view show it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaneNow {
+    pub index: usize,
+    // The tab running in its worktree, if any.
+    pub tab: Option<u64>,
+    pub state: State,
+}
+
+// One lane the dialog will start: what runs, the folder whose variables
+// give it its account (None for the race folder's own), and how it is
+// named on its row and in its branch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub provider: Provider,
+    pub account: Option<String>,
+    pub label: String,
+}
+
+impl Choice {
+    pub fn own(provider: Provider) -> Choice {
+        Choice {
+            provider,
+            account: None,
+            label: provider.label().to_string(),
+        }
+    }
+
+    fn from_target(target: Target, place: Option<&str>) -> Choice {
+        let account = target.folder.filter(|f| Some(f.as_str()) != place);
+        Choice {
+            provider: target.provider,
+            account,
+            label: target.label,
+        }
+    }
+
+    // The part of the lane's branch after the race's prefix.
+    pub fn branch_label(&self) -> String {
+        self.label.replace(" in ", " ")
+    }
+}
+
+impl Tab {
+    // What a race needs to know of the tab: kennel::race::Seen.
+    pub fn seen(&self) -> Seen {
+        // A tab loaded from tabs.json with a session had its turns before
+        // this run; one made now has to finish one first.
+        let finished = self.turns > 0 || (!self.fresh && self.spec.session.is_some());
+        match &self.status {
+            Status::Holding { .. } => Seen::Starting,
+            Status::Running(run) if !run.started => Seen::Starting,
+            Status::Exited { .. } => Seen::Exited { finished },
+            Status::Failed(why) => Seen::Failed(why.clone()),
+            // A sleeping tab's activity is idle (Tab::stop).
+            Status::Running(_) | Status::Sleeping => match self.activity {
+                Activity::Working => Seen::Working,
+                Activity::Blocked => Seen::Quiet { finished: true },
+                Activity::Idle => Seen::Quiet { finished },
+            },
+        }
+    }
+}
+
+impl Kennel {
+    pub fn race(&self, folder: &str) -> Option<&Race> {
+        self.folder(folder)?.race.as_ref()
+    }
+
+    // The race folders, in the sidebar's list order.
+    pub fn race_folders(&self) -> Vec<String> {
+        self.folders
+            .iter()
+            .filter(|f| f.race.is_some())
+            .map(|f| f.id.clone())
+            .collect()
+    }
+
+    // The tab running in a lane's worktree: an awake one before one that
+    // sleeps, wherever it sits in the sidebar.
+    pub fn lane_tab(&self, lane: &Lane) -> Option<&Tab> {
+        let at = |t: &&Tab| {
+            platform::same_path(&t.spec.cwd, &lane.path) || t.spec.cwd.starts_with(&lane.path)
+        };
+        let mut found = self.tabs.iter().filter(at);
+        let first = found.next()?;
+        Some(
+            std::iter::once(first)
+                .chain(found)
+                .find(|t| t.awake())
+                .unwrap_or(first),
+        )
+    }
+
+    // The race and lane a tab runs in, by its folder.
+    pub fn race_of(&self, id: u64) -> Option<(String, usize)> {
+        let tab = self.by_id(id)?;
+        self.folders.iter().find_map(|f| {
+            let lane = f.race.as_ref()?.lane_at(&tab.spec.cwd)?;
+            Some((f.id.clone(), lane))
+        })
+    }
+
+    // Every lane of the race with its state. `there` says whether a
+    // worktree folder is still there; the sidebar, drawn every frame, says
+    // yes without looking, and the compare view looks.
+    pub fn lanes_now(&self, folder: &str, there: impl Fn(&Path) -> bool) -> Vec<LaneNow> {
+        let Some(race) = self.race(folder) else {
+            return Vec::new();
+        };
+        let made = !self.racing.contains(folder);
+        race.lanes
+            .iter()
+            .enumerate()
+            .map(|(index, lane)| {
+                let tab = self.lane_tab(lane);
+                let seen = match tab {
+                    Some(tab) => tab.seen(),
+                    None if self.closed_in(&lane.path) => Seen::NoTab,
+                    None => Seen::Failed(NEVER_STARTED.into()),
+                };
+                let state = race::state(index, race.kept, there(&lane.path), made, &seen);
+                LaneNow {
+                    index,
+                    tab: tab.map(|t| t.id),
+                    state,
+                }
+            })
+            .collect()
+    }
+
+    // Whether a tab closed lately ran in `path`.
+    fn closed_in(&self, path: &Path) -> bool {
+        self.closed
+            .iter()
+            .any(|c| platform::same_path(&c.tab.cwd, path) || c.tab.cwd.starts_with(path))
+    }
+
+    // "2 of 3 done" for the race folder's row; none for a folder that
+    // holds no race.
+    pub fn race_tally(&self, folder: &str) -> Option<String> {
+        self.race(folder)?;
+        if self.racing.contains(folder) {
+            return Some("starting".into());
+        }
+        let states: Vec<State> = self
+            .lanes_now(folder, |_| true)
+            .into_iter()
+            .map(|l| l.state)
+            .collect();
+        if let Some(kept) = self.race(folder).and_then(|r| r.kept) {
+            return Some(format!("kept {}", kept + 1));
+        }
+        Some(race::tally(&states))
+    }
+
+    // What a lane can run on: claude and codex on the account `place` gives
+    // them, then each account another folder sets for either, once per
+    // config folder (handoff::targets lists the same for "Continue in...").
+    pub fn race_choices(&self, place: Option<&str>) -> Vec<Choice> {
+        let home = &self.home;
+        let accounts: Vec<Account> = self
+            .folders
+            .iter()
+            .filter(|f| f.race.is_none())
+            .filter_map(|folder| {
+                let env = self.vars(Some(&folder.id));
+                let sets = |key: &str| env.iter().any(|(k, v)| k == key && !v.is_empty());
+                let roots = Roots::new(home, &env);
+                let account = Account {
+                    folder: folder.id.clone(),
+                    name: fit(&folder.name, 24),
+                    claude: sets("CLAUDE_CONFIG_DIR").then(|| roots.claude.clone()),
+                    codex: sets("CODEX_HOME").then(|| roots.codex.clone()),
+                };
+                (account.claude.is_some() || account.codex.is_some()).then_some(account)
+            })
+            .collect();
+        let roots = self.roots(place);
+        let mut out = vec![Choice::own(Provider::Claude)];
+        out.extend(
+            handoff::targets(Provider::Claude, &roots, place, &accounts)
+                .into_iter()
+                .map(|t| Choice::from_target(t, place)),
+        );
+        out
+    }
+
+    // The race folder, inside `parent`, with its record, saved before git
+    // runs so a kennel that stops halfway knows which worktrees it made. A
+    // lane on another account gets a folder of its own inside it, carrying
+    // that account's variables over the race folder's. Returns the race
+    // folder's id; git is making it until race_made or race_refused.
+    pub fn begin_race(
+        &mut self,
+        parent: Option<String>,
+        mut race: Race,
+        choices: &[Choice],
+    ) -> String {
+        let name = fit(
+            race.task.lines().next().unwrap_or("race"),
+            kennel::sets::NAME_MAX,
+        );
+        let mut folder = Folder::new(&name);
+        let parent = parent.filter(|p| self.folder(p).is_some());
+        match &parent {
+            Some(_) => folder.parent = parent.clone(),
+            None => folder.workspace = spaces::id_for(&self.spaces, self.space),
+        }
+        let id = folder.id.clone();
+        let mut inner = Vec::new();
+        for (lane, choice) in race.lanes.iter_mut().zip(choices) {
+            let Some(account) = choice.account.as_deref() else {
+                continue;
+            };
+            let Some(source) = self.folder(account) else {
+                continue;
+            };
+            let mut own = Folder::new(&choice.label);
+            own.parent = Some(id.clone());
+            own.env = self.vars(Some(account)).into_iter().collect();
+            own.account = Some(source.account.clone().unwrap_or(source.name.clone()));
+            lane.env = Some(account.to_string());
+            lane.folder = Some(own.id.clone());
+            inner.push(own);
+        }
+        folder.race = Some(race);
+        self.folders.push(folder);
+        self.folders.extend(inner);
+        self.racing.insert(id.clone());
+        id
+    }
+
+    // Git made every lane.
+    pub fn race_made(&mut self, id: &str) {
+        self.racing.remove(id);
+    }
+
+    // Git refused a lane, and kennel took the others back: the race folder
+    // and the folders made for its lanes go. No tab is in them yet.
+    pub fn race_refused(&mut self, id: &str) {
+        self.racing.remove(id);
+        let inner: Vec<String> = self
+            .folders
+            .iter()
+            .filter(|f| f.parent.as_deref() == Some(id))
+            .map(|f| f.id.clone())
+            .collect();
+        for folder in inner.iter().map(String::as_str).chain([id]) {
+            self.delete_folder(folder);
+        }
+    }
+
+    // The sidebar folder a lane's tab starts in: its own account's, while
+    // that is still there, else the race folder.
+    pub fn lane_folder(&self, race_folder: &str, lane: &Lane) -> String {
+        lane.folder
+            .clone()
+            .filter(|f| self.folder(f).is_some())
+            .unwrap_or_else(|| race_folder.to_string())
+    }
+
+    pub fn set_kept(&mut self, folder: &str, lane: usize) {
+        if let Some(race) = self
+            .folders
+            .iter_mut()
+            .find(|f| f.id == folder)
+            .and_then(|f| f.race.as_mut())
+            && lane < race.lanes.len()
+        {
+            race.kept = Some(lane);
+        }
+    }
+
+    // "claude · work" for a lane on another account, "codex" otherwise.
+    pub fn lane_label(&self, lane: &Lane) -> String {
+        match lane.env.as_deref().and_then(|f| self.folder(f)) {
+            Some(account) => format!("{} · {}", lane.agent.label(), fit(&account.name, 20)),
+            None => lane.agent.label().to_string(),
+        }
+    }
+}
+
+// The lanes' worktree folders, beside the clone, from their branches.
+pub fn lane_paths(main: &Path, branches: &[String]) -> Vec<PathBuf> {
+    branches
+        .iter()
+        .map(|b| kennel::git::worktree_path(main, b))
+        .collect()
+}
+
+// What the dialog says when the folder has changes the lanes won't have.
+pub fn uncommitted_line(base: &str) -> String {
+    let short: String = base.chars().take(7).collect();
+    format!("Your uncommitted changes aren't in the race. Each lane starts from {short}.")
+}
+
+// What the compare view's keep question says about home, or why it can't.
+pub fn blocked_words(blocked: &race::Blocked, home: &Path, user_home: &Path) -> String {
+    let at = tilde(home, user_home);
+    match blocked {
+        race::Blocked::Changes => format!("Commit or stash your changes in {at} first."),
+        race::Blocked::Halfway(what) => format!("{at} has {what} in progress. Finish it first."),
+        race::Blocked::Gone => format!("{at} isn't a Git checkout any more."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kennel::state::TabSpec;
+    use std::time::Instant;
+
+    fn kennel() -> Kennel {
+        let missing = PathBuf::from("/nonexistent/kennel-state");
+        let (k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        k
+    }
+
+    fn lane(name: &str, agent: Provider) -> Lane {
+        Lane {
+            branch: format!("race/t-{name}"),
+            path: format!("/home/me/api.worktrees/race-t-{name}").into(),
+            agent,
+            env: None,
+            folder: None,
+        }
+    }
+
+    fn spec(cwd: &Path, provider: Provider, folder: &str) -> TabSpec {
+        TabSpec {
+            name: None,
+            cwd: cwd.to_path_buf(),
+            provider,
+            session: None,
+            folder: Some(folder.into()),
+            above: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+            not_run: None,
+            workspace: None,
+            pane: None,
+            account: None,
+        }
+    }
+
+    fn a_race(k: &mut Kennel, names: &[(&str, Provider)]) -> String {
+        let mut race = Race::new(
+            "Fix the login redirect",
+            Path::new("/home/me/api"),
+            "abc",
+            None,
+            1,
+        );
+        race.lanes = names.iter().map(|(n, p)| lane(n, *p)).collect();
+        let choices: Vec<Choice> = names.iter().map(|(_, p)| Choice::own(*p)).collect();
+        k.begin_race(None, race, &choices)
+    }
+
+    fn states(k: &Kennel, id: &str) -> Vec<State> {
+        k.lanes_now(id, |_| true)
+            .into_iter()
+            .map(|l| l.state)
+            .collect()
+    }
+
+    // Stand-in agents: one finishes a turn and waits, one is at work, one
+    // exits before it finishes, one fails to start and one is closed.
+    #[test]
+    fn lane_states_come_from_their_tabs() {
+        let mut k = kennel();
+        let names = [
+            ("done", Provider::Claude),
+            ("working", Provider::Codex),
+            ("exits", Provider::Claude),
+            ("fails", Provider::Codex),
+        ];
+        let id = a_race(&mut k, &names);
+        // While git makes the worktrees every lane is starting.
+        assert!(states(&k, &id).iter().all(|s| *s == State::Starting));
+        assert_eq!(k.race_tally(&id).as_deref(), Some("starting"));
+        k.race_made(&id);
+        let race = k.race(&id).unwrap().clone();
+        let ids: Vec<u64> = race
+            .lanes
+            .iter()
+            .map(|l| {
+                let i = k.insert(spec(&l.path, l.agent, &id), None);
+                k.tabs[i].id
+            })
+            .collect();
+        // Started, nothing heard yet: running, as a fresh tab can't be done.
+        assert!(states(&k, &id).iter().all(|s| *s == State::Running));
+        for &tab in &ids[..3] {
+            k.set_activity(tab, Activity::Working);
+        }
+        k.set_activity(ids[0], Activity::Idle);
+        k.exited(ids[2], 0, Vec::new());
+        k.by_id_mut(ids[3]).unwrap().status = Status::Failed("codex isn't installed".into());
+        let now = states(&k, &id);
+        assert_eq!(now[0], State::Done);
+        assert_eq!(now[1], State::Running);
+        assert_eq!(
+            now[2],
+            State::Failed("It exited before it finished a turn".into())
+        );
+        assert_eq!(now[3], State::Failed("codex isn't installed".into()));
+        assert_eq!(k.race_tally(&id).as_deref(), Some("3 of 4 done"));
+        // Typed to again, a done lane runs again.
+        k.set_activity(ids[0], Activity::Working);
+        assert_eq!(states(&k, &id)[0], State::Running);
+        k.set_activity(ids[0], Activity::Blocked);
+        assert_eq!(states(&k, &id)[0], State::Done);
+        assert_eq!(k.race_of(ids[1]), Some((id.clone(), 1)));
+        // A gone worktree shows as gone.
+        let gone = k.lanes_now(&id, |p| !p.ends_with("race-t-working"));
+        assert_eq!(gone[1].state, State::Gone);
+        k.set_kept(&id, 0);
+        let now = states(&k, &id);
+        assert_eq!(now[0], State::Kept);
+        assert!(now[1..].iter().all(|s| *s == State::SetAside));
+        assert_eq!(k.race_tally(&id).as_deref(), Some("kept 1"));
+        let _ = Instant::now();
+    }
+
+    // Saved halfway: the record lists lanes but no tab runs in them. They
+    // load as failed with what happened said, so the compare view offers
+    // Remove and Start; a lane whose tab was closed is closed.
+    #[test]
+    fn a_race_saved_before_its_tabs_started_loads_as_failed_lanes() {
+        let state = tempfile::tempdir().unwrap();
+        let mut k = {
+            let (k, _) = Kennel::load(state.path().into(), "/home/me".into(), "/".into());
+            k
+        };
+        let id = a_race(
+            &mut k,
+            &[("one", Provider::Claude), ("two", Provider::Codex)],
+        );
+        let lane_two = k.race(&id).unwrap().lanes[1].path.clone();
+        k.save().unwrap();
+        let (mut again, warning) = Kennel::load(state.path().into(), "/home/me".into(), "/".into());
+        assert_eq!(warning, None);
+        // Nothing is being made in this run.
+        assert!(again.racing.is_empty());
+        assert_eq!(again.race(&id), k.race(&id));
+        let never = State::Failed(NEVER_STARTED.into());
+        assert_eq!(states(&again, &id), [never.clone(), never]);
+        // One lane's tab closed lately is closed, not failed.
+        let mut closed = spec(&lane_two, Provider::Codex, &id);
+        closed.session = Some("s".into());
+        again.closed.push(kennel::closed::Closed::new(closed, None));
+        assert_eq!(states(&again, &id)[1], State::Closed);
+        // A tab reopened on its session had its turns before: done.
+        let mut reopened = spec(&lane_two, Provider::Codex, &id);
+        reopened.session = Some("s".into());
+        let i = again.insert(reopened, None);
+        assert!(!again.tabs[i].fresh);
+        assert_eq!(states(&again, &id)[1], State::Done);
+    }
+
+    #[test]
+    fn a_lane_on_another_account_runs_in_a_folder_with_its_variables() {
+        let mut k = kennel();
+        let work = k.new_folder("work");
+        if let Some(f) = k.folders.iter_mut().find(|f| f.id == work) {
+            f.env
+                .insert("CLAUDE_CONFIG_DIR".into(), "~/.claude-work".into());
+        }
+        let choices = k.race_choices(None);
+        let labels: Vec<&str> = choices.iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(labels, ["claude", "codex", "claude in work"]);
+        assert_eq!(choices[2].account.as_deref(), Some(work.as_str()));
+        assert_eq!(choices[2].branch_label(), "claude work");
+
+        let mut race = Race::new("t", Path::new("/home/me/api"), "abc", None, 1);
+        race.lanes = vec![
+            lane("claude", Provider::Claude),
+            lane("claude-work", Provider::Claude),
+        ];
+        let id = k.begin_race(None, race, &[choices[0].clone(), choices[2].clone()]);
+        let race = k.race(&id).unwrap().clone();
+        assert_eq!(race.lanes[0].folder, None);
+        let own = race.lanes[1].folder.clone().unwrap();
+        assert_eq!(race.lanes[1].env.as_deref(), Some(work.as_str()));
+        assert_eq!(k.lane_folder(&id, &race.lanes[1]), own);
+        let vars = k.vars(Some(&own));
+        assert!(
+            vars.iter()
+                .any(|(key, v)| key == "CLAUDE_CONFIG_DIR" && v == "/home/me/.claude-work")
+        );
+        assert_eq!(k.lane_label(&race.lanes[1]), "claude · work");
+        // The race folder's own lanes, and a lane whose folder went, run
+        // with the race folder's variables.
+        assert_eq!(k.lane_folder(&id, &race.lanes[0]), id);
+        k.delete_folder(&own);
+        assert_eq!(k.lane_folder(&id, &race.lanes[1]), id);
+        // A race folder is never an account to race on.
+        assert_eq!(k.race_choices(None).len(), 3);
+    }
+
+    #[test]
+    fn a_refused_race_takes_its_folders_with_it() {
+        let mut k = kennel();
+        let before = k.folders.len();
+        let work = k.new_folder("work");
+        if let Some(f) = k.folders.iter_mut().find(|f| f.id == work) {
+            f.env.insert("CODEX_HOME".into(), "/w/.codex".into());
+        }
+        let choices = k.race_choices(None);
+        let mut race = Race::new("t", Path::new("/home/me/api"), "abc", None, 1);
+        race.lanes = vec![lane("a", Provider::Claude), lane("b", Provider::Codex)];
+        let id = k.begin_race(None, race, &[choices[0].clone(), choices[2].clone()]);
+        assert_eq!(k.folders.len(), before + 3);
+        k.race_refused(&id);
+        assert_eq!(k.folders.len(), before + 1);
+        assert!(k.racing.is_empty());
+        assert!(k.folder(&id).is_none());
+    }
+
+    #[test]
+    fn the_dialog_says_what_the_lanes_start_from() {
+        assert_eq!(
+            uncommitted_line("a1b2c3d4e5"),
+            "Your uncommitted changes aren't in the race. Each lane starts from a1b2c3d."
+        );
+        let home = Path::new("/home/me");
+        let api = Path::new("/home/me/api");
+        assert_eq!(
+            blocked_words(&race::Blocked::Changes, api, home),
+            "Commit or stash your changes in ~/api first."
+        );
+        let paths = lane_paths(api, &["race/fix-claude".into()]);
+        assert_eq!(
+            paths,
+            [PathBuf::from("/home/me/api.worktrees/race-fix-claude")]
+        );
+    }
+}

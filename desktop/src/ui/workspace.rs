@@ -98,6 +98,8 @@ pub enum Overlay {
     Timeline(Box<Timeline>),
     // Every workspace, to switch, make, rename and delete (workspaces.rs).
     Spaces(SpaceList),
+    // A race's lanes side by side, to compare, keep one and tidy (race.rs).
+    Race(Box<super::race::RaceView>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -195,6 +197,8 @@ pub struct Workspace {
     pub(super) help_scroll: ScrollHandle,
     // The task the new tab dialog hands the tab it starts (task.rs).
     pub(super) next_task: Option<String>,
+    // The races whose "all done" toast this run has shown (race.rs).
+    pub(super) raced: std::collections::HashSet<String>,
     // The program and arguments a shell tab opened for a terminal editor
     // starts with instead of the shell alone (quicklook.rs, take_editor).
     pub(super) next_editor: Option<(String, Vec<String>)>,
@@ -414,6 +418,7 @@ impl Workspace {
             help_cursor: None,
             help_scroll: ScrollHandle::new(),
             next_task: None,
+            raced: Default::default(),
             next_editor: None,
             wake_key: WakeKey::default(),
             prompts: Prompts::default(),
@@ -1044,9 +1049,11 @@ impl Workspace {
             Overlay::Settings(page) => page.focus(cx),
             Overlay::Help => self.help_filter.focus_handle(cx),
             Overlay::Confirm(_) | Overlay::Menu(_) | Overlay::Usage => self.overlay_focus.clone(),
-            Overlay::Inbox(_) | Overlay::PickUp(_) | Overlay::Timeline(_) | Overlay::Spaces(_) => {
-                self.overlay_focus.clone()
-            }
+            Overlay::Inbox(_)
+            | Overlay::PickUp(_)
+            | Overlay::Timeline(_)
+            | Overlay::Spaces(_)
+            | Overlay::Race(_) => self.overlay_focus.clone(),
             Overlay::Library(library) => library.query.focus_handle(cx),
             // Showing a file's lines or the commits by session, it has no
             // field (who_wrote.rs).
@@ -1407,6 +1414,10 @@ impl Workspace {
             .on_action(cx.listener(Self::yes))
             .on_action(cx.listener(Self::no))
             .on_action(cx.listener(Self::toggle_worktree))
+            .on_action(cx.listener(Self::toggle_race))
+            .on_action(cx.listener(Self::compare_race))
+            .on_action(cx.listener(Self::tick_race))
+            .on_action(cx.listener(Self::keep_race_lane))
             .on_action(cx.listener(Self::show_inbox))
             .on_action(cx.listener(Self::mark_all_read))
             .on_action(cx.listener(Self::snooze_selected))

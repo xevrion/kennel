@@ -268,6 +268,7 @@ impl Workspace {
                 if self.kennel.look_again(id, Instant::now()) {
                     self.schedule_tick(cx);
                 }
+                self.race_heard(id, cx);
                 if let Some(before) = before {
                     self.prompts_heard(id, before, after, cx);
                     self.resume_heard(id, before.0, *activity, cx);
@@ -308,6 +309,7 @@ impl Workspace {
                 self.resume_stopped(id, cx);
                 self.kennel.exited(id, *code, last_lines.clone());
                 self.run_ended(id);
+                self.race_heard(id, cx);
                 self.attend(id, What::Exited(*code), cx);
                 // Only the active tab's exit moves focus (to its card). Any
                 // other tab's would pull focus out of the find bar, and the

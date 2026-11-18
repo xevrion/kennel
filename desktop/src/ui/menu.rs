@@ -29,6 +29,9 @@ use crate::terminal::Target as ClickTarget;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Item {
     Rename,
+    // A race folder's: its compare view, and tidying its lanes' worktrees.
+    CompareRace,
+    TidyRace,
     Sleep,
     Wake,
     NewSession,
@@ -150,6 +153,8 @@ impl Item {
         let inset = |i: usize| "  ".repeat(kennel.folders.get(i).map_or(0, |_| kennel.depth(i)));
         match self {
             Item::Rename => "Rename".into(),
+            Item::CompareRace => "Compare".into(),
+            Item::TidyRace => "Remove the other worktrees…".into(),
             Item::Sleep => "Sleep".into(),
             Item::Wake => "Wake".into(),
             Item::NewSession => "Start a new session".into(),
@@ -299,7 +304,8 @@ impl Item {
             Item::OpenFolder | Item::RevealFile => "icons/folder-open.svg",
             Item::CopyPath => "icons/copy.svg",
             Item::CopyResume => "icons/square-terminal.svg",
-            Item::NewWorktreeTab => assets::GIT_BRANCH,
+            Item::NewWorktreeTab | Item::CompareRace => assets::GIT_BRANCH,
+            Item::TidyRace => assets::TRASH,
             Item::RemoveWorktree | Item::DeleteFolder | Item::DeleteSet => assets::TRASH,
             Item::SaveSet => assets::LIST_CHECKS,
             Item::Close | Item::CloseTabs(_) => "icons/close.svg",
@@ -661,7 +667,15 @@ fn folder_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     } else {
         Item::Fold
     };
-    let mut entries = vec![
+    let mut entries = Vec::new();
+    if let Some(race) = &folder.race {
+        entries.push(Some((Item::CompareRace, true)));
+        if race.kept.is_some() {
+            entries.push(Some((Item::TidyRace, true)));
+        }
+        entries.push(None);
+    }
+    entries.extend([
         Some((Item::Rename, true)),
         Some((Item::NewTabHere, true)),
         Some((Item::Environment, true)),
@@ -674,7 +688,7 @@ fn folder_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
             Item::FolderDown,
             kennel.folder_step(&folder.id, true).is_some(),
         )),
-    ];
+    ]);
     if kennel.folder_out(&folder.id).is_some() {
         entries.push(Some((Item::TakeOut, true)));
     }
@@ -1481,6 +1495,11 @@ impl Workspace {
         };
         match item {
             Item::Rename => self.start_rename(Renaming::Folder(id), window, cx),
+            Item::CompareRace => self.open_race(id, window, cx),
+            Item::TidyRace => {
+                self.open_race(id, window, cx);
+                self.open_tidy(cx);
+            }
             Item::NewTabHere => self.open_new_tab_in(id, window, cx),
             Item::Environment => self.open_env(id, window, cx),
             Item::SaveSet => self.open_save_set(id, window, cx),
