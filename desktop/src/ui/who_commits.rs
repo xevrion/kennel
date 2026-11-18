@@ -10,15 +10,16 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::commits::{self, Plan, Problem, Tangle};
 use kennel::edits::Progress;
 use kennel::paths::tilde;
 
-use super::controls::{Kind, divider, empty_state, key_button};
+use super::controls::{Kind, checkbox, divider, empty_state, key_button, ringed};
 use super::marks;
 use super::style::px;
-use super::style::{ICON_SM, R_SM, S2, S4, S6, S8, S12, S16, Type, TypeExt};
+use super::style::{ICON_SM, R_SM, R_XS, S2, S4, S6, S8, S12, S16, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::{Overlay, Workspace};
 use crate::commits as cli;
@@ -29,6 +30,8 @@ pub struct Commits {
     folder: PathBuf,
     stage: Stage,
     progress: Arc<Progress>,
+    // The box under the plan: each message ends with your Signed-off-by.
+    signoff: bool,
     scroll: ScrollHandle,
     _task: Option<Task<()>>,
 }
@@ -91,6 +94,7 @@ impl Workspace {
             folder,
             stage: Stage::Planning,
             progress,
+            signoff: false,
             scroll: ScrollHandle::new(),
             _task: Some(task),
         });
@@ -109,7 +113,9 @@ impl Workspace {
         let Stage::Ready(plan) = &c.stage else {
             return;
         };
-        let plan = plan.clone();
+        let mut plan = Plan::clone(plan);
+        plan.signoff = c.signoff;
+        let plan = Arc::new(plan);
         c.stage = Stage::Committing(plan.clone());
         let asked = c.progress.clone();
         // Detached, so going back or closing the page never stops it
@@ -208,9 +214,13 @@ impl Workspace {
                     ),
             )
             .into_any_element(),
-            Stage::Ready(plan) | Stage::Committing(plan) => {
-                self.commit_list(plan, &c.scroll, t).into_any_element()
-            }
+            Stage::Ready(plan) => self
+                .commit_list(plan, Some(c.signoff), &c.scroll, t, cx)
+                .into_any_element(),
+            // The plan being made says whether it is signed off.
+            Stage::Committing(plan) => self
+                .commit_list(plan, None, &c.scroll, t, cx)
+                .into_any_element(),
             Stage::Failed(_, _, tangles) if !tangles.is_empty() => {
                 tangle_list(tangles, &c.scroll, t).into_any_element()
             }
@@ -273,7 +283,16 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn commit_list(&self, plan: &Plan, scroll: &ScrollHandle, t: &Tokens) -> Div {
+    // `signoff` is the box's state while it can still be ticked, None once
+    // the commits are being made.
+    fn commit_list(
+        &self,
+        plan: &Plan,
+        signoff: Option<bool>,
+        scroll: &ScrollHandle,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Div {
         let now = SystemTime::now();
         let rows = plan.commits.iter().enumerate().map(|(i, c)| {
             let mark = match &c.by {
@@ -361,9 +380,58 @@ impl Workspace {
                 .overflow_y_scroll()
                 .track_scroll(scroll)
                 .children(rows)
-                .children(left),
+                .children(left)
+                .child(self.commit_options(plan, signoff, t, cx)),
             scroll,
         )
+    }
+
+    // Under the plan: what happens with the checkout's hooks, and the box
+    // that signs each message off.
+    fn commit_options(
+        &self,
+        plan: &Plan,
+        signoff: Option<bool>,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Div {
+        let words = "Sign off each commit";
+        let on = signoff.unwrap_or(plan.signoff);
+        let ticked = if on { Toggled::True } else { Toggled::False };
+        let tick = ringed(div().id("commits-signoff"), Role::CheckBox, words, t)
+            .aria_toggled(ticked)
+            .rounded(px(R_XS))
+            .flex()
+            .items_center()
+            .gap(px(S8))
+            .typ(Type::Small)
+            .text_color(t.text_secondary)
+            .child(checkbox(on, t))
+            .child(words)
+            .when(signoff.is_some(), |el| {
+                el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(Overlay::Who(view)) = &mut this.overlay
+                        && let Some(c) = &mut view.commits
+                        && matches!(c.stage, Stage::Ready(_))
+                    {
+                        c.signoff = !c.signoff;
+                        cx.notify();
+                    }
+                }))
+            })
+            .when(signoff.is_none(), |el| el.opacity(0.6));
+        div()
+            .px(px(S8))
+            .pt(px(S12))
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(S6))
+            .children(
+                cli::hooks_note(plan)
+                    .map(|said| div().typ(Type::Small).text_color(t.text_muted).child(said)),
+            )
+            .child(tick)
     }
 }
 

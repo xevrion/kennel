@@ -388,7 +388,10 @@ commit once it lands and is tried on a real screen.
       `critique-fix-11` (edits.rs, A20: a long file's diff that runs out of
       time keeps who wrote the lines that still match, at most `likely`, and
       lines it couldn't place say "kennel couldn't tell"; commit by session
-      refuses a change with such lines) and `critique-fix-12` (commits.rs).
+      refuses a change with such lines) and `critique-fix-12` (commits.rs: commit by session runs the
+      prepare-commit-msg and commit-msg hooks through `git hook run`, says
+      which hooks run, and signs off only when asked; still to try on a
+      Windows PC, on Linux with Git 2.34, and its box on a real screen).
       Left: `critique-fix-2` (an agent inside a tab can quit kennel or open
       tabs through `KENNEL_SOCKET`), being rebuilt on
       `fix-doorbell-security`. Still to try on a real screen: the new tab

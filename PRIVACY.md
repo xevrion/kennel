@@ -198,7 +198,10 @@ belong to Claude and Codex.
   anything that looks like a key or a token masked) and the session's full id, so both become
   part of the history and go to anyone you push it to; you can read every message in the plan
   before saying yes. When `commit.gpgsign` is set, Git signs the commits with the signing
-  program and key its settings name, as `git commit` does. The plan never runs a Git filter
+  program and key its settings name, as `git commit` does. Making them runs the checkout's
+  prepare-commit-msg and commit-msg hooks on each message through `git hook run`, as
+  `git commit` would; the plan only looks at which hooks are there (with `git hook list`, when
+  your Git has it) and runs none. The plan never runs a Git filter
   on what HEAD holds (Git LFS, say, whose smudge may download files), so such files go whole
   into the last commit; making the commits stages them as `git add` does, which runs their
   clean filter.

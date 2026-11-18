@@ -68,6 +68,16 @@ pub fn is_program(path: &Path) -> bool {
     named && path.is_file()
 }
 
+// Git for Windows' access() ignores the exec check, so it runs any hook
+// file that is there; one it can't start (a script with no "#!" line)
+// makes `git commit` fail, and `git hook run` fails the same way here.
+pub fn runs_as_hook(path: &Path) -> bool {
+    path.is_file()
+}
+
+// The second name Git for Windows tries for a hook: commit-msg.exe.
+pub const HOOK_EXTENSION: &str = ".exe";
+
 // std's canonicalize gives `\\?\C:\...`, which Windows reads but nobody
 // writes; dunce drops the prefix whenever the path means the same without
 // it.
