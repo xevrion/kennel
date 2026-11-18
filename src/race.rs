@@ -60,6 +60,10 @@ pub struct Lane {
     // by id; none for the race folder's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env: Option<String>,
+    // The workspace whose variables put it on another account, by id, for
+    // a lane on a workspace's account (`env` is none then).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<String>,
     // The sidebar folder the lane's tab starts in, when not the race's own:
     // one inside it carrying `env`'s variables (the desktop app makes it).
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -97,7 +97,7 @@ impl Workspace {
             .filter(|tab| watched(tab))
             .filter_map(|tab| {
                 let session = tab.spec.session.clone()?;
-                let roots = self.kennel.roots(tab.spec.folder.as_deref());
+                let roots = self.kennel.tab_roots(tab);
                 let roots = (roots, self.kennel.hold(tab.id));
                 let watch = self.tripwire.watches.get(&tab.id).cloned();
                 let mark = self.tripwire.mark(tab.id);

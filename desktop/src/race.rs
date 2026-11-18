@@ -6,9 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
-use kennel::folders::Folder;
+use kennel::folders::{Folder, Place};
 use kennel::handoff::{self, Account, Target};
-use kennel::launch::Roots;
 use kennel::paths::tilde;
 use kennel::platform;
 use kennel::provider::Provider;
@@ -32,13 +31,14 @@ pub struct LaneNow {
     pub state: State,
 }
 
-// One lane the dialog will start: what runs, the folder whose variables
-// give it its account (None for the race folder's own), and how it is
-// named on its row and in its branch.
+// One lane the dialog will start: what runs, the folder or workspace whose
+// variables give it its account (neither for the race folder's own), and
+// how it is named on its row and in its branch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub provider: Provider,
     pub account: Option<String>,
+    pub space: Option<String>,
     pub label: String,
 }
 
@@ -47,6 +47,7 @@ impl Choice {
         Choice {
             provider,
             account: None,
+            space: None,
             label: provider.label().to_string(),
         }
     }
@@ -56,6 +57,7 @@ impl Choice {
         Choice {
             provider: target.provider,
             account,
+            space: target.workspace,
             label: target.label,
         }
     }
@@ -180,33 +182,26 @@ impl Kennel {
     }
 
     // What a lane can run on: claude and codex on the account `place` gives
-    // them, then each account another folder sets for either, once per
-    // config folder (handoff::targets lists the same for "Continue in...").
-    pub fn race_choices(&self, place: Option<&str>) -> Vec<Choice> {
-        let home = &self.home;
-        let accounts: Vec<Account> = self
-            .folders
-            .iter()
-            .filter(|f| f.race.is_none())
-            .filter_map(|folder| {
-                let env = self.vars(Some(&folder.id));
-                let sets = |key: &str| env.iter().any(|(k, v)| k == key && !v.is_empty());
-                let roots = Roots::new(home, &env);
-                let account = Account {
-                    folder: folder.id.clone(),
-                    name: fit(&folder.name, 24),
-                    claude: sets("CLAUDE_CONFIG_DIR").then(|| roots.claude.clone()),
-                    codex: sets("CODEX_HOME").then(|| roots.codex.clone()),
-                };
-                (account.claude.is_some() || account.codex.is_some()).then_some(account)
+    // them, then each account another workspace or folder sets for either,
+    // once per config folder, as "Continue in..." lists them
+    // (Kennel::account_places). A race's folders are never one.
+    pub fn race_choices(&self, place: Place) -> Vec<Choice> {
+        let in_race = |id: &str| {
+            self.folder(id).is_some_and(|f| {
+                f.race.is_some() || f.parent.as_deref().is_some_and(|p| self.race(p).is_some())
             })
+        };
+        let accounts: Vec<Account> = self
+            .account_places()
+            .into_iter()
+            .filter(|a| !a.folder.as_deref().is_some_and(in_race))
             .collect();
         let roots = self.roots(place);
         let mut out = vec![Choice::own(Provider::Claude)];
         out.extend(
-            handoff::targets(Provider::Claude, &roots, place, &accounts)
+            handoff::targets(Provider::Claude, &roots, place.folder, &accounts)
                 .into_iter()
-                .map(|t| Choice::from_target(t, place)),
+                .map(|t| Choice::from_target(t, place.folder)),
         );
         out
     }
@@ -235,17 +230,31 @@ impl Kennel {
         let id = folder.id.clone();
         let mut inner = Vec::new();
         for (lane, choice) in race.lanes.iter_mut().zip(choices) {
-            let Some(account) = choice.account.as_deref() else {
-                continue;
-            };
-            let Some(source) = self.folder(account) else {
+            // The account's variables, as a tab there would start with them
+            // (its workspace's, then its folders'), and the name it goes by.
+            let (vars, name) = if let Some(account) = choice.account.as_deref() {
+                let Some(source) = self.folder(account) else {
+                    continue;
+                };
+                lane.env = Some(account.to_string());
+                let name = source.account.clone().unwrap_or(source.name.clone());
+                (self.vars(Place::at(Some(account))), name)
+            } else if let Some(space) = choice.space.as_deref() {
+                let Some(source) = self.spaces.iter().find(|s| s.id == space) else {
+                    continue;
+                };
+                lane.space = Some(space.to_string());
+                let name = self
+                    .space_account_name_of(space)
+                    .unwrap_or(source.name.clone());
+                (self.vars(Place::loose(Some(space))), name)
+            } else {
                 continue;
             };
             let mut own = Folder::new(&choice.label);
             own.parent = Some(id.clone());
-            own.env = self.vars(Some(account)).into_iter().collect();
-            own.account = Some(source.account.clone().unwrap_or(source.name.clone()));
-            lane.env = Some(account.to_string());
+            own.env = vars.into_iter().collect();
+            own.account = Some(name);
             lane.folder = Some(own.id.clone());
             inner.push(own);
         }
@@ -299,8 +308,13 @@ impl Kennel {
 
     // "claude · work" for a lane on another account, "codex" otherwise.
     pub fn lane_label(&self, lane: &Lane) -> String {
-        match lane.env.as_deref().and_then(|f| self.folder(f)) {
-            Some(account) => format!("{} · {}", lane.agent.label(), fit(&account.name, 20)),
+        let folder = lane.env.as_deref().and_then(|f| self.folder(f));
+        let space = lane.space.as_deref().and_then(|id| {
+            let space = self.spaces.iter().find(|s| s.id == id)?;
+            Some(self.space_account_name_of(id).unwrap_or(space.name.clone()))
+        });
+        match folder.map(|f| f.name.clone()).or(space) {
+            Some(account) => format!("{} · {}", lane.agent.label(), fit(&account, 20)),
             None => lane.agent.label().to_string(),
         }
     }
@@ -348,6 +362,7 @@ mod tests {
             path: format!("/home/me/api.worktrees/race-t-{name}").into(),
             agent,
             env: None,
+            space: None,
             folder: None,
         }
     }
@@ -496,7 +511,7 @@ mod tests {
             f.env
                 .insert("CLAUDE_CONFIG_DIR".into(), "~/.claude-work".into());
         }
-        let choices = k.race_choices(None);
+        let choices = k.race_choices(k.loose_here());
         let labels: Vec<&str> = choices.iter().map(|c| c.label.as_str()).collect();
         assert_eq!(labels, ["claude", "codex", "claude in work"]);
         assert_eq!(choices[2].account.as_deref(), Some(work.as_str()));
@@ -513,7 +528,7 @@ mod tests {
         let own = race.lanes[1].folder.clone().unwrap();
         assert_eq!(race.lanes[1].env.as_deref(), Some(work.as_str()));
         assert_eq!(k.lane_folder(&id, &race.lanes[1]), own);
-        let vars = k.vars(Some(&own));
+        let vars = k.vars(Place::at(Some(&own)));
         assert!(
             vars.iter()
                 .any(|(key, v)| key == "CLAUDE_CONFIG_DIR" && v == "/home/me/.claude-work")
@@ -525,7 +540,68 @@ mod tests {
         k.delete_folder(&own);
         assert_eq!(k.lane_folder(&id, &race.lanes[1]), id);
         // A race folder is never an account to race on.
-        assert_eq!(k.race_choices(None).len(), 3);
+        assert_eq!(k.race_choices(k.loose_here()).len(), 3);
+    }
+
+    // A workspace that sets an account is one a lane can run on, from
+    // another workspace; from inside it, its account is the race's own.
+    #[test]
+    fn a_lane_can_run_on_a_workspaces_account() {
+        let mut k = kennel();
+        let work = k.new_workspace("Work");
+        let mut vars = std::collections::BTreeMap::new();
+        vars.insert(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            "~/.claude-work".to_string(),
+        );
+        k.set_space_env(work, vars, "Work account");
+        let work_id = k.spaces[work].id.clone();
+        k.space = 0;
+        let choices = k.race_choices(k.loose_here());
+        let labels: Vec<&str> = choices.iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(labels, ["claude", "codex", "claude in Work account"]);
+        assert_eq!(choices[2].space.as_deref(), Some(work_id.as_str()));
+        assert_eq!(choices[2].account, None);
+
+        let mut race = Race::new("t", Path::new("/home/me/api"), "abc", None, 1);
+        race.lanes = vec![
+            lane("claude", Provider::Claude),
+            lane("claude-work", Provider::Claude),
+        ];
+        let id = k.begin_race(None, race, &[choices[0].clone(), choices[2].clone()]);
+        let race = k.race(&id).unwrap().clone();
+        assert_eq!(race.lanes[1].space.as_deref(), Some(work_id.as_str()));
+        let own = race.lanes[1].folder.clone().unwrap();
+        let claude_dir = |vars: Vec<(String, String)>| {
+            vars.into_iter()
+                .find(|(key, _)| key == "CLAUDE_CONFIG_DIR")
+                .map(|(_, v)| v)
+        };
+        assert_eq!(
+            claude_dir(k.vars(Place::at(Some(&own)))).as_deref(),
+            Some("/home/me/.claude-work")
+        );
+        assert_eq!(
+            k.roots(Place::at(Some(&own))).claude,
+            PathBuf::from("/home/me/.claude-work")
+        );
+        // The race folder's own lane stays on Main's account.
+        assert_eq!(claude_dir(k.vars(Place::at(Some(&id)))), None);
+        assert_eq!(k.lane_label(&race.lanes[1]), "claude · Work account");
+
+        // Raced from inside Work, its lanes are on Work's account already,
+        // and the race folder sits in Work.
+        k.space = work;
+        let choices = k.race_choices(k.loose_here());
+        let labels: Vec<&str> = choices.iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(labels, ["claude", "codex"]);
+        let mut race = Race::new("u", Path::new("/home/me/api"), "abc", None, 1);
+        race.lanes = vec![lane("a", Provider::Claude), lane("b", Provider::Codex)];
+        let there = k.begin_race(None, race, &[choices[0].clone(), choices[1].clone()]);
+        assert_eq!(
+            claude_dir(k.vars(Place::at(Some(&there)))).as_deref(),
+            Some("/home/me/.claude-work")
+        );
     }
 
     #[test]
@@ -536,7 +612,7 @@ mod tests {
         if let Some(f) = k.folders.iter_mut().find(|f| f.id == work) {
             f.env.insert("CODEX_HOME".into(), "/w/.codex".into());
         }
-        let choices = k.race_choices(None);
+        let choices = k.race_choices(k.loose_here());
         let mut race = Race::new("t", Path::new("/home/me/api"), "abc", None, 1);
         race.lanes = vec![lane("a", Provider::Claude), lane("b", Provider::Codex)];
         let id = k.begin_race(None, race, &[choices[0].clone(), choices[2].clone()]);

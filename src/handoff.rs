@@ -157,20 +157,23 @@ fn clip(text: &str, max: usize) -> String {
 }
 
 // Where a session can go on: an agent, in the kennel folder whose variables
-// give it its account (None leaves the tab where new tabs go).
+// give it its account (None leaves the tab where new tabs go), or loose in
+// the workspace, by id, whose variables do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub provider: Provider,
     pub folder: Option<String>,
+    pub workspace: Option<String>,
     pub label: String,
 }
 
-// A kennel folder that sets an account for its tabs: the config folder it
-// gives claude (CLAUDE_CONFIG_DIR) and codex (CODEX_HOME), None for one it
-// leaves alone.
+// A kennel workspace or folder that sets an account for its tabs: the
+// config folder it gives claude (CLAUDE_CONFIG_DIR) and codex (CODEX_HOME),
+// None for one it leaves alone. A workspace's has no folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Account {
-    pub folder: String,
+    pub folder: Option<String>,
+    pub workspace: Option<String>,
     pub name: String,
     pub claude: Option<PathBuf>,
     pub codex: Option<PathBuf>,
@@ -194,6 +197,7 @@ pub fn targets(
     let mut out = vec![Target {
         provider: other,
         folder: folder.map(str::to_string),
+        workspace: None,
         label: other.label().to_string(),
     }];
     let mut seen: Vec<(Provider, PathBuf)> = [from, other]
@@ -203,7 +207,7 @@ pub fn targets(
     for provider in [from, other] {
         for account in accounts
             .iter()
-            .filter(|a| Some(a.folder.as_str()) != folder)
+            .filter(|a| a.folder.is_none() || a.folder.as_deref() != folder)
         {
             let dir = match provider {
                 Provider::Claude => account.claude.as_ref(),
@@ -219,7 +223,8 @@ pub fn targets(
             seen.push((provider, dir.clone()));
             out.push(Target {
                 provider,
-                folder: Some(account.folder.clone()),
+                folder: account.folder.clone(),
+                workspace: account.workspace.clone(),
                 label: format!("{} in {}", provider.label(), account.name),
             });
         }
@@ -377,7 +382,8 @@ mod tests {
 
     fn account(id: &str, claude: Option<&str>, codex: Option<&str>) -> Account {
         Account {
-            folder: id.into(),
+            folder: Some(id.into()),
+            workspace: None,
             name: format!("{id} name"),
             claude: claude.map(PathBuf::from),
             codex: codex.map(PathBuf::from),
@@ -415,6 +421,24 @@ mod tests {
             ["claude", "codex in codex2 name", "claude in work name"]
         );
         assert!(targets(Provider::Shell, &roots, None, &accounts).is_empty());
+    }
+
+    #[test]
+    fn a_workspaces_account_comes_once_before_a_folders_on_it() {
+        let roots = Roots::home(Path::new("/h"));
+        let work = Account {
+            folder: None,
+            workspace: Some("w".into()),
+            name: "Work".into(),
+            claude: Some("/h/.claude-work".into()),
+            codex: None,
+        };
+        let accounts = [work, account("job", Some("/h/.claude-work"), None)];
+        let got = targets(Provider::Claude, &roots, None, &accounts);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[1].workspace.as_deref(), Some("w"));
+        assert_eq!(got[1].folder, None);
+        assert_eq!(got[1].label, "claude in Work");
     }
 
     #[test]

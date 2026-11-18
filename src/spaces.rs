@@ -14,7 +14,7 @@
 //! on screen names its pane, in the current workspace and in the others,
 //! and every pane of a workspace with tabs holds exactly one of them.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -45,6 +45,15 @@ pub struct Space {
     // The pane that had the keys when you left it.
     #[serde(skip_serializing_if = "is_zero")]
     pub focus: u8,
+    // Variables every tab in the workspace starts with, as typed, under its
+    // folders' own: CLAUDE_CONFIG_DIR or CODEX_HOME here puts the whole
+    // workspace on another account (folders::env_at).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+    // What that account goes by (folders::AccountLabels). None goes by the
+    // workspace's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -72,6 +81,8 @@ impl Space {
             name: named(name),
             columns: Vec::new(),
             focus: 0,
+            env: BTreeMap::new(),
+            account: None,
         }
     }
 
@@ -96,7 +107,13 @@ impl Space {
 pub fn only_main(spaces: &[Space]) -> bool {
     match spaces {
         [] => true,
-        [main] => main.name == MAIN && main.columns.is_empty() && main.focus == 0,
+        [main] => {
+            main.name == MAIN
+                && main.columns.is_empty()
+                && main.focus == 0
+                && main.env.is_empty()
+                && main.account.is_none()
+        }
         _ => false,
     }
 }
@@ -126,11 +143,26 @@ fn lenient_space(value: &serde_json::Value) -> Option<Space> {
         _ => Vec::new(),
     };
     let focus = value.get("focus").and_then(|f| f.as_u64()).unwrap_or(0);
+    // An `env` that isn't an object is none, and a value that isn't a
+    // string is left out, as for anything else hand-edited here.
+    let env = match value.get("env") {
+        Some(serde_json::Value::Object(env)) => env
+            .iter()
+            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+            .collect(),
+        _ => BTreeMap::new(),
+    };
+    let account = (value.get("account").and_then(|a| a.as_str()))
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+        .map(String::from);
     Some(Space {
         id: id.to_string(),
         name: named(name),
         columns,
         focus: focus.min(MAX_PANES as u64) as u8,
+        env,
+        account,
     })
 }
 

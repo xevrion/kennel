@@ -375,13 +375,30 @@ commit once it lands and is tried on a real screen.
 - [ ] **The key sheet on a real screen** (S): its right column ran off the
       sheet with its keys cut off; 75bef98 lets both columns shrink. Look at
       it again in a window as wide as the sheet's limit and in a narrow one.
-- [ ] **An account per workspace** (M): a workspace can carry the account,
-      the way a folder's environment does today, so switching to the "work"
-      workspace is like switching browser profiles: every new tab, the
-      picker's default and the meter are on that account, and its history
-      is the one shown first. Folders inside keep overriding it. Must keep
-      every tabs.json loading unchanged and never move a tab off the
-      account its session is on.
+- [ ] **Workspace accounts on a real screen** (S): built in 2152f37 and unit
+      tested only. Look, in a dark and a light theme, at the switcher's
+      row ("3 tabs · work" with the person mark) and its account button,
+      `a` in the switcher, the strip's person mark and its tooltip, "Account
+      for Work" and "Account…" in a folder's menu, the questions ("Change
+      Work's account?", "Change api's account?", "Delete api?", "Move api
+      out of its account?", a move to a workspace on another account), the
+      failed tab's card and its "Move back" to a workspace, the picker's and library's `acct:` chip with its
+      tooltip, and "Continue in…" offering a workspace. KENNEL_DEMO has
+      `space-account`, `space-account-pick=NAME`, `space-account-env` and
+      `folder-account=N` for screenshots; these need weston, so not on a
+      Mac. Also run `desktop/packaging/windows/build.sh clippy` and
+      `scripts/check-macos.sh clippy` on Linux for this branch. Left for
+      after it: a
+      `--workspace NAME` flag for `open`, only if people ask for it.
+- [ ] **The launch check's codex lookup off the UI thread** (S): when a
+      codex tab's place gives another account than it last ran on,
+      `launch::moved_from` walks `sessions/` for its rollout under that
+      account and then under every other one kennel knows. On a Mac with a
+      warm cache `codex_find_bench` measured 1 to 4 ms a walk for 2,000
+      rollouts and 61 to 76 ms for 20,000. Only that case walks; a tab on
+      the account it last ran on looks nothing up. Move it to the
+      background, or look in the day folder the id's time names first, if
+      big homes show a stall.
 - [ ] **The four fixes that failed review** (M): three are rebuilt on main
       and landed 2026-11-18: `critique-fix-0` (8 UI bugs, among them a new
       tab silently joining the focused tab's folder and account),
@@ -402,6 +419,11 @@ commit once it lands and is tried on a real screen.
       counts only kennel's own keys on Linux and Windows (`power::idle`
       returns None there: GNOME's idle monitor and `GetLastInputInfo` are
       the way, each to be built and tried on one).
+- [ ] **A doorbell test that fails under load** (S):
+      `doorbell::tests::only_so_many_callers_are_answered_at_once` failed
+      once on 2026-11-18 while other builds ran, then passed four times.
+      Make it wait on a sync point instead of time, like the other
+      doorbell tests.
 - [ ] **Linux and Windows compile everything from 2026-11-15 and 16** (S):
       `scripts/check.sh --all` on Linux; a lot of platform code went in from
       a Mac and has only been type-checked for macOS.
@@ -1760,7 +1782,60 @@ Kept from the original PRD, so new ideas stay small:
       sound on KDE, GNOME and Windows. Still open: a number on the Windows
       taskbar (an overlay icon per count), a sound of your own choosing,
       and Focus on macOS.
-
+- [x] **An account per workspace** (2152f37): a workspace's `env` and
+      `account` in tabs.json, layered under its folders' (`folders::env_at`,
+      `Place`); the switcher's account list and `a`, the workspace
+      environment dialog, "Account…" for a folder (an empty
+      `CLAUDE_CONFIG_DIR=` for kennel's own under a workspace on another
+      account); changing a workspace's account, moving tabs or folders to a
+      workspace on another account and deleting a workspace ask once and
+      keep each claude and codex tab with a session on its account
+      (`Kennel::keeps_for`, `apply_keeps`); running tabs read sessions,
+      brake, meter and usage from the account they started on
+      (`Kennel::tab_roots`); new tabs, the picker's and library's `acct:`,
+      `place_for`, reopening, "Continue in…", the meter with no tab, sets
+      and `why`/`log`/`usage` (`why::accounts`) follow the workspace.
+      Merged with main's doorbell: a tab's request to open a tab names the
+      workspace and account it opens on (`callers::opens_in`), and one for
+      a session on any workspace's account is let through
+      (`callers::account_known`). An empty `CLAUDE_CONFIG_DIR` or
+      `CODEX_HOME` never reaches a tab (`launch::unset_when_empty` in
+      `Launch::command`, `env -u` in the resume command), since claude's
+      own code reads an empty one as a path, not as unset.
+      Unit tested: tabs.json round trips (a file from before workspace
+      accounts saves byte for byte, a lone Main with an account is written,
+      hand-edited `env` and `account` load leniently), env layering kennel <
+      workspace < folder chain, naming and `unique`, every keep path and
+      that asking changes nothing, running tabs and a codex tab with no id
+      yet, the label cache, sets, hand-off ordering and `why` reading a
+      workspace's account. Not yet tried on a real screen (see "Workspace
+      accounts on a real screen" under "Next up").
+- [x] **A tab loses its chat when its folder's account changes under it**
+      (2152f37, bug): editing a folder's variables, deleting a folder and
+      moving one in the sidebar now ask first when a claude or codex tab
+      with a session, asleep or running, would change account
+      (`Kennel::account_shifts`, `Confirm::LeaveAccount` with an
+      `AccountChange`); "Keep it" changes nothing and brings the
+      environment dialog back as typed. So does moving a tab up or down
+      past its folder's edge, from the keys or its menu (`Kennel::step_tab`,
+      `AccountChange::Step`), and "Move to new folder"
+      (`AccountChange::NewFolder`); each question names only the tabs whose
+      account changes. Changing a workspace's account brings its dialog
+      back too. A keep checks each folder it gives a variable against every
+      tab that minds, so a second tab in that folder on another account
+      never moves (`Kennel::keep_by_folder`). A tab counts as on the
+      account its session is on (`Kennel::session_dir`: where it started
+      while it runs, else where its transcript is), never just where it
+      sits, and one already off its account is never asked about or kept
+      on the wrong one. Merged with main's `TabSpec::account` and
+      `launch::moved_from`: the launch looks for the session under the
+      account the tab last ran on, then every account kennel knows, and a
+      tab whose session is elsewhere fails with "Move back" to a workspace
+      or folder on that account instead of starting an empty session. A
+      tab opened, forked or brought back from a session records that
+      session's account at once. Unit tested against throwaway homes with
+      real transcripts; the questions and the message still need a real
+      screen.
 - [x] **`critique-fix-0` rebuilt** on `redo-critique-fix-0` (2026-11-18), on
       top of split view, workspaces and the account labels, each fix with a
       test that fails without it:

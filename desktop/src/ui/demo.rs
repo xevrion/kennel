@@ -871,6 +871,35 @@ impl Workspace {
                 }
             }
             "workspaces" => self.open_workspaces(window, cx),
+            // space-account opens the account list for the workspace on
+            // screen; space-account-pick=NAME picks the account of that name
+            // from it (default for kennel's own), asking first as a click
+            // would; space-account-env opens "Another account…".
+            "space-account" => self.open_space_accounts(self.kennel.space, window, cx),
+            "space-account-pick" => {
+                self.open_space_accounts(self.kennel.space, window, cx);
+                if let Some(Overlay::Accounts(mut list)) = self.overlay.take() {
+                    let name = arg.replace('_', " ");
+                    if let Some(i) = list.rows.iter().position(|(_, n)| *n == name) {
+                        list.selected = i;
+                        self.submit_accounts(list, window, cx);
+                    } else {
+                        self.overlay = Some(Overlay::Accounts(list));
+                    }
+                }
+            }
+            "space-account-env" => self.open_space_env(self.kennel.space, window, cx),
+            // folder-account=0 opens the first folder's account list.
+            "folder-account" => {
+                if let Some(id) = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.folders.get(i))
+                    .map(|f| f.id.clone())
+                {
+                    self.open_accounts(super::forms::EnvFor::Folder(id), window, cx);
+                }
+            }
             // pane-line=N:SHARE moves the Nth divider to SHARE of the pane
             // area, as dragging it would.
             "pane-line" => {
@@ -1397,8 +1426,10 @@ impl Workspace {
                 resets_at: Some(now + left),
             })
         };
-        let folder = self.kennel.tab().and_then(|t| t.spec.folder.clone());
-        let root = self.kennel.roots(folder.as_deref()).claude;
+        let root = match self.kennel.tab() {
+            Some(tab) => self.kennel.tab_roots(tab).claude,
+            None => self.kennel.roots(self.kennel.loose_here()).claude,
+        };
         let report = crate::usage::Report {
             tab: self.kennel.tab().map_or(0, |t| t.id),
             config: Some(root.to_string_lossy().into_owned()),

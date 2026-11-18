@@ -84,24 +84,29 @@ impl AgentForm {
     }
 }
 
-// A folder's environment: KEY=VALUE lines its tabs start with. Enter makes
-// a new line, so ctrl+s saves.
+// Whose variables the environment dialog edits: a folder's or a
+// workspace's, by id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EnvFor {
+    Folder(String),
+    Space(String),
+}
+
+// A folder's or workspace's environment: KEY=VALUE lines its tabs start
+// with. Enter makes a new line, so ctrl+s saves.
 pub struct EnvForm {
-    pub folder: String,
+    pub target: EnvFor,
     pub input: Entity<TextareaState>,
     // What the account the variables set goes by on the folder's tabs;
     // empty goes by the folder's name (folders::account_label).
     pub account: Entity<InputState>,
     error: Option<String>,
     account_error: Option<String>,
-    // The text that was said to move tabs to another account: saving it
-    // again as it is goes ahead (submit_env).
-    warned: Option<String>,
 }
 
 impl EnvForm {
     pub fn new(
-        folder: String,
+        target: EnvFor,
         text: String,
         account: String,
         window: &mut Window,
@@ -114,17 +119,20 @@ impl EnvForm {
                 .default_value(text)
         });
         let account = cx.new(|cx| {
-            let mut input = InputState::new(window, cx).placeholder("The folder's name");
+            let placeholder = match target {
+                EnvFor::Folder(_) => "The folder's name",
+                EnvFor::Space(_) => "The workspace's name",
+            };
+            let mut input = InputState::new(window, cx).placeholder(placeholder);
             input.set_value(account, window, cx);
             input
         });
         EnvForm {
-            folder,
+            target,
             input,
             account,
             error: None,
             account_error: None,
-            warned: None,
         }
     }
 
@@ -191,7 +199,40 @@ impl Workspace {
         else {
             return;
         };
-        let form = EnvForm::new(folder, env, account, window, cx);
+        self.open_env_with(folder, env, account, window, cx);
+    }
+
+    // The folder's dialog with this text typed in it.
+    pub(super) fn open_env_with(
+        &mut self,
+        folder: String,
+        text: String,
+        account: String,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let form = EnvForm::new(EnvFor::Folder(folder), text, account, window, cx);
+        self.open_overlay(Overlay::Env(form), window, cx);
+    }
+
+    // A workspace's environment, from "Another account…" in its account
+    // list. With no variables yet it starts on a second claude account,
+    // the cursor at the end for its name.
+    pub(super) fn open_space_env(
+        &mut self,
+        space: usize,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(s) = self.kennel.spaces.get(space) else {
+            return;
+        };
+        let env = match s.env.is_empty() {
+            true => "CLAUDE_CONFIG_DIR=~/.claude-".to_string(),
+            false => env_text(&s.env),
+        };
+        let account = s.account.clone().unwrap_or_default();
+        let form = EnvForm::new(EnvFor::Space(s.id.clone()), env, account, window, cx);
         self.open_overlay(Overlay::Env(form), window, cx);
     }
 
@@ -213,39 +254,23 @@ impl Workspace {
                 self.overlay = Some(Overlay::Env(form));
                 cx.notify();
             }
-            // Tabs whose sessions are under the account the old variables
-            // named would wake under another: said first, and saving the
-            // same text again goes ahead.
-            Ok(env)
-                if form.warned.as_ref() != Some(&text)
-                    && self.kennel.leaving_if_env(&form.folder, &env) > 0 =>
-            {
-                let tabs = self.kennel.leaving_if_env(&form.folder, &env);
-                form.error = Some(format!(
-                    "{} Save again to change it anyway.",
-                    super::confirm::moving_text(tabs)
-                ));
-                form.account_error = None;
-                form.warned = Some(text);
-                self.overlay = Some(Overlay::Env(form));
-                cx.notify();
-            }
             Ok(env) => {
-                let count = env.len();
-                self.kennel.set_folder_env(&form.folder, env);
-                self.kennel.set_folder_account(&form.folder, &account);
-                // Asked about already, so not said again (Workspace::save).
-                self.kennel.newly_off_account();
-                self.save(cx);
-                // Back in its place, so it fades out like any dialog.
+                let target = form.target.clone();
+                // Back in its place, so it fades out like any dialog. A
+                // question about the tabs' accounts may follow, and "Keep
+                // it" there brings the dialog back as you left it.
                 self.overlay = Some(Overlay::Env(form));
                 self.close_overlay(window, cx);
-                let saved = match count {
-                    0 => "Folder environment cleared".to_string(),
-                    1 => "Saved 1 variable. New tabs in the folder get it".to_string(),
-                    n => format!("Saved {n} variables. New tabs in the folder get them"),
-                };
-                self.done(saved, cx);
+                match target {
+                    EnvFor::Folder(id) => {
+                        let typed = Some((text, account.clone()));
+                        self.change_folder_env(id, env, account, typed, window, cx)
+                    }
+                    EnvFor::Space(id) => {
+                        let typed = Some((text, account.clone()));
+                        self.change_space_env(id, env, account, typed, window, cx)
+                    }
+                }
             }
             Err(err) => {
                 form.error = Some(err);
@@ -321,10 +346,19 @@ impl Workspace {
         let Some(Overlay::Env(form)) = &self.overlay else {
             return Empty.into_any_element();
         };
-        let name = self
-            .kennel
-            .folder(&form.folder)
-            .map_or(String::new(), |f| fit(&f.name, 30));
+        let (name, about) = match &form.target {
+            EnvFor::Folder(id) => (
+                self.kennel
+                    .folder(id)
+                    .map_or(String::new(), |f| fit(&f.name, 30)),
+                "One KEY=VALUE per line. Tabs in this folder start with them, over their workspace's, so CLAUDE_CONFIG_DIR or CODEX_HOME here makes it another account; an empty CLAUDE_CONFIG_DIR= starts them with it unset, on the default account. A leading ~ is your home. Running tabs keep theirs until they start again.",
+            ),
+            EnvFor::Space(id) => (
+                (self.kennel.spaces.iter().find(|s| s.id == *id))
+                    .map_or(String::new(), |s| fit(&s.name, 30)),
+                "One KEY=VALUE per line. Tabs in this workspace start with these, and a folder's own win, so CLAUDE_CONFIG_DIR or CODEX_HOME here puts the workspace on another account. A leading ~ is your home. Running tabs keep theirs until they start again.",
+            ),
+        };
         let focused = form.input.focus_handle(cx).is_focused(window);
         let failed = form.error.is_some();
         // The input frame, grown to hold lines. The textarea keeps a 10 px
@@ -362,32 +396,35 @@ impl Workspace {
         div()
             .key_context(ENV)
             .child(
-                dialog_body(
-                    format!("Environment for {name}"),
-                    Some("One KEY=VALUE per line. Tabs in this folder start with them, so CLAUDE_CONFIG_DIR or CODEX_HOME here makes it another account. A leading ~ is your home. Running tabs keep theirs until they start again."),
-                    &t,
-                )
-                .child(div().mt(px(S20)).child(field))
-                .children(form.error.clone().map(|err| field_error(err, &t)))
-                .child(account)
-                .child(
-                    dialog_footer()
-                        .child(
-                            key_button("env-cancel", "Cancel", "esc", Kind::Ghost, &t).on_click(
-                                cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
+                dialog_body(format!("Environment for {name}"), Some(about), &t)
+                    .child(div().mt(px(S20)).child(field))
+                    .children(form.error.clone().map(|err| field_error(err, &t)))
+                    .child(account)
+                    .child(
+                        dialog_footer()
+                            .child(
+                                key_button("env-cancel", "Cancel", "esc", Kind::Ghost, &t)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.close_overlay(window, cx)
+                                    })),
+                            )
+                            .child(
+                                key_button(
+                                    "env-save",
+                                    "Save",
+                                    &keys::key("env-save"),
+                                    Kind::Primary,
+                                    &t,
+                                )
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        if let Some(Overlay::Env(form)) = this.overlay.take() {
+                                            this.submit_env(form, window, cx);
+                                        }
+                                    },
+                                )),
                             ),
-                        )
-                        .child(
-                            key_button("env-save", "Save", &keys::key("env-save"), Kind::Primary, &t)
-                                .on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    if let Some(Overlay::Env(form)) = this.overlay.take() {
-                                        this.submit_env(form, window, cx);
-                                    }
-                                }),
-                            ),
-                        ),
-                ),
+                    ),
             )
             .into_any_element()
     }

@@ -970,8 +970,12 @@ impl Workspace {
     ) {
         // From the picker it takes the query along, and goes on searching
         // inside if the picker was.
+        // Opened on its own, in a workspace on another account, it starts
+        // on that account's sessions, as the picker does; the usage view,
+        // which compares accounts, starts on all of them.
         let (query, inside) = match &self.overlay {
-            None => (String::new(), false),
+            None if self.shelf.view == View::Usage => (String::new(), false),
+            None => (self.kennel.acct_word().unwrap_or_default(), false),
             Some(Overlay::Picker(picker)) => (picker.query(cx), picker.inside()),
             Some(Overlay::Library(_)) => return self.close_overlay(window, cx),
             Some(_) => return,

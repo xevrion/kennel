@@ -118,7 +118,7 @@ impl Workspace {
             .clone()
             .filter(|_| tab.spec.provider == Provider::Claude && tab.spec.agent.is_none())
             .map(|session| {
-                let roots = self.kennel.roots(tab.spec.folder.as_deref());
+                let roots = self.kennel.tab_roots(tab);
                 // A running tab that was held back has `from` by now. The
                 // other tabs' sessions are left out, so that opening or
                 // closing one doesn't make every tab's images new ones.

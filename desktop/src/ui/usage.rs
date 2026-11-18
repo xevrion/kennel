@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use kennel::folders::Place;
 use kennel::launch::Launch;
 use kennel::paths::tilde;
 use kennel::provider::Provider;
@@ -101,7 +102,7 @@ impl Workspace {
         let Some(exe) = statusline::exe() else {
             return;
         };
-        let config = self.kennel.roots(tab.spec.folder.as_deref()).claude;
+        let config = self.kennel.tab_roots(tab).claude;
         let own = statusline::own_status_line(&config, &tab.spec.cwd);
         let state = self.kennel.state_dir();
         let socket = doorbell::socket(state);
@@ -285,7 +286,7 @@ impl Workspace {
 
     // What kennel knows of the limits of the account a tab runs on.
     pub(super) fn limits_of(&self, tab: &Tab) -> Option<&Limits> {
-        let roots = self.kennel.roots(tab.spec.folder.as_deref());
+        let roots = self.kennel.tab_roots(tab);
         match tab.spec.provider {
             Provider::Claude => self.claude_limits(&roots.claude),
             Provider::Codex => self.usage.codex.get(&roots.codex),
@@ -677,15 +678,15 @@ pub const METER: f32 = 36.;
 
 impl Workspace {
     // Whose usage the meter shows: the open tab's account, a shell's or
-    // another agent's folder's claude account, and with no tab the default
-    // one.
+    // another agent's place's claude account, and with no tab the claude
+    // account of the workspace on screen.
     fn meter_account(&self) -> (Provider, PathBuf) {
         let tab = self.kennel.tab();
         if let Some(account) = tab.and_then(|tab| self.account_of(tab)) {
             return account;
         }
-        let folder = tab.and_then(|t| t.spec.folder.as_deref());
-        (Provider::Claude, self.kennel.roots(folder).claude)
+        let place = tab.map_or(self.kennel.loose_here(), |t| Place::of(&t.spec));
+        (Provider::Claude, self.kennel.roots(place).claude)
     }
 
     // The two windows the meter shows, 5-hour and weekly when the account

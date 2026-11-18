@@ -12,6 +12,7 @@ use kennel::text::fit;
 
 use super::branches::Branches;
 use super::controls::{icon, key_text, popover_surface};
+use super::forms::EnvFor;
 use super::style::px;
 use super::style::{H_MENU_ITEM, ICON, ICON_SM, R_SM, S4, S8, Type, TypeExt, hairline};
 use super::tab_row::Renaming;
@@ -68,6 +69,8 @@ enum Item {
     RemoveWorktree,
     Close,
     NewTabHere,
+    // The account list for the folder (ui/accounts.rs).
+    Account,
     Environment,
     Fold,
     Unfold,
@@ -187,6 +190,7 @@ impl Item {
             Item::RemoveWorktree => "Remove worktree…".into(),
             Item::Close => "Close tab".into(),
             Item::NewTabHere => "New tab in this folder…".into(),
+            Item::Account => "Account…".into(),
             Item::Environment => "Folder environment…".into(),
             Item::Fold => "Collapse".into(),
             Item::Unfold => "Expand".into(),
@@ -236,9 +240,13 @@ impl Item {
             Item::Zoom(true) => "Show every pane".into(),
             Item::ClosePane => "Close pane".into(),
             Item::SpaceMenu => "Move to workspace".into(),
+            // One on another account says which.
             Item::SpaceTo(i) => {
                 let name = kennel.spaces.get(i).map_or("", |s| s.name.as_str());
-                fit(name, 24)
+                match kennel.space_account_name(i) {
+                    Some(account) => format!("{} · {}", fit(name, 24), fit(&account, 16)),
+                    None => fit(name, 24),
+                }
             }
             Item::SpaceNew if sub => "New workspace…".into(),
             Item::SpaceNew => "Move to a new workspace…".into(),
@@ -310,6 +318,7 @@ impl Item {
             Item::SaveSet => assets::LIST_CHECKS,
             Item::Close | Item::CloseTabs(_) => "icons/close.svg",
             Item::NewTabHere => "icons/plus.svg",
+            Item::Account => assets::USER,
             Item::Environment => "icons/settings-2.svg",
             Item::Fold => "icons/chevron-up.svg",
             Item::Unfold => "icons/chevron-down.svg",
@@ -678,6 +687,7 @@ fn folder_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     entries.extend([
         Some((Item::Rename, true)),
         Some((Item::NewTabHere, true)),
+        Some((Item::Account, true)),
         Some((Item::Environment, true)),
         Some((fold, true)),
         Some((
@@ -1361,18 +1371,8 @@ impl Workspace {
             Item::Wake => self.wake(id, window, cx),
             Item::NewSession => self.start(index, true, window, cx),
             Item::MoveUp | Item::MoveDown => {
-                // move_tab moves the active tab, which this one may not be.
-                let active = self.kennel.tab().map(|t| t.id);
-                self.kennel.active = index;
-                let moved = self
-                    .kennel
-                    .move_tab(if item == Item::MoveUp { -1 } else { 1 });
-                if let Some(active) = active.and_then(|a| self.kennel.index_of(a)) {
-                    self.kennel.active = active;
-                }
-                if moved {
-                    self.save(cx);
-                }
+                let step = if item == Item::MoveUp { -1 } else { 1 };
+                self.step_tab_asking(id, step, window, cx);
             }
             Item::MoveTo(folder) => {
                 let folder = self.kennel.folders.get(folder).map(|f| f.id.clone());
@@ -1501,6 +1501,7 @@ impl Workspace {
                 self.open_tidy(cx);
             }
             Item::NewTabHere => self.open_new_tab_in(id, window, cx),
+            Item::Account => self.open_accounts(EnvFor::Folder(id), window, cx),
             Item::Environment => self.open_env(id, window, cx),
             Item::SaveSet => self.open_save_set(id, window, cx),
             Item::DeleteSet => {
@@ -1517,14 +1518,14 @@ impl Workspace {
             Item::FolderUp | Item::FolderDown => {
                 let at = self.kennel.folder_step(&id, item == Item::FolderDown);
                 if let Some(at) = at
-                    && self.kennel.place_folder(&id, &at)
+                    && self.place_folder_asking(id.clone(), at, window, cx)
                 {
                     self.save(cx);
                 }
             }
             Item::TakeOut => {
                 if let Some(at) = self.kennel.folder_out(&id)
-                    && self.kennel.place_folder(&id, &at)
+                    && self.place_folder_asking(id.clone(), at, window, cx)
                 {
                     self.save(cx);
                 }
@@ -1536,27 +1537,21 @@ impl Workspace {
                 }
             }
             Item::SpaceNew => self.ask_new_workspace(Vec::new(), Some(id), window, cx),
-            // Deleting a folder closes nothing, so it needs no question:
-            // what was in it stays where it was. Unless its environment
-            // names the account its tabs' sessions are under: they would
-            // move off it.
-            Item::DeleteFolder if self.kennel.leaving_if_deleted(&id) > 0 => {
-                self.confirm(Confirm::DeleteFolder(id), window, cx);
-            }
-            Item::DeleteFolder => self.delete_folder(&id, cx),
+            // Deleting a folder closes nothing, so it asks only when a tab
+            // in it would look for its session under another account.
+            Item::DeleteFolder => self.ask_delete_folder(id, window, cx),
             _ => {}
         }
         cx.notify();
     }
 
-    pub(super) fn delete_folder(&mut self, id: &str, cx: &mut Context<Workspace>) {
+    // What was in the folder stays where it was.
+    pub(super) fn delete_folder_now(&mut self, id: &str, cx: &mut Context<Workspace>) {
         let Some(index) = self.kennel.folder_index(id) else {
             return;
         };
         let name = self.kennel.folders[index].name.clone();
         let (held, pinned, inner) = self.kennel.delete_folder(id);
-        // Asked about already, so not said again (Workspace::save).
-        self.kennel.newly_off_account();
         self.save(cx);
         let tabs = match (held, inner) {
             (0, 0) => String::new(),
@@ -1570,8 +1565,8 @@ impl Workspace {
                 format!(", its {n} {tabs} and {f} {folders} stay")
             }
         };
-        // Pinned tabs drawn above it were in it too, and lose its
-        // settings without a sign.
+        // Pinned tabs drawn above it were in it too, and lose its settings
+        // without a sign.
         let pins = match pinned {
             0 => String::new(),
             1 => ", 1 pinned tab leaves it".into(),
@@ -1589,10 +1584,7 @@ impl Workspace {
         let Some((vars, launch)) = self.kennel.resume_elsewhere(index) else {
             return String::new();
         };
-        let mut words: Vec<String> = vars
-            .iter()
-            .map(|(k, v)| format!("{k}={}", quote(v)))
-            .collect();
+        let mut words = resume_vars(&vars);
         words.push(quote(&launch.program));
         words.extend(launch.args.iter().map(|w| quote(w)));
         let command = words;
@@ -2053,6 +2045,31 @@ fn rest_on(index: usize, cx: &mut Context<Workspace>) -> Task<()> {
     })
 }
 
+// The words resume_command puts before the program: each variable as
+// `KEY=value`, the last one set winning as in the tab, and an account
+// variable that means unset (launch::unset_when_empty) taken out with
+// `env -u`, since `KEY=` there would reach claude as an empty folder name.
+fn resume_vars(vars: &[(String, String)]) -> Vec<String> {
+    let mut unset = Vec::new();
+    let mut set = Vec::new();
+    for (i, (key, value)) in vars.iter().enumerate() {
+        if vars[i + 1..].iter().any(|(later, _)| later == key) {
+            continue;
+        }
+        match launch::unset_when_empty(key, value) {
+            true => unset.extend(["-u".to_string(), quote(key)]),
+            false => set.push(format!("{key}={}", quote(value))),
+        }
+    }
+    if unset.is_empty() {
+        return set;
+    }
+    std::iter::once("env".to_string())
+        .chain(unset)
+        .chain(set)
+        .collect()
+}
+
 fn quote(word: &str) -> String {
     let plain = word
         .chars()
@@ -2070,7 +2087,8 @@ mod tests {
 
     use super::{
         Branches, Entry, Item, Kennel, MENU_MAX, MENU_WIDTH, Menu, SUB_CLEAR, SUB_MAX, SUB_MIN,
-        clear_of, in_triangle, lines, menu_top, next_usable, quote, sub_side, sub_top, tab_entries,
+        clear_of, in_triangle, lines, menu_top, next_usable, quote, resume_vars, sub_side, sub_top,
+        tab_entries,
     };
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
@@ -2334,6 +2352,30 @@ mod tests {
         // Straight down is for the lines below.
         assert!(!in_triangle(point(px(5.), px(60.)), from, top, bottom));
         assert!(!in_triangle(point(px(120.), px(40.)), from, top, bottom));
+    }
+
+    #[test]
+    fn a_resume_command_unsets_an_empty_account_variable() {
+        let var = |k: &str, v: &str| (k.to_string(), v.to_string());
+        // A workspace on another account, and a folder in it back on
+        // kennel's own.
+        let vars = [
+            var("CLAUDE_CONFIG_DIR", "/home/me/.claude-work"),
+            var("GIT_AUTHOR_NAME", "Me Too"),
+            var("CLAUDE_CONFIG_DIR", ""),
+        ];
+        assert_eq!(
+            resume_vars(&vars),
+            ["env", "-u", "CLAUDE_CONFIG_DIR", "GIT_AUTHOR_NAME='Me Too'"]
+        );
+        // The other way round, the folder's account is said once.
+        let vars = [
+            var("CODEX_HOME", ""),
+            var("CODEX_HOME", "/home/me/.codex-b"),
+        ];
+        assert_eq!(resume_vars(&vars), ["CODEX_HOME=/home/me/.codex-b"]);
+        // Any other empty variable stays as typed.
+        assert_eq!(resume_vars(&[var("NO_COLOR", "")]), ["NO_COLOR=''"]);
     }
 
     #[test]

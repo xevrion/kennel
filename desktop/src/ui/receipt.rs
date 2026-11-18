@@ -66,7 +66,7 @@ impl Workspace {
             return;
         }
         let ask = Ask {
-            roots: self.kennel.roots(tab.spec.folder.as_deref()),
+            roots: self.kennel.tab_roots(tab),
             folder: tab.spec.cwd.clone(),
             session: tab.spec.session.clone(),
             which: Some(Which::Ended(ms(wall))),
@@ -99,9 +99,10 @@ impl Workspace {
         let copy = copy_receipt(moment, &tilde(&folder, &home), SystemTime::now());
         let tab = self.kennel.by_id(id);
         let ask = Ask {
-            roots: self
-                .kennel
-                .roots(tab.and_then(|t| t.spec.folder.as_deref())),
+            roots: match tab {
+                Some(tab) => self.kennel.tab_roots(tab),
+                None => self.kennel.roots(self.kennel.loose_here()),
+            },
             folder,
             session: snapshot.label.session.clone(),
             which,

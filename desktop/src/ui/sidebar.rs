@@ -24,7 +24,7 @@ use super::style::{
 use super::theme::{self, Elevation, MONO_12, Tokens, UI_12};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{LIST, Quit};
-use crate::app::Confirm;
+use crate::app::{AccountChange, Confirm};
 use crate::assets;
 use crate::keys;
 use kennel::folders::{self, FolderAt, Group, Slot, Top};
@@ -1257,10 +1257,10 @@ impl Workspace {
                 self.kennel.place_all(tabs, Group::In(folder), None)
             }
             (Dragged::Folder(id), Some(Drop::Folder { at, .. })) => {
-                self.kennel.place_folder(&id, &at)
+                self.place_folder_asking(id, at, window, cx)
             }
             (Dragged::Folder(id), Some(Drop::IntoFolder(folder))) => {
-                self.kennel.place_folder(&id, &FolderAt::Into(folder))
+                self.place_folder_asking(id, FolderAt::Into(folder), window, cx)
             }
             (Dragged::Tab(_), Some(Drop::Pinned { before, .. })) => {
                 self.kennel.pin_all(tabs, before)
@@ -1289,10 +1289,13 @@ impl Workspace {
         }
         if let Some(var) = self.kennel.place_leaves_account(&tabs, &group) {
             let ask = Confirm::LeaveAccount {
-                tabs,
-                group,
-                before,
+                tabs: self.kennel.place_leavers(&tabs, &group),
                 var,
+                change: AccountChange::Tabs {
+                    tabs,
+                    group,
+                    before,
+                },
             };
             self.confirm(ask, window, cx);
         } else if self.kennel.place_all(&tabs, group, before) {

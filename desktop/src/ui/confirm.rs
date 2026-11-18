@@ -99,14 +99,13 @@ impl ConfirmDialog {
                 | Confirm::ClearCopies
                 | Confirm::DeleteSet(_)
                 | Confirm::LeaveAccount { .. }
-                | Confirm::DeleteFolder(_)
                 | Confirm::FromTab { .. }
         ) && !careful;
         let loses = match &kind {
             Confirm::Close(id) => match kennel.by_id(*id) {
                 Some(tab) if tab.spec.is_shell() => Loss::Shell,
                 Some(tab) if tab.spec.agent.is_some() => Loss::Agent,
-                Some(tab) if !tab.saved(&kennel.roots(tab.spec.folder.as_deref())) => Loss::Unsaved,
+                Some(tab) if !tab.saved(&kennel.tab_roots(tab)) => Loss::Unsaved,
                 _ => Loss::Nothing,
             },
             _ => Loss::Nothing,
@@ -314,8 +313,11 @@ impl ConfirmDialog {
                 no: "Keep it",
                 yes: "Delete set",
             },
-            Confirm::DeleteWorkspace(id) => {
-                let (name, body) = super::workspaces::delete_words(kennel, id);
+            Confirm::DeleteWorkspace(id, keep) => {
+                let (name, mut body) = super::workspaces::delete_words(kennel, id);
+                if !keep.is_empty() {
+                    body = format!("{body} {}", super::accounts::keep_words(kennel, keep));
+                }
                 Wording {
                     quoted: None,
                     title: format!("Delete the workspace “{}”?", fit(&name, 30)),
@@ -345,55 +347,29 @@ impl ConfirmDialog {
                     yes: question.yes,
                 }
             }
-            Confirm::LeaveAccount { tabs, var, .. } => {
-                let title = match tabs.as_slice() {
-                    [one] => {
-                        let name = kennel.by_id(*one).map(|t| t.name()).unwrap_or_default();
-                        format!("Take “{}” out of its account?", fit(&name, 30))
-                    }
-                    _ => "Take these tabs out of their account?".to_string(),
-                };
+            Confirm::LeaveAccount { tabs, var, change } => {
+                let (title, body, yes) = super::accounts::leave_words(kennel, tabs, var, change);
                 Wording {
                     quoted: None,
                     title,
-                    body: format!(
-                        "Its folder sets {var}, which says which account its session is \
-                         in. Out of it, the tab would look for its session under another \
-                         account and not find it. The session stays on disk, and moving \
-                         the tab back finds it again."
-                    ),
+                    body,
                     no: "Keep it",
-                    yes: "Move anyway",
+                    yes,
                 }
             }
-            Confirm::DeleteFolder(id) => {
-                let name = kennel
-                    .folder(id)
-                    .map(|f| f.name.clone())
-                    .unwrap_or_default();
+            Confirm::KeepAccounts {
+                space, env, keeps, ..
+            } => {
+                let (title, body) = super::accounts::keep_accounts_words(kennel, space, env, keeps);
                 Wording {
-                    title: format!("Delete the folder “{}”?", fit(&name, 30)),
-                    body: moving_text(kennel.leaving_if_deleted(id)),
+                    title,
+                    body,
                     no: "Keep it",
-                    yes: "Delete folder",
+                    yes: "Change account",
                     quoted: None,
                 }
             }
         }
-    }
-}
-
-// What moving tabs off their sessions' account does, for a question asked
-// before it happens (a deleted folder, an edited environment).
-pub(super) fn moving_text(tabs: usize) -> String {
-    match tabs {
-        1 => "1 tab would move to another account. Its conversation stays where it is, \
-              and the tab wakes into it again only once you move it back."
-            .into(),
-        n => format!(
-            "{n} tabs would move to another account. Their conversations stay where they \
-             are, and the tabs wake into them again only once you move them back."
-        ),
     }
 }
 

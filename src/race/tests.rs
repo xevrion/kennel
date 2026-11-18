@@ -80,6 +80,7 @@ impl Repo {
             path: self.root.join(format!("api.worktrees/race-t-{name}")),
             agent: Provider::Claude,
             env: None,
+            space: None,
             folder: None,
         }
     }
@@ -177,6 +178,7 @@ fn a_race_round_trips_and_a_folder_without_one_is_written_as_before() {
         path: "/home/me/api.worktrees/race-fix-claude".into(),
         agent: Provider::Claude,
         env: None,
+        space: None,
         folder: None,
     });
     race.lanes.push(Lane {
@@ -612,6 +614,7 @@ fn a_lane_is_found_by_where_its_tab_runs() {
         path: "/h.worktrees/race-t-claude".into(),
         agent: Provider::Claude,
         env: None,
+        space: None,
         folder: None,
     });
     assert_eq!(

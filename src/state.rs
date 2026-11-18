@@ -86,7 +86,11 @@ pub struct TabSpec {
     // session last ran under. A tab moved to a folder with another account
     // is woken there only after the session is looked for here too, so it
     // never starts blank under the other account (launch::moved_from).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_path"
+    )]
     pub account: Option<PathBuf>,
 }
 
@@ -165,6 +169,15 @@ fn lenient_secs<'de, D: serde::Deserializer<'de>>(
 ) -> Result<Option<i64>, D::Error> {
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
     Ok(value.and_then(|v| v.as_i64()))
+}
+
+// A hand-edited account that isn't a path costs the tab its record of where
+// it ran, not the file: the launch then looks under every account.
+fn lenient_path<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<PathBuf>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|v| v.as_str().filter(|s| !s.is_empty()).map(PathBuf::from)))
 }
 
 fn lenient_flag<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
@@ -1177,6 +1190,147 @@ mod tests {
         assert_eq!(again.workspaces, newer.workspaces);
         assert_eq!(again.tabs[2].workspace, newer.tabs[2].workspace);
         assert_eq!(again.tabs[0].pane, Some(1));
+    }
+
+    // A file as a kennel with workspaces but without their accounts writes
+    // it: this one loads it whole and, changing nothing, writes it back to
+    // the byte.
+    #[test]
+    fn a_file_from_before_workspace_accounts_saves_unchanged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let text = r#"{
+  "version": 1,
+  "active": 1,
+  "workspace": "6f1d",
+  "tabs": [
+    {
+      "name": null,
+      "cwd": "/home/me/site",
+      "provider": "codex",
+      "session": null,
+      "folder": "f",
+      "workspace": "6f1d",
+      "pane": 0
+    },
+    {
+      "name": "api",
+      "cwd": "/home/me/api",
+      "provider": "claude",
+      "session": "11111111-1111-4111-8111-111111111111",
+      "workspace": "6f1d"
+    }
+  ],
+  "folders": [
+    {
+      "id": "f",
+      "name": "Client",
+      "collapsed": false,
+      "env": {
+        "CODEX_HOME": "~/.codex-client"
+      },
+      "workspace": "6f1d"
+    }
+  ],
+  "workspaces": [
+    {
+      "id": "0b7e",
+      "name": "Main"
+    },
+    {
+      "id": "6f1d",
+      "name": "Work",
+      "columns": [
+        {
+          "width": 0.5
+        },
+        {
+          "width": 0.5
+        }
+      ],
+      "focus": 1
+    }
+  ]
+}
+"#;
+        fs::write(tmp.path().join(FILE), text).unwrap();
+        let (state, warning) = load(tmp.path());
+        assert_eq!(warning, None);
+        assert!(
+            state
+                .workspaces
+                .iter()
+                .all(|s| s.env.is_empty() && s.account.is_none())
+        );
+        assert!(state.tabs.iter().all(|t| t.account.is_none()));
+        save(tmp.path(), &state).unwrap();
+        assert_eq!(fs::read_to_string(tmp.path().join(FILE)).unwrap(), text);
+    }
+
+    #[test]
+    fn a_workspace_account_round_trips_even_on_a_lone_main() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut state = sample();
+        let mut main = Space::main();
+        main.env
+            .insert("CLAUDE_CONFIG_DIR".into(), "~/.claude-work".into());
+        main.account = Some("work".into());
+        state.workspaces = vec![main.clone()];
+        // A lone Main on another account is written, or the account would
+        // be lost.
+        let text = String::from_utf8(encode(&state).unwrap()).unwrap();
+        assert!(text.contains("\"account\": \"work\""), "{text}");
+        save(tmp.path(), &state).unwrap();
+        let (loaded, _) = load(tmp.path());
+        assert_eq!(loaded.workspaces, vec![main]);
+        // Main back on kennel's own goes back to writing nothing.
+        state.workspaces[0].env.clear();
+        state.workspaces[0].account = None;
+        assert!(
+            !String::from_utf8(encode(&state).unwrap())
+                .unwrap()
+                .contains("workspaces")
+        );
+    }
+
+    #[test]
+    fn a_hand_edited_workspace_environment_never_costs_the_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let text = r#"{"version":1,"active":0,"tabs":[],"workspaces":[
+            {"id":"a","name":"Main","env":"CLAUDE_CONFIG_DIR=~/.x","account":7},
+            {"id":"b","name":"Work","env":{"CODEX_HOME":"~/.codex-work","N":3,"L":["x"]},"account":"  "},
+            {"id":"c","name":"Play","env":null,"account":" play "}
+        ]}"#;
+        fs::write(tmp.path().join(FILE), text).unwrap();
+        let (state, warning) = load(tmp.path());
+        assert_eq!(warning, None);
+        assert_eq!(state.workspaces.len(), 3);
+        assert!(state.workspaces[0].env.is_empty());
+        assert_eq!(state.workspaces[0].account, None);
+        let env: Vec<_> = state.workspaces[1].env.iter().collect();
+        assert_eq!(
+            env,
+            [(&"CODEX_HOME".to_string(), &"~/.codex-work".to_string())]
+        );
+        assert_eq!(state.workspaces[1].account, None);
+        assert!(state.workspaces[2].env.is_empty());
+        assert_eq!(state.workspaces[2].account.as_deref(), Some("play"));
+    }
+
+    #[test]
+    fn the_account_a_tab_ran_on_round_trips_and_stays_out_of_plain_tabs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut state = sample();
+        state.tabs[0].account = Some("/home/me/.claude-work".into());
+        save(tmp.path(), &state).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert_eq!(text.matches("\"account\"").count(), 1, "{text}");
+        assert_eq!(load(tmp.path()).0, state);
+        // Anything but a path, by hand, is not known.
+        let edited = text.replace("\"/home/me/.claude-work\"", "42");
+        fs::write(tmp.path().join(FILE), edited).unwrap();
+        let (loaded, warning) = load(tmp.path());
+        assert_eq!(warning, None);
+        assert_eq!(loaded.tabs[0].account, None);
     }
 
     #[test]

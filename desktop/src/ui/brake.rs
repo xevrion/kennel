@@ -401,7 +401,7 @@ impl Workspace {
         if tab.spec.agent.is_some() {
             return None;
         }
-        let roots = self.kennel.roots(tab.spec.folder.as_deref());
+        let roots = self.kennel.tab_roots(tab);
         match tab.spec.provider {
             Provider::Claude => Some((Provider::Claude, roots.claude)),
             Provider::Codex => Some((Provider::Codex, roots.codex)),
@@ -718,11 +718,7 @@ impl Workspace {
             .filter(|tab| !self.watch.looked_back.contains(&tab.id))
             .filter_map(|tab| {
                 let session = tab.spec.session.clone()?;
-                Some((
-                    tab.id,
-                    self.kennel.roots(tab.spec.folder.as_deref()),
-                    session,
-                ))
+                Some((tab.id, self.kennel.tab_roots(tab), session))
             })
             .collect();
         if looks.is_empty() {

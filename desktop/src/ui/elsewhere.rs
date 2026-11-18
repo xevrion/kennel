@@ -710,7 +710,7 @@ impl Workspace {
         let provider = tab.spec.provider;
         let cwd = tab.spec.cwd.clone();
         let title = tab.name();
-        let roots = self.kennel.roots(tab.spec.folder.as_deref()).at(&cwd);
+        let roots = self.kennel.tab_roots(tab);
         let tabs = self.own_tabs(cx);
         cx.spawn(async move |this, cx| {
             let (session, holder) = cx

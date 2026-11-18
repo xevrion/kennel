@@ -72,6 +72,7 @@ enum Kind {
     Timeline,
     Spaces,
     Race,
+    Accounts,
 }
 
 // How an overlay comes and goes.
@@ -118,6 +119,7 @@ impl Kind {
             Overlay::Timeline(_) => Kind::Timeline,
             Overlay::Spaces(_) => Kind::Spaces,
             Overlay::Race(_) => Kind::Race,
+            Overlay::Accounts(_) => Kind::Accounts,
         }
     }
 
@@ -131,7 +133,8 @@ impl Kind {
             | Kind::Who
             | Kind::Timeline
             | Kind::Spaces
-            | Kind::Race => Pace::Quick,
+            | Kind::Race
+            | Kind::Accounts => Pace::Quick,
             Kind::NewTab
             | Kind::Confirm
             | Kind::Settings
@@ -147,7 +150,7 @@ impl Kind {
     fn frame(self) -> Frame {
         let (width, top) = match self {
             Kind::Picker | Kind::Switcher | Kind::Inbox => (W_PALETTE, 0.12),
-            Kind::Spaces => (W_DIALOG, 0.12),
+            Kind::Spaces | Kind::Accounts => (W_DIALOG, 0.12),
             Kind::Help => (W_SHEET, 0.1),
             Kind::NewTab => (W_DIALOG, 0.18),
             Kind::Confirm => (W_DIALOG, 0.22),
@@ -338,6 +341,7 @@ impl Workspace {
             Kind::Timeline => self.render_timeline(cx),
             Kind::Spaces => self.render_spaces(cx),
             Kind::Race => self.render_race(cx),
+            Kind::Accounts => self.render_accounts(cx),
             Kind::Menu | Kind::Usage => Empty.into_any_element(),
         }
     }

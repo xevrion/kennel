@@ -6,6 +6,7 @@ use std::time::{Instant, SystemTime};
 use futures_lite::StreamExt;
 use gpui_kit::*;
 use kennel::agents::Program;
+use kennel::folders::Place;
 use kennel::launch;
 use kennel::platform;
 use kennel::provider::Provider;
@@ -701,6 +702,7 @@ impl Workspace {
             Program::Builtin(provider) => (provider, None),
             Program::Agent(name) => (Provider::Shell, Some(name)),
         };
+        let workspace = self.new_tab_space.take();
         let spec = TabSpec {
             name: None,
             cwd,
@@ -715,7 +717,7 @@ impl Workspace {
             brake: None,
             forked_from: None,
             not_run: None,
-            workspace: None,
+            workspace,
             pane: None,
             account: None,
         };
@@ -791,12 +793,13 @@ impl Workspace {
         }
         let first = self.kennel.tabs.is_empty();
         let wanted = self.new_folder_for_tab();
+        let opening = self.kennel.place_for(session, wanted);
         let spec = TabSpec {
             name: None,
             cwd: session.cwd.clone(),
             provider: session.provider,
             session: Some(session.id.clone()),
-            folder: self.kennel.folder_for(session, wanted),
+            folder: opening.folder,
             above: None,
             agent: None,
             note: None,
@@ -805,9 +808,9 @@ impl Workspace {
             brake: None,
             forked_from: None,
             not_run: None,
-            workspace: None,
+            workspace: opening.workspace,
             pane: None,
-            account: None,
+            account: Some(session.config.clone()),
         };
         self.report_blur(cx);
         let listed = self.kennel.closed.len();
@@ -992,8 +995,10 @@ pub(super) fn dialog_folder(
     }
     let active = kennel.tab().and_then(|t| t.spec.folder.as_deref());
     // Only a folder whose variables (its own or a parent's) set something
-    // can put a tab on another account or profile.
-    let sets_vars = active.is_some_and(|f| !kennel.vars(Some(f)).is_empty());
+    // can put a tab on another account or profile than a tab loose in the
+    // workspace gets.
+    let loose = kennel.vars(kennel.loose_here());
+    let sets_vars = active.is_some_and(|f| kennel.vars(Place::at(Some(f))) != loose);
     let dirs: Vec<(&str, &Path)> = (0..kennel.tabs.len())
         .filter(|&i| kennel.space_of(i) == kennel.space)
         .filter_map(|i| {

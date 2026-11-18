@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::Program;
+use kennel::folders::Place;
 use kennel::git::{self, Checkout, Head};
 use kennel::paths::tilde;
 use kennel::provider::Provider;
@@ -534,6 +535,7 @@ impl Workspace {
                             path: path.clone(),
                             agent: choice.provider,
                             env: None,
+                            space: None,
                             folder: None,
                         })
                         .collect();
@@ -790,7 +792,7 @@ impl Workspace {
         if let Some(tab) = self.kennel.lane_tab(lane)
             && let Some(session) = tab.spec.session.as_deref()
         {
-            let roots = self.kennel.roots(tab.spec.folder.as_deref());
+            let roots = self.kennel.tab_roots(tab);
             let hold = self.kennel.hold(tab.id);
             if let Some(path) = turn::transcript(&roots, tab.spec.provider, session, &hold) {
                 return Some((tab.spec.provider, path));
@@ -1838,7 +1840,11 @@ impl Workspace {
             return Vec::new();
         };
         let place = self.new_tab_place_now(dialog, window, cx);
-        self.kennel.race_choices(place.as_deref())
+        let place = match place.as_deref() {
+            Some(folder) => Place::at(Some(folder)),
+            None => self.kennel.loose_here(),
+        };
+        self.kennel.race_choices(place)
     }
 
     // The lanes in the new tab dialog, in the run choice's place.

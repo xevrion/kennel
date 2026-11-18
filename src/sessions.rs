@@ -1308,4 +1308,54 @@ mod tests {
         let spaced = format!("{} b", "a".repeat(TITLE_CHARS - 1));
         assert_eq!(clean(&spaced).unwrap(), "a".repeat(TITLE_CHARS - 1));
     }
+
+    // How long the launch check's codex lookup (find, which walks
+    // sessions/YYYY/MM/DD) takes on a big ~/.codex: KENNEL_CODEX_FIND_BENCH
+    // rollouts, 20 a day, in a throwaway home. The id that is nowhere is
+    // the worst case, a whole walk; the check does one per account kennel
+    // knows. Run with --release --ignored --nocapture.
+    #[test]
+    #[ignore]
+    fn codex_find_bench() {
+        let Some(n) = std::env::var("KENNEL_CODEX_FIND_BENCH")
+            .ok()
+            .and_then(|n| n.parse::<usize>().ok())
+        else {
+            return;
+        };
+        let home = tempfile::tempdir().unwrap();
+        let roots = Roots::home(home.path());
+        let sessions = roots.codex.join("sessions");
+        let id = |i: usize| format!("0199a000-0000-7000-8000-{i:012x}");
+        for i in 0..n {
+            let day = i / 20;
+            let dir = sessions
+                .join(format!("{}", 2024 + day / 336))
+                .join(format!("{:02}", 1 + day / 28 % 12))
+                .join(format!("{:02}", 1 + day % 28));
+            fs::create_dir_all(&dir).unwrap();
+            let meta = format!(
+                r#"{{"type":"session_meta","payload":{{"id":"{}","cwd":"/p"}}}}"#,
+                id(i)
+            );
+            let name = format!("rollout-2024-01-01T00-00-00-{}.jsonl", id(i));
+            fs::write(dir.join(name), meta + "\n").unwrap();
+        }
+        let time = |what: &str, id: &str| {
+            let runs = 20;
+            let start = std::time::Instant::now();
+            let mut found = false;
+            for _ in 0..runs {
+                found = find(&roots, Provider::Codex, id).is_some()
+                    || find_rollout(&sessions, &format!("-{id}.jsonl")).is_some();
+            }
+            let each = start.elapsed() / runs;
+            println!("{n} rollouts, {what}: {each:?} a lookup (found: {found})");
+        };
+        time("the newest", &id(n - 1));
+        time(
+            "one that is nowhere",
+            "0199a000-0000-7000-8000-ffffffffffff",
+        );
+    }
 }

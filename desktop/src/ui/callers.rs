@@ -7,10 +7,12 @@
 // don't open anything.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
-use kennel::launch::Launch;
+use kennel::folders::Place;
+use kennel::launch::{Launch, Roots};
 use kennel::paths::tilde;
 use kennel::text::fit;
 
@@ -189,19 +191,19 @@ impl Workspace {
 }
 
 const UNKNOWN_ACCOUNT: &str = "kennel opens a session from a tab only from its own account's \
-     folder or a sidebar folder's";
+     folder, a workspace's or a sidebar folder's";
 
 // Whether a session a tab asks for is in an account kennel opens sessions
-// on: its own, or one a sidebar folder starts tabs on. Only then do the
-// title the question shows (Resume::found_title) and the account it names
-// match what yes opens (Kennel::folder_for); a tab could otherwise write a
-// transcript with a harmless title in a folder of its own and have yes
-// resume one of your real sessions by the same id.
+// on: its own, or one a workspace or a sidebar folder starts tabs on. Only
+// then do the title the question shows (Resume::found_title) and the
+// account it names match what yes opens (Kennel::place_for); a tab could
+// otherwise write a transcript with a harmless title in a folder of its own
+// and have yes resume one of your real sessions by the same id.
 fn account_known(kennel: &Kennel, resume: &Resume) -> bool {
-    let fits = |folder: Option<&str>| {
-        kennel.roots(folder).dir(resume.provider) == Some(resume.config.as_path())
-    };
-    fits(None) || kennel.folders.iter().any(|f| fits(Some(&f.id)))
+    let fits = |roots: Roots| roots.dir(resume.provider) == Some(resume.config.as_path());
+    let spaces = (kennel.spaces.iter()).map(|s| Place::loose(Some(&s.id)));
+    let folders = (kennel.folders.iter()).map(|f| Place::at(Some(&f.id)));
+    fits(Roots::new(&kennel.home, &[])) || spaces.chain(folders).any(|p| fits(kennel.roots(p)))
 }
 
 // The question about a request from a tab. It says all the request would
@@ -233,11 +235,7 @@ pub(super) fn words(kennel: &Kennel, asks: &Asks, tab: Option<u64>) -> Question 
                 Some(name) => format!(", named “{}”", fit(&doorbell::quoted(name), 40)),
                 None => String::new(),
             };
-            let folder = open
-                .folder
-                .as_deref()
-                .map(|name| in_folder(kennel, name))
-                .unwrap_or_default();
+            let folder = opens_in(kennel, open.folder.as_deref(), &open.dir);
             let task = open.task.as_deref().filter(|t| !t.trim().is_empty());
             let on = match task {
                 Some(_) => ", on this task:",
@@ -276,33 +274,56 @@ pub(super) fn words(kennel: &Kennel, asks: &Asks, tab: Option<u64>) -> Question 
     }
 }
 
-// Where `open --folder NAME` would put the tab, and the account that
-// folder's environment starts it on where it isn't kennel's own.
-fn in_folder(kennel: &Kennel, name: &str) -> String {
-    let Some(id) = kennel.find_folder(name) else {
-        return format!(
-            ", in a new sidebar folder “{}”",
-            fit(&doorbell::quoted(name.trim()), 30)
-        );
+// Where the tab would go, and the account it starts on there where that
+// isn't kennel's own: the sidebar folder `open --folder NAME` names, made
+// in the workspace on screen when kennel has none by that name (Kennel::
+// new_folder), else loose in the workspace on screen (Kennel::insert).
+// Both a folder's variables and its workspace's count (Kennel::roots), so
+// a tab that would start on a workspace's account says so too.
+fn opens_in(kennel: &Kennel, folder: Option<&str>, dir: &Path) -> String {
+    let found = folder.and_then(|name| kennel.find_folder(name));
+    let place = match found {
+        Some(id) => Place::at(Some(id)),
+        None => kennel.loose_here(),
     };
-    let real = kennel.folders.iter().find(|f| f.id == id);
-    let shown = fit(&doorbell::quoted(real.map_or(name, |f| &f.name)), 30);
-    let own = kennel.roots(None);
-    let roots = kennel.roots(Some(id));
+    let home = &kennel.home;
+    let own = Roots::new(home, &[]).at(dir);
+    let roots = kennel.roots(place).at(dir);
     let mut accounts = Vec::new();
     if roots.claude != own.claude {
-        accounts.push(format!(
-            "Claude's in {}",
-            tilde(&roots.claude, &kennel.home)
-        ));
+        accounts.push(format!("Claude's in {}", tilde(&roots.claude, home)));
     }
     if roots.codex != own.codex {
-        accounts.push(format!("Codex's in {}", tilde(&roots.codex, &kennel.home)));
+        accounts.push(format!("Codex's in {}", tilde(&roots.codex, home)));
     }
+    let at = match (folder, found) {
+        (Some(_), Some(id)) => {
+            let real = kennel
+                .folder(id)
+                .map(|f| f.name.as_str())
+                .unwrap_or_default();
+            format!(
+                ", in the sidebar folder “{}”",
+                fit(&doorbell::quoted(real), 30)
+            )
+        }
+        (Some(name), None) => format!(
+            ", in a new sidebar folder “{}”",
+            fit(&doorbell::quoted(name.trim()), 30)
+        ),
+        (None, _) if accounts.is_empty() => return String::new(),
+        (None, _) => {
+            let space = kennel.spaces.get(kennel.space).map(|s| s.name.as_str());
+            format!(
+                ", in the workspace “{}”",
+                fit(&doorbell::quoted(space.unwrap_or_default()), 30)
+            )
+        }
+    };
     match accounts.is_empty() {
-        true => format!(", in the sidebar folder “{shown}”"),
+        true => at,
         false => format!(
-            ", in the sidebar folder “{shown}”, which starts it on the account {}",
+            "{at}, which starts it on the account {}",
             accounts.join(" or ")
         ),
     }
@@ -625,5 +646,121 @@ mod tests {
             .env
             .insert("CLAUDE_CONFIG_DIR".into(), "/home/me/.claude-work".into());
         assert!(account_known(&k, &work));
+    }
+
+    // A workspace whose variables put it on the work account, on screen.
+    fn on_work_space(k: &mut Kennel) {
+        let space = k.new_workspace("Client");
+        let env = [(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            "/home/me/.claude-work".to_string(),
+        )];
+        k.set_space_env(space, env.into_iter().collect(), "work");
+        k.switch_workspace(space);
+    }
+
+    #[test]
+    fn a_tab_opened_in_a_workspace_on_an_account_says_which() {
+        let mut k = kennel();
+        let open = Open {
+            dir: "/home/me/web".into(),
+            program: None,
+            name: None,
+            folder: None,
+            task: None,
+        };
+        // On kennel's own account nothing more is said.
+        let q = words(&k, &Asks::Open(open.clone()), None);
+        assert!(
+            q.body.starts_with("It would open a tab in ~/web. "),
+            "{}",
+            q.body
+        );
+        on_work_space(&mut k);
+        let q = words(&k, &Asks::Open(open.clone()), None);
+        assert!(
+            q.body.starts_with(
+                "It would open a tab in ~/web, in the workspace “Client”, which starts it on \
+                 the account Claude's in ~/.claude-work."
+            ),
+            "{}",
+            q.body
+        );
+        // A new sidebar folder is made there, on the same account.
+        let foldered = Open {
+            folder: Some("site".into()),
+            ..open.clone()
+        };
+        let q = words(&k, &Asks::Open(foldered), None);
+        assert!(
+            q.body.starts_with(
+                "It would open a tab in ~/web, in a new sidebar folder “site”, which starts \
+                 it on the account Claude's in ~/.claude-work."
+            ),
+            "{}",
+            q.body
+        );
+        // So does a folder already in that workspace that sets nothing.
+        let id = k.new_folder("Docs");
+        let docs = Open {
+            folder: Some("docs".into()),
+            ..open
+        };
+        let q = words(&k, &Asks::Open(docs.clone()), None);
+        assert!(
+            q.body.starts_with(
+                "It would open a tab in ~/web, in the sidebar folder “Docs”, which starts it \
+                 on the account Claude's in ~/.claude-work."
+            ),
+            "{}",
+            q.body
+        );
+        // And a folder that puts its tabs back on kennel's own says nothing
+        // more, from any workspace.
+        k.set_folder_env(&id, [("CLAUDE_CONFIG_DIR".into(), String::new())].into());
+        k.switch_workspace(0);
+        let q = words(&k, &Asks::Open(docs), None);
+        assert!(
+            q.body
+                .starts_with("It would open a tab in ~/web, in the sidebar folder “Docs”."),
+            "{}",
+            q.body
+        );
+    }
+
+    #[test]
+    fn a_session_on_a_workspaces_account_is_one_kennel_opens_on() {
+        let mut k = kennel();
+        let work = Resume {
+            provider: Provider::Claude,
+            id: "2f0c9a4e-1b2d-4c3e-8f90-a1b2c3d4e5f6".into(),
+            title: String::new(),
+            config: "/home/me/.claude-work".into(),
+            dir: "/home/me/api".into(),
+        };
+        assert!(!account_known(&k, &work));
+        on_work_space(&mut k);
+        assert!(account_known(&k, &work));
+        // From any workspace, not only the one on screen.
+        k.switch_workspace(0);
+        assert!(account_known(&k, &work));
+        // kennel's own stays known when the first workspace moves off it.
+        let own = Resume {
+            config: "/home/me/.claude".into(),
+            ..work.clone()
+        };
+        let env = [(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            "/home/me/.claude-b".to_string(),
+        )];
+        k.set_space_env(0, env.into_iter().collect(), "b");
+        assert!(account_known(&k, &own));
+        // Codex's account in that workspace is still kennel's own.
+        let crossed = Resume {
+            provider: Provider::Codex,
+            config: "/home/me/.claude-work".into(),
+            ..work
+        };
+        assert!(!account_known(&k, &crossed));
     }
 }

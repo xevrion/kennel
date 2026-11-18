@@ -33,6 +33,7 @@ impl Workspace {
     // It starts where the active tab works, else in the default folder.
     pub(super) fn open_new_tab(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         self.new_tab_folder = None;
+        self.new_tab_space = None;
         let start = self
             .kennel
             .tab()
@@ -131,15 +132,29 @@ impl Workspace {
         }
     }
 
-    // A new folder, named by typing right away. With tabs, they go in.
+    // A new folder, named by typing right away. With tabs, they go in:
+    // "Move to new folder". The folder is made at the end of the folders
+    // and sets nothing, so a claude or codex tab whose folder gives it its
+    // account asks first, and the folder is made only on the answer.
     pub(super) fn make_folder(
         &mut self,
         tabs: &[u64],
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let folder = self.kennel.new_folder("New folder");
-        self.kennel.place_all(tabs, Some(folder.clone()), None);
+        match super::accounts::new_folder_ask(&mut self.kennel, tabs) {
+            Some(ask) => self.confirm(ask, window, cx),
+            None => self.make_folder_now(tabs, window, cx),
+        }
+    }
+
+    pub(super) fn make_folder_now(
+        &mut self,
+        tabs: &[u64],
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let folder = self.kennel.move_to_new_folder(tabs);
         self.save(cx);
         self.start_rename(Renaming::Folder(folder), window, cx);
     }
@@ -291,8 +306,15 @@ impl Workspace {
         }
     }
 
+    // In a workspace on another account it opens with that account's
+    // `acct:` typed, which its chip drops (Kennel::acct_word).
     pub(super) fn open_picker(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         let picker = Picker::new(window, cx);
+        if let Some(word) = self.kennel.acct_word() {
+            picker
+                .query
+                .update(cx, |query, cx| query.set_value(word, window, cx));
+        }
         self.open_overlay(Overlay::Picker(picker), window, cx);
         self.refilter(None, cx);
         self.scan(cx);
@@ -363,20 +385,26 @@ impl Workspace {
     pub(super) fn move_down(
         &mut self,
         _: &MoveTabDown,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        self.shift(1, cx);
+        self.shift(1, window, cx);
     }
 
-    pub(super) fn move_up(&mut self, _: &MoveTabUp, _: &mut Window, cx: &mut Context<Workspace>) {
-        self.shift(-1, cx);
+    pub(super) fn move_up(
+        &mut self,
+        _: &MoveTabUp,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.shift(-1, window, cx);
     }
 
-    pub(super) fn shift(&mut self, step: isize, cx: &mut Context<Workspace>) {
-        if self.idle() && self.kennel.move_tab(step) {
-            self.save(cx);
-            cx.notify();
+    // The active tab one place up or down; out of a folder that gives it
+    // its account, or into one that gives another, asks first.
+    pub(super) fn shift(&mut self, step: isize, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(id) = self.kennel.tab().map(|t| t.id).filter(|_| self.idle()) {
+            self.step_tab_asking(id, step, window, cx);
         }
     }
 
@@ -629,6 +657,7 @@ impl Workspace {
                 inbox.step(step, &listed, self.attention.unread())
             }
             Some(Overlay::Spaces(list)) => list.step(step, &self.kennel),
+            Some(Overlay::Accounts(list)) => list.step(step),
             // The theme cards take the arrow keys themselves.
             Some(Overlay::Settings(_)) => return cx.propagate(),
             _ => return,
@@ -684,6 +713,7 @@ impl Workspace {
             Some(Overlay::Watch(form)) => self.submit_watch(form, window, cx),
             Some(Overlay::Inbox(inbox)) => self.submit_inbox(inbox, window, cx),
             Some(Overlay::Spaces(list)) => self.submit_workspaces(list, window, cx),
+            Some(Overlay::Accounts(list)) => self.submit_accounts(list, window, cx),
             Some(Overlay::Library(library)) => self.submit_library(library, window, cx),
             Some(Overlay::Who(view)) => {
                 self.overlay = Some(Overlay::Who(view));
@@ -837,6 +867,19 @@ impl Workspace {
             self.answered_tab(asks, tab, yes, window, cx);
             return;
         }
+        // Its "Keep it" can bring back the dialog it was asked from.
+        match kind {
+            Confirm::LeaveAccount { tabs, change, .. } => {
+                self.answer_leave_account(tabs, change, yes, window, cx);
+                return;
+            }
+            ask @ Confirm::KeepAccounts { .. } => {
+                self.answer_keep_accounts(ask, yes, window, cx);
+                return;
+            }
+            _ => {}
+        }
+        self.parked_env = None;
         if !yes {
             return;
         }
@@ -865,25 +908,13 @@ impl Workspace {
             Confirm::RemoveWorktree { top, main } => self.remove_worktree(top, main, cx),
             Confirm::ClearCopies => self.clear_copies(cx),
             Confirm::DeleteSet(name) => self.delete_set(&name, cx),
-            Confirm::DeleteWorkspace(id) => self.delete_workspace(&id, window, cx),
+            Confirm::DeleteWorkspace(id, keep) => self.delete_workspace(&id, &keep, window, cx),
             Confirm::MoveFolderInstead { instead, to, .. } => {
                 self.move_instead(&instead, to, window, cx)
             }
-            Confirm::LeaveAccount {
-                tabs,
-                group,
-                before,
-                ..
-            } => {
-                if self.kennel.place_all(&tabs, group, before) {
-                    // Asked about already, so not said again (Workspace::save).
-                    self.kennel.newly_off_account();
-                    self.save(cx);
-                }
-                cx.notify();
-            }
-            Confirm::DeleteFolder(id) => self.delete_folder(&id, cx),
-            Confirm::FromTab { .. } => {}
+            Confirm::LeaveAccount { .. }
+            | Confirm::KeepAccounts { .. }
+            | Confirm::FromTab { .. } => {}
         }
     }
 }

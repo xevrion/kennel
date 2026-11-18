@@ -332,8 +332,8 @@ const PANES: [Line; 7] = [
         RUNS,
     ),
     Line::new(
-        "In the workspaces: go to one, new, rename, delete",
-        Keys::Fixed(&["1-9", "n", "r", "delete"]),
+        "In the workspaces: go to one, new, rename, account, delete",
+        Keys::Fixed(&["1-9", "n", "r", "a", "delete"]),
         TEXT,
     ),
 ];
@@ -1165,8 +1165,8 @@ mod tests {
                 &["alt+shift+pgdn", "alt+shift+pgup"],
             ),
             (
-                "In the workspaces: go to one, new, rename, delete",
-                &["1-9", "n", "r", "delete"],
+                "In the workspaces: go to one, new, rename, account, delete",
+                &["1-9", "n", "r", "a", "delete"],
             ),
             ("Show or hide the sidebar", &["alt+s"]),
             ("Look at the tab's images", &["alt+shift+i"]),

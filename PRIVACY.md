@@ -36,24 +36,25 @@ users already. In it:
 
 - `tabs.json`: each tab's name, folder and place in the sidebar, program, session id, note,
   its brake if you set one, the name of the file that holds its last screen, for a claude or
-  codex tab the path of the account folder its session last ran under (`~/.claude`, or
-  where `CLAUDE_CONFIG_DIR` or `CODEX_HOME` pointed), and for a
-  forked tab whose fork claude hasn't written yet, the id of the session it was forked from;
-  the pane it is in while the window is split, and the split's layout (each column's share
-  of the width, where its two panes divide, and which pane had the keys); once you make a
-  second workspace, each workspace's name, its own layout, which one each tab and top
-  folder is in, and which one was on screen;
+  codex tab the path of the account folder its session last ran under (`~/.claude`, or where
+  `CLAUDE_CONFIG_DIR` or `CODEX_HOME` pointed), and for a forked tab whose fork claude hasn't
+  written yet, the id of the session it was forked from; the pane it is in while the window
+  is split, and the split's layout (each column's share of the width, where its two panes
+  divide, and which pane had the keys); once you make a second workspace, each workspace's
+  name, its own layout, which one each tab and top folder is in, and which one was on screen;
+  the environment variables you gave a workspace (values included, as you typed them) and the
+  account name you gave it, if any, which a lone Main is written for too once it has them;
   and your folders, with the folder each one sits in, the account name you gave it if any,
-  and the environment variables you gave it, values included, as you typed them. A race's
-  folder also keeps its record: the task (with anything that looks like a key masked), the
-  checkout it started from, its base commit and branch, when it started, each lane's branch,
-  worktree folder, agent and the folder whose account it runs on, and which lane you kept. Those can
-  be secrets, such as an API key for a second account. For qwen, pi and goose tabs the
-  session id is one kennel made and gave the agent when the tab started; kennel reads none of
-  their files. A new session that was still waiting for undo's first copy when it slept or
+  and the environment variables you gave it, values included, as you typed them. Those can
+  be secrets, such as an API key for a second account. A race's folder also keeps its record:
+  the task (with anything that looks like a key masked), the checkout it started from, its
+  base commit and branch, when it started, each lane's branch, worktree folder, agent and the
+  folder whose account it runs on, and which lane you kept. For qwen, pi and goose tabs the
+  session id is one kennel made and gave the agent when the tab started; kennel reads none
+  of their files. A new session that was still waiting for undo's first copy when it slept or
   kennel quit also keeps the task you typed for it, until its agent runs. A snoozed tab keeps
-  until when (`snoozed_until`, the time in seconds since 1970) or that it waits until you
-  open it (`snoozed_until_opened`), so a restart keeps the snooze.
+  until when (`snoozed_until`, the time in seconds since 1970) or that it waits until you open
+  it (`snoozed_until_opened`), so a restart keeps the snooze.
 - `screens/`: the last screen of each sleeping tab, its text and colors, so you can see what it
   was doing.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back, with what
@@ -218,8 +219,8 @@ belong to Claude and Codex.
   "Who wrote this?" also lists the names of the open tab's project files (leaving out what
   git ignores) to find one by, and keeps what the transcripts said in memory until kennel
   quits, so the next lookup is quicker. `kennel-desktop why` reads kennel's own `tabs.json`
-  for the second accounts your folders point to, and changes nothing in it. All of it
-  happens locally and in memory; nothing is stored or sent anywhere.
+  for the second accounts your workspaces and folders point to, and changes nothing in it.
+  All of it happens locally and in memory; nothing is stored or sent anywhere.
 - **The claude or codex version each transcript names**, read with its edits and token
   counts, to tell a format kennel was checked on from a newer one. The range it was checked on
   is built into kennel; it looks nothing up, and the version is kept in memory only.
@@ -241,11 +242,11 @@ belong to Claude and Codex.
   clean filter.
 - **The same, for `kennel-desktop log` and `kennel-desktop lsp`.** `log` reads the edits,
   prompts and commands your sessions and the agents they started recorded in a project (and
-  `tabs.json` for second accounts, as `why` does) and prints them. `lsp`, which your editor
-  starts, also gets the text of the files you open from the editor, over its standard input;
-  it keeps that and what the transcripts said in memory only while the editor runs it, and
-  opens no socket and no network connection. Opening a session from it asks the running
-  kennel through its doorbell, as `why --open` does.
+  `tabs.json` for the second accounts of workspaces and folders, as `why` does) and prints
+  them. `lsp`, which your editor starts, also gets the text of the files you open from the
+  editor, over its standard input; it keeps that and what the transcripts said in memory
+  only while the editor runs it, and opens no socket and no network connection. Opening a
+  session from it asks the running kennel through its doorbell, as `why --open` does.
 - **The same, for `kennel-desktop recover`.** It reads the edits your Claude sessions recorded
   in the project you name, and for the last edit to each file, the line its outcome is on
   again, with the whole file in it. It reads the project's files to leave out those that are

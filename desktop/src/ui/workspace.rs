@@ -100,6 +100,9 @@ pub enum Overlay {
     Spaces(SpaceList),
     // A race's lanes side by side, to compare, keep one and tidy (race.rs).
     Race(Box<super::race::RaceView>),
+    // The accounts a workspace or folder can run claude and codex on
+    // (accounts.rs).
+    Accounts(super::accounts::AccountList),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -143,6 +146,13 @@ pub struct Workspace {
     // folder when that is None or gone, even when the active tab is in
     // one: a session handed on to an account (ui/hand_off.rs).
     pub(super) new_tab_exact: bool,
+    // The workspace the next new tab goes in loose, by id: a session handed
+    // on to a workspace's account (ui/hand_off.rs).
+    pub(super) new_tab_space: Option<String>,
+    // A folder's or workspace's environment dialog as it was typed, while
+    // the question its tabs' accounts asked is open: "Keep it" brings it
+    // back (accounts.rs). Whose it is, its text and account name.
+    pub(super) parked_env: Option<(super::forms::EnvFor, String, String)>,
     // Holds focus while the active tab shows a card instead of a terminal.
     pub(super) card_focus: FocusHandle,
     // Holds focus for the overlays that have no input of their own.
@@ -392,6 +402,8 @@ impl Workspace {
             onboarding: Guide::new(),
             prefs,
             new_tab_folder: None,
+            parked_env: None,
+            new_tab_space: None,
             new_tab_exact: false,
             card_focus: cx.focus_handle(),
             overlay_focus: cx.focus_handle(),
@@ -640,6 +652,7 @@ impl Workspace {
             crate::images::release_full(cx);
         }
         self.new_tab_folder = None;
+        self.new_tab_space = None;
         self.new_tab_exact = false;
         for view in self.kennel.tabs.iter().filter_map(|t| t.view()) {
             view.update(cx, |view, cx| view.window_closed(cx));
@@ -1053,7 +1066,8 @@ impl Workspace {
             | Overlay::PickUp(_)
             | Overlay::Timeline(_)
             | Overlay::Spaces(_)
-            | Overlay::Race(_) => self.overlay_focus.clone(),
+            | Overlay::Race(_)
+            | Overlay::Accounts(_) => self.overlay_focus.clone(),
             Overlay::Library(library) => library.query.focus_handle(cx),
             // Showing a file's lines or the commits by session, it has no
             // field (who_wrote.rs).
@@ -1068,6 +1082,7 @@ impl Workspace {
         self.end_preview(window, cx);
         self.dismiss(cx);
         self.new_tab_folder = None;
+        self.new_tab_space = None;
         self.new_tab_exact = false;
         self.focus_active(window, cx);
         self.give_keys_back(window, cx);
@@ -1444,6 +1459,7 @@ impl Workspace {
             .on_action(cx.listener(Self::pick_workspace))
             .on_action(cx.listener(Self::new_workspace_key))
             .on_action(cx.listener(Self::rename_workspace_key))
+            .on_action(cx.listener(Self::workspace_account_key))
             .on_action(cx.listener(Self::delete_workspace_key))
             .on_action(cx.listener(Self::workspace_up))
             .on_action(cx.listener(Self::workspace_down))

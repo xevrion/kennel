@@ -8,6 +8,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::{self, Agent, Program};
+use kennel::folders::Place;
 use kennel::git::{self, Checkout, Head};
 use kennel::paths::{self, expand_home, tilde};
 use kennel::platform;
@@ -924,9 +925,13 @@ impl Workspace {
         if path.is_dir() {
             // The folder the dialog says the tab goes in, worked out from
             // the same canonical path and, once take() has run, the same
-            // text (place_line).
+            // text (place_line). Handing a session on, the workspace too,
+            // whose variables can give the chosen agent its account.
             let path = dialog_path(&text, &self.kennel.home);
             let place = self.new_tab_place(&dialog, &path);
+            if let Some(handoff) = &dialog.handoff {
+                self.new_tab_space = handoff.places.space_for(&dialog.program);
+            }
             if dialog.race.is_some() {
                 self.submit_race(dialog, path, place, window, cx);
             } else if dialog.worktree {
@@ -1614,7 +1619,11 @@ impl Workspace {
             return None;
         }
         let folder = self.new_tab_place_now(dialog, window, cx);
-        let label = self.kennel.account_label(folder.as_deref(), provider)?;
+        let place = Place {
+            folder: folder.as_deref(),
+            ..self.kennel.loose_here()
+        };
+        let label = self.kennel.account_label(place, provider)?;
         let dir = tilde(&label.dir, home);
         Some(
             div()
