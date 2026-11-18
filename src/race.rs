@@ -480,24 +480,45 @@ pub struct Kept {
     pub before: String,
 }
 
+impl Kept {
+    // The command that takes the keep back, said only where one does:
+    // `reset --keep` takes back kennel's commits, but it leaves applied
+    // changes where they are, and refuses outright when a file it would
+    // reset has them.
+    pub fn undo(&self) -> Option<String> {
+        (self.commits > 0 && self.files == 0).then(|| format!("git reset --keep {}", self.before))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeepFailed {
     Blocked(Blocked),
+    // A lane of this race was kept already: a second keep would move the
+    // ref that marks where home was before the first.
+    AlreadyKept,
     // The cherry-pick stopped on this commit (its short id and subject);
     // it was aborted.
     Conflict(String),
     // The uncommitted changes don't apply; git's line, which names the
     // file. The commits picked before were taken back.
     Refused(String),
+    // The lane merged other work in, and picking its own commits wouldn't
+    // bring what the merge did; nothing was kept.
+    Merged,
+    // A keep that failed for `why`, whose commits git then wouldn't take
+    // back (git's line): home is left with them, at `before` + those.
+    NotPutBack { why: Box<KeepFailed>, said: String },
     Git(String),
 }
 
-// "Keep this one": the lane's commits since the base cherry-picked onto
-// what home has out, then its uncommitted changes (tracked, untracked and
-// deleted files, binary ones too) applied and left uncommitted. Before
-// anything is written, `refs/kennel/race/ID/before` marks home's HEAD.
-// When any step fails, home is put back exactly as it was: the cherry-pick
-// aborted, kennel's own new commits taken back with `reset --keep`.
+// "Keep this one": the lane's commits since the base that home doesn't
+// have yet cherry-picked onto what home has out, then its uncommitted
+// changes (tracked, untracked and deleted files, binary ones too) applied
+// and left uncommitted. Before anything is written,
+// `refs/kennel/race/ID/before` marks home's HEAD; a race keeps once, so a
+// second keep never moves it. When any step fails, home is put back exactly
+// as it was: the cherry-pick aborted, kennel's own new commits taken back
+// with `reset --keep`, and the mark removed.
 pub fn keep(
     home: &Path,
     id: &str,
@@ -509,9 +530,38 @@ pub fn keep(
     let before_sha =
         head_commit(home).ok_or_else(|| KeepFailed::Git("No commit in home".into()))?;
     let before = Race::before_ref(id);
+    if read(home, &["rev-parse", "--verify", "--quiet", &before]).is_ok() {
+        return Err(KeepFailed::AlreadyKept);
+    }
+    // The empty old value: git writes the mark only while there is none.
     let mut mark = git::git(home);
-    mark.args(["update-ref", &before, &before_sha]);
-    git::run(mark).map_err(KeepFailed::Git)?;
+    mark.args(["update-ref", &before, &before_sha, ""]);
+    git::run(mark).map_err(|_| KeepFailed::AlreadyKept)?;
+    let result = keep_marked(home, base, lane, what, &before_sha);
+    match result {
+        Ok((commits, files)) => Ok(Kept {
+            commits,
+            files,
+            before,
+        }),
+        Err(failed) => {
+            let mut unmark = git::git(home);
+            unmark.args(["update-ref", "-d", &before, &before_sha]);
+            let _ = git::run(unmark);
+            Err(failed)
+        }
+    }
+}
+
+// keep, once home's HEAD is marked: the commits picked and the files the
+// changes touched.
+fn keep_marked(
+    home: &Path,
+    base: &str,
+    lane: &Lane,
+    what: Keep,
+    before_sha: &str,
+) -> Result<(usize, usize), KeepFailed> {
     // Read the lane before home is touched, so nothing it does meanwhile
     // gets half in.
     let patch = match what.changes {
@@ -520,49 +570,108 @@ pub fn keep(
     };
     let tip = head_commit(&lane.path)
         .ok_or_else(|| KeepFailed::Git(format!("Can't read {}", lane.branch)))?;
-    let commits = match what.commits {
-        true => git::commits_between(&lane.path, base, &tip).unwrap_or(0),
-        false => 0,
+    let picks = match what.commits {
+        true => picks(home, base, &tip).map_err(KeepFailed::Git)?,
+        false => Vec::new(),
     };
-    if commits > 0 {
+    let merged = what.commits && merges(home, base, &tip).map_err(KeepFailed::Git)?;
+    // Picking a merge's sides can't bring what it changed itself, so a
+    // lane that merged keeps only when it holds all of home already: then
+    // what the picks leave has to be the lane's tip exactly.
+    if merged && !is_ancestor(home, before_sha, &tip) {
+        return Err(KeepFailed::Merged);
+    }
+    if !picks.is_empty() {
         let mut pick = git::git(home);
-        pick.args(["cherry-pick", "--keep-redundant-commits"])
-            .arg(format!("{base}..{tip}"));
+        // --allow-empty keeps a commit the lane made empty; one that only
+        // empties now is one home has in another form, and stops the pick.
+        pick.args(["cherry-pick", "--allow-empty"]).args(&picks);
         if let Err(said) = git::run(pick) {
             let stopped = stopped_on(home).unwrap_or(said);
             let mut abort = git::git(home);
             abort.args(["cherry-pick", "--abort"]);
             let _ = git::run(abort);
-            put_back(home, &before_sha);
-            return Err(KeepFailed::Conflict(stopped));
+            return Err(put_back(home, before_sha, KeepFailed::Conflict(stopped)));
         }
+    }
+    if merged && read(home, &["diff", "--quiet", "HEAD", &tip, "--"]).is_err() {
+        return Err(put_back(home, before_sha, KeepFailed::Merged));
     }
     let mut files = 0;
     if !patch.is_empty() {
         files = patch_files(&patch);
         let applied = apply(home, &patch, true).and_then(|()| apply(home, &patch, false));
         if let Err(said) = applied {
-            put_back(home, &before_sha);
-            return Err(KeepFailed::Refused(said));
+            return Err(put_back(home, before_sha, KeepFailed::Refused(said)));
         }
     }
-    Ok(Kept {
-        commits,
-        files,
-        before,
-    })
+    Ok((picks.len(), files))
+}
+
+// The lane's commits since the base that a keep cherry-picks into home,
+// oldest first: none home has already, by id or as the same change (a lane
+// that rebased onto home, or merged it, has home's own), and no merges.
+pub fn picks(home: &Path, base: &str, tip: &str) -> Result<Vec<String>, String> {
+    let range = format!("HEAD...{tip}");
+    let not_base = format!("^{base}");
+    let out = read(
+        home,
+        &[
+            "rev-list",
+            "--reverse",
+            "--right-only",
+            "--cherry-pick",
+            "--no-merges",
+            &range,
+            &not_base,
+            "--",
+        ],
+    )?;
+    Ok(String::from_utf8_lossy(&out)
+        .split_whitespace()
+        .map(str::to_string)
+        .collect())
+}
+
+// Whether the lane merged anything in since the base that home doesn't
+// have.
+fn merges(home: &Path, base: &str, tip: &str) -> Result<bool, String> {
+    let out = read(
+        home,
+        &[
+            "rev-list",
+            "--count",
+            "--merges",
+            tip,
+            "^HEAD",
+            &format!("^{base}"),
+            "--",
+        ],
+    )?;
+    Ok(String::from_utf8_lossy(&out).trim() != "0")
+}
+
+fn is_ancestor(dir: &Path, ancestor: &str, of: &str) -> bool {
+    read(dir, &["merge-base", "--is-ancestor", ancestor, of]).is_ok()
 }
 
 // Home back at `sha`, which only kennel's cherry-picked commits moved it
-// off. `--keep` refuses to touch a file changed since, so nothing of yours
-// can go with it.
-fn put_back(home: &Path, sha: &str) {
+// off, after a keep failed for `why`. `--keep` refuses to touch a file
+// changed since, so nothing of yours can go with it; when it refuses, the
+// failure says so instead of that nothing changed.
+fn put_back(home: &Path, sha: &str, why: KeepFailed) -> KeepFailed {
     if head_commit(home).as_deref() == Some(sha) {
-        return;
+        return why;
     }
     let mut reset = git::git(home);
     reset.args(["reset", "--keep", sha]);
-    let _ = git::run(reset);
+    match git::run(reset) {
+        Ok(()) => why,
+        Err(said) => KeepFailed::NotPutBack {
+            why: Box::new(why),
+            said,
+        },
+    }
 }
 
 // The commit a stopped cherry-pick is on: "a1b2c3d fix the redirect".

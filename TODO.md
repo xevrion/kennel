@@ -1728,25 +1728,34 @@ Kept from the original PRD, so new ideas stay small:
 - [x] **Race the agents** built on `feature-race` (2026-11-18), from
       docs/design/race.md: "Race the task across agents" in the new tab
       dialog (`toggle-race`), two to four lanes of claude, codex or either
-      on another account, each an ordinary tab in its own worktree off one
+      on another workspace's or folder's account (merged with the
+      workspace accounts work: `Kennel::account_places` is the list both
+      "Continue in…" and the lanes use), each an ordinary tab in its own worktree off one
       base commit (`git::add_worktree` takes the base now), made all or
       nothing after the record is in tabs.json (`Folder.race`, optional);
       the race folder's "2 of 3 done", one "all done" toast with
       "Compare", the compare view (`compare-race`) with each lane's files,
       lines, commits, commands and time, its diffs, "Copy receipts",
-      "Keep this one" (cherry-pick and apply, `refs/kennel/race/ID/before`
-      first, home left exactly as it was when either fails) and the tidy
+      "Keep this one" (cherry-pick of only the commits home doesn't have,
+      then apply, `refs/kennel/race/ID/before` first and only once per race,
+      home left exactly as it was when either fails, the reset named only
+      after commits alone) and the tidy
       question (never `--force`, a branch deleted only at the base).
       Tested: src/race/tests.rs with real git in throwaway repos (base
       held while home moves, a refused third lane taking the first two
       back, every kind of file in the compare facts, keeps of commits,
       changes and both, a conflict and a patch that doesn't apply leaving
       home byte for byte as it was, a dirty or halfway home refused before
-      any write, home on another branch, tidy never removing work, a sh
+      any write, home on another branch, lanes that rebased onto home,
+      merged it or cherry-picked its commit bringing no copies, a merge
+      picking can't rebuild keeping nothing, a second keep refused with
+      the first ref kept, the undo command run for real, a reset git
+      refuses said, tidy never removing work, a sh
       stand-in agent that edits, commits and exits, and a property test of
       random lanes and keeps, 200 cases run once); desktop/src/race.rs
       for lane states from stand-in tabs that finish, work, exit and fail,
-      lanes on another account, a refused race's folders, and a record
+      lanes on a folder's and a workspace's account, a refused race's
+      folders, the keep toast's and failure's words, and a record
       saved halfway loading as failed lanes after a restart. Linux and
       Windows type-checked from a Mac (see the commit's check notes).
       Needs a real screen: every surface through the KENNEL_DEMO steps

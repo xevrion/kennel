@@ -94,7 +94,8 @@ impl Kennel {
         self.folder(folder)?.race.as_ref()
     }
 
-    // The race folders, in the sidebar's list order.
+    // The race folders, in the sidebar's list order (the demo steps').
+    #[cfg(debug_assertions)]
     pub fn race_folders(&self) -> Vec<String> {
         self.folders
             .iter()

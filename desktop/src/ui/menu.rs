@@ -1498,7 +1498,7 @@ impl Workspace {
             Item::CompareRace => self.open_race(id, window, cx),
             Item::TidyRace => {
                 self.open_race(id, window, cx);
-                self.open_tidy(cx);
+                self.open_tidy(None, cx);
             }
             Item::NewTabHere => self.open_new_tab_in(id, window, cx),
             Item::Account => self.open_accounts(EnvFor::Folder(id), window, cx),

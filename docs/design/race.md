@@ -5,7 +5,12 @@ same day (src/race.rs, desktop/src/race.rs, desktop/src/ui/race.rs); in
 testing until it has been used on a screen. Where the build differs: a
 lane on another account sits in a folder of its own inside the race folder
 carrying that account's variables (the record's `env` names the source
-folder and `folder` the one made for it), the presets kennel has take no
+folder, or `space` the source workspace, and `folder` the one made for
+it), a lane can run on a workspace's account as well as a folder's, a
+keep picks only the commits home doesn't have yet and refuses a lane whose
+merge picking can't rebuild, a race keeps once, the toast names `git reset
+--keep` only after a keep of commits alone, "Start" after a restart types
+the masked task the record keeps, the presets kennel has take no
 task on their command line so only claude and codex race, and on Windows
 `compare-race` starts with no key (every free `ctrl+shift` letter is taken)
 and `toggle-race` is `ctrl+r`; on a Mac they are `shift+cmd+r` and
@@ -47,8 +52,9 @@ In the new tab dialog, beside "in a new worktree":
   "Add a lane" adds up to four; each lane past two has a remove button.
 - Each lane's choice is a menu of what the dialog can already start with a
   task: claude, codex, each installed preset or custom agent that takes a
-  task, and claude or codex on each other account a kennel folder sets
-  (`handoff::targets` already lists these, once per config folder). A shell
+  task, and claude or codex on each other account a kennel workspace or
+  folder sets (`Kennel::account_places` and `handoff::targets` list these
+  for "Continue in…", once per config folder). A shell
   is not a choice: there is nothing to type a task into.
 - The task field is required; enter with it empty says "A race needs a task".
 - The worktree switch shows on and can't be turned off. The branch field
@@ -158,19 +164,31 @@ Before anything is written:
 - The confirm names the branch home has out now. If it is not the one the
   race started from, the line says so ("~/api is on other-branch now, not
   main") and keeping goes onto what is out.
-- kennel writes `refs/kennel/race/ID/before` at home's HEAD, so what home
-  was is always one `git reset --keep` away, and the toast after says how.
+- kennel writes `refs/kennel/race/ID/before` at home's HEAD, only while
+  there is none: a race keeps once, so a second keep can't move it. After a
+  keep of commits alone, what home was is one `git reset --keep` away, and
+  the toast after says so. After changes are applied it names no command:
+  `reset --keep` leaves applied changes in place, or refuses when a file it
+  resets has them.
 
 Then, off the UI thread, in home:
 
-1. `git cherry-pick BASE..LANE-BRANCH`, when ticked. On a conflict, `git
-   cherry-pick --abort`, home is as it was, and kennel says which commit
-   conflicted.
+1. `git cherry-pick --allow-empty` of the commits `git rev-list --reverse
+   --right-only --cherry-pick --no-merges HEAD...TIP ^BASE` lists, when
+   ticked: the lane's own commits, none home has by id or as the same
+   change, so a lane that rebased onto home or merged it copies nothing
+   home has. A lane with a merge home doesn't have keeps only when home's
+   HEAD is in its history, and then the result must equal the lane's tip;
+   otherwise nothing is kept and kennel says to merge the branch by hand.
+   On a conflict, `git cherry-pick --abort`, home is as it was, and kennel
+   says which commit conflicted.
 2. The lane's uncommitted changes (`git diff --binary HEAD` in the lane,
    with its untracked files), applied with `git apply --3way` after `git
    apply --check`. If they don't apply, the commits from step 1 are undone
    with `git reset --keep` to the `before` ref (home was clean, and only
-   kennel's own new commits go), and kennel says which file refused.
+   kennel's own new commits go), and kennel says which file refused. If
+   git refuses that reset, kennel says the commits are still there instead
+   of that nothing changed. A failed keep removes the `before` ref again.
    Applied changes are left uncommitted in home, for you to read and commit.
 
 The lane is marked kept and the others set aside. The lanes' worktrees,
@@ -229,7 +247,8 @@ exactly as before. On the folder (`src/folders.rs`), a new `race`:
   and receipts after the tab's own copy is gone.
 - `branch`: none when home was on a detached HEAD.
 - lane `env`: the id of the kennel folder whose variables the lane starts
-  with, for a lane on another account. The lane's tab sits in the race folder
+  with, for a lane on another account; `space`, the id of the workspace,
+  for a lane on a workspace's account. The lane's tab sits in the race folder
   but launches with that folder's variables over the race folder's own. If
   that folder is deleted, the lane falls back to the race folder's, and the
   tab's existing `account` field still stops it from starting blank under
@@ -253,7 +272,9 @@ still there; only the compare view is lost.
 - Stopped while worktrees were being made: the record lists every lane, but
   some have no tab. On load those lanes show as failed, "kennel stopped
   before it started", with "Remove" (the same rules as tidying up) and
-  "Start" (opens the lane's tab with the task, as step 4 would have).
+  "Start" (opens the lane's tab with the task, as step 4 would have; the
+  task as the record keeps it, masked). "Remove" there asks about that lane
+  alone.
 - A lane worktree deleted by hand shows as gone; a home deleted by hand
   makes "Keep this one" say why it can't.
 
@@ -295,6 +316,11 @@ Core (`cargo test -p kennel`), each in a throwaway repo with git, a fake
 - Compare facts: added, edited, deleted, binary and untracked files and
   their lines against the base, for a lane with commits, one with only
   uncommitted changes and one with both.
+- Keep: a lane that rebased onto home, merged it, or cherry-picked its
+  commit brings only its own commits; a merge picking can't rebuild keeps
+  nothing; a second keep is refused and the first `before` ref stays; a
+  failed keep leaves no ref; the undo command is named only after commits
+  alone, and works there; a reset git refuses is said.
 - Keep: commits only, changes only, both; a conflicting cherry-pick leaves
   home's HEAD, index and files exactly as before; changes that don't apply
   after commits did leave home as before too; a dirty home is refused before

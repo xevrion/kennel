@@ -186,7 +186,16 @@ fn a_race_round_trips_and_a_folder_without_one_is_written_as_before() {
         path: "/home/me/api.worktrees/race-fix-codex-work".into(),
         agent: Provider::Codex,
         env: Some("9d0".into()),
+        space: None,
         folder: Some("c1".into()),
+    });
+    race.lanes.push(Lane {
+        branch: "race/fix-claude-work".into(),
+        path: "/home/me/api.worktrees/race-fix-claude-work".into(),
+        agent: Provider::Claude,
+        env: None,
+        space: Some("w2".into()),
+        folder: Some("c2".into()),
     });
     race.kept = Some(1);
     folder.race = Some(race.clone());
@@ -512,6 +521,221 @@ fn a_home_on_another_branch_now_keeps_onto_that_branch() {
     assert!(repo.home.join("c.txt").is_file());
     let main = sh_git(&repo.home, &["rev-parse", "main"]).unwrap();
     assert_eq!(main.trim(), repo.base);
+}
+
+fn log(dir: &Path) -> Vec<String> {
+    sh_git(dir, &["log", "--format=%s"])
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+// A lane that rebased onto home after home moved has home's commit in
+// its range; the keep brings only the lane's own, never an empty copy.
+#[test]
+fn a_lane_that_rebased_onto_home_keeps_only_its_own_commits() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["a"]);
+    let lane = &lanes[0];
+    fs::write(repo.home.join("b.txt"), "home moved\n").unwrap();
+    repo.commit(&repo.home, "home moved");
+    fs::write(lane.path.join("c.txt"), "lane\n").unwrap();
+    repo.commit(&lane.path, "lane's");
+    git_ok(&lane.path, &["rebase", "-q", "main"]);
+    let tip = head_commit(&lane.path).unwrap();
+    assert_eq!(picks(&repo.home, &repo.base, &tip).unwrap().len(), 1);
+    let kept = keep(&repo.home, "r", &repo.base, lane, ALL).unwrap();
+    assert_eq!(kept.commits, 1);
+    assert_eq!(log(&repo.home), ["lane's", "home moved", "start"]);
+    // The lane's tip and home hold the same files now.
+    assert!(sh_git(&repo.home, &["diff", "--quiet", "HEAD", &tip]).is_some());
+}
+
+// One that merged home in: its own commits come over, the merge doesn't,
+// and the result is the lane's tip. The same change home made another way
+// isn't copied either.
+#[test]
+fn a_lane_that_merged_home_keeps_its_own_commits_and_no_copies() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["a", "b"]);
+    fs::write(repo.home.join("b.txt"), "home moved\n").unwrap();
+    repo.commit(&repo.home, "home moved");
+    let lane = &lanes[0];
+    fs::write(lane.path.join("c.txt"), "lane\n").unwrap();
+    repo.commit(&lane.path, "lane's");
+    git_ok(&lane.path, &["merge", "-q", "--no-edit", "main"]);
+    let tip = head_commit(&lane.path).unwrap();
+    let kept = keep(&repo.home, "r", &repo.base, lane, ALL).unwrap();
+    assert_eq!(kept.commits, 1);
+    assert_eq!(log(&repo.home), ["lane's", "home moved", "start"]);
+    assert!(sh_git(&repo.home, &["diff", "--quiet", "HEAD", &tip]).is_some());
+
+    // A lane that cherry-picked home's commit has it under another id.
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["a"]);
+    fs::write(repo.home.join("b.txt"), "home moved\n").unwrap();
+    repo.commit(&repo.home, "home moved");
+    let moved = head_commit(&repo.home).unwrap();
+    let lane = &lanes[0];
+    git_ok(&lane.path, &["cherry-pick", &moved]);
+    fs::write(lane.path.join("c.txt"), "lane\n").unwrap();
+    repo.commit(&lane.path, "lane's");
+    let kept = keep(&repo.home, "r", &repo.base, lane, ALL).unwrap();
+    assert_eq!(kept.commits, 1);
+    assert_eq!(log(&repo.home), ["lane's", "home moved", "start"]);
+}
+
+// A merge whose result picking can't rebuild: home moved past what the
+// lane merged, or the merge changed lines itself. Nothing is kept.
+#[test]
+fn a_lane_whose_merge_cant_be_picked_keeps_nothing() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["a"]);
+    fs::write(repo.home.join("b.txt"), "home moved\n").unwrap();
+    repo.commit(&repo.home, "home moved");
+    let lane = &lanes[0];
+    fs::write(lane.path.join("c.txt"), "lane\n").unwrap();
+    repo.commit(&lane.path, "lane's");
+    git_ok(
+        &lane.path,
+        &["merge", "-q", "--no-edit", "--no-commit", "main"],
+    );
+    // An edit made in the merge itself.
+    fs::write(lane.path.join("a.txt"), "made in the merge\n").unwrap();
+    git_ok(&lane.path, &["add", "-A"]);
+    git_ok(&lane.path, &["commit", "-q", "--no-edit"]);
+    let before = picture(&repo.home);
+    let failed = keep(&repo.home, "r", &repo.base, lane, ALL).unwrap_err();
+    assert_eq!(failed, KeepFailed::Merged);
+    assert_eq!(picture(&repo.home), before);
+
+    // Home moved on again since the lane merged it.
+    fs::write(repo.home.join("d.txt"), "again\n").unwrap();
+    repo.commit(&repo.home, "home again");
+    let before = picture(&repo.home);
+    let failed = keep(&repo.home, "r", &repo.base, lane, ALL).unwrap_err();
+    assert_eq!(failed, KeepFailed::Merged);
+    assert_eq!(picture(&repo.home), before);
+    // Nothing marked, so a keep after works.
+    let mark = Race::before_ref("r");
+    assert!(sh_git(&repo.home, &["rev-parse", "--verify", "-q", &mark]).is_none());
+}
+
+// A race keeps once: a second keep is refused before anything is written,
+// so the mark the first one left still says where home was.
+#[test]
+fn a_second_keep_is_refused_and_the_first_mark_stays() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["a", "b"]);
+    for (lane, file) in lanes.iter().zip(["c.txt", "d.txt"]) {
+        fs::write(lane.path.join(file), "lane\n").unwrap();
+        repo.commit(&lane.path, file);
+    }
+    let commits = Keep {
+        commits: true,
+        changes: false,
+    };
+    let kept = keep(&repo.home, "r", &repo.base, &lanes[0], commits).unwrap();
+    let after_first = picture(&repo.home);
+    let failed = keep(&repo.home, "r", &repo.base, &lanes[1], commits).unwrap_err();
+    assert_eq!(failed, KeepFailed::AlreadyKept);
+    assert_eq!(picture(&repo.home), after_first);
+    let mark = sh_git(&repo.home, &["rev-parse", &kept.before]).unwrap();
+    assert_eq!(mark.trim(), repo.base);
+}
+
+// A keep that failed leaves no mark, so the race can still keep a lane.
+#[test]
+fn a_failed_keep_leaves_no_mark_behind() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["a", "b"]);
+    fs::write(lanes[0].path.join("a.txt"), "lane\n").unwrap();
+    repo.commit(&lanes[0].path, "lane's take");
+    fs::write(repo.home.join("a.txt"), "home\n").unwrap();
+    repo.commit(&repo.home, "home's take");
+    let failed = keep(&repo.home, "r", &repo.base, &lanes[0], ALL).unwrap_err();
+    assert!(matches!(failed, KeepFailed::Conflict(_)), "{failed:?}");
+    let mark = Race::before_ref("r");
+    assert!(sh_git(&repo.home, &["rev-parse", "--verify", "-q", &mark]).is_none());
+    fs::write(lanes[1].path.join("c.txt"), "c\n").unwrap();
+    repo.commit(&lanes[1].path, "c");
+    keep(&repo.home, "r", &repo.base, &lanes[1], ALL).unwrap();
+}
+
+// The toast's way back is said only where it works, and there it does:
+// after commits alone `reset --keep` puts home back. With changes applied
+// it would leave them, or refuse.
+#[test]
+fn the_way_back_is_said_only_after_a_keep_of_commits_alone() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["a"]);
+    let lane = &lanes[0];
+    fs::write(lane.path.join("c.txt"), "c\n").unwrap();
+    repo.commit(&lane.path, "c");
+    fs::write(lane.path.join("a.txt"), "a changed\n").unwrap();
+    fs::write(lane.path.join("n.txt"), "new\n").unwrap();
+    let before = picture(&repo.home);
+    let commits = Keep {
+        commits: true,
+        changes: false,
+    };
+    let at = |name: &str| {
+        let at = repo.root.join(name);
+        let text = at.to_string_lossy().into_owned();
+        git_ok(
+            &repo.home,
+            &["worktree", "add", "-q", "--detach", &text, &repo.base],
+        );
+        at
+    };
+    let kept = keep(&repo.home, "r", &repo.base, lane, commits).unwrap();
+    let undo = kept.undo().unwrap();
+    assert_eq!(undo, "git reset --keep refs/kennel/race/r/before");
+    let args: Vec<&str> = undo.split(' ').skip(1).collect();
+    git_ok(&repo.home, &args);
+    assert_eq!(picture(&repo.home), before);
+
+    let changes = Keep {
+        commits: false,
+        changes: true,
+    };
+    let only = at("changes");
+    assert_eq!(
+        keep(&only, "s", &repo.base, lane, changes).unwrap().undo(),
+        None
+    );
+    let both = at("both");
+    let kept = keep(&both, "t", &repo.base, lane, ALL).unwrap();
+    assert_eq!((kept.commits, kept.files), (1, 2));
+    assert_eq!(kept.undo(), None);
+}
+
+// When git won't take kennel's commits back after a keep failed, the
+// failure says so, never that nothing changed.
+#[test]
+fn a_put_back_git_refuses_is_said() {
+    let Some(repo) = Repo::new() else { return };
+    let before = repo.base.clone();
+    fs::write(repo.home.join("a.txt"), "picked\n").unwrap();
+    repo.commit(&repo.home, "picked");
+    // A change to the same file since, which reset --keep won't overwrite.
+    fs::write(repo.home.join("a.txt"), "yours\n").unwrap();
+    let why = KeepFailed::Refused("x".into());
+    match put_back(&repo.home, &before, why.clone()) {
+        KeepFailed::NotPutBack { why: was, said } => {
+            assert_eq!(*was, why);
+            assert!(!said.is_empty());
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        fs::read_to_string(repo.home.join("a.txt")).unwrap(),
+        "yours\n"
+    );
+    git_ok(&repo.home, &["checkout", "-q", "--", "a.txt"]);
+    assert_eq!(put_back(&repo.home, &before, why.clone()), why);
+    assert_eq!(head_commit(&repo.home).unwrap(), before);
 }
 
 #[test]

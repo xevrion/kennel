@@ -26,7 +26,10 @@ use super::controls::{
 use super::marks;
 use super::new_tab::NewTab;
 use super::style::px;
-use super::style::{ICON_SM, R_SM, R_XS, S2, S4, S6, S8, S12, S16, Type, TypeExt, W_SHEET};
+use super::style::{
+    H_BUTTON_MD, H_MENU_ITEM, H_ROW, ICON_LG, ICON_SM, R_SM, R_XS, S2, S4, S6, S8, S12, S16, Type,
+    TypeExt, W_SHEET,
+};
 use super::theme::{self, Tokens, mono};
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
@@ -234,13 +237,17 @@ pub enum Mode {
     Tidy(TidyForm),
 }
 
+// What home has out, and how many of the lane's commits it would take.
+type HomeNow = (Option<Head>, Option<usize>);
+
 pub struct KeepForm {
     pub lane: usize,
     pub commits: bool,
     pub changes: bool,
-    // Whether home can take it, and what it has out now, read as the
+    // Whether home can take it, what it has out now, and how many of the
+    // lane's commits home doesn't have yet (race::picks), read as the
     // question opens.
-    check: Option<Result<Option<Head>, Blocked>>,
+    check: Option<Result<HomeNow, Blocked>>,
     running: bool,
     failed: Option<String>,
 }
@@ -365,6 +372,72 @@ pub fn keep_question(who: &str, home: &str, head: Option<&Head>) -> String {
 }
 
 // Said when home has moved to another branch since the race began.
+// The keep question's line under its boxes: what makes it safe to try.
+pub fn keep_promise(changes: bool) -> &'static str {
+    match changes {
+        false => "kennel marks where your branch is first, so this is one git reset --keep away",
+        true => {
+            "kennel marks where your branch is first; changes it applies stay uncommitted, for you to read or discard"
+        }
+    }
+}
+
+// The toast after a keep: what came over, and the command that takes it
+// back only where one does (race::Kept::undo).
+pub fn kept_words(done: &race::Kept, at: &str) -> String {
+    let mut parts = Vec::new();
+    match done.commits {
+        0 => {}
+        1 => parts.push("1 commit".to_string()),
+        n => parts.push(format!("{n} commits")),
+    }
+    match done.files {
+        0 => {}
+        1 => parts.push("1 file left uncommitted".to_string()),
+        n => parts.push(format!("{n} files left uncommitted")),
+    }
+    let kept = format!("Kept {} in {at}", parts.join(" and "));
+    match done.undo() {
+        Some(undo) => format!("{kept}. To go back: {undo}"),
+        None => format!("{kept}. git status shows what it changed"),
+    }
+}
+
+// Why a keep didn't happen, for the question or a toast. `branch` is the
+// lane's.
+pub fn keep_failed_words(failed: &KeepFailed, at: &str, branch: &str) -> String {
+    const UNCHANGED: &str = "Nothing in your checkout changed.";
+    match failed {
+        KeepFailed::Blocked(_) => "Your checkout can't take it now.".to_string(),
+        KeepFailed::AlreadyKept => {
+            format!("A lane of this race is kept in {at} already. {UNCHANGED}")
+        }
+        KeepFailed::Conflict(on) => format!("The cherry-pick stopped on {on}. {UNCHANGED}"),
+        KeepFailed::Refused(said) => {
+            format!("Its uncommitted changes don't apply: {said}. {UNCHANGED}")
+        }
+        KeepFailed::Merged => format!(
+            "It merged other work in, which picking its commits can't bring. Merge {branch} yourself. {UNCHANGED}"
+        ),
+        KeepFailed::NotPutBack { why, said } => {
+            let first = keep_failed_words(why, at, branch);
+            let first = first.trim_end_matches(UNCHANGED).trim_end();
+            let said = said.trim_end_matches('.');
+            format!(
+                "{first} Git wouldn't take back the commits kennel made: {said}. They are still in {at}."
+            )
+        }
+        KeepFailed::Git(said) => said.clone(),
+    }
+}
+
+// Whether a lane's row in the tidy question starts ticked: one git can
+// remove that isn't running, and, opened from one lane's "Remove…", only
+// that lane.
+pub fn starts_ticked(check: &Tidy, running: bool, lane: usize, only: Option<usize>) -> bool {
+    check.removable() && !running && only.is_none_or(|one| one == lane)
+}
+
 pub fn moved_line(home: &str, now: Option<&Head>, began: Option<&str>) -> Option<String> {
     let began = began?;
     match now {
@@ -877,7 +950,7 @@ impl Workspace {
                 Size::Lg,
                 t,
             )
-            .on_click(cx.listener(|this, _, _, cx| this.open_tidy(cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.open_tidy(None, cx)))
         });
         let hints = div()
             .flex()
@@ -885,7 +958,7 @@ impl Workspace {
             .gap(px(S16))
             .child(hint("up+down", "Move", t))
             .child(hint("enter", "Files", t))
-            .child(hint("k", "Keep", t));
+            .when(record.kept.is_none(), |el| el.child(hint("k", "Keep", t)));
         let footer = div()
             .flex()
             .flex_none()
@@ -959,13 +1032,13 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(S8))
-                    .h(px(28.))
+                    .h(px(H_MENU_ITEM))
                     .px(px(S8))
                     .rounded(px(R_SM))
                     .cursor_pointer()
                     .when(i == selected, |el| el.bg(t.selected))
                     .active(move |s| s.bg(pressed))
-                    .child(div().w(px(12.)).typ(Type::Mono).text_color(tone).child(did))
+                    .child(div().w(px(S12)).typ(Type::Mono).text_color(tone).child(did))
                     .child(
                         div()
                             .flex_1()
@@ -1070,9 +1143,13 @@ impl Workspace {
         let who = self.kennel.lane_label(lane);
         let home_at = tilde(&record.home, &self.kennel.home);
         let facts = view.facts(form.lane);
-        let (commits, files) = facts.map_or((0, 0), |f| (f.changes.commits, f.changes.uncommitted));
+        let (mut commits, files) =
+            facts.map_or((0, 0), |f| (f.changes.commits, f.changes.uncommitted));
         let head = match &form.check {
-            Some(Ok(head)) => head.as_ref(),
+            Some(Ok((head, picks))) => {
+                commits = picks.unwrap_or(commits);
+                head.as_ref()
+            }
             _ => None,
         };
         let question = keep_question(&who, &home_at, head);
@@ -1129,17 +1206,15 @@ impl Workspace {
                 "This lane has nothing to keep: no commits and no uncommitted changes".to_string(),
                 t.text_muted,
             )),
-            (Some(Ok(now)), _) => {
-                moved_line(&home_at, now.as_ref(), record.branch.as_deref()).map(|line| {
+            (Some(Ok((now, _))), _) => moved_line(&home_at, now.as_ref(), record.branch.as_deref())
+                .map(|line| {
                     (
                         format!("{line}; keeping goes onto what is out"),
                         t.warn_text,
                     )
-                })
-            }
+                }),
         };
-        let promise =
-            "kennel marks where your branch is first, so this is one git reset --keep away";
+        let promise = keep_promise(form.changes && files > 0);
         let can = matches!(form.check, Some(Ok(_)))
             && !nothing
             && !form.running
@@ -1229,7 +1304,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(S8))
-                .h(px(32.))
+                .h(px(H_ROW))
                 .px(px(S8))
                 .rounded(px(R_SM))
                 .when(i == form.selected, |el| el.bg(t.selected))
@@ -1397,7 +1472,8 @@ impl Workspace {
         let Some(record) = self.kennel.race(&view.folder) else {
             return;
         };
-        if lane >= record.lanes.len() || view.facts(lane).is_none() {
+        // A race keeps once (race::keep refuses a second too).
+        if record.kept.is_some() || lane >= record.lanes.len() || view.facts(lane).is_none() {
             return;
         }
         view.selected = lane;
@@ -1410,10 +1486,19 @@ impl Workspace {
             failed: None,
         });
         let home = record.home.clone();
+        let base = record.base.clone();
+        let path = record.lanes[lane].path.clone();
         let serial = view.serial;
         cx.spawn(async move |this, cx| {
             let check = cx
-                .background_spawn(async move { race::home_ready(&home).map(|()| git::head(&home)) })
+                .background_spawn(async move {
+                    race::home_ready(&home).map(|()| {
+                        let picks = race::head_commit(&path)
+                            .and_then(|tip| race::picks(&home, &base, &tip).ok())
+                            .map(|p| p.len());
+                        (git::head(&home), picks)
+                    })
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(Overlay::Race(view)) = &mut this.overlay
@@ -1452,7 +1537,13 @@ impl Workspace {
         form.running = true;
         form.failed = None;
         let lane_index = form.lane;
-        let Some(record) = self.kennel.race(&folder).cloned() else {
+        let Some(record) = self
+            .kennel
+            .race(&folder)
+            .cloned()
+            .filter(|r| r.kept.is_none())
+        else {
+            form.running = false;
             return;
         };
         let lane = record.lanes[lane_index].clone();
@@ -1484,48 +1575,29 @@ impl Workspace {
                 let at = record
                     .as_ref()
                     .map_or(String::new(), |r| tilde(&r.home, &home));
-                let mut parts = Vec::new();
-                match done.commits {
-                    0 => {}
-                    1 => parts.push("1 commit".to_string()),
-                    n => parts.push(format!("{n} commits")),
-                }
-                match done.files {
-                    0 => {}
-                    1 => parts.push("1 file left uncommitted".to_string()),
-                    n => parts.push(format!("{n} files left uncommitted")),
-                }
-                self.done(
-                    format!(
-                        "Kept {} in {at}. To go back: git reset --keep {}",
-                        parts.join(" and "),
-                        done.before
-                    ),
-                    cx,
-                );
+                self.done(kept_words(&done, &at), cx);
                 if let Some(Overlay::Race(view)) = &mut self.overlay
                     && view.folder == folder
                 {
                     view.mode = Mode::Lanes;
                 }
-                self.open_tidy(cx);
+                self.open_tidy(None, cx);
             }
             Err(failed) => {
-                let said = match failed {
-                    KeepFailed::Blocked(blocked) => record.as_ref().map_or(String::new(), |r| {
-                        crate::race::blocked_words(&blocked, &r.home, &home)
-                    }),
-                    KeepFailed::Conflict(on) => {
-                        format!(
-                            "The cherry-pick stopped on {on}. Nothing in your checkout changed."
-                        )
+                let said = match (&failed, &record) {
+                    (KeepFailed::Blocked(blocked), Some(r)) => {
+                        crate::race::blocked_words(blocked, &r.home, &home)
                     }
-                    KeepFailed::Refused(said) => {
-                        format!(
-                            "Its uncommitted changes don't apply: {said}. Nothing in your checkout changed."
-                        )
+                    (_, record) => {
+                        let at = record
+                            .as_ref()
+                            .map_or(String::new(), |r| tilde(&r.home, &home));
+                        let branch = record
+                            .as_ref()
+                            .and_then(|r| r.lanes.get(lane))
+                            .map_or(String::new(), |l| l.branch.clone());
+                        keep_failed_words(&failed, &at, &branch)
                     }
-                    KeepFailed::Git(said) => said,
                 };
                 if let Some(Overlay::Race(view)) = &mut self.overlay
                     && let Mode::Keep(form) = &mut view.mode
@@ -1543,7 +1615,9 @@ impl Workspace {
     // The tidy question, for every lane but the kept one, each looked at
     // off the UI thread. A lane with uncommitted work can't be ticked; a
     // running one starts unticked.
-    pub(super) fn open_tidy(&mut self, cx: &mut Context<Workspace>) {
+    // From "Remove…" on one lane, `only` is that lane: it alone starts
+    // ticked, since nothing was kept to leave the others for.
+    pub(super) fn open_tidy(&mut self, only: Option<usize>, cx: &mut Context<Workspace>) {
         let Some(Overlay::Race(view)) = &mut self.overlay else {
             return;
         };
@@ -1594,7 +1668,7 @@ impl Workspace {
                 {
                     for (lane, check) in checks {
                         if let Some(row) = form.rows.iter_mut().find(|r| r.lane == lane) {
-                            row.ticked = check.removable() && !row.running;
+                            row.ticked = starts_ticked(&check, row.running, row.lane, only);
                             row.check = Some(check);
                         }
                     }
@@ -1828,7 +1902,7 @@ impl Workspace {
             }
             "compare-open" => self.submit_race_view(window, cx),
             "keep" => self.open_keep(None, cx),
-            "tidy" => self.open_tidy(cx),
+            "tidy" => self.open_tidy(None, cx),
             _ => {}
         }
         cx.notify();
@@ -1876,7 +1950,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap(px(S8))
-                        .h(px(28.))
+                        .h(px(H_BUTTON_MD))
                         .px(px(S8))
                         .rounded(px(R_SM))
                         .bg(t.bg_inset)
@@ -1953,7 +2027,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(S8))
-            .h(px(28.))
+            .h(px(H_BUTTON_MD))
             .cursor_pointer()
             .typ(Type::Body)
             .text_color(t.text_primary)
@@ -2040,7 +2114,7 @@ fn lane_row(
     if never {
         buttons.push(
             button_sized(("race-remove", index), "Remove…", Kind::Ghost, Size::Md, t)
-                .on_click(cx.listener(|this, _, _, cx| this.open_tidy(cx)))
+                .on_click(cx.listener(move |this, _, _, cx| this.open_tidy(Some(index), cx)))
                 .into_any_element(),
         );
         buttons.push(
@@ -2061,7 +2135,7 @@ fn lane_row(
     let can_keep = facts
         .as_ref()
         .is_some_and(|f| f.as_ref().is_ok_and(|f| f.there))
-        && now.state != State::Kept;
+        && !matches!(now.state, State::Kept | State::SetAside);
     if can_keep {
         buttons.push(
             button_sized(
@@ -2088,7 +2162,7 @@ fn lane_row(
         .cursor_pointer()
         .child(
             marks::provider(lane.agent, t.text_secondary)
-                .size(px(16.))
+                .size(px(ICON_LG))
                 .mt(px(S2)),
         )
         .child(
@@ -2253,9 +2327,11 @@ use crate::app::Tab;
 mod tests {
     use super::{
         Changes, Choice, Did, Facts, Head, Program, Provider, RaceForm, Tidy, TidyRow,
-        changes_line, keep_question, moved_line, tidy_words, work_line,
+        changes_line, keep_failed_words, keep_promise, keep_question, kept_words, moved_line,
+        starts_ticked, tidy_words, work_line,
     };
     use kennel::race::Changed;
+    use kennel::race::{KeepFailed, Kept};
 
     fn changes() -> Changes {
         Changes {
@@ -2323,6 +2399,71 @@ mod tests {
         );
         assert_eq!(moved_line("~/api", Some(&main), Some("main")), None);
         assert_eq!(moved_line("~/api", Some(&main), None), None);
+    }
+
+    // The way back is named only after a keep of commits alone: after
+    // changes `git reset --keep` leaves them, or refuses.
+    #[test]
+    fn the_keep_toast_names_a_way_back_only_where_one_works() {
+        let kept = |commits, files| Kept {
+            commits,
+            files,
+            before: "refs/kennel/race/r/before".into(),
+        };
+        assert_eq!(
+            kept_words(&kept(2, 0), "~/api"),
+            "Kept 2 commits in ~/api. To go back: git reset --keep refs/kennel/race/r/before"
+        );
+        for (commits, files) in [(0, 1), (1, 3)] {
+            let said = kept_words(&kept(commits, files), "~/api");
+            assert!(!said.contains("reset"), "{said}");
+            assert!(said.ends_with("git status shows what it changed"), "{said}");
+        }
+        assert_eq!(
+            kept_words(&kept(1, 3), "~/api"),
+            "Kept 1 commit and 3 files left uncommitted in ~/api. git status shows what it changed"
+        );
+        assert!(keep_promise(false).contains("reset --keep"));
+        assert!(!keep_promise(true).contains("reset"));
+    }
+
+    #[test]
+    fn a_keep_that_failed_says_what_is_left() {
+        let unchanged = "Nothing in your checkout changed.";
+        let conflict = KeepFailed::Conflict("a1b2c3d fix".into());
+        assert_eq!(
+            keep_failed_words(&conflict, "~/api", "race/x"),
+            format!("The cherry-pick stopped on a1b2c3d fix. {unchanged}")
+        );
+        assert!(keep_failed_words(&KeepFailed::Merged, "~/api", "race/x").contains("race/x"));
+        assert!(keep_failed_words(&KeepFailed::AlreadyKept, "~/api", "race/x").contains("kept"));
+        // Git wouldn't take kennel's commits back: never "nothing changed".
+        let stuck = KeepFailed::NotPutBack {
+            why: Box::new(KeepFailed::Refused("a.txt: patch does not apply".into())),
+            said: "Entry 'a.txt' not uptodate. Cannot merge.".into(),
+        };
+        let said = keep_failed_words(&stuck, "~/api", "race/x");
+        assert!(!said.contains(unchanged), "{said}");
+        assert_eq!(
+            said,
+            "Its uncommitted changes don't apply: a.txt: patch does not apply. Git wouldn't take \
+             back the commits kennel made: Entry 'a.txt' not uptodate. Cannot merge. They are \
+             still in ~/api."
+        );
+    }
+
+    // "Remove…" on a lane that never started: only that lane starts ticked.
+    #[test]
+    fn remove_on_one_lane_ticks_only_that_lane() {
+        let empty = Tidy {
+            gone: false,
+            uncommitted: 0,
+            commits: 0,
+        };
+        assert!(starts_ticked(&empty, false, 1, None));
+        assert!(starts_ticked(&empty, false, 1, Some(1)));
+        assert!(!starts_ticked(&empty, false, 2, Some(1)));
+        assert!(!starts_ticked(&empty, true, 1, Some(1)));
     }
 
     #[test]
