@@ -19,8 +19,8 @@ use crate::platform;
 
 // How long a question something else asked for (a program in a tab, or
 // `kennel-desktop quit`) takes no yes and no move of the focus, counted
-// from when it is first drawn and again from every key pressed while it is
-// up. It takes the keyboard as it comes, so tab then enter typed into a
+// from when it is first drawn and again from every key pressed or click
+// while it is up. It takes the keyboard as it comes, so tab then enter typed into a
 // shell or another app would otherwise answer it; a program in the focused
 // tab sees those keys and can ring right after a tab.
 pub const HOLD: Duration = Duration::from_secs(1);
@@ -39,13 +39,13 @@ pub struct ConfirmDialog {
 }
 
 // A question asked from outside is held until it has been on screen for
-// HOLD and no key has gone down for HOLD. Each key and click is judged as
-// it goes down, against the keys before it (early), so the enter that
-// answers isn't counted against itself.
+// HOLD and no key or mouse button has gone down for HOLD. Each is judged
+// as it goes down, against the ones before it (early), so the enter or
+// click that answers isn't counted against itself.
 #[derive(Clone, Copy, Default)]
 struct Hold {
     drawn: Option<Instant>,
-    last_key: Option<Instant>,
+    last_input: Option<Instant>,
     // Whether the latest key or click came while held. Nothing has come
     // yet at first, and nothing answers without one.
     early: bool,
@@ -61,7 +61,7 @@ impl Hold {
 
     fn held_at(&self, now: Instant) -> bool {
         let within = |at: Instant| now < at + HOLD;
-        self.drawn.is_none_or(within) || self.last_key.is_some_and(within)
+        self.drawn.is_none_or(within) || self.last_input.is_some_and(within)
     }
 }
 
@@ -152,15 +152,14 @@ impl ConfirmDialog {
     pub fn key_down(&mut self, now: Instant) {
         if let Some(hold) = &mut self.hold {
             hold.early = hold.held_at(now);
-            hold.last_key = Some(now);
+            hold.last_input = Some(now);
         }
     }
 
-    // A mouse button went down: judged, without starting the hold again.
+    // A mouse button went down: the same, so a click that came too early
+    // and the next one a moment later don't answer either.
     pub fn pointer_down(&mut self, now: Instant) {
-        if let Some(hold) = &mut self.hold {
-            hold.early = hold.held_at(now);
-        }
+        self.key_down(now);
     }
 
     pub fn focus_is_yes(&self) -> bool {
@@ -599,10 +598,12 @@ mod tests {
         // A second of quiet, then a key: it answers.
         dialog.key_down(start + Duration::from_millis(2600));
         assert!(dialog.settled());
-        // A click is judged the same way but doesn't start the hold again.
+        // A click is judged the same way and starts the hold again too.
         dialog.pointer_down(start + Duration::from_millis(3000));
         assert!(!dialog.settled());
         dialog.pointer_down(start + Duration::from_millis(3700));
+        assert!(!dialog.settled());
+        dialog.pointer_down(start + Duration::from_millis(4800));
         assert!(dialog.settled());
     }
 

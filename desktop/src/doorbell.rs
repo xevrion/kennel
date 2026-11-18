@@ -442,6 +442,23 @@ fn hides(c: char) -> bool {
     )
 }
 
+// Text a tab's program had a hand in that kennel shows in a question
+// without having refused it: the title a transcript on disk gives a
+// session (Resume::found_title) and the asking tab's name, which its
+// program sets with an escape sequence. Each character that would show
+// wrong or not at all (hides, and controls) shows as its code instead,
+// "[U+202E]", so neither can turn round or hide part of the question.
+pub fn shown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c.is_control() || hides(c) {
+            true => out.push_str(&format!("[U+{:04X}]", c as u32)),
+            false => out.push(c),
+        }
+    }
+    out
+}
+
 fn unseen(what: &str, c: char) -> String {
     format!(
         "{what} has a character that doesn't show as itself (U+{:04X}); kennel shows you \

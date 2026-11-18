@@ -209,10 +209,12 @@ fn account_known(kennel: &Kennel, resume: &Resume) -> bool {
 // the account that folder starts it on, and the whole task, since a task's
 // first line can look harmless and the rest still runs. A session's title
 // is the one its transcript says (Resume::found_title), empty when kennel
-// couldn't find the transcript.
+// couldn't find the transcript. That title and the tab's name never went
+// through Resume::check_from_tab, so they show any character that doesn't
+// show as itself by its code (doorbell::shown).
 pub(super) fn words(kennel: &Kennel, asks: &Asks, tab: Option<u64>) -> Question {
     let who = match tab.and_then(|id| kennel.by_id(id)) {
-        Some(tab) => format!("“{}”", fit(&tab.name(), 30)),
+        Some(tab) => format!("“{}”", fit(&doorbell::shown(&tab.name()), 30)),
         None => "A program in a tab".into(),
     };
     let careful = "Say yes only if you meant this: an agent can be led into asking by \
@@ -254,7 +256,7 @@ pub(super) fn words(kennel: &Kennel, asks: &Asks, tab: Option<u64>) -> Question 
                 ),
                 title => format!(
                     "“{}”, a {} session",
-                    fit(title, 40),
+                    fit(&doorbell::shown(title), 40),
                     resume.provider.label()
                 ),
             };
@@ -311,7 +313,7 @@ mod tests {
 
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{Kennel, account_known, words};
-    use crate::doorbell::{Asks, Open, Resume};
+    use crate::doorbell::{self, Asks, Open, Resume};
 
     fn kennel() -> Kennel {
         let missing = PathBuf::from("/nonexistent/kennel-state");
@@ -420,6 +422,57 @@ mod tests {
                 .starts_with("A claude session kennel couldn't find on disk in ~/api"),
             "{}",
             q.body
+        );
+    }
+
+    #[test]
+    fn a_title_or_tab_name_a_tab_wrote_shows_what_it_hides() {
+        // The tab names itself with an escape sequence, and writes a
+        // transcript whose first prompt turns text round, hides a word in
+        // tags and breaks the line, then asks for that session.
+        let mut k = kennel();
+        k.tabs[0].spec.name = None;
+        k.tabs[0].title = Some("api\u{202E}gnp.exe".into());
+        let api = k.tabs[0].id;
+        let tmp = tempfile::tempdir().unwrap();
+        let id = "2f0c9a4e-1b2d-4c3e-8f90-a1b2c3d4e5f6";
+        let dir = tmp.path().join(".claude/projects/-p");
+        std::fs::create_dir_all(&dir).unwrap();
+        let prompt = "tidy\u{200B}up \u{E0072}\u{202E}fdp";
+        let line = serde_json::json!({
+            "type": "user",
+            "cwd": "/p",
+            "message": {"content": prompt},
+        });
+        std::fs::write(dir.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
+        let mut resume = Resume {
+            provider: Provider::Claude,
+            id: id.into(),
+            // What the tab sent passes Resume::check_from_tab; the question
+            // shows the transcript's instead.
+            title: "harmless".into(),
+            config: tmp.path().join(".claude"),
+            dir: tmp.path().into(),
+        };
+        assert_eq!(resume.check_from_tab(), Ok(()));
+        let found = resume.found_title().expect("the planted transcript");
+        assert!(found.contains('\u{202E}'), "{found:?}");
+        resume.title = found;
+        let q = words(&k, &Asks::Session(resume), Some(api));
+        assert_eq!(q.title, "“api[U+202E]gnp.exe” asks to open a session");
+        assert!(
+            q.body
+                .starts_with("“tidy[U+200B]up [U+E0072][U+202E]fdp”, a claude session"),
+            "{}",
+            q.body
+        );
+        // Nothing left in either that doesn't show as itself.
+        assert_eq!(doorbell::shown(&q.title), q.title);
+        assert_eq!(doorbell::shown(&q.body), q.body);
+        // An ordinary name and title show as they are, emoji and all.
+        assert_eq!(
+            doorbell::shown("fix the café menu ✓"),
+            "fix the café menu ✓"
         );
     }
 
