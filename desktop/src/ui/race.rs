@@ -213,9 +213,10 @@ pub struct RaceView {
     pub selected: usize,
     // Each lane's facts, None while they are read.
     facts: Vec<Option<Result<Facts, String>>>,
-    // Which reading of the facts is the latest, so an older one landing
-    // late is dropped.
+    // Which view this is, so what lands late for one closed since is
+    // dropped, and which reading of the facts is the latest.
     serial: u64,
+    reading: u64,
     pub mode: Mode,
     scroll: ScrollHandle,
 }
@@ -668,6 +669,10 @@ impl Workspace {
         let Some((folder, _)) = self.kennel.race_of(id) else {
             return;
         };
+        // An open compare view fills in as its lanes finish.
+        if matches!(&self.overlay, Some(Overlay::Race(view)) if view.folder == folder) {
+            self.read_race(cx);
+        }
         if self.raced.contains(&folder) {
             return;
         }
@@ -733,6 +738,7 @@ impl Workspace {
             selected: 0,
             facts: vec![None; record.lanes.len()],
             serial: self.opened + 1,
+            reading: 0,
             mode: Mode::Lanes,
             scroll: ScrollHandle::new(),
         };
@@ -748,8 +754,8 @@ impl Workspace {
         let Some(record) = self.kennel.race(&view.folder).cloned() else {
             return;
         };
-        view.serial += 1;
-        let serial = view.serial;
+        view.reading += 1;
+        let (serial, reading) = (view.serial, view.reading);
         let asks: Vec<(Lane, Option<(Provider, PathBuf)>)> = record
             .lanes
             .iter()
@@ -767,6 +773,7 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 if let Some(Overlay::Race(view)) = &mut this.overlay
                     && view.serial == serial
+                    && view.reading == reading
                 {
                     view.facts = facts.into_iter().map(Some).collect();
                     cx.notify();
