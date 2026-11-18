@@ -151,6 +151,17 @@ fn times_out(hovered: bool, focused: bool, leaving: bool, stays: bool) -> bool {
     !hovered && !focused && !leaving && !stays
 }
 
+// A frame's look at whether a toast holds the keys (`focused`), noted in
+// its `was`. True when its timer starts over: the keys just left a toast
+// that is neither under the pointer nor already going.
+fn keys_moved(was: &mut bool, focused: bool, leaving: bool, hovered: bool) -> bool {
+    if focused == *was {
+        return false;
+    }
+    *was = focused;
+    !focused && !leaving && !hovered
+}
+
 // What pushed_out needs to know of a toast on screen.
 #[derive(Clone, Copy)]
 struct Showing {
@@ -499,11 +510,7 @@ impl Workspace {
     fn note_toast_focus(&mut self, window: &Window, cx: &mut Context<Workspace>) {
         for toast in &mut self.toasts.list {
             let focused = toast.focus.contains_focused(window, cx);
-            if focused == toast.focused {
-                continue;
-            }
-            toast.focused = focused;
-            if !focused && !toast.leaving && !toast.hovered {
+            if keys_moved(&mut toast.focused, focused, toast.leaving, toast.hovered) {
                 toast._dismiss = dismiss_later(toast.serial, toast.note, cx);
             }
         }
@@ -772,7 +779,26 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
 
 #[cfg(test)]
 mod tests {
-    use super::{Act, Note, Showing, merges, pushed_out, split, times_out};
+    use super::{Act, Note, Showing, keys_moved, merges, pushed_out, split, times_out};
+
+    // What note_toast_focus does with each frame's look at the keys: the
+    // toast holds them until they leave, and only then does its clock
+    // start again, unless the pointer still holds it or it is going.
+    #[test]
+    fn a_toast_notes_the_keys_arriving_and_starts_over_when_they_leave() {
+        let mut focused = false;
+        assert!(!keys_moved(&mut focused, true, false, false));
+        assert!(focused && !times_out(false, focused, false, false));
+        assert!(!keys_moved(&mut focused, true, false, false));
+        assert!(keys_moved(&mut focused, false, false, false));
+        assert!(!focused && times_out(false, focused, false, false));
+        assert!(!keys_moved(&mut focused, false, false, false));
+        for (leaving, hovered) in [(true, false), (false, true)] {
+            let mut focused = true;
+            assert!(!keys_moved(&mut focused, false, leaving, hovered));
+            assert!(!focused);
+        }
+    }
 
     #[test]
     fn a_toast_holding_the_keys_never_times_out() {

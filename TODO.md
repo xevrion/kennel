@@ -1709,9 +1709,10 @@ Kept from the original PRD, so new ideas stay small:
       top of split view, workspaces and the account labels, each fix with a
       test that fails without it:
       - A1: the new tab dialog says which sidebar folder the tab goes in,
-        for the folder enter really opens, with "Change"; a path outside
-        where the active folder's tabs work no longer joins it and its
-        account, only a folder of the workspace on screen is chosen for a
+        for the folder enter really opens, with "Change"; when the active
+        folder's variables set something, a path outside where its tabs
+        work no longer joins it and its account (a folder that sets none
+        is joined as before), only a folder of the workspace on screen is chosen for a
         path, and the account line under the run choice follows the same
         folder (`tabs::dialog_folder`, `new_tab::tab_joins`).
       - A6: on macOS input in any app counts as being here, from
@@ -1727,11 +1728,18 @@ Kept from the original PRD, so new ideas stay small:
         after a restart, from claude's continued-in records
         (`launch::claude_earlier`, landed on main since), so nothing new
         goes in `tabs.json`, unlike the first attempt; codex tabs still
-        count from the restart.
+        count from the restart. Each project folder is read once for all
+        its tabs, only transcripts written in the window are read
+        (`launch::Clears`), and asleep tabs wait until they wake; a test
+        checks the share and the brake after a restart.
       - A25: tabs no longer get kennel's launch activation token; raising
         the window on niri is its own item above.
       The first attempt's source-reading tests (`include_str!` on the
       code) were left out; the logic they guarded is unit tested instead.
+      The review's second round is done too: A14's focus bookkeeping
+      (`toasts::keys_moved`) and A17's row clip (`tab_row::name_clipped`)
+      are tested as helpers the wiring calls; the wiring itself has no test,
+      as kennel has no GPUI view tests.
 - [x] **The approved fixes from the persona reviews**, landed on
       `land-review-fixes` (2026-11-18) on top of split view and workspaces.
       Unit tested on a Mac; the Windows and Linux parts are only
