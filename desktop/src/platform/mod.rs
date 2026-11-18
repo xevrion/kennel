@@ -22,7 +22,7 @@
 //! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
 //! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
 //! | env: the environment tabs start with | kennel's own | the login shell's, when opened from Finder or the Dock | kennel's own |
-//! | power: staying awake while agents work, hearing the machine wake, whether the screen is locked | logind, its LockedHint | an IOKit power assertion, IOKit's system power notifications, not read | `SetThreadExecutionState`, suspend and resume notifications, not read |
+//! | power: staying awake while agents work, hearing the machine wake, whether the screen is locked, the time since any input | logind, its LockedHint, not read | an IOKit power assertion, IOKit's system power notifications, `CGSessionCopyCurrentDictionary`, `CGEventSourceSecondsSinceLastEventType` | `SetThreadExecutionState`, suspend and resume notifications, not read, not read |
 //! | time: the local wall clock, a named zone | the C library, /usr/share/zoneinfo | the C library, /usr/share/zoneinfo | the C runtime, none (read as local) |
 //! | files: editors installed as apps, showing a file in its folder | PATH only, the folder | the editors' bundles in `/Applications` and `~/Applications`, `open -R` | PATH only, `explorer /select,` |
 //! | `uri_path`: the file an editor's `file:` URI names (lsp.rs) | the path, no other host | the same | a drive (`file:///C:/a`) or a share (`file://host/share`) |
@@ -278,6 +278,11 @@ pub use imp::env;
 //   when asking again could never work (nothing to ask), so kennel stops.
 // - `wakes()`: a stream that yields once each time the machine wakes from
 //   sleep, or None where nobody says.
+// - `locked()`: whether the screen is locked, or None where kennel can't
+//   tell.
+// - `idle()`: how long since the last key or pointer input in any app, or
+//   None where kennel can't tell. Asked with `locked` when the brakes look,
+//   never on a timer (ui/brake.rs, ask_lock).
 pub use imp::power;
 
 // The local wall clock: `local(unix_seconds) -> Option<LocalTime>`, and

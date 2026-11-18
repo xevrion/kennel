@@ -729,3 +729,32 @@ The first release. Everything below is new.
   keys are once you use the keyboard.
 - Buttons, switches and choices have names and roles for screen readers, not yet tried with
   one.
+- A tab whose program crashed says "Exited with code N" in the sidebar's tooltip and the
+  session list as well as on the card, so it reads apart from one that quit cleanly
+  ("Exited") without its color.
+- A toast stays while the keys are on its button, so an Undo you reach with `tab` is still
+  there when you press it.
+- Menus and their submenus stay inside the window: an earlier session's long title is cut
+  off instead of running the submenu past the edge, and the submenu opens on the side with
+  room, level with its line even in a menu pushed up from the window's bottom.
+- The pane header keeps the path's folder in view beside a tab name in Chinese, Japanese,
+  Korean or with emoji, which it used to count as half as wide as they are drawn.
+- The new tab dialog says which sidebar folder the tab goes in ("In the Work folder"), with
+  "Change" to pick another folder of the workspace or none. When the active folder's
+  variables set something, such as another Claude account, a path outside where its tabs
+  work no longer joins that folder and that account: it goes in the folder whose tabs work
+  closest to it, or in none. A folder that sets no variables is joined as before. Not yet
+  checked on the real screen.
+- A claude tab's share of your 5-hour window still counts the sessions it left with `/clear`
+  after kennel starts again, read from the record claude writes into the old transcript, so
+  its brake no longer lets it spend its share twice. Only transcripts written in the window
+  are read, once per project, and a tab asleep is looked at when it wakes. Nothing new is
+  stored. A codex tab's
+  sessions from before the restart still aren't counted.
+- On macOS, working in another app counts as being here for the away brake and the reserve:
+  away now means no key or click in any app, as the system says, so they no longer treat
+  the tab you just left as abandoned while you work in your editor. A locked screen counting
+  as away on macOS is in testing. On Linux and Windows only keys and clicks in kennel count,
+  as before.
+- Programs in a tab no longer get the activation token kennel was launched with
+  (`XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`), which was spent on kennel's own window.

@@ -112,8 +112,9 @@ The three:
    Left: Windows and macOS testers, a real claude and codex run (esc as
    their stop key is from their own UIs, not tried here), the screen lock
    on macOS and Windows, a fork that copied all of its original (both
-   start at the same call, so the first read keeps the turns), and a tab's
-   sessions from before kennel last started, which are not counted.
+   start at the same call, so the first read keeps the turns), and a codex
+   tab's sessions from before kennel last started, which are not counted
+   (a claude tab's are, from claude's continued-in records).
    It looks ahead since 2026-11-15 (`src/calls.rs`, `brake::Pace`): the
    meter and the popover say when the 5-hour window runs out at the pace
    the account's percentage grew at in the last 15 minutes (shown only,
@@ -381,12 +382,19 @@ commit once it lands and is tried on a real screen.
       is the one shown first. Folders inside keep overriding it. Must keep
       every tabs.json loading unchanged and never move a tab off the
       account its session is on.
-- [ ] **The four fixes that failed review** (M): `critique-fix-0` (8 UI
-      bugs, among them a new tab silently joining the focused tab's folder
-      and account), `critique-fix-2` (an agent inside a tab can quit kennel
-      or open tabs through `KENNEL_SOCKET`: a security fix that needs a
-      design), `critique-fix-11` (edits.rs) and `critique-fix-12`
-      (commits.rs).
+- [ ] **The four fixes that failed review** (M): `critique-fix-2` (an agent
+      inside a tab can quit kennel or open tabs through `KENNEL_SOCKET`: a
+      security fix that needs a design), `critique-fix-11` (edits.rs) and
+      `critique-fix-12` (commits.rs). `critique-fix-0` was rebuilt on
+      `redo-critique-fix-0`, with both points of its second review fixed
+      (see Done); still to try on a real screen there:
+      the new tab dialog's folder line and "Change", a toast holding while
+      `tab` is on its Undo, a submenu near the window's right and bottom
+      edges, a CJK tab name in the pane header, and on a Mac the away brake
+      while you type in another app and with the screen locked. The away
+      brake still counts only kennel's own keys on Linux and Windows
+      (`power::idle` returns None there: GNOME's idle monitor and
+      `GetLastInputInfo` are the way, each to be built and tried on one).
 - [ ] **Sound and dock badge** (S): `feature-sound-badge` failed review;
       rebase it onto `send_news`, and its Linux and Windows code has never
       been compiled.
@@ -946,6 +954,15 @@ commit once it lands and is tried on a real screen.
       bring the window up. On niri this relies on
       `debug { honor-xdg-activation-with-invalid-serial }` in the niri
       config; without it the window stays where it is.
+- [ ] **Raise the window on niri without the debug flag** (S, bug): tabs no
+      longer get kennel's launch token (`XDG_ACTIVATION_TOKEN`,
+      `DESKTOP_STARTUP_ID`, stripped in `src/launch.rs`), but kennel still
+      raises its own window from a notification click or a second launch
+      with no valid serial, so niri ignores it unless the flag above is set.
+      What the user gets: the window comes up on niri as it does elsewhere.
+      Needs a fresh activation token for each raise (the notification's
+      `activation-token` signal, or the second launch's own token passed
+      over the doorbell), tried on niri.
 - [ ] Check on the real screen, with a real claude: searching inside finds what a
       running session just wrote, a session started while the picker or library is
       open is searched, and the library narrowed to a project before it is grouped
@@ -1689,6 +1706,41 @@ Kept from the original PRD, so new ideas stay small:
 
 ## Done
 
+- [x] **`critique-fix-0` rebuilt** on `redo-critique-fix-0` (2026-11-18), on
+      top of split view, workspaces and the account labels, each fix with a
+      test that fails without it:
+      - A1: the new tab dialog says which sidebar folder the tab goes in,
+        for the folder enter really opens, with "Change"; when the active
+        folder's variables set something, a path outside where its tabs
+        work no longer joins it and its account (a folder that sets none
+        is joined as before), only a folder of the workspace on screen is chosen for a
+        path, and the account line under the run choice follows the same
+        folder (`tabs::dialog_folder`, `new_tab::tab_joins`).
+      - A6: on macOS input in any app counts as being here, from
+        CoreGraphics, and a locked screen as away (in testing); Linux and
+        Windows stay on kennel's own keys.
+      - A14: a toast holds while the keys are on its button.
+      - A17: the pane header and the tab row count CJK and emoji at their
+        drawn width.
+      - A18: menus and submenus stay inside the window.
+      - A19: a crash says its exit code in the status tooltip and the
+        session list.
+      - A23: a claude tab's share counts the sessions before its `/clear`s
+        after a restart, from claude's continued-in records
+        (`launch::claude_earlier`, landed on main since), so nothing new
+        goes in `tabs.json`, unlike the first attempt; codex tabs still
+        count from the restart. Each project folder is read once for all
+        its tabs, only transcripts written in the window are read
+        (`launch::Clears`), and asleep tabs wait until they wake; a test
+        checks the share and the brake after a restart.
+      - A25: tabs no longer get kennel's launch activation token; raising
+        the window on niri is its own item above.
+      The first attempt's source-reading tests (`include_str!` on the
+      code) were left out; the logic they guarded is unit tested instead.
+      The review's second round is done too: A14's focus bookkeeping
+      (`toasts::keys_moved`) and A17's row clip (`tab_row::name_clipped`)
+      are tested as helpers the wiring calls; the wiring itself has no test,
+      as kennel has no GPUI view tests.
 - [x] **The approved fixes from the persona reviews**, landed on
       `land-review-fixes` (2026-11-18) on top of split view and workspaces.
       Unit tested on a Mac; the Windows and Linux parts are only

@@ -27,6 +27,7 @@ use super::sidebar::{
 use super::style::px;
 use super::style::{
     H_TAB_ROW, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type, TypeExt, stroke,
+    text_width,
 };
 use super::theme::{self, Elevation, MONO_12, Tokens, UI_13};
 use super::watch::{WATCH_MARK, watch_mark};
@@ -938,11 +939,17 @@ fn name_weight(tab: &Tab) -> FontWeight {
     }
 }
 
+// Whether a name likely draws wider than `room`, so its row offers the
+// full name in a tooltip: CJK and emoji count twice (text_width).
+fn name_clipped(name: &str, room: Pixels) -> bool {
+    px(text_width(name, UI_13)) > room
+}
+
 // The full name shows in a tooltip, but only for names likely cut short.
 fn name_label(tab: &Tab, color: Hsla, room: Pixels, marked: bool) -> AnyElement {
     let weight = name_weight(tab);
     let name = tab.name();
-    let clipped = px(UI_13) * name.chars().count() as f32 > room;
+    let clipped = name_clipped(&name, room);
     div()
         .id(("row-name", tab.id))
         // A pinned or watched tab's marks follow the name and take the rest.
@@ -991,7 +998,21 @@ pub(super) fn rename_input(
 
 #[cfg(test)]
 mod tests {
-    use super::split_line;
+    use super::{name_clipped, split_line};
+    use crate::ui::style::px;
+
+    // A row 100 px wide holds about 14 latin letters at 13 px but only 7
+    // CJK ones, drawn twice as wide: an 8 character Japanese name is cut
+    // short there and offers its full name, as a 14 letter one doesn't.
+    #[test]
+    fn a_cjk_or_emoji_name_cut_short_offers_its_full_name() {
+        let room = px(100.);
+        assert!(!name_clipped("api-refactors", room));
+        assert!(name_clipped("api-refactors-two", room));
+        assert!(name_clipped("日本語のタブ名前", room));
+        assert!(!name_clipped("日本語のタブ", room));
+        assert!(name_clipped("🚀🚀🚀🚀🚀🚀🚀🚀", room));
+    }
 
     #[test]
     fn the_path_gives_way_to_the_branch() {

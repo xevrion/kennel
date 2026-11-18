@@ -29,7 +29,10 @@ const META_LIMIT: u64 = 1024 * 1024;
 // which sets them again on the claude tabs it starts itself. An editor's
 // terminal names its window to claude (CLAUDE_CODE_SSE_PORT), which would
 // send every tab's diffs and selections to that window, and names itself
-// to the shell.
+// to the shell. The launcher's activation token (Wayland's
+// XDG_ACTIVATION_TOKEN, X11's DESKTOP_STARTUP_ID) was for kennel's own
+// window and is used up once it opens; a program in a tab that passed it on
+// would ask to come to the front with a stale one.
 const INHERITED: &[&str] = &[
     "TMUX",
     "TMUX_PANE",
@@ -47,10 +50,12 @@ const INHERITED: &[&str] = &[
     "CLAUDE_CODE_SESSION_ATTENDED",
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_CODE_SSE_PORT",
+    "DESKTOP_STARTUP_ID",
     "ENABLE_IDE_INTEGRATION",
     "KENNEL_TAB",
     "KENNEL_SOCKET",
     "TERMINAL_EMULATOR",
+    "XDG_ACTIVATION_TOKEN",
     "ZED_TERM",
 ];
 
@@ -541,7 +546,7 @@ pub fn hold_back(launch: &mut Launch, latest: &str, id: &str) {
 // since) ends it there. A big project folder takes a moment, so callers run
 // it off the UI thread.
 pub fn claude_earlier(roots: &Roots, id: &str) -> Vec<String> {
-    match claude_transcript(roots, id).and_then(|path| path.parent().map(Path::to_owned)) {
+    match claude_project(roots, id) {
         Some(dir) => earlier_in(&dir, id, EARLIER_STEPS),
         None => Vec::new(),
     }
@@ -568,41 +573,76 @@ pub fn claude_around(transcript: &Path) -> (Option<String>, Option<String>) {
 
 // claude_earlier's walk, at most `steps` back, over the transcripts in `dir`.
 fn earlier_in(dir: &Path, id: &str, steps: usize) -> Vec<String> {
-    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|e| e == "jsonl") && path.is_file())
-        .collect();
-    // Two sessions that both say they went on in one would be a claude bug;
-    // sorted, the same one wins every time.
-    paths.sort();
-    let mut before: HashMap<String, String> = HashMap::new();
-    for path in paths {
-        let Some(old) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        if !is_session_id(old) {
-            continue;
-        }
-        if let Some(next) = continued_in(&path).filter(|next| is_session_id(next)) {
-            before.entry(next).or_insert_with(|| old.to_string());
-        }
-    }
-    let mut earlier = Vec::new();
-    let mut seen = HashSet::from([id.to_string()]);
-    let mut current = id;
-    while earlier.len() < steps {
-        match before.get(current) {
-            Some(prev) if seen.insert(prev.clone()) => {
-                earlier.push(prev.clone());
-                current = prev;
+    Clears::read(dir, None).walk(id, steps)
+}
+
+// The project folder a claude session's transcript is in: what
+// Clears::read is asked for, once for every tab working there.
+pub fn claude_project(roots: &Roots, id: &str) -> Option<PathBuf> {
+    claude_transcript(roots, id).and_then(|path| path.parent().map(Path::to_owned))
+}
+
+// The /clears in one claude project folder, read once for as many sessions
+// as are walked back from in it: each session that went on in another, by
+// the one it went on in.
+pub struct Clears {
+    before: HashMap<String, String>,
+}
+
+impl Clears {
+    // Reads the tail of each transcript in `dir`. With `since`, only those
+    // claude wrote to at or after it: a folder of a thousand old sessions
+    // then costs a listing, not a thousand reads. A chain walked back
+    // through it stops at the first session last written before `since`,
+    // as one through a deleted transcript does.
+    pub fn read(dir: &Path, since: Option<SystemTime>) -> Clears {
+        let mut paths: Vec<PathBuf> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|e| e == "jsonl") && path.is_file())
+            .filter(|path| since.is_none_or(|since| modified(path).is_some_and(|at| at >= since)))
+            .collect();
+        // Two sessions that both say they went on in one would be a claude
+        // bug; sorted, the same one wins every time.
+        paths.sort();
+        let mut before: HashMap<String, String> = HashMap::new();
+        for path in paths {
+            let Some(old) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if !is_session_id(old) {
+                continue;
             }
-            _ => break,
+            if let Some(next) = continued_in(&path).filter(|next| is_session_id(next)) {
+                before.entry(next).or_insert_with(|| old.to_string());
+            }
         }
+        Clears { before }
     }
-    earlier
+
+    // The sessions `id` went through before its /clears, newest first, as
+    // claude_earlier gives them.
+    pub fn earlier(&self, id: &str) -> Vec<String> {
+        self.walk(id, EARLIER_STEPS)
+    }
+
+    fn walk(&self, id: &str, steps: usize) -> Vec<String> {
+        let mut earlier = Vec::new();
+        let mut seen = HashSet::from([id.to_string()]);
+        let mut current = id;
+        while earlier.len() < steps {
+            match self.before.get(current) {
+                Some(prev) if seen.insert(prev.clone()) => {
+                    earlier.push(prev.clone());
+                    current = prev;
+                }
+                _ => break,
+            }
+        }
+        earlier
+    }
 }
 
 // The session a codex tab started in `cwd` at `since` writes, once there is
@@ -1132,6 +1172,13 @@ mod tests {
     }
 
     #[test]
+    fn the_launchers_activation_token_never_reaches_a_tab() {
+        for key in ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"] {
+            assert!(inherited(key), "{key}");
+        }
+    }
+
+    #[test]
     fn an_editors_terminal_stays_outside_on_every_system() {
         let keys = |list: &[&str]| list.iter().map(|k| k.to_string()).collect::<Vec<_>>();
         let editor = keys(&[
@@ -1269,6 +1316,34 @@ mod tests {
         assert_eq!(claude_earlier(home.path(), D), [C, B, A]);
         assert_eq!(claude_earlier(home.path(), B), [A]);
         assert!(claude_earlier(home.path(), A).is_empty());
+    }
+
+    // One read of a project folder serves every session in it, and with a
+    // time leaves out what claude last wrote before it: here A, written
+    // long ago, ends the chain as a deleted transcript would.
+    #[test]
+    fn clears_read_once_walk_back_any_session_and_skip_old_transcripts() {
+        let home = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[user(A), cont(A, B)]);
+        write_claude(home.path(), B, &[user(B), cont(B, C)]);
+        write_claude(home.path(), C, &[user(C), cont(C, D)]);
+        write_claude(home.path(), D, &[user(D)]);
+        let dir = super::claude_project(&Roots::home(home.path()), D).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(6 * 3600);
+        let stale = File::options()
+            .write(true)
+            .open(dir.join(format!("{A}.jsonl")))
+            .unwrap();
+        stale.set_modified(old).unwrap();
+        let all = super::Clears::read(&dir, None);
+        assert_eq!(all.earlier(D), [C, B, A]);
+        assert_eq!(all.earlier(B), [A]);
+        let since = SystemTime::now() - Duration::from_secs(5 * 3600);
+        let recent = super::Clears::read(&dir, Some(since));
+        assert_eq!(recent.earlier(D), [C, B]);
+        assert_eq!(recent.earlier(C), [B]);
+        assert!(recent.earlier(B).is_empty());
+        assert!(super::claude_project(&Roots::home(home.path()), "nope").is_none());
     }
 
     #[test]

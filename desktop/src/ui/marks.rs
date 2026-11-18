@@ -48,18 +48,16 @@ impl Shape {
         }
     }
 
-    // A failed start draws the exited cross, but says what happened.
-    pub fn describe(tab: &Tab) -> &'static str {
-        match tab.status {
-            Status::Failed(_) => "Couldn't start",
-            _ => Shape::of(tab).label(),
-        }
+    // A failed start or a crash draws the exited cross, but says what
+    // happened in words, so the list and tooltips don't lean on its color.
+    pub fn describe(tab: &Tab) -> String {
+        described(&tab.status, Shape::of(tab))
     }
 
     // The status tooltip: what it is, and for an agent that doesn't report
     // it, where kennel read it ("Waiting on you, from its bell").
     pub fn explain(tab: &Tab) -> String {
-        explained(Shape::describe(tab), Shape::of(tab), tab.source)
+        explained(&Shape::describe(tab), Shape::of(tab), tab.source)
     }
 
     pub fn label(self) -> &'static str {
@@ -75,6 +73,15 @@ impl Shape {
 
     pub fn spins(self) -> bool {
         matches!(self, Shape::Starting | Shape::Working)
+    }
+}
+
+// The same words as the exited card (cards.rs): a crash says its code.
+fn described(status: &Status, shape: Shape) -> String {
+    match status {
+        Status::Failed(_) => "Couldn't start".to_string(),
+        Status::Exited { code, .. } if *code != 0 => format!("Exited with code {code}"),
+        _ => shape.label().to_string(),
     }
 }
 
@@ -256,8 +263,28 @@ fn agent(agent: Option<&Agent>, color: Hsla) -> AnyElement {
 mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
-    use super::{Shape, explained};
+    use super::{Shape, described, explained};
+    use crate::app::Status;
     use kennel::signs::Source;
+
+    #[test]
+    fn a_clean_quit_and_a_crash_say_different_words() {
+        // "Finished" is an agent that ended its turn and still runs
+        // (attention.rs), so a clean quit says "Exited".
+        let exited = |code| Status::Exited {
+            code,
+            last_lines: Vec::new(),
+        };
+        assert_eq!(described(&exited(0), Shape::Ended), "Exited");
+        assert_eq!(
+            described(&exited(137), Shape::Exited),
+            "Exited with code 137"
+        );
+        assert_eq!(
+            described(&Status::Failed("no such file".into()), Shape::Exited),
+            "Couldn't start"
+        );
+    }
 
     #[test]
     fn the_status_tooltip_says_where_a_status_not_reported_came_from() {

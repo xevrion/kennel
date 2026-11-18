@@ -579,8 +579,8 @@ pub struct Prefs {
     // off.
     #[serde(deserialize_with = "kennel::state::lenient_percent")]
     pub away_brake: Option<u8>,
-    // How long without a key or a click in kennel counts as away, in
-    // minutes.
+    // How long without a key or a click counts as away, in minutes: in
+    // kennel, or on a Mac in any app (platform::power::idle).
     #[serde(deserialize_with = "lenient_minutes")]
     pub away_after: u32,
     // The end of the 5-hour window kept for the tab you are in, in percent

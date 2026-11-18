@@ -232,6 +232,10 @@ belong to Claude and Codex.
   weekly windows and for the brakes: the usage numbers on every Claude assistant message and
   every Codex token count (with the rate limit percentages Codex writes next to them), and
   the model each message or Codex turn names, from the transcripts written in those windows.
+  For a claude tab it also reads the end of each transcript in its project's folder written
+  in the 5-hour window, once per project folder after kennel starts, and for a tab asleep
+  then when it wakes, for the record claude leaves when `/clear` moves on to a new
+  session, so the sessions the tab ran before count; only their ids are kept, in memory.
   Only the counts, their times and those models are kept, in
   memory, until kennel quits. For the forecast, kennel keeps the 5-hour percentages the
   account reported in the last 15 minutes, with their times, in memory.
@@ -257,9 +261,11 @@ belong to Claude and Codex.
   when you or the session typed something. Only a hash of each call with its result, a count,
   and the ids of the calls still waiting for their result and of the message each was sent in
   are kept, in memory, while the tab runs; never what the call ran or said.
-- **Whether you're at the computer**, for the brake while you're away: when you last pressed
-  a key or clicked in kennel (kept in memory), and on Linux whether the screen is locked, as
-  systemd-logind tells it.
+- **Whether you're at the computer**, for the brake while you're away and the reserve: when
+  you last pressed a key or clicked in kennel (kept in memory); on macOS how long since any
+  key or pointer input on the computer, as a number of seconds CoreGraphics gives, never
+  which keys or where; and whether the screen is locked, as systemd-logind tells it on Linux
+  and the login session on macOS. Asked only when the brakes look, kept in memory.
 - **The files in your agent tabs' folders**, to keep the copies above, and your git ignore rules
   (the folder's `.gitignore` files, `.git/info/exclude` and your global excludes) to leave out
   what git leaves out, and where the repository's branches and stash point (`packed-refs`,
