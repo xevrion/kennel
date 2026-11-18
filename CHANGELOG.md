@@ -732,3 +732,5 @@ The first release. Everything below is new.
 - A tab whose program crashed says "Exited with code N" in the sidebar's tooltip and the
   session list as well as on the card, so it reads apart from one that quit cleanly
   ("Exited") without its color.
+- A toast stays while the keys are on its button, so an Undo you reach with `tab` is still
+  there when you press it.
