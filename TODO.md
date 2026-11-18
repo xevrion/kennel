@@ -390,10 +390,12 @@ commit once it lands and is tried on a real screen.
       stays on disk under the old account. While it runs there, a `/clear`
       or anything else that gives it a new session id (`Kennel::learn`)
       replaces the old session's id in tabs.json, and the tab no longer
-      points to its chat. Fix: ask before each of these, as a tab move does, and keep
-      the tabs on their account. The launch check in
-      `docs/design/workspace-accounts.md` ("The last check, at launch")
-      would also catch them, once built.
+      points to its chat. Fix, designed in `docs/design/workspace-accounts.md`
+      ("A folder changing under its tabs", "The last check, at launch") and
+      built with the next entry: each path asks first, as a tab drag does
+      (`account_shifts`, `Confirm::LeaveAccount`), and tabs.json remembers
+      the account each tab last ran on (`ran_on`), so a tab moved anyway
+      fails with a message instead of starting empty.
 - [ ] **The key sheet on a real screen** (S): its right column ran off the
       sheet with its keys cut off; 75bef98 lets both columns shrink. Look at
       it again in a window as wide as the sheet's limit and in a narrow one.
@@ -408,14 +410,11 @@ commit once it lands and is tried on a real screen.
       workspaces but without this (today's `main`) drops a workspace's
       `env` and `account` the next time it saves (`lenient_space` reads only
       `id`, `name`, `columns` and `focus`), so the changelog line must say
-      so. Left for after it, from the design's "What this leaves alone":
-      - the launch check: a claude or codex tab whose session kennel finds
-        only under another account it knows fails instead of starting an
-        empty session;
-      - `keep_accounts` asking when a folder's variables change, when a
-        folder is deleted and when a folder moves inside a workspace (the
-        bug above);
-      - a `--workspace NAME` flag for `open`, only if people ask for it.
+      so. Built with it: the launch check, running tabs reading sessions from
+      the account they started on, "Account…" for a folder (an empty
+      `CLAUDE_CONFIG_DIR=` puts it back on kennel's own), saved sets keeping
+      the workspace's account, and the bug above. Left for after it: a
+      `--workspace NAME` flag for `open`, only if people ask for it.
 - [ ] **The approved fixes from the persona reviews** (M): twelve branches
       (`critique-fix-1`, 3 to 10, 13 to 15) passed review but predate split
       view and conflict in 23 files; rebase and land them. `critique-fix-1`
