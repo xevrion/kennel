@@ -740,10 +740,11 @@ The first release. Everything below is new.
 - The pane header keeps the path's folder in view beside a tab name in Chinese, Japanese,
   Korean or with emoji, which it used to count as half as wide as they are drawn.
 - The new tab dialog says which sidebar folder the tab goes in ("In the Work folder"), with
-  "Change" to pick another folder of the workspace or none. A path outside where the active
-  folder's tabs work no longer joins that folder and the account its variables set: it goes
-  in the folder whose tabs work closest to it, or in none. Not yet checked on the real
-  screen.
+  "Change" to pick another folder of the workspace or none. When the active folder's
+  variables set something, such as another Claude account, a path outside where its tabs
+  work no longer joins that folder and that account: it goes in the folder whose tabs work
+  closest to it, or in none. A folder that sets no variables is joined as before. Not yet
+  checked on the real screen.
 - A claude tab's share of your 5-hour window still counts the sessions it left with `/clear`
   after kennel starts again, read from the record claude writes into the old transcript, so
   its brake no longer lets it spend its share twice. Nothing new is stored. A codex tab's

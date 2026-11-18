@@ -2206,7 +2206,8 @@ mod tests {
     // With the folder list open in the field, enter opens the highlighted
     // row, so the line and the tab go by that row's folder, not the text
     // typed: typing `clients/glo` with globex lit puts the tab in Globex,
-    // and `clients/acme` with acme-archive lit puts it in no folder.
+    // and `clients/acme` with acme-archive lit puts it in no folder, as
+    // the active Acme folder sets an account.
     #[test]
     fn the_line_names_the_folder_enter_gives_the_tab() {
         let tmp = tempfile::tempdir().unwrap();
@@ -2229,6 +2230,13 @@ mod tests {
         };
         let globex = folder_with_tab("Globex", "globex");
         let acme = folder_with_tab("Acme", "acme");
+        // Acme, the active tab's, sets an account, so a path elsewhere
+        // doesn't join it (tabs::folder_for_path).
+        let env = [(
+            "CLAUDE_CONFIG_DIR".to_string(),
+            "~/.claude-acme".to_string(),
+        )];
+        k.set_folder_env(&acme, env.into_iter().collect());
         let claude = Program::Builtin(Provider::Claude);
         let joins = |text: &str| {
             let path = dialog_path(text, &k.home);
