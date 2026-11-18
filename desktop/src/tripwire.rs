@@ -403,8 +403,23 @@ pub fn outside(hit: &Hit, cwd: &Path, home: &Path, temp: &[PathBuf]) -> Option<S
     Some(format!(
         "Undo can't bring back {}: it is outside the tab's folder ({})",
         short_path(&tilde(path, home)),
-        shown(&hit.command)
+        shown(&short_paths(&hit.command))
     ))
+}
+
+// A command with each long path in it cut like short_path, so the toast
+// wraps between words instead of cutting a folder name in half.
+fn short_paths(command: &str) -> String {
+    let words: Vec<String> = (command.split_whitespace())
+        .map(|w| {
+            if w.contains('/') {
+                short_path(w)
+            } else {
+                w.to_string()
+            }
+        })
+        .collect();
+    words.join(" ")
 }
 
 // The system's temp folders, as written and with links resolved (on a Mac
