@@ -75,7 +75,7 @@ const KEY_FOOTER: [&str; 2] = ["settings-key-first", "settings-key-second"];
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 20] = [
+pub(super) const SWITCHES: [&str; 21] = [
     "cursor-blink",
     "sidebar",
     "asleep",
@@ -86,6 +86,7 @@ pub(super) const SWITCHES: [&str; 20] = [
     "notify",
     "sound",
     "badge",
+    "mini",
     "claude-usage",
     "auto-continue",
     "tips",
@@ -170,6 +171,7 @@ enum Setting {
     Notify,
     Sound,
     Badge,
+    Mini,
     RemindAfter,
     ClaudeUsage,
     AutoContinue,
@@ -455,6 +457,13 @@ const ENTRIES: &[Entry] = &[
         label: platform::alert::COUNT_IS,
         description: platform::alert::COUNT_SHOWS,
         keywords: "badge count dock taskbar icon flash launcher waiting",
+    },
+    Entry {
+        setting: Setting::Mini,
+        section: Section::Background,
+        label: "Show the mini window",
+        description: "A small window above your other apps with the tabs waiting on you, working and finished[. {mini-window} shows or hides it]",
+        keywords: "mini window always on top float overlay corner waiting list",
     },
     Entry {
         setting: Setting::RemindAfter,
@@ -1192,6 +1201,13 @@ impl Workspace {
             "sound" => self.prefs.sound = !self.prefs.sound,
             // The workspace's notify has ui/badge.rs count again.
             "badge" => self.prefs.badge = !self.prefs.badge,
+            // It saves whether it is up itself, once the window opens or
+            // closes, which can't happen while this window is being updated.
+            "mini" => {
+                let this = cx.entity();
+                cx.defer(move |cx| Workspace::toggle_mini(&this, cx));
+                return;
+            }
             "claude-usage" => self.prefs.claude_usage = !self.prefs.claude_usage,
             "tips" => self.prefs.onboarding.tips = !self.prefs.onboarding.tips,
             "pick-up" => self.prefs.pick_up = !self.prefs.pick_up,
@@ -1885,6 +1901,10 @@ impl Workspace {
             Setting::Badge => {
                 let on = self.prefs.badge;
                 knob(self, "badge", on)
+            }
+            Setting::Mini => {
+                let on = self.mini.is_some();
+                knob(self, "mini", on)
             }
             Setting::RemindAfter => {
                 let choices = std::iter::once(None).chain(prefs::REMIND_AFTER.map(Some));
@@ -3064,7 +3084,7 @@ fn theme_card(
 mod tests {
     use super::Prefs;
     use super::{
-        ENTRIES, PALETTES, Section, Setting, THEME_DARK, THEME_LIGHT, galleries, in_view,
+        ENTRIES, PALETTES, SWITCHES, Section, Setting, THEME_DARK, THEME_LIGHT, galleries, in_view,
         lines_label, moved, picked,
     };
 
@@ -3105,6 +3125,24 @@ mod tests {
             );
         }
         assert_eq!(Section::ALL.last(), Some(&Section::About));
+    }
+
+    // The mini window's switch is under Background, found by what people
+    // call such a window, and names its key.
+    #[test]
+    fn the_mini_window_switch_is_found_under_background() {
+        assert!(SWITCHES.contains(&"mini"));
+        for word in ["mini", "always on top", "float"] {
+            let found: Vec<_> = ENTRIES.iter().filter(|e| e.matches(word)).collect();
+            assert!(
+                found.iter().any(|e| e.setting == Setting::Mini),
+                "{word} finds no mini window"
+            );
+        }
+        let entry = ENTRIES.iter().find(|e| e.setting == Setting::Mini).unwrap();
+        assert_eq!(entry.section, Section::Background);
+        let key = crate::keys::first("mini-window").expect("the key has a default");
+        assert!(entry.description().contains(&key));
     }
 
     #[test]

@@ -11,8 +11,8 @@ The first release. Everything below is new.
 ### Added
 
 - The mini window, in testing: `alt+shift+m` (`ctrl+cmd+m` on a Mac, `ctrl+shift+f9` on
-  Windows), the tray's "Show mini window" or View › "Show or hide mini window" on a Mac
-  opens a small window above your other apps that lists, from every workspace, the tabs
+  Windows), the tray's "Show mini window", View › "Show or hide mini window" on a Mac or
+  "Show the mini window" in Settings › Background opens a small window above your other apps that lists, from every workspace, the tabs
   waiting on you with what they ask, the ones working and the ones that finished while you
   looked elsewhere, with each tab's share of its 5-hour window, its workspace and its
   account where that helps. A click on a row brings kennel up on that tab. It never takes

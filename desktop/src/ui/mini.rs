@@ -424,8 +424,14 @@ impl Render for Mini {
     }
 }
 
+// The window's size at the interface size: its width, and room for its
+// header and MINI_ROWS rows.
+pub fn mini_size() -> Size<Pixels> {
+    size(px(W_MINI), px(mini_height()))
+}
+
 impl Workspace {
-    // The key, the tray and the View menu.
+    // The key, the tray, the View menu and the settings switch.
     pub fn toggle_mini(this: &Entity<Workspace>, cx: &mut App) {
         if this.read(cx).mini.is_some() {
             Self::close_mini(this, cx);
@@ -465,7 +471,7 @@ impl Workspace {
 
     fn open_mini(this: &Entity<Workspace>, cx: &mut App) {
         let saved = MiniSaved::from_prefs(&this.read(cx).prefs);
-        let size = size(px(W_MINI), px(mini_height()));
+        let size = mini_size();
         let options =
             crate::platform::window::mini_options(placement::mini_place(&saved, size, cx));
         let model = of(this.read(cx));
@@ -567,6 +573,18 @@ impl Workspace {
             }
             Err(err) => eprintln!("kennel-desktop: could not open the mini window: {err}"),
         }
+    }
+
+    // The interface size changed: the window grows or shrinks with its rows,
+    // keeping its top left where it is. Deferred, as the window the size
+    // was changed from may be the one being updated.
+    pub(super) fn fit_mini(&self, cx: &mut Context<Workspace>) {
+        let Some(handle) = self.mini else {
+            return;
+        };
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, _| window.resize(mini_size()));
+        });
     }
 
     // Whether a window is the mini window, which never keeps kennel running

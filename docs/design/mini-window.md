@@ -1,9 +1,9 @@
 # The mini window
 
 Status: designed on 2026-11-18 and built on branch `feature-mini-window`
-the same day. Unit tested and drawn in GPUI's headless test windows; not yet
-tried on a real screen on any system. TODO.md tracks that under "The mini
-window on a real screen".
+the same day. Unit tested and drawn in GPUI's headless test windows; not
+yet tried on a real screen on any system. TODO.md lists what to try, under
+"The mini window" in Done.
 
 A small window that stays above other apps and lists the tabs that matter
 right now, so you can work in an editor or a browser and still see when an
@@ -81,6 +81,8 @@ lacks:
   on Windows, `ctrl+cmd+m` on a Mac.
 - The tray: "Show mini window" or "Hide mini window".
 - On a Mac, View › Show or hide mini window.
+- "Show the mini window" in Settings › Background, a switch that says
+  whether it is up now.
 - The window's own close button.
 
 The key and the menu item run `ToggleMini`, handled for the whole app
@@ -118,7 +120,8 @@ second, as for the main window.
   rebuilt when the workspace changes and compared with the last one, as the
   tray's is; the spinner steps only while a listed tab works.
 - **Interface size**: its sizes come from style.rs, so it grows with the
-  rest; its width and height are fixed, and more rows than fit scroll.
+  rest, and a change of interface size resizes the open window to match
+  (`Workspace::fit_mini`); more rows than fit scroll.
 
 ## Tests
 
@@ -132,3 +135,5 @@ second, as for the main window.
 - The key: it has defaults on every system and no clash (keys.rs's own
   tests cover every entry).
 - A headless GPUI window draws the view, and a click on a row picks its tab.
+- The settings switch is under Background, found by "always on top", and
+  names its key.
