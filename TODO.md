@@ -947,6 +947,15 @@ commit once it lands and is tried on a real screen.
       bring the window up. On niri this relies on
       `debug { honor-xdg-activation-with-invalid-serial }` in the niri
       config; without it the window stays where it is.
+- [ ] **Raise the window on niri without the debug flag** (S, bug): tabs no
+      longer get kennel's launch token (`XDG_ACTIVATION_TOKEN`,
+      `DESKTOP_STARTUP_ID`, stripped in `src/launch.rs`), but kennel still
+      raises its own window from a notification click or a second launch
+      with no valid serial, so niri ignores it unless the flag above is set.
+      What the user gets: the window comes up on niri as it does elsewhere.
+      Needs a fresh activation token for each raise (the notification's
+      `activation-token` signal, or the second launch's own token passed
+      over the doorbell), tried on niri.
 - [ ] Check on the real screen, with a real claude: searching inside finds what a
       running session just wrote, a session started while the picker or library is
       open is searched, and the library narrowed to a project before it is grouped

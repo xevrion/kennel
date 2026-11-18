@@ -29,7 +29,10 @@ const META_LIMIT: u64 = 1024 * 1024;
 // which sets them again on the claude tabs it starts itself. An editor's
 // terminal names its window to claude (CLAUDE_CODE_SSE_PORT), which would
 // send every tab's diffs and selections to that window, and names itself
-// to the shell.
+// to the shell. The launcher's activation token (Wayland's
+// XDG_ACTIVATION_TOKEN, X11's DESKTOP_STARTUP_ID) was for kennel's own
+// window and is used up once it opens; a program in a tab that passed it on
+// would ask to come to the front with a stale one.
 const INHERITED: &[&str] = &[
     "TMUX",
     "TMUX_PANE",
@@ -47,10 +50,12 @@ const INHERITED: &[&str] = &[
     "CLAUDE_CODE_SESSION_ATTENDED",
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_CODE_SSE_PORT",
+    "DESKTOP_STARTUP_ID",
     "ENABLE_IDE_INTEGRATION",
     "KENNEL_TAB",
     "KENNEL_SOCKET",
     "TERMINAL_EMULATOR",
+    "XDG_ACTIVATION_TOKEN",
     "ZED_TERM",
 ];
 
@@ -1128,6 +1133,13 @@ mod tests {
         }
         for key in ["HOME", "PATH", "TERM", "COLORTERM", "GHOST"] {
             assert!(!inherited(key), "{key}");
+        }
+    }
+
+    #[test]
+    fn the_launchers_activation_token_never_reaches_a_tab() {
+        for key in ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"] {
+            assert!(inherited(key), "{key}");
         }
     }
 

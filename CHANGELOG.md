@@ -753,3 +753,5 @@ The first release. Everything below is new.
   the tab you just left as abandoned while you work in your editor. A locked screen counting
   as away on macOS is in testing. On Linux and Windows only keys and clicks in kennel count,
   as before.
+- Programs in a tab no longer get the activation token kennel was launched with
+  (`XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`), which was spent on kennel's own window.
