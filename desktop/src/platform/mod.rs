@@ -536,6 +536,38 @@ pub fn right_click(system: System, selected: bool) -> Console {
     }
 }
 
+// A key a program reads an image off the clipboard with: what to send, and
+// its name for the note a paste shows in other tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageKey {
+    pub bytes: &'static [u8],
+    pub name: &'static str,
+}
+
+const CTRL_V: ImageKey = ImageKey {
+    bytes: b"\x16",
+    name: "ctrl+v",
+};
+const ALT_V: ImageKey = ImageKey {
+    bytes: b"\x1bv",
+    name: "alt+v",
+};
+
+// The key a program presses to read an image off the clipboard itself,
+// sent when you paste one (TerminalView::paste), or None when it has none.
+// claude takes alt+v on Windows, where terminals keep ctrl+v for pasting
+// text, and ctrl+v elsewhere. codex takes ctrl+v on Linux and macOS; on
+// Windows ctrl+v reaches it too (kennel pastes with ctrl+shift+v there),
+// but whether codex reads an image on it there is not checked yet.
+pub fn image_paste_key(provider: kennel::provider::Provider, system: System) -> Option<ImageKey> {
+    use kennel::provider::Provider;
+    match (provider, system) {
+        (Provider::Claude, System::Windows) => Some(ALT_V),
+        (Provider::Claude | Provider::Codex, _) => Some(CTRL_V),
+        (Provider::Shell, _) => None,
+    }
+}
+
 // How claude's status line command names `kennel-desktop statusline`.
 // A build makes only its own system's, and the tests not always the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1414,6 +1446,19 @@ mod tests {
         for system in [System::Linux, System::Mac] {
             assert_eq!(right_click(system, true), Console::Program);
             assert_eq!(right_click(system, false), Console::Program);
+        }
+    }
+
+    #[test]
+    fn a_pasted_image_presses_the_key_the_agent_reads_images_with() {
+        use kennel::provider::Provider;
+        let key = |provider, system| image_paste_key(provider, system).map(|key| key.bytes);
+        assert_eq!(key(Provider::Claude, System::Mac), Some(&b"\x16"[..]));
+        assert_eq!(key(Provider::Claude, System::Linux), Some(&b"\x16"[..]));
+        assert_eq!(key(Provider::Claude, System::Windows), Some(&b"\x1bv"[..]));
+        for system in [System::Linux, System::Mac, System::Windows] {
+            assert_eq!(key(Provider::Codex, system), Some(&b"\x16"[..]));
+            assert_eq!(key(Provider::Shell, system), None);
         }
     }
 

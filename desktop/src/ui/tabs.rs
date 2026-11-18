@@ -189,6 +189,12 @@ impl Workspace {
         let window_active = self.window_active(cx);
         let tab = &mut self.kennel.tabs[index];
         let claude = tab.spec.provider == Provider::Claude && tab.spec.agent.is_none();
+        // Another agent CLI runs in a claude or codex tab without their keys.
+        let image_key = match tab.spec.agent {
+            None => crate::platform::image_paste_key(tab.spec.provider, crate::platform::SYSTEM)
+                .map(|key| key.bytes),
+            Some(_) => None,
+        };
         match spawned {
             Ok(view) => {
                 view.update(cx, |view, _| {
@@ -197,6 +203,7 @@ impl Workspace {
                     }
                     view.set_links(links);
                     view.set_indents(claude);
+                    view.set_image_key(image_key);
                 });
                 let id = tab.id;
                 // Not tied to the window: a tab goes on with it closed, and
@@ -338,6 +345,18 @@ impl Workspace {
             }
             TerminalEvent::Printed(watching) => self.watch_matched(id, watching.clone(), cx),
             TerminalEvent::Copy(copy) => self.program_copied(id, copy, cx),
+            TerminalEvent::ImageRefused => {
+                // kennel can't tell whether the program reads images itself,
+                // as several agent CLIs and a claude started from a shell do,
+                // so the note names claude's key and leaves it to you.
+                let key =
+                    crate::platform::image_paste_key(Provider::Claude, crate::platform::SYSTEM)
+                        .map_or("ctrl+v", |key| key.name);
+                let text = format!(
+                    "The clipboard holds only an image. If this program reads images itself, press {key}"
+                );
+                self.toast(text, false, cx);
+            }
         }
         // A task held back from the command line goes in at the first
         // status the agent reports itself (TerminalEvent::own_report).

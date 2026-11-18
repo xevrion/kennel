@@ -695,6 +695,10 @@ The first release. Everything below is new.
   is, never typed into a shell, so a name made to look like a command can't run one. On
   Windows, where it is typed, and for files dropped on a tab, the name is quoted the way
   that tab's shell reads quotes: fish, PowerShell and nushell each their own way.
+- Pasting a screenshot (`cmd+v` on a Mac) in a claude or codex tab attaches it: with only
+  an image on the clipboard, kennel presses the key the agent reads images with (`ctrl+v`,
+  or `alt+v` for claude on Windows; codex on Windows is in testing). In other tabs kennel
+  sends nothing, and a note says to press that key if the program reads images itself.
 - A first run that shows you around: a welcome that says how many Claude and Codex sessions
   kennel found on this computer and reopens the newest with `enter`, a getting started list
   at the bottom of the sidebar that ticks off the basic keys as you use them and then undo,

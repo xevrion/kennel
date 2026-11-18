@@ -155,6 +155,39 @@ pub enum TerminalEvent {
     // The program asked to put text on the clipboard (OSC 52). Whether it
     // goes there is the settings' call (ui/program_copy.rs).
     Copy(ProgramCopy),
+    // A paste found only an image, and kennel knows no key the program
+    // reads one with (a shell tab, or another agent CLI's).
+    ImageRefused,
+}
+
+// What a paste sends, from what the clipboard holds.
+#[derive(Debug, PartialEq, Eq)]
+enum Pasted {
+    Text(String),
+    // An image and no text: the program reads the image off the clipboard
+    // itself when it gets this key, as claude and codex do on ctrl+v. A
+    // terminal has no way to hand it the image's bytes.
+    Key(&'static [u8]),
+    Refused,
+    Nothing,
+}
+
+fn pasted(item: Option<&ClipboardItem>, image_key: Option<&'static [u8]>) -> Pasted {
+    let Some(item) = item else {
+        return Pasted::Nothing;
+    };
+    if let Some(text) = item.text() {
+        return Pasted::Text(text);
+    }
+    let image = item
+        .entries()
+        .iter()
+        .any(|entry| matches!(entry, ClipboardEntry::Image(_)));
+    match (image, image_key) {
+        (false, _) => Pasted::Nothing,
+        (true, Some(key)) => Pasted::Key(key),
+        (true, None) => Pasted::Refused,
+    }
 }
 
 impl TerminalEvent {
@@ -401,6 +434,7 @@ pub struct TerminalView {
     // Whether the program in the tab sets what it prints in by a few
     // columns (claude), which a copy leaves out.
     indents: bool,
+    image_key: Option<&'static [u8]>,
     // The size the program was told, and the wait before it hears a new
     // one, while one runs (see wait_for_child).
     child_size: ChildSize,
@@ -514,6 +548,7 @@ impl TerminalView {
             slow_redraw: None,
             quoting: Quoting::Posix,
             indents: false,
+            image_key: None,
             child_size: ChildSize::new(size),
             child_wait: None,
             watch: None,
@@ -543,6 +578,12 @@ impl TerminalView {
     // adds (kennel::text::clean_copy).
     pub fn set_indents(&mut self, indents: bool) {
         self.indents = indents;
+    }
+
+    // Set for a claude or codex tab: the key it reads a pasted image with
+    // (platform::image_paste_key).
+    pub fn set_image_key(&mut self, key: Option<&'static [u8]>) {
+        self.image_key = key;
     }
 
     // Dropped paths are quoted for `program`, when the one the tab started
@@ -1241,10 +1282,14 @@ impl TerminalView {
         self.paste_clipboard(cx);
     }
 
-    // An image-only clipboard has no text, and pastes nothing here.
+    // Text pastes; an image alone presses the key the agent reads one off
+    // the clipboard with, or says it can't (pasted).
     fn paste_clipboard(&mut self, cx: &mut Context<TerminalView>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.paste_text(&text, cx);
+        match pasted(cx.read_from_clipboard().as_ref(), self.image_key) {
+            Pasted::Text(text) => self.paste_text(&text, cx),
+            Pasted::Key(key) => self.typed(key.to_vec(), true, cx),
+            Pasted::Refused => cx.emit(TerminalEvent::ImageRefused),
+            Pasted::Nothing => {}
         }
     }
 
@@ -1568,12 +1613,26 @@ fn quote_cmd(path: &Path) -> Option<String> {
 mod tests {
     // Not super::*: gpui's own test attribute would come with it.
     use super::TerminalEvent as Event;
+    use super::{ClipboardItem, Image, ImageFormat, Pasted, pasted};
     use super::{
         Duration, HOLD_AT_MOST, HOLD_QUIET, Path, PathBuf, Quoting, System, Unsent, dropped,
         edits_prompt, ends_sync, filled_rows, hold_left, quote, unsent_after, unsent_heard,
     };
     use kennel::signs::Source;
     use kennel::term::{Activity, Colors, Rgb, Screen};
+
+    #[test]
+    fn an_image_only_clipboard_presses_the_agents_image_key() {
+        let image = ClipboardItem::from(Image::from_bytes(ImageFormat::Png, vec![1, 2, 3]));
+        assert_eq!(pasted(Some(&image), Some(b"\x16")), Pasted::Key(b"\x16"));
+        assert_eq!(pasted(Some(&image), None), Pasted::Refused);
+        let text = ClipboardItem::new_string("hi".into());
+        assert_eq!(
+            pasted(Some(&text), Some(b"\x16")),
+            Pasted::Text("hi".into())
+        );
+        assert_eq!(pasted(None, Some(b"\x16")), Pasted::Nothing);
+    }
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
