@@ -18,9 +18,13 @@ without logging out and in.
 ## Rules that never bend
 
 - A claude or codex tab never resumes its session under an account that
-  doesn't have it. Every way a tab's account can change (a move, a new
-  workspace account, deleting a workspace) either keeps the tab on its
-  account or asks first. A last check at launch catches anything else.
+  doesn't have it. Every way this design adds for a tab's account to change
+  (a move to another workspace, a new workspace account, deleting a
+  workspace) either keeps the tab on its account or asks first. The ways
+  that exist today and stay unguarded here (a folder's variables changing,
+  a folder deleted, a folder moved inside a workspace) are listed under
+  "What this leaves alone"; the last check at launch catches them and
+  anything else.
 - Every new field in tabs.json is optional with a default. A file without
   them loads unchanged, and a file that sets no workspace account is
   written exactly as before.
@@ -79,17 +83,35 @@ pub account: Option<String>,
 
 ### An older kennel reading a newer file
 
-An older kennel already forgets workspaces when it saves (see
-splits-and-workspaces.md). It forgets the workspace account with them, and
-until then it runs a workspace's loose tabs on kennel's own account.
+There are two kinds of older kennel, and both lose the workspace account
+for good the first time they save, not only until the newer kennel is back:
+
+- One from before workspaces already forgets workspaces when it saves (see
+  splits-and-workspaces.md), and the account with them.
+- One with workspaces but without this (today's `main`) keeps the
+  workspaces but drops `env` and `account` from each: `lenient_space`
+  (src/spaces.rs) reads only `id`, `name`, `columns` and `focus`, and the
+  next save writes only those.
+
+Either way it runs a workspace's loose tabs on kennel's own account from
+then on, and the newer kennel, started again, finds no account on the
+workspace either; it has to be set again by hand.
 
 What that costs, plainly: a claude tab of the Work workspace that sits in
 no folder would not find its transcript under `~/.claude`, and an older
 kennel starts `claude --session-id` there, an empty session with the same
 id. The work transcript is untouched, and the tab keeps its session id in
 tabs.json, so once the account is set again (on the workspace, or a folder)
-it resumes as before. No transcript, tab or session id is lost. The
-changelog says so in the same line as the one about workspaces.
+it resumes as before, provided nothing was done in the empty session. No
+transcript or tab is lost, but the session id is kept only that long: while
+the tab runs on the wrong account kennel follows its session as it
+changes (the lookups `Kennel::learn` in app.rs applies), so a `/clear`
+there, or anything else that gives the tab another session id, replaces
+the work session's id in tabs.json. The transcript stays on disk; the tab no longer
+points to it, and it has to be found in the library under the work account.
+The changelog says all of this in the same line as the one about
+workspaces: an older kennel forgets a workspace's account, and runs its
+loose tabs on kennel's own account until it is set again.
 
 Tabs in a folder that sets its own account are not affected at all: the
 folder's `env` is a field every older kennel knows.
@@ -245,9 +267,11 @@ session under the tab's account but does under another account kennel
 knows, the tab fails instead of starting an empty session with that id:
 "Its session is on the work account (~/.claude-work), and this tab now runs
 on default. Move it to a workspace or folder on work and press enter." It
-catches a hand-edited file, a folder whose variables changed under a
-sleeping tab, and anything this design missed. A session kennel finds under
-no account starts as it does today, since a new claude tab's id has no
+catches a hand-edited file, a file saved by an older kennel, a folder whose
+variables changed, a folder deleted or moved out of the folder that gave
+its tabs their account (for sleeping and running tabs alike, since a
+running one hits it when it next starts), and anything this design missed.
+A session kennel finds under no account starts as it does today, since a new claude tab's id has no
 transcript yet.
 
 ## Following the workspace
@@ -354,9 +378,19 @@ switcher. The only new key is `a` in the switcher, above.
 ## What this leaves alone
 
 - A folder's own environment dialog and its moves work as today.
-- Changing a folder's variables under sleeping tabs still doesn't ask; the
-  launch check now stops it from starting them empty. `keep_accounts` could
-  ask there too later; TODO.md gets that line.
+- Three things that change a tab's account today still don't ask, for
+  sleeping and running tabs alike:
+  - changing a folder's variables (`submit_env` saves through
+    `set_folder_env`);
+  - deleting a folder (`delete_folder_here`): its tabs, pinned ones too,
+    go to its parent or the top level and lose its variables;
+  - moving a folder inside its workspace (`place_folder`: "Take out",
+    up and down in the folder menu, dragging a folder onto or into
+    another), when that takes it out of or into a folder that sets the
+    variable. Only tab drops check today (`place_leaves_account`).
+  The launch check stops all three from starting a tab empty.
+  `keep_accounts` could ask there too later; TODO.md tracks it as "A tab
+  loses its chat when its folder's account changes under it".
 - Workspaces with no account look and behave exactly as today.
 
 ## Docs
@@ -372,8 +406,10 @@ switcher. The only new key is `a` in the switcher, above.
   kennel's own account (no session is lost).
 - PRIVACY.md: tabs.json keeps each workspace's environment and account
   name; why, log and usage read the accounts workspaces point to.
-- TODO.md: the entry is ticked with what was tested, and the follow-ups
-  above are added.
+- TODO.md: the entry is ticked with what was tested. Its follow-ups (the
+  launch check, if it isn't built with this; `keep_accounts` for a
+  folder's variables changing and for folder deletes and moves; a
+  `--workspace` flag if people ask) are already listed under it.
 
 ## Tests
 

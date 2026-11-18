@@ -371,15 +371,29 @@ commit once it lands and is tried on a real screen.
       row; nothing lifts, so no reordering, no drop on a folder, a
       workspace or a pane. A 2026-11-06 build dragged fine. Being fixed on
       `fix-tab-drag`; check folder rows and pane header drags too.
-- [ ] **A sleeping tab loses its chat when its folder's account changes**
-      (S, bug): changing a folder's CLAUDE_CONFIG_DIR or CODEX_HOME while
-      one of its tabs sleeps doesn't ask, and nothing guards it today
-      (`account_moves` covers only moving a tab). The tab wakes on the new
-      account, where its transcript isn't, so a claude tab starts an empty
-      session with the same id; the old chat stays on disk under the old
-      account. Fix: ask before the change, as a move does. The launch check
-      in `docs/design/workspace-accounts.md` ("The last check, at launch")
-      would also catch it, once built.
+- [ ] **A tab loses its chat when its folder's account changes under it**
+      (S, bug): three paths change a claude or codex tab's account without
+      asking, and nothing guards them today (`account_moves` and
+      `place_leaves_account` cover only moving tabs):
+      - changing a folder's CLAUDE_CONFIG_DIR or CODEX_HOME (`submit_env` in
+        `ui/forms.rs` saves through `set_folder_env` at once);
+      - deleting a folder (`delete_folder_here` in `app.rs`): its tabs, pinned
+        ones too, go to its parent or the top level and lose its variables,
+        and the menu (`Item::DeleteFolder` in `ui/menu.rs`) asks nothing;
+      - moving a folder (`place_folder` in `app.rs`) out of or into a folder
+        that sets the variable: "Take out" and up/down in the folder menu,
+        and dragging a folder onto or into another (`sidebar.rs`);
+      - all of these hit running tabs too, the next time they start, not
+        only sleeping ones.
+      The tab starts on the new account, where its transcript isn't, so a
+      claude tab starts an empty session with the same id; the old chat
+      stays on disk under the old account. While it runs there, a `/clear`
+      or anything else that gives it a new session id (`Kennel::learn`)
+      replaces the old session's id in tabs.json, and the tab no longer
+      points to its chat. Fix: ask before each of these, as a tab move does, and keep
+      the tabs on their account. The launch check in
+      `docs/design/workspace-accounts.md` ("The last check, at launch")
+      would also catch them, once built.
 - [ ] **The key sheet on a real screen** (S): its right column ran off the
       sheet with its keys cut off; 75bef98 lets both columns shrink. Look at
       it again in a window as wide as the sheet's limit and in a narrow one.
@@ -390,7 +404,18 @@ commit once it lands and is tried on a real screen.
       is the one shown first. Folders inside keep overriding it. Must keep
       every tabs.json loading unchanged and never move a tab off the
       account its session is on. Designed in
-      `docs/design/workspace-accounts.md`; nothing built yet.
+      `docs/design/workspace-accounts.md`; nothing built yet. A kennel with
+      workspaces but without this (today's `main`) drops a workspace's
+      `env` and `account` the next time it saves (`lenient_space` reads only
+      `id`, `name`, `columns` and `focus`), so the changelog line must say
+      so. Left for after it, from the design's "What this leaves alone":
+      - the launch check: a claude or codex tab whose session kennel finds
+        only under another account it knows fails instead of starting an
+        empty session;
+      - `keep_accounts` asking when a folder's variables change, when a
+        folder is deleted and when a folder moves inside a workspace (the
+        bug above);
+      - a `--workspace NAME` flag for `open`, only if people ask for it.
 - [ ] **The approved fixes from the persona reviews** (M): twelve branches
       (`critique-fix-1`, 3 to 10, 13 to 15) passed review but predate split
       view and conflict in 23 files; rebase and land them. `critique-fix-1`
