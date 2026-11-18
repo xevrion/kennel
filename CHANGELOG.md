@@ -667,11 +667,17 @@ The first release. Everything below is new.
   tabs, and the process responsible for it on macOS, its cgroup on Linux, the tab's job
   object on Windows). From a tab, `open` and `why --open` open nothing until you say yes in
   the window. The question names the tab by its processes and shows the whole task, the
-  name, the sidebar folder and its account, or the session's title from its transcript; it
-  starts on "Don't open", takes no yes and no move of the focus for its first second, and
-  `y` doesn't answer it; one question at a time, and none from a tab for a minute after you
-  said no. `quit` from a tab is refused, and a `quit` from anywhere, `--force` included, now
-  asks in the window while tabs run, held the same way, since a program can ask the system
+  name, the sidebar folder and its account, or the session's title from its transcript, and
+  under the task its size, saying so when part of it is below the box. A tab's request is
+  refused when its task has more than two blank lines in a row or a run of more than 40
+  spaces, when any field has a character that shows as nothing or turns text round (bidi
+  controls, zero-width characters, tags, variation selectors), and when a session is in a
+  folder that is neither kennel's own account nor a sidebar folder's. The question starts on
+  "Don't open", takes no yes and no move of the focus until it has been on screen for a
+  second and no key has gone down for a second, and `y` doesn't answer it; one question at
+  a time, and none from a tab for a minute after you said no. `quit` from a tab is refused,
+  and a `quit` from anywhere, `--force` included, now asks in the window while tabs run,
+  held the same way and not answered by `y` either, since a program can ask the system
   to start a command kennel can't tie to its tabs (`launchctl submit`, `systemd-run`, a
   scheduled task). Such a command can still open a tab without asking. A claude tab's usage
   reports count only for the running claude tab whose secret (`KENNEL_TAB_TOKEN`) they

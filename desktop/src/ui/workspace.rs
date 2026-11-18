@@ -349,7 +349,12 @@ impl Workspace {
         let workspace = cx.weak_entity();
         let keys_down = cx.intercept_keystrokes(move |event, _, cx| {
             let key = &event.keystroke.key;
-            let _ = workspace.update(cx, |this, _| this.wake_key.went_down(key));
+            let _ = workspace.update(cx, |this, _| {
+                this.wake_key.went_down(key);
+                if let Some(Overlay::Confirm(dialog)) = &mut this.overlay {
+                    dialog.key_down(Instant::now());
+                }
+            });
         });
         let closed = cx.on_window_closed(move |cx, id| {
             let _ = entity.update(cx, |this, cx| this.window_closed(id, cx));
@@ -1423,6 +1428,9 @@ impl Workspace {
                 this.pick_up_early_key(e, window, cx);
             }))
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+                if let Some(Overlay::Confirm(dialog)) = &mut this.overlay {
+                    dialog.pointer_down(Instant::now());
+                }
                 this.saw_input();
                 this.end_peek(cx);
             }))

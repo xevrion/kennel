@@ -1685,15 +1685,24 @@ Kept from the original PRD, so new ideas stay small:
       mark a caller (`platform::TAB_VARS`), the question names the tab by
       its processes, never the token, and shows the whole task, the name,
       the sidebar folder and its account, and a session's title from its
-      transcript; it takes no yes or focus move for its first second
-      (`confirm::HOLD`); a quit over the socket asks while tabs run,
+      transcript; it takes no yes or focus move until it has been drawn
+      and the keys have been quiet for a second (`confirm::HOLD`); a quit
+      over the socket asks while tabs run, is held the same way and takes
+      no `y` (`ConfirmDialog::is_from_outside`),
       `--force` included (`Quit::decide`), since `launchctl submit`,
       `systemd-run` or a scheduled task escape every check; tokens go when
       a run ends, and a report counts only for a running, bridged claude
-      tab on its started account. Tested on a Mac: unit tests of judge and
+      tab on its started account. After the second review: the task box
+      says the task's size and when some of it is below; a tab's request
+      is refused for more than two blank lines in a row, a run of more than
+      40 spaces, or a character that hides (bidi, zero-width, tags,
+      variation selectors) in any field (`Open::check_from_tab`,
+      `Resume::check_from_tab`), and for a session outside kennel's and the
+      sidebar folders' accounts (`callers::account_known`). Tested on a Mac: unit tests of judge and
       the wire, the requests end to end through the real socket, and the
       macOS lookup against a child process with a tab's variables. Still
-      to do: try the question (the task box, the hold) on a real screen;
+      to do: try the question (the task box and its "More below" line,
+      the hold reset by typing) on a real screen;
       compile and run the Linux and Windows lookups (`linux/ipc.rs`,
       `windows/ipc.rs`, `process::tab_holding`) with `scripts/check.sh
       --all`, and on Linux check a kennel started from the desktop gets a

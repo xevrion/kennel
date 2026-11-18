@@ -94,7 +94,13 @@ impl Workspace {
         let (tab, why) = {
             let workspace = this.read(cx);
             let tab = workspace.tab_that_asked(&asked.who, cx);
-            (tab, workspace.why_not_ask(tab))
+            let why = workspace.why_not_ask(tab).or_else(|| match &asked.asks {
+                Asks::Session(resume) if !account_known(&workspace.kennel, resume) => {
+                    Some(UNKNOWN_ACCOUNT)
+                }
+                _ => None,
+            });
+            (tab, why)
         };
         if let Some(why) = why {
             asked.answer(Err(why));
@@ -180,6 +186,22 @@ impl Workspace {
         })
         .detach();
     }
+}
+
+const UNKNOWN_ACCOUNT: &str = "kennel opens a session from a tab only from its own account's \
+     folder or a sidebar folder's";
+
+// Whether a session a tab asks for is in an account kennel opens sessions
+// on: its own, or one a sidebar folder starts tabs on. Only then do the
+// title the question shows (Resume::found_title) and the account it names
+// match what yes opens (Kennel::folder_for); a tab could otherwise write a
+// transcript with a harmless title in a folder of its own and have yes
+// resume one of your real sessions by the same id.
+fn account_known(kennel: &Kennel, resume: &Resume) -> bool {
+    let fits = |folder: Option<&str>| {
+        kennel.roots(folder).dir(resume.provider) == Some(resume.config.as_path())
+    };
+    fits(None) || kennel.folders.iter().any(|f| fits(Some(&f.id)))
 }
 
 // The question about a request from a tab. It says all the request would
@@ -288,7 +310,7 @@ mod tests {
     use kennel::state::TabSpec;
 
     // Not super::*: that brings in GPUI's own test attribute.
-    use super::{Kennel, words};
+    use super::{Kennel, account_known, words};
     use crate::doorbell::{Asks, Open, Resume};
 
     fn kennel() -> Kennel {
@@ -427,5 +449,44 @@ mod tests {
             "{}",
             q.body
         );
+    }
+
+    #[test]
+    fn a_session_from_a_tab_must_be_in_an_account_kennel_opens_on() {
+        let mut k = kennel();
+        let resume = Resume {
+            provider: Provider::Claude,
+            id: "2f0c9a4e-1b2d-4c3e-8f90-a1b2c3d4e5f6".into(),
+            title: String::new(),
+            config: "/home/me/.claude".into(),
+            dir: "/home/me/api".into(),
+        };
+        assert!(account_known(&k, &resume));
+        // A folder the tab wrote a transcript of its own in.
+        let made_up = Resume {
+            config: "/home/me/x".into(),
+            ..resume.clone()
+        };
+        assert!(!account_known(&k, &made_up));
+        // Codex's folder isn't claude's account.
+        let crossed = Resume {
+            config: "/home/me/.codex".into(),
+            ..resume.clone()
+        };
+        assert!(!account_known(&k, &crossed));
+        // A sidebar folder's account counts, once there is one.
+        let work = Resume {
+            config: "/home/me/.claude-work".into(),
+            ..resume
+        };
+        assert!(!account_known(&k, &work));
+        let id = k.folder_named("Work");
+        k.folders
+            .iter_mut()
+            .find(|f| f.id == id)
+            .unwrap()
+            .env
+            .insert("CLAUDE_CONFIG_DIR".into(), "/home/me/.claude-work".into());
+        assert!(account_known(&k, &work));
     }
 }

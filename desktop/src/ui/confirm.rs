@@ -18,21 +18,51 @@ use crate::keys;
 use crate::platform;
 
 // How long a question something else asked for (a program in a tab, or
-// `kennel-desktop quit`) takes no yes and no move of the focus after it
-// comes up. It takes the keyboard as it comes, so tab then enter typed into
-// a shell or another app a moment before would otherwise answer it; a
-// program in the focused tab sees those keys and can ring right after a tab.
+// `kennel-desktop quit`) takes no yes and no move of the focus, counted
+// from when it is first drawn and again from every key pressed while it is
+// up. It takes the keyboard as it comes, so tab then enter typed into a
+// shell or another app would otherwise answer it; a program in the focused
+// tab sees those keys and can ring right after a tab.
 pub const HOLD: Duration = Duration::from_secs(1);
 
 pub struct ConfirmDialog {
     pub kind: Confirm,
     // Enter answers whichever button has focus, and the ring shows which.
     yes_focused: bool,
-    // Until when yes and moving the focus do nothing (HOLD), for a question
-    // kennel didn't open for you.
-    held_until: Option<Instant>,
+    // Set for a question kennel didn't open for you: it takes no y key, and
+    // no yes or focus move while held.
+    hold: Option<Hold>,
     // What closing loses, worked out once since it reads the disk.
     loses: Loss,
+    // The quoted task's box, to tell whether part of it is out of sight.
+    quoted: ScrollHandle,
+}
+
+// A question asked from outside is held until it has been on screen for
+// HOLD and no key has gone down for HOLD. Each key and click is judged as
+// it goes down, against the keys before it (early), so the enter that
+// answers isn't counted against itself.
+#[derive(Clone, Copy, Default)]
+struct Hold {
+    drawn: Option<Instant>,
+    last_key: Option<Instant>,
+    // Whether the latest key or click came while held. Nothing has come
+    // yet at first, and nothing answers without one.
+    early: bool,
+}
+
+impl Hold {
+    fn new() -> Hold {
+        Hold {
+            early: true,
+            ..Hold::default()
+        }
+    }
+
+    fn held_at(&self, now: Instant) -> bool {
+        let within = |at: Instant| now < at + HOLD;
+        self.drawn.is_none_or(within) || self.last_key.is_some_and(within)
+    }
 }
 
 enum Loss {
@@ -79,25 +109,58 @@ impl ConfirmDialog {
             },
             _ => Loss::Nothing,
         };
-        let held_until = matches!(kind, Confirm::FromTab { .. }).then(|| Instant::now() + HOLD);
+        let hold = matches!(kind, Confirm::FromTab { .. }).then(Hold::new);
         ConfirmDialog {
             kind,
             yes_focused,
-            held_until,
+            hold,
             loses,
+            quoted: ScrollHandle::new(),
         }
     }
 
     // Asked for from outside the window: focus on no, and held (HOLD).
     pub fn asked(mut self) -> ConfirmDialog {
         self.yes_focused = false;
-        self.held_until = Some(Instant::now() + HOLD);
+        self.hold = Some(Hold::new());
         self
     }
 
-    // Whether the question takes a yes and focus moves yet.
+    // Asked for by something other than you, in a tab or outside kennel:
+    // the y key, which a prompt or a word typed elsewhere can end in,
+    // doesn't answer it.
+    pub fn is_from_outside(&self) -> bool {
+        self.hold.is_some()
+    }
+
+    // Whether the question takes a yes and focus moves yet: the key or
+    // click being handled came after the hold.
     pub fn settled(&self) -> bool {
-        self.held_until.is_none_or(|until| Instant::now() >= until)
+        self.hold.is_none_or(|hold| !hold.early)
+    }
+
+    // On screen: the hold counts from the first frame, not from when the
+    // window was asked to come up, which can take a while.
+    fn drawn(&mut self, now: Instant) {
+        if let Some(hold) = &mut self.hold {
+            hold.drawn.get_or_insert(now);
+        }
+    }
+
+    // A key went down while the question is up, ahead of what it is bound
+    // to: judged against the keys before it, then it starts the hold again.
+    pub fn key_down(&mut self, now: Instant) {
+        if let Some(hold) = &mut self.hold {
+            hold.early = hold.held_at(now);
+            hold.last_key = Some(now);
+        }
+    }
+
+    // A mouse button went down: judged, without starting the hold again.
+    pub fn pointer_down(&mut self, now: Instant) {
+        if let Some(hold) = &mut self.hold {
+            hold.early = hold.held_at(now);
+        }
     }
 
     pub fn focus_is_yes(&self) -> bool {
@@ -329,6 +392,21 @@ fn lands_on_yes(toward_first: bool, primary_first: bool) -> bool {
     toward_first == primary_first
 }
 
+// "1 line, 40 bytes", "12 lines, 3 KB": how much a quoted task holds, so a
+// box that shows only its start says there is more.
+fn size_of(text: &str) -> String {
+    let lines = text.split('\n').count();
+    let lines = match lines {
+        1 => "1 line".to_string(),
+        n => format!("{n} lines"),
+    };
+    let bytes = match text.len() {
+        1 => "1 byte".to_string(),
+        n => super::timeline::bytes(n as u64),
+    };
+    format!("{lines}, {bytes}")
+}
+
 fn reopens() -> String {
     let ways: Vec<String> = ["reopen-tab", "open-session"]
         .into_iter()
@@ -347,15 +425,17 @@ fn reopens() -> String {
 impl Workspace {
     pub(super) fn render_confirm(
         &mut self,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
-        let Some(Overlay::Confirm(dialog)) = &self.overlay else {
+        let Some(Overlay::Confirm(dialog)) = &mut self.overlay else {
             return Empty.into_any_element();
         };
+        dialog.drawn(Instant::now());
         let copy = dialog.wording(&self.kennel);
         let yes_focused = dialog.yes_focused;
+        let scroll = dialog.quoted.clone();
         // The dialog moves its own focus between the answers (yes_focused)
         // and enter answers from it, so neither button takes the keys
         // itself: two of them would show two rings and press the other.
@@ -375,10 +455,36 @@ impl Workspace {
         .tab_stop(false)
         .when(yes_focused, |el| el.child(focus_ring(R_SM, &t)))
         .on_click(cx.listener(|this, _, window, cx| this.choose(true, window, cx)));
-        // Every line as written, blank ones too, scrolled when long.
+        // Every line as written, blank ones too, scrolled when long, with
+        // its size under it and a word when some of it is out of sight. That
+        // is known once the box is laid out, so the first frame asks for one
+        // more.
+        let me = cx.entity_id();
+        let caption = copy.quoted.as_deref().map(|text| {
+            let below = scroll.max_offset().y + scroll.offset().y > px(1.);
+            if scroll.bounds().size.height <= px(0.) {
+                window.on_next_frame(move |_, cx| cx.notify(me));
+            }
+            let size = size_of(text);
+            let words = match below {
+                true => format!("{size}. More below: scroll to read it all."),
+                false => size,
+            };
+            div()
+                .mt(px(S6))
+                .typ(Type::Small)
+                .text_color(if below {
+                    t.text_primary
+                } else {
+                    t.text_secondary
+                })
+                .child(words)
+        });
         let quoted = copy.quoted.map(|text| {
             div()
                 .id("confirm-quoted")
+                .track_scroll(&scroll)
+                .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
                 .mt(px(S8))
                 .max_h(px(H_QUOTED))
                 .overflow_y_scroll()
@@ -398,6 +504,7 @@ impl Workspace {
         dialog_body(copy.title, None, &t)
             .child(prose(&copy.body, Type::Small, t.text_secondary, &t).mt(px(S6)))
             .children(quoted)
+            .children(caption)
             .child(dialog_footer().child(no).child(yes))
             .into_any_element()
     }
@@ -413,25 +520,36 @@ impl Workspace {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::{ConfirmDialog, Loss, lands_on_yes};
+    use super::{ConfirmDialog, HOLD, Loss, lands_on_yes, size_of};
     use crate::app::Confirm;
+
+    fn held_quit() -> ConfirmDialog {
+        ConfirmDialog {
+            kind: Confirm::Quit,
+            yes_focused: true,
+            hold: None,
+            loses: Loss::Nothing,
+            quoted: gpui_kit::ScrollHandle::new(),
+        }
+        .asked()
+    }
 
     #[test]
     fn a_held_question_takes_no_yes_and_no_focus_move_at_first() {
-        let mut dialog = ConfirmDialog {
-            kind: Confirm::Quit,
-            yes_focused: true,
-            held_until: None,
-            loses: Loss::Nothing,
-        }
-        .asked();
+        let mut dialog = held_quit();
         // Asked from outside: on no, and tab or right moves nothing yet.
         assert!(!dialog.focus_is_yes());
         assert!(!dialog.settled());
         assert!(!dialog.focus_last() && !dialog.focus_first());
         assert!(!dialog.focus_is_yes());
-        // Once the moment has passed, it answers like any question.
-        dialog.held_until = Some(Instant::now() - Duration::from_millis(1));
+        // Not drawn yet: however long it has been, a key is early.
+        dialog.key_down(Instant::now());
+        assert!(!dialog.settled());
+        // Drawn a while ago, with no key since: the next one answers.
+        let start = Instant::now();
+        let mut dialog = held_quit();
+        dialog.drawn(start);
+        dialog.key_down(start + HOLD);
         assert!(dialog.settled());
         assert!(dialog.focus_last() && dialog.focus_first());
         // A tab's request is held from the start, and your own questions
@@ -448,7 +566,51 @@ mod tests {
         let asks = crate::doorbell::Asks::Open(open);
         let from_tab = ConfirmDialog::new(Confirm::FromTab { asks, tab: None }, &kennel);
         assert!(!from_tab.settled() && !from_tab.focus_is_yes());
-        assert!(ConfirmDialog::new(Confirm::Quit, &kennel).settled());
+        assert!(from_tab.is_from_outside());
+        let own = ConfirmDialog::new(Confirm::Quit, &kennel);
+        assert!(own.settled() && !own.is_from_outside());
+    }
+
+    #[test]
+    fn a_quit_sent_from_outside_takes_no_y_key() {
+        // `kennel-desktop quit` opens a plain quit question, held and from
+        // outside, so Workspace::yes ignores y however long it has been up.
+        let start = Instant::now();
+        let mut dialog = held_quit();
+        dialog.drawn(start);
+        dialog.key_down(start + Duration::from_secs(60));
+        assert!(dialog.settled());
+        assert!(dialog.is_from_outside());
+    }
+
+    #[test]
+    fn typing_keeps_a_held_question_held_until_the_keys_stop() {
+        let start = Instant::now();
+        let mut dialog = held_quit();
+        dialog.drawn(start);
+        // Typed into a shell as it came up: tab, then enter after the hold
+        // counted from the drawing has run out, but under a second after
+        // the tab. Both early.
+        dialog.key_down(start + Duration::from_millis(900));
+        assert!(!dialog.settled());
+        assert!(!dialog.focus_last());
+        dialog.key_down(start + Duration::from_millis(1500));
+        assert!(!dialog.settled());
+        // A second of quiet, then a key: it answers.
+        dialog.key_down(start + Duration::from_millis(2600));
+        assert!(dialog.settled());
+        // A click is judged the same way but doesn't start the hold again.
+        dialog.pointer_down(start + Duration::from_millis(3000));
+        assert!(!dialog.settled());
+        dialog.pointer_down(start + Duration::from_millis(3700));
+        assert!(dialog.settled());
+    }
+
+    #[test]
+    fn a_quoted_task_says_how_much_it_holds() {
+        assert_eq!(size_of("x"), "1 line, 1 byte");
+        assert_eq!(size_of("fix\nthe typo"), "2 lines, 12 bytes");
+        assert_eq!(size_of(&"a\n".repeat(2048)), "2049 lines, 4 KB");
     }
 
     #[test]

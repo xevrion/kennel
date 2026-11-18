@@ -778,11 +778,12 @@ impl Workspace {
         }
     }
 
-    // A program's request is answered only by enter on the yes or a
-    // click, never the y key typed as the question came up.
+    // A question something other than you asked for (a program in a tab,
+    // or `kennel-desktop quit`) is answered only by enter on the yes or a
+    // click, never the y key, which a prompt typed into takes as an answer.
     pub(super) fn yes(&mut self, _: &Yes, window: &mut Window, cx: &mut Context<Workspace>) {
         if let Some(Overlay::Confirm(dialog)) = &self.overlay
-            && matches!(dialog.kind, Confirm::FromTab { .. })
+            && dialog.is_from_outside()
         {
             return;
         }
