@@ -468,11 +468,16 @@ fn wanted(index: &Index, spans: &[Span]) -> Option<Resume> {
 }
 
 // The account kennel's own environment names, and any second account a
-// folder in kennel points to, read from its tabs.json without changing it.
+// workspace or folder in kennel points to, read from its tabs.json without
+// changing it.
 pub(crate) fn accounts(home: &Path) -> Vec<Roots> {
-    let state = state::peek(&state::dir());
+    accounts_in(&state::dir(), home)
+}
+
+pub(crate) fn accounts_in(dir: &Path, home: &Path) -> Vec<Roots> {
+    let state = state::peek(dir);
     let tabs: Vec<_> = state.tabs.iter().collect();
-    folders::accounts(&state.folders, &tabs, home)
+    folders::accounts(&state.folders, &state.workspaces, &tabs, home)
 }
 
 // The session that made edit `edit`, as the doorbell opens it.

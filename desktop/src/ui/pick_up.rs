@@ -568,6 +568,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            ran_on: None,
         };
         let mut c = Closed::new(tab, None);
         c.at -= hours * 3600;

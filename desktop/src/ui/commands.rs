@@ -33,6 +33,7 @@ impl Workspace {
     // It starts where the active tab works, else in the default folder.
     pub(super) fn open_new_tab(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         self.new_tab_folder = None;
+        self.new_tab_space = None;
         let start = self
             .kennel
             .tab()
@@ -291,8 +292,15 @@ impl Workspace {
         }
     }
 
+    // In a workspace on another account it opens with that account's
+    // `acct:` typed, which its chip drops (Kennel::acct_word).
     pub(super) fn open_picker(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         let picker = Picker::new(window, cx);
+        if let Some(word) = self.kennel.acct_word() {
+            picker
+                .query
+                .update(cx, |query, cx| query.set_value(word, window, cx));
+        }
         self.open_overlay(Overlay::Picker(picker), window, cx);
         self.refilter(None, cx);
         self.scan(cx);
@@ -611,6 +619,7 @@ impl Workspace {
                 inbox.step(step, &listed, self.attention.unread())
             }
             Some(Overlay::Spaces(list)) => list.step(step, &self.kennel),
+            Some(Overlay::Accounts(list)) => list.step(step),
             // The theme cards take the arrow keys themselves.
             Some(Overlay::Settings(_)) => return cx.propagate(),
             _ => return,
@@ -666,6 +675,7 @@ impl Workspace {
             Some(Overlay::Watch(form)) => self.submit_watch(form, window, cx),
             Some(Overlay::Inbox(inbox)) => self.submit_inbox(inbox, window, cx),
             Some(Overlay::Spaces(list)) => self.submit_workspaces(list, window, cx),
+            Some(Overlay::Accounts(list)) => self.submit_accounts(list, window, cx),
             Some(Overlay::Library(library)) => self.submit_library(library, window, cx),
             Some(Overlay::Who(view)) => {
                 self.overlay = Some(Overlay::Who(view));
@@ -802,6 +812,12 @@ impl Workspace {
         let kind = dialog.kind.clone();
         self.overlay = Some(Overlay::Confirm(dialog));
         self.close_overlay(window, cx);
+        // Its "Keep it" can bring back the dialog it was asked from.
+        if let Confirm::LeaveAccount { tabs, change, .. } = kind {
+            self.answer_leave_account(tabs, change, yes, window, cx);
+            return;
+        }
+        self.parked_env = None;
         if !yes {
             return;
         }
@@ -830,21 +846,17 @@ impl Workspace {
             Confirm::RemoveWorktree { top, main } => self.remove_worktree(top, main, cx),
             Confirm::ClearCopies => self.clear_copies(cx),
             Confirm::DeleteSet(name) => self.delete_set(&name, cx),
-            Confirm::DeleteWorkspace(id) => self.delete_workspace(&id, window, cx),
+            Confirm::DeleteWorkspace(id, keep) => self.delete_workspace(&id, &keep, window, cx),
             Confirm::MoveFolderInstead { instead, to, .. } => {
                 self.move_instead(&instead, to, window, cx)
             }
-            Confirm::LeaveAccount {
-                tabs,
-                group,
-                before,
-                ..
-            } => {
-                if self.kennel.place_all(&tabs, group, before) {
-                    self.save(cx);
-                }
-                cx.notify();
-            }
+            Confirm::LeaveAccount { .. } => {}
+            Confirm::KeepAccounts {
+                space,
+                env,
+                account,
+                keeps,
+            } => self.set_space_env(&space, env, &account, &keeps, cx),
         }
     }
 }

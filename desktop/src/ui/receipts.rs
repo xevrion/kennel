@@ -37,7 +37,7 @@ impl Workspace {
             Some((
                 t.spec.provider,
                 session,
-                self.kennel.roots(t.spec.folder.as_deref()),
+                self.kennel.tab_roots(t),
                 self.kennel.hold(t.id),
             ))
         });

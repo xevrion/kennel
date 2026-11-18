@@ -27,9 +27,9 @@ use super::theme::{self, Tokens, UI_12};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{
     DeleteWorkspace, NewWorkspace, NextWorkspace, PickWorkspace, PrevWorkspace, RenameWorkspace,
-    ShowWorkspaces, WorkspaceDown, WorkspaceUp,
+    ShowWorkspaces, WorkspaceAccount, WorkspaceDown, WorkspaceUp,
 };
-use crate::app::{Confirm, Instead, Kennel, MoveAsked, SpaceCount, SpaceMove, SpaceTo};
+use crate::app::{Confirm, Instead, Keep, Kennel, MoveAsked, SpaceCount, SpaceMove, SpaceTo};
 
 pub const ICON: &str = "icons/layers.svg";
 const ROW: f32 = H_LIST_ROW;
@@ -148,6 +148,69 @@ pub(super) fn instead_words(
     instead: &Instead,
     to: &SpaceTo,
 ) -> (String, String, &'static str) {
+    if instead.vars.is_empty() {
+        return keep_move_words(kennel, asked, instead, to);
+    }
+    let (title, body, yes) = folder_move_words(kennel, asked, instead, to);
+    match instead.keep.is_empty() {
+        true => (title, body, yes),
+        false => {
+            let kept = super::accounts::keep_words(kennel, &instead.keep);
+            (title, format!("{body} {kept}"), yes)
+        }
+    }
+}
+
+// A move that takes no tab out of its folder's account but into a
+// workspace on another one: the tabs are kept on theirs.
+fn keep_move_words(
+    kennel: &Kennel,
+    asked: &MoveAsked,
+    instead: &Instead,
+    to: &SpaceTo,
+) -> (String, String, &'static str) {
+    let keeps = &instead.keep;
+    let name = |id: u64| kennel.by_id(id).map(|t| t.name()).unwrap_or_default();
+    let title = match asked {
+        MoveAsked::Tabs(tabs) => match tabs.as_slice() {
+            [one] => format!("Move “{}” with its account?", fit(&name(*one), 30)),
+            many => format!("Move these {} tabs with their accounts?", many.len()),
+        },
+        MoveAsked::Folder(id) => {
+            let folder = kennel.folder(id).map_or(String::new(), |f| f.name.clone());
+            format!("Move “{}” with its account?", fit(&folder, 30))
+        }
+    };
+    let space = match to {
+        SpaceTo::Id(id) => kennel.spaces.iter().position(|s| s.id == *id),
+        SpaceTo::New(_) => None,
+    };
+    let on = space
+        .and_then(|s| kennel.space_account_name(s))
+        .unwrap_or_else(|| kennel::folders::OWN_ACCOUNT.to_string());
+    let mut ids: Vec<u64> = keeps.iter().map(|k| k.tab).collect();
+    ids.dedup();
+    let (their, they, them) = match ids.len() {
+        1 => ("Its session is", "it", "it"),
+        _ => ("Their sessions are", "they", "them"),
+    };
+    let body = format!(
+        "{their} on {}, and {} runs tabs on {on}, where {they} would not find {them}. {} No \
+         tab closes.",
+        super::accounts::on_words(keeps),
+        fit(to_name(kennel, to), 24),
+        super::accounts::keep_words(kennel, keeps),
+    );
+    (title, body, "Move")
+}
+
+// The question before moving whole folders instead of what was asked.
+fn folder_move_words(
+    kennel: &Kennel,
+    asked: &MoveAsked,
+    instead: &Instead,
+    to: &SpaceTo,
+) -> (String, String, &'static str) {
     let (var, says) = vars_words(&instead.vars);
     let to = fit(to_name(kennel, to), 24);
     let folder_name = |id: &str| {
@@ -212,15 +275,19 @@ pub(super) fn instead_words(
     (title, body, yes)
 }
 
-// Whether every workspace's name fits the strip side by side, in design px.
-fn strip_fits(names: &[&str], width: f32) -> bool {
+// Whether every workspace's name fits the strip side by side, in design px,
+// with the person mark of each one on another account.
+fn strip_fits(names: &[(&str, bool)], width: f32) -> bool {
     if names.len() > STRIP_MAX {
         return false;
     }
     let room = width - 2. * STRIP_X - 2. * S2;
     let need: f32 = names
         .iter()
-        .map(|name| UI_12 * name.chars().count() as f32 + 2. * S10 + DOT + S6)
+        .map(|&(name, account)| {
+            let mark = if account { ICON_SM + S4 } else { 0. };
+            UI_12 * name.chars().count() as f32 + 2. * S10 + DOT + S6 + mark
+        })
         .sum::<f32>()
         + S2 * names.len().saturating_sub(1) as f32;
     need <= room
@@ -399,6 +466,17 @@ impl Workspace {
         }
     }
 
+    pub(super) fn workspace_account_key(
+        &mut self,
+        _: &WorkspaceAccount,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Some(space) = self.selected_space() {
+            self.open_space_accounts(space, window, cx);
+        }
+    }
+
     pub(super) fn delete_workspace_key(
         &mut self,
         _: &DeleteWorkspace,
@@ -491,7 +569,8 @@ impl Workspace {
             return;
         }
         if let Some(id) = self.kennel.spaces.get(space).map(|s| s.id.clone()) {
-            self.confirm(Confirm::DeleteWorkspace(id), window, cx);
+            let keep = self.kennel.delete_keeps(space);
+            self.confirm(Confirm::DeleteWorkspace(id, keep), window, cx);
         }
     }
 
@@ -499,6 +578,7 @@ impl Workspace {
     pub(super) fn delete_workspace(
         &mut self,
         id: &str,
+        keep: &[Keep],
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
@@ -510,6 +590,7 @@ impl Workspace {
         if !self.kennel.delete_workspace(space) {
             return;
         }
+        self.kennel.apply_keeps(keep);
         self.hand_focus(before, cx);
         self.save(cx);
         self.done(format!("Deleted {}. {said}", fit(&name, 24)), cx);
@@ -528,11 +609,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> String {
-        let instead = match folder {
-            Some(folder) => self.kennel.folder_instead(folder),
-            None => self.kennel.tabs_instead(tabs),
+        // A workspace one past the last stands for the one this makes.
+        let new = self.kennel.spaces.len();
+        let plan = match folder {
+            Some(folder) => self.kennel.plan_folder_move(folder, new),
+            None if !tabs.is_empty() => self.kennel.plan_tabs_move(tabs, new),
+            None => SpaceMove::Nothing,
         };
-        if let Some(instead) = instead {
+        if let SpaceMove::Ask(_, instead) = plan {
             let asked = match folder {
                 Some(folder) => MoveAsked::Folder(folder.to_string()),
                 None => MoveAsked::Tabs(tabs.to_vec()),
@@ -738,7 +822,12 @@ impl Workspace {
             return None;
         }
         let t = theme::tokens(cx).clone();
-        let names: Vec<&str> = self.kennel.spaces.iter().map(|s| s.name.as_str()).collect();
+        let accounts: Vec<Option<String>> = (0..self.kennel.spaces.len())
+            .map(|s| self.kennel.space_account_name(s))
+            .collect();
+        let names: Vec<(&str, bool)> = (self.kennel.spaces.iter().zip(&accounts))
+            .map(|(s, a)| (s.name.as_str(), a.is_some()))
+            .collect();
         let fits = strip_fits(&names, self.sidebar.width);
         let strip = div().flex().flex_none().px(px(STRIP_X)).pb(px(S6));
         if !fits {
@@ -757,32 +846,51 @@ impl Workspace {
         let segments = (self.kennel.spaces.iter().enumerate()).map(|(s, space)| {
             let count = counts[s];
             let dot = space_dot(count, &t);
-            let words = format!("{}: {}", space.name, count_words(count));
-            segment(
-                ("space", s),
-                space.name.clone(),
-                dot,
-                s == self.kennel.space,
-                &t,
-            )
-            .flex_1()
-            .min_w_0()
-            .tooltip(tooltip(words, None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
-            .drag_over::<DragTab>(move |s, _, _, _| s.bg(accent))
-            .on_drop(
-                cx.listener(move |this, _: &DragTab, window, cx| this.drop_on_space(s, window, cx)),
-            )
-            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                if !this.idle() {
-                    return;
-                }
-                if e.click_count() == 2 {
-                    this.ask_rename_workspace(s, window, cx);
-                } else {
-                    this.go_to_space(s, window, cx);
-                }
-            }))
+            let words = match &accounts[s] {
+                Some(account) => format!(
+                    "{}, on the {account} account ({}): {}",
+                    space.name,
+                    self.kennel.space_account_dirs(s),
+                    count_words(count)
+                ),
+                None => format!("{}: {}", space.name, count_words(count)),
+            };
+            let chosen = s == self.kennel.space;
+            let person = accounts[s].as_ref().map(|_| {
+                let color = if chosen { t.text_primary } else { t.text_muted };
+                icon(crate::assets::USER, ICON_SM, color)
+            });
+            let mark = match (person, dot) {
+                (None, dot) => dot,
+                (Some(person), dot) => Some(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(S4))
+                        .child(person)
+                        .children(dot)
+                        .into_any_element(),
+                ),
+            };
+            segment(("space", s), space.name.clone(), mark, chosen, &t)
+                .flex_1()
+                .min_w_0()
+                .tooltip(tooltip(words, None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .drag_over::<DragTab>(move |s, _, _, _| s.bg(accent))
+                .on_drop(cx.listener(move |this, _: &DragTab, window, cx| {
+                    this.drop_on_space(s, window, cx)
+                }))
+                .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                    if !this.idle() {
+                        return;
+                    }
+                    if e.click_count() == 2 {
+                        this.ask_rename_workspace(s, window, cx);
+                    } else {
+                        this.go_to_space(s, window, cx);
+                    }
+                }))
         });
         Some(
             strip
@@ -857,6 +965,7 @@ impl Workspace {
             hint("enter", "Go", &t),
             hint("n", "New", &t),
             hint("r", "Rename", &t),
+            hint("a", "Account", &t),
             hint("delete", "Delete", &t),
             hint("esc", "Close", &t),
         ]
@@ -962,7 +1071,19 @@ impl Workspace {
                             .typ(Type::Small)
                             .text_color(t.text_muted)
                             .child(count_words(count)),
-                    ),
+                    )
+                    .children(self.kennel.space_account_name(s).map(|name| {
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(px(S4))
+                            .typ(Type::Small)
+                            .text_color(t.text_muted)
+                            .child("·")
+                            .child(icon(crate::assets::USER, ICON_SM, t.text_muted))
+                            .child(fit(&name, 16))
+                    })),
             )
             .children(space_dot(count, t))
             .when(here, |el| {
@@ -982,6 +1103,15 @@ impl Workspace {
                     .invisible()
                     .when(selected, |el| el.visible())
                     .group_hover(group, |s| s.visible())
+                    .child(
+                        icon_button(("space-account", s), crate::assets::USER, "Account", t)
+                            .tooltip(tooltip("Account", Some("a")))
+                            .tooltip_show_delay(TOOLTIP_DELAY)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.open_space_accounts(s, window, cx);
+                            })),
+                    )
                     .child(
                         icon_button(("space-rename", s), crate::assets::PENCIL, "Rename", t)
                             .tooltip(tooltip("Rename", Some("r")))
@@ -1091,7 +1221,9 @@ fn space_dot(count: SpaceCount, t: &Tokens) -> Option<AnyElement> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SpaceCount, count_words, instead_words, strip_fits};
+    use super::{
+        DOT, S2, S6, S10, STRIP_X, SpaceCount, UI_12, count_words, instead_words, strip_fits,
+    };
     use crate::app::{Instead, Kennel, MoveAsked, SpaceTo};
 
     #[test]
@@ -1105,6 +1237,7 @@ mod tests {
             folders: vec![work.clone()],
             rest: vec![9],
             vars: vec!["CLAUDE_CONFIG_DIR"],
+            keep: Vec::new(),
         };
         let (title, body, yes) = instead_words(&k, &MoveAsked::Tabs(vec![1, 9]), &one, &to);
         assert_eq!(title, "Move these 2 tabs with their folder?");
@@ -1119,6 +1252,7 @@ mod tests {
             folders: vec![work, play.clone()],
             rest: Vec::new(),
             vars: vec!["CLAUDE_CONFIG_DIR", "CODEX_HOME"],
+            keep: Vec::new(),
         };
         let (title, body, yes) = instead_words(&k, &MoveAsked::Tabs(vec![1, 2]), &both, &to);
         assert_eq!(title, "Move these 2 tabs with their folders?");
@@ -1176,11 +1310,21 @@ mod tests {
 
     #[test]
     fn the_strip_shows_names_side_by_side_only_while_they_fit() {
-        assert!(strip_fits(&["Main", "Side"], 248.));
+        let plain = |names: &[&'static str]| -> Vec<(&'static str, bool)> {
+            names.iter().map(|&n| (n, false)).collect()
+        };
+        assert!(strip_fits(&plain(&["Main", "Side"]), 248.));
         assert!(!strip_fits(
-            &["Main", "A much longer name", "Another long one"],
+            &plain(&["Main", "A much longer name", "Another long one"]),
             248.
         ));
-        assert!(!strip_fits(&["a", "b", "c", "d", "e"], 600.));
+        assert!(!strip_fits(&plain(&["a", "b", "c", "d", "e"]), 600.));
+        // The person mark of a workspace on another account takes room too.
+        let room = 2. * STRIP_X + 2. * S2 + 2. * (UI_12 * 7. + 2. * S10 + DOT + S6) + S2;
+        assert!(strip_fits(&plain(&["Personal", "Company"]), room + UI_12));
+        assert!(!strip_fits(
+            &[("Personal", false), ("Company", true)],
+            room + UI_12
+        ));
     }
 }

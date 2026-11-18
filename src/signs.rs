@@ -877,6 +877,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            ran_on: None,
         };
         assert_eq!(Listen::of(&spec(Provider::Claude, None)), Listen::Reports);
         assert_eq!(Listen::of(&spec(Provider::Codex, None)), Listen::Reports);

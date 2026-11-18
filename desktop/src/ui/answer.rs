@@ -90,7 +90,7 @@ impl Workspace {
             self.toast(nothing(provider), false, cx);
             return;
         };
-        let roots = self.kennel.roots(tab.spec.folder.as_deref());
+        let roots = self.kennel.tab_roots(tab);
         let from = From::Tab(roots, session, self.kennel.hold(id), working);
         self.read_answer(provider, from, Vec::new(), cx);
     }
@@ -105,9 +105,7 @@ impl Workspace {
             .tabs
             .iter()
             .map(|t| (&t.spec, self.kennel.hold(t.id), own_turn(t, cx)));
-        let writers = writers(tabs, session.provider, |spec| {
-            self.kennel.roots(spec.folder.as_deref())
-        });
+        let writers = writers(tabs, session.provider, |spec| self.kennel.spec_roots(spec));
         let from = From::Session(session.clone());
         self.read_answer(session.provider, from, writers, cx);
     }
@@ -318,6 +316,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            ran_on: None,
         }
     }
 

@@ -59,7 +59,7 @@ impl ConfirmDialog {
             Confirm::Close(id) => match kennel.by_id(*id) {
                 Some(tab) if tab.spec.is_shell() => Loss::Shell,
                 Some(tab) if tab.spec.agent.is_some() => Loss::Agent,
-                Some(tab) if !tab.saved(&kennel.roots(tab.spec.folder.as_deref())) => Loss::Unsaved,
+                Some(tab) if !tab.saved(&kennel.tab_roots(tab)) => Loss::Unsaved,
                 _ => Loss::Nothing,
             },
             _ => Loss::Nothing,
@@ -205,8 +205,11 @@ impl ConfirmDialog {
                 no: "Keep it",
                 yes: "Delete set",
             },
-            Confirm::DeleteWorkspace(id) => {
-                let (name, body) = super::workspaces::delete_words(kennel, id);
+            Confirm::DeleteWorkspace(id, keep) => {
+                let (name, mut body) = super::workspaces::delete_words(kennel, id);
+                if !keep.is_empty() {
+                    body = format!("{body} {}", super::accounts::keep_words(kennel, keep));
+                }
                 Wording {
                     title: format!("Delete the workspace “{}”?", fit(&name, 30)),
                     body,
@@ -224,24 +227,24 @@ impl ConfirmDialog {
                     yes,
                 }
             }
-            Confirm::LeaveAccount { tabs, var, .. } => {
-                let title = match tabs.as_slice() {
-                    [one] => {
-                        let name = kennel.by_id(*one).map(|t| t.name()).unwrap_or_default();
-                        format!("Take “{}” out of its account?", fit(&name, 30))
-                    }
-                    _ => "Take these tabs out of their account?".to_string(),
-                };
+            Confirm::LeaveAccount { tabs, var, change } => {
+                let (title, body, yes) = super::accounts::leave_words(kennel, tabs, var, change);
                 Wording {
                     title,
-                    body: format!(
-                        "Its folder sets {var}, which says which account its session is \
-                         in. Out of it, the tab would look for its session under another \
-                         account and not find it. The session stays on disk, and moving \
-                         the tab back finds it again."
-                    ),
+                    body,
                     no: "Keep it",
-                    yes: "Move anyway",
+                    yes,
+                }
+            }
+            Confirm::KeepAccounts {
+                space, env, keeps, ..
+            } => {
+                let (title, body) = super::accounts::keep_accounts_words(kennel, space, env, keeps);
+                Wording {
+                    title,
+                    body,
+                    no: "Cancel",
+                    yes: "Change account",
                 }
             }
         }

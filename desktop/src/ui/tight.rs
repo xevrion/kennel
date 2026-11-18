@@ -323,6 +323,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            ran_on: None,
         };
         Tab::new(1, spec)
     }

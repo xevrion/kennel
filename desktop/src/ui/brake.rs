@@ -304,7 +304,7 @@ impl Workspace {
         if tab.spec.agent.is_some() {
             return None;
         }
-        let roots = self.kennel.roots(tab.spec.folder.as_deref());
+        let roots = self.kennel.tab_roots(tab);
         match tab.spec.provider {
             Provider::Claude => Some((Provider::Claude, roots.claude)),
             Provider::Codex => Some((Provider::Codex, roots.codex)),

@@ -12,6 +12,7 @@ use kennel::text::fit;
 
 use super::branches::Branches;
 use super::controls::{icon, key_text, popover_surface};
+use super::forms::EnvFor;
 use super::style::px;
 use super::style::{H_MENU_ITEM, ICON, ICON_SM, R_SM, S4, S8, Type, TypeExt, hairline};
 use super::tab_row::Renaming;
@@ -65,6 +66,8 @@ enum Item {
     RemoveWorktree,
     Close,
     NewTabHere,
+    // The account list for the folder (ui/accounts.rs).
+    Account,
     Environment,
     Fold,
     Unfold,
@@ -172,6 +175,7 @@ impl Item {
             Item::RemoveWorktree => "Remove worktree…".into(),
             Item::Close => "Close tab".into(),
             Item::NewTabHere => "New tab in this folder…".into(),
+            Item::Account => "Account…".into(),
             Item::Environment => "Folder environment…".into(),
             Item::Fold => "Collapse".into(),
             Item::Unfold => "Expand".into(),
@@ -221,9 +225,13 @@ impl Item {
             Item::Zoom(true) => "Show every pane".into(),
             Item::ClosePane => "Close pane".into(),
             Item::SpaceMenu => "Move to workspace".into(),
+            // One on another account says which.
             Item::SpaceTo(i) => {
                 let name = kennel.spaces.get(i).map_or("", |s| s.name.as_str());
-                fit(name, 24)
+                match kennel.space_account_name(i) {
+                    Some(account) => format!("{} · {}", fit(name, 24), fit(&account, 16)),
+                    None => fit(name, 24),
+                }
             }
             Item::SpaceNew if sub => "New workspace…".into(),
             Item::SpaceNew => "Move to a new workspace…".into(),
@@ -294,6 +302,7 @@ impl Item {
             Item::SaveSet => assets::LIST_CHECKS,
             Item::Close | Item::CloseTabs(_) => "icons/close.svg",
             Item::NewTabHere => "icons/plus.svg",
+            Item::Account => assets::USER,
             Item::Environment => "icons/settings-2.svg",
             Item::Fold => "icons/chevron-up.svg",
             Item::Unfold => "icons/chevron-down.svg",
@@ -654,6 +663,7 @@ fn folder_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     let mut entries = vec![
         Some((Item::Rename, true)),
         Some((Item::NewTabHere, true)),
+        Some((Item::Account, true)),
         Some((Item::Environment, true)),
         Some((fold, true)),
         Some((
@@ -1400,6 +1410,7 @@ impl Workspace {
         match item {
             Item::Rename => self.start_rename(Renaming::Folder(id), window, cx),
             Item::NewTabHere => self.open_new_tab_in(id, window, cx),
+            Item::Account => self.open_accounts(EnvFor::Folder(id), window, cx),
             Item::Environment => self.open_env(id, window, cx),
             Item::SaveSet => self.open_save_set(id, window, cx),
             Item::DeleteSet => {
@@ -1416,14 +1427,14 @@ impl Workspace {
             Item::FolderUp | Item::FolderDown => {
                 let at = self.kennel.folder_step(&id, item == Item::FolderDown);
                 if let Some(at) = at
-                    && self.kennel.place_folder(&id, &at)
+                    && self.place_folder_asking(id.clone(), at, window, cx)
                 {
                     self.save(cx);
                 }
             }
             Item::TakeOut => {
                 if let Some(at) = self.kennel.folder_out(&id)
-                    && self.kennel.place_folder(&id, &at)
+                    && self.place_folder_asking(id.clone(), at, window, cx)
                 {
                     self.save(cx);
                 }
@@ -1435,35 +1446,42 @@ impl Workspace {
                 }
             }
             Item::SpaceNew => self.ask_new_workspace(Vec::new(), Some(id), window, cx),
-            // Deleting a folder closes nothing, so it needs no question:
-            // what was in it stays where it was.
-            Item::DeleteFolder => {
-                let name = self.kennel.folders[index].name.clone();
-                let (held, pinned, inner) = self.kennel.delete_folder(&id);
-                self.save(cx);
-                let tabs = match (held, inner) {
-                    (0, 0) => String::new(),
-                    (1, 0) => ", its tab stays".into(),
-                    (n, 0) => format!(", its {n} tabs stay"),
-                    (0, 1) => ", the folder in it stays".into(),
-                    (0, f) => format!(", the {f} folders in it stay"),
-                    (n, f) => {
-                        let tabs = if n == 1 { "tab" } else { "tabs" };
-                        let folders = if f == 1 { "folder" } else { "folders" };
-                        format!(", its {n} {tabs} and {f} {folders} stay")
-                    }
-                };
-                // Pinned tabs drawn above it were in it too, and lose its
-                // settings without a sign.
-                let pins = match pinned {
-                    0 => String::new(),
-                    1 => ", 1 pinned tab leaves it".into(),
-                    n => format!(", {n} pinned tabs leave it"),
-                };
-                self.done(format!("Deleted {}{tabs}{pins}", fit(&name, 24)), cx);
-            }
+            // Deleting a folder closes nothing, so it asks only when a tab
+            // in it would look for its session under another account.
+            Item::DeleteFolder => self.ask_delete_folder(id, window, cx),
             _ => {}
         }
+        cx.notify();
+    }
+
+    // What was in the folder stays where it was.
+    pub(super) fn delete_folder_now(&mut self, id: &str, cx: &mut Context<Workspace>) {
+        let Some(index) = self.kennel.folder_index(id) else {
+            return;
+        };
+        let name = self.kennel.folders[index].name.clone();
+        let (held, pinned, inner) = self.kennel.delete_folder(id);
+        self.save(cx);
+        let tabs = match (held, inner) {
+            (0, 0) => String::new(),
+            (1, 0) => ", its tab stays".into(),
+            (n, 0) => format!(", its {n} tabs stay"),
+            (0, 1) => ", the folder in it stays".into(),
+            (0, f) => format!(", the {f} folders in it stay"),
+            (n, f) => {
+                let tabs = if n == 1 { "tab" } else { "tabs" };
+                let folders = if f == 1 { "folder" } else { "folders" };
+                format!(", its {n} {tabs} and {f} {folders} stay")
+            }
+        };
+        // Pinned tabs drawn above it were in it too, and lose its settings
+        // without a sign.
+        let pins = match pinned {
+            0 => String::new(),
+            1 => ", 1 pinned tab leaves it".into(),
+            n => format!(", {n} pinned tabs leave it"),
+        };
+        self.done(format!("Deleted {}{tabs}{pins}", fit(&name, 24)), cx);
         cx.notify();
     }
 
@@ -1471,7 +1489,7 @@ impl Workspace {
     // with the folder's variables in front.
     fn resume_command(&self, index: usize) -> String {
         let spec = &self.kennel.tabs[index].spec;
-        let vars = self.kennel.vars(spec.folder.as_deref());
+        let vars = self.kennel.vars(folders::Place::of(spec));
         let Ok((launch, _)) =
             launch::for_tab(spec, &self.kennel.agents, &vars, &self.kennel.home, false)
         else {
@@ -1989,6 +2007,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            ran_on: None,
         };
         kennel.insert(shell, None);
         let id = kennel.tabs[0].id;
@@ -2035,6 +2054,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            ran_on: None,
         };
         kennel.insert(shell.clone(), None);
         kennel.insert(shell.clone(), None);
@@ -2080,6 +2100,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            ran_on: None,
         };
         for s in [
             spec(Provider::Claude, None),

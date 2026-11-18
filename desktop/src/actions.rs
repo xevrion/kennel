@@ -43,8 +43,8 @@ pub const PICKER: &str = "Picker";
 // text field, so p is free to pick from them.
 pub const PICK_UP: &str = "PickUp";
 // The workspace switcher (ui/workspaces.rs), which has no text field, so a
-// digit picks a workspace, n makes one, r renames, delete deletes and
-// shift with an arrow moves one up or down the list.
+// digit picks a workspace, n makes one, r renames, a picks its account,
+// delete deletes and shift with an arrow moves one up or down the list.
 pub const SPACES: &str = "Spaces";
 
 gpui_kit::actions!(
@@ -119,6 +119,7 @@ gpui_kit::actions!(
         NewWorkspace,
         RenameWorkspace,
         DeleteWorkspace,
+        WorkspaceAccount,
         WorkspaceUp,
         WorkspaceDown,
     ]
@@ -203,6 +204,7 @@ fn fixed() -> Vec<KeyBinding> {
     keys.extend([
         KeyBinding::new("n", NewWorkspace, spaces),
         KeyBinding::new("r", RenameWorkspace, spaces),
+        KeyBinding::new("a", WorkspaceAccount, spaces),
         KeyBinding::new("delete", DeleteWorkspace, spaces),
         KeyBinding::new("backspace", DeleteWorkspace, spaces),
         KeyBinding::new("shift-up", WorkspaceUp, spaces),

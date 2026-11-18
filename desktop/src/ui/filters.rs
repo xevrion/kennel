@@ -218,6 +218,8 @@ impl Workspace {
             window.request_animation_frame();
         }
         let t = theme::tokens(cx).clone();
+        // The `acct:` the workspace typed says where it came from.
+        let typed = self.kennel.acct_word().map(|w| w.trim().to_string());
         let row = div()
             .flex()
             .flex_none()
@@ -236,12 +238,19 @@ impl Workspace {
                     (Tone::Neutral, format!("Drop {}", c.text))
                 };
                 let bad = c.bad;
+                let from_space = !bad && typed.as_deref() == Some(c.text.as_str());
                 let el = drop_badge(("filter-chip", i), c.text.clone(), label, tone, &t).on_click(
                     cx.listener(move |this, _, window, cx| this.drop_chip(owner, &c, window, cx)),
                 );
                 if bad {
                     el.tooltip(tooltip(
                         "kennel can't read this, so it filters nothing",
+                        None,
+                    ))
+                    .tooltip_show_delay(TOOLTIP_DELAY)
+                } else if from_space {
+                    el.tooltip(tooltip(
+                        "From the workspace. Click to see every account",
                         None,
                     ))
                     .tooltip_show_delay(TOOLTIP_DELAY)

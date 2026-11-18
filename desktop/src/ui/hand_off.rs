@@ -5,6 +5,7 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::Program;
+use kennel::folders::Place;
 use kennel::git::{self, Head};
 use kennel::handoff::{self, Account, Target};
 use kennel::launch::{self, Hold, Roots};
@@ -68,6 +69,16 @@ impl Places {
         match self.target() {
             Some(t) if *program == Program::Builtin(t.provider) => t.folder.clone(),
             _ => self.own.clone(),
+        }
+    }
+
+    // The workspace the new tab goes in loose, when the chosen place is a
+    // workspace's account; None leaves it to the folder, or the one on
+    // screen.
+    pub fn space_for(&self, program: &Program) -> Option<String> {
+        match self.target() {
+            Some(t) if *program == Program::Builtin(t.provider) => t.workspace.clone(),
+            _ => None,
         }
     }
 
@@ -158,8 +169,13 @@ impl Workspace {
             self.toast(text.into(), false, cx);
             return;
         }
-        let folder = self.kennel.folder_for(session, None);
-        let roots = self.kennel.roots(folder.as_deref()).at(&session.cwd);
+        let opening = self.kennel.place_for(session, None);
+        let place = Place {
+            folder: opening.folder.as_deref(),
+            space: opening.workspace.as_deref(),
+        };
+        let roots = self.kennel.roots(place).at(&session.cwd);
+        let folder = opening.folder;
         let tab = self.kennel.tabs.iter().find(|t| {
             t.spec.provider == session.provider && t.spec.session.as_ref() == Some(&session.id)
         });
@@ -180,7 +196,7 @@ impl Workspace {
         let tab = self.kennel.by_id(id)?;
         let session = tab.spec.session.clone()?;
         let folder = tab.spec.folder.clone();
-        let roots = self.kennel.roots(folder.as_deref()).at(&tab.spec.cwd);
+        let roots = self.kennel.tab_roots(tab);
         Some(Source {
             tab: Some(id),
             provider: tab.spec.provider,
@@ -288,27 +304,34 @@ impl Workspace {
         self.open_overlay(Overlay::NewTab(Box::new(dialog)), window, cx);
     }
 
-    // Every folder that sets claude's or codex's config folder is an
-    // account, in the sidebar's list order.
+    // Every workspace and folder that sets claude's or codex's config
+    // folder is an account: the workspaces first, in switcher order, then
+    // the folders in the sidebar's. One account shows once, as the
+    // workspace's when both have it.
     fn hand_off_targets(&self, source: &Source) -> Vec<Target> {
         let home = &self.kennel.home;
-        let accounts: Vec<Account> = self
-            .kennel
-            .folders
-            .iter()
-            .filter_map(|folder| {
-                let env = self.kennel.vars(Some(&folder.id));
-                let sets = |key: &str| env.iter().any(|(k, v)| k == key && !v.is_empty());
-                let roots = Roots::new(home, &env);
-                let account = Account {
-                    folder: folder.id.clone(),
-                    name: fit(&folder.name, 24),
-                    claude: sets("CLAUDE_CONFIG_DIR").then(|| roots.claude.clone()),
-                    codex: sets("CODEX_HOME").then(|| roots.codex.clone()),
-                };
-                (account.claude.is_some() || account.codex.is_some()).then_some(account)
-            })
-            .collect();
+        let own = Roots::new(home, &[]);
+        let account = |place: Place, name: &str, folder: Option<&str>, space: Option<&str>| {
+            let roots = self.kennel.roots(place);
+            let account = Account {
+                folder: folder.map(str::to_string),
+                workspace: space.map(str::to_string),
+                name: fit(name, 24),
+                claude: (roots.claude != own.claude).then(|| roots.claude.clone()),
+                codex: (roots.codex != own.codex).then(|| roots.codex.clone()),
+            };
+            (account.claude.is_some() || account.codex.is_some()).then_some(account)
+        };
+        let k = &self.kennel;
+        let spaces = (k.spaces.iter()).filter_map(|s| {
+            let name = k
+                .space_account_name_of(&s.id)
+                .unwrap_or_else(|| s.name.clone());
+            account(Place::loose(Some(&s.id)), &name, None, Some(&s.id))
+        });
+        let folders = (k.folders.iter())
+            .filter_map(|f| account(Place::at(Some(&f.id)), &f.name, Some(&f.id), None));
+        let accounts: Vec<Account> = spaces.chain(folders).collect();
         handoff::targets(
             source.provider,
             &source.roots,
@@ -324,7 +347,11 @@ impl Workspace {
         targets
             .iter()
             .map(|t| {
-                let vars = self.kennel.vars(t.folder.as_deref());
+                let place = Place {
+                    folder: t.folder.as_deref(),
+                    space: t.workspace.as_deref(),
+                };
+                let vars = self.kennel.vars(place);
                 (t.provider.label().to_string(), vars)
             })
             .collect()
@@ -407,7 +434,7 @@ impl Workspace {
             provider: Provider::Claude,
             session: None,
             transcript: None,
-            roots: self.kennel.roots(folder.as_deref()).at(&cwd),
+            roots: self.kennel.tab_roots(tab),
             cwd: cwd.clone(),
             folder,
             hold: Hold::default(),
@@ -566,7 +593,8 @@ mod tests {
 
     fn account(id: &str, claude: &str) -> Account {
         Account {
-            folder: id.into(),
+            folder: Some(id.into()),
+            workspace: None,
             name: id.into(),
             claude: Some(PathBuf::from(claude)),
             codex: None,

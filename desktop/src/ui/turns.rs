@@ -97,7 +97,7 @@ impl Workspace {
             self.announce(id, News::Waiting, cx);
             return;
         };
-        let roots = self.kennel.roots(tab.spec.folder.as_deref());
+        let roots = self.kennel.tab_roots(tab);
         let (cwd, home, since) = (tab.spec.cwd.clone(), self.kennel.home.clone(), tab.changed);
         let hold = self.kennel.hold(id);
         let task = cx.spawn(async move |this, cx| {
@@ -187,7 +187,7 @@ impl Workspace {
                         && t.spec.provider == turn.provider
                         && t.spec.session.as_deref() == Some(turn.session.as_str())
                 })?;
-                let roots = self.kennel.roots(tab.spec.folder.as_deref());
+                let roots = self.kennel.tab_roots(tab);
                 let hold = self.kennel.hold(tab.id);
                 Some((tab.id, roots, hold, turn, tab.spec.cwd.clone()))
             })

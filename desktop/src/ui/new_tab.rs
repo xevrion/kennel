@@ -8,6 +8,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::{self, Agent, Program};
+use kennel::folders::Place;
 use kennel::git::{self, Checkout, Head};
 use kennel::paths::{self, expand_home, tilde};
 use kennel::platform;
@@ -872,6 +873,7 @@ impl Workspace {
             // kennel's own, whichever folder the active tab is in.
             if let Some(handoff) = &dialog.handoff {
                 self.new_tab_folder = handoff.places.folder_for(&dialog.program);
+                self.new_tab_space = handoff.places.space_for(&dialog.program);
                 self.new_tab_exact = true;
             }
             if dialog.worktree {
@@ -1440,7 +1442,11 @@ impl Workspace {
             return None;
         }
         let folder = self.next_tab_folder();
-        let label = self.kennel.account_label(folder.as_deref(), provider)?;
+        let place = Place {
+            folder: folder.as_deref(),
+            ..self.kennel.loose_here()
+        };
+        let label = self.kennel.account_label(place, provider)?;
         let dir = tilde(&label.dir, home);
         Some(
             div()

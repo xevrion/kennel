@@ -251,13 +251,19 @@ pub fn from_folder(state: &State, folder_id: &str, home: &Path) -> Set {
     }
 }
 
-// The folder's own variables over the ones of the folders it sits in, as
-// typed, so a ~ stays a ~ for whoever opens the set.
+// The environment the folder's tabs start with, as typed, so a ~ stays a ~
+// for whoever opens the set: its workspace's variables, then those of the
+// folders it sits in, then its own. A set saved in a workspace on another
+// account opens on that account anywhere.
 fn folder_env(state: &State, folder_id: &str) -> BTreeMap<String, String> {
     let Some(index) = state.folders.iter().position(|f| f.id == folder_id) else {
         return BTreeMap::new();
     };
     let mut env = BTreeMap::new();
+    let space = crate::spaces::folder_space(&state.workspaces, &state.folders, index);
+    if let Some(space) = state.workspaces.get(space) {
+        env.extend(space.env.clone());
+    }
     for i in crate::folders::ancestry(&state.folders, index)
         .into_iter()
         .rev()
@@ -329,6 +335,7 @@ pub fn open(set: &Set, base: &Path) -> Result<Vec<TabSpec>, String> {
                 not_run: None,
                 workspace: None,
                 pane: None,
+                ran_on: None,
             })
         })
         .collect()
@@ -409,6 +416,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            ran_on: None,
         }
     }
 
@@ -454,6 +462,33 @@ mod tests {
         assert_eq!(set.tabs[0].brake, Some(40));
         assert!(set.tabs[1].pinned);
         assert_eq!(set.tabs[2].provider, Provider::Shell);
+    }
+
+    #[test]
+    fn a_set_keeps_the_environment_of_its_folders_workspace() {
+        let mut state = api_state();
+        let mut work = crate::spaces::Space::new("Work");
+        work.env.insert("CODEX_HOME".into(), "~/.codex-work".into());
+        work.env
+            .insert("CLAUDE_CONFIG_DIR".into(), "~/.claude-outer".into());
+        state.folders[0].workspace = Some(work.id.clone());
+        state.workspaces = vec![crate::spaces::Space::main(), work];
+        let set = from_folder(&state, "f1", Path::new("/home/me"));
+        // The workspace's come along, and the folder's own win.
+        assert_eq!(set.env["CODEX_HOME"], "~/.codex-work");
+        assert_eq!(set.env["CLAUDE_CONFIG_DIR"], "~/.claude-work");
+        // A folder set back to kennel's own keeps the empty variable, so the
+        // set opens on the default account anywhere.
+        state.folders[0]
+            .env
+            .insert("CODEX_HOME".into(), String::new());
+        let set = from_folder(&state, "f1", Path::new("/home/me"));
+        assert_eq!(set.env["CODEX_HOME"], "");
+        // In the first workspace with nothing set, only the folder's.
+        state.folders[0].workspace = None;
+        let set = from_folder(&state, "f1", Path::new("/home/me"));
+        assert!(!set.env.contains_key("CODEX_HOME") || set.env["CODEX_HOME"].is_empty());
+        assert_eq!(set.env.len(), 2);
     }
 
     #[test]

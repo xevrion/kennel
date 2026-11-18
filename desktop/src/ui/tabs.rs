@@ -667,6 +667,7 @@ impl Workspace {
             Program::Builtin(provider) => (provider, None),
             Program::Agent(name) => (Provider::Shell, Some(name)),
         };
+        let workspace = self.new_tab_space.take();
         let spec = TabSpec {
             name: None,
             cwd,
@@ -681,8 +682,9 @@ impl Workspace {
             brake: None,
             forked_from: None,
             not_run: None,
-            workspace: None,
+            workspace,
             pane: None,
+            ran_on: None,
         };
         self.add(spec, window, cx);
     }
@@ -769,12 +771,13 @@ impl Workspace {
         }
         let first = self.kennel.tabs.is_empty();
         let wanted = self.new_folder_for_tab();
+        let opening = self.kennel.place_for(session, wanted);
         let spec = TabSpec {
             name: None,
             cwd: session.cwd.clone(),
             provider: session.provider,
             session: Some(session.id.clone()),
-            folder: self.kennel.folder_for(session, wanted),
+            folder: opening.folder,
             above: None,
             agent: None,
             note: None,
@@ -783,8 +786,9 @@ impl Workspace {
             brake: None,
             forked_from: None,
             not_run: None,
-            workspace: None,
+            workspace: opening.workspace,
             pane: None,
+            ran_on: None,
         };
         self.report_blur(cx);
         let listed = self.kennel.closed.len();
@@ -1083,6 +1087,7 @@ pub(super) fn opened(open: Open, program: Program, folder: Option<String>) -> Op
         not_run: None,
         workspace: None,
         pane: None,
+        ran_on: None,
     };
     let first_prompt = launch::takes_task(&spec);
     Opened {
@@ -1259,6 +1264,7 @@ mod tests {
                 }),
                 workspace: None,
                 pane: None,
+                ran_on: None,
             },
         );
         tab.status = holding(Instant::now());
@@ -1502,6 +1508,7 @@ mod tests {
             not_run: None,
             workspace: None,
             pane: None,
+            ran_on: None,
         };
         let a = k.insert(spec("a"), None);
         let a_id = k.tabs[a].id;

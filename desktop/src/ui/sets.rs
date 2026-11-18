@@ -3,8 +3,10 @@ use std::path::{Path, PathBuf};
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use kennel::folders::Place;
 use kennel::launch;
 use kennel::paths::tilde;
+use kennel::provider::Provider;
 use kennel::sets::{self, Set};
 use kennel::text::fit;
 
@@ -360,12 +362,19 @@ impl Workspace {
                 } else {
                     format!("Its {n} tabs")
                 };
+                // A folder on another account says which, since the set
+                // opens on it anywhere.
+                let account = [Provider::Claude, Provider::Codex]
+                    .into_iter()
+                    .find_map(|p| self.kennel.account_label(Place::at(Some(folder)), p))
+                    .filter(|l| !l.own)
+                    .map_or(String::new(), |l| format!(", on the {} account", l.name));
                 (
                     "Save tabs as a set".to_string(),
                     format!(
-                        "{tabs}, with their names, notes and brakes and the folder's \
-                         environment. The new tab dialog opens them again in any folder, \
-                         each with a new session."
+                        "{tabs}, with their names, notes and brakes and the environment \
+                         they start with{account}. The new tab dialog opens them again in \
+                         any folder, each with a new session."
                     ),
                     "Save set",
                     "Cancel",
