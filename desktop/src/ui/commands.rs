@@ -562,6 +562,23 @@ impl Workspace {
         self.open_overlay(Overlay::Confirm(dialog), window, cx);
     }
 
+    // The quit question for `kennel-desktop quit`, which anything running as
+    // you can send: it starts on "Stay" and is held like a tab's request,
+    // so a key typed as it comes up doesn't quit every tab.
+    pub(super) fn quit_asked(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Confirm(dialog)) = &self.overlay
+            && matches!(dialog.kind, Confirm::Quit)
+        {
+            return;
+        }
+        if self.kennel.running_count() == 0 {
+            cx.quit();
+            return;
+        }
+        let dialog = ConfirmDialog::new(Confirm::Quit, &self.kennel).asked();
+        self.open_overlay(Overlay::Confirm(dialog), window, cx);
+    }
+
     // Moving through lists and dialogs. Each overlay decides what the keys
     // mean; the inline rename only needs submit and cancel.
     pub(super) fn up(&mut self, _: &Up, _: &mut Window, cx: &mut Context<Workspace>) {
@@ -740,10 +757,7 @@ impl Workspace {
     // Left: the confirm's button drawn first, or out of a menu's submenu.
     pub(super) fn prev(&mut self, _: &Prev, _: &mut Window, cx: &mut Context<Workspace>) {
         let changed = match &mut self.overlay {
-            Some(Overlay::Confirm(dialog)) => {
-                dialog.focus_first();
-                true
-            }
+            Some(Overlay::Confirm(dialog)) => dialog.focus_first(),
             Some(Overlay::Menu(menu)) => menu.close_sub(),
             _ => false,
         };
@@ -755,10 +769,7 @@ impl Workspace {
     // Right: the confirm's button drawn last, or into "move to" in a menu.
     pub(super) fn next(&mut self, _: &Next, _: &mut Window, cx: &mut Context<Workspace>) {
         let changed = match &mut self.overlay {
-            Some(Overlay::Confirm(dialog)) => {
-                dialog.focus_last();
-                true
-            }
+            Some(Overlay::Confirm(dialog)) => dialog.focus_last(),
             Some(Overlay::Menu(menu)) => menu.open_sub_on_key(&self.kennel, &self.branches),
             _ => false,
         };
@@ -767,7 +778,15 @@ impl Workspace {
         }
     }
 
+    // A question something other than you asked for (a program in a tab,
+    // or `kennel-desktop quit`) is answered only by enter on the yes or a
+    // click, never the y key, which a prompt typed into takes as an answer.
     pub(super) fn yes(&mut self, _: &Yes, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Confirm(dialog)) = &self.overlay
+            && dialog.is_from_outside()
+        {
+            return;
+        }
         if let Some(Overlay::Confirm(dialog)) = self.overlay.take() {
             self.answer(dialog, true, window, cx);
         }
@@ -798,10 +817,20 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        // A yes in the moment after a held question came up is a key or a
+        // click meant for something else: the question stays.
+        if yes && !dialog.settled() {
+            self.overlay = Some(Overlay::Confirm(dialog));
+            return;
+        }
         // Back in its place for a moment, so it fades out like any dialog.
         let kind = dialog.kind.clone();
         self.overlay = Some(Overlay::Confirm(dialog));
         self.close_overlay(window, cx);
+        if let Confirm::FromTab { asks, tab } = kind {
+            self.answered_tab(asks, tab, yes, window, cx);
+            return;
+        }
         if !yes {
             return;
         }
@@ -848,6 +877,7 @@ impl Workspace {
                 cx.notify();
             }
             Confirm::DeleteFolder(id) => self.delete_folder(&id, cx),
+            Confirm::FromTab { .. } => {}
         }
     }
 }

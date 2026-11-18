@@ -123,6 +123,20 @@ users already. In it:
   enter, and is kept only as a task typed in the new tab dialog is (see `tabs.json`). To
   check an agent's name before it asks, `open --agent` reads `agents.json` and changes
   nothing in it.
+  To tell you from a program in one of its tabs, kennel asks the system about the process
+  that asked it to open a tab or a session or to quit: its parents, the four variables
+  kennel sets on its tabs (`KENNEL`, `KENNEL_TAB`, `KENNEL_SOCKET`, `KENNEL_TAB_TOKEN`) if
+  its environment has them (nothing else of it), and on macOS the process responsible for
+  it, on Linux its cgroup, on Windows whether a tab's job object holds it. It keeps none of
+  it once it has answered. A request from a tab opens nothing until you say yes in the
+  window, and a quit from a tab is refused. For a session asked for this way, kennel reads
+  its transcript's title to show in the question.
+- A secret for each run of each tab, `KENNEL_TAB_TOKEN`, made from random bytes when the
+  tab starts and kept in memory and in that tab's environment only, never on disk, and
+  forgotten when the run ends. A claude tab's status line sends it with its usage report,
+  and kennel counts the report only for that tab, on the account it started it on. It is
+  not hidden from your own programs: any program running as you can read a tab's
+  environment, this secret included.
 
 Delete the folder and kennel starts fresh. Closing a tab never deletes a transcript: those
 belong to Claude and Codex.

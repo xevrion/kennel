@@ -235,6 +235,18 @@ struct Started {
 }
 
 impl Tab {
+    // As if kennel had started this run on the account in `dir`.
+    #[cfg(test)]
+    pub fn started_on_for_test(&mut self, dir: PathBuf) {
+        self.account = Some(Started { dir, name: None });
+    }
+
+    // The claude or codex folder this run was started on, which says its
+    // account.
+    pub fn started_on(&self) -> Option<&Path> {
+        self.account.as_ref().map(|started| started.dir.as_path())
+    }
+
     pub fn new(id: u64, spec: TabSpec) -> Tab {
         Tab {
             id,
@@ -447,6 +459,12 @@ pub enum Confirm {
     // A folder whose tabs would move to another claude or codex account
     // than their sessions are under (Kennel::leaving_if_deleted), by its id.
     DeleteFolder(String),
+    // A program in a tab, by its id where kennel knows which, asked the
+    // doorbell to open a tab or a session (ui/callers.rs).
+    FromTab {
+        asks: crate::doorbell::Asks,
+        tab: Option<u64>,
+    },
 }
 
 // What was asked to move to another workspace: tabs, or a folder, by id.
@@ -1439,14 +1457,19 @@ impl Kennel {
     // script can name a folder before it exists. The first of two with the
     // same name, as the sidebar shows them.
     pub fn folder_named(&mut self, name: &str) -> String {
+        match self.find_folder(name) {
+            Some(id) => id.to_string(),
+            None => self.new_folder(name.trim()),
+        }
+    }
+
+    // The id of the folder folder_named would pick, without making one.
+    pub fn find_folder(&self, name: &str) -> Option<&str> {
         let name = name.trim();
         let lower = name.to_lowercase();
         let found = (self.folders.iter().find(|f| f.name == name))
             .or_else(|| self.folders.iter().find(|f| f.name.to_lowercase() == lower));
-        match found {
-            Some(folder) => folder.id.clone(),
-            None => self.new_folder(name),
-        }
+        found.map(|folder| folder.id.as_str())
     }
 
     // A new, empty folder at the end of the folders; returns its id.

@@ -444,7 +444,7 @@ fn refused(answer: Answer) -> ExitCode {
             "kennel-desktop: kennel is not running, or it is kennel's old terminal UI, \
              which does not answer"
         ),
-        Answer::Silent | Answer::Done | Answer::Quit(_) => {
+        Answer::Silent | Answer::Done | Answer::AsksYou | Answer::Quit(_) => {
             eprintln!("kennel-desktop: kennel did not answer in time")
         }
     }

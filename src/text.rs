@@ -6,6 +6,12 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::{paths, platform};
 
+// A character that draws in no column of its own: a combining mark, which
+// draws on the one before it, or one that draws nothing at all.
+pub fn takes_no_room(c: char) -> bool {
+    c.width() == Some(0)
+}
+
 pub fn fit(text: &str, width: usize) -> String {
     if text.width() <= width {
         return text.to_string();
@@ -1673,6 +1679,16 @@ mod tests {
         assert_eq!(fit("你好世界", 5), "你好…");
         assert_eq!(fit("abc", 0), "");
         assert_eq!(fit("abc", 1), "…");
+    }
+
+    #[test]
+    fn marks_take_no_room_and_letters_do() {
+        for mark in ['\u{301}', '\u{316}', '\u{338}', '\u{20DD}', '\u{200B}'] {
+            assert!(takes_no_room(mark), "{mark:?}");
+        }
+        for letter in ['e', '你', ' ', '✓'] {
+            assert!(!takes_no_room(letter), "{letter:?}");
+        }
     }
 
     #[test]

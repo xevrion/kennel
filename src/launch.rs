@@ -25,8 +25,8 @@ const META_LIMIT: u64 = 1024 * 1024;
 // Markers that describe the terminal or agent session kennel was started from,
 // not the pane a tab runs in. Claude stops saving its transcript when it sees
 // CLAUDE_CODE_CHILD_SESSION, which would make the tab impossible to resume.
-// KENNEL_TAB and KENNEL_SOCKET name the tab of an outer kennel desktop,
-// which sets them again on the claude tabs it starts itself. An editor's
+// KENNEL_TAB, KENNEL_TAB_TOKEN and KENNEL_SOCKET name the tab of an outer
+// kennel desktop, which sets them again on the tabs it starts itself. An editor's
 // terminal names its window to claude (CLAUDE_CODE_SSE_PORT), which would
 // send every tab's diffs and selections to that window, and names itself
 // to the shell. The launcher's activation token (Wayland's
@@ -53,6 +53,7 @@ const INHERITED: &[&str] = &[
     "DESKTOP_STARTUP_ID",
     "ENABLE_IDE_INTEGRATION",
     "KENNEL_TAB",
+    "KENNEL_TAB_TOKEN",
     "KENNEL_SOCKET",
     "TERMINAL_EMULATOR",
     "XDG_ACTIVATION_TOKEN",
