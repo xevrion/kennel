@@ -17,7 +17,8 @@ The first release. Everything below is new.
   each changed with its diffs, "Keep this one" cherry-picks the commits your checkout doesn't have
   yet and applies its uncommitted changes there (or leaves it exactly as it was when that can't be
   done), once per race, and the other worktrees can be removed, never with uncommitted work in
-  them.
+  them. A keep never writes over a file your checkout ignores, and a lane on another account is
+  offered only when it would start with none of the race place's other variables.
 - Once a folder points claude or codex at another account (`CLAUDE_CONFIG_DIR` or
   `CODEX_HOME` in its environment), a tab's row says which account it is on, the pane header
   says it for every claude and codex tab ("default" for kennel's own), and the new tab

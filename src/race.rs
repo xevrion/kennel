@@ -252,7 +252,14 @@ pub struct Refused {
 // the lane it was about.
 pub fn make(home: &Path, base: &str, lanes: &[(String, PathBuf)]) -> Result<(), Refused> {
     for (i, (branch, path)) in lanes.iter().enumerate() {
+        // git makes the branch before the folder, so a folder it can't
+        // make leaves a branch behind: that one goes too, unless it was
+        // there before (then git refused it, and it isn't the race's).
+        let existed = has_branch(home, branch);
         if let Err(message) = git::add_worktree(home, branch, path, base) {
+            if !existed {
+                let _ = delete_branch_at(home, branch, base);
+            }
             for (branch, path) in lanes[..i].iter().rev() {
                 let _ = git::remove_worktree(home, path);
                 let _ = delete_branch_at(home, branch, base);
@@ -502,6 +509,11 @@ pub enum KeepFailed {
     // The uncommitted changes don't apply; git's line, which names the
     // file. The commits picked before were taken back.
     Refused(String),
+    // A commit to pick adds this file, which home has on disk without
+    // tracking it (an ignored .env, say): the cherry-pick would write over
+    // it without a word, and a failed keep's reset would then delete it.
+    // Nothing was kept.
+    Overwrites(String),
     // The lane merged other work in, and picking its own commits wouldn't
     // bring what the merge did; nothing was kept.
     Merged,
@@ -581,6 +593,9 @@ fn keep_marked(
     if merged && !is_ancestor(home, before_sha, &tip) {
         return Err(KeepFailed::Merged);
     }
+    if let Some(file) = overwrites(home, &picks).map_err(KeepFailed::Git)? {
+        return Err(KeepFailed::Overwrites(file));
+    }
     if !picks.is_empty() {
         let mut pick = git::git(home);
         // --allow-empty keeps a commit the lane made empty; one that only
@@ -631,6 +646,74 @@ pub fn picks(home: &Path, base: &str, tip: &str) -> Result<Vec<String>, String> 
         .split_whitespace()
         .map(str::to_string)
         .collect())
+}
+
+// The first file one of `picks` adds that home has on disk but doesn't
+// track, or that sits under a file or link home doesn't track: git
+// refuses to write over an untracked file, but writes over an ignored one
+// as if it were not there. A name that isn't UTF-8 can't be looked for,
+// so it counts as there.
+fn overwrites(home: &Path, picks: &[String]) -> Result<Option<String>, String> {
+    if picks.is_empty() {
+        return Ok(None);
+    }
+    let mut args = vec![
+        "log",
+        "--no-walk=unsorted",
+        "--format=",
+        "--name-only",
+        "-z",
+        "--diff-filter=A",
+        "--no-renames",
+    ];
+    args.extend(picks.iter().map(String::as_str));
+    args.push("--");
+    let out = read(home, &args)?;
+    let mut there: Vec<String> = Vec::new();
+    for raw in out.split(|&b| b == 0) {
+        // Each commit's list starts on a line of its own.
+        let raw = raw.strip_prefix(b"\n").unwrap_or(raw);
+        if raw.is_empty() {
+            continue;
+        }
+        let Ok(name) = std::str::from_utf8(raw) else {
+            return Ok(Some(String::from_utf8_lossy(raw).into_owned()));
+        };
+        if let Some(found) = on_disk(home, name)
+            && !there.contains(&found)
+        {
+            there.push(found);
+        }
+    }
+    if there.is_empty() {
+        return Ok(None);
+    }
+    // Of those, the ones home's HEAD has are tracked: the cherry-pick
+    // merges with them, or stops, as with any other file.
+    let mut ls = git::git(home);
+    ls.env("GIT_LITERAL_PATHSPECS", "1")
+        .args(["ls-tree", "-z", "--name-only", "HEAD", "--"])
+        .args(&there);
+    let tracked = output(ls)?;
+    let tracked: Vec<&[u8]> = tracked.split(|&b| b == 0).collect();
+    Ok(there
+        .into_iter()
+        .find(|name| !tracked.contains(&name.as_bytes())))
+}
+
+// `name` (a path from the checkout's top, with /) if home has something
+// there, else the first folder on its way that is a file or a link.
+fn on_disk(home: &Path, name: &str) -> Option<String> {
+    let parts: Vec<&str> = name.split('/').collect();
+    for end in 1..parts.len() {
+        let folder = parts[..end].join("/");
+        if fs::symlink_metadata(home.join(&folder)).is_ok_and(|m| !m.is_dir()) {
+            return Some(folder);
+        }
+    }
+    fs::symlink_metadata(home.join(name))
+        .is_ok()
+        .then(|| name.to_string())
 }
 
 // Whether the lane merged anything in since the base that home doesn't

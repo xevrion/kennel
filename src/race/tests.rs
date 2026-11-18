@@ -310,6 +310,24 @@ fn a_lane_git_refuses_takes_the_others_back_with_it() {
     assert!(!lanes[0].path.exists() && !lanes[1].path.exists());
 }
 
+// git makes a lane's branch before its folder: when the folder can't be
+// made (a file sits where its parent should be), the branch it left goes
+// with the lanes made before it.
+#[test]
+fn a_lane_whose_folder_git_cant_make_leaves_no_branch() {
+    let Some(repo) = Repo::new() else { return };
+    let mut lanes: Vec<Lane> = ["one", "two"].iter().map(|n| repo.lane(n)).collect();
+    let blocker = repo.root.join("a-file");
+    fs::write(&blocker, "not a folder").unwrap();
+    lanes[1].path = blocker.join("race-t-two");
+    let (branches_before, trees_before) = (branches(&repo.home), worktrees(&repo.home));
+    let refused = make(&repo.home, &repo.base, &pairs(&lanes)).unwrap_err();
+    assert_eq!(refused.lane, 1);
+    assert_eq!(branches(&repo.home), branches_before);
+    assert_eq!(worktrees(&repo.home), trees_before);
+    assert!(!lanes[0].path.exists());
+}
+
 #[test]
 fn changes_count_every_kind_of_file_against_the_base() {
     let Some(repo) = Repo::new() else { return };
@@ -454,6 +472,98 @@ fn a_conflicting_cherry_pick_leaves_home_exactly_as_it_was() {
     }
     assert_eq!(picture(&repo.home), before);
     assert!(home_ready(&repo.home).is_ok());
+}
+
+// A lane's commit can add a file home ignores (an agent's `git add -f
+// .env`, or a commit that first takes the line out of .gitignore). git's
+// cherry-pick writes over an ignored file as if it weren't there, and a
+// failed keep's reset would then delete it, so the keep is refused first.
+#[test]
+fn a_keep_never_writes_over_a_file_home_ignores_or_doesnt_track() {
+    let Some(repo) = Repo::new() else { return };
+    fs::write(repo.home.join(".gitignore"), "target/\n.env\n").unwrap();
+    repo.commit(&repo.home, "ignore .env");
+    let base = head_commit(&repo.home).unwrap();
+    let lane = |name: &str| {
+        let lane = repo.lane(name);
+        make(&repo.home, &base, &pairs(std::slice::from_ref(&lane))).unwrap();
+        lane
+    };
+    let no_mark = || {
+        sh_git(
+            &repo.home,
+            &["rev-parse", "--verify", "--quiet", &Race::before_ref("r")],
+        )
+        .is_none()
+    };
+    fs::write(repo.home.join(".env"), "SECRET=mine\n").unwrap();
+    fs::create_dir_all(repo.home.join("target")).unwrap();
+    fs::write(repo.home.join("target/app.log"), "my log\n").unwrap();
+    fs::write(repo.home.join("notes"), "my notes\n").unwrap();
+
+    // Forced in, after a commit of its own.
+    let forced = lane("forced");
+    fs::write(forced.path.join("b.txt"), "lane\n").unwrap();
+    repo.commit(&forced.path, "first");
+    fs::write(forced.path.join(".env"), "LANE=1\n").unwrap();
+    git_ok(&forced.path, &["add", "-f", ".env"]);
+    git_ok(&forced.path, &["commit", "-qm", "env"]);
+    let before = picture(&repo.home);
+    match keep(&repo.home, "r", &base, &forced, ALL).unwrap_err() {
+        KeepFailed::Overwrites(file) => assert_eq!(file, ".env"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(picture(&repo.home), before);
+    assert!(no_mark());
+
+    // Unignored by one commit, added by the next.
+    let unignored = lane("unignored");
+    fs::write(unignored.path.join(".gitignore"), ".env\n").unwrap();
+    repo.commit(&unignored.path, "unignore target");
+    fs::create_dir_all(unignored.path.join("target")).unwrap();
+    fs::write(unignored.path.join("target/app.log"), "lane log\n").unwrap();
+    repo.commit(&unignored.path, "log");
+    match keep(&repo.home, "r", &base, &unignored, ALL).unwrap_err() {
+        KeepFailed::Overwrites(file) => assert_eq!(file, "target/app.log"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(picture(&repo.home), before);
+
+    // Under a file home has where the lane has a folder.
+    let under = lane("under");
+    fs::create_dir_all(under.path.join("notes")).unwrap();
+    fs::write(under.path.join("notes/todo.txt"), "lane\n").unwrap();
+    repo.commit(&under.path, "notes");
+    match keep(&repo.home, "r", &base, &under, ALL).unwrap_err() {
+        KeepFailed::Overwrites(file) => assert_eq!(file, "notes"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(picture(&repo.home), before);
+    assert!(no_mark());
+
+    // A file home tracks too is the cherry-pick's to merge or stop on.
+    let both = lane("both");
+    fs::write(both.path.join("c.txt"), "lane\n").unwrap();
+    repo.commit(&both.path, "lane's c");
+    fs::write(repo.home.join("c.txt"), "home\n").unwrap();
+    git_ok(&repo.home, &["add", "c.txt"]);
+    git_ok(&repo.home, &["commit", "-qm", "home's c"]);
+    let before = picture(&repo.home);
+    match keep(&repo.home, "r", &base, &both, ALL).unwrap_err() {
+        KeepFailed::Conflict(on) => assert!(on.contains("lane's c"), "{on}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(picture(&repo.home), before);
+
+    // Once yours is moved away, the same lane keeps.
+    fs::remove_file(repo.home.join(".env")).unwrap();
+    let kept = keep(&repo.home, "r", &base, &forced, ALL).unwrap();
+    assert_eq!(kept.commits, 2);
+    assert_eq!(fs::read(repo.home.join(".env")).unwrap(), b"LANE=1\n");
+    assert_eq!(
+        fs::read(repo.home.join("target/app.log")).unwrap(),
+        b"my log\n"
+    );
 }
 
 #[test]

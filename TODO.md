@@ -1750,13 +1750,21 @@ Kept from the original PRD, so new ideas stay small:
       merged it or cherry-picked its commit bringing no copies, a merge
       picking can't rebuild keeping nothing, a second keep refused with
       the first ref kept, the undo command run for real, a reset git
-      refuses said, tidy never removing work, a sh
+      refuses said, a lane whose commits add a file home ignores or
+      doesn't track refused before the cherry-pick, a lane whose folder git
+      can't make leaving no branch, tidy never removing work, a sh
       stand-in agent that edits, commits and exits, and a property test of
       random lanes and keeps, 200 cases run once); desktop/src/race.rs
       for lane states from stand-in tabs that finish, work, exit and fail,
       lanes on a folder's and a workspace's account, a refused race's
-      folders, the keep toast's and failure's words, and a record
-      saved halfway loading as failed lanes after a restart. Linux and
+      folders, an account left out (and said why) while the race's place
+      sets a variable it doesn't, its lane starting on exactly that
+      account's variables, the keep toast's and failure's words, a race
+      finished before a restart not toasted again, and a record
+      saved halfway loading as failed lanes after a restart. A race whose
+      lanes were mid-turn at quit resumes as finished, so its "all done"
+      isn't said when they really finish (lanes resumed on a session count
+      as done, as before). Linux and
       Windows type-checked from a Mac (see the commit's check notes).
       Needs a real screen: every surface through the KENNEL_DEMO steps
       `race`, `race-add`, `race-start`, `compare`, `compare-open`, `keep`

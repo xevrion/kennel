@@ -342,6 +342,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Workspace {
+        // Races whose lanes all finished before this run had their "all
+        // done" toast then; resumed lanes count as finished at once.
+        let kennel_races_done = kennel.finished_races().into_iter().collect();
         let quit = cx.on_app_quit(|this, cx| {
             this.keep_all_screens(cx);
             // Before the tabs stop, so their exits leave mid-turn.json
@@ -430,7 +433,7 @@ impl Workspace {
             help_cursor: None,
             help_scroll: ScrollHandle::new(),
             next_task: None,
-            raced: Default::default(),
+            raced: kennel_races_done,
             next_editor: None,
             wake_key: WakeKey::default(),
             prompts: Prompts::default(),

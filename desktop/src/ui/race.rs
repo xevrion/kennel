@@ -11,7 +11,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::Program;
-use kennel::folders::Place;
 use kennel::git::{self, Checkout, Head};
 use kennel::paths::tilde;
 use kennel::provider::Provider;
@@ -416,6 +415,9 @@ pub fn keep_failed_words(failed: &KeepFailed, at: &str, branch: &str) -> String 
         KeepFailed::Refused(said) => {
             format!("Its uncommitted changes don't apply: {said}. {UNCHANGED}")
         }
+        KeepFailed::Overwrites(file) => format!(
+            "One of its commits adds {file}, which your checkout already has untracked or ignored. Move yours away first. {UNCHANGED}"
+        ),
         KeepFailed::Merged => format!(
             "It merged other work in, which picking its commits can't bring. Merge {branch} yourself. {UNCHANGED}"
         ),
@@ -564,6 +566,28 @@ impl Workspace {
             .map(|f| f.lanes.clone())
             .unwrap_or_default();
         let side = dialog.race.as_ref().is_some_and(|f| f.side);
+        // A lane picked before the place changed may now be one that would
+        // start with the place's other variables (Kennel::race_leaks).
+        let at = self.kennel.race_place(place.as_deref());
+        let leak = (lanes.iter().enumerate()).find_map(|(i, c)| {
+            Some((i, self.kennel.race_leaks(at, c))).filter(|(_, l)| !l.is_empty())
+        });
+        if why.is_none()
+            && let Some((lane, leaks)) = leak
+        {
+            if let Some(form) = &mut dialog.race {
+                form.refused = Some((
+                    lane,
+                    format!(
+                        "This place sets {}, which that lane would start with too. Pick another.",
+                        leaks.join(", ")
+                    ),
+                ));
+            }
+            self.overlay = Some(Overlay::NewTab(dialog));
+            cx.notify();
+            return;
+        }
         if let Some(why) = why {
             refuse(&mut dialog, why);
             self.overlay = Some(Overlay::NewTab(dialog));
@@ -718,7 +742,11 @@ impl Workspace {
             self.new_tab_exact = true;
             self.next_task = Some(task.to_string());
             self.create(lane.path.clone(), Program::Builtin(lane.agent), window, cx);
-            if let Some(tab) = self.kennel.tab() {
+            // The tab made in its worktree, never just the one on screen:
+            // a tab that couldn't be made leaves another one there.
+            if let Some(tab) = self.kennel.lane_tab(lane)
+                && !started.contains(&tab.id)
+            {
                 started.push(tab.id);
             }
         }
@@ -751,10 +779,10 @@ impl Workspace {
         if self.raced.contains(&folder) {
             return;
         }
-        let lanes = self.kennel.lanes_now(&folder, |_| true);
-        if lanes.is_empty() || !lanes.iter().all(|l| l.state.finished()) {
+        if !self.kennel.race_finished(&folder) {
             return;
         }
+        let lanes = self.kennel.lanes_now(&folder, |_| true);
         self.raced.insert(folder.clone());
         let name = self
             .kennel
@@ -1914,11 +1942,20 @@ impl Workspace {
             return Vec::new();
         };
         let place = self.new_tab_place_now(dialog, window, cx);
-        let place = match place.as_deref() {
-            Some(folder) => Place::at(Some(folder)),
-            None => self.kennel.loose_here(),
+        self.kennel
+            .race_choices(self.kennel.race_place(place.as_deref()))
+    }
+
+    // What the dialog says about the accounts its lanes can't run on.
+    fn race_left_out_now(&self, window: &Window, cx: &App) -> Option<String> {
+        let Some(Overlay::NewTab(dialog)) = &self.overlay else {
+            return None;
         };
-        self.kennel.race_choices(place)
+        let place = self.new_tab_place_now(dialog, window, cx);
+        let left = self
+            .kennel
+            .race_left_out(self.kennel.race_place(place.as_deref()));
+        crate::race::left_out_line(&left)
     }
 
     // The lanes in the new tab dialog, in the run choice's place.
@@ -2059,6 +2096,7 @@ impl Workspace {
             _ => None,
         };
         let error = form.error.clone();
+        let left_out = self.race_left_out_now(window, cx);
         Some(
             div()
                 .flex()
@@ -2068,6 +2106,10 @@ impl Workspace {
                 .child(super::forms::field_label("Lanes", t))
                 .children(rows)
                 .children(add)
+                .children(
+                    left_out
+                        .map(|line| div().typ(Type::Small).text_color(t.text_muted).child(line)),
+                )
                 .child(side)
                 .children(
                     note.map(|line| div().typ(Type::Prose).text_color(t.warn_text).child(line)),
@@ -2325,6 +2367,22 @@ use crate::app::Tab;
 
 #[cfg(test)]
 mod tests {
+    // A lane's tab is the one made in its worktree: when a tab can't be
+    // made, the one on screen (another lane's, or none of the race's) must
+    // not go into the side-by-side split in its place.
+    #[test]
+    fn started_lanes_are_the_tabs_in_their_worktrees() {
+        let code = include_str!("race.rs");
+        let start = &code[code.find("pub(super) fn start_lanes(").unwrap()..];
+        let start = &start[..start.find("\n    }\n").unwrap()];
+        assert!(start.contains("self.kennel.lane_tab(lane)"));
+        assert!(!start.contains("self.kennel.tab()"));
+        // And a race done before a restart isn't toasted again.
+        let workspace = include_str!("workspace.rs");
+        assert!(workspace.contains("let kennel_races_done = kennel.finished_races()"));
+        assert!(workspace.contains("raced: kennel_races_done,"));
+    }
+
     use super::{
         Changes, Choice, Did, Facts, Head, Program, Provider, RaceForm, Tidy, TidyRow,
         changes_line, keep_failed_words, keep_promise, keep_question, kept_words, moved_line,
@@ -2436,6 +2494,8 @@ mod tests {
             format!("The cherry-pick stopped on a1b2c3d fix. {unchanged}")
         );
         assert!(keep_failed_words(&KeepFailed::Merged, "~/api", "race/x").contains("race/x"));
+        let over = keep_failed_words(&KeepFailed::Overwrites(".env".into()), "~/api", "race/x");
+        assert!(over.contains(".env") && over.ends_with("Nothing in your checkout changed."));
         assert!(keep_failed_words(&KeepFailed::AlreadyKept, "~/api", "race/x").contains("kept"));
         // Git wouldn't take kennel's commits back: never "nothing changed".
         let stuck = KeepFailed::NotPutBack {

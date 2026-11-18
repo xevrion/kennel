@@ -54,7 +54,15 @@ In the new tab dialog, beside "in a new worktree":
   task: claude, codex, each installed preset or custom agent that takes a
   task, and claude or codex on each other account a kennel workspace or
   folder sets (`Kennel::account_places` and `handoff::targets` list these
-  for "Continue in…", once per config folder). A shell
+  for "Continue in…", once per config folder). An account is left out,
+  and the dialog says why, while the race's place sets a variable that
+  account's place doesn't (`Kennel::race_leaks`): the lane's folder sits
+  inside the race folder, so it would start with that variable too, and an
+  `ANTHROPIC_API_KEY` from Work would bill a lane labelled Personal to
+  Work. kennel can set a variable for a tab but not take one away, so it
+  doesn't offer such a lane. `CLAUDE_CONFIG_DIR` and `CODEX_HOME` don't
+  count: the lane's folder sets those to what a tab on that account has.
+  A shell
   is not a choice: there is nothing to type a task into.
 - The task field is required; enter with it empty says "A race needs a task".
 - The worktree switch shows on and can't be turned off. The branch field
@@ -173,6 +181,14 @@ Before anything is written:
 
 Then, off the UI thread, in home:
 
+0. Before the cherry-pick, every file those commits add is looked for in
+   home. git refuses to write over an untracked file but writes over an
+   ignored one (an agent's `git add -f .env`, or a commit that takes a
+   line out of `.gitignore` and adds the file) as if it weren't there, and
+   a failed keep's `reset --keep`, or the one the toast suggests, then
+   deletes it. So if home has such a file untracked or ignored, or a file
+   or link where the commits put a folder, nothing is kept and kennel
+   names it.
 1. `git cherry-pick --allow-empty` of the commits `git rev-list --reverse
    --right-only --cherry-pick --no-merges HEAD...TIP ^BASE` lists, when
    ticked: the lane's own commits, none home has by id or as the same
@@ -183,8 +199,10 @@ Then, off the UI thread, in home:
    On a conflict, `git cherry-pick --abort`, home is as it was, and kennel
    says which commit conflicted.
 2. The lane's uncommitted changes (`git diff --binary HEAD` in the lane,
-   with its untracked files), applied with `git apply --3way` after `git
-   apply --check`. If they don't apply, the commits from step 1 are undone
+   with its untracked files), applied with a plain `git apply` after `git
+   apply --check`. A plain apply never touches home's index and writes no
+   file when any part doesn't fit, and it refuses to write over a file
+   home already has, ignored ones too. If they don't apply, the commits from step 1 are undone
    with `git reset --keep` to the `before` ref (home was clean, and only
    kennel's own new commits go), and kennel says which file refused. If
    git refuses that reset, kennel says the commits are still there instead
@@ -249,7 +267,9 @@ exactly as before. On the folder (`src/folders.rs`), a new `race`:
 - lane `env`: the id of the kennel folder whose variables the lane starts
   with, for a lane on another account; `space`, the id of the workspace,
   for a lane on a workspace's account. The lane's tab sits in the race folder
-  but launches with that folder's variables over the race folder's own. If
+  but launches with that folder's variables over the race folder's own,
+  which, since such a lane is offered only when the account sets every
+  variable the race's place does, are exactly a tab there's. If
   that folder is deleted, the lane falls back to the race folder's, and the
   tab's existing `account` field still stops it from starting blank under
   another account (`launch::moved_from`).

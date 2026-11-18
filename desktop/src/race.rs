@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use kennel::folders::{Folder, Place};
 use kennel::handoff::{self, Account, Target};
+use kennel::launch::ACCOUNT_VARS;
 use kennel::paths::tilde;
 use kennel::platform;
 use kennel::provider::Provider;
@@ -94,13 +95,26 @@ impl Kennel {
         self.folder(folder)?.race.as_ref()
     }
 
-    // The race folders, in the sidebar's list order (the demo steps').
-    #[cfg(debug_assertions)]
+    // The race folders, in the sidebar's list order.
     pub fn race_folders(&self) -> Vec<String> {
         self.folders
             .iter()
             .filter(|f| f.race.is_some())
             .map(|f| f.id.clone())
+            .collect()
+    }
+
+    // Whether every lane of the race in `folder` is done or failed.
+    pub fn race_finished(&self, folder: &str) -> bool {
+        let lanes = self.lanes_now(folder, |_| true);
+        !lanes.is_empty() && lanes.iter().all(|l| l.state.finished())
+    }
+
+    // The races that are finished now: at load, those whose lanes all
+    // finished in an earlier run, whose "all done" was said then.
+    pub fn finished_races(&self) -> Vec<String> {
+        (self.race_folders().into_iter())
+            .filter(|f| self.race_finished(f))
             .collect()
     }
 
@@ -186,7 +200,26 @@ impl Kennel {
     // them, then each account another workspace or folder sets for either,
     // once per config folder, as "Continue in..." lists them
     // (Kennel::account_places). A race's folders are never one.
+    // Choices a lane can't run on faithfully are left out (race_leaks).
     pub fn race_choices(&self, place: Place) -> Vec<Choice> {
+        (self.every_race_choice(place).into_iter())
+            .filter(|c| self.race_leaks(place, c).is_empty())
+            .collect()
+    }
+
+    // The choices race_choices leaves out, each with the variables a lane
+    // on it would wrongly get, for the dialog to say why.
+    pub fn race_left_out(&self, place: Place) -> Vec<(String, Vec<String>)> {
+        (self.every_race_choice(place).into_iter())
+            .map(|c| {
+                let leaks = self.race_leaks(place, &c);
+                (c.label, leaks)
+            })
+            .filter(|(_, leaks)| !leaks.is_empty())
+            .collect()
+    }
+
+    fn every_race_choice(&self, place: Place) -> Vec<Choice> {
         let in_race = |id: &str| {
             self.folder(id).is_some_and(|f| {
                 f.race.is_some() || f.parent.as_deref().is_some_and(|p| self.race(p).is_some())
@@ -207,10 +240,51 @@ impl Kennel {
         out
     }
 
+    // Where a choice's account comes from: its folder or workspace, None
+    // for the race folder's own.
+    fn choice_place<'a>(choice: &'a Choice) -> Option<Place<'a>> {
+        match (&choice.account, &choice.space) {
+            (Some(folder), _) => Some(Place::at(Some(folder))),
+            (None, Some(space)) => Some(Place::loose(Some(space))),
+            (None, None) => None,
+        }
+    }
+
+    // Where a race made in `parent` sits: in that folder, else loose in the
+    // workspace on screen, as begin_race puts it.
+    pub fn race_place<'a>(&'a self, parent: Option<&'a str>) -> Place<'a> {
+        match parent.filter(|p| self.folder(p).is_some()) {
+            Some(folder) => Place::at(Some(folder)),
+            None => self.loose_here(),
+        }
+    }
+
+    // The variables the race's place sets that a tab on the choice's
+    // account would not start with. A lane's folder sits inside the race
+    // folder, so its tab would get them too: an ANTHROPIC_API_KEY from a
+    // Work workspace would bill a lane labelled Personal to Work. kennel
+    // can't take a variable away from a tab, only set one, so such a lane
+    // isn't offered. The account variables aren't among them: begin_race
+    // sets those on the lane's folder to what a tab there has.
+    pub fn race_leaks(&self, place: Place, choice: &Choice) -> Vec<String> {
+        let Some(target) = Self::choice_place(choice) else {
+            return Vec::new();
+        };
+        let theirs: Vec<String> = self.vars(target).into_iter().map(|(k, _)| k).collect();
+        (self.vars(place).into_iter())
+            .map(|(k, _)| k)
+            .filter(|k| !theirs.contains(k) && !ACCOUNT_VARS.contains(&k.as_str()))
+            .collect()
+    }
+
     // The race folder, inside `parent`, with its record, saved before git
     // runs so a kennel that stops halfway knows which worktrees it made. A
     // lane on another account gets a folder of its own inside it, carrying
-    // that account's variables over the race folder's. Returns the race
+    // exactly that account's variables over the race folder's: every one a
+    // tab there starts with, and an account variable the race's place sets
+    // and the account doesn't set to what a tab there has instead
+    // (account_value), so neither config folder comes from the race's
+    // place. A choice race_leaks names isn't one this is given. Returns the race
     // folder's id; git is making it until race_made or race_refused.
     pub fn begin_race(
         &mut self,
@@ -224,6 +298,9 @@ impl Kennel {
         );
         let mut folder = Folder::new(&name);
         let parent = parent.filter(|p| self.folder(p).is_some());
+        let around: Vec<String> = (self.vars(self.race_place(parent.as_deref())).into_iter())
+            .map(|(k, _)| k)
+            .collect();
         match &parent {
             Some(_) => folder.parent = parent.clone(),
             None => folder.workspace = spaces::id_for(&self.spaces, self.space),
@@ -254,7 +331,19 @@ impl Kennel {
             };
             let mut own = Folder::new(&choice.label);
             own.parent = Some(id.clone());
-            own.env = vars.into_iter().collect();
+            for provider in [Provider::Claude, Provider::Codex] {
+                let Some(key) = kennel::folders::account_key(provider) else {
+                    continue;
+                };
+                if around.iter().any(|k| k == key) && !vars.iter().any(|(k, _)| k == key) {
+                    let roots = kennel::launch::Roots::new(&self.home, &vars);
+                    if let Some(dir) = roots.dir(provider) {
+                        let value = self.account_value(provider, dir);
+                        own.env.insert(key.to_string(), value);
+                    }
+                }
+            }
+            own.env.extend(vars);
             own.account = Some(name);
             lane.folder = Some(own.id.clone());
             inner.push(own);
@@ -333,6 +422,31 @@ pub fn lane_paths(main: &Path, branches: &[String]) -> Vec<PathBuf> {
 pub fn uncommitted_line(base: &str) -> String {
     let short: String = base.chars().take(7).collect();
     format!("Your uncommitted changes aren't in the race. Each lane starts from {short}.")
+}
+
+// What the dialog says about the accounts race_left_out leaves out.
+pub fn left_out_line(left: &[(String, Vec<String>)]) -> Option<String> {
+    let mut keys: Vec<&str> = Vec::new();
+    for key in left.iter().flat_map(|(_, k)| k) {
+        if !keys.contains(&key.as_str()) {
+            keys.push(key);
+        }
+    }
+    let labels: Vec<&str> = left.iter().map(|(l, _)| l.as_str()).collect();
+    let (names, verb) = match labels.as_slice() {
+        [] => return None,
+        [one] => (one.to_string(), "isn't"),
+        [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "aren't"),
+    };
+    let those = if keys.len() == 1 {
+        "that variable"
+    } else {
+        "those variables"
+    };
+    Some(format!(
+        "{names} {verb} offered: this place sets {}, and a lane here would start with {those} on top of its own account.",
+        keys.join(", ")
+    ))
 }
 
 // What the compare view's keep question says about home, or why it can't.
@@ -504,6 +618,31 @@ mod tests {
         assert_eq!(states(&again, &id)[1], State::Done);
     }
 
+    // A race whose lanes all finished before a restart said "all done"
+    // then; its lanes resume finished, and the toast isn't said again. A
+    // race with a lane still to finish its first turn is waited on.
+    #[test]
+    fn a_race_finished_before_a_restart_is_known_as_finished_at_load() {
+        let state = tempfile::tempdir().unwrap();
+        let (mut k, _) = Kennel::load(state.path().into(), "/home/me".into(), "/".into());
+        let done = a_race(&mut k, &[("a", Provider::Claude), ("b", Provider::Codex)]);
+        let waiting = a_race(&mut k, &[("c", Provider::Claude), ("d", Provider::Codex)]);
+        for (id, sessions) in [(&done, [true, true]), (&waiting, [true, false])] {
+            k.race_made(id);
+            let race = k.race(id).unwrap().clone();
+            for (lane, session) in race.lanes.iter().zip(sessions) {
+                let mut tab = spec(&lane.path, lane.agent, id);
+                tab.session = session.then(|| "s".to_string());
+                k.insert(tab, None);
+            }
+        }
+        k.save().unwrap();
+        let (again, _) = Kennel::load(state.path().into(), "/home/me".into(), "/".into());
+        assert_eq!(again.finished_races(), std::slice::from_ref(&done));
+        assert!(again.race_finished(&done));
+        assert!(!again.race_finished(&waiting));
+    }
+
     #[test]
     fn a_lane_on_another_account_runs_in_a_folder_with_its_variables() {
         let mut k = kennel();
@@ -602,6 +741,93 @@ mod tests {
         assert_eq!(
             claude_dir(k.vars(Place::at(Some(&there)))).as_deref(),
             Some("/home/me/.claude-work")
+        );
+    }
+
+    // A lane's folder sits inside the race folder, so a variable the race's
+    // place sets reaches the lane unless its account sets it too. An
+    // ANTHROPIC_API_KEY from Work would bill a lane labelled personal to
+    // Work, so that lane isn't offered, and the dialog says why. An
+    // account variable is set on the lane's folder to the account's own.
+    #[test]
+    fn a_lane_on_another_account_never_starts_with_the_race_places_variables() {
+        let mut k = kennel();
+        let personal = k.new_folder("personal");
+        if let Some(f) = k.folders.iter_mut().find(|f| f.id == personal) {
+            f.env
+                .insert("CLAUDE_CONFIG_DIR".into(), "~/.claude-personal".into());
+        }
+        let work = k.new_workspace("Work");
+        let mut vars = std::collections::BTreeMap::new();
+        for (key, value) in [
+            ("CLAUDE_CONFIG_DIR", "~/.claude-work"),
+            ("CODEX_HOME", "~/.codex-work"),
+            ("ANTHROPIC_API_KEY", "work-key"),
+        ] {
+            vars.insert(key.to_string(), value.to_string());
+        }
+        k.set_space_env(work, vars, "Work account");
+        k.space = work;
+        let here = k.loose_here();
+        let labels: Vec<String> = (k.race_choices(here).into_iter())
+            .map(|c| c.label)
+            .collect();
+        assert!(!labels.iter().any(|l| l.contains("personal")), "{labels:?}");
+        let left = k.race_left_out(here);
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert!(left[0].0.contains("personal"));
+        assert_eq!(left[0].1, ["ANTHROPIC_API_KEY"]);
+        assert_eq!(
+            left_out_line(&left).unwrap(),
+            format!(
+                "{} isn't offered: this place sets ANTHROPIC_API_KEY, and a lane here would start with that variable on top of its own account.",
+                left[0].0
+            )
+        );
+
+        // With a key of its own, personal is offered, and its lane starts
+        // on exactly what a tab in personal does: its key, its claude
+        // folder, and kennel's own codex folder, not Work's.
+        if let Some(f) = k.folders.iter_mut().find(|f| f.id == personal) {
+            f.env
+                .insert("ANTHROPIC_API_KEY".into(), "personal-key".into());
+        }
+        let here = k.loose_here();
+        assert!(k.race_left_out(here).is_empty());
+        let choices = k.race_choices(here);
+        let pick = choices
+            .iter()
+            .find(|c| c.label.contains("personal"))
+            .unwrap()
+            .clone();
+        let mut race = Race::new("t", Path::new("/home/me/api"), "abc", None, 1);
+        race.lanes = vec![
+            lane("claude", Provider::Claude),
+            lane("claude-personal", Provider::Claude),
+        ];
+        let id = k.begin_race(None, race, &[choices[0].clone(), pick]);
+        let race = k.race(&id).unwrap().clone();
+        let own = race.lanes[1].folder.clone().unwrap();
+        let get = |vars: &[(String, String)], key: &str| {
+            vars.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+        };
+        let lane_vars = k.vars(Place::at(Some(&own)));
+        let theirs = k.vars(Place::at(Some(&personal)));
+        assert_eq!(
+            get(&lane_vars, "ANTHROPIC_API_KEY").as_deref(),
+            Some("personal-key")
+        );
+        assert_eq!(
+            k.roots(Place::at(Some(&own))),
+            k.roots(Place::at(Some(&personal)))
+        );
+        assert_eq!(get(&lane_vars, "CODEX_HOME").as_deref(), Some(""));
+        assert_eq!(get(&theirs, "CODEX_HOME"), None);
+        // The race folder's own lane stays on Work.
+        let race_vars = k.vars(Place::at(Some(&id)));
+        assert_eq!(
+            get(&race_vars, "ANTHROPIC_API_KEY").as_deref(),
+            Some("work-key")
         );
     }
 
