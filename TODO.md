@@ -381,11 +381,6 @@ commit once it lands and is tried on a real screen.
       is the one shown first. Folders inside keep overriding it. Must keep
       every tabs.json loading unchanged and never move a tab off the
       account its session is on.
-- [ ] **The approved fixes from the persona reviews** (M): twelve branches
-      (`critique-fix-1`, 3 to 10, 13 to 15) passed review but predate split
-      view and conflict in 23 files; rebase and land them. `critique-fix-1`
-      holds the worst one: a tab moved to another folder resumes blank, on
-      the wrong account.
 - [ ] **The four fixes that failed review** (M): `critique-fix-0` (8 UI
       bugs, among them a new tab silently joining the focused tab's folder
       and account), `critique-fix-2` (an agent inside a tab can quit kennel
@@ -1677,6 +1672,60 @@ Kept from the original PRD, so new ideas stay small:
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
 ## Done
+
+- [x] **The approved fixes from the persona reviews**, landed on
+      `land-review-fixes` (2026-11-18) on top of split view and workspaces.
+      Unit tested on a Mac; the Windows and Linux parts are only
+      type-checked there, so they count under "Linux and Windows compile
+      everything" above. What each branch fixed:
+      - `critique-fix-1` (7952146, 8e4d146, 23c39fb, 3e91840): a claude or
+        codex tab moved off the account its session is under (dragged out,
+        its folder deleted, the folder's `CLAUDE_CONFIG_DIR` or
+        `CODEX_HOME` changed) no longer wakes into a blank session under
+        the other account: tabs.json keeps the account (`account`), waking
+        fails with "Move back" and "New session", deleting such a folder or
+        saving such an environment asks, and "Copy resume command" names the
+        right account. Moving back reaches a folder in another workspace and
+        takes the tab there; a move main already asked about (the
+        LeaveAccount question) isn't toasted again. Codex tabs learn the
+        rollout their own codex holds open on Linux and macOS
+        (`open_files`), follow `/new` and `/resume`, and never take a
+        `codex exec` or sub-agent rollout.
+      - `critique-fix-3` (b35f922): OSC 52 copies from vim, tmux or codex
+        reach the clipboard behind a setting, with a toast naming the tab;
+        programs can never read the clipboard.
+      - `critique-fix-4` (6606c52, 5ffd29b, 04b6fee): the window opens where
+        it was, on the same display, maximized or full screen again; on X11
+        with several monitors at the top left. Its Linux font fallback was
+        left out, since main's own (any installed monospace family) already
+        covers it; only the packages' JetBrains Mono recommendation landed.
+      - `critique-fix-5` (1d8ed38): on Windows an agent installed while
+        kennel runs is found without a restart.
+      - `critique-fix-6` (9834d07): on Windows ctrl+c and a right click copy
+        a selection, a right click with none pastes, and ctrl+v pastes.
+      - `critique-fix-7` (4ce1d4a, its two commits as one): pasting an image
+        in a claude or codex tab presses the agent's image key; other tabs
+        say which key to press. The right-click paste from fix-6 goes the
+        same way.
+      - `critique-fix-8` (1f05e41, 1e93252, 8c8c13d): "Continue at the
+        reset" keeps a tab its brake holds or that is busy, reads the zone
+        claude names, never stops a tab over an old limit message still in
+        view, and a busy tab its brake let go is looked at five times a
+        minute apart before kennel leaves it.
+      - `critique-fix-9` (b8ff6bf): `kennel-desktop why` reads
+        FILE:LINE:COLUMN.
+      - `critique-fix-10` (c90de73, from `critique-fix-10-rebuilt`): undo
+        leaves out key and token files and writes CACHEDIR.TAG. The rest of
+        the first `critique-fix-10` (no copies of ~/.ssh and other key
+        folders, out of Time Machine) was on main already.
+      - `critique-fix-13` (81d370d): snoozes are saved in tabs.json and
+        outlast a restart; a snooze stays with its tab when loading puts
+        each workspace's tabs together (`spaces::tidy` returns the order).
+      - `critique-fix-14` (565905f, d6c5107, 43ef617): installing again on
+        Windows keeps the old kennel until the new one is in place, and an
+        install stopped halfway brings it back.
+      - `critique-fix-15` (e1e7baa): a codex tab on a mini model counts a
+        fifth toward its share.
 
 - [x] Two tabs side by side, and more: split view of up to four tabs,
       dragging tabs and panes into it with a preview, and workspaces of
