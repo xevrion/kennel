@@ -14,6 +14,7 @@ use super::controls::{
 };
 use super::forms::{PATH_CHARS, prose};
 use super::fx::{Presence, ToastFx};
+use super::settings::Section;
 use super::spring::Spring;
 use super::style::design;
 use super::style::px;
@@ -93,6 +94,8 @@ pub enum Act {
     // Puts a deleted sidebar folder back: the sidebar before the delete,
     // then right after it (Kennel::undelete_folder).
     Undelete(Box<(Placing, Placing)>),
+    // Opens settings on the section the toast names.
+    Settings(Section),
 }
 
 impl Act {
@@ -101,6 +104,7 @@ impl Act {
             Act::Reopen(_) | Act::Unpick(_) | Act::Unrestore(_) | Act::Undelete(_) => "Undo",
             Act::Timeline(..) => "Open undo",
             Act::Compare(_) => "Compare",
+            Act::Settings(_) => "Open settings",
             Act::HandOff(_) => "Continue in…",
             Act::Wake(_) => "Wake them",
             Act::Sleep(..) => "Sleep it",
@@ -461,6 +465,12 @@ impl Workspace {
             }
             Some(Act::Sleep(id, pid)) => self.sleep_runaway(id, pid, window, cx),
             Some(Act::Unpick(ids)) => self.unpick(ids, window, cx),
+            Some(Act::Settings(section)) => {
+                if self.overlay.is_some() {
+                    self.close_overlay(window, cx);
+                }
+                self.open_settings_at(section, window, cx);
+            }
             Some(Act::Undelete(undo)) => {
                 let (before, after) = *undo;
                 self.undelete_folder(&before, &after, cx);

@@ -248,7 +248,7 @@ fn check_agent(program: Option<&Program>, state_dir: &Path) -> Result<(), String
     }
     Err(format!(
         "kennel has no agent called {name}: use claude, codex or shell, \
-         or add {name} in settings first"
+         or add {name} in Settings › Agents first"
     ))
 }
 

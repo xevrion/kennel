@@ -363,7 +363,10 @@ impl Workspace {
                     "Nothing yet. It shows once a Claude tab gets an answer",
                     t,
                 )],
-                None => vec![note("Turn on “Show Claude usage” in settings", t)],
+                None => vec![note(
+                    "Turn on “Show Claude usage” in Settings › Background",
+                    t,
+                )],
             };
             sections.push(section("Claude", label, None, body, t));
         }

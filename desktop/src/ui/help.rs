@@ -893,7 +893,7 @@ impl Workspace {
             .px(px(INSET_X))
             .typ(Type::Small)
             .text_color(t.text_muted)
-            .child("Keys are yours to change, in settings or in")
+            .child("Keys are yours to change, in Settings › Keys or in")
             .child(div().text_color(t.text_secondary).child(file))
     }
 

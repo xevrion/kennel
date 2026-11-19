@@ -711,7 +711,7 @@ impl Workspace {
                 let line = if undo_on {
                     "kennel keeps one when an agent in a tab here starts or goes to work"
                 } else {
-                    "Undo is off. Turn it on in Settings, under Undo"
+                    "Undo is off. Turn it on in Settings › Undo"
                 };
                 centered(empty_state(ICON, "No copies yet", line, &t))
             }

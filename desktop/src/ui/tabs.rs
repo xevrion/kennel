@@ -18,6 +18,7 @@ use kennel::text::fit;
 
 use super::menu::Menu;
 use super::pane::HOLD_SAYS;
+use super::settings::Section;
 use super::theme;
 use super::toasts::{Act, Note, Saving};
 use super::workspace::{Overlay, Workspace};
@@ -794,7 +795,8 @@ impl Workspace {
         let program = match open_program(open.program.clone(), known, default) {
             Ok(program) => program,
             Err(says) => {
-                self.toast(says, true, cx);
+                let open = Some(Act::Settings(Section::Agents));
+                self.notice(Note::Error, says, open, cx);
                 return;
             }
         };
@@ -1214,7 +1216,7 @@ pub(super) fn open_program(
 ) -> Result<Program, String> {
     match asked {
         Some(Program::Agent(name)) if !known(&name) => {
-            Err(format!("No agent called {name} in settings"))
+            Err(format!("No agent called {name} in Settings › Agents"))
         }
         Some(program) => Ok(program),
         None => Ok(default),
@@ -1493,7 +1495,10 @@ mod tests {
         let default = Program::Builtin(Provider::Claude);
         let known = |name: &str| name == "opencode";
         let gone = open_program(Some(Program::Agent("aider".into())), known, default.clone());
-        assert_eq!(gone, Err("No agent called aider in settings".to_string()));
+        assert_eq!(
+            gone,
+            Err("No agent called aider in Settings › Agents".to_string())
+        );
         assert_eq!(
             open_program(
                 Some(Program::Agent("opencode".into())),
