@@ -1,7 +1,9 @@
 # Accounts without variables
 
-Status: a design, decided on 2026-11-19 on `feature-accounts-ux`, not built
-yet. It builds on workspace-accounts.md (which is built) and takes in the
+Status: a design, decided on 2026-11-19 on `feature-accounts-ux`, and
+built there the same day; unit tested on a Mac, not yet tried on a real
+screen. TODO.md says what of it is left ("Accounts by name on a real
+screen"). It builds on workspace-accounts.md (which is built) and takes in the
 TODO item "Pick the account per tab".
 
 Today a second Claude or Codex account works, but only for someone who
