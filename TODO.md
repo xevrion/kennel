@@ -424,11 +424,6 @@ commit once it lands and is tried on a real screen.
       once on 2026-11-18 while other builds ran, then passed four times.
       Make it wait on a sync point instead of time, like the other
       doorbell tests.
-- [ ] **A codex test that fails on a Mac** (S):
-      `app::tests::a_codex_tab_whose_files_can_be_read_never_takes_a_rollout_by_time`
-      fails every run on main on a Mac (2026-11-19): the last
-      `work_and_look(.., |_| None)` returns false, so a tab whose files
-      can't be read doesn't take the rollout by time there.
 - [ ] **Linux and Windows build and run everything from 2026-11-15 and 16**
       (S): `scripts/check.sh --all` on Linux and a build on a Windows PC.
       Type-checked from a Mac on 2026-11-19 with `scripts/check-cross.sh`
@@ -1737,6 +1732,11 @@ Kept from the original PRD, so new ideas stay small:
 
 ## Done
 
+- [x] **A codex test that aged out** (2026-11-19): two app tests wrote
+      their codex rollouts into a fixed `sessions/2026/11/16` folder, and
+      kennel only looks for a tab's rollout in the last few days' folders,
+      so they began failing three days later. They now write into today's
+      folder. Not a bug in kennel itself.
 - [x] **Sound and the count on the app icon** rebuilt on `redo-sound-badge`
       (2026-11-18) after `feature-sound-badge` failed review. The sound goes
       through `send_news` (`notify::say`), so the settings, the snooze, the

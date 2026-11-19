@@ -7183,8 +7183,19 @@ mod tests {
 
     // A rollout under the codex folder `codex`, its path for a tab's open
     // files.
+    // Today's day folder (UTC): kennel looks for a codex tab's rollout only
+    // in the last few days' folders, so a fixed date would age out.
+    fn today(codex: &Path) -> PathBuf {
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let (y, m, d) = kennel::text::civil_from_days((secs / 86_400) as i64);
+        codex.join(format!("sessions/{y}/{m:02}/{d:02}"))
+    }
+
     fn held_rollout(codex: &Path, id: &str, cwd: &Path, stamp: &str) -> PathBuf {
-        let day = codex.join("sessions/2026/11/16");
+        let day = today(codex);
         fs::create_dir_all(&day).unwrap();
         let path = day.join(format!("rollout-2026-11-16T10-00-00-{id}.jsonl"));
         let meta = serde_json::json!({
@@ -7312,7 +7323,7 @@ mod tests {
             work.path(),
             stamp,
         );
-        let exec = codex.join("sessions/2026/11/16/rollout-2026-11-16T10-01-00-exec.jsonl");
+        let exec = today(&codex).join("rollout-2026-11-16T10-01-00-exec.jsonl");
         let meta = serde_json::json!({
             "type": "session_meta",
             "payload": {
