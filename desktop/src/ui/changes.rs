@@ -8,30 +8,33 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::*;
 use kennel::changes::{self, Count};
 use kennel::provider::Provider;
 
+use super::controls::list_tooltip;
 use super::workspace::Workspace;
 use crate::app::Tab;
 
-// How long git may take for one folder before the row says "many changes".
+// How long git may take for one folder before the row says "Not counted".
 const LIMIT: Duration = Duration::from_secs(2);
 // The most files the row's tooltip names; the rest are "and 12 more".
 const TIP_FILES: usize = 12;
 
 #[derive(Default)]
 pub struct Changes {
-    by_dir: HashMap<PathBuf, Count>,
+    // Shared, so a row's tooltip holds the count without copying it.
+    by_dir: HashMap<PathBuf, Rc<Count>>,
     // Folders asked about while a read was going, read next.
     wanted: BTreeSet<PathBuf>,
     reading: Option<Task<()>>,
 }
 
 impl Changes {
-    pub fn of(&self, tab: &Tab) -> Option<&Count> {
+    pub fn of(&self, tab: &Tab) -> Option<&Rc<Count>> {
         shows(tab).then(|| self.by_dir.get(&tab.spec.cwd)).flatten()
     }
 }
@@ -41,11 +44,28 @@ fn shows(tab: &Tab) -> bool {
     matches!(tab.spec.provider, Provider::Claude | Provider::Codex)
 }
 
-// The row's tooltip: each file with its lines, new ones marked.
+// The row's tooltip, its lines worked out only when it shows, not on
+// every frame the row is drawn.
+pub(super) fn tooltip(count: Rc<Count>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    move |window, cx| list_tooltip(title(&count), tip(&count))(window, cx)
+}
+
+fn title(count: &Count) -> String {
+    match count {
+        Count::Uncounted => "Changes not counted".into(),
+        _ => match count.files().len() {
+            1 => "1 file not committed yet".into(),
+            n => format!("{n} files not committed yet"),
+        },
+    }
+}
+
+// Each file with its lines, new ones marked.
 pub(super) fn tip(count: &Count) -> Vec<String> {
     let files = count.files();
     if files.is_empty() {
-        return vec!["Too many changes to count in time".into()];
+        let secs = LIMIT.as_secs();
+        return vec![format!("Git took longer than {secs} seconds to count them")];
     }
     let mut lines: Vec<String> = files
         .iter()
@@ -150,7 +170,7 @@ impl Workspace {
         let before = self.changes.by_dir.clone();
         for (dir, count) in read {
             match count {
-                Some(count) => self.changes.by_dir.insert(dir, count),
+                Some(count) => self.changes.by_dir.insert(dir, Rc::new(count)),
                 None => self.changes.by_dir.remove(&dir),
             };
         }
@@ -188,7 +208,7 @@ mod tests {
     use kennel::state::TabSpec;
 
     use super::super::headless::Headless;
-    use super::{TIP_FILES, tip};
+    use super::{TIP_FILES, tip, title};
 
     fn git(dir: &Path, args: &[&str]) {
         let ok = Command::new("git")
@@ -229,7 +249,7 @@ mod tests {
     fn label(h: &mut Headless, index: usize) -> Option<String> {
         h.read(|this, _, _| {
             let tab = &this.kennel.tabs[index];
-            this.changes.of(tab).and_then(Count::label)
+            this.changes.of(tab).and_then(|c| c.label())
         })
     }
 
@@ -278,7 +298,8 @@ mod tests {
         let id = h.read(|this, _, _| this.kennel.tabs[claude].id);
         h.window.update(|this, _, cx| this.tab_changes(id, cx));
         h.window.update(|_, _, _| {});
-        let clean = h.read(|this, _, _| this.changes.of(&this.kennel.tabs[claude]).cloned());
+        let clean = h
+            .read(|this, _, _| (this.changes.of(&this.kennel.tabs[claude])).map(|c| (**c).clone()));
         assert_eq!(clean, Some(Count::Clean));
         // Changed again, but the setting is off: nothing read or shown.
         std::fs::write(repo.join("b.txt"), "new\n").unwrap();
@@ -334,7 +355,13 @@ mod tests {
     }
 
     #[test]
-    fn too_many_to_count_says_so() {
-        assert_eq!(tip(&Count::Many), ["Too many changes to count in time"]);
+    fn not_counted_says_so_without_claiming_changes() {
+        let count = Count::Uncounted;
+        assert_eq!(title(&count), "Changes not counted");
+        assert_eq!(
+            tip(&count),
+            ["Git took longer than 2 seconds to count them"]
+        );
+        assert!(!count.dirty());
     }
 }

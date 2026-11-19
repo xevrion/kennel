@@ -236,7 +236,8 @@ belong to Claude and Codex.
   or codex tab that is in a Git checkout, kennel runs `git diff --numstat HEAD` and
   `git ls-files --others --exclude-standard` (with Git's optional locks off, so it never
   holds up your own Git), and reads each new file Git doesn't track yet, up to 1 MB, to
-  count its lines. Only when a turn ends, a tab comes into sight, the window comes back to
+  count its lines. A symbolic link is never followed, so nothing outside the folder is read
+  through one. Only when a turn ends, a tab comes into sight, the window comes back to
   the front or the folder's branch changes; never on a timer. The paths and counts stay in
   memory only, and `desktop.json` keeps only whether the setting is on.
 - **The same, for `kennel-desktop log` and `kennel-desktop lsp`.** `log` reads the edits,

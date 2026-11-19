@@ -1716,11 +1716,20 @@ Kept from the original PRD, so new ideas stay small:
       ends or the tab exits, a tab is shown, the window comes to the front,
       a folder's branch changes (or is seen first, from `read_branches`),
       and after "Commit by session" or a restore; never on a timer. git
-      gets 2 s per folder, then is killed and the row says "many changes".
+      gets 2 s per folder, then is killed and the row says "Not counted",
+      with no dot (`Count::Uncounted` isn't dirty). A new symlink counts
+      as 1 line, as git counts it, and is never followed: `lines_in` looks
+      with `symlink_metadata`, leaves out pipes, sockets, devices and
+      folders, and opens with `platform::never_wait` (O_NONBLOCK on Linux
+      and macOS) so a file swapped for a pipe can't block the read and
+      freeze every row's count. The tooltip's lines are built only when
+      it shows.
       Settings › Tabs › "Show uncommitted changes on rows" (`row_changes`
       in desktop.json, on by default). Tested with real git in throwaway
       repos (staged, unstaged, deleted, new, ignored, binary, a subfolder,
-      unicode and spaces in paths, no commit yet, the time limit) and
+      unicode and spaces in paths, no commit yet, the time limit, a link
+      to a 500-line file outside the repo, a link to a pipe and a pipe
+      in the folder, each under a 20 s guard) and
       headless in the whole workspace (two agent tabs sharing a read, a
       shell and a non-git folder showing nothing, a commit clearing it,
       the setting off and on). Left for a real screen: the count and the

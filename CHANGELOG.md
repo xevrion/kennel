@@ -14,7 +14,8 @@ The first release. Everything below is new.
   uncommitted in its folder, "+120 −30, 4 files" (new files counted whole), or a dot when
   the sidebar is narrow, and pointing at it lists the files. It is read again when a turn
   ends, when you switch to the tab or come back to the window, never on a timer, and says
-  "many changes" rather than wait on a huge repository. Settings › Tabs › "Show uncommitted
+  "Not counted" rather than wait on a huge repository. A new symbolic link counts as one
+  line, as Git counts it, and is never followed. Settings › Tabs › "Show uncommitted
   changes on rows" turns it off.
 - The mini window, in testing: `alt+shift+m` (`ctrl+cmd+m` on a Mac, `ctrl+shift+f9` on
   Windows), the tray's "Show mini window", View › "Show or hide mini window" on a Mac or

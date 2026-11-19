@@ -14,7 +14,7 @@ use kennel::text::{fit, short_path};
 
 use super::controls::{
     TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, accent_bar, action_tooltip, badge, bare_input,
-    focus_glow, icon, icon_button, keycap, list_tooltip, tooltip,
+    focus_glow, icon, icon_button, keycap, tooltip,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
@@ -418,18 +418,17 @@ impl Workspace {
             .map_or((None, px(0.)), |(timer, room)| (Some(timer), room));
         // What the agent left uncommitted (changes.rs), after the memory:
         // the count while the line keeps some path beside it, else a dot.
-        let changes = self.changes.of(tab).filter(|c| c.dirty()).map(|count| {
-            let label = count.label().unwrap_or_default();
+        // "Not counted" gets no dot, since nothing says the folder is dirty.
+        let changes = self.changes.of(tab).and_then(|count| {
+            let label = count.label()?;
             let free = row_room - memory_room - timer_room - room_of(&label);
             let fits = (free / px(MONO_12)).floor() >= (MIN_PATH + BRANCH_EXTRA) as f32;
+            if !fits && !count.dirty() {
+                return None;
+            }
             let room = match fits {
                 true => room_of(&label),
                 false => px(marks::DIRTY + S8),
-            };
-            let title = match count.files().len() {
-                0 => "Uncommitted changes".to_string(),
-                1 => "1 file not committed yet".to_string(),
-                n => format!("{n} files not committed yet"),
             };
             let mark = div()
                 .id(("row-changes", id))
@@ -437,13 +436,13 @@ impl Workspace {
                 .flex_none()
                 .items_center()
                 .ml(px(S8))
-                .tooltip(list_tooltip(title, super::changes::tip(count)))
+                .tooltip(super::changes::tooltip(count.clone()))
                 .tooltip_show_delay(TOOLTIP_DELAY);
             let mark = match fits {
                 true => mark.child(label),
                 false => mark.child(marks::dirty(muted)),
             };
-            (mark, room)
+            Some((mark, room))
         });
         let (changes, changes_room) = changes.map_or((None, px(0.)), |(m, r)| (Some(m), r));
         let line_chars =

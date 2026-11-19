@@ -4,7 +4,7 @@
 //! what an agent left behind. Runs git, so never on the UI thread, and gives
 //! up after a time limit rather than make a huge repository wait.
 
-use std::fs::File;
+use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::path::Path;
 use std::process::{Child, Stdio};
@@ -12,6 +12,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::git::{self, Checkout};
+use crate::platform;
 
 // An untracked file bigger than this is counted as a file, with no lines,
 // the way git counts a binary one.
@@ -34,7 +35,8 @@ pub enum Count {
     // Sorted by path.
     Changed(Vec<Changed>),
     // git took longer than the limit: a huge repository, or a slow disk.
-    Many,
+    // Nothing is known, so it is neither clean nor dirty.
+    Uncounted,
 }
 
 impl Count {
@@ -49,20 +51,21 @@ impl Count {
     pub fn files(&self) -> &[Changed] {
         match self {
             Count::Changed(files) => files,
-            Count::Clean | Count::Many => &[],
+            Count::Clean | Count::Uncounted => &[],
         }
     }
 
     pub fn dirty(&self) -> bool {
-        !matches!(self, Count::Clean)
+        matches!(self, Count::Changed(_))
     }
 
     // "+120 −30, 4 files", leaving out a side that is nothing; "2 files"
-    // when only binary or empty files changed. None while clean.
+    // when only binary or empty files changed; "Not counted" when git took
+    // too long. None while clean.
     pub fn label(&self) -> Option<String> {
         let files = match self {
             Count::Clean => return None,
-            Count::Many => return Some("many changes".into()),
+            Count::Uncounted => return Some("Not counted".into()),
             Count::Changed(files) => files.len(),
         };
         let lines: Vec<String> = [("+", self.added()), ("\u{2212}", self.removed())]
@@ -108,11 +111,11 @@ pub fn count(dir: &Path, limit: Duration) -> Option<Count> {
     };
     let tracked = match diff(&["HEAD", "--"])? {
         Ran::Out(out) => out,
-        Ran::Late => return Some(Count::Many),
+        Ran::Late => return Some(Count::Uncounted),
         // No commit yet: what is staged is all there is to compare.
         Ran::Failed => match diff(&["--cached", "--"])? {
             Ran::Out(out) => out,
-            Ran::Late => return Some(Count::Many),
+            Ran::Late => return Some(Count::Uncounted),
             Ran::Failed => return None,
         },
     };
@@ -130,15 +133,17 @@ pub fn count(dir: &Path, limit: Duration) -> Option<Count> {
         until,
     )? {
         Ran::Out(out) => out,
-        Ran::Late => return Some(Count::Many),
+        Ran::Late => return Some(Count::Uncounted),
         Ran::Failed => return None,
     };
     for path in untracked.split(|&b| b == 0).filter(|p| !p.is_empty()) {
         if Instant::now() >= until {
-            return Some(Count::Many);
+            return Some(Count::Uncounted);
         }
         let path = String::from_utf8_lossy(path).into_owned();
-        let lines = lines_in(&dir.join(&path));
+        let Some(lines) = lines_in(&dir.join(&path)) else {
+            continue;
+        };
         files.push(Changed {
             path,
             added: lines,
@@ -171,22 +176,41 @@ fn numstat(out: &[u8]) -> Vec<Changed> {
         .collect()
 }
 
-// The lines of a new file as git would count them: None when binary (a NUL
-// in what was read) or too big to read, and a last line without a newline
-// counts.
-fn lines_in(path: &Path) -> Option<u64> {
-    let file = File::open(path).ok()?;
-    if file.metadata().ok()?.len() > READ_AT_MOST {
+// The lines of a new file as git would count them: Some(None) when binary
+// (a NUL in what was read) or too big to read, and a last line without a
+// newline counts. A link is never followed: git counts it as its target's
+// name, one line, and what it points at may be outside the folder, or a
+// pipe that would block the read for good. None for what git can't commit
+// (a pipe, a socket, a device) and for a folder, which `ls-files` names
+// only for a repository nested inside.
+fn lines_in(path: &Path) -> Option<Option<u64>> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() {
+        return Some(Some(1));
+    }
+    if !meta.is_file() {
         return None;
     }
+    // Swapped for a pipe since the look above, the open still returns at
+    // once, and the check after it leaves the pipe unread.
+    let mut options = OpenOptions::new();
+    options.read(true);
+    platform::never_wait(&mut options);
+    let Ok(file) = options.open(path) else {
+        return Some(None);
+    };
+    match file.metadata() {
+        Ok(meta) if meta.is_file() && meta.len() <= READ_AT_MOST => {}
+        Ok(meta) if !meta.is_file() => return None,
+        _ => return Some(None),
+    }
     let mut bytes = Vec::new();
-    file.take(READ_AT_MOST).read_to_end(&mut bytes).ok()?;
-    if bytes.contains(&0) {
-        return None;
+    if file.take(READ_AT_MOST).read_to_end(&mut bytes).is_err() || bytes.contains(&0) {
+        return Some(None);
     }
     let newlines = bytes.iter().filter(|&&b| b == b'\n').count() as u64;
     let unended = bytes.last().is_some_and(|&b| b != b'\n');
-    Some(newlines + u64::from(unended))
+    Some(Some(newlines + u64::from(unended)))
 }
 
 enum Ran {
@@ -252,7 +276,6 @@ fn stop(child: &mut Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
     use std::path::PathBuf;
     use std::process::Command;
 
@@ -386,14 +409,88 @@ mod tests {
     }
 
     #[test]
-    fn a_limit_too_short_says_many_instead_of_waiting() {
+    fn a_limit_too_short_says_not_counted_instead_of_waiting() {
         let (_tmp, dir) = repo();
         committed(&dir, &[("a.txt", "a\n")]);
         fs::write(dir.join("a.txt"), "b\n").unwrap();
         let count = count(&dir, Duration::ZERO).unwrap();
-        assert_eq!(count, Count::Many);
-        assert!(count.dirty());
-        assert_eq!(count.label().unwrap(), "many changes");
+        assert_eq!(count, Count::Uncounted);
+        // Not known to be dirty, so no dot; the row says it wasn't counted.
+        assert!(!count.dirty());
+        assert_eq!(count.label().unwrap(), "Not counted");
+    }
+
+    // A link counts as git counts it, its target's name on one line, never
+    // what it points at: not a big file outside the folder, and not a pipe,
+    // whose open would block the read and every row's count after it.
+    #[test]
+    fn new_links_count_one_line_and_are_never_followed() {
+        let (tmp, dir) = repo();
+        committed(&dir, &[("a.txt", "a\n")]);
+        let big = tmp.path().join("big.txt");
+        fs::write(&big, "line\n".repeat(500)).unwrap();
+        // Windows makes links only in developer mode or as an administrator.
+        if platform::make_link(&big, &dir.join("to-big")).is_err() {
+            return;
+        }
+        let pipe = tmp.path().join("pipe");
+        let piped = Command::new("mkfifo").arg(&pipe).status();
+        let has_pipe = piped.is_ok_and(|s| s.success());
+        if has_pipe {
+            platform::make_link(&pipe, &dir.join("to-pipe")).unwrap();
+        }
+        let (done, read) = mpsc::channel();
+        let at = dir.clone();
+        std::thread::spawn(move || done.send(count(&at, LIMIT)).unwrap());
+        let count = read
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the count blocked on a link")
+            .unwrap();
+        let link = |path: &str| Changed {
+            path: path.into(),
+            added: Some(1),
+            removed: Some(0),
+            new: true,
+        };
+        let mut want = vec![link("to-big")];
+        if has_pipe {
+            want.push(link("to-pipe"));
+        }
+        assert_eq!(count, Count::Changed(want));
+        // git agrees once they are added.
+        git(&dir, &["add", "-A"]);
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["diff", "--cached", "--numstat", "--", "to-big"])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "1\t0\tto-big");
+    }
+
+    // A pipe left in the folder itself is nothing git can commit: left out,
+    // and never opened.
+    #[test]
+    fn a_pipe_in_the_folder_is_left_out_without_blocking() {
+        let (_tmp, dir) = repo();
+        committed(&dir, &[("a.txt", "a\n")]);
+        let made = Command::new("mkfifo").arg(dir.join("pipe")).status();
+        if !made.is_ok_and(|s| s.success()) {
+            return;
+        }
+        fs::write(dir.join("b.txt"), "b\n").unwrap();
+        let (done, read) = mpsc::channel();
+        let at = dir.clone();
+        std::thread::spawn(move || done.send(count(&at, LIMIT)).unwrap());
+        let count = read
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the count blocked on a pipe")
+            .unwrap();
+        let paths: Vec<&str> = count.files().iter().map(|c| c.path.as_str()).collect();
+        assert_eq!(paths, ["b.txt"]);
+        // And read straight, the pipe is nothing to count.
+        assert_eq!(lines_in(&dir.join("pipe")), None);
+        assert_eq!(lines_in(&dir.join("b.txt")), Some(Some(1)));
     }
 
     #[test]

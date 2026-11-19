@@ -22,6 +22,7 @@
 //! | a program | on PATH with an exec bit | the same | on PATH with an extension from PATHEXT |
 //! | comparing paths | as they are | without case | without case, either slash, no `\\?\` |
 //! | undo's copies: permissions, links, syncing | mode bits, symlinks, one syncfs for many files | mode bits, symlinks, fsync each | the read-only flag, file or folder links (developer mode), FlushFileBuffers |
+//! | opening a file that may be a pipe | non-blocking | the same | nothing to do: pipes aren't files |
 //! | undo's copies left out of backups | no | Time Machine's exclusion mark | no |
 
 use std::ffi::{OsStr, OsString};
@@ -125,6 +126,11 @@ pub use imp::hide_console;
 // folder that is already there to everyone but its owner, for one an older
 // kennel made readable; it leaves a link alone, and on Windows does nothing.
 pub use imp::{make_private, private};
+
+// Opens a file so the open never waits: a named pipe on Linux and macOS
+// would block until something writes to it, so it is opened non-blocking.
+// Windows' pipes live outside the file system, so there it does nothing.
+pub use imp::never_wait;
 
 // A file's permissions as the snapshots keep them (snapshots.rs): its mode
 // bits on Linux and macOS, and on Windows 0o444 for a read-only file and
