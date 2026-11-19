@@ -169,7 +169,11 @@ runs the bridge, named instead of `kennel-desktop statusline`.
 
 - **Never touch other tools' files.** kennel does not write to `~/.claude`,
   `~/.codex` or any other tool's config, does not install hooks, does not
-  read login tokens, and opens no network connections of its own.
+  read login tokens, and opens no network connections of its own. The one
+  exception: "Add account" for codex makes the empty folder you named
+  (`~/.codex-work`), after you press Add, since codex won't start on a
+  `CODEX_HOME` that doesn't exist; kennel writes nothing inside it and never
+  removes it. Claude makes its own folder on first run.
 - **Never lose a user's data.** New fields in `tabs.json` and `desktop.json`
   are optional with defaults, and a file written by an older kennel loads
   unchanged. Closing a tab never deletes a transcript.
