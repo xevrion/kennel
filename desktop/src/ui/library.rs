@@ -217,7 +217,10 @@ struct Shelved {
 
 #[derive(Clone)]
 enum Known {
-    Read(Arc<Facts>),
+    // With whether each of the first FILES_SHOWN files changed is there
+    // now, looked at on the reading thread, since a stat on a network
+    // folder can stall a frame.
+    Read(Arc<Facts>, Arc<[bool]>),
     // Gone or unreadable since the scan.
     Unreadable,
     // Too big to read for a row in view; selecting it reads it.
@@ -306,7 +309,7 @@ impl Shelf {
 
     fn facts(&self, s: &Session) -> Option<&Facts> {
         match self.get(s)? {
-            Known::Read(facts) => Some(facts),
+            Known::Read(facts, _) => Some(facts),
             _ => None,
         }
     }
@@ -352,7 +355,12 @@ impl Want {
             return Some((Known::Big, folder_gone));
         }
         let known = match facts::read(self.provider, &self.path, stop) {
-            Some(facts) => Known::Read(Arc::new(facts)),
+            Some(facts) => {
+                let there = (facts.files.iter().take(FILES_SHOWN))
+                    .map(|f| self.cwd.join(&f.what).is_file())
+                    .collect();
+                Known::Read(Arc::new(facts), there)
+            }
             None if stop.load(Ordering::Relaxed) => return None,
             None => Known::Unreadable,
         };
@@ -2297,7 +2305,7 @@ impl Workspace {
         let chain = self.chain_links(s, list, t, cx);
         let known = self.shelf.get(s).cloned();
         let said = match known {
-            Some(Known::Read(facts)) => self.facts_blocks(s, &facts, now, t, cx),
+            Some(Known::Read(facts, there)) => self.facts_blocks(s, &facts, &there, now, t, cx),
             Some(Known::Unreadable) => vec![
                 note(
                     "Couldn't read this session's transcript. It may have moved or been cleaned up",
@@ -2416,6 +2424,7 @@ impl Workspace {
         &self,
         s: &Session,
         facts: &Facts,
+        there: &[bool],
         now: SystemTime,
         t: &Tokens,
         cx: &mut Context<Workspace>,
@@ -2512,7 +2521,7 @@ impl Workspace {
             let short = short_file(&file.what, &s.cwd, home);
             let row = counted(&short, file.times, t);
             let path = s.cwd.join(&file.what);
-            if !path.is_file() {
+            if !there.get(n).copied().unwrap_or(false) {
                 blocks.push(row.into_any_element());
                 continue;
             }
@@ -3436,10 +3445,30 @@ mod tests {
             "{\"type\":\"user\",\"message\":{\"content\":\"hi\"}}\n",
         )
         .unwrap();
-        let Some((Known::Read(facts), false)) = Want::of(&s, true).read(&stop) else {
+        let Some((Known::Read(facts, _), false)) = Want::of(&s, true).read(&stop) else {
             panic!("a small transcript in a folder that is there is read");
         };
         assert_eq!(facts.first.as_deref(), Some("hi"));
+        // The files it changed are looked for as it is read, not as it is
+        // drawn.
+        std::fs::write(dir.path().join("here.rs"), "").unwrap();
+        let write = |name: &str| {
+            let path = dir.path().join(name).display().to_string();
+            format!(
+                "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"tool_use\",\"id\":\"{name}\",\"name\":\"Write\",\"input\":{{\"file_path\":{path:?}}}}}]}}}}\n"
+            )
+        };
+        let text = "{\"type\":\"user\",\"message\":{\"content\":\"hi\"}}\n".to_string()
+            + &write("here.rs")
+            + &write("gone.rs");
+        std::fs::write(&s.path, text).unwrap();
+        let Some((Known::Read(facts, there), _)) = Want::of(&s, true).read(&stop) else {
+            panic!("read");
+        };
+        assert_eq!(facts.files.len(), 2);
+        let here = (facts.files.iter()).position(|f| f.what.ends_with("here.rs"));
+        let gone = (facts.files.iter()).position(|f| f.what.ends_with("gone.rs"));
+        assert_eq!((there[here.unwrap()], there[gone.unwrap()]), (true, false));
         // Told to stop, nothing comes back to be kept.
         s.path = dir.path().join("big.jsonl");
         assert!(Want::of(&s, false).read(&AtomicBool::new(true)).is_none());

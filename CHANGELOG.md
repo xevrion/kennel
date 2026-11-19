@@ -920,3 +920,6 @@ The first release. Everything below is new.
 - Opening the settings no longer waits while kennel looks for editors: PATH is searched once,
   off the window's thread, and the editor field's chips and suggestion appear as soon as it
   is done.
+- An open tab menu looks at the tab's folder once, as it opens, and the library looks for the
+  files a session changed while it reads the transcript, so neither asks the disk on every
+  frame. A folder on a network or a disk asleep no longer makes them stutter.
