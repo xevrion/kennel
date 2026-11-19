@@ -410,6 +410,11 @@ commit once it lands and is tried on a real screen.
       counts only kennel's own keys on Linux and Windows (`power::idle`
       returns None there: GNOME's idle monitor and `GetLastInputInfo` are
       the way, each to be built and tried on one).
+- [ ] **Two state tests that fail under heavy load** (S):
+      `state::tests::lock_is_exclusive` (2026-11-19, load average 74) and
+      `state::tests::looking_at_the_lock_never_keeps_a_starting_kennel_out`
+      each failed once while many builds ran, then passed on reruns. Find
+      what they time and make them wait on the lock itself.
 - [ ] **Linux and Windows build and run everything from 2026-11-15 and 16**
       (S): `scripts/check.sh --all` on Linux and a build on a Windows PC.
       Type-checked from a Mac on 2026-11-19 with `scripts/check-cross.sh`

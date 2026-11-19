@@ -144,6 +144,7 @@ impl Kind {
             Kind::Who => "Who wrote this?",
             Kind::Timeline => "Timeline",
             Kind::Spaces => "Workspaces",
+            Kind::Race => "Race",
             Kind::Accounts => "Accounts",
         }
     }
