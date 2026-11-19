@@ -1042,8 +1042,6 @@ commit once it lands and is tried on a real screen.
 - [x] **Launching kennel again focuses the running window** instead of the
       "already running" screen (a24d60d: the doorbell asks the running one to show
       its window; the screen is only the fallback when it can't be reached).
-- [ ] Pressing ctrl alone over a link should underline it without moving the
-      mouse.
 - [ ] Try the terminal link and crash fixes where they can't be tested here. Unit
       tests cover the link checks, the `file://` paths, the cells past a shrunk grid,
       the lookups kept off the UI thread (`spots::Lookups`) and the words of a
@@ -1732,6 +1730,17 @@ Kept from the original PRD, so new ideas stay small:
 
 ## Done
 
+- [x] **The link key alone underlines under a resting pointer** (2026-11-19):
+      pressing ctrl (cmd on a Mac, `input::link_held`) or letting it go
+      looks again at the cell under the pointer with the new modifiers
+      (`TerminalView::modifiers_changed`), so a plain file name gets its
+      underline and card without the mouse moving, and they go on release.
+      The workspace hears the change and passes it to every tab in sight,
+      since the pane under the pointer may not have the keys. A unit test
+      covers when it looks again (`spots::pointer_with`). Still needs a real
+      screen: cmd down and up over `src/main.rs` (no line) and over a URL
+      in a shell, in a pane without the keys, and inside vim with the mouse
+      on.
 - [x] **A codex test that aged out** (2026-11-19): two app tests wrote
       their codex rollouts into a fixed `sessions/2026/11/16` folder, and
       kennel only looks for a tab's rollout in the last few days' folders,

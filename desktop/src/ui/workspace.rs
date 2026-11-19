@@ -1236,6 +1236,19 @@ impl Render for Workspace {
 }
 
 impl Workspace {
+    // ctrl (cmd on a Mac) pressed or let go alone: the pane under the
+    // pointer looks again at what it rests on. Only the focused pane hears
+    // the key itself, and the pointer may be over another one.
+    fn modifiers_over_panes(&mut self, mods: Modifiers, cx: &mut Context<Workspace>) {
+        let views: Vec<_> = (0..self.kennel.tabs.len())
+            .filter(|&i| self.kennel.in_sight(i))
+            .filter_map(|i| self.kennel.tabs[i].view().cloned())
+            .collect();
+        for view in views {
+            view.update(cx, |view, cx| view.modifiers_changed(mods, cx));
+        }
+    }
+
     // Moves every spring on to this frame and lays the rows out. Returns how
     // the sidebar is drawn: as `mode`, or while it slides out, the way it
     // was shown.
@@ -1473,7 +1486,8 @@ impl Workspace {
                 }
             }))
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| {
-                this.peek_modifiers(e.modifiers, window, cx)
+                this.peek_modifiers(e.modifiers, window, cx);
+                this.modifiers_over_panes(e.modifiers, cx);
             }))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 this.typed = true;
