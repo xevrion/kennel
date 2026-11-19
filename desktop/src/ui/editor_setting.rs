@@ -29,9 +29,10 @@ pub struct EditorField {
     _changes: Subscription,
     // Dropped, and so cancelled, by the next keystroke.
     save: Option<Task<()>>,
-    // The editors found when the sheet opened, looked for once per opening
-    // rather than on every draw.
+    // The editors found when the sheet opened, looked for once per opening,
+    // off the UI thread (open_file::found_here); none until they are in.
     choices: Vec<open_file::Choice>,
+    _finding: Task<()>,
 }
 
 impl Workspace {
@@ -112,13 +113,23 @@ impl Workspace {
     }
 
     fn new_editor_field(&self, window: &mut Window, cx: &mut Context<Workspace>) -> EditorField {
-        let placeholder =
-            open_file::detected().unwrap_or_else(|| "None found. Try zed {file}:{line}".into());
         let value = self.prefs.editor.clone();
-        let input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(placeholder)
-                .default_value(value)
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
+        let opened = self.opened;
+        let finding = cx.spawn_in(window, async move |this, cx| {
+            let found = cx.background_spawn(async { open_file::found_here() }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some(field) = this.editor_field.as_mut().filter(|f| f.opened == opened) else {
+                    return;
+                };
+                let placeholder =
+                    (found.detected).unwrap_or_else(|| "None found. Try zed {file}:{line}".into());
+                (field.input).update(cx, |input, cx| {
+                    input.set_placeholder(placeholder, window, cx)
+                });
+                field.choices = found.choices;
+                cx.notify();
+            });
         });
         let changes = cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
             if !matches!(event, InputEvent::Change) {
@@ -140,7 +151,8 @@ impl Workspace {
             opened: self.opened,
             _changes: changes,
             save: None,
-            choices: open_file::choices_here(),
+            choices: Vec::new(),
+            _finding: finding,
         }
     }
 }

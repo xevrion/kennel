@@ -31,6 +31,7 @@ use crate::prefs::{self, Prefs};
 use crate::procs;
 use crate::terminal::{GridSize, TerminalView};
 use crate::turns::Asked;
+use crate::writes;
 
 // Claude rewrites its session title as the conversation goes.
 const TITLE_EVERY: Duration = Duration::from_secs(15);
@@ -587,11 +588,15 @@ pub enum SpaceMove {
     Alone(Vec<u64>),
 }
 
-// Whether the account `roots` holds the session `id` of `provider`.
-fn has_session(roots: &Roots, provider: Provider, id: &str) -> bool {
+// Whether the account `roots` holds the session `id` of `provider`, as far
+// as can be told without walking a whole codex sessions/ folder, which
+// would stall the window (Rollouts::has). A rollout only a walk finds is
+// left to the wake, which walks off the UI thread and fails the tab with
+// the way to its account.
+fn has_session(rollouts: &Rollouts, roots: &Roots, provider: Provider, id: &str) -> bool {
     match provider {
         Provider::Claude => launch::claude_transcript(roots, id).is_some(),
-        Provider::Codex => sessions::find(roots, provider, id).is_some(),
+        Provider::Codex => rollouts.has(&roots.codex, id) == Some(true),
         Provider::Shell => false,
     }
 }
@@ -1623,12 +1628,33 @@ impl Kennel {
     }
 
     // Does nothing while tabs.json is unread: the warning at start said so.
+    // Waits for the disk, so the window saves with save_soon instead.
     pub fn save(&self) -> io::Result<()> {
         if self.tabs_unread {
             return Ok(());
         }
+        writes::now(&self.state_dir, state::FILE, &state::encode(&self.state())?)
+    }
+
+    // tabs.json, written off the window's thread (writes::soon). The
+    // receiver hears why, if that write fails.
+    pub fn save_soon(&self) -> Option<async_channel::Receiver<String>> {
+        if self.tabs_unread {
+            return None;
+        }
+        match state::encode(&self.state()) {
+            Ok(text) => Some(writes::soon(&self.state_dir, state::FILE, text)),
+            Err(err) => {
+                let (told, heard) = async_channel::bounded(1);
+                let _ = told.try_send(err.to_string());
+                Some(heard)
+            }
+        }
+    }
+
+    fn state(&self) -> State {
         let now = SystemTime::now();
-        let state = State {
+        State {
             active: self.active,
             tabs: self.tabs.iter().map(|t| t.spec.clone()).collect(),
             folders: self.folders.clone(),
@@ -1639,8 +1665,7 @@ impl Kennel {
                 .iter()
                 .map(|t| self.nudges.kept(t.id, now))
                 .collect(),
-        };
-        state::save(&self.state_dir, &state)
+        }
     }
 
     pub fn folder(&self, id: &str) -> Option<&Folder> {
@@ -2528,11 +2553,11 @@ impl Kennel {
             },
         });
         if let (true, Some(id)) = (agent, tab.session.clone())
-            && !has_session(&at, tab.provider, &id)
+            && !has_session(&self.rollouts, &at, tab.provider, &id)
             && let Some(dir) = (self.accounts().into_iter())
                 .map(|r| r.at(&tab.cwd))
                 .chain(last)
-                .find(|r| has_session(r, tab.provider, &id))
+                .find(|r| has_session(&self.rollouts, r, tab.provider, &id))
                 .and_then(|r| r.dir(tab.provider).map(Path::to_path_buf))
         {
             let opening = self.place_for_dir(tab.provider, &dir, tab.folder.clone());
@@ -5593,6 +5618,39 @@ mod tests {
         assert!((k.columns()[0].width - 0.5).abs() < 1e-4);
     }
 
+    // The window's saves go to the writer thread; the last one is what
+    // loads, and a save made now is never written over by them.
+    #[test]
+    fn tabs_saved_soon_load_back_as_the_last_one_left_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut k, _) = Kennel::load(tmp.path().into(), "/home/me".into(), "/".into());
+        k.insert(spec("a"), None);
+        k.insert(spec("b"), None);
+        for at in [0, 1, 0, 1] {
+            k.focus(at);
+            k.save_soon().unwrap();
+        }
+        writes::flush();
+        let (again, _) = Kennel::load(tmp.path().into(), "/home/me".into(), "/".into());
+        assert_eq!(again.tab().unwrap().name(), "b");
+        k.focus(0);
+        k.save_soon().unwrap();
+        k.focus(1);
+        k.save().unwrap();
+        writes::flush();
+        let (again, _) = Kennel::load(tmp.path().into(), "/home/me".into(), "/".into());
+        assert_eq!(again.tab().unwrap().name(), "b");
+        let file = tmp.path().join(state::FILE);
+        assert!(
+            writes::written_on(&file)
+                .iter()
+                .any(|t| t.as_deref() == Some("kennel-writer"))
+        );
+        // One kennel could not read is never saved over.
+        k.tabs_unread = true;
+        assert!(k.save_soon().is_none());
+    }
+
     #[test]
     fn an_empty_workspace_shows_no_tab_and_the_one_you_left_comes_back() {
         let mut k = kennel(&["a", "b"]);
@@ -6932,11 +6990,11 @@ mod tests {
             ..Prefs::default()
         };
         k.save_prefs(&changed);
-        prefs::flush();
+        writes::flush();
         assert_eq!(fs::read_to_string(&file).unwrap(), "what kennel never read");
         k.prefs_unread = false;
         k.save_prefs(&changed);
-        prefs::flush();
+        writes::flush();
         assert_eq!(prefs::load(&dir).0, changed);
     }
 
@@ -6953,7 +7011,7 @@ mod tests {
             };
             k.save_prefs(&step);
         }
-        prefs::flush();
+        writes::flush();
         assert_eq!(prefs::load(&dir).0.font_size, 24.);
         // Every one was written by the writer thread, none by this one.
         let written_on = prefs::written_on(&dir);
@@ -6961,7 +7019,7 @@ mod tests {
         assert!(
             written_on
                 .iter()
-                .all(|t| t.as_deref() == Some("kennel-prefs")),
+                .all(|t| t.as_deref() == Some("kennel-writer")),
             "{written_on:?}"
         );
         let names: Vec<_> = fs::read_dir(&dir)

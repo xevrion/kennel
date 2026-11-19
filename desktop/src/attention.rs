@@ -522,6 +522,30 @@ pub fn next_minute(starts: impl IntoIterator<Item = Instant>, now: Instant) -> O
         .min()
 }
 
+// When the next of these labels, for timers started at `starts`, says
+// something new as `ago` writes it: each minute for the first ten hours,
+// then each hour ("14h"), then each day ("2d"). A tab left waiting
+// overnight wakes the app once an hour, not once a minute. None with no
+// timers.
+pub fn next_label_change(
+    starts: impl IntoIterator<Item = Instant>,
+    now: Instant,
+) -> Option<Instant> {
+    const HOUR: u64 = 60 * 60;
+    starts
+        .into_iter()
+        .map(|start| {
+            let secs = now.saturating_duration_since(start).as_secs();
+            let step = match secs {
+                s if s < 10 * HOUR => 60,
+                s if s < 24 * HOUR => HOUR,
+                _ => 24 * HOUR,
+            };
+            start + Duration::from_secs((secs / step + 1) * step)
+        })
+        .min()
+}
+
 // The wall clock time of an instant in the past.
 pub fn wall_of(at: Instant, now: Instant, wall_now: SystemTime) -> SystemTime {
     wall_now
@@ -622,6 +646,36 @@ mod tests {
         assert_eq!(next_minute([a, b], now), Some(now + secs(10)));
         // Right on the minute, the next one is a whole minute away.
         assert_eq!(next_minute([now - secs(60)], now), Some(now + secs(60)));
+    }
+
+    // A label redraws only when it would read differently, so a tab waiting
+    // overnight wakes the app once an hour and then once a day.
+    #[test]
+    fn a_label_redraws_only_when_it_would_say_something_new() {
+        let now = Instant::now() + secs(10 * 24 * 3600);
+        let hm = |h: u64, m: u64, s: u64| secs(h * 3600 + m * 60 + s);
+        let next = |age: Duration| next_label_change([now - age], now).map(|at| at - now);
+        assert_eq!(next(hm(9, 59, 30)), Some(secs(30)));
+        assert_eq!(next(hm(0, 4, 10)), Some(secs(50)));
+        assert_eq!(next(hm(10, 0, 30)), Some(hm(0, 59, 30)));
+        assert_eq!(next(hm(23, 30, 0)), Some(hm(0, 30, 0)));
+        assert_eq!(next(hm(51, 0, 0)), Some(hm(21, 0, 0)));
+        // What it says changes exactly then, and not before.
+        for age in [
+            hm(0, 4, 10),
+            hm(9, 59, 30),
+            hm(10, 0, 30),
+            hm(23, 30, 0),
+            hm(51, 0, 0),
+        ] {
+            let step = next(age).unwrap();
+            assert_eq!(ago(age + step - secs(1)), ago(age), "{age:?}");
+            assert_ne!(ago(age + step), ago(age), "{age:?}");
+        }
+        // The earliest of several.
+        let earliest = next_label_change([now - hm(30, 0, 0), now - hm(0, 0, 50)], now);
+        assert_eq!(earliest, Some(now + secs(10)));
+        assert_eq!(next_label_change([], now), None);
     }
 
     fn at<T: std::ops::Add<Duration, Output = T>>(base: T, s: u64) -> T {

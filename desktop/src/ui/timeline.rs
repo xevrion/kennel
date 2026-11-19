@@ -64,9 +64,10 @@ pub struct Timeline {
     // Whether files that are new since the copy go too.
     remove: bool,
     preview: Option<Preview>,
-    moments: ScrollHandle,
-    // The files and a preview's lines draw only the rows in view: an
-    // rm -rf of a big project lists tens of thousands.
+    // The moments, files and a preview's lines draw only the rows in view:
+    // a busy folder keeps hundreds of copies, and an rm -rf of a big
+    // project lists tens of thousands of files.
+    moments: UniformListScrollHandle,
     files: UniformListScrollHandle,
     planned: UniformListScrollHandle,
     // Which opening this is, so a read started for an earlier one is
@@ -126,7 +127,7 @@ impl Timeline {
         let next = (self.selected as isize + step).clamp(0, last.max(0)) as usize;
         if next != self.selected {
             self.select(next);
-            self.moments.scroll_to_item(next);
+            self.moments.scroll_to_item(next, ScrollStrategy::Nearest);
         }
     }
 
@@ -316,7 +317,7 @@ impl Workspace {
             picked: BTreeSet::new(),
             remove: false,
             preview: None,
-            moments: ScrollHandle::new(),
+            moments: UniformListScrollHandle::new(),
             files: UniformListScrollHandle::new(),
             planned: UniformListScrollHandle::new(),
             serial: self.opened + 1,
@@ -390,6 +391,9 @@ impl Workspace {
                     timeline.selected = kept
                         .and_then(|id| moments.iter().position(|m| m.snapshot.id == id))
                         .unwrap_or(0);
+                    timeline
+                        .moments
+                        .scroll_to_item(timeline.selected, ScrollStrategy::Center);
                 }
                 timeline.git = git;
                 timeline.load = read;
@@ -739,31 +743,20 @@ impl Workspace {
         let Load::Ready(moments) = &timeline.load else {
             return div();
         };
-        let now = SystemTime::now();
-        let rows: Vec<AnyElement> = moments
-            .iter()
-            .enumerate()
-            .map(|(ix, moment)| {
-                let last = ix + 1 == moments.len();
-                moment_row(ix, last, moment, ix == timeline.selected, now, t, cx)
-            })
-            .collect();
+        let rows = uniform_list(
+            "timeline-moments",
+            moments.len(),
+            cx.processor(|this, range: Range<usize>, _, cx| this.timeline_moment_rows(range, cx)),
+        )
+        .track_scroll(&timeline.moments)
+        .size_full()
+        .p(px(S6));
         let list = div()
             .relative()
             .flex_none()
             .w(px(LIST_W))
             .h(px(BODY_H))
-            .child(
-                div()
-                    .id("timeline-moments")
-                    .flex()
-                    .flex_col()
-                    .size_full()
-                    .p(px(S6))
-                    .overflow_y_scroll()
-                    .track_scroll(&timeline.moments)
-                    .children(rows),
-            )
+            .child(rows)
             .vertical_scrollbar(&timeline.moments);
         let right = match &timeline.preview {
             None => self.timeline_files(timeline, t, cx),
@@ -1098,6 +1091,31 @@ impl Workspace {
 }
 
 impl Workspace {
+    // The rows of the moments list in view, one copy each.
+    fn timeline_moment_rows(
+        &mut self,
+        range: Range<usize>,
+        cx: &mut Context<Workspace>,
+    ) -> Vec<AnyElement> {
+        let t = theme::tokens(cx).clone();
+        let Some(Overlay::Timeline(timeline)) = self.listed_overlay() else {
+            return Vec::new();
+        };
+        let Load::Ready(moments) = &timeline.load else {
+            return Vec::new();
+        };
+        let selected = timeline.selected;
+        let now = SystemTime::now();
+        // `last` counts from the whole list, so the rail ends on its last row.
+        range
+            .filter_map(|ix| {
+                let moment = moments.get(ix)?;
+                let last = ix + 1 == moments.len();
+                Some(moment_row(ix, last, moment, ix == selected, now, &t, cx))
+            })
+            .collect()
+    }
+
     // The rows of the files list in view: the heading, then the files.
     fn timeline_file_rows(
         &mut self,

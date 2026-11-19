@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
@@ -504,7 +504,10 @@ fn tabs(n: usize) -> String {
 // None is a separator.
 type Entry = Option<(Item, bool)>;
 
-fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry> {
+// `there` is whether the tab's folder is there, looked at once as the menu
+// opens (Menu::there), not on every draw: a folder on a network or a disk
+// asleep can take a while to answer.
+fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches, there: bool) -> Vec<Entry> {
     let tab = &kennel.tabs[index];
     let toggle = if tab.awake() { Item::Sleep } else { Item::Wake };
     // A shell has no session to resume, ever, and an agent only with a
@@ -590,7 +593,6 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     if !tab.spec.is_shell() {
         entries.push(Some((Item::CopyAnswer, launch::takes_task(&tab.spec))));
     }
-    let there = tab.spec.cwd.is_dir();
     entries.extend([
         Some((Item::OpenInEditor, there)),
         Some((Item::OpenFolder, there)),
@@ -912,6 +914,8 @@ pub struct Menu {
     _earlier: Task<()>,
     // The saved prompts as they were when the menu opened (open_overlay).
     pub(super) prompts: Vec<SavedPrompt>,
+    // Whether the tab's folder is there (tab_entries).
+    there: OnceCell<bool>,
 }
 
 // Where the open submenu was drawn, noted after layout (draw_menu).
@@ -950,7 +954,7 @@ impl Menu {
     pub fn account(tab: u64, position: Point<Pixels>, kennel: &Kennel) -> Menu {
         let mut menu = Menu::new(tab, position);
         let entries = (kennel.index_of(tab))
-            .map(|i| tab_entries(kennel, i, &Branches::default()))
+            .map(|i| tab_entries(kennel, i, &Branches::default(), menu.there(kennel, i)))
             .unwrap_or_default();
         menu.selected = entries
             .iter()
@@ -1008,7 +1012,12 @@ impl Menu {
             earlier_fork: false,
             _earlier: Task::ready(()),
             prompts: Vec::new(),
+            there: OnceCell::new(),
         }
+    }
+
+    fn there(&self, kennel: &Kennel, index: usize) -> bool {
+        *(self.there).get_or_init(|| kennel.tabs[index].spec.cwd.is_dir())
     }
 
     // Whether the pointer at `at` is inside the triangle between where it
@@ -1059,7 +1068,7 @@ impl Menu {
         match &self.target {
             Target::Tab(id) => kennel
                 .index_of(*id)
-                .map(|index| tab_entries(kennel, index, branches)),
+                .map(|index| tab_entries(kennel, index, branches, self.there(kennel, index))),
             Target::Tabs(ids) => Some(picked_entries(kennel, ids)),
             Target::Folder(id) => kennel
                 .folder_index(id)
@@ -2668,7 +2677,7 @@ mod tests {
             chosen_account: None,
         };
         kennel.insert(shell, None);
-        let entries = tab_entries(&kennel, 0, &Branches::default());
+        let entries = tab_entries(&kennel, 0, &Branches::default(), true);
         assert!(!entries.contains(&Some((Item::PromptsMenu, true))));
     }
 
@@ -2719,6 +2728,56 @@ mod tests {
         assert!(offered);
     }
 
+    // "Open folder" is greyed for a folder that's gone, looked at once as
+    // the menu opens: drawing it again asks the disk nothing.
+    #[test]
+    fn a_menu_looks_at_its_tabs_folder_once() {
+        let missing = "/nonexistent/kennel-state".into();
+        let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let tmp = tempfile::tempdir().unwrap();
+        let cwd = tmp.path().join("work");
+        std::fs::create_dir(&cwd).unwrap();
+        let index = kennel.insert(
+            TabSpec {
+                chosen_account: None,
+                name: None,
+                cwd: cwd.clone(),
+                provider: Provider::Shell,
+                session: None,
+                folder: None,
+                above: None,
+                agent: None,
+                note: None,
+                pinned: false,
+                screen: None,
+                brake: None,
+                forked_from: None,
+                not_run: None,
+                workspace: None,
+                pane: None,
+                account: None,
+            },
+            None,
+        );
+        let id = kennel.tabs[index].id;
+        let open_folder = |menu: &Menu| {
+            (menu
+                .entries(&kennel, &Branches::default())
+                .into_iter()
+                .flatten())
+            .find(|(item, _)| *item == Item::OpenFolder)
+            .map(|(_, on)| on)
+        };
+        let menu = Menu::new(id, point(px(0.), px(0.)));
+        assert_eq!(open_folder(&menu), Some(true));
+        std::fs::remove_dir(&cwd).unwrap();
+        assert_eq!(open_folder(&menu), Some(true));
+        assert_eq!(
+            open_folder(&Menu::new(id, point(px(0.), px(0.)))),
+            Some(false)
+        );
+    }
+
     #[test]
     fn copying_the_last_answer_is_for_claude_and_codex_tabs_and_greyed_for_other_agents() {
         let missing = "/nonexistent/kennel-state".into();
@@ -2752,7 +2811,7 @@ mod tests {
         }
         let branches = Branches::default();
         let line = |index: usize| {
-            let entries = tab_entries(&kennel, index, &branches);
+            let entries = tab_entries(&kennel, index, &branches, true);
             lines(&entries, None, false, false, &kennel)
                 .into_iter()
                 .find(|l| l.item == Some(Item::CopyAnswer))

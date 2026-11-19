@@ -5,6 +5,7 @@
 // only when you press the button, on the branch that is out, with nothing
 // pushed and your files left as they are.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -25,6 +26,9 @@ use super::workspace::{Overlay, Workspace};
 use crate::commits as cli;
 
 const FOOTER: f32 = 52.;
+// The files each commit lists before "N more files", which opens the rest:
+// a reformatted tree puts thousands in one commit.
+const FILES_SHOWN: usize = 8;
 
 pub struct Commits {
     folder: PathBuf,
@@ -33,7 +37,16 @@ pub struct Commits {
     // The box under the plan: each message ends with your Signed-off-by.
     signoff: bool,
     scroll: ScrollHandle,
+    // The lists opened past their first FILES_SHOWN: a commit's, by its
+    // place in the plan, and the files left out.
+    opened: HashSet<Listing>,
     _task: Option<Task<()>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Listing {
+    Commit(usize),
+    LeftOut,
 }
 
 enum Stage {
@@ -96,6 +109,7 @@ impl Workspace {
             progress,
             signoff: false,
             scroll: ScrollHandle::new(),
+            opened: HashSet::new(),
             _task: Some(task),
         });
         window.focus(&self.overlay_focus, cx);
@@ -216,12 +230,10 @@ impl Workspace {
             )
             .into_any_element(),
             Stage::Ready(plan) => self
-                .commit_list(plan, Some(c.signoff), &c.scroll, t, cx)
+                .commit_list(plan, Some(c.signoff), c, t, cx)
                 .into_any_element(),
             // The plan being made says whether it is signed off.
-            Stage::Committing(plan) => self
-                .commit_list(plan, None, &c.scroll, t, cx)
-                .into_any_element(),
+            Stage::Committing(plan) => self.commit_list(plan, None, c, t, cx).into_any_element(),
             Stage::Failed(_, _, tangles) if !tangles.is_empty() => {
                 tangle_list(tangles, &c.scroll, t).into_any_element()
             }
@@ -290,19 +302,22 @@ impl Workspace {
         &self,
         plan: &Plan,
         signoff: Option<bool>,
-        scroll: &ScrollHandle,
+        c: &Commits,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Div {
+        let scroll = &c.scroll;
+        let opened = &c.opened;
         let now = SystemTime::now();
         let rows = plan.commits.iter().enumerate().map(|(i, c)| {
+            let (shown, more) = cut(c.files.len(), opened.contains(&Listing::Commit(i)));
             let mark = match &c.by {
                 Some(by) => marks::provider(by.session.provider, t.text_secondary)
                     .size(px(ICON_SM))
                     .into_any_element(),
                 None => div().size(px(ICON_SM)).into_any_element(),
             };
-            let files = c.files.iter().map(|f| {
+            let files = c.files.iter().take(shown).map(|f| {
                 div()
                     .flex()
                     .gap(px(S8))
@@ -346,9 +361,13 @@ impl Workspace {
                                 .text_color(t.text_muted)
                                 .child(cli::author(c, now)),
                         )
-                        .children(files),
+                        .children(files)
+                        .children(more.map(|n| more_files(Listing::Commit(i), n, t, cx))),
                 )
         });
+        // Built now, as the left-out list's "more" takes `cx` too.
+        let rows: Vec<_> = rows.collect();
+        let (left_shown, left_more) = cut(plan.left_out.len(), opened.contains(&Listing::LeftOut));
         let left = (!plan.left_out.is_empty()).then(|| {
             div()
                 .px(px(S8))
@@ -362,13 +381,14 @@ impl Workspace {
                         .text_color(t.text_muted)
                         .child("Left as they are, new files no session wrote"),
                 )
-                .children(plan.left_out.iter().map(|p| {
+                .children(plan.left_out.iter().take(left_shown).map(|p| {
                     div()
                         .typ(Type::MonoSmall)
                         .text_color(t.text_secondary)
                         .truncate()
                         .child(p.clone())
                 }))
+                .children(left_more.map(|n| more_files(Listing::LeftOut, n, t, cx)))
         });
         scrolled(
             div()
@@ -546,10 +566,68 @@ fn reading(far: &Progress) -> String {
     }
 }
 
+// How many of a list of `total` files show, and how many "more" hides, until
+// it is opened: none hidden for a list only a line longer than it shows.
+fn cut(total: usize, opened: bool) -> (usize, Option<usize>) {
+    if opened || total <= FILES_SHOWN + 1 {
+        return (total, None);
+    }
+    (FILES_SHOWN, Some(total - FILES_SHOWN))
+}
+
+// "12 more files", which lists them all. Every file still goes in its commit
+// either way; the header's count already says how many.
+fn more_files(
+    listing: Listing,
+    n: usize,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
+    let words = match n {
+        1 => "1 more file".to_string(),
+        n => format!("{n} more files"),
+    };
+    let id = match listing {
+        Listing::Commit(i) => ElementId::NamedInteger("commit-more".into(), i as u64),
+        Listing::LeftOut => ElementId::Name("left-out-more".into()),
+    };
+    let (hover, pressed) = (t.hover, t.pressed);
+    ringed(div().id(id), Role::Button, format!("Show {words}"), t)
+        .px(px(S4))
+        .mx(px(-S4))
+        .rounded(px(R_XS))
+        .cursor_pointer()
+        .typ(Type::Small)
+        .text_color(t.text_muted)
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
+        .child(words)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if let Some(Overlay::Who(view)) = &mut this.overlay
+                && let Some(commits) = &mut view.commits
+            {
+                commits.opened.insert(listing);
+                cx.notify();
+            }
+        }))
+}
+
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` attribute would come with it.
-    use super::{Problem, capitalized, heading};
+    use super::{FILES_SHOWN, Problem, capitalized, cut, heading};
+
+    // A long list shows its first files and how many more; one only a file
+    // longer than that shows them all, as "1 more file" would take a line
+    // anyway. Opened, every file shows.
+    #[test]
+    fn a_long_list_of_files_shows_the_first_and_how_many_more() {
+        assert_eq!(cut(3, false), (3, None));
+        assert_eq!(cut(FILES_SHOWN + 1, false), (FILES_SHOWN + 1, None));
+        assert_eq!(cut(FILES_SHOWN + 2, false), (FILES_SHOWN, Some(2)));
+        assert_eq!(cut(5000, false), (FILES_SHOWN, Some(5000 - FILES_SHOWN)));
+        assert_eq!(cut(5000, true), (5000, None));
+    }
 
     #[test]
     fn problems_read_as_sentences_on_the_page() {

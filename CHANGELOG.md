@@ -940,3 +940,37 @@ The first release. Everything below is new.
   as before.
 - Programs in a tab no longer get the activation token kennel was launched with
   (`XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`), which was spent on kennel's own window.
+- Switching tabs no longer waits for the disk: `tabs.json` is written by a thread of its own,
+  as `desktop.json` already was, and quitting waits for it so nothing saved is lost. A write
+  that fails still says "Could not save tabs".
+- Waking a claude tab looks through `~/.claude/projects` for its transcript once, not
+  several times: where each transcript was found is remembered while kennel runs and
+  checked first, and one that has gone from there is looked for again.
+- Reopening a closed codex tab no longer reads through all of `~/.codex/sessions` while the
+  window waits: its account is found from the day folders its session id names, and a
+  session only a full search finds is looked for when the tab wakes, off the window's thread.
+- The race compare view finds each lane's transcript off the window's thread, so it no longer
+  stutters each time a lane's agent reports.
+- A long diff in the race compare view scrolls smoothly: only the lines in sight are drawn,
+  and the diff is read into lines once, when it arrives. It has a scrollbar, and starts at
+  the top for each file picked.
+- The timeline draws only the moments in sight, so a folder with hundreds of copies opens and
+  moves as quickly as one with a few, and it opens scrolled to the copy picked.
+- A long sidebar builds only the rows near what shows, so a window with many tabs draws as
+  quickly as one with a few. The active tab, a row being renamed or dragged and the folder a
+  drag would drop into are always there.
+- Pressing tab in the new tab dialog's folder field never freezes the dialog: the folder is
+  read off the window's thread, and only names that match are looked at, so a big folder,
+  a network mount or a disk asleep no longer holds it up. A link to a folder still completes.
+- Opening the settings no longer waits while kennel looks for editors: PATH is searched once,
+  off the window's thread, and the editor field's chips and suggestion appear as soon as it
+  is done.
+- An open tab menu looks at the tab's folder once, as it opens, and the library looks for the
+  files a session changed while it reads the transcript, so neither asks the disk on every
+  frame. A folder on a network or a disk asleep no longer makes them stutter.
+- A tab left waiting on you overnight no longer wakes kennel every minute: its "Waiting 14h"
+  is redrawn when it would read differently, once an hour after ten hours and once a day
+  after a day. Working tabs still count each minute.
+- "Commit by session" lists the first 8 files of each commit and of the new files left out,
+  then "12 more files", which lists the rest when clicked, so a plan with thousands of files
+  scrolls smoothly. Every file still goes in its commit.

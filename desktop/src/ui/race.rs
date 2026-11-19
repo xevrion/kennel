@@ -4,14 +4,17 @@
 // lane is kept and the others' worktrees tidied away. Every lane is an
 // ordinary tab running the real CLI; kennel only reads what each did.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::Program;
 use kennel::git::{self, Checkout, Head};
+use kennel::launch::{Hold, Roots};
 use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::race::{self, Blocked, Changes, Did, Keep, KeepFailed, Lane, Race, State, Tidy};
@@ -221,7 +224,7 @@ pub struct RaceView {
     serial: u64,
     reading: u64,
     pub mode: Mode,
-    scroll: ScrollHandle,
+    scroll: UniformListScrollHandle,
 }
 
 pub enum Mode {
@@ -230,7 +233,7 @@ pub enum Mode {
     Files {
         lane: usize,
         selected: usize,
-        diff: Option<Result<String, String>>,
+        diff: Option<Result<Diff, String>>,
     },
     Keep(KeepForm),
     Tidy(TidyForm),
@@ -849,7 +852,7 @@ impl Workspace {
             serial: self.opened + 1,
             reading: 0,
             mode: Mode::Lanes,
-            scroll: ScrollHandle::new(),
+            scroll: UniformListScrollHandle::new(),
         };
         self.open_overlay(Overlay::Race(Box::new(view)), window, cx);
         self.read_race(cx);
@@ -865,17 +868,20 @@ impl Workspace {
         };
         view.reading += 1;
         let (serial, reading) = (view.serial, view.reading);
-        let asks: Vec<(Lane, Option<(Provider, PathBuf)>)> = record
+        let asks: Vec<(Lane, Option<Ask>, Seen)> = record
             .lanes
             .iter()
-            .map(|lane| (lane.clone(), self.lane_transcript(lane)))
+            .map(|lane| (lane.clone(), self.lane_ask(lane), self.lane_seen(lane)))
             .collect();
         let (base, started) = (record.base.clone(), record.started);
         cx.spawn(async move |this, cx| {
             let facts = cx
                 .background_spawn(async move {
                     asks.into_iter()
-                        .map(|(lane, transcript)| read_facts(&lane, &base, started, transcript))
+                        .map(|(lane, ask, seen)| {
+                            let transcript = lane_transcript(ask, seen);
+                            read_facts(&lane, &base, started, transcript)
+                        })
                         .collect::<Vec<_>>()
                 })
                 .await;
@@ -892,19 +898,21 @@ impl Workspace {
         .detach();
     }
 
-    // The transcript a lane's agent writes: its tab's session, else the
-    // newest session kennel has seen in its worktree, so a closed tab
-    // still counts.
-    fn lane_transcript(&self, lane: &Lane) -> Option<(Provider, PathBuf)> {
-        if let Some(tab) = self.kennel.lane_tab(lane)
-            && let Some(session) = tab.spec.session.as_deref()
-        {
-            let roots = self.kennel.tab_roots(tab);
-            let hold = self.kennel.hold(tab.id);
-            if let Some(path) = turn::transcript(&roots, tab.spec.provider, session, &hold) {
-                return Some((tab.spec.provider, path));
-            }
-        }
+    // What finding the transcript of a lane's tab's session needs, taken on
+    // the UI thread; the finding, which walks folders, is lane_transcript's.
+    fn lane_ask(&self, lane: &Lane) -> Option<Ask> {
+        let tab = self.kennel.lane_tab(lane)?;
+        Some(Ask {
+            provider: tab.spec.provider,
+            session: tab.spec.session.clone()?,
+            roots: self.kennel.tab_roots(tab),
+            hold: self.kennel.hold(tab.id),
+        })
+    }
+
+    // The newest session kennel has seen in a lane's worktree, so a closed
+    // tab still counts.
+    fn lane_seen(&self, lane: &Lane) -> Seen {
         self.sessions
             .iter()
             .flatten()
@@ -1026,7 +1034,7 @@ impl Workspace {
         view: &RaceView,
         lane: usize,
         selected: usize,
-        diff: Option<&Result<String, String>>,
+        diff: Option<&Result<Diff, String>>,
         t: &Tokens,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -1100,14 +1108,37 @@ impl Workspace {
             .collect();
         let shown = match diff {
             None => div()
+                .p(px(S12))
                 .typ(Type::Small)
                 .text_color(t.text_muted)
-                .child("Reading the diff…"),
+                .child("Reading the diff…")
+                .into_any_element(),
             Some(Err(err)) => div()
+                .p(px(S12))
                 .typ(Type::Small)
                 .text_color(t.danger_text)
-                .child(err.clone()),
-            Some(Ok(text)) => diff_lines(text, t),
+                .child(err.clone())
+                .into_any_element(),
+            // Only the lines in sight are built, so a long diff costs no
+            // more a frame than a short one.
+            Some(Ok(diff)) => {
+                let list = uniform_list(
+                    "race-diff-lines",
+                    diff.lines.len(),
+                    cx.processor(|this, range: Range<usize>, _, cx| this.race_diff_rows(range, cx)),
+                )
+                .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
+                .with_width_from_item(Some(diff.widest))
+                .track_scroll(&view.scroll)
+                .size_full()
+                .p(px(S12));
+                div()
+                    .relative()
+                    .size_full()
+                    .child(list)
+                    .vertical_scrollbar(&view.scroll)
+                    .into_any_element()
+            }
         };
         let back = key_button("race-back", "Back", "esc", Kind::Ghost, t).on_click(cx.listener(
             |this, _, _, cx| {
@@ -1150,16 +1181,7 @@ impl Workspace {
                             .children(rows),
                     )
                     .child(divider(true, t))
-                    .child(
-                        div()
-                            .id("race-diff")
-                            .flex_1()
-                            .min_w_0()
-                            .p(px(S12))
-                            .overflow_scroll()
-                            .track_scroll(&view.scroll)
-                            .child(shown),
-                    ),
+                    .child(div().flex_1().min_w_0().overflow_hidden().child(shown)),
             )
             .child(divider(false, t))
             .child(footer)
@@ -1472,7 +1494,9 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let wanted = file.clone();
             let diff = cx
-                .background_spawn(async move { race::diff(&path, &base, &wanted) })
+                .background_spawn(async move {
+                    race::diff(&path, &base, &wanted).map(|text| Diff::of(&text))
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(Overlay::Race(view)) = &mut this.overlay
@@ -1486,6 +1510,7 @@ impl Workspace {
                     && *s == selected
                 {
                     *d = Some(diff);
+                    view.scroll.scroll_to_item(0, ScrollStrategy::Top);
                     cx.notify();
                 }
             });
@@ -2263,36 +2288,90 @@ fn lane_row(
         }))
 }
 
-// A diff as git prints it, one mono line each, added lines in the ok
-// color and removed ones in the danger color.
-fn diff_lines(text: &str, t: &Tokens) -> Div {
-    let lines = text.lines().take(DIFF_LINES).map(|line| {
-        let color = if line.starts_with("+++") || line.starts_with("---") {
-            t.text_muted
-        } else if line.starts_with('+') {
-            t.ok_text
-        } else if line.starts_with('-') {
-            t.danger_text
-        } else if line.starts_with("@@") {
-            t.accent_text
-        } else {
-            t.text_secondary
-        };
-        div()
-            .whitespace_nowrap()
-            .text_color(color)
-            .child(if line.is_empty() {
-                " ".to_string()
-            } else {
-                line.to_string()
+// A diff as git prints it, read into lines once as it arrives, so drawing
+// it only picks each line's color.
+pub struct Diff {
+    lines: Vec<(Line, SharedString)>,
+    // The longest line, which sets how far the list scrolls sideways.
+    widest: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Line {
+    Meta,
+    Added,
+    Removed,
+    Hunk,
+    Context,
+}
+
+impl Diff {
+    fn of(text: &str) -> Diff {
+        let lines: Vec<(Line, SharedString)> = (text.lines().take(DIFF_LINES))
+            .map(|line| {
+                let kind = if line.starts_with("+++") || line.starts_with("---") {
+                    Line::Meta
+                } else if line.starts_with('+') {
+                    Line::Added
+                } else if line.starts_with('-') {
+                    Line::Removed
+                } else if line.starts_with("@@") {
+                    Line::Hunk
+                } else {
+                    Line::Context
+                };
+                let line = if line.is_empty() { " " } else { line };
+                (kind, SharedString::from(line.to_string()))
             })
-    });
-    div()
-        .flex()
-        .flex_col()
-        .font_family(mono())
-        .typ(Type::Mono)
-        .children(lines)
+            .collect();
+        let widest = (lines.iter().enumerate())
+            .max_by_key(|(_, (_, line))| line.chars().count())
+            .map_or(0, |(at, _)| at);
+        Diff { lines, widest }
+    }
+}
+
+// Added lines in the ok color, removed ones in the danger color.
+fn line_color(line: Line, t: &Tokens) -> Hsla {
+    match line {
+        Line::Meta => t.text_muted,
+        Line::Added => t.ok_text,
+        Line::Removed => t.danger_text,
+        Line::Hunk => t.accent_text,
+        Line::Context => t.text_secondary,
+    }
+}
+
+impl Workspace {
+    // The diff's lines in `range`, one mono line each.
+    fn race_diff_rows(
+        &mut self,
+        range: Range<usize>,
+        cx: &mut Context<Workspace>,
+    ) -> Vec<AnyElement> {
+        let t = theme::tokens(cx).clone();
+        let Some(Overlay::Race(view)) = self.listed_overlay() else {
+            return Vec::new();
+        };
+        let Mode::Files {
+            diff: Some(Ok(diff)),
+            ..
+        } = &view.mode
+        else {
+            return Vec::new();
+        };
+        (diff.lines.get(range).unwrap_or_default().iter())
+            .map(|(kind, line)| {
+                div()
+                    .whitespace_nowrap()
+                    .font_family(mono())
+                    .typ(Type::Mono)
+                    .text_color(line_color(*kind, &t))
+                    .child(line.clone())
+                    .into_any_element()
+            })
+            .collect()
+    }
 }
 
 fn centered(content: impl IntoElement) -> Div {
@@ -2322,6 +2401,28 @@ fn receipt_files(changes: &Changes) -> Vec<receipt::File> {
             }),
         })
         .collect()
+}
+
+// The newest session kennel has seen in a lane's worktree, and its agent.
+type Seen = Option<(Provider, PathBuf)>;
+
+// A lane's tab's session, to find the transcript of off the UI thread.
+struct Ask {
+    provider: Provider,
+    session: String,
+    roots: Roots,
+    hold: Hold,
+}
+
+// The transcript a lane's agent writes: its tab's session's, else the
+// newest session kennel has seen in its worktree (`seen`). Off the UI
+// thread, since finding a session's transcript can walk every project or
+// day folder.
+fn lane_transcript(ask: Option<Ask>, seen: Seen) -> Seen {
+    ask.and_then(|a| {
+        turn::transcript(&a.roots, a.provider, &a.session, &a.hold).map(|path| (a.provider, path))
+    })
+    .or(seen)
 }
 
 // One lane's facts: git's changes in its worktree, and from its transcript
@@ -2373,6 +2474,62 @@ use crate::app::Tab;
 
 #[cfg(test)]
 mod tests {
+    use super::{Ask, DIFF_LINES, Diff, Hold, Line, PathBuf, Roots, lane_transcript};
+
+    // A diff is read into lines once: each line's kind, blank ones kept as
+    // a space so they keep their height, and the widest one found.
+    #[test]
+    fn a_diff_is_read_into_kinds_of_line_once() {
+        let diff =
+            Diff::of("--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+a much longer new line\n\n same\n");
+        let kinds: Vec<Line> = diff.lines.iter().map(|(kind, _)| *kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                Line::Meta,
+                Line::Meta,
+                Line::Hunk,
+                Line::Removed,
+                Line::Added,
+                Line::Context,
+                Line::Context
+            ]
+        );
+        assert_eq!(diff.lines[5].1.as_ref(), " ");
+        assert_eq!(diff.widest, 4);
+        let long = "+x\n".repeat(DIFF_LINES + 10);
+        assert_eq!(Diff::of(&long).lines.len(), DIFF_LINES);
+        assert_eq!(Diff::of("").widest, 0);
+    }
+
+    // A lane's transcript is its tab's session's when that has one, else
+    // the newest seen in its worktree, as before the finding moved off the
+    // UI thread.
+    #[test]
+    fn a_lane_reads_its_tabs_transcript_else_the_newest_seen() {
+        let home = tempfile::tempdir().unwrap();
+        let id = "aaaaaaaa-0000-4000-8000-000000000001";
+        let dir = home.path().join(".claude/projects/-w");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(format!("{id}.jsonl"));
+        std::fs::write(&file, "{}\n").unwrap();
+        let seen = Some((Provider::Codex, PathBuf::from("/seen.jsonl")));
+        let ask = |session: &str| Ask {
+            provider: Provider::Claude,
+            session: session.into(),
+            roots: Roots::home(home.path()),
+            hold: Hold::default(),
+        };
+        assert_eq!(
+            lane_transcript(Some(ask(id)), seen.clone()),
+            Some((Provider::Claude, file))
+        );
+        let gone = "bbbbbbbb-0000-4000-8000-000000000002";
+        assert_eq!(lane_transcript(Some(ask(gone)), seen.clone()), seen);
+        assert_eq!(lane_transcript(None, seen.clone()), seen);
+        assert_eq!(lane_transcript(None, None), None);
+    }
+
     // A lane's tab is the one made in its worktree: when a tab can't be
     // made, the one on screen (another lane's, or none of the race's) must
     // not go into the side-by-side split in its place.

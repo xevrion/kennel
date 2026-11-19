@@ -41,11 +41,17 @@ pub fn complete_dir(text: &str, home: &Path) -> (Option<String>, Vec<String>) {
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return (None, Vec::new());
     };
+    // By name first, then by the kind the folder listing already gives, so
+    // a big folder costs a stat only for a link whose name matches.
     let mut names: Vec<String> = entries
         .flatten()
-        .filter(|e| e.path().is_dir())
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.starts_with(prefix) && (prefix.starts_with('.') || !n.starts_with('.')))
+        .filter_map(|e| Some((e.file_name().into_string().ok()?, e)))
+        .filter(|(n, _)| n.starts_with(prefix) && (prefix.starts_with('.') || !n.starts_with('.')))
+        .filter(|(_, e)| {
+            e.file_type()
+                .is_ok_and(|kind| kind.is_dir() || (kind.is_symlink() && e.path().is_dir()))
+        })
+        .map(|(n, _)| n)
         .collect();
     names.sort();
     let Some(first) = names.first() else {
@@ -104,6 +110,25 @@ mod tests {
         assert_eq!(complete_dir("~/.c", home).0.as_deref(), Some("~/.config/"));
         assert_eq!(complete_dir("~/", home).1, vec!["Code", "Coding", "Docs"]);
         assert_eq!(complete_dir("~/zz", home), (None, vec![]));
+    }
+
+    // A link to a folder completes like the folder.
+    #[test]
+    fn a_link_to_a_folder_completes() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("real")).unwrap();
+        // Windows makes links only in developer mode.
+        if crate::platform::symlink_dir(&tmp.path().join("real"), &tmp.path().join("linked"))
+            .is_err()
+        {
+            return;
+        }
+        let home = tmp.path();
+        assert_eq!(
+            complete_dir("~/li", home),
+            (Some("~/linked/".into()), vec![])
+        );
+        assert_eq!(complete_dir("~/", home).1, vec!["linked", "real"]);
     }
 
     #[test]

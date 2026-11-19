@@ -10,7 +10,7 @@ use super::theme::{MONO_11, MONO_12, Tokens};
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::Tab;
-use crate::attention::{self, What, next_minute, wall_of};
+use crate::attention::{self, What, next_label_change, next_minute, wall_of};
 use crate::awake::{self, Step};
 use crate::clock::clock;
 use crate::notify::News;
@@ -162,18 +162,27 @@ impl Workspace {
         .detach();
     }
 
-    // Called while drawing, like sync_spin: arms or drops the minute timer
-    // for what is on screen now. The inbox's ages count too while it is open.
+    // Called while drawing, like sync_spin: arms or drops the timer that
+    // redraws the rows' timers for what is on screen now. The inbox's ages
+    // count too while it is open. A label waiting on you redraws only when
+    // it would read differently (next_label_change); a working tab's comes
+    // each minute whatever it says, since that tick is also how sync_awake
+    // sees a quiet tab print again.
     pub(super) fn sync_minute(&mut self, cx: &mut Context<Workspace>) {
+        let now = Instant::now();
         let ages = self.inbox_ages();
-        let starts = self
-            .kennel
-            .tabs
-            .iter()
-            .filter(|tab| timed(tab))
+        let shown = || self.kennel.tabs.iter().filter(|tab| timed(tab));
+        let working = shown()
+            .filter(|tab| tab.activity == Activity::Working)
+            .map(|tab| tab.changed);
+        let waiting = shown()
+            .filter(|tab| tab.activity != Activity::Working)
             .map(|tab| tab.changed)
             .chain(ages);
-        let due = next_minute(starts, Instant::now());
+        let due = next_minute(working, now)
+            .into_iter()
+            .chain(next_label_change(waiting, now))
+            .min();
         if due == self.minute.due {
             return;
         }
