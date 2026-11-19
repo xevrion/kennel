@@ -7184,9 +7184,12 @@ mod tests {
     // A rollout under the codex folder `codex`, its path for a tab's open
     // files.
     fn held_rollout(codex: &Path, id: &str, cwd: &Path, stamp: &str) -> PathBuf {
-        let day = codex.join("sessions/2026/11/16");
+        // A day folder far ahead, as the stamps are: codex's are looked for
+        // from two days before a tab started, so a fixed past day would
+        // stop being found once the calendar moved on.
+        let day = codex.join("sessions/2999/01/01");
         fs::create_dir_all(&day).unwrap();
-        let path = day.join(format!("rollout-2026-11-16T10-00-00-{id}.jsonl"));
+        let path = day.join(format!("rollout-2999-01-01T00-00-00-{id}.jsonl"));
         let meta = serde_json::json!({
             "type": "session_meta",
             "payload": { "id": id, "timestamp": stamp, "cwd": cwd },
@@ -7312,7 +7315,7 @@ mod tests {
             work.path(),
             stamp,
         );
-        let exec = codex.join("sessions/2026/11/16/rollout-2026-11-16T10-01-00-exec.jsonl");
+        let exec = codex.join("sessions/2999/01/01/rollout-2999-01-01T00-01-00-exec.jsonl");
         let meta = serde_json::json!({
             "type": "session_meta",
             "payload": {
