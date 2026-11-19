@@ -909,3 +909,5 @@ The first release. Everything below is new.
 - A long diff in the race compare view scrolls smoothly: only the lines in sight are drawn,
   and the diff is read into lines once, when it arrives. It has a scrollbar, and starts at
   the top for each file picked.
+- The timeline draws only the moments in sight, so a folder with hundreds of copies opens and
+  moves as quickly as one with a few, and it opens scrolled to the copy picked.

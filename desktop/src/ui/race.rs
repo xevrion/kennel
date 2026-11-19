@@ -2350,7 +2350,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Vec<AnyElement> {
         let t = theme::tokens(cx).clone();
-        let Some(Overlay::Race(view)) = &self.overlay else {
+        let Some(Overlay::Race(view)) = self.listed_overlay() else {
             return Vec::new();
         };
         let Mode::Files {
