@@ -136,7 +136,11 @@ impl Workspace {
                 // The first copy kept gets a tip; the next frame shows it.
                 self.onboarding_kept(new, &kept.folder);
                 if new {
-                    self.undo_size = CopiesSize::Unknown;
+                    // Counted again, unless a clear is deleting them now:
+                    // that counts again when it is done.
+                    if self.undo_size != CopiesSize::Clearing {
+                        self.undo_size = CopiesSize::Unknown;
+                    }
                     self.timeline_heard(&kept.folder, cx);
                     cx.notify();
                 }

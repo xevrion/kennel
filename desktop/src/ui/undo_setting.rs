@@ -34,6 +34,18 @@ pub enum CopiesSize {
     Unknown,
     Counting,
     Counted(u64),
+    // Being deleted: the button says so and can't start another.
+    Clearing,
+}
+
+// The clear button's words, and whether it can be pressed.
+fn clear_button(size: CopiesSize) -> (String, bool) {
+    match size {
+        CopiesSize::Counted(0) => ("Nothing to clear".to_string(), false),
+        CopiesSize::Counted(size) => (format!("Clear {}", bytes(size)), true),
+        CopiesSize::Clearing => ("Clearing…".to_string(), false),
+        CopiesSize::Unknown | CopiesSize::Counting => ("Clear copies".to_string(), true),
+    }
 }
 
 // "node_modules/, *.log" as its patterns.
@@ -118,12 +130,8 @@ impl Workspace {
         if self.undo_size == CopiesSize::Unknown {
             self.count_copies(cx);
         }
-        let label = match self.undo_size {
-            CopiesSize::Counted(0) => "Nothing to clear".to_string(),
-            CopiesSize::Counted(size) => format!("Clear {}", bytes(size)),
-            CopiesSize::Unknown | CopiesSize::Counting => "Clear copies".to_string(),
-        };
-        if self.undo_size == CopiesSize::Counted(0) {
+        let (label, enabled) = clear_button(self.undo_size);
+        if !enabled {
             return button_off("clear-copies", &label, Kind::Secondary, Size::Md, t)
                 .into_any_element();
         }
@@ -142,7 +150,10 @@ impl Workspace {
                 .background_spawn(async move { kennel::snapshots::total_size(&state) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.undo_size = CopiesSize::Counted(bytes);
+                // A clear that started meanwhile says so until it is done.
+                if this.undo_size == CopiesSize::Counting {
+                    this.undo_size = CopiesSize::Counted(bytes);
+                }
                 cx.notify();
             });
         })
@@ -150,6 +161,11 @@ impl Workspace {
     }
 
     pub(super) fn clear_copies(&mut self, cx: &mut Context<Workspace>) {
+        if self.undo_size == CopiesSize::Clearing {
+            return;
+        }
+        self.undo_size = CopiesSize::Clearing;
+        cx.notify();
         let state = self.kennel.state_dir().to_path_buf();
         cx.spawn(async move |this, cx| {
             let cleared = cx
@@ -169,7 +185,20 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::patterns;
+    use super::{CopiesSize, clear_button, patterns};
+
+    // While the copies are being deleted the button says so and can't
+    // start a second clear.
+    #[test]
+    fn the_clear_button_waits_while_it_clears() {
+        assert_eq!(
+            clear_button(CopiesSize::Clearing),
+            ("Clearing…".to_string(), false)
+        );
+        assert!(!clear_button(CopiesSize::Counted(0)).1);
+        assert!(clear_button(CopiesSize::Counted(2048)).1);
+        assert!(clear_button(CopiesSize::Unknown).1);
+    }
 
     #[test]
     fn commas_and_lines_part_the_patterns() {

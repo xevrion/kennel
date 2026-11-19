@@ -609,10 +609,10 @@ The first release. Everything below is new.
   taking the accent as it goes, and segments,
   inbox, timeline and "who wrote this" rows, session cards, toast actions and their close
   button, the search scope badges and the new tab dialog's worktree row all show a press, and
-  a checkbox's border lights while the pointer is anywhere on its row. A
-  button that can't be used now, like "Nothing to clear", no longer changes under the pointer,
-  and the tooltips in the library and "who wrote this" wait as long as every other one before
-  they show.
+  a checkbox's border lights while the pointer is anywhere on its row. A button that can't be
+  used now, like "Nothing to clear" or "Clearing…" while undo's copies are deleted, no longer
+  changes under the pointer, and the tooltips in the library and "who wrote this" wait as
+  long as every other one before they show.
 - Icons keep one size for each kind of place: 14 px in buttons, rows and fields, 12 px for
   chevrons and beside small text, 16 px leading a header or a toast, and 24 px over an empty
   list, with more room before its title. A menu's submenu arrow is 12 px like every chevron.
