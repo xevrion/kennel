@@ -22,6 +22,7 @@ use super::style::{
 };
 use super::theme::{Elevation, Tokens};
 use super::workspace::Workspace;
+use crate::app::Placing;
 
 const SHOW_FOR: Duration = Duration::from_secs(4);
 // Errors say what went wrong and where, which takes longer to read.
@@ -88,12 +89,15 @@ pub enum Act {
     Timeline(u64, Option<String>),
     // Opens the compare view of the race in this folder (ui/race.rs).
     Compare(String),
+    // Puts a deleted sidebar folder back: the sidebar before the delete,
+    // then right after it (Kennel::undelete_folder).
+    Undelete(Box<(Placing, Placing)>),
 }
 
 impl Act {
     fn label(&self) -> &'static str {
         match self {
-            Act::Reopen(_) | Act::Unpick(_) | Act::Unrestore(_) => "Undo",
+            Act::Reopen(_) | Act::Unpick(_) | Act::Unrestore(_) | Act::Undelete(_) => "Undo",
             Act::Timeline(..) => "Open undo",
             Act::Compare(_) => "Compare",
             Act::HandOff(_) => "Continue in…",
@@ -397,6 +401,10 @@ impl Workspace {
             }
             Some(Act::Sleep(id, pid)) => self.sleep_runaway(id, pid, window, cx),
             Some(Act::Unpick(ids)) => self.unpick(ids, window, cx),
+            Some(Act::Undelete(undo)) => {
+                let (before, after) = *undo;
+                self.undelete_folder(&before, &after, cx);
+            }
             Some(Act::Continue(ids)) => self.continue_cut_off(ids, window, cx),
             Some(Act::HandOff(id)) => {
                 if self.overlay.is_some() {

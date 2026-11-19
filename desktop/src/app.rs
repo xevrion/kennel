@@ -56,6 +56,23 @@ impl Run {
     }
 }
 
+// Where the folders and tabs sat (Kennel::placing).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placing {
+    folders: Vec<Folder>,
+    tabs: Vec<TabPlace>,
+}
+
+// Where one tab sat: the TabSpec fields that place it in the sidebar.
+#[derive(Clone, Debug, PartialEq)]
+struct TabPlace {
+    id: u64,
+    folder: Option<String>,
+    above: Option<String>,
+    pinned: bool,
+    workspace: Option<String>,
+}
+
 pub enum Status {
     Running(Run),
     // Its program waits to start until undo's copy of the folder is whole
@@ -1772,6 +1789,43 @@ impl Kennel {
     // how many folders were inside it.
     pub fn delete_folder(&mut self, id: &str) -> (usize, usize, usize) {
         self.scoped(|k| k.delete_folder_here(id))
+    }
+
+    // Where every folder and tab sits in the sidebar, to put a deleted
+    // folder back (Act::Undelete).
+    pub fn placing(&self) -> Placing {
+        Placing {
+            folders: self.folders.clone(),
+            tabs: (self.tabs.iter())
+                .map(|t| TabPlace {
+                    id: t.id,
+                    folder: t.spec.folder.clone(),
+                    above: t.spec.above.clone(),
+                    pinned: t.spec.pinned,
+                    workspace: t.spec.workspace.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    // Puts the sidebar back as `before` had it, if it is still as the
+    // delete left it (`after`): a folder or tab moved, added or closed
+    // since would land somewhere else. Returns whether it went back.
+    pub fn undelete_folder(&mut self, before: &Placing, after: &Placing) -> bool {
+        if self.placing() != *after {
+            return false;
+        }
+        self.folders = before.folders.clone();
+        for tab in &mut self.tabs {
+            if let Some(was) = before.tabs.iter().find(|p| p.id == tab.id) {
+                tab.spec.folder = was.folder.clone();
+                tab.spec.above = was.above.clone();
+                tab.spec.pinned = was.pinned;
+                tab.spec.workspace = was.workspace.clone();
+            }
+        }
+        self.arrange();
+        true
     }
 
     fn delete_folder_here(&mut self, id: &str) -> (usize, usize, usize) {

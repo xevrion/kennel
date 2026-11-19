@@ -356,7 +356,8 @@ The first release. Everything below is new.
 - Folders go anywhere in the sidebar: drag one between tabs in no folder, above or below another
   folder, first or last, and drop it on another folder's header to put it inside. Folding one
   hides the folders in it too, its count includes them, and an inner folder starts from the
-  outer one's environment. Deleting a folder keeps its tabs and folders where it was.
+  outer one's environment. "Delete folder, keep its tabs" keeps its tabs and folders where it
+  was, and the toast's Undo brings the folder back with its environment.
   Unfolding one slides its tabs out from under the header, never drawn over or above it.
 - Project sets: a folder's menu has "Save tabs as a set…", which asks only for a name and
   keeps what each tab runs, its folder under the folder they share, its name, note, brake and
