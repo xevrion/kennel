@@ -9,7 +9,8 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 
 use super::controls::{Kind, Size, bare_input, button_off, button_sized, input_frame};
-use super::style::{Type, px};
+use super::style::Type;
+use super::style::px;
 use super::theme::Tokens;
 use super::timeline::bytes;
 use super::workspace::Workspace;
