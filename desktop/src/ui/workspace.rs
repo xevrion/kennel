@@ -12,6 +12,7 @@ use super::attend::Minute;
 use super::brake::Watch;
 use super::branches::Branches;
 use super::cards::Welcome;
+use super::changes::Changes;
 use super::composer::Prompts;
 use super::confirm::ConfirmDialog;
 use super::controls::Slide;
@@ -198,6 +199,7 @@ pub struct Workspace {
     // Tabs using far more memory or CPU than they should (runaway.rs).
     pub(super) runaways: crate::runaway::Runaways,
     pub(super) branches: Branches,
+    pub(super) changes: Changes,
     // The sessions running outside kennel, for the sidebar (elsewhere.rs).
     pub(super) elsewhere: Elsewhere,
     pub(super) usage: UsageState,
@@ -429,6 +431,7 @@ impl Workspace {
             tight: Default::default(),
             runaways: crate::runaway::Runaways::default(),
             branches: Branches::default(),
+            changes: Changes::default(),
             elsewhere: Elsewhere::default(),
             usage: UsageState::default(),
             callers: Default::default(),
@@ -610,6 +613,8 @@ impl Workspace {
                 // Back from an editor, maybe with keys.json changed in it.
                 this.reread_keys(cx);
                 this.pick_up_on_return(window, cx);
+                // Committed in another terminal, say.
+                this.changes_in_sight(cx);
             }
             this.focus_changed(window.is_window_active(), cx);
             // The spinners stop or start again (sync_spin).

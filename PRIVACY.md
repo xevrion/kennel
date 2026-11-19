@@ -231,6 +231,14 @@ belong to Claude and Codex.
   on what HEAD holds (Git LFS, say, whose smudge may download files), so such files go whole
   into the last commit; making the commits stages them as `git add` does, which runs their
   clean filter.
+- **What is left uncommitted in your agent tabs' folders**, for the count on their rows,
+  with Settings › Tabs › "Show uncommitted changes on rows" on: in the folder of each claude
+  or codex tab that is in a Git checkout, kennel runs `git diff --numstat HEAD` and
+  `git ls-files --others --exclude-standard` (with Git's optional locks off, so it never
+  holds up your own Git), and reads each new file Git doesn't track yet, up to 1 MB, to
+  count its lines. Only when a turn ends, a tab comes into sight, the window comes back to
+  the front or the folder's branch changes; never on a timer. The paths and counts stay in
+  memory only, and `desktop.json` keeps only whether the setting is on.
 - **The same, for `kennel-desktop log` and `kennel-desktop lsp`.** `log` reads the edits,
   prompts and commands your sessions and the agents they started recorded in a project (and
   `tabs.json` for the second accounts of workspaces and folders, as `why` does) and prints

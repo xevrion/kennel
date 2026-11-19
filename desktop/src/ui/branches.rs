@@ -120,7 +120,14 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 this.branches.reading = None;
                 if found != this.branches.by_dir {
+                    // A folder seen for the first time, or on another
+                    // branch, has its changes read too (ui/changes.rs).
+                    let moved: Vec<PathBuf> = (found.iter())
+                        .filter(|(dir, place)| this.branches.by_dir.get(*dir) != Some(place))
+                        .map(|(dir, _)| dir.clone())
+                        .collect();
                     this.branches.by_dir = found;
+                    this.read_changes(moved, cx);
                     cx.notify();
                 }
                 if std::mem::take(&mut this.branches.again) {

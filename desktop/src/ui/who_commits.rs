@@ -135,6 +135,7 @@ impl Workspace {
                             view.commits = None;
                         }
                         let said = cli::done(&plan, &made);
+                        this.changes_under(&plan.top, cx);
                         if made.stale.is_some() {
                             // Stays up as long as an error: there is
                             // something to do before the next commit.

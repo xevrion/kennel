@@ -14,7 +14,7 @@ use kennel::text::{fit, short_path};
 
 use super::controls::{
     TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, accent_bar, action_tooltip, badge, bare_input,
-    focus_glow, icon, icon_button, keycap, tooltip,
+    focus_glow, icon, icon_button, keycap, list_tooltip, tooltip,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
@@ -416,7 +416,38 @@ impl Workspace {
             .row_snooze(tab, muted)
             .or_else(|| self.row_timer(tab, muted, &t))
             .map_or((None, px(0.)), |(timer, room)| (Some(timer), room));
-        let line_chars = ((row_room - memory_room - timer_room) / px(MONO_12)).floor() as usize;
+        // What the agent left uncommitted (changes.rs), after the memory:
+        // the count while the line keeps some path beside it, else a dot.
+        let changes = self.changes.of(tab).filter(|c| c.dirty()).map(|count| {
+            let label = count.label().unwrap_or_default();
+            let free = row_room - memory_room - timer_room - room_of(&label);
+            let fits = (free / px(MONO_12)).floor() >= (MIN_PATH + BRANCH_EXTRA) as f32;
+            let room = match fits {
+                true => room_of(&label),
+                false => px(marks::DIRTY + S8),
+            };
+            let title = match count.files().len() {
+                0 => "Uncommitted changes".to_string(),
+                1 => "1 file not committed yet".to_string(),
+                n => format!("{n} files not committed yet"),
+            };
+            let mark = div()
+                .id(("row-changes", id))
+                .flex()
+                .flex_none()
+                .items_center()
+                .ml(px(S8))
+                .tooltip(list_tooltip(title, super::changes::tip(count)))
+                .tooltip_show_delay(TOOLTIP_DELAY);
+            let mark = match fits {
+                true => mark.child(label),
+                false => mark.child(marks::dirty(muted)),
+            };
+            (mark, room)
+        });
+        let (changes, changes_room) = changes.map_or((None, px(0.)), |(m, r)| (Some(m), r));
+        let line_chars =
+            ((row_room - memory_room - timer_room - changes_room) / px(MONO_12)).floor() as usize;
         // A tab on another account than kennel's own says which first, so
         // two tabs in one project on two accounts read apart. It goes on a
         // sidebar too narrow to leave the branch or path some room.
@@ -620,6 +651,7 @@ impl Workspace {
                             .children(note),
                     )
                     .children(memory.map(|m| div().flex_none().ml(px(S8)).child(m)))
+                    .children(changes)
                     .children(runaway)
                     .children(prompt.map(|m| div().flex_none().ml(px(S8)).child(m)))
                     .children(share.map(|(m, braked)| {

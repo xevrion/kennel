@@ -1215,6 +1215,55 @@ struct Tip {
     keys: Option<SharedString>,
 }
 
+// A tooltip with a line of text over a list in mono, one item a line: the
+// files a row's change count is made of.
+pub fn list_tooltip(
+    text: impl Into<SharedString>,
+    items: Vec<String>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    let items: Vec<SharedString> = items.into_iter().map(SharedString::from).collect();
+    move |_, cx| {
+        let (text, items) = (text.clone(), items.clone());
+        cx.new(|_| ListTip { text, items }).into()
+    }
+}
+
+struct ListTip {
+    text: SharedString,
+    items: Vec<SharedString>,
+}
+
+impl Render for ListTip {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<ListTip>) -> impl IntoElement {
+        let t = theme::tokens(cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(S4))
+            .px(px(S8))
+            .py(px(S6))
+            .rounded(px(R_SM))
+            .bg(t.bg_elevated)
+            .border_1()
+            .border_color(t.border_float)
+            .shadow(t.shadow(Elevation::Popover))
+            .font_family(cx.theme().font_family.clone())
+            .typ(Type::Small)
+            .text_color(t.text_secondary)
+            .child(self.text.clone())
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .typ(Type::Mono)
+                    .text_color(t.text_muted)
+                    .whitespace_nowrap()
+                    .children(self.items.iter().cloned()),
+            )
+    }
+}
+
 // A small floating surface like a menu's, not an inverted block, so a dark
 // theme doesn't flash near-white under the pointer. The edge and the
 // popover shadow keep it apart from the surface under it.

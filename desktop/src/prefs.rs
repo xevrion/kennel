@@ -574,6 +574,9 @@ pub struct Prefs {
     // "Elsewhere" (ui/elsewhere.rs), and whether that group is open.
     pub elsewhere: bool,
     pub elsewhere_open: bool,
+    // Whether a claude or codex tab's row says what is left uncommitted in
+    // its folder, "+120 −30, 4 files" (ui/changes.rs).
+    pub row_changes: bool,
     // When kennel last ran, as unix seconds: written with every save, read
     // at start. None until the first save, so a first run offers nothing.
     pub last_run: Option<u64>,
@@ -715,6 +718,7 @@ impl Default for Prefs {
             pick_up: true,
             elsewhere: true,
             elsewhere_open: true,
+            row_changes: true,
             last_run: None,
             picked_up_on: None,
             away_brake: None,
@@ -1092,6 +1096,7 @@ mod tests {
             pick_up: false,
             elsewhere: false,
             elsewhere_open: false,
+            row_changes: false,
             last_run: Some(1_792_108_800),
             picked_up_on: Some(20_744),
             ..Prefs::default()
@@ -1127,6 +1132,8 @@ mod tests {
         // The sessions running elsewhere show, in an open group.
         assert!(load(tmp.path()).0.elsewhere);
         assert!(load(tmp.path()).0.elsewhere_open);
+        // Rows say what an agent left uncommitted.
+        assert!(load(tmp.path()).0.row_changes);
         assert_eq!(load(tmp.path()).0.last_run, None);
         assert_eq!(load(tmp.path()).0.picked_up_on, None);
         // Nor brakes anything while you're away.
