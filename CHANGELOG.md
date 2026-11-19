@@ -926,3 +926,6 @@ The first release. Everything below is new.
 - A tab left waiting on you overnight no longer wakes kennel every minute: its "Waiting 14h"
   is redrawn when it would read differently, once an hour after ten hours and once a day
   after a day. Working tabs still count each minute.
+- "Commit by session" lists the first 8 files of each commit and of the new files left out,
+  then "12 more files", which lists the rest when clicked, so a plan with thousands of files
+  scrolls smoothly. Every file still goes in its commit.
