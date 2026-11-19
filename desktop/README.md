@@ -322,7 +322,7 @@ These are the keys on Linux. macOS uses `cmd` keys and Windows stays off `alt` (
 | `alt+=` / `alt+-` / `alt+0` | everything bigger / smaller / back to 100%: the sidebar, dialogs, settings and text, from 80% to 150% (also Settings › Appearance › "Interface size"); the terminal grows with it, on top of its own font size |
 | `ctrl+=` / `ctrl+-` / `ctrl+0` | only the terminal font bigger / smaller / back to 14 px |
 | `shift+pgup` / `shift+pgdn`, or the wheel | scroll back |
-| `ctrl+shift+f` | find in the tab's scrollback: `enter` / `shift+enter` (or `up` / `down`) for the older / newer match, `esc` to close |
+| `ctrl+shift+f` | find in the tab's scrollback: `enter` / `shift+enter` (or `up` / `down`) for the older / newer match, `esc` to close. It ignores case until `alt+c` ("Aa") turns on matching case, and `alt+r` (".*") reads the query as a regex; the counter says "3 of 12", counted from the newest match, stops counting at "1,000+", and says "Invalid regex" for a pattern that doesn't compile yet. On a Mac they are `alt+cmd+c` and `alt+cmd+r`, on Windows `ctrl+m` and `ctrl+r`. The tab keeps them for the next time its find bar opens |
 | `alt+h` | keyboard hints: label every path, link, git hash and session id on screen, then type a label to open it; `shift` with a label copies it, `w` before a label asks who wrote that file (see [keyboard hints](#keyboard-hints)) |
 | `ctrl+shift+c` / `ctrl+shift+v` | copy / paste |
 | `ctrl+shift+a` | select all the terminal's text, scrollback included |

@@ -108,6 +108,8 @@ pub const H_ICON_BUTTON: f32 = 24.;
 pub const H_INPUT: f32 = 32.;
 pub const H_SEARCH: f32 = 48.;
 pub const H_KEYCAP: f32 = 18.;
+// A toggle inside a 28 px field, as find's "Aa": 4 px clear of its edge.
+pub const H_FIELD_TOGGLE: f32 = 20.;
 pub const H_SEGMENTED: f32 = 28.;
 pub const H_SEGMENT: f32 = 24.;
 pub const H_TAB_ROW: f32 = 48.;

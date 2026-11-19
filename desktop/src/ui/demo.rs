@@ -511,6 +511,24 @@ impl Workspace {
                     view.update(cx, |view, cx| view.demo_find(&query, window, cx));
                 }
             }
+            // find-case and find-regex press the open find bar's toggles.
+            "find-case" | "find-regex" => {
+                if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
+                    let case = name == "find-case";
+                    view.update(cx, |view, cx| {
+                        view.flip_find_mode(
+                            |mode| {
+                                if case {
+                                    mode.case = !mode.case;
+                                } else {
+                                    mode.regex = !mode.regex;
+                                }
+                            },
+                            cx,
+                        )
+                    });
+                }
+            }
             "find-older" => {
                 if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
                     view.update(cx, |view, cx| view.step_find(true, cx));

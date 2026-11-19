@@ -1517,8 +1517,6 @@ before it is built.
       `ctrl+shift+;` reaches kennel as written or as `ctrl+:` (both are
       bound), since every free `ctrl+shift` letter is taken (the spec asked
       for `ctrl+shift+e`, which the recorders take).
-- [ ] **Find with case, regex and a count** (S): Find shows '3 of 12' and can
-      match case or a regex.
 - [ ] **Reset terminal** (S): Fix a tab stuck in mouse mode after a program
       crashed, without restarting it.
 - [ ] **Kitty keyboard protocol** (M): Programs can tell ctrl+enter, ctrl+i
@@ -1705,6 +1703,27 @@ Kept from the original PRD, so new ideas stay small:
 
 ## Done
 
+- [x] **Find with case, regex and a count** (S), on `feature-find-regex`
+      (2026-11-19): the find bar's counter says "3 of 12", counted from the
+      newest match since past FIND_LIMIT (1,000) the oldest go uncounted
+      ("1 of 1,000+"), with `grouped` (now in controls.rs) for the commas.
+      "Aa" and ".*" toggles inside the field (`controls::field_toggle`,
+      `H_FIELD_TOGGLE`), keys `find-case` and `find-regex` in keys.rs
+      (alt+c / alt+r, alt+cmd+c / alt+cmd+r, ctrl+m / ctrl+r on Windows),
+      on the key sheet and in their tooltips through `action_tooltip`.
+      `term::find_query_as` takes a `FindMode` and sets case with an inline
+      flag, so a capital (or `\S`) no longer turns case on by itself; a regex
+      that doesn't compile is `BadPattern` and the counter says "Invalid
+      regex" in muted text. `Screen::find` now walks left from each match's
+      start, so matches never overlap (RegexIter found 42 and then 4 for
+      `\d+`). The mode lives per tab in memory beside the last query;
+      search inside's `open_at` sets it back to plain, ignoring case.
+      KENNEL_DEMO steps `find-case` and `find-regex`. Tests: term.rs
+      (case, regex, bad pattern, no overlap), find.rs (count and cap,
+      counter width), keys and key sheet lists. Needs a real screen: the
+      toggles' look and hover in every theme, their tooltips, the wider bar
+      (now about 470 px) in a narrow split pane, and on Windows whether
+      ctrl+m reaches the field as itself and not as enter.
 - [x] **Keyboard focus through dialogs and settings** (UI.md C6), built on
       `feature-keyboard-focus` (2026-11-19) from
       `docs/design/keyboard-focus.md`. Every tab binding goes through

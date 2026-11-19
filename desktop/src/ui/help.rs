@@ -331,7 +331,7 @@ const PANES: [Line; 7] = [
     ),
 ];
 
-const VIEW: [Line; 18] = [
+const VIEW: [Line; 19] = [
     Line::new(
         "Show or hide the sidebar",
         Keys::Main(&["toggle-sidebar"]),
@@ -392,6 +392,11 @@ const VIEW: [Line; 18] = [
     Line::new(
         "Older and newer match",
         Keys::Fixed(&["enter", "shift+enter"]),
+        TEXT,
+    ),
+    Line::new(
+        "Match case and regex in find",
+        Keys::Main(&["find-case", "find-regex"]),
         TEXT,
     ),
     Line::new(
@@ -1054,7 +1059,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 62);
+        assert_eq!(found("  ").len(), 63);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
     }
@@ -1068,7 +1073,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 64] = [
+        let before: [(&str, &[&str]); 65] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
@@ -1185,6 +1190,7 @@ mod tests {
             ("Delete back to the line's start", &["ctrl+shift+backspace"]),
             ("Find in the terminal", &["ctrl+shift+f"]),
             ("Older and newer match", &["enter", "shift+enter"]),
+            ("Match case and regex in find", &["alt+c", "alt+r"]),
             ("Label paths, links, hashes and ids to open", &["alt+h"]),
             ("With a label's keys, copy instead of open", &["shift"]),
             ("Before a label, ask who wrote that file", &["w"]),
