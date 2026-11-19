@@ -41,6 +41,8 @@ The first release. Everything below is new.
   window comes back to the front.
 - A tab's or folder's menu, and the pane header's `...` menu, pick the line you drag to and
   let go on, as the system's own menus do; the `...` button opens its menu as you press it.
+- A key for full screen: `alt+shift+enter` (`ctrl+cmd+f` on a Mac, `shift+f11` on Windows),
+  `full-screen` in keys.json.
 - Fields, dialogs, menus and list rows carry a name and a role for screen readers: a field
   by what goes in it rather than its placeholder, a dialog by its title, a question as an
   alert, and the selected row of a list as you move through it.

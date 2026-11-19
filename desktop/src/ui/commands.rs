@@ -588,6 +588,15 @@ impl Workspace {
         self.set_sidebar(!visible, cx);
     }
 
+    pub(super) fn toggle_full_screen(
+        &mut self,
+        _: &ToggleFullScreen,
+        window: &mut Window,
+        _: &mut Context<Workspace>,
+    ) {
+        window.toggle_fullscreen();
+    }
+
     // Remembered for the next start, like the settings page's switch.
     pub(super) fn set_sidebar(&mut self, shown: bool, cx: &mut Context<Workspace>) {
         self.sidebar.pinned = Some(shown);

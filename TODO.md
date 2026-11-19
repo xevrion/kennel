@@ -931,7 +931,9 @@ commit once it lands and is tried on a real screen.
       that Edit › Copy, Paste and Select all work in a text field and in a
       terminal, and Undo, Redo and Cut in a text field. Whether
       AppKit adds its own "Enter Full Screen" to View, as it may for a menu
-      by that name (if it doesn't, View needs its own "Enter full screen"),
+      by that name (if it doesn't, View needs its own "Enter full screen",
+      on the `full-screen` key's ToggleFullScreen; `ctrl+cmd+f` already
+      fills the screen without it),
       and whether Help gets the system's search field. The items are in
       sentence case, unlike most Mac apps: the owner's call. Edit's "Select
       all" and "Clear to start" are built (keys.rs `select-all`,

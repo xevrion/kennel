@@ -1463,6 +1463,7 @@ impl Workspace {
             cx.listener(|this, e: &KeyUpEvent, _, _| this.wake_key.went_up(&e.keystroke.key)),
         )
         .on_action(cx.listener(Self::toggle_sidebar))
+        .on_action(cx.listener(Self::toggle_full_screen))
         .on_action(cx.listener(Self::hide_sleeping))
         .on_action(cx.listener(Self::quit))
         .on_action(cx.listener(Self::close_window))

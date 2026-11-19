@@ -27,9 +27,9 @@ use crate::actions::{
     MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextSpan, NextTab, NoteTab,
     OpenInEditor, OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage, QuickSwitch, Quit, RACE,
     RenameTab, ReopenTab, RetryTab, SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage,
-    SleepIdle, SleepTab, SnoozeTab, SplitPane, Submit, TIMELINE, ThisFolder, ToggleMini,
-    ToggleRace, ToggleSidebar, ToggleWorktree, WakeTab, WatchTab, WhoWrote, ZoomIn, ZoomOut,
-    ZoomPane, ZoomReset,
+    SleepIdle, SleepTab, SnoozeTab, SplitPane, Submit, TIMELINE, ThisFolder, ToggleFullScreen,
+    ToggleMini, ToggleRace, ToggleSidebar, ToggleWorktree, WakeTab, WatchTab, WhoWrote, ZoomIn,
+    ZoomOut, ZoomPane, ZoomReset,
 };
 use crate::actions::{NextWorkspace, PrevWorkspace, SPACES, ShowWorkspaces};
 use crate::keymap_file::{self, Problem};
@@ -289,6 +289,11 @@ pub const ENTRIES: &[Entry] = &[
         id: "toggle-sidebar",
         name: "Show or hide the sidebar",
         binds: &[(CONTEXT, &ToggleSidebar)],
+    },
+    Entry {
+        id: "full-screen",
+        name: "Full screen",
+        binds: &[(CONTEXT, &ToggleFullScreen)],
     },
     // Handled for the whole app too (main.rs), so the View menu works while
     // the main window is closed, and in the mini window, so its key hides
@@ -639,6 +644,10 @@ const LINUX: Table = &[
     ("focus-pane-down", &["alt+shift+down"]),
     // f for full.
     ("zoom-pane", &["alt+shift+f"]),
+    // Enter, as alt+enter fills the screen in Windows Terminal, with shift:
+    // claude and codex take alt+enter for a new line. Not f11, which full
+    // screen programs in a shell tab use.
+    ("full-screen", &["alt+shift+enter"]),
     // Space for a list to pick from, as a launcher opens. claude, codex
     // and a shell's line editor leave alt+shift+space alone (alt+shift+o
     // watches a tab), and with page down and up alt+shift moves between
@@ -815,6 +824,10 @@ const WINDOWS: Table = &[
     // fill the screen in Windows' own apps; with ctrl, since console
     // programs take f11 itself.
     ("zoom-pane", &["ctrl+f11"]),
+    // f11 fills the screen in Windows' own apps, but console programs take
+    // it bare, so with shift, as shift+f2 notes a tab beside f2's rename.
+    // keys.json can add f11 itself.
+    ("full-screen", &["shift+f11"]),
     // Every ctrl+shift letter left is a recorder's and ctrl+alt is AltGr,
     // so the workspaces go on f11 and f12 beside zoom-pane's ctrl+f11:
     // ctrl+shift+f11 lists them, ctrl+f12 is the next one and with shift
@@ -949,6 +962,8 @@ const MAC: Table = &[
     ("focus-pane-up", &["alt+cmd+up"]),
     ("focus-pane-down", &["alt+cmd+down"]),
     ("zoom-pane", &["shift+cmd+enter"]),
+    // The Mac's own key for it, as in every app with a full screen.
+    ("full-screen", &["ctrl+cmd+f"]),
     // All three on ctrl+cmd: o for overview (alt+cmd+o watches a tab), and
     // a bracket, as shift+cmd with one is the next and previous tab.
     ("workspaces", &["ctrl+cmd+o"]),
@@ -1983,6 +1998,7 @@ mod tests {
             "Kennel alt-shift-z kennel::SleepIdle",
             "Kennel alt-w kennel::CloseTab",
             "Kennel alt-s kennel::ToggleSidebar",
+            "Kennel alt-shift-enter kennel::ToggleFullScreen",
             "Kennel alt-shift-m kennel::ToggleMini",
             "Mini alt-shift-m kennel::ToggleMini",
             "Kennel ctrl-f6 kennel::FocusControls",
@@ -2278,6 +2294,23 @@ mod tests {
         let back = reset(&held, reopen, linux);
         assert!(spelled(&back, "new-tab").is_empty());
         assert_eq!(spelled(&back, "inbox"), ["alt+n"]);
+    }
+
+    // The system's own full screen key where a program in a tab can't
+    // want it, and no alt key on Windows, whose overlays take them.
+    #[test]
+    fn full_screen_has_a_key_on_every_system() {
+        assert_eq!(defaults(System::Mac, "full-screen"), ["ctrl+cmd+f"]);
+        assert_eq!(defaults(System::Linux, "full-screen"), ["alt+shift+enter"]);
+        assert_eq!(defaults(System::Windows, "full-screen"), ["shift+f11"]);
+        let entry = ENTRIES.iter().find(|e| e.id == "full-screen").unwrap();
+        for system in [System::Linux, System::Mac, System::Windows] {
+            for text in defaults(system, "full-screen") {
+                let key = Key::parse(text, system).unwrap();
+                let checked = keymap_file::check(&key, "full-screen", entry, system);
+                assert_eq!(checked, Ok(None), "{text} on {system:?}");
+            }
+        }
     }
 
     #[test]

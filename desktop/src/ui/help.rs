@@ -352,12 +352,13 @@ const PANES: [Line; 7] = [
     ),
 ];
 
-const VIEW: [Line; 18] = [
+const VIEW: [Line; 19] = [
     Line::new(
         "Show or hide the sidebar",
         Keys::Main(&["toggle-sidebar"]),
         RUNS,
     ),
+    Line::new("Full screen", Keys::Main(&["full-screen"]), RUNS),
     Line::new(
         "Show or hide the mini window",
         Keys::Main(&["mini-window"]),
@@ -1083,7 +1084,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 65);
+        assert_eq!(found("  ").len(), 66);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
     }
@@ -1097,7 +1098,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 67] = [
+        let before: [(&str, &[&str]); 68] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             (
@@ -1196,6 +1197,7 @@ mod tests {
                 &["1-9", "n", "r", "a", "delete"],
             ),
             ("Show or hide the sidebar", &["alt+s"]),
+            ("Full screen", &["alt+shift+enter"]),
             ("Show or hide the mini window", &["alt+shift+m"]),
             ("Look at the tab's images", &["alt+shift+i"]),
             ("Hide or show sleeping tabs", &["alt+shift+h"]),

@@ -311,6 +311,7 @@ These are the keys on Linux. macOS uses `cmd` keys and Windows stays off `alt` (
 | `alt+shift+u`, or "Undo changes…" in the tab menu | the tab's timeline: undo what an agent did to its folder (see below) |
 | `alt+shift+r`, or "Compare" in a race folder's menu | compare the lanes of the race the tab is in, keep one and tidy the rest (see [race the agents](#race-the-agents)) |
 | `alt+s` | show or hide the sidebar |
+| `alt+shift+enter` | full screen, and back (`ctrl+cmd+f` on a Mac, `shift+f11` on Windows; keys.json can add `f11`) |
 | `alt+shift+m` | show or hide the [mini window](#the-mini-window) |
 | `ctrl+shift+\` | split the pane and pick a tab to show beside it (see [split view](#split-view)) |
 | `alt+shift+w` | close the pane; its tab keeps running |
@@ -446,6 +447,7 @@ The actions, with their keys:
 | `timeline` | the tab's timeline, to undo what an agent did | `alt+shift+u` | `shift+cmd+u` | `ctrl+shift+backspace` |
 | `new-folder` | new folder | `ctrl+shift+n` | `shift+cmd+n` | `ctrl+shift+d` |
 | `toggle-sidebar` | show or hide the sidebar | `alt+s` | `cmd+b` | `ctrl+shift+b` |
+| `full-screen` | full screen, and back | `alt+shift+enter` | `ctrl+cmd+f` | `shift+f11` |
 | `mini-window` | show or hide the mini window | `alt+shift+m` | `ctrl+cmd+m` | `ctrl+shift+f9` |
 | `split-pane` | split the pane and pick a tab to show beside it | `ctrl+shift+\`, `ctrl+\|` | `cmd+\` | `ctrl+shift+\`, `ctrl+\|` |
 | `close-pane` | close the pane; its tab keeps running | `alt+shift+w` | `alt+cmd+w` | `ctrl+f4` |

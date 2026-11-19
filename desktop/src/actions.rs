@@ -71,6 +71,7 @@ gpui_kit::actions!(
         RetryTab,
         CloseTab,
         ToggleSidebar,
+        ToggleFullScreen,
         HideSleeping,
         Help,
         Quit,
