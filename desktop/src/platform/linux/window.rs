@@ -4,6 +4,8 @@
 
 use gpui_kit::*;
 
+use crate::platform::ScrollBars;
+
 // GNOME's and KDE's dialogs end with their main button.
 pub const PRIMARY_FIRST: bool = false;
 
@@ -61,10 +63,10 @@ pub fn title_inset(_: &Window) -> Pixels {
     px(0.)
 }
 
-// Overlay scroll bars, which fade, as GNOME's and KDE's own lists have
-// them by default. GPUI doesn't read the desktop's setting on Linux.
-pub fn scrollbars_always(_: &App) -> bool {
-    false
+// Overlay scroll bars that show while the pointer is over a list, as
+// GNOME's do by default. GPUI doesn't read the desktop's setting on Linux.
+pub fn scroll_bars(_: &App) -> ScrollBars {
+    ScrollBars::Hover
 }
 
 // What a double click on a title bar does on GNOME and KDE by default. The

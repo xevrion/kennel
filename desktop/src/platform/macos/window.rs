@@ -16,7 +16,7 @@ use crate::actions::{
     Quit, ReopenTab, Settings, ShowInbox, ShowTimeline, SplitPane, ToggleMini, ToggleSidebar,
     ZoomIn, ZoomOut, ZoomPane, ZoomReset,
 };
-use crate::platform::TitleBar;
+use crate::platform::{ScrollBars, TitleBar};
 use crate::terminal::{ClearScreen, OpenFind};
 
 gpui_kit::actions!(
@@ -187,8 +187,8 @@ pub fn margins(_: &Window) -> Edges<Pixels> {
 
 // System Settings › Appearance › "Show scroll bars": "Always", or
 // "Automatically" with a mouse plugged in, keeps them up.
-pub fn scrollbars_always(cx: &App) -> bool {
-    !cx.should_auto_hide_scrollbars()
+pub fn scroll_bars(cx: &App) -> ScrollBars {
+    ScrollBars::from_auto_hide(cx.should_auto_hide_scrollbars())
 }
 
 // A double click on the header does what the user picked for title bars

@@ -11,6 +11,7 @@ use super::color::{
 use super::palettes::{self, PALETTES, Palette};
 use super::style::px;
 use crate::assets::Installed;
+use crate::platform::ScrollBars;
 use crate::prefs::{AccentChoice, Prefs, THEME_DARK, THEME_LIGHT, ThemeChoice};
 
 // The color roles from the design spec. Views use these and nothing else;
@@ -343,7 +344,7 @@ fn push(t: &Tokens, cx: &mut App) {
         ThemeMode::Light
     };
     Theme::change(mode, None, cx);
-    let scrollbars = scrollbar_mode(crate::platform::window::scrollbars_always(cx));
+    let scrollbars = scrollbar_mode(crate::platform::window::scroll_bars(cx));
     Theme::update(cx, |theme| {
         theme.scrollbar_mode = scrollbars;
         theme.background = t.bg_pane;
@@ -382,20 +383,19 @@ fn push(t: &Tokens, cx: &mut App) {
     push_sizes(cx);
 }
 
-// Scroll bars that stay up where the system says to keep them, else the
-// overlay kind that shows while a list scrolls and fades.
-fn scrollbar_mode(always: bool) -> ScrollbarMode {
-    if always {
-        ScrollbarMode::Always
-    } else {
-        ScrollbarMode::Scrolling
+// Scroll bars as the system's own lists have them.
+fn scrollbar_mode(bars: ScrollBars) -> ScrollbarMode {
+    match bars {
+        ScrollBars::Always => ScrollbarMode::Always,
+        ScrollBars::Scrolling => ScrollbarMode::Scrolling,
+        ScrollBars::Hover => ScrollbarMode::Hover,
     }
 }
 
 // The system's scroll bar setting again, as the window comes back to the
 // front, since nothing says when it changes. Only a change refreshes.
 pub fn sync_scrollbars(cx: &mut App) {
-    let mode = scrollbar_mode(crate::platform::window::scrollbars_always(cx));
+    let mode = scrollbar_mode(crate::platform::window::scroll_bars(cx));
     if Theme::global(cx).scrollbar_mode != mode {
         Theme::set_scrollbar_mode(mode, cx);
     }
@@ -691,12 +691,14 @@ mod tests {
         WindowAppearance, derive, derived, light, palettes, resolve,
     };
 
-    // Up where the system keeps scroll bars up, else gone once a list stops.
     #[test]
-    fn scroll_bars_stay_up_only_where_the_system_says() {
+    fn scroll_bars_show_when_the_system_says() {
+        use crate::platform::ScrollBars;
         use gpui_kit::component::scroll::ScrollbarMode;
-        assert_eq!(super::scrollbar_mode(true), ScrollbarMode::Always);
-        assert_eq!(super::scrollbar_mode(false), ScrollbarMode::Scrolling);
+        let mode = super::scrollbar_mode;
+        assert_eq!(mode(ScrollBars::Always), ScrollbarMode::Always);
+        assert_eq!(mode(ScrollBars::Scrolling), ScrollbarMode::Scrolling);
+        assert_eq!(mode(ScrollBars::Hover), ScrollbarMode::Hover);
     }
 
     fn rgb_of(c: Hsla) -> [i32; 3] {

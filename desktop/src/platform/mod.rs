@@ -20,7 +20,7 @@
 //! | alert: a short sound, unless the system says not to disturb, and the count waiting on you on the app's icon | canberra-gtk-play's "complete", not while the notification server's Inhibited or GNOME's show-banners says so; the launcher entry signal on the session bus | `NSBeep` (a Focus can't be asked); the Dock tile's badge | `MessageBeep`, not in quiet time, a presentation or full screen (`SHQueryUserNotificationState`); the taskbar button flashing, with no number |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
 //! | window: how the window opens, its menus, its title bar's colors, its frame, dialog button order, the mini window | server-side decorations, else kennel's own frame and buttons (client_frame.rs), `app_id` kennel, main button last; the mini window an ordinary one the desktop stacks | the traffic lights in kennel's header, the app menu, main button last; the mini window a non-activating pop-up panel on every Space | the native title bar and the window's edge, tinted to the theme through DWM, main button first; the mini window a topmost tool window that clicks don't activate |
-//! | window: whether scroll bars stay up (`scrollbars_always`) | no, they fade, as the desktop's own lists (not read) | as System Settings › Appearance says | as Settings › Accessibility › Visual effects says |
+//! | window: when scroll bars show (`scroll_bars`) | while the pointer is over a list, as GNOME's overlay ones (not read) | as System Settings › Appearance says | as Settings › Accessibility › Visual effects says |
 //! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
 //! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
 //! | env: the environment tabs start with | kennel's own | the login shell's, when opened from Finder or the Dock | kennel's own |
@@ -394,6 +394,28 @@ pub fn show_folder(system: System) -> Option<&'static str> {
 
 // What the menu line that shows a file in its folder says. Linux's file
 // managers differ by desktop, so there it says what it does.
+// When scroll bars show, as the system's own lists do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // Each system names only its own.
+pub enum ScrollBars {
+    Always,
+    // While a list scrolls, fading after.
+    Scrolling,
+    // While the pointer is over a list.
+    Hover,
+}
+
+impl ScrollBars {
+    // The Mac's and Windows' one setting: hide them when idle, or don't.
+    pub fn from_auto_hide(auto_hide: bool) -> ScrollBars {
+        if auto_hide {
+            ScrollBars::Scrolling
+        } else {
+            ScrollBars::Always
+        }
+    }
+}
+
 // The keys besides esc that cancel a dialog, a question or a menu: the
 // Mac's cmd+. as every Mac dialog takes it. Spelled as keys.json spells
 // keys.
@@ -1607,6 +1629,12 @@ mod tests {
         assert_eq!(show_folder(System::Mac), Some("Show in Finder"));
         assert_eq!(show_folder(System::Windows), Some("Open in File Explorer"));
         assert_eq!(show_folder(System::Linux), None);
+    }
+
+    #[test]
+    fn scroll_bars_hidden_when_idle_show_while_scrolling() {
+        assert_eq!(ScrollBars::from_auto_hide(true), ScrollBars::Scrolling);
+        assert_eq!(ScrollBars::from_auto_hide(false), ScrollBars::Always);
     }
 
     #[test]

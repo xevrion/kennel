@@ -17,7 +17,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_NOACTIVATE, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
 
-use crate::platform::TitleBar;
+use crate::platform::{ScrollBars, TitleBar};
 
 // A Windows dialog's main button comes first, before Cancel.
 pub const PRIMARY_FIRST: bool = true;
@@ -160,8 +160,8 @@ pub fn double_click_title(_: &Window) {}
 
 // Settings › Accessibility › Visual effects › "Always show scrollbars"
 // (Windows 10's "Automatically hide scroll bars", off) keeps them up.
-pub fn scrollbars_always(cx: &App) -> bool {
-    !cx.should_auto_hide_scrollbars()
+pub fn scroll_bars(cx: &App) -> ScrollBars {
+    ScrollBars::from_auto_hide(cx.should_auto_hide_scrollbars())
 }
 
 // Windows apps have no menu bar of the app's own.
