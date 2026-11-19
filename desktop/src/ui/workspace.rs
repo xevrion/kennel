@@ -556,7 +556,7 @@ impl Workspace {
                 match opened {
                     Ok(handle) => handle,
                     Err(err) => {
-                        eprintln!("kennel-desktop: could not open a window: {err}");
+                        eprintln!("kennel-desktop: couldn't open a window: {err}");
                         return;
                     }
                 }

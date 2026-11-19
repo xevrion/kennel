@@ -663,7 +663,7 @@ fn lines(
     for path in &history.unread {
         writeln!(
             out,
-            "kennel could not read {}, so what it ran is missing here",
+            "kennel couldn't read {}, so what it ran is missing here",
             paths::tilde(path, home)
         )?;
     }
@@ -859,7 +859,7 @@ fn as_markdown(index: &Index, folder: &Path, filter: &Filter, history: &History)
         .iter()
         .map(|path| {
             format!(
-                "kennel could not read {}, so what it ran is missing here",
+                "kennel couldn't read {}, so what it ran is missing here",
                 paths::tilde(path, home)
             )
         })
@@ -965,7 +965,7 @@ pub fn turn_receipt(
     if !history.unread.is_empty() {
         receipt
             .notes
-            .push("kennel could not read all of this session, so commands may be missing".into());
+            .push("kennel couldn't read all of this session, so commands may be missing".into());
     }
     Some((receipt, entry.at))
 }

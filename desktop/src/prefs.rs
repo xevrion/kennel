@@ -1286,7 +1286,7 @@ mod tests {
             assert_eq!(prefs, Prefs::default());
             let trouble = trouble.unwrap();
             assert!(!trouble.unread);
-            assert!(trouble.text.starts_with("Could not load desktop.json: "));
+            assert!(trouble.text.starts_with("Couldn't load desktop.json: "));
             assert!(!tmp.path().join(FILE).exists());
             assert!(trouble.text.contains("desktop.json.bad"), "{trouble:?}");
             assert!(

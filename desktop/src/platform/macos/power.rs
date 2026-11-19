@@ -124,7 +124,7 @@ fn cf_string(text: &CStr) -> io::Result<CFStringRef> {
     // SAFETY: the text is NUL-terminated UTF-8; null means it failed.
     let string = unsafe { CFStringCreateWithCString(ptr::null(), text.as_ptr(), UTF8) };
     if string.is_null() {
-        return Err(io::Error::other("could not make a CFString"));
+        return Err(io::Error::other("couldn't make a CFString"));
     }
     Ok(string)
 }

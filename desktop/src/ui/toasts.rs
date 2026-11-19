@@ -1019,8 +1019,8 @@ mod tests {
         );
         assert_eq!(split("Copied path", false), ("Copied path", None));
         assert_eq!(
-            split("Could not save tabs: disk full", true),
-            ("Could not save tabs", Some("disk full"))
+            split("Couldn't save tabs: disk full", true),
+            ("Couldn't save tabs", Some("disk full"))
         );
         // Only an error splits at a colon.
         assert_eq!(split("Note: hi", false), ("Note: hi", None));
@@ -1029,12 +1029,12 @@ mod tests {
             ("Slept 2 idle tabs", Some("Freed 1.6 GB"))
         );
         assert_eq!(
-            split("Could not load tabs.json: bad. Moved it to ~/x.bad", true),
-            ("Could not load tabs.json", Some("bad. Moved it to ~/x.bad"))
+            split("Couldn't load tabs.json: bad. Moved it to ~/x.bad", true),
+            ("Couldn't load tabs.json", Some("bad. Moved it to ~/x.bad"))
         );
         assert_eq!(
-            split("Could not load a. b\nc: d", true),
-            ("Could not load a", Some("b\nc: d"))
+            split("Couldn't load a. b\nc: d", true),
+            ("Couldn't load a", Some("b\nc: d"))
         );
     }
 }

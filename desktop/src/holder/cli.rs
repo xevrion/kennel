@@ -41,7 +41,7 @@ fn command(args: &[String]) -> Result<ExitCode, String> {
     let (verb, rest) = args.split_first().ok_or(USAGE)?;
     match (verb.as_str(), rest) {
         ("serve", []) => {
-            let server = serve::serve(&state_dir).map_err(|e| format!("could not listen: {e}"))?;
+            let server = serve::serve(&state_dir).map_err(|e| format!("couldn't listen: {e}"))?;
             // Another holder already runs for this folder; it is the one.
             if let Some(server) = server {
                 server.wait();

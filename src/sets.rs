@@ -147,7 +147,7 @@ pub fn load(dir: &Path) -> (SetFile, Option<Trouble>) {
             let what = other.map_or("an unknown version".to_string(), |v| format!("version {v}"));
             let trouble = Trouble {
                 text: format!(
-                    "Could not load {FILE}: it is {what}, from a newer kennel. kennel leaves \
+                    "Couldn't load {FILE}: it is {what}, from a newer kennel. kennel leaves \
                      it as it is and saves no sets over it"
                 ),
                 unread: true,
@@ -549,7 +549,7 @@ mod tests {
         assert_eq!(file, SetFile::default());
         let trouble = trouble.unwrap();
         assert!(!trouble.unread);
-        assert!(trouble.text.starts_with("Could not load sets.json"));
+        assert!(trouble.text.starts_with("Couldn't load sets.json"));
         assert_eq!(
             fs::read_to_string(tmp.path().join("sets.json.bad")).unwrap(),
             "{\"sets\": ["

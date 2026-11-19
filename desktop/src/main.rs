@@ -374,7 +374,7 @@ fn main() -> ExitCode {
         Err(err) => {
             console::attach_parent_console();
             eprintln!(
-                "kennel-desktop: could not lock {}: {err}",
+                "kennel-desktop: couldn't lock {}: {err}",
                 state_dir.display()
             );
             return ExitCode::FAILURE;
@@ -529,7 +529,7 @@ fn quit(force: bool) -> ExitCode {
         Ok(true) => {}
         Err(err) => {
             eprintln!(
-                "kennel-desktop: could not lock {}: {err}",
+                "kennel-desktop: couldn't lock {}: {err}",
                 state_dir.display()
             );
             return ExitCode::FAILURE;
@@ -695,7 +695,7 @@ fn run(
         let workspace = match opened {
             Ok(workspace) => workspace,
             Err(err) => {
-                eprintln!("kennel-desktop: could not open a window: {err}");
+                eprintln!("kennel-desktop: couldn't open a window: {err}");
                 cx.quit();
                 return;
             }

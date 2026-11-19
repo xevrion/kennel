@@ -363,7 +363,7 @@ pub fn ask_codex(program: &str, home: &Path, wait: Duration) -> Result<Limits, S
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let mut child = process::spawn_in_group(&mut command)
-        .map_err(|e| format!("could not start {program}: {e}"))?;
+        .map_err(|e| format!("couldn't start {program}: {e}"))?;
     let answer = converse(&mut child, wait);
     process::stop_group(&mut child, STOP_GRACE);
     answer

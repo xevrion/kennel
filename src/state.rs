@@ -273,7 +273,7 @@ pub fn read(path: &Path) -> Result<Option<String>, Trouble> {
         }
         Err(err) => Err(Trouble {
             text: format!(
-                "Could not read {}: {err}. kennel leaves it as it is and saves nothing over \
+                "Couldn't read {}: {err}. kennel leaves it as it is and saves nothing over \
                  it until it starts again",
                 name_of(path)
             ),
@@ -350,14 +350,14 @@ pub fn quarantine(path: &Path, reason: &str) -> Trouble {
     match fs::rename(path, &bad) {
         Ok(()) => Trouble {
             text: format!(
-                "Could not load {name}: {reason}. Moved it to {}",
+                "Couldn't load {name}: {reason}. Moved it to {}",
                 bad.display()
             ),
             unread: false,
         },
         Err(err) => Trouble {
             text: format!(
-                "Could not load {name}: {reason}. Could not move it aside either ({err}), so \
+                "Couldn't load {name}: {reason}. Couldn't move it aside either ({err}), so \
                  kennel saves nothing over {} until it starts again",
                 path.display()
             ),
@@ -1433,7 +1433,7 @@ mod tests {
         assert_eq!(state, State::default());
         let trouble = trouble.unwrap();
         assert!(trouble.unread, "{trouble:?}");
-        assert!(trouble.text.starts_with("Could not read tabs.json: "));
+        assert!(trouble.text.starts_with("Couldn't read tabs.json: "));
         assert!(
             trouble.text.contains("saves nothing over it"),
             "{trouble:?}"

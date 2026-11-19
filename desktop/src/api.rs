@@ -426,7 +426,7 @@ fn not_answering(dir: &Path) -> Result<State, ExitCode> {
         Ok(false) => Ok(State::Asleep),
         Ok(true) => Ok(State::Unknown),
         Err(err) => {
-            eprintln!("kennel-desktop: could not lock {}: {err}", dir.display());
+            eprintln!("kennel-desktop: couldn't lock {}: {err}", dir.display());
             Err(ExitCode::FAILURE)
         }
     }

@@ -547,10 +547,10 @@ agent $ rg foo
     fn several_receipts_sit_under_one_heading_with_the_notes_once() {
         let md = markdown(
             "What the agents did in ~/api",
-            &["kennel could not read one transcript".into()],
+            &["kennel couldn't read one transcript".into()],
             &[full(), full()],
         );
-        assert!(md.starts_with("## What the agents did in \\~/api\n\n_kennel could not read"));
+        assert!(md.starts_with("## What the agents did in \\~/api\n\n_kennel couldn't read"));
         assert_eq!(md.matches("### claude").count(), 2);
         let empty = markdown("x", &[], &[]);
         assert!(empty.contains("No session kennel can see"));

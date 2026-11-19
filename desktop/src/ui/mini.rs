@@ -612,7 +612,7 @@ impl Workspace {
                     cx.notify();
                 });
             }
-            Err(err) => eprintln!("kennel-desktop: could not open the mini window: {err}"),
+            Err(err) => eprintln!("kennel-desktop: couldn't open the mini window: {err}"),
         }
     }
 

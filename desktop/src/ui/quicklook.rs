@@ -261,7 +261,7 @@ impl Workspace {
         match platform::files::reveal(path) {
             Some(command) => {
                 if let Err(err) = open_file::start(command) {
-                    self.toast(format!("Could not show the file: {err}"), true, cx);
+                    self.toast(format!("Couldn't show the file: {err}"), true, cx);
                 }
             }
             None => {

@@ -321,7 +321,7 @@ pub fn store_stash(dir: &Path, sha: &str, message: &str) -> Result<(), String> {
 pub(crate) fn run(mut git: Command) -> Result<(), String> {
     let out = git
         .output()
-        .map_err(|e| format!("Could not run Git: {e}"))?;
+        .map_err(|e| format!("Couldn't run Git: {e}"))?;
     if out.status.success() {
         Ok(())
     } else {

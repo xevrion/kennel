@@ -154,7 +154,7 @@ impl Workspace {
                     let hopeless = awake::hopeless(&err);
                     if this.awake.failed(hopeless) {
                         let more = if hopeless { "; not asking again" } else { "" };
-                        eprintln!("kennel-desktop: could not keep the machine awake: {err}{more}");
+                        eprintln!("kennel-desktop: couldn't keep the machine awake: {err}{more}");
                     }
                 }
             });

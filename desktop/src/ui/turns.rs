@@ -77,7 +77,7 @@ impl Workspace {
                 before.await;
             }
             if let Err(err) = state::save_mid_turn(&dir, &due) {
-                eprintln!("kennel-desktop: could not note the turns in progress: {err}");
+                eprintln!("kennel-desktop: couldn't note the turns in progress: {err}");
             }
         }));
     }

@@ -62,7 +62,7 @@ fn send(stream: &Stream, request: &Frame) -> Result<(), String> {
     };
     match read_frame(stream) {
         Ok(Some(frame)) if frame.kind == Kind::Refused => Err(frame.text()),
-        _ => Err(format!("could not ask the holder: {e}")),
+        _ => Err(format!("couldn't ask the holder: {e}")),
     }
 }
 
@@ -100,7 +100,7 @@ fn ensure_as(state_dir: &Path, ours: Ours) -> Result<(), String> {
         Err(e) if e == NO_HOLDER => {}
         _ => return Ok(()),
     }
-    let exe = process::exe_path().ok_or("could not find kennel-desktop to start the holder")?;
+    let exe = process::exe_path().ok_or("couldn't find kennel-desktop to start the holder")?;
     let mut command = Command::new(exe);
     command
         .args([super::ARG, "serve"])
@@ -108,8 +108,7 @@ fn ensure_as(state_dir: &Path, ours: Ours) -> Result<(), String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    process::spawn_detached(&mut command)
-        .map_err(|e| format!("could not start the holder: {e}"))?;
+    process::spawn_detached(&mut command).map_err(|e| format!("couldn't start the holder: {e}"))?;
     let started = Instant::now();
     while connect(state_dir, ours).is_err() {
         if started.elapsed() > START_WAIT {

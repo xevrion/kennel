@@ -1057,13 +1057,13 @@ fn apply(home: &Path, patch: &[u8], check: bool) -> Result<(), String> {
         git.arg("--check");
     }
     git.arg("-").stdin(Stdio::piped());
-    let mut child = git.spawn().map_err(|e| format!("Could not run Git: {e}"))?;
+    let mut child = git.spawn().map_err(|e| format!("Couldn't run Git: {e}"))?;
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(patch);
     }
     let out = child
         .wait_with_output()
-        .map_err(|e| format!("Could not run Git: {e}"))?;
+        .map_err(|e| format!("Couldn't run Git: {e}"))?;
     match out.status.success() {
         true => Ok(()),
         false => Err(git::message(&String::from_utf8_lossy(&out.stderr))),
@@ -1232,9 +1232,7 @@ fn read(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
 
 fn output(mut git: Command) -> Result<Vec<u8>, String> {
     git.stdout(Stdio::piped());
-    let out = git
-        .output()
-        .map_err(|e| format!("Could not run Git: {e}"))?;
+    let out = git.output().map_err(|e| format!("Couldn't run Git: {e}"))?;
     if out.status.success() {
         Ok(out.stdout)
     } else {

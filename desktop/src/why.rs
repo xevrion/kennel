@@ -174,7 +174,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(err) => {
             eprintln!(
-                "kennel-desktop why: could not read {}: {err}",
+                "kennel-desktop why: couldn't read {}: {err}",
                 file.display()
             );
             return Outcome::Done(ExitCode::FAILURE);

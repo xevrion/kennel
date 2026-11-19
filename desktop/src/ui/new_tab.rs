@@ -1244,7 +1244,7 @@ impl Workspace {
         if let Some(preset) = dialog.preset_to_add().cloned()
             && let Err(err) = self.kennel.add_agent(preset)
         {
-            eprintln!("kennel-desktop: could not add the agent: {err}");
+            eprintln!("kennel-desktop: couldn't add the agent: {err}");
         }
     }
 

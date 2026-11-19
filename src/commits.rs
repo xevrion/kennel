@@ -870,7 +870,7 @@ fn finished(
         None => message.to_string(),
     };
     let unwritable =
-        |e: std::io::Error| Problem::Git(format!("could not use {}: {e}", note.display()));
+        |e: std::io::Error| Problem::Git(format!("couldn't use {}: {e}", note.display()));
     for &hook in &plan.hooks.run {
         fs::write(note, &message).map_err(unwritable)?;
         // Not through `status`: the variables it sets for kennel's own Git
@@ -887,7 +887,7 @@ fn finished(
             .stdout(Stdio::piped());
         let out = call
             .output()
-            .map_err(|e| Problem::Git(format!("could not run Git: {e}")))?;
+            .map_err(|e| Problem::Git(format!("couldn't run Git: {e}")))?;
         if !out.status.success() {
             // `git hook run` sends what the hook prints all to stderr.
             let mut said = String::from_utf8_lossy(&out.stderr).into_owned();
@@ -1628,7 +1628,7 @@ fn status(
     }
     let mut child = cmd
         .spawn()
-        .map_err(|e| Problem::Git(format!("could not run Git: {e}")))?;
+        .map_err(|e| Problem::Git(format!("couldn't run Git: {e}")))?;
     // The input goes in from a thread of its own while this one reads what
     // comes out: check-attr answers each path as it reads it, so with
     // thousands of paths both pipes fill and each side would wait on the
@@ -1642,11 +1642,11 @@ fn status(
         let wrote = writer.map_or(Ok(()), |w| w.join().unwrap_or(Ok(())));
         (out, wrote)
     });
-    let out = out.map_err(|e| Problem::Git(format!("could not run Git: {e}")))?;
+    let out = out.map_err(|e| Problem::Git(format!("couldn't run Git: {e}")))?;
     // A Git that quit before reading it all says why in its own output.
     match wrote {
         Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
-            return Err(Problem::Git(format!("could not talk to Git: {e}")));
+            return Err(Problem::Git(format!("couldn't talk to Git: {e}")));
         }
         _ => {}
     }

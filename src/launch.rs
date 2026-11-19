@@ -368,7 +368,7 @@ pub fn spawn_error(program: &str, err: &str) -> String {
             "{program} isn't on your PATH. Install it or add it to PATH, then try again."
         );
     }
-    format!("Could not start {program}: {err}")
+    format!("Couldn't start {program}: {err}")
 }
 
 pub fn start(provider: Provider, cwd: &Path) -> (Launch, Option<String>) {
@@ -1197,14 +1197,11 @@ mod tests {
         assert!(msg.starts_with("kennel-no-such-program isn't on your PATH"));
         // The key that retries is the app's to name; this text names none.
         assert!(msg.ends_with("then try again."));
-        assert_eq!(
-            spawn_error("/bin/x", "boom"),
-            "Could not start /bin/x: boom"
-        );
+        assert_eq!(spawn_error("/bin/x", "boom"), "Couldn't start /bin/x: boom");
         // A relative path is a path too, not a name PATH could fix.
         assert_eq!(
             spawn_error("./kennel-no-such-program", "boom"),
-            "Could not start ./kennel-no-such-program: boom"
+            "Couldn't start ./kennel-no-such-program: boom"
         );
     }
 
