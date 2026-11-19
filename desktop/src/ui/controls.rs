@@ -1176,6 +1176,16 @@ pub fn switch(
         )
 }
 
+// A tab, folder or pane being moved shows a closed hand, wherever it is.
+// While a drag is on gpui takes the cursor from the drag alone and ignores
+// each element's own, and the drag only exists once it has started, so
+// each move handler calls this first.
+pub fn grabbing(window: &mut Window, cx: &mut App) {
+    if cx.active_drag_cursor_style() != Some(CursorStyle::ClosedHand) {
+        cx.set_active_drag_cursor_style(CursorStyle::ClosedHand, window);
+    }
+}
+
 // A box to tick, filled with the accent once ticked. The row it sits in
 // takes the click, so its label can be clicked too.
 pub fn checkbox(on: bool, t: &Tokens) -> Div {

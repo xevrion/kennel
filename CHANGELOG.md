@@ -88,7 +88,8 @@ The first release. Everything below is new.
   selected tabs dropped there show side by side. Drag a pane by the map in its header, or
   by a lower pane's whole header, onto another pane to swap them, onto an edge to move it,
   or onto the sidebar's list to take it out of the split; its tab keeps running. Outside
-  the list a chip with the tab's name follows the pointer. A drop that would change
+  the list a chip with the tab's name follows the pointer, and while you hold a tab, a
+  folder or a pane the pointer is a closed hand. A drop that would change
   nothing shows nothing, and with reduced motion the cards jump into place. With three
   agents running and no split yet, a one-time tip says you can drag a tab onto the
   terminal.

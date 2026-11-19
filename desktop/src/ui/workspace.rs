@@ -1213,6 +1213,7 @@ impl Render for Workspace {
             // A tab or pane held anywhere: over the list, the panes or
             // neither (panes.rs). This runs before the list's own handler.
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DragTab>, window, cx| {
+                super::controls::grabbing(window, cx);
                 let Some(tabs) = this.sidebar.drag.as_ref().map(|d| d.tabs.clone()) else {
                     return;
                 };
@@ -1220,6 +1221,7 @@ impl Render for Workspace {
             }))
             .on_drag_move(cx.listener(
                 |this, e: &DragMoveEvent<super::panes::DragPane>, window, cx| {
+                    super::controls::grabbing(window, cx);
                     let id = e.drag(cx).0;
                     this.held_moved(vec![id], true, e.event.position, e.bounds, window, cx);
                 },

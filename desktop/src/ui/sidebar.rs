@@ -1170,13 +1170,14 @@ impl Workspace {
                             cx.notify();
                         }
                     }))
-                    .on_drag_move(
-                        cx.listener(move |this, e: &DragMoveEvent<DragFolder>, _, cx| {
+                    .on_drag_move(cx.listener(
+                        move |this, e: &DragMoveEvent<DragFolder>, window, cx| {
+                            super::controls::grabbing(window, cx);
                             if track(this, e.bounds, e.event.position.y) {
                                 cx.notify();
                             }
-                        }),
-                    )
+                        },
+                    ))
                     .on_drop(cx.listener(|this, _: &DragTab, window, cx| this.drop_row(window, cx)))
                     .on_drop(
                         cx.listener(|this, _: &DragFolder, window, cx| this.drop_row(window, cx)),
