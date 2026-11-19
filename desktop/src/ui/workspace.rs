@@ -60,8 +60,9 @@ use crate::doorbell::{self, Open, Quitting};
 use crate::keys;
 use crate::notify;
 use crate::placement::{self, Saved};
-use crate::prefs::{self, Prefs};
+use crate::prefs::Prefs;
 use crate::undo::Keeper;
+use crate::writes;
 
 // Below this window width the sidebar hides itself unless alt+s forces it back.
 const AUTO_SIDEBAR: f32 = 720.;
@@ -368,7 +369,7 @@ impl Workspace {
             let saving = this.turns.quit();
             this.kennel.stop_all();
             this.save_prefs();
-            prefs::flush();
+            writes::flush();
             // Left up, "kennel is still running" would outlive kennel in the
             // notification history.
             let note = std::mem::take(&mut this.running_note);
@@ -932,8 +933,16 @@ impl Workspace {
     }
 
     pub(super) fn save(&mut self, cx: &mut Context<Workspace>) {
-        if let Err(err) = self.kennel.save() {
-            self.toast(format!("Could not save tabs: {err}"), true, cx);
+        // Off the window's thread: tabs.json is saved on every tab switch.
+        if let Some(told) = self.kennel.save_soon() {
+            cx.spawn(async move |this, cx| {
+                if let Ok(err) = told.recv().await {
+                    let _ = this.update(cx, |this, cx| {
+                        this.toast(format!("Could not save tabs: {err}"), true, cx);
+                    });
+                }
+            })
+            .detach();
         }
         // Every move goes through here: dragged, moved by key or from the
         // menu, or out of a deleted folder.

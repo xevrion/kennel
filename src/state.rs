@@ -13,7 +13,7 @@ use crate::provider::Provider;
 use crate::spaces::{self, Space};
 
 const VERSION: u64 = 1;
-const FILE: &str = "tabs.json";
+pub const FILE: &str = "tabs.json";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TabSpec {
@@ -419,7 +419,7 @@ pub fn save(dir: &Path, state: &State) -> io::Result<()> {
 }
 
 // tabs.json's text for a state.
-pub(crate) fn encode(state: &State) -> io::Result<Vec<u8>> {
+pub fn encode(state: &State) -> io::Result<Vec<u8>> {
     // The first workspace is never named, so its tabs and folders say
     // nothing, whichever workspace comes first now.
     let first = state.workspaces.first().map(|s| s.id.clone());

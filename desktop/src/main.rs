@@ -45,6 +45,7 @@ mod ui;
 mod undo;
 mod usage;
 mod why;
+mod writes;
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

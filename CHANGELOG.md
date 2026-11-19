@@ -895,3 +895,6 @@ The first release. Everything below is new.
   as before.
 - Programs in a tab no longer get the activation token kennel was launched with
   (`XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`), which was spent on kennel's own window.
+- Switching tabs no longer waits for the disk: `tabs.json` is written by a thread of its own,
+  as `desktop.json` already was, and quitting waits for it so nothing saved is lost. A write
+  that fails still says "Could not save tabs".

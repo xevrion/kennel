@@ -1,8 +1,6 @@
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::thread;
+use std::path::Path;
 use std::time::Duration;
 
 use kennel::provider::Provider;
@@ -11,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::brake;
+use crate::writes;
 
 const FILE: &str = "desktop.json";
 
@@ -918,6 +917,10 @@ fn same(a: &Value, b: &Value) -> bool {
 
 pub fn save(dir: &Path, prefs: &Prefs) -> io::Result<()> {
     state::make_dir(dir)?;
+    state::write_whole(&dir.join(FILE), &encode(prefs)?)
+}
+
+fn encode(prefs: &Prefs) -> io::Result<Vec<u8>> {
     let mut value = serde_json::to_value(prefs)?;
     if let Value::Object(fields) = &mut value {
         for (name, written, loaded_as) in &prefs.unread {
@@ -926,7 +929,7 @@ pub fn save(dir: &Path, prefs: &Prefs) -> io::Result<()> {
     }
     let mut json = serde_json::to_vec_pretty(&value)?;
     json.push(b'\n');
-    state::write_whole(&dir.join(FILE), &json)
+    Ok(json)
 }
 
 // Puts back what the file had for `name` while the setting is still at
@@ -957,86 +960,18 @@ fn keep(
 }
 
 // desktop.json is saved on every step of a size key held down and every
-// change on the settings page, and write_whole waits for the disk, which
-// would stall the window each time. So those saves go to a thread of their
-// own that writes only the newest for each folder; `flush` waits for it on
-// the way out. A thread that can't start leaves saving as it was.
-struct Queue {
-    next: Vec<(PathBuf, Prefs)>,
-    writing: bool,
-}
-
-static QUEUE: Mutex<Queue> = Mutex::new(Queue {
-    next: Vec::new(),
-    writing: false,
-});
-static MOVED: Condvar = Condvar::new();
-static WRITER: OnceLock<bool> = OnceLock::new();
-
+// change on the settings page, so it is written off the window's thread
+// (writes::soon). Best effort, as before it moved there
+// (Workspace::save_prefs).
 pub fn save_soon(dir: &Path, prefs: &Prefs) {
-    let started = WRITER.get_or_init(|| {
-        thread::Builder::new()
-            .name("kennel-prefs".into())
-            .spawn(write_queue)
-            .is_ok()
-    });
-    if !started {
-        let _ = save(dir, prefs);
-        return;
-    }
-    let mut queue = lock_queue();
-    queue.next.retain(|(at, _)| at != dir);
-    queue.next.push((dir.to_path_buf(), prefs.clone()));
-    MOVED.notify_all();
-}
-
-pub fn flush() {
-    let mut queue = lock_queue();
-    while !queue.next.is_empty() || queue.writing {
-        queue = MOVED.wait(queue).unwrap_or_else(PoisonError::into_inner);
+    if let Ok(text) = encode(prefs) {
+        let _ = writes::soon(dir, FILE, text);
     }
 }
-
-fn write_queue() {
-    let mut queue = lock_queue();
-    loop {
-        if queue.next.is_empty() {
-            queue = MOVED.wait(queue).unwrap_or_else(PoisonError::into_inner);
-            continue;
-        }
-        let (dir, prefs) = queue.next.remove(0);
-        queue.writing = true;
-        drop(queue);
-        // Best effort, as before it moved here (Workspace::save_prefs).
-        let _ = save(&dir, &prefs);
-        #[cfg(test)]
-        WRITTEN_ON
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push((dir, thread::current().name().map(String::from)));
-        queue = lock_queue();
-        queue.writing = false;
-        MOVED.notify_all();
-    }
-}
-
-fn lock_queue() -> MutexGuard<'static, Queue> {
-    QUEUE.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-// The thread each queued save to a folder was written on, so a test can
-// show it was never the one that asked (see app.rs's tests).
-#[cfg(test)]
-static WRITTEN_ON: Mutex<Vec<(PathBuf, Option<String>)>> = Mutex::new(Vec::new());
 
 #[cfg(test)]
 pub fn written_on(dir: &Path) -> Vec<Option<String>> {
-    let written = WRITTEN_ON.lock().unwrap_or_else(PoisonError::into_inner);
-    written
-        .iter()
-        .filter(|(at, _)| at == dir)
-        .map(|(_, name)| name.clone())
-        .collect()
+    writes::written_on(&dir.join(FILE))
 }
 
 #[cfg(test)]
