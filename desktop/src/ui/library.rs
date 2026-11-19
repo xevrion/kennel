@@ -1997,13 +1997,13 @@ impl Workspace {
             } else if library.inside {
                 (
                     inside_icon,
-                    format!("Nothing said matches {}", quoted(&said)),
+                    format!("Nothing said matches {}", quoted(said)),
                     picker::searched(library.end),
                 )
             } else if library.file.is_some() {
                 (
                     IconName::Search.path(),
-                    format!("No session matches {}", quoted(&query)),
+                    format!("No session matches {}", quoted(query)),
                     "file: reads the sessions that worked in or around its folder".into(),
                 )
             } else if !query.is_empty() {
@@ -2016,7 +2016,7 @@ impl Workspace {
                 // say it inside.
                 (
                     IconName::Search.path(),
-                    format!("No title or folder has {}", quoted(&query)),
+                    format!("No title or folder has {}", quoted(query)),
                     line.into(),
                 )
             } else if narrowed {

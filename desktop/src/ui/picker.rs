@@ -1315,11 +1315,11 @@ impl Workspace {
         } else if query.is_empty() {
             empty_state("icons/inbox.svg", NO_SESSIONS, no_sessions_line(), t).into_any_element()
         } else if file.is_some() {
-            let title = format!("No session matches {}", quoted(&query));
+            let title = format!("No session matches {}", quoted(query));
             let line = "file: reads the sessions that worked in or around its folder";
             empty_state(IconName::Search.path(), title, line, t).into_any_element()
         } else {
-            let title = format!("No session mentions {}", quoted(&query));
+            let title = format!("No session mentions {}", quoted(query));
             let line = "tab searches inside every session";
             empty_state(IconName::Search.path(), title, line, t).into_any_element()
         }
