@@ -6,8 +6,8 @@ use gpui_kit::*;
 use kennel::paths::tilde;
 
 use super::controls::{
-    accent_bar, bare_input, chord, empty_state, hint, icon, input_frame, keycap, section_label,
-    sheet_header, sheet_header_noted,
+    accent_bar, bare_input, chord, empty_state, hint, icon, input_frame, keycap, quoted,
+    section_label, sheet_header, sheet_header_noted,
 };
 use super::style::px;
 use super::style::{H_MENU_ITEM, ICON, INSET_X, R_SM, S2, S4, S6, S12, S16, S32, Type, TypeExt};
@@ -778,7 +778,7 @@ impl Workspace {
                 .h(px(EMPTY_HEIGHT))
                 .child(empty_state(
                     IconName::Search.path(),
-                    format!("No key does “{}”", query.trim()),
+                    format!("No key does {}", quoted(&query)),
                     "Try a word like sleep or folder",
                     &t,
                 ))

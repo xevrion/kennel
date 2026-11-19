@@ -98,8 +98,11 @@ pub fn put(
 
 // The prompt on one line, for a menu or a row: new lines and runs of
 // spaces become one space.
+// Also without what wouldn't draw (escape sequences, bidi and hidden
+// marks), as a session's title is shown.
 pub fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    let shown = kennel::text::shown_title(text);
+    shown.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 // desktop.json's list, read leniently: an entry that is not a prompt, or
@@ -167,6 +170,7 @@ mod tests {
         );
         assert_eq!(clean(&"x".repeat(LONGEST + 10)).chars().count(), LONGEST);
         assert_eq!(one_line("fix it\n\n  then   test"), "fix it then test");
+        assert_eq!(one_line("fix\u{202E} it\x1b[1m now"), "fix it now");
     }
 
     #[test]
