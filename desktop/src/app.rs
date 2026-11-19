@@ -1839,6 +1839,7 @@ impl Kennel {
 
     // An empty name keeps the old one: a folder always has a name.
     pub fn rename_folder(&mut self, id: &str, text: &str) {
+        let text = kennel::text::shown_title(text);
         let text = text.trim();
         if let Some(folder) = self.folder_mut(id).filter(|_| !text.is_empty()) {
             folder.name = text.to_string();
@@ -2607,6 +2608,8 @@ impl Kennel {
         let Some(tab) = self.by_id_mut(id) else {
             return;
         };
+        // A pasted name loses what wouldn't draw, as a session's title does.
+        let text = kennel::text::shown_title(text);
         let text = text.trim();
         if tab.spec.name.is_none() && text == tab.name() {
             return;
@@ -4499,6 +4502,14 @@ mod accounts_tests;
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn a_pasted_name_loses_what_would_not_draw() {
+        let mut k = kennel(&["api"]);
+        let id = k.tabs[0].id;
+        k.rename(id, " web\u{202E}\x1b[1m app ");
+        assert_eq!(k.tabs[0].spec.name.as_deref(), Some("web app"));
+    }
 
     #[test]
     fn a_run_stops_starting_when_it_prints_or_stays_quiet() {

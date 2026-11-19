@@ -3492,6 +3492,7 @@ dependencies = [
  "sha2 0.10.9",
  "similar",
  "tempfile",
+ "unicode-properties",
  "unicode-width",
  "uuid",
  "windows-sys 0.61.2",

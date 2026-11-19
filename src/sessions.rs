@@ -789,8 +789,9 @@ fn tail_lines(file: &mut File) -> String {
     String::from_utf8_lossy(&buf[skip..]).into_owned()
 }
 
+// Cut last, so what isn't drawn doesn't use up TITLE_CHARS.
 fn clean(text: &str) -> Option<String> {
-    let text = unpasted(text);
+    let text = crate::text::shown_title(&unpasted(text));
     let mut title = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if let Some((i, _)) = title.char_indices().nth(TITLE_CHARS) {
         title.truncate(i);
@@ -1402,6 +1403,32 @@ mod tests {
         assert_eq!(clean(&long).unwrap().chars().count(), TITLE_CHARS);
         let spaced = format!("{} b", "a".repeat(TITLE_CHARS - 1));
         assert_eq!(clean(&spaced).unwrap(), "a".repeat(TITLE_CHARS - 1));
+    }
+
+    // A title drawn in the sidebar and the lists: no escape sequences,
+    // controls or characters that turn text round or hide it.
+    #[test]
+    fn titles_lose_what_would_not_draw() {
+        assert_eq!(
+            clean("\x1b[31mred\x1b[0m text").as_deref(),
+            Some("red text")
+        );
+        assert_eq!(clean("\x1b]0;title\x07fix it").as_deref(), Some("fix it"));
+        assert_eq!(clean("\x1b]8;;http://x\x1b\\link").as_deref(), Some("link"));
+        assert_eq!(clean("\u{9b}1mbold").as_deref(), Some("bold"));
+        assert_eq!(clean("a\u{202E}b").as_deref(), Some("ab"));
+        assert_eq!(clean("x\u{200B}y").as_deref(), Some("xy"));
+        assert_eq!(clean("hi\u{E0041}\u{E0042}").as_deref(), Some("hi"));
+        assert_eq!(clean("a\x07b").as_deref(), Some("a b"));
+        // Joiners and selectors that make an emoji stay.
+        let family = "👩\u{200D}👩\u{200D}👧";
+        assert_eq!(clean(family).as_deref(), Some(family));
+        assert_eq!(clean("❤\u{FE0F} it").as_deref(), Some("❤\u{FE0F} it"));
+        // Nothing left to show: no title, so the tab says it is untitled.
+        assert_eq!(clean("\x1b[0m\u{200B}\x07"), None);
+        // What isn't drawn doesn't use up the length.
+        let hidden = format!("{}{}", "\u{200B}".repeat(50), "a".repeat(TITLE_CHARS));
+        assert_eq!(clean(&hidden).unwrap(), "a".repeat(TITLE_CHARS));
     }
 
     // How long the launch check's codex lookup (find, which walks

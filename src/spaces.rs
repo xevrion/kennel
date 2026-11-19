@@ -95,7 +95,9 @@ impl Space {
     }
 
     // An empty name keeps the old one: a workspace always has a name.
+    // What doesn't draw is left out of a pasted name, as from a title.
     pub fn rename(&mut self, text: &str) {
+        let text = crate::text::shown_title(text);
         let text = text.trim();
         if !text.is_empty() {
             self.name = text.to_string();

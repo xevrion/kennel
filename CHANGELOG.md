@@ -912,3 +912,7 @@ The first release. Everything below is new.
 - Workspace names in the sidebar's strip, the account in the pane's header and the account
   and branch on a tab's row are measured as wide as they draw, so Chinese, Japanese or
   Korean names no longer overflow the strip or get cut short with room to spare.
+- Session titles, and the names you paste for a tab, folder or workspace, leave out terminal
+  color codes, control characters and the invisible marks that turn text round or hide it,
+  so a first prompt that pasted colored output no longer names its tab with boxes or
+  reversed text.
