@@ -1064,7 +1064,7 @@ The first release. Everything below is new.
 - The frame that shows where a dropped file goes in a pane is drawn on whole pixels, so it
   stays sharp at an interface size of 125% or 150% like the focus rings.
 - The account and saved prompt keys close a sheet in front and wait under a form like the
-  other commands. Settings › Accounts' rows light under the pointer and keep the end of a
-  long folder in view, the saved prompt and watch dialogs' switches are the same row as the
-  new tab dialog's, and a tabs.json that can't be saved says so once and again when saving
-  works.
+  other commands. The list of accounts a workspace or folder picks from lights its rows
+  under the pointer, Settings › Accounts keeps the end of a long folder in view, the saved
+  prompt and watch dialogs' switches are the same row as the new tab dialog's, and a
+  tabs.json that can't be saved says so once and again when saving works.
