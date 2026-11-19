@@ -415,6 +415,17 @@ commit once it lands and is tried on a real screen.
       `state::tests::looking_at_the_lock_never_keeps_a_starting_kennel_out`
       each failed once while many builds ran, then passed on reruns. Find
       what they time and make them wait on the lock itself.
+- [ ] **The UX audit of 2026-11-19** (L): 70 findings, each checked
+      against the code, across native feel, motion, states, consistency,
+      copy and speed (15 high: the Mac Edit menu has no Undo, Redo or Cut
+      and greys Copy and Paste in fields; menu commands do nothing while a
+      sheet is open; spinners turn under reduced motion; search inside
+      flickers; the welcome never sees an agent installed later; a silent
+      program stays "Starting"; long sheet titles and paths are cut badly;
+      dialog footers are built six ways; hard-coded keys in copy; "Delete
+      folder" reads as deleting files; raw save errors; tabs.json written on
+      every tab switch on the UI thread; claude wakes walk its projects on
+      the UI thread). Being fixed on the `ux-*` branches, one per area.
 - [ ] **Linux and Windows build and run everything from 2026-11-15 and 16**
       (S): `scripts/check.sh --all` on Linux and a build on a Windows PC.
       Type-checked from a Mac on 2026-11-19 with `scripts/check-cross.sh`
