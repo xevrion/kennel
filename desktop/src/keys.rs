@@ -36,7 +36,7 @@ use crate::keymap_file::{self, Problem};
 use crate::platform::System;
 use crate::terminal::{
     ClearScreen, CopySelection, DeleteToLineStart, FIND_CONTEXT, KEY_CONTEXT, LineEnd, LineStart,
-    OpenFind, Paste, SelectAll, ShowHints, WordBack, WordForward,
+    OpenFind, Paste, ResetTerminal, SelectAll, ShowHints, WordBack, WordForward,
 };
 use crate::ui::mini::MINI;
 use crate::ui::quicklook::{CloseLook, LOOK_CONTEXT, LookAtImages};
@@ -430,6 +430,11 @@ pub const ENTRIES: &[Entry] = &[
         name: "Clear the terminal and its scrollback",
         binds: &[(KEY_CONTEXT, &ClearScreen)],
     },
+    Entry {
+        id: "reset-terminal",
+        name: "Reset the terminal a program left stuck",
+        binds: &[(KEY_CONTEXT, &ResetTerminal)],
+    },
     // The Mac's text field keys, sent to the prompt as the bytes shells,
     // claude and codex read for them (terminal/input.rs, edit_bytes).
     // Linux and Windows have home, end and ctrl with an arrow for these
@@ -683,6 +688,10 @@ const LINUX: Table = &[
     // them, and ctrl+a and ctrl+l stay the program's own.
     ("select-all", &["ctrl+shift+a"]),
     ("clear-screen", &["ctrl+shift+l"]),
+    // r for reset, by ctrl+shift+l, which clears. A program can't tell it
+    // from ctrl+r, so it never takes it, and ctrl+r stays the history
+    // search of claude and the shells.
+    ("reset-terminal", &["ctrl+shift+r"]),
     ("line-start", &[]),
     ("line-end", &[]),
     ("word-back", &[]),
@@ -861,6 +870,8 @@ const WINDOWS: Table = &[
     // with no key; keys.json can give them one.
     ("select-all", &[]),
     ("clear-screen", &[]),
+    // ctrl+shift+r is a recorder's too.
+    ("reset-terminal", &[]),
     ("line-start", &[]),
     ("line-end", &[]),
     ("word-back", &[]),
@@ -989,6 +1000,8 @@ const MAC: Table = &[
     // words whatever "use option as meta" says.
     ("select-all", &["cmd+a"]),
     ("clear-screen", &["cmd+k"]),
+    // As in Terminal.
+    ("reset-terminal", &["alt+cmd+r"]),
     ("line-start", &["cmd+left"]),
     ("line-end", &["cmd+right"]),
     ("word-back", &["alt+left"]),
@@ -2057,6 +2070,7 @@ mod tests {
             "Terminal shift-insert terminal::Paste",
             "Terminal ctrl-shift-a terminal::SelectAll",
             "Terminal ctrl-shift-l terminal::ClearScreen",
+            "Terminal ctrl-shift-r terminal::ResetTerminal",
             "Terminal ctrl-shift-backspace terminal::DeleteToLineStart",
             "Terminal ctrl-shift-f terminal::OpenFind",
             "Find ctrl-shift-f terminal::OpenFind",

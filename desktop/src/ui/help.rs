@@ -343,7 +343,7 @@ const PANES: [Line; 7] = [
     ),
 ];
 
-const VIEW: [Line; 18] = [
+const VIEW: [Line; 19] = [
     Line::new(
         "Show or hide the sidebar",
         Keys::Main(&["toggle-sidebar"]),
@@ -383,6 +383,10 @@ const VIEW: [Line; 18] = [
     Line::keyed(
         "Clear the screen and scrollback",
         Keys::Main(&["clear-screen"]),
+    ),
+    Line::keyed(
+        "Reset a terminal a program left stuck",
+        Keys::Main(&["reset-terminal"]),
     ),
     Line::keyed(
         "Select all the terminal's text",
@@ -1069,6 +1073,7 @@ mod tests {
         assert_eq!(found("  ").len(), 65);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
+        assert_eq!(found("stuck"), ["Reset a terminal a program left stuck"]);
     }
 
     // The sheet as it was written by hand before the keys came from
@@ -1200,6 +1205,7 @@ mod tests {
             ),
             ("Scroll back", &["shift+pgup"]),
             ("Clear the screen and scrollback", &["ctrl+shift+l"]),
+            ("Reset a terminal a program left stuck", &["ctrl+shift+r"]),
             ("Select all the terminal's text", &["ctrl+shift+a"]),
             ("To the line's start and end", &[]),
             ("Back and forward a word", &[]),

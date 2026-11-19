@@ -1563,8 +1563,6 @@ before it is built.
       for `ctrl+shift+e`, which the recorders take).
 - [ ] **Find with case, regex and a count** (S): Find shows '3 of 12' and can
       match case or a regex.
-- [ ] **Reset terminal** (S): Fix a tab stuck in mouse mode after a program
-      crashed, without restarting it.
 - [ ] **Kitty keyboard protocol** (M): Programs can tell ctrl+enter, ctrl+i
       and tab, and other key combos apart.
 - [ ] **Import your Ghostty look** (M): Bring your Ghostty theme, font and
@@ -1757,6 +1755,31 @@ Kept from the original PRD, so new ideas stay small:
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
 ## Done
+
+- [x] **Reset terminal** (S, 2026-11-19, `feature-reset-terminal`). The
+      `reset-terminal` key (`ctrl+shift+r`, `alt+cmd+r` on a Mac as in
+      Terminal, none on Windows where ctrl+shift+r is a recorder's), "Reset
+      terminal" in a running tab's menu and Edit › "Reset terminal" on a Mac
+      call `Screen::reset_modes` (`src/term.rs`): it draws a synchronized
+      update the program never ended, then feeds alacritty the escapes for
+      the main screen, no mouse reports or encodings, no focus reports or
+      bracketed paste, plain cursor keys and keypad, the cursor shown in
+      its configured shape, wrap on, insert off, alternate scroll on, US
+      ASCII in G0 to G3 with G0 in use, SGR 0, no hyperlink, and OSC 104,
+      110, 111 and 112, with the scroll region and origin mode reset inside
+      DECSC/DECRC so the cursor stays put. Nothing goes to the program and
+      the scrollback stays (`alacritty`'s own RIS would wipe it). A toast
+      says it was done, since a terminal that wasn't stuck shows no change.
+      Tested on the term state: every mode a crashed TUI leaves, the
+      scrollback and main screen kept with the cursor where the shell left
+      it, letters instead of line-drawing glyphs and the whole screen
+      scrolling again, an unended sync update drawn and a half-sent OSC
+      ended, and the theme's colors back. Left: try it on a real screen
+      with a TUI killed by `kill -9` (htop, vim) on each system, and the
+      menu bar item and `option+cmd+r` on a Mac. Not done: the tty's own
+      modes (echo off, raw), which live on the program's side of the pty
+      and need `stty sane`; kennel could set the pty's termios from its
+      side later.
 
 - [x] **A release build without warnings** (2026-11-19). `side_by_side`,
       `focus_place`, `demo_earlier` and `undo::Ticket::detached`, which only

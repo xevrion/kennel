@@ -14,7 +14,7 @@ use crate::actions::{
     ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::platform::TitleBar;
-use crate::terminal::{ClearScreen, CopySelection, OpenFind, Paste, SelectAll};
+use crate::terminal::{ClearScreen, CopySelection, OpenFind, Paste, ResetTerminal, SelectAll};
 
 gpui_kit::actions!(
     app_menu,
@@ -254,6 +254,7 @@ pub fn app_menus(cx: &mut App) {
             MenuItem::separator(),
             MenuItem::action("Find", OpenFind),
             MenuItem::action("Clear to start", ClearScreen),
+            MenuItem::action("Reset terminal", ResetTerminal),
         ]),
         Menu::new("View").items([
             MenuItem::action("Show or hide sidebar", ToggleSidebar),
