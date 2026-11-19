@@ -566,6 +566,40 @@ fn a_keep_never_writes_over_a_file_home_ignores_or_doesnt_track() {
     );
 }
 
+// A lane changed a file home has stopped tracking since the base and now
+// ignores: the cherry-pick would write the lane's copy over yours, stop on
+// a modify/delete conflict, and its abort would then delete it.
+#[test]
+fn a_keep_never_writes_over_a_file_home_stopped_tracking_that_the_lane_changed() {
+    let Some(repo) = Repo::new() else { return };
+    fs::write(repo.home.join("config.local"), "secret=1\n").unwrap();
+    repo.commit(&repo.home, "config");
+    let base = head_commit(&repo.home).unwrap();
+    let lane = repo.lane("edits");
+    make(&repo.home, &base, &pairs(std::slice::from_ref(&lane))).unwrap();
+    fs::write(lane.path.join("config.local"), "lane=1\n").unwrap();
+    repo.commit(&lane.path, "lane edits config");
+
+    git_ok(&repo.home, &["rm", "-q", "--cached", "config.local"]);
+    fs::write(repo.home.join(".gitignore"), "target/\nconfig.local\n").unwrap();
+    git_ok(&repo.home, &["add", ".gitignore"]);
+    git_ok(&repo.home, &["commit", "-qm", "untrack config"]);
+    fs::write(repo.home.join("config.local"), "MY PRECIOUS\n").unwrap();
+
+    let before = picture(&repo.home);
+    match keep(&repo.home, "r", &base, &lane, ALL).unwrap_err() {
+        KeepFailed::Overwrites(file) => assert_eq!(file, "config.local"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(picture(&repo.home), before);
+    assert_eq!(
+        fs::read(repo.home.join("config.local")).unwrap(),
+        b"MY PRECIOUS\n"
+    );
+    let mark = Race::before_ref("r");
+    assert!(sh_git(&repo.home, &["rev-parse", "--verify", "-q", &mark]).is_none());
+}
+
 #[test]
 fn changes_that_dont_apply_take_back_the_commits_kept_before_them() {
     let Some(repo) = Repo::new() else { return };

@@ -181,12 +181,16 @@ Before anything is written:
 
 Then, off the UI thread, in home:
 
-0. Before the cherry-pick, every file those commits add is looked for in
-   home. git refuses to write over an untracked file but writes over an
+0. Before the cherry-pick, every file those commits add or change is
+   looked for in home. git refuses to write over an untracked file but writes over an
    ignored one (an agent's `git add -f .env`, or a commit that takes a
    line out of `.gitignore` and adds the file) as if it weren't there, and
    a failed keep's `reset --keep`, or the one the toast suggests, then
-   deletes it. So if home has such a file untracked or ignored, or a file
+   deletes it. A changed one counts too: if home stopped tracking a file
+   the lane changed (and now ignores your own copy of it), the cherry-pick
+   writes the lane's copy over yours before it stops on the modify/delete
+   conflict, and the abort deletes it. So if home has such a file
+   untracked or ignored, or a file
    or link where the commits put a folder, nothing is kept and kennel
    names it.
 1. `git cherry-pick --allow-empty` of the commits `git rev-list --reverse

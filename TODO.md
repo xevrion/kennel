@@ -1751,7 +1751,8 @@ Kept from the original PRD, so new ideas stay small:
       picking can't rebuild keeping nothing, a second keep refused with
       the first ref kept, the undo command run for real, a reset git
       refuses said, a lane whose commits add a file home ignores or
-      doesn't track refused before the cherry-pick, a lane whose folder git
+      doesn't track refused before the cherry-pick, and one whose commits
+      change a file home has stopped tracking and now ignores, a lane whose folder git
       can't make leaving no branch, tidy never removing work, a sh
       stand-in agent that edits, commits and exits, and a property test of
       random lanes and keeps, 200 cases run once); desktop/src/race.rs

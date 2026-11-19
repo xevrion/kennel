@@ -509,7 +509,7 @@ pub enum KeepFailed {
     // The uncommitted changes don't apply; git's line, which names the
     // file. The commits picked before were taken back.
     Refused(String),
-    // A commit to pick adds this file, which home has on disk without
+    // A commit to pick adds or changes this file, which home has on disk without
     // tracking it (an ignored .env, say): the cherry-pick would write over
     // it without a word, and a failed keep's reset would then delete it.
     // Nothing was kept.
@@ -648,11 +648,14 @@ pub fn picks(home: &Path, base: &str, tip: &str) -> Result<Vec<String>, String> 
         .collect())
 }
 
-// The first file one of `picks` adds that home has on disk but doesn't
-// track, or that sits under a file or link home doesn't track: git
-// refuses to write over an untracked file, but writes over an ignored one
-// as if it were not there. A name that isn't UTF-8 can't be looked for,
-// so it counts as there.
+// The first file one of `picks` writes (adds, changes or renames to) that
+// home has on disk but doesn't track, or that sits under a file or link
+// home doesn't track: git refuses to write over an untracked file, but
+// writes over an ignored one as if it were not there. A changed one counts
+// too: when home has stopped tracking a file the lane changed, the
+// cherry-pick stops on a modify/delete conflict after it has written the
+// lane's copy over yours, and the abort then deletes it. A name that
+// isn't UTF-8 can't be looked for, so it counts as there.
 fn overwrites(home: &Path, picks: &[String]) -> Result<Option<String>, String> {
     if picks.is_empty() {
         return Ok(None);
@@ -663,7 +666,8 @@ fn overwrites(home: &Path, picks: &[String]) -> Result<Option<String>, String> {
         "--format=",
         "--name-only",
         "-z",
-        "--diff-filter=A",
+        // Everything but deletes; with --no-renames a rename is an add.
+        "--diff-filter=d",
         "--no-renames",
     ];
     args.extend(picks.iter().map(String::as_str));
