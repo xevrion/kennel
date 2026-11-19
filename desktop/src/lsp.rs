@@ -693,7 +693,7 @@ impl<W: Write> Server<W> {
                     resume.id
                 )),
                 Answer::Refused(why) if why == doorbell::UNKNOWN => Err(
-                    "The running kennel is older than this. Resume the session from its picker."
+                    "The running kennel is older than this. Resume the session with Open a session there."
                         .into(),
                 ),
                 Answer::Refused(why) => Err(format!("kennel said: {why}")),

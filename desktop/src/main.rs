@@ -450,7 +450,7 @@ fn main() -> ExitCode {
             Answer::Refused(why) if why == doorbell::UNKNOWN && resume.is_some() => {
                 eprintln!(
                     "kennel-desktop: the running kennel is older than why --open; \
-                     resume the session from its picker"
+                     resume the session with Open a session there"
                 );
                 return ExitCode::FAILURE;
             }

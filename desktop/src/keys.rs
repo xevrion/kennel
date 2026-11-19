@@ -537,17 +537,17 @@ pub const ENTRIES: &[Entry] = &[
     // On the highlighted session, in the picker and the library alike.
     Entry {
         id: "session-fork",
-        name: "Picker and library: fork the claude session into a new tab",
+        name: "Selected session: fork the claude session into a new tab",
         binds: &[(PICKER, &ForkSession), (LIBRARY, &ForkSession)],
     },
     Entry {
         id: "session-copy-id",
-        name: "Picker and library: copy the session id",
+        name: "Selected session: copy its id",
         binds: &[(PICKER, &CopySessionId), (LIBRARY, &CopySessionId)],
     },
     Entry {
         id: "session-copy-path",
-        name: "Picker and library: copy the transcript's path",
+        name: "Selected session: copy its transcript's path",
         binds: &[
             (PICKER, &CopyTranscriptPath),
             (LIBRARY, &CopyTranscriptPath),
