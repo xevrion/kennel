@@ -989,10 +989,16 @@ impl Workspace {
         self.attend(id, What::Braked { share, slept, why }, cx);
         let text = brake::describe(&trip, slept);
         if self.window_active(cx) {
+            // Its account's other ones with room offer to go on there, in
+            // place of opening the inbox.
+            let (words, act) = match self.offer_for_tab(id) {
+                Some((words, act)) => (format!(" · {words}"), act),
+                None => (String::new(), Act::Inbox),
+            };
             self.notice(
                 Note::Info,
-                format!("Braked {name}. {text}"),
-                Some(Act::Inbox),
+                format!("Braked {name}. {text}{words}"),
+                Some(act),
                 cx,
             );
         }
@@ -1041,11 +1047,15 @@ impl Workspace {
         }
         let mut due = Vec::new();
         for (root, provider, name, used, resets_at) in full {
-            if self.watch.alerted.insert((root, name.clone(), resets_at)) {
-                due.push((provider, name, used, resets_at));
+            if self
+                .watch
+                .alerted
+                .insert((root.clone(), name.clone(), resets_at))
+            {
+                due.push((root, provider, name, used, resets_at));
             }
         }
-        for (provider, name, used, resets_at) in due {
+        for (root, provider, name, used, resets_at) in due {
             let who = match provider {
                 Provider::Codex => "Codex",
                 _ => "Claude",
@@ -1056,8 +1066,17 @@ impl Workspace {
                 used.floor(),
                 usage::resets(resets_at, now)
             );
+            // Another account of the agent with room offers to take the
+            // tab at work on this one there (ui/account_menu.rs).
+            let offer = self.offer_for_account(provider, &root);
             if self.window_active(cx) {
-                self.toast(format!("{who} usage: {body}"), false, cx);
+                match offer {
+                    Some((words, act)) => {
+                        let text = format!("{who} usage: {body} · {words}");
+                        self.notice(Note::Info, text, Some(act), cx);
+                    }
+                    None => self.toast(format!("{who} usage: {body}"), false, cx),
+                }
             } else if let (true, Some(bus)) = (self.prefs.notify, self.bus.clone()) {
                 let title = format!("{who} usage");
                 cx.spawn(async move |_, _| {

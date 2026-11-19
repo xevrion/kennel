@@ -1841,6 +1841,7 @@ mod tests {
             web,
         ];
         let tab = TabSpec {
+            chosen_account: None,
             name: Some("parser work".into()),
             cwd: "/home/me/api".into(),
             provider: Provider::Claude,
@@ -1902,6 +1903,7 @@ mod tests {
             [Item::Session(0), Item::Session(1)]
         );
         let tab = TabSpec {
+            chosen_account: None,
             name: None,
             cwd: "/home/me/api".into(),
             provider: Provider::Claude,
@@ -2012,6 +2014,7 @@ mod tests {
         let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
         let list = [session("s1", "fix the parser"), session("s2", "write docs")];
         let mut tab = TabSpec {
+            chosen_account: None,
             name: None,
             cwd: "/home/me/api".into(),
             provider: Provider::Claude,
@@ -2064,6 +2067,7 @@ mod tests {
         let list = [session("s1", "fix the parser"), session("s2", "write docs")];
         assert_eq!(filter(&list, &k, ""), [Item::Session(0), Item::Session(1)]);
         let tab = TabSpec {
+            chosen_account: None,
             name: None,
             cwd: "/home/me/api".into(),
             provider: Provider::Claude,

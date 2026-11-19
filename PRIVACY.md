@@ -55,12 +55,16 @@ users already. In it:
   copy when it slept or kennel quit also keeps the task you typed for it, until its agent
   runs. A snoozed tab keeps until when (`snoozed_until`, the time in seconds since 1970) or
   that it waits until you open it (`snoozed_until_opened`), so a restart keeps the snooze.
+  A claude or codex tab put on an account of its own keeps that account's folder
+  (`chosen_account`).
 - `screens/`: the last screen of each sleeping tab, its text and colors, so you can see what it
   was doing.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back, with what
   `tabs.json` keeps of each. A new session closed while it still waited for undo's first copy
   keeps the task you typed for it there too, so reopening it starts it with that task.
 - `desktop.json` and `keys.json`: your settings and your own keys. `desktop.json` also keeps
+  the accounts you added in Settings › Accounts, each a name and its claude and codex
+  folders (`accounts`), and the account new tabs run on (`default_account`), as paths only;
   the window's size and place, the id your system gives the display it was on, and whether
   it was maximized or full screen, when kennel last ran, the day it last offered to pick up
   your sessions, the name of the agent you last opened a tab with (for the new tab dialog's
@@ -220,8 +224,19 @@ belong to Claude and Codex.
   "Who wrote this?" also lists the names of the open tab's project files (leaving out what
   git ignores) to find one by, and keeps what the transcripts said in memory until kennel
   quits, so the next lookup is quicker. `kennel-desktop why` reads kennel's own `tabs.json`
-  for the second accounts your workspaces and folders point to, and changes nothing in it.
+  for the second accounts your workspaces and folders point to, and `desktop.json` for the
+  accounts you added, and changes nothing in either.
   All of it happens locally and in memory; nothing is stored or sent anywhere.
+- **The names of the folders in your home folder**, when Settings › Accounts opens and on a
+  first run's welcome: kennel lists your home folder and, for each folder named
+  `.claude-*`, `.claude_*`, `.codex-*` or `.codex_*`, asks whether a `projects/` or
+  `sessions/` folder is in it, to offer it as an account. It opens no file in them, reads no
+  login, and keeps what it found in memory only. An account you add whose folder has
+  never held a session says "Not signed in yet" from the same look.
+- **The one folder made for a Codex account you add**: codex won't start on a `CODEX_HOME`
+  that isn't there, so adding a codex account makes that folder (`~/.codex-NAME`), empty,
+  only when it is missing. kennel writes nothing inside it, and never removes it. For
+  claude kennel makes nothing; claude makes its folder on its first run.
 - **The claude or codex version each transcript names**, read with its edits and token
   counts, to tell a format kennel was checked on from a newer one. The range it was checked on
   is built into kennel; it looks nothing up, and the version is kept in memory only.

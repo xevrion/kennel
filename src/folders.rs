@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::accounts::{self, Book};
 use crate::launch::Roots;
 use crate::paths::expand_home;
 use crate::provider::Provider;
@@ -481,17 +482,26 @@ fn expanded(env: BTreeMap<&String, &String>, home: &Path) -> Vec<(String, String
 // Where a tab's variables come from: a folder, which is in one workspace
 // (its top folder's), or loose in a workspace, by id, none for the first.
 // A folder that is gone counts as loose in `space`, the tab's workspace.
+// `chosen` is the account a tab picked for itself (TabSpec::chosen_account),
+// which wins over its place's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place<'a> {
     pub folder: Option<&'a str>,
     pub space: Option<&'a str>,
+    pub chosen: Option<(Provider, &'a Path)>,
 }
 
 impl<'a> Place<'a> {
+    // Where the tab runs, with the account it picked, if it did. A custom
+    // agent's account is its own business, so it never has one.
     pub fn of(spec: &'a TabSpec) -> Place<'a> {
+        let chosen = (spec.chosen_account.as_deref())
+            .filter(|_| spec.agent.is_none() && account_key(spec.provider).is_some())
+            .map(|dir| (spec.provider, dir));
         Place {
             folder: spec.folder.as_deref(),
             space: spec.workspace.as_deref(),
+            chosen,
         }
     }
 
@@ -500,6 +510,7 @@ impl<'a> Place<'a> {
         Place {
             folder,
             space: None,
+            chosen: None,
         }
     }
 
@@ -507,6 +518,26 @@ impl<'a> Place<'a> {
         Place {
             folder: None,
             space,
+            chosen: None,
+        }
+    }
+
+    // In a folder, or loose in a workspace, by id, with no account of its
+    // own.
+    pub fn in_space(folder: Option<&'a str>, space: Option<&'a str>) -> Place<'a> {
+        Place {
+            folder,
+            space,
+            chosen: None,
+        }
+    }
+
+    // The same place without the tab's own pick: where the account would
+    // come from if it followed its folder or workspace.
+    pub fn followed(self) -> Place<'a> {
+        Place {
+            chosen: None,
+            ..self
         }
     }
 
@@ -521,15 +552,20 @@ impl<'a> Place<'a> {
 }
 
 // What a tab at `place` starts with on top of kennel's own environment:
-// its workspace's variables, then its folders', outermost first, each
-// winning over the one before.
+// the account new tabs run on (`book`), its workspace's variables, then its
+// folders', outermost first, then the account the tab picked for itself,
+// each winning over the one before. An empty CLAUDE_CONFIG_DIR on a
+// workspace or folder still means kennel's own account under another
+// default.
 pub fn env_at(
+    book: &Book,
     folders: &[Folder],
     spaces: &[Space],
     place: Place,
     home: &Path,
 ) -> Vec<(String, String)> {
-    let mut env = BTreeMap::new();
+    let base = book.vars();
+    let mut env: BTreeMap<&String, &String> = base.iter().map(|(k, v)| (k, v)).collect();
     if let Some(space) = spaces.get(place.space_index(folders, spaces)) {
         env.extend(space.env.iter());
     }
@@ -538,28 +574,64 @@ pub fn env_at(
             env.extend(folders[i].env.iter());
         }
     }
-    expanded(env, home)
+    let mut out = expanded(env, home);
+    if let Some((provider, dir)) = place.chosen
+        && let Some(key) = account_key(provider)
+    {
+        let value = expand_home(&dir.to_string_lossy(), home);
+        out.retain(|(k, _)| k != key);
+        out.push((key.to_string(), pick_value(provider, &value, home)));
+        out.sort();
+    }
+    out
+}
+
+// What a tab's pick of `dir` sets its agent's variable to: empty for the
+// default folder (~/.claude, ~/.codex) while kennel's own environment
+// sets none, since claude keys its login to the variable's text and the
+// folder written out would be another login. An empty value reaches the
+// tab unset (launch::Roots).
+fn pick_value(provider: Provider, dir: &Path, home: &Path) -> String {
+    let default = Roots::home(home).dir(provider) == Some(dir);
+    let set = (account_key(provider))
+        .and_then(|key| std::env::var(key).ok())
+        .is_some_and(|v| !v.is_empty());
+    match default && !set {
+        true => String::new(),
+        false => dir.to_string_lossy().into_owned(),
+    }
 }
 
 // Every claude and codex account kennel's tabs use: kennel's own, then the
-// ones workspaces point to, then the ones folders do, each once.
+// one new tabs run on, the ones workspaces point to, then the ones folders
+// do, the ones tabs picked for themselves, and the added ones, each once.
+// An added account is listed with kennel's own folder for the agent it has
+// none for, so its sessions are read once.
 pub fn accounts(
+    book: &Book,
     folders: &[Folder],
     spaces: &[Space],
     tabs: &[&TabSpec],
     home: &Path,
 ) -> Vec<Roots> {
-    let mut out = vec![Roots::new(home, &[])];
+    let own = Roots::new(home, &[]);
+    let mut out = vec![own.clone()];
     let mut add = |roots: Roots| {
         if !out.contains(&roots) {
             out.push(roots);
         }
     };
+    if !book.new_tabs.is_empty() {
+        add(Roots::new(
+            home,
+            &env_at(book, &[], &[], Place::at(None), home),
+        ));
+    }
     let places = (spaces.iter())
         .map(|s| Place::loose(Some(&s.id)))
         .chain(folders.iter().map(|f| Place::at(Some(&f.id))));
     for place in places {
-        let env = env_at(folders, spaces, place, home);
+        let env = env_at(book, folders, spaces, place, home);
         if !env.is_empty() {
             add(Roots::new(home, &env));
         }
@@ -568,10 +640,23 @@ pub fn accounts(
     // tabs.json, is one per tab folder, as claude and codex read it there
     // (Roots::at).
     for tab in tabs {
-        let roots = Roots::new(home, &env_at(folders, spaces, Place::of(tab), home));
+        let place = Place::of(tab);
+        let roots = Roots::new(home, &env_at(book, folders, spaces, place, home));
         if roots.claude.is_relative() || roots.codex.is_relative() {
             add(roots.at(&tab.cwd));
+        } else if place.chosen.is_some() {
+            add(roots);
         }
+    }
+    for added in &book.added {
+        let mut roots = own.clone();
+        if let Some(dir) = added.dir(Provider::Claude, home) {
+            roots.claude = dir;
+        }
+        if let Some(dir) = added.dir(Provider::Codex, home) {
+            roots.codex = dir;
+        }
+        add(roots);
     }
     out
 }
@@ -620,16 +705,20 @@ enum Spot {
 // One agent's accounts under one set of workspaces and folders.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Accounts {
+    // Where a tab runs the agent when nothing sets an account: the one new
+    // tabs run on (accounts::Book), else kennel's own.
     own: PathBuf,
     // Every account a tab in some place runs the agent on, kennel's own
     // first, each with the one name it goes by, none of them alike.
     names: Vec<(PathBuf, String)>,
     // Where a tab in each place runs it.
     places: Vec<(Spot, PathBuf)>,
+    provider: Provider,
 }
 
 impl Accounts {
     fn new(
+        book: &Book,
         folders: &[Folder],
         spaces: &[Space],
         provider: Provider,
@@ -637,11 +726,12 @@ impl Accounts {
     ) -> Option<Accounts> {
         let key = account_key(provider)?;
         let dir_of = |place: Place| {
-            Roots::new(home, &env_at(folders, spaces, place, home))
+            Roots::new(home, &env_at(book, folders, spaces, place, home))
                 .dir(provider)
                 .map(Path::to_path_buf)
         };
-        let own = Roots::new(home, &[]).dir(provider)?.to_path_buf();
+        let kennels = Roots::new(home, &[]).dir(provider)?.to_path_buf();
+        let own = Roots::new(home, &book.vars()).dir(provider)?.to_path_buf();
         // The first workspace is there even when the list is empty, as
         // every tab's place counts it so.
         let loose = (0..spaces.len().max(1)).map(|i| {
@@ -671,31 +761,49 @@ impl Accounts {
                     }),
             )
             .collect();
-        let mut dirs = vec![own.clone()];
-        for (_, dir) in &places {
-            if !dirs.contains(dir) {
-                dirs.push(dir.clone());
+        // kennel's own and the one new tabs run on come first, then where
+        // places send the agent, then the added accounts.
+        let added = (book.added.iter()).filter_map(|a| a.dir(provider, home));
+        let mut dirs = vec![kennels.clone()];
+        for dir in std::iter::once(own.clone())
+            .chain(places.iter().map(|(_, d)| d.clone()))
+            .chain(added)
+        {
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
             }
         }
         let mut names: Vec<(PathBuf, String)> = Vec::new();
         for dir in dirs {
             let at = || setters.iter().filter(|(_, _, d)| *d == dir);
-            // A name typed on any workspace or folder that sends the agent
-            // here, else the first one's own name.
-            let name = at()
-                .find_map(|(typed, _, _)| typed.clone())
+            // The name it was added under, then a name typed on any
+            // workspace or folder that sends the agent here, else the first
+            // one's own name. kennel's own is "default" while new tabs run
+            // on it.
+            let name = (book.named(provider, &dir, home))
+                .map(|a| a.name.clone())
+                .or_else(|| at().find_map(|(typed, _, _)| typed.clone()))
                 .unwrap_or_else(|| {
-                    if dir == own {
+                    if dir == kennels && dir == own {
                         OWN_ACCOUNT.to_string()
+                    } else if dir == kennels {
+                        accounts::folder_name(&dir, provider)
                     } else {
-                        at().next()
-                            .map_or_else(|| dir_name(&dir), |(_, name, _)| name.to_string())
+                        at().next().map_or_else(
+                            || accounts::folder_name(&dir, provider),
+                            |(_, name, _)| name.to_string(),
+                        )
                     }
                 });
             let name = unique(&names, name);
             names.push((dir, name));
         }
-        Some(Accounts { own, names, places })
+        Some(Accounts {
+            own,
+            names,
+            places,
+            provider,
+        })
     }
 
     fn label(&self, dir: &Path, fallback: Option<&str>) -> AccountLabel {
@@ -703,7 +811,7 @@ impl Accounts {
             Some((_, name)) => name.clone(),
             None => unique(
                 &self.names,
-                fallback.map_or_else(|| dir_name(dir), str::to_string),
+                fallback.map_or_else(|| accounts::folder_name(dir, self.provider), str::to_string),
             ),
         };
         AccountLabel {
@@ -718,14 +826,6 @@ fn typed(name: Option<&str>) -> Option<String> {
     name.map(str::trim)
         .filter(|n| !n.is_empty())
         .map(str::to_string)
-}
-
-// What an account no folder names goes by: the folder it keeps sessions in.
-fn dir_name(dir: &Path) -> String {
-    dir.file_name()
-        .map(|n| n.to_string_lossy().trim_start_matches('.').to_string())
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| dir.display().to_string())
 }
 
 // `name`, with a number after it when another account goes by it already,
@@ -755,14 +855,17 @@ pub struct AccountLabels {
     codex: Option<Accounts>,
     // The workspaces' ids, for finding a loose place's.
     spaces: Vec<String>,
+    // For a tab's own pick written with ~.
+    home: PathBuf,
 }
 
 impl AccountLabels {
-    pub fn new(folders: &[Folder], spaces: &[Space], home: &Path) -> AccountLabels {
+    pub fn new(book: &Book, folders: &[Folder], spaces: &[Space], home: &Path) -> AccountLabels {
         AccountLabels {
-            claude: Accounts::new(folders, spaces, Provider::Claude, home),
-            codex: Accounts::new(folders, spaces, Provider::Codex, home),
+            claude: Accounts::new(book, folders, spaces, Provider::Claude, home),
+            codex: Accounts::new(book, folders, spaces, Provider::Codex, home),
             spaces: spaces.iter().map(|s| s.id.clone()).collect(),
+            home: home.to_path_buf(),
         }
     }
 
@@ -774,15 +877,22 @@ impl AccountLabels {
         }
     }
 
-    // kennel's own account for the agent.
+    // Where the agent runs when nothing sets an account: the one new tabs
+    // run on, else kennel's own.
     pub fn own(&self, provider: Provider) -> Option<&Path> {
         self.of(provider).map(|a| a.own.as_path())
     }
 
-    // Where a tab of `provider` at `place` runs it now; a folder that is
-    // gone counts as loose in the place's workspace.
-    pub fn dir(&self, place: Place, provider: Provider) -> Option<&Path> {
+    // Where a tab of `provider` at `place` runs it now: the account it
+    // picked, else its place's; a folder that is gone counts as loose in
+    // the place's workspace.
+    pub fn dir(&self, place: Place, provider: Provider) -> Option<PathBuf> {
         let accounts = self.of(provider)?;
+        if let Some((p, dir)) = place.chosen
+            && p == provider
+        {
+            return Some(expand_home(&dir.to_string_lossy(), &self.home));
+        }
         let find = |spot: &Spot| {
             (accounts.places.iter())
                 .find(|(s, _)| s == spot)
@@ -795,7 +905,7 @@ impl AccountLabels {
             .and_then(|id| self.spaces.iter().position(|s| s == id))
             .unwrap_or(0);
         let dir = folder.or_else(|| find(&Spot::Loose(space)));
-        Some(dir.unwrap_or(&accounts.own))
+        Some(dir.unwrap_or(&accounts.own).clone())
     }
 
     // Whether the workspaces and folders give the agent more than one
@@ -823,7 +933,7 @@ impl AccountLabels {
             return None;
         }
         let dir = self.dir(place, provider)?;
-        self.label(provider, dir, None)
+        self.label(provider, &dir, None)
     }
 
     // Every account's name and where it keeps sessions, for agents with
@@ -855,13 +965,14 @@ impl AccountLabels {
 // workspace and folder leaves that agent on kennel's own, when there is
 // nothing to tell apart (AccountLabels::get).
 pub fn account_label(
+    book: &Book,
     folders: &[Folder],
     spaces: &[Space],
     place: Place,
     provider: Provider,
     home: &Path,
 ) -> Option<AccountLabel> {
-    AccountLabels::new(folders, spaces, home).get(place, provider)
+    AccountLabels::new(book, folders, spaces, home).get(place, provider)
 }
 
 // The place of a tab's group in the sidebar, top to bottom (see outline).
@@ -952,12 +1063,13 @@ pub fn step<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::accounts::Book;
     use crate::provider::Provider;
 
     // A tab in `folder` where no workspace sets anything: its folders'
     // variables alone.
     fn env_of(folders: &[Folder], folder: Option<&str>, home: &Path) -> Vec<(String, String)> {
-        env_at(folders, &[], Place::at(folder), home)
+        env_at(&Book::default(), folders, &[], Place::at(folder), home)
     }
 
     fn tab(name: &str, folder: Option<&str>) -> TabSpec {
@@ -978,6 +1090,7 @@ mod tests {
             workspace: None,
             pane: None,
             account: None,
+            chosen_account: None,
         }
     }
 
@@ -1030,7 +1143,7 @@ mod tests {
         let mut again = folders[0].clone();
         again.id = "again".into();
         let folders = [folders[0].clone(), again, folders[1].clone()];
-        let accounts = accounts(&folders, &[], &[], home);
+        let accounts = accounts(&Book::default(), &folders, &[], &[], home);
         assert_eq!(accounts.len(), 2);
         assert_eq!(accounts[1].claude, Path::new("/home/me/.claude-work"));
         assert_eq!(accounts[1].codex, Path::new("/home/me/.codex-work"));
@@ -1050,7 +1163,7 @@ mod tests {
         let mut b = tab("b", Some("local"));
         b.cwd = "/p/b".into();
         let again = a.clone();
-        let accounts = accounts(&[local], &[], &[&a, &b, &again], home);
+        let accounts = accounts(&Book::default(), &[local], &[], &[&a, &b, &again], home);
         let codex: Vec<&Path> = accounts.iter().map(|r| r.codex.as_path()).collect();
         assert!(codex.contains(&Path::new("/p/a/.codex-local")));
         assert!(codex.contains(&Path::new("/p/b/.codex-local")));
@@ -1315,7 +1428,10 @@ mod tests {
         assert!(vars.contains(&("A".into(), "inner".into())));
         assert_eq!(env_of(&folders, Some("work"), home).len(), 2);
         // One account, however many folders lead to it.
-        assert_eq!(accounts(&folders, &[], &[], home).len(), 2);
+        assert_eq!(
+            accounts(&Book::default(), &folders, &[], &[], home).len(),
+            2
+        );
     }
 
     fn space(name: &str, env: &str) -> Space {
@@ -1345,7 +1461,7 @@ mod tests {
         let mut back = in_space("back", "work");
         back.env = parse_env("CLAUDE_CONFIG_DIR=").unwrap();
         let folders = [api, inside("deep", "api"), back, folder("home")];
-        let env = |place| env_at(&folders, &spaces, place, home);
+        let env = |place| env_at(&Book::default(), &folders, &spaces, place, home);
         let get = |place, key: &str| {
             env(place)
                 .into_iter()
@@ -1375,10 +1491,7 @@ mod tests {
         // in the tab's workspace.
         assert!(env(Place::loose(None)).is_empty());
         assert!(env(Place::at(Some("home"))).is_empty());
-        let gone = Place {
-            folder: Some("gone"),
-            space: Some("work"),
-        };
+        let gone = Place::in_space(Some("gone"), Some("work"));
         assert_eq!(get(gone, "CLAUDE_CONFIG_DIR"), work);
     }
 
@@ -1393,7 +1506,7 @@ mod tests {
         let mut codex = folder("codex");
         codex.env = parse_env("CODEX_HOME=~/.codex-x").unwrap();
         let folders = [in_space("w", "work"), codex];
-        let list = accounts(&folders, &spaces, &[], home);
+        let list = accounts(&Book::default(), &folders, &spaces, &[], home);
         let claude: Vec<&Path> = list.iter().map(|r| r.claude.as_path()).collect();
         assert_eq!(list[0], Roots::new(home, &[]));
         assert_eq!(list.len(), 3, "{list:?}");
@@ -1403,10 +1516,10 @@ mod tests {
         let mut tab = tab("t", None);
         tab.workspace = Some("work".into());
         tab.provider = Provider::Claude;
-        let labels = AccountLabels::new(&folders, &spaces, home);
+        let labels = AccountLabels::new(&Book::default(), &folders, &spaces, home);
         assert_eq!(
             labels.dir(Place::of(&tab), Provider::Claude),
-            Some(Path::new("/home/me/.claude-work"))
+            Some(PathBuf::from("/home/me/.claude-work"))
         );
     }
 
@@ -1422,9 +1535,16 @@ mod tests {
         f.env = parse_env("CLAUDE_CONFIG_DIR=~/.claude-work").unwrap();
         let mut folders = vec![f];
         let name = |folders: &[Folder], spaces: &[Space], place| {
-            account_label(folders, spaces, place, Provider::Claude, home)
-                .unwrap()
-                .name
+            account_label(
+                &Book::default(),
+                folders,
+                spaces,
+                place,
+                Provider::Claude,
+                home,
+            )
+            .unwrap()
+            .name
         };
         // The workspace's name before the folder's.
         assert_eq!(name(&folders, &spaces, Place::at(Some("f"))), "Work");
@@ -1449,7 +1569,7 @@ mod tests {
             "default 2"
         );
         // A workspace that sets only claude's account leaves codex alone.
-        let labels = AccountLabels::new(&[], &spaces, home);
+        let labels = AccountLabels::new(&Book::default(), &[], &spaces, home);
         assert!(labels.several(Provider::Claude) && !labels.several(Provider::Codex));
         assert_eq!(
             labels.name_of(Provider::Claude, Path::new("/srv/a")),
@@ -1465,11 +1585,18 @@ mod tests {
         let folders = [notes, folder("plain")];
         for id in [None, Some("notes"), Some("plain")] {
             assert_eq!(
-                account_label(&folders, &[], Place::at(id), Provider::Claude, home),
+                account_label(
+                    &Book::default(),
+                    &folders,
+                    &[],
+                    Place::at(id),
+                    Provider::Claude,
+                    home
+                ),
                 None
             );
         }
-        let labels = AccountLabels::new(&folders, &[], home);
+        let labels = AccountLabels::new(&Book::default(), &folders, &[], home);
         assert!(!labels.several(Provider::Claude) && !labels.several(Provider::Codex));
         assert!(labels.names().is_empty());
     }
@@ -1480,7 +1607,16 @@ mod tests {
         let mut work = folder("work");
         work.env = parse_env("CLAUDE_CONFIG_DIR=/srv/claude-work").unwrap();
         let folders = [work, inside("api", "work"), folder("plain")];
-        let label = |id, provider| account_label(&folders, &[], Place::at(id), provider, home);
+        let label = |id, provider| {
+            account_label(
+                &Book::default(),
+                &folders,
+                &[],
+                Place::at(id),
+                provider,
+                home,
+            )
+        };
         let work = label(Some("work"), Provider::Claude).unwrap();
         assert_eq!((work.name.as_str(), work.own), ("work", false));
         assert_eq!(work.dir, Path::new("/srv/claude-work"));
@@ -1494,7 +1630,7 @@ mod tests {
         // codex has one account still, and a shell none.
         assert_eq!(label(Some("work"), Provider::Codex), None);
         assert_eq!(label(Some("work"), Provider::Shell), None);
-        let labels = AccountLabels::new(&folders, &[], home);
+        let labels = AccountLabels::new(&Book::default(), &folders, &[], home);
         assert_eq!(
             labels
                 .get(Place::at(Some("api")), Provider::Claude)
@@ -1523,9 +1659,16 @@ mod tests {
         };
         let folders = [acme, web, mine, blank];
         let name = |id| {
-            account_label(&folders, &[], Place::at(id), Provider::Codex, home)
-                .unwrap()
-                .name
+            account_label(
+                &Book::default(),
+                &folders,
+                &[],
+                Place::at(id),
+                Provider::Codex,
+                home,
+            )
+            .unwrap()
+            .name
         };
         // The same account reads the same in both folders.
         assert_eq!(name(Some("acme-api")), "acme");
@@ -1537,9 +1680,16 @@ mod tests {
         assert_eq!(name(Some("blank")), "personal");
         let folders = [folders[0].clone(), folders[3].clone()];
         let name = |id| {
-            account_label(&folders, &[], Place::at(id), Provider::Codex, home)
-                .unwrap()
-                .name
+            account_label(
+                &Book::default(),
+                &folders,
+                &[],
+                Place::at(id),
+                Provider::Codex,
+                home,
+            )
+            .unwrap()
+            .name
         };
         assert_eq!(name(None), OWN_ACCOUNT);
         assert_eq!(name(Some("blank")), OWN_ACCOUNT);
@@ -1574,15 +1724,22 @@ mod tests {
         c.env = parse_env("CLAUDE_CONFIG_DIR=/srv/c").unwrap();
         let folders = [a, b, c];
         let name = |id| {
-            account_label(&folders, &[], Place::at(id), Provider::Claude, home)
-                .unwrap()
-                .name
+            account_label(
+                &Book::default(),
+                &folders,
+                &[],
+                Place::at(id),
+                Provider::Claude,
+                home,
+            )
+            .unwrap()
+            .name
         };
         assert_eq!(name(None), OWN_ACCOUNT);
         assert_eq!(name(Some("a")), "work");
         assert_eq!(name(Some("b")), "Work 2");
         assert_eq!(name(Some("c")), "default 2");
-        let labels = AccountLabels::new(&folders, &[], home);
+        let labels = AccountLabels::new(&Book::default(), &folders, &[], home);
         let names: Vec<String> = labels.names().into_iter().map(|(n, _)| n).collect();
         assert_eq!(names, ["default", "work", "Work 2", "default 2"]);
     }
@@ -1592,17 +1749,20 @@ mod tests {
         let home = Path::new("/home/me");
         let mut work = folder("work");
         work.env = parse_env("CLAUDE_CONFIG_DIR=/srv/claude-work").unwrap();
-        let labels = AccountLabels::new(&[work], &[], home);
+        let labels = AccountLabels::new(&Book::default(), &[work], &[], home);
         let gone = Path::new("/srv/.claude-old");
         let label = |fallback| labels.label(Provider::Claude, gone, fallback).unwrap();
         assert_eq!(label(Some("old")).name, "old");
-        assert_eq!(label(None).name, "claude-old");
+        // Its folder without the agent's prefix.
+        assert_eq!(label(None).name, "old");
         assert!(!label(None).own);
         // Still not alike any name the folders give.
         assert_eq!(label(Some("work")).name, "work 2");
         // A folder that is gone runs on kennel's own.
         assert_eq!(
-            labels.dir(Place::at(Some("gone")), Provider::Claude),
+            labels
+                .dir(Place::at(Some("gone")), Provider::Claude)
+                .as_deref(),
             labels.own(Provider::Claude)
         );
     }
@@ -1749,5 +1909,188 @@ mod tests {
             text.contains("\"parent\":\"work\"") && text.contains("\"above\":\"work\""),
             "{text}"
         );
+    }
+
+    fn work_book(new_tabs: bool) -> Book {
+        Book {
+            added: vec![accounts::Added {
+                name: "work".into(),
+                claude: Some("~/.claude-work".into()),
+                codex: Some("~/.codex-work".into()),
+            }],
+            new_tabs: accounts::NewTabs {
+                claude: new_tabs.then(|| "~/.claude-work".into()),
+                codex: None,
+            },
+        }
+    }
+
+    fn claude_tab(folder: Option<&str>, chosen: Option<&str>) -> TabSpec {
+        TabSpec {
+            provider: Provider::Claude,
+            chosen_account: chosen.map(PathBuf::from),
+            ..tab("t", folder)
+        }
+    }
+
+    // Each layer wins over the one before: the account new tabs run on,
+    // the workspace's, the folders', then the tab's own pick.
+    #[test]
+    fn a_tabs_own_account_wins_over_every_layer_under_it() {
+        let home = Path::new("/home/me");
+        let claude = |book: &Book, folders: &[Folder], spaces: &[Space], spec: &TabSpec| {
+            Roots::new(home, &env_at(book, folders, spaces, Place::of(spec), home)).claude
+        };
+        let p = PathBuf::from;
+        let none = Book::default();
+        let new_tabs = work_book(true);
+        let bare = claude_tab(None, None);
+        assert_eq!(claude(&none, &[], &[], &bare), p("/home/me/.claude"));
+        assert_eq!(
+            claude(&new_tabs, &[], &[], &bare),
+            p("/home/me/.claude-work")
+        );
+        // The workspace over the default, an empty value being kennel's own.
+        let spaces = [space("Main", "CLAUDE_CONFIG_DIR=~/.claude-acme")];
+        let mut tab = bare.clone();
+        tab.workspace = Some("main".into());
+        assert_eq!(
+            claude(&new_tabs, &[], &spaces, &tab),
+            p("/home/me/.claude-acme")
+        );
+        let own = [space("Main", "CLAUDE_CONFIG_DIR=")];
+        assert_eq!(claude(&new_tabs, &[], &own, &tab), p("/home/me/.claude"));
+        // A folder over the workspace.
+        let mut api = folder("api");
+        api.env = parse_env("CLAUDE_CONFIG_DIR=~/.claude-client").unwrap();
+        let folders = [api];
+        let mut inside = claude_tab(Some("api"), None);
+        inside.workspace = Some("main".into());
+        assert_eq!(
+            claude(&new_tabs, &folders, &spaces, &inside),
+            p("/home/me/.claude-client")
+        );
+        // The tab's pick over all of them, with ~ for home.
+        inside.chosen_account = Some(p("~/.claude-mine"));
+        assert_eq!(
+            claude(&new_tabs, &folders, &spaces, &inside),
+            p("/home/me/.claude-mine")
+        );
+        // Following its place again takes the pick away.
+        let followed = Place::of(&inside).followed();
+        let env = env_at(&new_tabs, &folders, &spaces, followed, home);
+        assert_eq!(Roots::new(home, &env).claude, p("/home/me/.claude-client"));
+        // A codex tab's pick is CODEX_HOME, and leaves claude's alone.
+        let mut codex = claude_tab(None, Some("/srv/codex-x"));
+        codex.provider = Provider::Codex;
+        let env = env_at(&none, &[], &[], Place::of(&codex), home);
+        assert_eq!(Roots::new(home, &env).codex, p("/srv/codex-x"));
+        assert_eq!(Roots::new(home, &env).claude, p("/home/me/.claude"));
+        // Picking the default folder, with kennel's own environment
+        // setting none, writes the empty value, not ~/.claude written out,
+        // which claude would take for another login.
+        if std::env::var("CLAUDE_CONFIG_DIR").is_err() {
+            let mine = claude_tab(Some("api"), Some("~/.claude"));
+            let env = env_at(&new_tabs, &folders, &spaces, Place::of(&mine), home);
+            assert!(env.contains(&("CLAUDE_CONFIG_DIR".into(), String::new())));
+            assert_eq!(Roots::new(home, &env).claude, p("/home/me/.claude"));
+        }
+        // A shell or a custom agent never has a pick.
+        let mut shell = claude_tab(None, Some("/srv/x"));
+        shell.provider = Provider::Shell;
+        assert_eq!(Place::of(&shell).chosen, None);
+        let mut agent = claude_tab(None, Some("/srv/x"));
+        agent.agent = Some("aider".into());
+        assert_eq!(Place::of(&agent).chosen, None);
+    }
+
+    #[test]
+    fn labels_use_added_names_and_the_prefix_rule() {
+        let home = Path::new("/home/me");
+        let mut acme = folder("acme");
+        acme.env = parse_env("CLAUDE_CONFIG_DIR=~/.claude-acme").unwrap();
+        let mut client = folder("client");
+        client.env = parse_env("CLAUDE_CONFIG_DIR=~/.claude-work").unwrap();
+        client.account = Some("typed".into());
+        let folders = [acme, client];
+        let name = |book: &Book, dir: &str| {
+            let labels = AccountLabels::new(book, &folders, &[], home);
+            labels
+                .label(Provider::Claude, Path::new(dir), None)
+                .map(|l| (l.name, l.own))
+                .unwrap()
+        };
+        let none = Book::default();
+        // Without a default, kennel's own is "default", and a typed name
+        // names the folder's account.
+        assert_eq!(name(&none, "/home/me/.claude"), ("default".into(), true));
+        assert_eq!(
+            name(&none, "/home/me/.claude-work"),
+            ("typed".into(), false)
+        );
+        // The folder's own name goes for an account nothing typed for.
+        assert_eq!(name(&none, "/home/me/.claude-acme"), ("acme".into(), false));
+        // The added name wins over a typed one.
+        let added = work_book(false);
+        assert_eq!(
+            name(&added, "/home/me/.claude-work"),
+            ("work".into(), false)
+        );
+        assert_eq!(name(&added, "/home/me/.claude"), ("default".into(), true));
+        // While new tabs run on work, kennel's own goes by its folder and
+        // work is the one tabs with nothing set run on.
+        let new_tabs = work_book(true);
+        assert_eq!(
+            name(&new_tabs, "/home/me/.claude"),
+            ("claude".into(), false)
+        );
+        assert_eq!(
+            name(&new_tabs, "/home/me/.claude-work"),
+            ("work".into(), true)
+        );
+        // An added account nothing uses still makes two to tell apart, and
+        // counts for codex too.
+        let labels = AccountLabels::new(&added, &[], &[], home);
+        assert!(labels.several(Provider::Claude));
+        assert!(labels.several(Provider::Codex));
+        assert_eq!(
+            labels.name_of(Provider::Codex, Path::new("/home/me/.codex-work")),
+            Some("work")
+        );
+        assert!(!AccountLabels::new(&none, &[], &[], home).several(Provider::Claude));
+        // A tab's pick is where it runs, whatever its folder says.
+        let labels = AccountLabels::new(&added, &folders, &[], home);
+        let picked = claude_tab(Some("acme"), Some("/home/me/.claude-work"));
+        assert_eq!(
+            labels
+                .get(Place::of(&picked), Provider::Claude)
+                .map(|l| l.name),
+            Some("work".into())
+        );
+    }
+
+    #[test]
+    fn every_reader_of_accounts_sees_added_and_picked_ones() {
+        let home = Path::new("/home/me");
+        let p = PathBuf::from;
+        let book = work_book(false);
+        let picked = claude_tab(None, Some("/srv/.claude-x"));
+        let list = accounts(&book, &[], &[], &[&picked], home);
+        let claude: Vec<PathBuf> = list.iter().map(|r| r.claude.clone()).collect();
+        assert_eq!(
+            claude,
+            [
+                p("/home/me/.claude"),
+                p("/srv/.claude-x"),
+                p("/home/me/.claude-work")
+            ]
+        );
+        // The added one has both its folders together.
+        assert_eq!(list[2].codex, p("/home/me/.codex-work"));
+        // The one new tabs run on comes right after kennel's own.
+        let list = accounts(&work_book(true), &[], &[], &[], home);
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[1].claude, p("/home/me/.claude-work"));
+        assert_eq!(list[1].codex, p("/home/me/.codex"));
     }
 }

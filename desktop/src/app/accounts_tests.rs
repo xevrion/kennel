@@ -16,6 +16,7 @@ fn kennel_at(home: &Path) -> Kennel {
 
 fn spec(name: &str, cwd: &Path) -> TabSpec {
     TabSpec {
+        chosen_account: None,
         name: Some(name.to_string()),
         cwd: cwd.to_path_buf(),
         provider: Provider::Shell,
@@ -389,11 +390,10 @@ fn the_launch_check_never_starts_a_session_under_an_account_that_lacks_it() {
     assert!(w.k.launch(index, false).is_none());
     let message = failed(&w.k, t).unwrap();
     assert!(message.contains("~/.claude-work"), "{message}");
-    assert!(
-        message.contains("Set CLAUDE_CONFIG_DIR=~/.claude-work on a workspace or folder"),
-        "{message}"
-    );
+    assert!(message.contains("Resume it on that account"), "{message}");
     assert_eq!(w.k.tabs[index].moved.as_ref().unwrap().back, None);
+    let resume = w.k.resume_account(t).unwrap();
+    assert_eq!((resume.name.as_str(), resume.dir), ("work", w.work_dir()));
     assert_eq!(w.k.tabs[index].spec.account, Some(w.work_dir()));
 
     // Copied to the new account, it starts there and remembers that.
@@ -472,11 +472,21 @@ fn a_tab_that_never_recorded_its_account_is_looked_for_under_every_account() {
     let index = w.k.index_of(f).unwrap();
     assert!(w.k.launch(index, false).is_none());
     let message = failed(&w.k, f).unwrap();
-    assert!(
-        message.contains("Set CLAUDE_CONFIG_DIR= with nothing after it on a workspace"),
-        "{message}"
-    );
-    assert!(!message.contains("CLAUDE_CONFIG_DIR=~"), "{message}");
+    assert!(message.contains("Resume it on that account"), "{message}");
+    // Resumed there, the pick is the empty variable kennel writes itself,
+    // never ~/.claude written out, which claude would take for another
+    // login.
+    assert!(w.k.resume_on_own(f));
+    let tab = w.k.by_id(f).unwrap();
+    assert_eq!(tab.spec.chosen_account, Some(w.own_dir()));
+    assert!(tab.moved.is_none());
+    if std::env::var("CLAUDE_CONFIG_DIR").is_err() {
+        let vars = w.k.tab_env(&tab.spec);
+        assert!(vars.contains(&("CLAUDE_CONFIG_DIR".to_string(), String::new())));
+    }
+    let index = w.k.index_of(f).unwrap();
+    w.k.tabs[index].status = Status::Sleeping;
+    assert_eq!(w.k.launch(index, false).unwrap().args, ["--resume", ID]);
     // One whose transcript is nowhere starts, as a new claude tab does.
     let n = claude(&mut w.k, "n", &cwd, Some(OTHER), None);
     let index = w.k.index_of(n).unwrap();
@@ -586,11 +596,12 @@ fn the_failed_tabs_advice_works_from_the_workspaces_account_list() {
     assert_eq!(w.k.launch(index, false).unwrap().args, ["--resume", ID]);
 }
 
-// Opened from the picker where no place has its account: the tab knows
-// the account its session is on, so it fails with the way back instead of
-// starting an empty session under the same id.
+// Opened where no place has its account (one added by name, or one no
+// workspace or folder points to any more): the tab picks the account its
+// session is on for itself, so it resumes there, never starting an empty
+// session under the same id or stopping with nowhere to go.
 #[test]
-fn a_session_opened_where_no_place_has_its_account_never_starts_empty() {
+fn a_session_opened_where_no_place_has_its_account_resumes_on_it() {
     let mut w = world();
     let old = w.home.join(".claude-old");
     transcript(&old, ID);
@@ -599,15 +610,93 @@ fn a_session_opened_where_no_place_has_its_account_never_starts_empty() {
     let added = w.k.bring_back(std::slice::from_ref(&s));
     let tab = w.k.by_id(added[0]).unwrap();
     assert_eq!(tab.spec.account, Some(old.clone()));
+    assert_eq!(tab.spec.chosen_account, Some(old.clone()));
+    assert_eq!(w.claude_dir_of(added[0]), old);
     let index = w.k.index_of(added[0]).unwrap();
-    assert!(w.k.launch(index, false).is_none());
-    assert!(failed(&w.k, added[0]).unwrap().contains("~/.claude-old"));
-    // Forked, the copy waits for the same account.
+    assert_eq!(w.k.launch(index, false).unwrap().args, ["--resume", ID]);
+    assert_eq!(w.k.tabs[index].moved, None);
+    // Forked, the copy runs on the same account.
     let fork = w.k.fork(&s, None);
     assert_eq!(w.k.tabs[fork].spec.account, Some(old.clone()));
-    let fork_id = w.k.tabs[fork].id;
-    assert!(w.k.launch(fork, false).is_none());
-    assert!(failed(&w.k, fork_id).unwrap().contains("~/.claude-old"));
+    assert_eq!(w.k.tabs[fork].spec.chosen_account, Some(old.clone()));
+    assert!(w.k.launch(fork, false).is_some());
+    // Opened from "Earlier sessions", the same.
+    let mut earlier = s.clone();
+    earlier.id = OTHER.into();
+    transcript(&old, OTHER);
+    let (index, opened) = w.k.open_earlier(&earlier, None);
+    assert!(opened);
+    assert_eq!(w.k.tabs[index].spec.chosen_account, Some(old.clone()));
+    assert!(w.k.launch(index, false).is_some());
+}
+
+// The picker's and the library's sessions from an account added by name,
+// opened as ui/tabs.rs opens them: place_for finds no place on it, and
+// insert has the tab pick it. One whose place gives it its account picks
+// nothing, so it goes on following its place.
+#[test]
+fn a_session_from_an_added_account_opens_on_it() {
+    let mut w = world();
+    w.k.add_account(kennel::accounts::Added {
+        name: "side".into(),
+        claude: Some("~/.claude-side".into()),
+        codex: None,
+    })
+    .unwrap();
+    let side = w.home.join(".claude-side");
+    transcript(&side, ID);
+    let open = |w: &mut World, s: &Session| {
+        let opening = w.k.place_for(s, None);
+        let mut spec = spec("t", &s.cwd);
+        spec.provider = s.provider;
+        spec.session = Some(s.id.clone());
+        spec.folder = opening.folder;
+        spec.workspace = opening.workspace;
+        spec.account = Some(s.config.clone());
+        let index = w.k.insert(spec, Some(s.title.clone()));
+        w.k.tabs[index].id
+    };
+    let mut s = session(Provider::Claude, &side.to_string_lossy());
+    s.cwd = w.cwd.clone();
+    let t = open(&mut w, &s);
+    assert_eq!(
+        w.k.by_id(t).unwrap().spec.chosen_account,
+        Some(side.clone())
+    );
+    let index = w.k.index_of(t).unwrap();
+    assert_eq!(w.k.launch(index, false).unwrap().args, ["--resume", ID]);
+    assert!(failed(&w.k, t).is_none());
+    // One on Work's account, opened in Work, follows Work.
+    transcript(&w.work_dir(), OTHER);
+    let mut s = session(Provider::Claude, &w.work_dir().to_string_lossy());
+    s.id = OTHER.into();
+    s.cwd = w.cwd.clone();
+    let t = open(&mut w, &s);
+    assert_eq!(w.k.by_id(t).unwrap().spec.chosen_account, None);
+    assert_eq!(w.claude_dir_of(t), w.work_dir());
+}
+
+// Reopened with ctrl+shift+t after its account lost its place: it picks
+// that account, in place of a pick that doesn't have the session.
+#[test]
+fn a_reopened_tab_whose_account_has_no_place_picks_it() {
+    let mut w = world();
+    let cwd = w.cwd.clone();
+    transcript(&w.work_dir(), ID);
+    let t = claude(&mut w.k, "t", &cwd, Some(ID), None);
+    let index = w.k.index_of(t).unwrap();
+    assert!(w.k.launch(index, false).is_some());
+    let mut closed = w.k.tabs[index].spec.clone();
+    closed.chosen_account = Some(w.home.join(".claude-elsewhere"));
+    w.k.tabs.remove(index);
+    w.k.active = 0;
+    closed::remember(&mut w.k.closed, Closed::new(closed, None));
+    w.k.set_space_env(w.work, BTreeMap::new(), "");
+    let Some(Reopened::Added(index)) = w.k.reopen(0) else {
+        panic!("not reopened");
+    };
+    assert_eq!(w.k.tabs[index].spec.chosen_account, Some(w.work_dir()));
+    assert_eq!(w.k.launch(index, false).unwrap().args, ["--resume", ID]);
 }
 
 // A tab that never recorded its account, in a place on default, whose
@@ -1120,12 +1209,14 @@ fn rollout(codex: &Path, day: &str, id: &str) {
     .unwrap();
 }
 
+// A codex tab already there, which last ran on `account`.
 fn codex(k: &mut Kennel, cwd: &Path, id: &str, account: Option<PathBuf>) -> usize {
     let mut s = spec("c", cwd);
     s.provider = Provider::Codex;
     s.session = Some(id.into());
-    s.account = account;
-    k.insert(s, None)
+    let index = k.insert(s, None);
+    k.tabs[index].spec.account = account;
+    index
 }
 
 #[test]

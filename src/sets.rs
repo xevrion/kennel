@@ -320,6 +320,7 @@ pub fn open(set: &Set, base: &Path) -> Result<Vec<TabSpec>, String> {
                 )
             })?;
             Ok(TabSpec {
+                chosen_account: None,
                 name: tab.name.clone(),
                 cwd,
                 provider: tab.provider,
@@ -401,6 +402,7 @@ mod tests {
 
     fn spec(cwd: &str, provider: Provider, folder: Option<&str>) -> TabSpec {
         TabSpec {
+            chosen_account: None,
             name: None,
             cwd: cwd.into(),
             provider,

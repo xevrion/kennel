@@ -84,6 +84,7 @@ gpui_kit::actions!(
         ShowUsage,
         QueueMessage,
         HandOffSession,
+        SwitchAccount,
         CloseComposer,
         ShowInbox,
         NoteTab,

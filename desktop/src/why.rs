@@ -536,7 +536,8 @@ pub(crate) fn accounts(home: &Path) -> Vec<Roots> {
 pub(crate) fn accounts_in(dir: &Path, home: &Path) -> Vec<Roots> {
     let state = state::peek(dir);
     let tabs: Vec<_> = state.tabs.iter().collect();
-    folders::accounts(&state.folders, &state.workspaces, &tabs, home)
+    let book = crate::prefs::peek(dir).book();
+    folders::accounts(&book, &state.folders, &state.workspaces, &tabs, home)
 }
 
 // The session that made edit `edit`, as the doorbell opens it.

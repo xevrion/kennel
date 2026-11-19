@@ -5,7 +5,7 @@ use gpui_kit::*;
 use kennel::paths::{expand_home, tilde};
 use kennel::provider::Provider;
 use kennel::sessions::Session;
-use kennel::text::age;
+use kennel::text::{age, fit};
 
 use super::app_mark;
 use super::controls::{
@@ -138,15 +138,28 @@ impl Workspace {
         };
         // A session under another account than the tab's place gives it:
         // enter moves the tab back there, and it can start over here
-        // instead (Kennel::launch).
+        // instead (Kennel::launch). With no place to move back to, enter
+        // puts the tab on its session's account itself, and with one it
+        // can also stay here on that account.
         let moved = tab.moved.clone();
         let back = moved.as_ref().is_some_and(|m| m.back.is_some());
-        let wake = match back {
-            true => key_button("card-wake", "Move back", &keys::key(key), kind, &t)
+        let resume = (self.kennel.resume_account(id))
+            .map(|other| format!("Resume on {}", fit(&other.name, 20)));
+        let wake = match (back, &resume) {
+            (true, _) => key_button("card-wake", "Move back", &keys::key(key), kind, &t)
                 .on_click(cx.listener(move |this, _, window, cx| this.move_back(id, window, cx))),
-            false => key_button("card-wake", action, &keys::key(key), kind, &t)
+            (false, Some(label)) => key_button("card-wake", label, &keys::key(key), kind, &t)
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.resume_on_own(id, window, cx)),
+                ),
+            (false, None) => key_button("card-wake", action, &keys::key(key), kind, &t)
                 .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx))),
         };
+        let stay = resume.filter(|_| back).map(|label| {
+            button_sized("card-resume", &label, Kind::Secondary, Size::Lg, &t).on_click(
+                cx.listener(move |this, _, window, cx| this.resume_on_own(id, window, cx)),
+            )
+        });
         let start_over = moved.is_some().then(|| {
             let key = keys::key("retry-tab");
             key_button("card-new", "New session", &key, Kind::Secondary, &t)
@@ -253,6 +266,7 @@ impl Workspace {
                     .gap(px(S8))
                     .children(setup)
                     .child(wake)
+                    .children(stay)
                     .children(start_over)
                     .child(close),
             )
@@ -261,8 +275,9 @@ impl Workspace {
 
     // Enter does what the card's filled button does: for a program that
     // isn't installed that is setting up agents, and alt+r retries anyway;
-    // for a session under another account, moving the tab back, and alt+r
-    // starts a new session instead. Otherwise enter goes on to wake the tab.
+    // for a session under another account, moving the tab back (or putting
+    // it on that account when nothing points there), and alt+r starts a new
+    // session instead. Otherwise enter goes on to wake the tab.
     pub(super) fn card_keys(
         &self,
         el: Stateful<Div>,
@@ -276,16 +291,20 @@ impl Workspace {
             let back = (this.kennel.tab())
                 .filter(|tab| tab.moved.as_ref().is_some_and(|m| m.back.is_some()))
                 .map(|tab| tab.id);
-            if !missing && back.is_none() {
+            let resume = (this.kennel.tab())
+                .map(|tab| tab.id)
+                .filter(|&id| back.is_none() && this.kennel.resume_account(id).is_some());
+            if !missing && back.is_none() && resume.is_none() {
                 cx.propagate();
                 return;
             }
             if this.overlay.is_some() {
                 return;
             }
-            match back {
-                Some(id) => this.move_back(id, window, cx),
-                None => this.open_settings(window, cx),
+            match (back, resume) {
+                (Some(id), _) => this.move_back(id, window, cx),
+                (None, Some(id)) => this.resume_on_own(id, window, cx),
+                (None, None) => this.open_settings(window, cx),
             }
         }))
         .on_action(cx.listener(|this, _: &RetryTab, window, cx| {
@@ -315,6 +334,21 @@ impl Workspace {
             self.hand_focus(before, cx);
             self.focus_active(window, cx);
         }
+        self.wake(id, window, cx);
+    }
+
+    // Puts a tab whose session is under an account no place here gives on
+    // that account by its own pick, and wakes it there.
+    pub(super) fn resume_on_own(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if !self.kennel.resume_on_own(id) {
+            return;
+        }
+        self.save(cx);
         self.wake(id, window, cx);
     }
 
@@ -525,6 +559,7 @@ impl Workspace {
             .child(chunk(0, header))
             .child(chunk(1, actions))
             .child(chunk(2, div().w_full().children(recent)))
+            .children(self.accounts_found_card(&t, cx))
             .into_any_element()
     }
 
@@ -564,6 +599,10 @@ impl Workspace {
         }
         if self.sessions.is_none() && !self.scanning {
             cx.on_next_frame(window, |this, _, cx| this.scan(cx));
+        }
+        // A first run looks for more accounts on this computer, once.
+        if self.offers_found_accounts() && self.found_accounts.is_none() {
+            self.find_accounts(cx);
         }
     }
 

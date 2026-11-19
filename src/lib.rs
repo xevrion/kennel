@@ -9,6 +9,7 @@
 //! output for agents that don't report it, and the text a tab is watched for.
 //! The desktop app is built on them.
 
+pub mod accounts;
 pub mod agents;
 pub mod calls;
 pub mod closed;

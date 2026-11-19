@@ -140,7 +140,7 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 36] = [
+const TABS: [Line; 37] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     Line::new(
         "New tab in a Git worktree",
@@ -172,6 +172,11 @@ const TABS: [Line; 36] = [
     Line::on_tab(
         "Continue the session in another agent or account",
         Keys::Main(&["hand-off"]),
+        RUNS,
+    ),
+    Line::on_tab(
+        "Switch this tab's account: continue on another, or a new tab there",
+        Keys::Main(&["switch-account"]),
         RUNS,
     ),
     Line::new("Open a session", Keys::Main(&["open-session"]), RUNS),
@@ -1061,7 +1066,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 64);
+        assert_eq!(found("  ").len(), 65);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
     }
@@ -1075,7 +1080,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 66] = [
+        let before: [(&str, &[&str]); 67] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             (
@@ -1089,6 +1094,10 @@ mod tests {
             (
                 "Continue the session in another agent or account",
                 &["alt+shift+n"],
+            ),
+            (
+                "Switch this tab's account: continue on another, or a new tab there",
+                &["alt+shift+l"],
             ),
             ("Open a session", &["alt+g"]),
             ("There, search inside the sessions and tabs", &["tab"]),

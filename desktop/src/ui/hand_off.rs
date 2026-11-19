@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
@@ -9,6 +9,7 @@ use kennel::folders::Place;
 use kennel::git::{self, Head};
 use kennel::handoff::{self, Target};
 use kennel::launch::{self, Hold, Roots};
+use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::sessions::Session;
 use kennel::text::fit;
@@ -72,6 +73,15 @@ impl Places {
         }
     }
 
+    // The account the new tab picks for itself, when the chosen place is
+    // an account added by name that no folder gives.
+    pub fn pick_for(&self, program: &Program) -> Option<PathBuf> {
+        match self.target() {
+            Some(t) if *program == Program::Builtin(t.provider) => t.pick.clone(),
+            _ => None,
+        }
+    }
+
     // The workspace the new tab goes in loose, when the chosen place is a
     // workspace's account; None leaves it to the folder, or the one on
     // screen.
@@ -80,6 +90,33 @@ impl Places {
             Some(t) if *program == Program::Builtin(t.provider) => t.workspace.clone(),
             _ => None,
         }
+    }
+
+    // Chooses the account asked for, `provider` on the folder `dir` named
+    // `name`, adding it as the new tab's own pick when no place lists it,
+    // so "Continue on X" never opens on another account or agent.
+    // `dir_of` is the account folder a target's tab would run on.
+    pub fn want(
+        &mut self,
+        provider: Provider,
+        dir: &Path,
+        name: &str,
+        dir_of: impl Fn(&Target) -> Option<PathBuf>,
+    ) {
+        let found = self.targets.iter().position(|t| {
+            t.provider == provider
+                && dir_of(t).is_some_and(|d| kennel::platform::same_path(&d, dir))
+        });
+        self.chosen = found.unwrap_or_else(|| {
+            self.targets.push(Target {
+                provider,
+                folder: self.own.clone(),
+                workspace: None,
+                label: format!("{} in {}", provider.label(), fit(name, 24)),
+                pick: Some(dir.to_path_buf()),
+            });
+            self.targets.len() - 1
+        });
     }
 
     // Once it is known which places' agent is on the PATH of the folder it
@@ -138,6 +175,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        self.hand_off_tab_on(id, None, window, cx);
+    }
+
+    // The same with the account `want` (an agent and its folder) picked,
+    // from the account menu and the offers when an account runs low.
+    pub(super) fn hand_off_tab_on(
+        &mut self,
+        id: u64,
+        want: Option<(Provider, PathBuf)>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         let Some(tab) = self.kennel.by_id(id) else {
             return;
         };
@@ -151,7 +200,7 @@ impl Workspace {
             self.toast(text.into(), false, cx);
             return;
         };
-        self.read_hand_off(source, window, cx);
+        self.read_hand_off(source, want, window, cx);
     }
 
     // From the library's session panel and the key there.
@@ -170,10 +219,7 @@ impl Workspace {
             return;
         }
         let opening = self.kennel.place_for(session, None);
-        let place = Place {
-            folder: opening.folder.as_deref(),
-            space: opening.workspace.as_deref(),
-        };
+        let place = Place::in_space(opening.folder.as_deref(), opening.workspace.as_deref());
         let roots = self.kennel.roots(place).at(&session.cwd);
         let folder = opening.folder;
         let tab = self.kennel.tabs.iter().find(|t| {
@@ -189,7 +235,7 @@ impl Workspace {
             roots,
             hold: Hold::default(),
         };
-        self.read_hand_off(source, window, cx);
+        self.read_hand_off(source, None, window, cx);
     }
 
     fn tab_source(&self, id: u64) -> Option<Source> {
@@ -212,13 +258,27 @@ impl Workspace {
     // Reads the transcript, its facts and the branch off the UI thread, and
     // looks for each place's agent, then opens the dialog with the brief.
     // Not over a dialog you opened in the meantime.
-    fn read_hand_off(&mut self, source: Source, window: &mut Window, cx: &mut Context<Workspace>) {
+    fn read_hand_off(
+        &mut self,
+        source: Source,
+        want: Option<(Provider, PathBuf)>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         let read = source.clone();
         let mut places = Places {
             targets: self.hand_off_targets(&source),
             chosen: 0,
             own: source.folder.clone(),
         };
+        // The account asked for, which must stay the one chosen.
+        let wanted = want.map(|(provider, dir)| {
+            let name = (self.kennel.accounts_of(provider).into_iter())
+                .find(|o| kennel::platform::same_path(&o.dir, &dir))
+                .map_or_else(|| tilde(&dir, &self.kennel.home), |o| o.name);
+            places.want(provider, &dir, &name, |t| self.target_dir(t, &source));
+            places.target().cloned()
+        });
         let looks = self.hand_off_looks(&places.targets);
         let opened = self.opened;
         cx.spawn_in(window, async move |this, cx| {
@@ -259,6 +319,13 @@ impl Workspace {
                 if places.retarget(&there).is_none() {
                     let text = "Nowhere to continue: the other agent isn't installed and no folder sets another account";
                     this.toast(text.into(), false, cx);
+                    return;
+                }
+                if let Some(Some(wanted)) = &wanted
+                    && places.target() != Some(wanted)
+                {
+                    let text = format!("{} isn't on the PATH there", wanted.provider.label());
+                    this.toast(text, false, cx);
                     return;
                 }
                 this.open_hand_off(source, brief, places, window, cx);
@@ -304,9 +371,19 @@ impl Workspace {
         self.open_overlay(Overlay::NewTab(Box::new(dialog)), window, cx);
     }
 
+    // The account folder a target's tab would run its agent on.
+    fn target_dir(&self, target: &Target, source: &Source) -> Option<PathBuf> {
+        if let Some(pick) = &target.pick {
+            return Some(pick.clone());
+        }
+        let place = Place::in_space(target.folder.as_deref(), target.workspace.as_deref());
+        let roots = self.kennel.roots(place).at(&source.cwd);
+        roots.dir(target.provider).map(PathBuf::from)
+    }
+
     // Where the source can go on (Kennel::account_places).
     fn hand_off_targets(&self, source: &Source) -> Vec<Target> {
-        let accounts = self.kennel.account_places();
+        let accounts = self.kennel.hand_off_accounts();
         handoff::targets(
             source.provider,
             &source.roots,
@@ -323,8 +400,8 @@ impl Workspace {
             .iter()
             .map(|t| {
                 let place = Place {
-                    folder: t.folder.as_deref(),
-                    space: t.workspace.as_deref(),
+                    chosen: t.pick.as_deref().map(|d| (t.provider, d)),
+                    ..Place::in_space(t.folder.as_deref(), t.workspace.as_deref())
                 };
                 let vars = self.kennel.vars(place);
                 (t.provider.label().to_string(), vars)
@@ -343,6 +420,12 @@ impl Workspace {
         let Some(name) = self.kennel.by_id(id).map(|t| fit(&t.name(), 24)) else {
             return;
         };
+        // Another account of the agent with room: it says which.
+        if let Some((words, act)) = self.offer_for_tab(id) {
+            let text = format!("{name} stopped at its usage limit · {words}");
+            self.notice(Note::Info, text, Some(act), cx);
+            return;
+        }
         let looks = self.hand_off_looks(&self.hand_off_targets(&source));
         cx.spawn(async move |this, cx| {
             let there = cx
@@ -575,6 +658,7 @@ mod tests {
             name: id.into(),
             claude: Some(PathBuf::from(claude)),
             codex: None,
+            added: false,
         }
     }
 
@@ -683,5 +767,52 @@ mod tests {
         assert_eq!(p.target(), None);
         let mut p = places(Some("work"), "/h/.claude-work");
         assert_eq!(p.retarget(&[]), None);
+    }
+
+    // "Continue on X" picks X, a place's or one the new tab picks for
+    // itself, never the first place, which is the other agent.
+    #[test]
+    fn the_account_asked_for_is_the_one_chosen() {
+        let dir_of = |t: &kennel::handoff::Target| -> Option<PathBuf> {
+            if let Some(pick) = &t.pick {
+                return Some(pick.clone());
+            }
+            Some(PathBuf::from(match (t.provider, t.folder.as_deref()) {
+                (Provider::Codex, _) => "/h/.codex",
+                (_, Some("work")) => "/h/.claude-work",
+                (_, Some("personal")) => "/h/.claude-personal",
+                _ => "/h/.claude",
+            }))
+        };
+        let mut p = places(Some("work"), "/h/.claude-work");
+        let listed = p.targets.len();
+        p.want(
+            Provider::Claude,
+            "/h/.claude-personal".as_ref(),
+            "personal",
+            dir_of,
+        );
+        assert_eq!(chosen(&p), (Provider::Claude, Some("personal".into())));
+        assert_eq!(p.targets.len(), listed);
+        // Kennel's own, which no place lists here: added as a pick of its
+        // own, in the session's folder.
+        p.want(Provider::Claude, "/h/.claude".as_ref(), "default", dir_of);
+        assert_eq!(p.targets.len(), listed + 1);
+        let t = p.target().unwrap();
+        assert_eq!(t.provider, Provider::Claude);
+        assert_eq!(t.pick.as_deref(), Some("/h/.claude".as_ref()));
+        assert_eq!(t.label, "claude in default");
+        assert_eq!(p.folder_for(&CLAUDE), Some("work".into()));
+        assert_eq!(p.pick_for(&CLAUDE), Some(PathBuf::from("/h/.claude")));
+        // Asked again, it is found, not added twice.
+        p.want(Provider::Claude, "/h/.claude".as_ref(), "default", dir_of);
+        assert_eq!(p.targets.len(), listed + 1);
+        // With every agent there it stays chosen.
+        let there = vec![true; p.targets.len()];
+        assert_eq!(p.retarget(&there), Some(Provider::Claude));
+        assert_eq!(
+            p.target().unwrap().pick.as_deref(),
+            Some("/h/.claude".as_ref())
+        );
     }
 }

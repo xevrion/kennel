@@ -615,6 +615,21 @@ pub struct Prefs {
     pub mini_x: Option<f32>,
     pub mini_y: Option<f32>,
     pub mini_display: Option<String>,
+    // Accounts added by name in Settings › Accounts, each a claude folder,
+    // a codex folder or both (kennel::accounts). A bad entry is left out,
+    // and the list is saved back as written while nothing changed it.
+    #[serde(
+        deserialize_with = "kennel::accounts::lenient_added",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub accounts: Vec<kennel::accounts::Added>,
+    // The account new tabs run on when no workspace, folder or tab sets
+    // one. None of either is kennel's own environment, as before.
+    #[serde(
+        deserialize_with = "kennel::accounts::lenient_new_tabs",
+        skip_serializing_if = "kennel::accounts::NewTabs::is_empty"
+    )]
+    pub default_account: kennel::accounts::NewTabs,
     // Each setting the file had that this kennel read as something else (a
     // step a newer kennel added, or a hand edit) or doesn't know at all, as
     // written, and what it loaded as. Saving puts it back while the setting
@@ -729,6 +744,8 @@ impl Default for Prefs {
             mini_x: None,
             mini_y: None,
             mini_display: None,
+            accounts: Vec::new(),
+            default_account: kennel::accounts::NewTabs::default(),
             unread: Vec::new(),
         }
     }
@@ -771,6 +788,14 @@ impl Prefs {
     // As a factor of the design's sizes, for style::set_scale.
     pub fn interface_scale(&self) -> f32 {
         self.interface_size() as f32 / 100.
+    }
+
+    // The accounts kennel knows by name, for Kennel::book.
+    pub fn book(&self) -> kennel::accounts::Book {
+        kennel::accounts::Book {
+            added: self.accounts.clone(),
+            new_tabs: self.default_account.clone(),
+        }
     }
 
     // What the copies for undo leave out and how big they may get.
@@ -1495,6 +1520,63 @@ mod tests {
         assert_eq!(load(tmp.path()).0.runaway, RunawayAt::Gb4);
         assert_eq!(RunawayAt::Off.bytes(), None);
         assert_eq!(RunawayAt::Gb4.bytes(), Some(4 << 30));
+    }
+
+    // The added accounts and the one new tabs run on are written only once
+    // there are any, round trip, and an older file loads without them.
+    #[test]
+    fn accounts_round_trip_and_an_older_file_has_none() {
+        use kennel::accounts::{Added, NewTabs};
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join(FILE);
+        fs::write(&file, r#"{"font_size": 16, "theme": "dark"}"#).unwrap();
+        let older = load(tmp.path()).0;
+        assert!(older.accounts.is_empty() && older.default_account.is_empty());
+        assert!(older.unread.is_empty(), "{:?}", older.unread);
+        save(tmp.path(), &older).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("accounts") && !text.contains("default_account"));
+        let prefs = Prefs {
+            accounts: vec![Added {
+                name: "work".into(),
+                claude: Some("~/.claude-work".into()),
+                codex: Some("~/.codex-work".into()),
+            }],
+            default_account: NewTabs {
+                claude: Some("~/.claude-work".into()),
+                codex: None,
+            },
+            ..older
+        };
+        save(tmp.path(), &prefs).unwrap();
+        let back = load(tmp.path()).0;
+        assert_eq!(back.accounts, prefs.accounts);
+        assert_eq!(back.default_account, prefs.default_account);
+        assert_eq!(back.book().vars().len(), 1);
+    }
+
+    // A hand-edited entry kennel can't use is left out, and the list goes
+    // back as written while nothing here changed it.
+    #[test]
+    fn a_bad_account_entry_is_left_out_and_saved_back_as_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join(FILE);
+        let written = r#"{
+            "accounts": [
+                {"name": "work", "claude": "~/.claude-work"},
+                {"name": "", "claude": "relative"}
+            ],
+            "default_account": {"claude": "nowhere"}
+        }"#;
+        fs::write(&file, written).unwrap();
+        let loaded = load(tmp.path()).0;
+        assert_eq!(loaded.accounts.len(), 1);
+        assert!(loaded.default_account.is_empty());
+        save(tmp.path(), &loaded).unwrap();
+        let saved: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let was: Value = serde_json::from_str(written).unwrap();
+        assert_eq!(saved["accounts"], was["accounts"]);
+        assert_eq!(saved["default_account"], was["default_account"]);
     }
 
     // A value read as its default by a lenient reader, and a setting only a

@@ -84,6 +84,7 @@ mod tests {
         let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
         for n in 0..tabs {
             let spec = TabSpec {
+                chosen_account: None,
                 name: Some(format!("tab{n}")),
                 cwd: format!("/home/me/tab{n}").into(),
                 provider: Provider::Claude,

@@ -103,6 +103,7 @@ mod tests {
     fn tab(name: &str, session: Option<&str>) -> Closed {
         Closed {
             tab: TabSpec {
+                chosen_account: None,
                 name: Some(name.into()),
                 cwd: "/".into(),
                 provider: Provider::Claude,

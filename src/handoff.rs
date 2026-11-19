@@ -165,6 +165,10 @@ pub struct Target {
     pub folder: Option<String>,
     pub workspace: Option<String>,
     pub label: String,
+    // An account added by name, which no place gives: the new tab opens in
+    // the session's own folder and picks this account for itself
+    // (TabSpec::chosen_account), so it finds the edits the session left.
+    pub pick: Option<PathBuf>,
 }
 
 // A kennel workspace or folder that sets an account for its tabs: the
@@ -177,12 +181,16 @@ pub struct Account {
     pub name: String,
     pub claude: Option<PathBuf>,
     pub codex: Option<PathBuf>,
+    // Added by name, with no place of its own: a tab goes on there by
+    // picking it (Target::pick).
+    pub added: bool,
 }
 
 // Where a `from` session, on the account `roots`, in the kennel folder
 // `folder`, can go on: the other agent first, in the same folder, then
 // each account another folder sets for either agent, once per config
-// folder, in the order given. The caller leaves out what isn't on PATH.
+// folder, in the order given (places before added accounts, so an account
+// a place gives opens there). The caller leaves out what isn't on PATH.
 pub fn targets(
     from: Provider,
     roots: &Roots,
@@ -199,6 +207,7 @@ pub fn targets(
         folder: folder.map(str::to_string),
         workspace: None,
         label: other.label().to_string(),
+        pick: None,
     }];
     let mut seen: Vec<(Provider, PathBuf)> = [from, other]
         .iter()
@@ -221,11 +230,16 @@ pub fn targets(
                 continue;
             }
             seen.push((provider, dir.clone()));
+            let (place, pick) = match account.added {
+                true => (folder.map(str::to_string), Some(dir.clone())),
+                false => (account.folder.clone(), None),
+            };
             out.push(Target {
                 provider,
-                folder: account.folder.clone(),
+                folder: place,
                 workspace: account.workspace.clone(),
                 label: format!("{} in {}", provider.label(), account.name),
+                pick,
             });
         }
     }
@@ -387,6 +401,7 @@ mod tests {
             name: format!("{id} name"),
             claude: claude.map(PathBuf::from),
             codex: codex.map(PathBuf::from),
+            added: false,
         }
     }
 
@@ -432,6 +447,7 @@ mod tests {
             name: "Work".into(),
             claude: Some("/h/.claude-work".into()),
             codex: None,
+            added: false,
         };
         let accounts = [work, account("job", Some("/h/.claude-work"), None)];
         let got = targets(Provider::Claude, &roots, None, &accounts);
@@ -451,5 +467,43 @@ mod tests {
         let got = targets(Provider::Claude, &roots, Some("work"), &accounts);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].provider, Provider::Codex);
+    }
+
+    // An account added by name opens beside the session, in its folder,
+    // with the account picked for the tab; one a place gives comes first
+    // and opens there.
+    #[test]
+    fn an_added_account_goes_on_in_the_sessions_own_folder() {
+        let roots = Roots::home(Path::new("/h"));
+        let added = |name: &str, claude: &str| Account {
+            folder: None,
+            workspace: None,
+            name: name.into(),
+            claude: Some(claude.into()),
+            codex: None,
+            added: true,
+        };
+        let accounts = [
+            account("job", Some("/h/.claude-work"), None),
+            added("work", "/h/.claude-work"),
+            added("personal", "/h/.claude-personal"),
+        ];
+        let got = targets(Provider::Claude, &roots, Some("api"), &accounts);
+        let seen: Vec<(Option<&str>, Option<&Path>, &str)> = got
+            .iter()
+            .map(|t| (t.folder.as_deref(), t.pick.as_deref(), t.label.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (Some("api"), None, "codex"),
+                (Some("job"), None, "claude in job name"),
+                (
+                    Some("api"),
+                    Some(Path::new("/h/.claude-personal")),
+                    "claude in personal"
+                ),
+            ]
+        );
     }
 }

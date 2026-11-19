@@ -5,7 +5,9 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::Program;
 use kennel::launch::{self, Launch};
+use kennel::paths::tilde;
 use kennel::provider::Provider;
+use kennel::text::fit;
 
 use super::controls::{action_hint, bare_input, input_frame};
 use super::forms::field_label;
@@ -89,6 +91,24 @@ impl Workspace {
             return;
         }
         let (id, label) = (tab.id, tab.spec.label().to_string());
+        // An account that has never held a session is one claude or codex
+        // signs in to first, and a task on its command line could be lost
+        // on the way. It is typed in once the agent says it is ready.
+        let provider = tab.spec.provider;
+        let unsigned =
+            (self.kennel.tab_dir(tab)).filter(|dir| !kennel::accounts::has_sessions(dir, provider));
+        if let Some(dir) = unsigned {
+            let name = (self.kennel.labels().label(provider, &dir, None))
+                .map_or_else(|| tilde(&dir, &self.kennel.home), |l| l.name);
+            self.prompts.queue.set_starting(id, task.trim());
+            let text = format!(
+                "{} has no sessions yet. Sign in in the new tab, then the task goes in",
+                fit(&name, 24)
+            );
+            self.toast(text, false, cx);
+            starting.task = Some(task);
+            return;
+        }
         let launch = &mut starting.launch;
         let program = process::program_path(&launch.program, &launch.env);
         let held = place_task(

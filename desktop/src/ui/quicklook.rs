@@ -312,6 +312,7 @@ impl Workspace {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let spec = TabSpec {
+            chosen_account: None,
             name: Some(fit(&format!("{editor} {file}"), 40)),
             cwd: tab.spec.cwd.clone(),
             provider: Provider::Shell,

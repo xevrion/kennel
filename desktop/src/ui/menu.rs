@@ -128,6 +128,20 @@ enum Item {
     SpaceMenu,
     SpaceTo(usize),
     SpaceNew,
+    // The tab's account (ui/account_menu.rs), which opens as a submenu:
+    // the account it is on, then for a tab stopped off its session's
+    // account resuming there, then going on with its session on each other
+    // account of its agent (by place in Kennel::others_for), or for a tab
+    // that never ran starting there, a new tab on each, changing the
+    // account its folder or workspace gives, and following that again.
+    AccountMenu,
+    AccountOn(u64),
+    ResumeOn(u64),
+    ContinueOn(u64, usize),
+    RunOn(u64, usize),
+    NewTabOn(u64, usize),
+    AccountPlace(u64),
+    FollowPlace(u64),
 }
 
 // Past this many folders to move a tab to, they go in a submenu.
@@ -250,6 +264,39 @@ impl Item {
             }
             Item::SpaceNew if sub => "New workspace…".into(),
             Item::SpaceNew => "Move to a new workspace…".into(),
+            Item::AccountMenu => "Account".into(),
+            Item::AccountOn(id) => match kennel.by_id(id).and_then(|t| kennel.tab_account(t)) {
+                Some(label) => format!("On {}", fit(&label.name, 24)),
+                None => "On this account".into(),
+            },
+            Item::ContinueOn(id, i) => format!("Continue on {}", other_name(kennel, id, i)),
+            Item::RunOn(id, i) => format!("Run on {}", other_name(kennel, id, i)),
+            Item::ResumeOn(id) => match kennel.resume_account(id) {
+                Some(other) => format!("Resume on {}", fit(&other.name, 24)),
+                None => "Resume on its account".into(),
+            },
+            Item::NewTabOn(id, i) => format!("New tab on {}", other_name(kennel, id, i)),
+            Item::AccountPlace(id) => {
+                let source = (kennel.by_id(id)).map(|t| super::account_menu::source(kennel, t));
+                let name = (source.as_ref())
+                    .map(|s| super::account_menu::source_name(kennel, s))
+                    .unwrap_or_default();
+                match source {
+                    Some(super::account_menu::Source::Folder(_)) => {
+                        format!("Move {name} to another account…")
+                    }
+                    _ => format!("Put {name} on another account…"),
+                }
+            }
+            Item::FollowPlace(id) => {
+                let name = (kennel.by_id(id))
+                    .and_then(|t| t.spec.folder.as_deref())
+                    .and_then(|f| kennel.folder(f))
+                    .map(|f| fit(&f.name, 20))
+                    .or_else(|| kennel.spaces.get(kennel.space).map(|s| fit(&s.name, 20)))
+                    .unwrap_or_default();
+                format!("Follow {name}'s account")
+            }
         }
     }
 
@@ -263,6 +310,7 @@ impl Item {
                 | Item::EarlierMenu
                 | Item::SwapMenu
                 | Item::SpaceMenu
+                | Item::AccountMenu
         )
     }
 
@@ -285,6 +333,7 @@ impl Item {
             Item::SplitHere(_) => "split-pane",
             Item::Zoom(_) => "zoom-pane",
             Item::ClosePane => "close-pane",
+            Item::AccountMenu => "switch-account",
             _ => return String::new(),
         };
         keys::key(id)
@@ -344,6 +393,11 @@ impl Item {
             Item::ClosePane => "icons/close.svg",
             Item::SpaceMenu | Item::SpaceTo(_) => super::workspaces::ICON,
             Item::SpaceNew => "icons/plus.svg",
+            Item::AccountMenu | Item::AccountOn(_) | Item::AccountPlace(_) => assets::USER,
+            Item::ContinueOn(..) => "icons/arrow-right.svg",
+            Item::RunOn(..) | Item::ResumeOn(_) => "icons/play.svg",
+            Item::NewTabOn(..) => "icons/plus.svg",
+            Item::FollowPlace(_) => "icons/folder.svg",
         }
     }
 
@@ -366,6 +420,53 @@ impl Item {
                 | Item::DeleteSet
         )
     }
+}
+
+// The name of the account at `i` of the tab's others.
+fn other_name(kennel: &Kennel, id: u64, i: usize) -> String {
+    (kennel.by_id(id))
+        .and_then(|t| kennel.others_for(t).into_iter().nth(i))
+        .map_or_else(String::new, |o| fit(&o.name, 24))
+}
+
+// The account submenu: where the tab is, then each other account of its
+// agent to go on with its session on (or to start on, for a tab that
+// never ran), then a new tab on each, then where its account comes from.
+fn account_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
+    let tab = &kennel.tabs[index];
+    let id = tab.id;
+    let others = kennel.others_for(tab);
+    let mut entries: Vec<Entry> = vec![Some((Item::AccountOn(id), false)), None];
+    // A tab stopped off its session's account resumes there, so a new
+    // session from a brief isn't offered for that one.
+    let resume = kennel.resume_account(id).map(|o| o.dir);
+    if resume.is_some() {
+        entries.push(Some((Item::ResumeOn(id), true)));
+    }
+    let continues = super::account_menu::continues(tab);
+    for (i, other) in others.iter().enumerate() {
+        if resume
+            .as_deref()
+            .is_some_and(|d| kennel::platform::same_path(d, &other.dir))
+        {
+            continue;
+        }
+        let item = match continues {
+            true => Item::ContinueOn(id, i),
+            false => Item::RunOn(id, i),
+        };
+        entries.push(Some((item, true)));
+    }
+    entries.push(None);
+    for i in 0..others.len() {
+        entries.push(Some((Item::NewTabOn(id, i), true)));
+    }
+    entries.push(None);
+    match super::account_menu::source(kennel, tab) {
+        super::account_menu::Source::Own => entries.push(Some((Item::FollowPlace(id), true))),
+        _ => entries.push(Some((Item::AccountPlace(id), true))),
+    }
+    entries
 }
 
 // "1 tab", "3 tabs".
@@ -409,6 +510,9 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     if launch::takes_task(&tab.spec) {
         entries.push(Some((Item::BrakeMenu(tab.spec.brake), true)));
         entries.push(Some((Item::HandOff, tab.spec.session.is_some())));
+        if super::account_menu::has_menu(kennel, tab) {
+            entries.push(Some((Item::AccountMenu, true)));
+        }
     }
     // Only a running tab has anything to say, or a snooze to end.
     let snoozed = kennel.nudges.snoozed(tab.id, SystemTime::now()).is_some();
@@ -796,6 +900,20 @@ impl Menu {
         Menu::at(Target::File(tab, place), position)
     }
 
+    // The tab's menu with its account submenu open (ui/account_menu.rs):
+    // the badge, the row's account and the switch-account key.
+    pub fn account(tab: u64, position: Point<Pixels>, kennel: &Kennel) -> Menu {
+        let mut menu = Menu::new(tab, position);
+        let entries = (kennel.index_of(tab))
+            .map(|i| tab_entries(kennel, i, &Branches::default()))
+            .unwrap_or_default();
+        menu.selected = entries
+            .iter()
+            .position(|e| e.is_some_and(|(item, _)| item == Item::AccountMenu));
+        menu.open_sub(Item::AccountMenu, kennel);
+        menu
+    }
+
     // A selection of one gets that tab's own menu.
     pub fn tabs(ids: Vec<u64>, position: Point<Pixels>) -> Menu {
         match ids[..] {
@@ -900,6 +1018,12 @@ impl Menu {
         }
         if self.sub_of == Item::SpaceMenu {
             return space_entries(kennel);
+        }
+        if let (Item::AccountMenu, Target::Tab(id)) = (self.sub_of, &self.target) {
+            return match kennel.index_of(*id) {
+                Some(index) => account_entries(kennel, index),
+                None => Vec::new(),
+            };
         }
         if let (Item::SwapMenu, Target::Tab(id)) = (self.sub_of, &self.target) {
             return match kennel.index_of(*id) {
@@ -1442,9 +1566,52 @@ impl Workspace {
                 self.toggle_zoom(cx);
             }
             Item::ClosePane => self.close_pane_of(id, window, cx),
+            Item::ContinueOn(_, i) | Item::RunOn(_, i) | Item::NewTabOn(_, i) => {
+                let other = (self.kennel.by_id(id))
+                    .and_then(|t| self.kennel.others_for(t).into_iter().nth(i));
+                if let Some(other) = other {
+                    match item {
+                        Item::ContinueOn(..) => self.continue_on(id, other, window, cx),
+                        Item::RunOn(..) => self.run_on(id, other.dir, cx),
+                        _ => self.new_tab_on(id, other, window, cx),
+                    }
+                }
+            }
+            Item::ResumeOn(_) => self.resume_on_own(id, window, cx),
+            Item::AccountPlace(_) => self.account_of_place(id, window, cx),
+            Item::FollowPlace(_) => self.follow_place(id, window, cx),
             _ => {}
         }
         cx.notify();
+    }
+
+    // The account submenu's figures: the tab's account's use beside its
+    // line, and each other account's beside going on there.
+    fn account_lines(&self, id: u64, lines: &mut [Line]) {
+        let Some(tab) = self.kennel.by_id(id) else {
+            return;
+        };
+        let provider = tab.spec.provider;
+        let others = self.kennel.others_for(tab);
+        let here = self.kennel.tab_dir(tab);
+        for line in lines {
+            let dir = match line.item {
+                Some(Item::AccountOn(_)) => here.clone(),
+                Some(Item::ContinueOn(_, i) | Item::RunOn(_, i)) => {
+                    others.get(i).map(|o| o.dir.clone())
+                }
+                Some(Item::ResumeOn(_)) => self.kennel.resume_account(id).map(|o| o.dir),
+                _ => None,
+            };
+            let room = dir.and_then(|d| self.account_room(provider, &d));
+            line.detail = match (line.item, room) {
+                (Some(Item::AccountOn(_)), Some((five, week))) => {
+                    format!("5h {}% · week {}%", five.round(), week.round())
+                }
+                (_, Some(room)) => super::account_setting::used_words(room),
+                _ => String::new(),
+            };
+        }
     }
 
     // The selection stays picked after a move, so it can go on somewhere
@@ -1635,6 +1802,9 @@ impl Workspace {
                         .and_then(|index| self.kennel.earlier(index))
                 {
                     earlier_lines(&mut sub_lines, list, menu.earlier_fork, SystemTime::now());
+                }
+                if let (Item::AccountMenu, Target::Tab(id)) = (menu.sub_of, &menu.target) {
+                    self.account_lines(*id, &mut sub_lines);
                 }
                 Some((at, sub_lines))
             })
@@ -2103,8 +2273,8 @@ mod tests {
 
     use super::{
         Branches, Entry, Item, Kennel, MENU_MAX, MENU_WIDTH, Menu, SUB_CLEAR, SUB_MAX, SUB_MIN,
-        clear_of, in_triangle, lines, menu_top, next_usable, quote, resume_vars, sub_side, sub_top,
-        tab_entries,
+        account_entries, clear_of, in_triangle, lines, menu_top, next_usable, quote, resume_vars,
+        sub_side, sub_top, tab_entries,
     };
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
@@ -2207,6 +2377,7 @@ mod tests {
         let missing = "/nonexistent/kennel-state".into();
         let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
         let shell = TabSpec {
+            chosen_account: None,
             name: None,
             cwd: "/".into(),
             provider: Provider::Shell,
@@ -2254,6 +2425,7 @@ mod tests {
         let missing = "/nonexistent/kennel-state".into();
         let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
         let shell = TabSpec {
+            chosen_account: None,
             name: None,
             cwd: "/".into(),
             provider: Provider::Shell,
@@ -2300,6 +2472,7 @@ mod tests {
         let missing = "/nonexistent/kennel-state".into();
         let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
         let spec = |provider, agent: Option<&str>| TabSpec {
+            chosen_account: None,
             name: None,
             cwd: "/".into(),
             provider,
@@ -2351,6 +2524,66 @@ mod tests {
                 false,
                 "Only claude and codex tabs"
             ))
+        );
+    }
+
+    // A tab stopped off its session's account, which no place gives: its
+    // account menu resumes it there, and doesn't offer to continue there
+    // from a brief as well.
+    #[test]
+    fn a_tab_stopped_off_its_account_resumes_there_from_its_menu() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().to_path_buf();
+        let missing = "/nonexistent/kennel-state".into();
+        let (mut kennel, _) = Kennel::load(missing, home.clone(), "/".into());
+        kennel
+            .add_account(kennel::accounts::Added {
+                name: "work".into(),
+                claude: Some("~/.claude-work".into()),
+                codex: None,
+            })
+            .unwrap();
+        let id = "0b5c8f9e-1111-4222-8333-444455556666";
+        let project = home.join(".claude-work/projects/-p");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join(format!("{id}.jsonl")), "{}\n").unwrap();
+        // A tab whose pick an older kennel dropped.
+        let spec = TabSpec {
+            chosen_account: None,
+            name: None,
+            cwd: home.clone(),
+            provider: Provider::Claude,
+            session: Some(id.into()),
+            folder: None,
+            above: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+            not_run: None,
+            workspace: None,
+            pane: None,
+            account: None,
+        };
+        let index = kennel.insert(spec, None);
+        kennel.tabs[index].spec.account = Some(home.join(".claude-work"));
+        assert!(kennel.launch(index, false).is_none());
+        let labels: Vec<String> =
+            lines(&account_entries(&kennel, index), None, true, false, &kennel)
+                .into_iter()
+                .filter(|l| l.item.is_some())
+                .map(|l| l.label)
+                .collect();
+        assert!(labels.contains(&"Resume on work".to_string()), "{labels:?}");
+        assert!(
+            !labels.iter().any(|l| l.starts_with("Continue on")),
+            "{labels:?}"
+        );
+        assert!(
+            labels.contains(&"New tab on work".to_string()),
+            "{labels:?}"
         );
     }
 

@@ -910,6 +910,68 @@ impl Workspace {
                 }
             }
             "space-account-env" => self.open_space_env(self.kennel.space, window, cx),
+            // Accounts by name (ui/account_setting.rs, ui/account_menu.rs).
+            // accounts opens Settings › Accounts; account-add=NAME adds a
+            // Claude account by that name without opening its tab, and
+            // account-add-form=NAME shows the form with the name typed;
+            // account-default=NAME runs new tabs on it, asking first as a
+            // click would; account-pick=NAME puts the active tab on it alone;
+            // account-menu opens the active tab's account menu, as its badge
+            // and switch-account do; accounts-found shows the first run's
+            // card as if kennel had never run.
+            "accounts" => {
+                self.open_settings_at(super::settings::Section::Accounts, window, cx);
+            }
+            "account-add" => {
+                let name = arg.replace('_', " ");
+                match self.add_account_named(&name, true, false, false, window, cx) {
+                    Ok(said) => {
+                        self.save_prefs();
+                        if let Some(said) = said {
+                            self.done(said, cx);
+                        }
+                    }
+                    Err(e) => self.toast(e, true, cx),
+                }
+            }
+            "account-add-form" => {
+                self.open_settings_at(super::settings::Section::Accounts, window, cx);
+                self.open_account_form(None, arg.replace('_', " "), window, cx);
+            }
+            "account-default" => {
+                let name = arg.replace('_', " ");
+                let row = (self.kennel.account_rows().into_iter()).find(|r| r.name == name);
+                if let Some(row) = row {
+                    self.use_for_new_tabs(row, window, cx);
+                }
+            }
+            "account-pick" => {
+                let name = arg.replace('_', " ");
+                let picked = self.kennel.tab().and_then(|t| {
+                    let other = self
+                        .kennel
+                        .others_for(t)
+                        .into_iter()
+                        .find(|o| o.name == name)?;
+                    Some((t.id, other.dir))
+                });
+                if let Some((id, dir)) = picked {
+                    self.run_on(id, dir, cx);
+                }
+            }
+            "account-menu" => {
+                if let Some(id) = self.kennel.tab().map(|t| t.id) {
+                    self.open_account_menu(id, point(px(420.), px(64.)), window, cx);
+                }
+            }
+            "accounts-found" => {
+                self.prefs.last_run = None;
+                self.prefs
+                    .onboarding
+                    .seen
+                    .retain(|s| s != super::account_setting::FOUND_TIP);
+                self.find_accounts(cx);
+            }
             // folder-account=0 opens the first folder's account list.
             "folder-account" => {
                 if let Some(id) = arg

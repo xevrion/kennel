@@ -553,6 +553,7 @@ mod tests {
 
     fn closed(id: &str, hours: u64) -> Closed {
         let tab = TabSpec {
+            chosen_account: None,
             name: None,
             cwd: "/home/me/api".into(),
             provider: Provider::Claude,

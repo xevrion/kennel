@@ -1761,6 +1761,7 @@ mod tests {
 
     fn tab(id: u64, folder: &Path) -> Tab {
         let spec = kennel::state::TabSpec {
+            chosen_account: None,
             name: Some(format!("tab {id}")),
             cwd: folder.to_path_buf(),
             provider: kennel::provider::Provider::Claude,

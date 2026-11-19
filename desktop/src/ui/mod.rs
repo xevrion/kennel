@@ -2,6 +2,8 @@
 // controls) lands before the views built on it, so parts of it go unused
 // until they are: the allows below go once every view is on it.
 
+mod account_menu;
+mod account_setting;
 mod accounts;
 mod answer;
 pub mod api_model;
