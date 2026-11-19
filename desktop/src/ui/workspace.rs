@@ -1415,7 +1415,8 @@ impl Workspace {
         // The commands that open something or move away are there only
         // while nothing holds the keys (commands.rs, Stance), so the Mac's
         // menu bar shows them grey under a form or a question.
-        root.when(self.commands_live(), |root| {
+        let live = self.commands_live();
+        root.when(live, |root| {
             root.on_action(cx.listener(Self::new_tab))
                 .on_action(cx.listener(Self::reopen_tab))
                 .on_action(cx.listener(Self::open_session))
@@ -1430,11 +1431,20 @@ impl Workspace {
                 .on_action(cx.listener(Self::show_inbox))
                 .on_action(cx.listener(Self::open_library))
                 .on_action(cx.listener(Self::who_wrote))
-                .on_action(cx.listener(Self::show_timeline))
                 .on_action(cx.listener(Self::split_pane))
-                .on_action(cx.listener(Self::zoom_pane))
                 .on_action(cx.listener(Self::show_workspaces))
-                .on_action(cx.listener(Self::next_workspace))
+        })
+        // And those with nothing to act on are not there either: without
+        // them the key goes on to the program in the tab, as their
+        // handlers would send it.
+        .when(live && self.kennel.tab().is_some(), |root| {
+            root.on_action(cx.listener(Self::show_timeline))
+        })
+        .when(live && self.kennel.places() > 1, |root| {
+            root.on_action(cx.listener(Self::zoom_pane))
+        })
+        .when(live && self.kennel.spaces.len() > 1, |root| {
+            root.on_action(cx.listener(Self::next_workspace))
                 .on_action(cx.listener(Self::prev_workspace))
         })
         .on_action(cx.listener(Self::needs_you))

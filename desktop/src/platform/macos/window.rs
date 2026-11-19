@@ -11,8 +11,10 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::objc;
 use crate::actions::{
-    CloseTab, Help, NewFolder, NewTab, Quit, ReopenTab, Settings, ToggleMini, ToggleSidebar,
-    ZoomIn, ZoomOut, ZoomReset,
+    CloseTab, CloseWindow, Help, InterfaceBigger, InterfaceReset, InterfaceSmaller, NewFolder,
+    NewTab, NextTab, NextWorkspace, OpenLibrary, OpenSession, PrevTab, PrevWorkspace, QuickSwitch,
+    Quit, ReopenTab, Settings, ShowInbox, ShowTimeline, SplitPane, ToggleMini, ToggleSidebar,
+    ZoomIn, ZoomOut, ZoomPane, ZoomReset,
 };
 use crate::platform::TitleBar;
 use crate::terminal::{ClearScreen, OpenFind};
@@ -249,9 +251,13 @@ pub fn app_menus(cx: &mut App) {
         Menu::new("File").items([
             MenuItem::action("New tab", NewTab),
             MenuItem::action("New folder", NewFolder),
+            MenuItem::action("Open session…", OpenSession),
+            MenuItem::action("Library…", OpenLibrary),
+            MenuItem::separator(),
             MenuItem::action("Reopen closed tab", ReopenTab),
             MenuItem::separator(),
             MenuItem::action("Close tab", CloseTab),
+            MenuItem::action("Close window", CloseWindow),
         ]),
         Menu::new("Edit").items([
             MenuItem::os_action("Undo", input::Undo, OsAction::Undo),
@@ -269,11 +275,27 @@ pub fn app_menus(cx: &mut App) {
             MenuItem::action("Show or hide sidebar", ToggleSidebar),
             MenuItem::action("Show or hide mini window", ToggleMini),
             MenuItem::separator(),
+            MenuItem::action("Quick switch…", QuickSwitch),
+            MenuItem::action("Inbox", ShowInbox),
+            MenuItem::action("Timeline", ShowTimeline),
+            MenuItem::separator(),
+            MenuItem::action("Split pane", SplitPane),
+            MenuItem::action("Zoom pane", ZoomPane),
+            MenuItem::separator(),
             MenuItem::action("Bigger text", ZoomIn),
             MenuItem::action("Smaller text", ZoomOut),
             MenuItem::action("Actual size", ZoomReset),
+            MenuItem::separator(),
+            MenuItem::action("Bigger interface", InterfaceBigger),
+            MenuItem::action("Smaller interface", InterfaceSmaller),
+            MenuItem::action("Actual interface size", InterfaceReset),
         ]),
         Menu::new("Window").items([
+            MenuItem::action("Show next tab", NextTab),
+            MenuItem::action("Show previous tab", PrevTab),
+            MenuItem::action("Next workspace", NextWorkspace),
+            MenuItem::action("Previous workspace", PrevWorkspace),
+            MenuItem::separator(),
             MenuItem::action("Minimize", Minimize),
             MenuItem::action("Zoom", ZoomWindow),
             MenuItem::separator(),
