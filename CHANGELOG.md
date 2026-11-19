@@ -340,6 +340,7 @@ The first release. Everything below is new.
   folder, first or last, and drop it on another folder's header to put it inside. Folding one
   hides the folders in it too, its count includes them, and an inner folder starts from the
   outer one's environment. Deleting a folder keeps its tabs and folders where it was.
+  Unfolding one slides its tabs out from under the header, never drawn over or above it.
 - Project sets: a folder's menu has "Save tabs as a set…", which asks only for a name and
   keeps what each tab runs, its folder under the folder they share, its name, note, brake and
   pin, and the folder's environment, in `sets.json`. The new tab dialog lists sets under

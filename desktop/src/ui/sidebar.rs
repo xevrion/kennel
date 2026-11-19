@@ -14,7 +14,7 @@ use super::controls::{
 };
 use super::elsewhere;
 use super::marks::{self, Shape};
-use super::motion::{CLOSE, Enter, OPEN};
+use super::motion::{self, CLOSE, Enter, OPEN};
 use super::pane::{window_buttons, window_buttons_width};
 use super::style::px;
 use super::style::{
@@ -490,23 +490,26 @@ impl Workspace {
             .any(|f| f.collapsed && !self.motion.shut.contains(&f.id));
         let response = (!calm).then_some(if folding { CLOSE } else { OPEN });
         self.motion.show_asleep(k.hidden_asleep() > 0);
-        // Where each header is drawn this frame. A row showing up because a
-        // folder holding it opened comes out from under the outermost one.
-        let mut headers: Vec<(usize, f32)> = Vec::new();
+        // The headers placed so far this frame. A row showing up because a
+        // folder holding it opened comes out from under the outermost one,
+        // clipped below it until it rests.
+        let mut headers: Vec<usize> = Vec::new();
         let opened: Vec<usize> = (0..k.folders.len())
             .filter(|&f| {
                 let id = k.folders[f].id.as_str();
                 self.motion.shut.contains(id) && !shut_now(id)
             })
             .collect();
-        let under = |headers: &[(usize, f32)], f: usize, own: bool| {
+        let under = |headers: &[usize], f: usize, own: bool| {
             folders::ancestry(&k.folders, f)
                 .into_iter()
                 .skip(usize::from(!own))
                 .rev()
                 .filter(|a| opened.contains(a))
-                .find_map(|a| headers.iter().find(|(h, _)| *h == a).map(|&(_, y)| y))
-                .map_or(Enter::Ease, Enter::Under)
+                .find(|a| headers.contains(a))
+                .map_or(Enter::Ease, |a| {
+                    Enter::Under(Dragged::Folder(k.folders[a].id.clone()))
+                })
         };
         let rows = self.rows();
         for placed in &rows {
@@ -517,8 +520,8 @@ impl Workspace {
                     let id = k.folders[f].id.as_str();
                     self.motion.turn(id, !k.folders[f].collapsed, response);
                     let enter = under(&headers, f, false);
-                    let drawn = self.motion.rows.place(key, top, enter, response);
-                    headers.push((f, drawn));
+                    self.motion.rows.place(key, top, enter, response);
+                    headers.push(f);
                 }
                 Row::Tab(i) => {
                     let folder = k.tabs[i]
@@ -1036,7 +1039,14 @@ impl Workspace {
         // which covers its header otherwise: the tab goes in under it.
         let mut target = None;
         for placed in &rows {
-            let (offset, opacity) = self.motion.rows.at(&self.key(placed.row));
+            let key = self.key(placed.row);
+            let (offset, opacity) = self.motion.rows.at(&key);
+            // A row coming out from under its folder's header shows only
+            // below the header: its top is cut off until it is clear.
+            let drawn = placed.top + px(offset);
+            let cut = self.motion.rows.clip(&key, FOLDER_ROW).map_or(0., |clip| {
+                motion::cut(design(drawn), design(placed.height), clip)
+            });
             let element = match placed.row {
                 Row::Folder(f) => {
                     let highlight = into == Some(self.kennel.folders[f].id.as_str());
@@ -1048,11 +1058,22 @@ impl Workspace {
                 .absolute()
                 .left(px(LIST_LEFT))
                 .right(px(LIST_RIGHT))
-                .top(placed.top + px(offset))
+                .top(drawn + px(cut))
                 .flex()
                 .flex_col()
-                .when(opacity < 1., |el| el.opacity(opacity))
-                .child(element);
+                .when(opacity < 1., |el| el.opacity(opacity));
+            let row = if cut > 0. {
+                row.h(placed.height - px(cut)).overflow_hidden().child(
+                    div()
+                        .flex_shrink_0()
+                        .flex()
+                        .flex_col()
+                        .mt(px(-cut))
+                        .child(element),
+                )
+            } else {
+                row.child(element)
+            };
             match placed.row {
                 Row::Folder(f) if into == Some(self.kennel.folders[f].id.as_str()) => {
                     target = Some(row)

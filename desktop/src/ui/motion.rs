@@ -22,27 +22,38 @@ use super::style::EASE_IN;
 pub use super::style::{CLOSE, FADE, OPEN};
 
 // How a row that was not drawn last frame arrives.
-#[derive(Clone, Copy)]
-pub enum Enter {
+#[derive(Clone)]
+pub enum Enter<K> {
     // A few px above its place, fading in: a new tab or folder.
     Ease,
-    // From under its folder's header, drawn at this top: the folder unfolds.
-    Under(f32),
+    // From under this folder header, placed earlier in the same layout: the
+    // folder unfolds. The row is clipped below the header until it rests,
+    // so it slides out of it and never shows over or above it.
+    Under(K),
 }
 
-struct Glide {
+// How much of a row drawn at `drawn`, `height` tall, is cut off by a clip
+// line at `clip` above which it must not show: 0 when it is all below the
+// line, `height` when it is still all above.
+pub fn cut(drawn: f32, height: f32, clip: f32) -> f32 {
+    (clip - drawn).clamp(0.0, height.max(0.0))
+}
+
+struct Glide<K> {
     // Where the row rests, in list coordinates.
     top: f32,
     // Drawn this far from `top`, heading to 0.
     offset: Spring,
     opacity: Spring,
     placed: bool,
+    // The header this row comes out from under, until it rests.
+    under: Option<K>,
 }
 
 // Rows glide FLIP style: each frame every row says where it rests, and one
 // that rested somewhere else last frame is drawn there and glides over.
 pub struct Flip<K> {
-    rows: HashMap<K, Glide>,
+    rows: HashMap<K, Glide<K>>,
     // The list was not drawn (the app just opened, or the sidebar is hidden):
     // the next layout is taken as it is, nothing glides or eases in.
     still: bool,
@@ -65,6 +76,9 @@ impl<K: Eq + Hash + Clone> Flip<K> {
                 glide.offset.snap();
             }
             glide.opacity.step(dt);
+            if glide.offset.is_settled() {
+                glide.under = None;
+            }
         }
     }
 
@@ -91,14 +105,22 @@ impl<K: Eq + Hash + Clone> Flip<K> {
 
     // Where `key` rests this frame. `response` is None in calm mode, where
     // nothing moves and new rows only fade in. Returns where the row is drawn.
-    pub fn place(&mut self, key: K, top: f32, enter: Enter, response: Option<f32>) -> f32 {
+    pub fn place(&mut self, key: K, top: f32, enter: Enter<K>, response: Option<f32>) -> f32 {
         let still = self.still;
+        // Where the header it comes from under is drawn this frame.
+        let header = match &enter {
+            Enter::Under(h) => self
+                .rows
+                .get(h)
+                .map(|g| (h.clone(), g.top + g.offset.value)),
+            Enter::Ease => None,
+        };
         let glide = self.rows.entry(key).or_insert_with(|| {
-            let from = match (enter, response) {
-                _ if still => 0.0,
-                (_, None) => 0.0,
-                (Enter::Ease, Some(_)) => -EASE_IN,
-                (Enter::Under(header), Some(_)) => header - top,
+            let moves = !still && response.is_some();
+            let (from, under) = match header {
+                _ if !moves => (0.0, None),
+                None => (-EASE_IN, None),
+                Some((h, at)) => (at - top, Some(h)),
             };
             let mut offset = Spring::new(from, OPEN, 1.0);
             offset.set_target(0.0);
@@ -109,6 +131,7 @@ impl<K: Eq + Hash + Clone> Flip<K> {
                 offset,
                 opacity,
                 placed: false,
+                under,
             }
         });
         if glide.top != top {
@@ -131,6 +154,16 @@ impl<K: Eq + Hash + Clone> Flip<K> {
     pub fn finish(&mut self) {
         self.rows.retain(|_, g| std::mem::take(&mut g.placed));
         self.still = false;
+    }
+
+    // The line a row coming out from under a header is clipped at: the
+    // bottom of that header as it is drawn, `header` tall. None once the
+    // row rests, or when it did not come from under one.
+    pub fn clip(&self, key: &K, header: f32) -> Option<f32> {
+        let under = self.rows.get(key)?.under.as_ref()?;
+        self.rows
+            .get(under)
+            .map(|h| h.top + h.offset.value + header)
     }
 
     // How far from its resting place a row is drawn, and how opaque.
@@ -407,10 +440,79 @@ mod tests {
     fn unfolded_rows_come_from_under_the_header() {
         let mut flip = Flip::new();
         lay_out(&mut flip, &[(1, 4.0)], GO);
-        let header = flip.place(1, 4.0, Enter::Ease, GO);
-        flip.place(2, 40.0, Enter::Under(header), GO);
+        flip.place(1, 4.0, Enter::Ease, GO);
+        flip.place(2, 40.0, Enter::Under(1), GO);
         flip.finish();
         assert_eq!(flip.at(&2), (-36.0, 0.0));
+    }
+
+    #[test]
+    fn unfolding_rows_never_show_above_the_header_bottom() {
+        const HEADER: f32 = 28.0;
+        const ROW: f32 = 44.0;
+        let mut flip = Flip::new();
+        lay_out(&mut flip, &[(1, 4.0)], GO);
+        let rows = [(2, 36.0), (3, 84.0), (4, 132.0)];
+        flip.place(1, 4.0, Enter::Ease, GO);
+        for &(key, top) in &rows {
+            flip.place(key, top, Enter::Under(1), GO);
+        }
+        flip.finish();
+        let mut shown_while_moving = false;
+        for _ in 0..120 {
+            for &(key, top) in &rows {
+                let drawn = top + flip.at(&key).0;
+                let Some(clip) = flip.clip(&key, HEADER) else {
+                    // Resting: exactly at its place, below the header.
+                    assert_eq!(drawn, top);
+                    continue;
+                };
+                assert_eq!(clip, 4.0 + HEADER);
+                let cut = cut(drawn, ROW, clip);
+                // What is drawn starts at or below the header's bottom.
+                assert!(drawn + cut >= clip - 1e-3);
+                shown_while_moving |= cut < ROW;
+            }
+            flip.step(1.0 / 60.0);
+        }
+        assert!(shown_while_moving);
+        assert!(!flip.moving());
+        for &(key, _) in &rows {
+            assert_eq!(flip.clip(&key, HEADER), None);
+        }
+    }
+
+    #[test]
+    fn the_clip_follows_a_header_that_moves() {
+        let mut flip = Flip::new();
+        lay_out(&mut flip, &[(1, 4.0), (9, 40.0)], GO);
+        // The header glides down while its tab comes out of it.
+        flip.place(9, 4.0, Enter::Ease, GO);
+        flip.place(1, 40.0, Enter::Ease, GO);
+        flip.place(2, 76.0, Enter::Under(1), GO);
+        flip.finish();
+        assert_eq!(flip.clip(&2, 28.0), Some(4.0 + 28.0));
+        flip.step(0.05);
+        let header = 40.0 + flip.at(&1).0;
+        assert_eq!(flip.clip(&2, 28.0), Some(header + 28.0));
+    }
+
+    #[test]
+    fn calm_unfolding_is_not_clipped() {
+        let mut flip = Flip::new();
+        lay_out(&mut flip, &[(1, 4.0)], None);
+        flip.place(1, 4.0, Enter::Ease, None);
+        flip.place(2, 40.0, Enter::Under(1), None);
+        flip.finish();
+        assert_eq!(flip.at(&2).0, 0.0);
+        assert_eq!(flip.clip(&2, 28.0), None);
+    }
+
+    #[test]
+    fn cut_is_what_shows_above_the_line() {
+        assert_eq!(cut(10.0, 44.0, 32.0), 22.0);
+        assert_eq!(cut(40.0, 44.0, 32.0), 0.0);
+        assert_eq!(cut(-50.0, 44.0, 32.0), 44.0);
     }
 
     #[test]
