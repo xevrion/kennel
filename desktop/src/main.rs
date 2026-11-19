@@ -28,6 +28,7 @@ mod platform;
 mod prefs;
 mod procs;
 mod profile;
+mod prompts;
 mod pty;
 mod queue;
 mod race;

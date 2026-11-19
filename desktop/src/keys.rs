@@ -26,8 +26,8 @@ use crate::actions::{
     InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY, LIST, MoreAgents, MoveTabDown,
     MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextSpan, NextTab, NoteTab,
     OpenInEditor, OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage, QuickSwitch, Quit, RACE,
-    RenameTab, ReopenTab, RetryTab, SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage,
-    SleepIdle, SleepTab, SnoozeTab, SplitPane, Submit, TIMELINE, ThisFolder, ToggleMini,
+    RenameTab, ReopenTab, RetryTab, SavedPrompts, SelectTab, Settings, ShowInbox, ShowTimeline,
+    ShowUsage, SleepIdle, SleepTab, SnoozeTab, SplitPane, Submit, TIMELINE, ThisFolder, ToggleMini,
     ToggleRace, ToggleSidebar, ToggleWorktree, WakeTab, WatchTab, WhoWrote, ZoomIn, ZoomOut,
     ZoomPane, ZoomReset,
 };
@@ -243,6 +243,11 @@ pub const ENTRIES: &[Entry] = &[
         id: "watch-tab",
         name: "Notify me when the tab prints some text",
         binds: &[(CONTEXT, &WatchTab)],
+    },
+    Entry {
+        id: "saved-prompts",
+        name: "Type a saved prompt into the tab",
+        binds: &[(CONTEXT, &SavedPrompts)],
     },
     Entry {
         id: "sleep-tab",
@@ -634,6 +639,9 @@ const LINUX: Table = &[
     ("note-tab", &["alt+shift+e"]),
     // o for output. Claude takes alt+o, not alt+shift+o.
     ("watch-tab", &["alt+shift+o"]),
+    // t for type. Neither claude, codex nor a shell's line editor takes
+    // alt+shift+t; alt+shift+p is the picker's for a transcript's path.
+    ("saved-prompts", &["alt+shift+t"]),
     ("sleep-tab", &["alt+z"]),
     ("sleep-idle", &["alt+shift+z"]),
     ("wake-tab", &["enter"]),
@@ -817,6 +825,9 @@ const WINDOWS: Table = &[
     // With the other keys for the tab on f2. Not ctrl+shift+o, which
     // graphics drivers' recorders take.
     ("watch-tab", &["ctrl+shift+f3"]),
+    // With the other keys for the tab on f2 to f4 (ctrl+shift+f4 switches
+    // its account): every ctrl+shift letter is taken or a recorder's.
+    ("saved-prompts", &["ctrl+shift+f5"]),
     ("sleep-tab", &["ctrl+shift+z"]),
     // Next to ctrl+shift+z, which sleeps the one tab.
     ("sleep-idle", &["ctrl+shift+x"]),
@@ -970,6 +981,8 @@ const MAC: Table = &[
     ("note-tab", &["shift+cmd+e"]),
     // o for output, beside cmd+o and shift+cmd+o, which open sessions.
     ("watch-tab", &["alt+cmd+o"]),
+    // p for prompt; cmd+p goes to a tab by name.
+    ("saved-prompts", &["shift+cmd+p"]),
     // Not cmd+z, which is undo.
     ("sleep-tab", &["alt+cmd+s"]),
     ("sleep-idle", &["alt+shift+cmd+s"]),
@@ -2064,6 +2077,7 @@ mod tests {
             "Kennel alt-shift-s kennel::SnoozeTab",
             "Kennel alt-shift-e kennel::NoteTab",
             "Kennel alt-shift-o kennel::WatchTab",
+            "Kennel alt-shift-t kennel::SavedPrompts",
             "Kennel alt-a kennel::QueueMessage",
             "Kennel alt-shift-d kennel::OpenInEditor",
             "Kennel alt-shift-n kennel::HandOffSession",

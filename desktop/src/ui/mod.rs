@@ -59,6 +59,7 @@ mod pick_up;
 mod picker;
 mod pins;
 mod program_copy;
+mod prompts;
 pub mod quicklook;
 mod race;
 mod receipt;

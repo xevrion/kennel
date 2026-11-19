@@ -30,6 +30,7 @@ use super::new_tab::NewTab;
 use super::onboarding::Guide;
 use super::pick_up::PickUp;
 use super::picker::Picker;
+use super::prompts::PromptForm;
 use super::quicklook::QuickLook;
 use super::resume::Resume;
 use super::screens::Screens;
@@ -84,6 +85,8 @@ pub enum Overlay {
     SetName(SetForm),
     // The text a tab's output is watched for (watch.rs).
     Watch(WatchForm),
+    // A saved prompt, added or changed from the settings (prompts.rs).
+    Prompt(PromptForm),
     // Usage limits and memory, a popover under the sidebar's header.
     Usage,
     // What happened across tabs (alt+i).
@@ -1044,6 +1047,7 @@ impl Workspace {
         self.end_preview(window, cx);
         if let Overlay::Menu(menu) = &mut overlay {
             self.read_earlier(menu, cx);
+            menu.prompts = self.prefs.prompts.clone();
         }
         if matches!(overlay, Overlay::Settings(_)) {
             self.reload_agents(cx);
@@ -1095,6 +1099,7 @@ impl Workspace {
             Overlay::Env(form) => form.input.focus_handle(cx),
             Overlay::SetName(form) => form.input.focus_handle(cx),
             Overlay::Watch(form) => form.input.focus_handle(cx),
+            Overlay::Prompt(form) => form.input.focus_handle(cx),
             Overlay::Settings(page) => page.focus(cx),
             Overlay::Help => self.help_filter.focus_handle(cx),
             Overlay::Confirm(_) | Overlay::Menu(_) | Overlay::Usage => self.overlay_focus.clone(),
@@ -1493,6 +1498,7 @@ impl Workspace {
             .on_action(cx.listener(Self::snooze_tab))
             .on_action(cx.listener(Self::note_tab))
             .on_action(cx.listener(Self::watch_tab))
+            .on_action(cx.listener(Self::saved_prompts))
             .on_action(cx.listener(Self::open_library))
             .on_action(cx.listener(Self::who_wrote))
             .on_action(cx.listener(Self::show_timeline))

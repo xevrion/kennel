@@ -75,7 +75,8 @@ users already. In it:
   tabs waiting on you (`badge`), whether the mini window is up and where it was (`mini`,
   `mini_x`, `mini_y`, and `mini_display`, the id of the display it was on), and
   how far you got in getting started and which tips you've seen, and the terminal's font
-  family, line height, cursor, blink and scrollback length from Settings › Terminal. To
+  family, line height, cursor, blink and scrollback length from Settings › Terminal, and
+  your saved prompts (`prompts`), each with its text and whether enter goes after it. To
   offer the fonts there, kennel lists the font families installed on this computer as it
   starts and keeps their names in memory only.
 - `sets.json`: the project sets you saved from a folder's menu. Each keeps the folder it was

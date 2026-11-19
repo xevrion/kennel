@@ -157,6 +157,7 @@ fn field_name(this: &Workspace, focused: &FocusHandle, cx: &App) -> String {
         Some(Overlay::Library(library)) if is(&library.query) => Some("field:search"),
         Some(Overlay::Switcher(switcher)) if is(&switcher.query) => Some("field:search"),
         Some(Overlay::Help) if is(&this.help_filter) => Some("field:filter"),
+        Some(Overlay::Prompt(form)) if is(&form.input) => Some("field:prompt"),
         Some(Overlay::Settings(page)) if &page.focus(cx) == focused => Some("field:filter"),
         _ => None,
     };
