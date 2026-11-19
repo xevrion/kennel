@@ -2132,7 +2132,7 @@ mod tests {
             .collect()
     }
 
-    const PLAIN: FindMode = FindMode {
+    const PLAIN_FIND: FindMode = FindMode {
         case: false,
         regex: false,
     };
@@ -2141,12 +2141,12 @@ mod tests {
     fn the_find_bar_matches_case_only_when_asked() {
         let mut s = Screen::new(30, 2);
         s.feed(b"Hello hello HELLO", &COLORS);
-        assert_eq!(found_as(&s, "hello", PLAIN).len(), 3);
+        assert_eq!(found_as(&s, "hello", PLAIN_FIND).len(), 3);
         // A capital alone no longer turns case on.
-        assert_eq!(found_as(&s, "Hello", PLAIN).len(), 3);
+        assert_eq!(found_as(&s, "Hello", PLAIN_FIND).len(), 3);
         let case = FindMode {
             case: true,
-            ..PLAIN
+            ..PLAIN_FIND
         };
         assert_eq!(found_as(&s, "Hello", case), [((0, 0), (0, 4))]);
         assert_eq!(found_as(&s, "hello", case), [((0, 6), (0, 10))]);
@@ -2158,10 +2158,10 @@ mod tests {
         let mut s = Screen::new(40, 2);
         s.feed(b"a.b axb error: 42 Error: 7", &COLORS);
         // Plain text keeps a dot a dot.
-        assert_eq!(found_as(&s, "a.b", PLAIN), [((0, 0), (0, 2))]);
+        assert_eq!(found_as(&s, "a.b", PLAIN_FIND), [((0, 0), (0, 2))]);
         let regex = FindMode {
             regex: true,
-            ..PLAIN
+            ..PLAIN_FIND
         };
         assert_eq!(found_as(&s, "a.b", regex).len(), 2);
         assert_eq!(
@@ -2254,7 +2254,10 @@ mod tests {
         assert_eq!(find_query_as("[a-", regex).err(), invalid);
         assert_eq!(find_query_as(r"\b{nope}", regex).err(), invalid);
         // The same text as plain text is fine.
-        assert!(matches!(find_query_as("(unclosed", PLAIN), Ok(Some(_))));
+        assert!(matches!(
+            find_query_as("(unclosed", PLAIN_FIND),
+            Ok(Some(_))
+        ));
         assert!(matches!(find_query_as("", regex), Ok(None)));
     }
 
