@@ -27,14 +27,14 @@ use super::controls::{
     button_sized, divider, empty_state, hint, ringed, section_label, start, tooltip,
 };
 use super::filters::{FileLookup, Owner};
-use super::marks::{self, Shape};
+use super::marks::{self, SessionTag, Shape};
 use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, ROW_X, emphasized, palette_empty, palette_footer, palette_list,
     picker_width, search_row, word_marks,
 };
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_HIT_ROW, H_LIST_ROW, ICON_LG, INSET_X, R_SM, S2, S4, S6, S8, Type, TypeExt,
+    H_BUTTON_MD, H_HIT_ROW, H_LIST_ROW, ICON_LG, INSET_X, R_SM, S2, S4, S8, Type, TypeExt,
 };
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -1581,28 +1581,7 @@ struct Row<'a> {
 impl Row<'_> {
     fn render(self, t: &Tokens) -> Div {
         let height = if self.hit.is_some() { HIT_ROW } else { ROW };
-        let tag = match (self.open, self.live) {
-            (Some(shape), _) => Some(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(S6))
-                    .typ(Type::Small)
-                    .text_color(t.text_secondary)
-                    .child(marks::status(shape, t))
-                    .child("Open"),
-            ),
-            (None, true) => Some(
-                div()
-                    .flex_none()
-                    .typ(Type::Small)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.text_secondary)
-                    .child("Live"),
-            ),
-            (None, false) => None,
-        };
+        let tag = SessionTag::of(self.open, self.live, false).map(|tag| tag.render(t));
         let unknown = self.unknown.then(|| {
             badge("Unknown", Tone::Warn, t)
                 .id("unknown")

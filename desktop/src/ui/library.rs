@@ -29,7 +29,7 @@ use super::controls::{
 };
 use super::filters::{FileLookup, Owner};
 use super::fx::SlideKey;
-use super::marks::{self, Shape};
+use super::marks::{self, FOLDER_GONE, SessionTag, Shape};
 use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row, sheet_height,
     word_marks,
@@ -2716,8 +2716,6 @@ impl Workspace {
     }
 }
 
-const FOLDER_GONE: &str = "Folder gone";
-
 // How many characters of the folder fit in the detail pane's line under
 // the title, after the agent's mark and name and a "Folder gone" badge.
 fn meta_path_chars(width: Pixels, agent: &str, gone: bool) -> usize {
@@ -3067,35 +3065,7 @@ impl Row<'_> {
         // selects it, so its press is the selected one's.
         let hover = row_hover(self.selected, t);
         let height = if self.hit.is_some() { HIT_ROW } else { ROW };
-        let tag = match (self.open, self.live, self.gone) {
-            (Some(shape), _, _) => Some(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(S6))
-                    .typ(Type::Small)
-                    .text_color(t.text_secondary)
-                    .child(marks::status(shape, t))
-                    .child("Open"),
-            ),
-            (None, true, _) => Some(
-                div()
-                    .flex_none()
-                    .typ(Type::Small)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.warn_text)
-                    .child("Live"),
-            ),
-            (None, false, true) => Some(
-                div()
-                    .flex_none()
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child(FOLDER_GONE),
-            ),
-            (None, false, false) => None,
-        };
+        let tag = SessionTag::of(self.open, self.live, self.gone).map(|tag| tag.render(t));
         let unknown = self.unknown.then(|| {
             badge("Unknown", Tone::Warn, t)
                 .id("unknown")

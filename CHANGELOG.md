@@ -615,8 +615,9 @@ The first release. Everything below is new.
 - Fewer status marks share the waiting color. In themes whose accent is the waiting color,
   like kennel's own, the bar beside the open row and the ring on a row you jumped to are in the
   text color, and the dot for a turn you haven't seen is in the working color. A running tab's
-  dot is gray instead of green, and a live session in the picker says "Live" in gray. Buttons,
-  switches, checkboxes, focus rings and selections still use the theme's accent.
+  dot is gray instead of green, and a live session in the picker and the library says "Live"
+  in gray. Buttons, switches, checkboxes, focus rings and selections still use the theme's
+  accent.
 - Gruvbox Light's accent is Gruvbox's dark blue in place of its orange, so buttons, the bar
   beside the open row, selections and the working spinner stand out on its cream background
   and no longer look like the amber of a tab waiting on you.

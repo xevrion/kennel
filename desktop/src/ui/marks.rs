@@ -13,14 +13,14 @@ use kennel::term::Activity;
 
 use super::controls::icon;
 use super::style::px;
-use super::style::{ICON, ICON_XS, stroke};
+use super::style::{ICON, ICON_XS, S6, Type, TypeExt, stroke};
 use super::theme::Tokens;
 use crate::app::{Status, Tab};
 use crate::assets;
 
 // What a tab is doing, as one shape per meaning: color never carries a state
 // on its own.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shape {
     Starting,
     Running,
@@ -259,13 +259,82 @@ fn agent(agent: Option<&Agent>, color: Hsla) -> AnyElement {
     icon(path.path(), ICON, color).into_any_element()
 }
 
+// The tag at the end of a session's row in the picker and the library: open
+// in a tab here (with that tab's status), live in a terminal elsewhere, or
+// with its folder gone. Live is quiet: amber means waiting on you, and a
+// session in another terminal isn't.
+pub const FOLDER_GONE: &str = "Folder gone";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SessionTag {
+    Open(Shape),
+    Live,
+    Gone,
+}
+
+impl SessionTag {
+    pub fn of(open: Option<Shape>, live: bool, gone: bool) -> Option<SessionTag> {
+        match (open, live, gone) {
+            (Some(shape), _, _) => Some(SessionTag::Open(shape)),
+            (None, true, _) => Some(SessionTag::Live),
+            (None, false, true) => Some(SessionTag::Gone),
+            (None, false, false) => None,
+        }
+    }
+
+    pub fn color(self, t: &Tokens) -> Hsla {
+        match self {
+            SessionTag::Open(_) | SessionTag::Live => t.text_secondary,
+            SessionTag::Gone => t.text_muted,
+        }
+    }
+
+    pub fn render(self, t: &Tokens) -> Div {
+        let tag = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(S6))
+            .typ(Type::Small)
+            .text_color(self.color(t));
+        match self {
+            SessionTag::Open(shape) => tag.child(status(shape, t)).child("Open"),
+            SessionTag::Live => tag.font_weight(FontWeight::MEDIUM).child("Live"),
+            SessionTag::Gone => tag.child(FOLDER_GONE),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
-    use super::{Shape, described, explained};
+    use super::{SessionTag, Shape, described, explained};
     use crate::app::Status;
+    use crate::ui::palettes::PALETTES;
+    use crate::ui::theme::derived;
     use kennel::signs::Source;
+
+    #[test]
+    fn a_live_session_is_never_amber_in_any_theme() {
+        assert_eq!(SessionTag::of(None, true, true), Some(SessionTag::Live));
+        assert_eq!(
+            SessionTag::of(Some(Shape::Waiting), true, false),
+            Some(SessionTag::Open(Shape::Waiting))
+        );
+        assert_eq!(SessionTag::of(None, false, true), Some(SessionTag::Gone));
+        assert_eq!(SessionTag::of(None, false, false), None);
+        for palette in PALETTES {
+            let t = derived(palette.id);
+            assert_ne!(SessionTag::Live.color(t), t.warn_text, "{}", palette.id);
+            assert_eq!(
+                SessionTag::Live.color(t),
+                t.text_secondary,
+                "{}",
+                palette.id
+            );
+        }
+    }
 
     #[test]
     fn a_clean_quit_and_a_crash_say_different_words() {
