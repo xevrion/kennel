@@ -242,6 +242,14 @@ The first release. Everything below is new.
   with "Keep watching after a match" goes on, at most once every 10 seconds. An eye after
   the tab's name says it is watched. Your own typing echoed back never counts. Watches live
   in memory only and end when the tab sleeps or its program exits.
+- Saved prompts: "run the tests and fix what fails", `/compact` or any line you send agents
+  again and again, typed into a tab from "Type a saved prompt" in its menu or with
+  `alt+shift+t` (`shift+cmd+p` on macOS, `ctrl+shift+f4` on Windows), where `1` to `9` pick
+  one at once. A prompt goes in as a paste would, bracketed when the program asked for it,
+  and waits for you to press enter, unless it is saved to press enter after it. Never into a
+  tab that is asleep, starting or waiting on your answer. Settings › Agents adds, changes and
+  deletes them; they are kept in `desktop.json`. In testing: nobody has sent one on a screen
+  yet.
 - kennel notes which claude tabs are working or waiting on you, and at the next start a tab
   whose transcript ends in the middle of a turn says so on its row ("Cut off while running
   cargo test", or "Cut off while asking to run git push" for one that was waiting on you),

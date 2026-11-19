@@ -1454,8 +1454,6 @@ before it is built.
       Still open: a time of your own choosing.
 - [ ] **Mark unread, with a reason** (S): Flag a tab to come back to, and tell
       'waiting on CI' apart from 'stalled'.
-- [ ] **Saved prompts** (S): Reuse 'run the tests and fix them' or '/compact'
-      in any tab with two keys.
 - [x] **Copy the last answer** (M): Copy the agent's latest reply as the
       model wrote it, Markdown and code fences intact, from any claude or
       codex tab, awake or asleep, and from the picker and the library.
@@ -1734,6 +1732,24 @@ Kept from the original PRD, so new ideas stay small:
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
 ## Done
+
+- [x] **Saved prompts** (S), on `feature-saved-prompts` (2026-11-19).
+      Kept in desktop.json (`prompts`, read leniently: an entry kennel
+      can't read costs only itself and is written back as it was).
+      `saved-prompts` (alt+shift+t, shift+cmd+p, ctrl+shift+f4) opens them
+      under the pane's more button; "Type a saved prompt" is a submenu of
+      a running tab's menu. Enter or a click types one, 1 to 9 pick by
+      place. Typed with `type_text` (a paste, bracketed when asked for, no
+      enter) or, for one saved with "Press enter after it",
+      `send_message`. Refused with a toast on a tab asleep, starting or
+      blocked on a question. Settings › Agents adds, edits and deletes
+      them (ui/prompts.rs); tested headless, with the menu's lines and
+      digits and desktop.json's reading in unit tests. Still needs a real
+      screen: the list hanging from the more button and its digits, the
+      submenu, the settings rows and dialog, and a prompt typed into a
+      real claude, codex and shell tab on Linux, macOS and Windows
+      (bracketed paste lands as one message, enter goes only when set).
+      Not done: moving a prompt up or down the list.
 
 - [x] **A release build without warnings** (2026-11-19). `side_by_side`,
       `focus_place`, `demo_earlier` and `undo::Ticket::detached`, which only
