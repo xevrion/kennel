@@ -71,6 +71,8 @@ pub struct Welcome {
     // the window came back, or the agents changed. The old answer shows
     // until the new one is in, so nothing on the welcome blinks.
     stale: bool,
+    // "Open a session" was on screen, so it stays (offers_open).
+    open_shown: bool,
     selected: Option<usize>,
     played: bool,
     // A frame went by before the recent sessions were known, so they fade
@@ -460,6 +462,26 @@ impl Workspace {
         // Neither agent on PATH and none of your own: say what kennel needs
         // and where to add one, instead of leaving only a shell.
         let none_found = found == Some([false, false]) && self.kennel.agents.is_empty();
+        // With no session to open or no agent to open it, "Open a session"
+        // would lead to a picker that only says so again. Once on screen
+        // it stays, so "New tab" never moves under you.
+        let dead_end = none_found || below(listed, scanned, agent) == Below::NoSessions;
+        let pending = found.is_none() || scanned.is_none();
+        let offer_open = offers_open(self.welcome.open_shown, dead_end, pending);
+        if offer_open && self.fx.welcome_chunk(1, WELCOME_RISE, Instant::now()).0 > 0. {
+            self.welcome.open_shown = true;
+        }
+        let add_agent = |cx: &mut Context<Workspace>, size: Size| {
+            button_sized("empty-agents", "Add an agent", Kind::Secondary, size, &t).on_click(
+                cx.listener(|this, _, window, cx| {
+                    if this.overlay.is_none() {
+                        this.open_settings_at(Section::Agents, window, cx);
+                    }
+                }),
+            )
+        };
+        // In the place of "Open a session" when that would lead nowhere.
+        let add_in_actions = (none_found && !offer_open).then(|| add_agent(cx, Size::Lg));
         let no_agents = none_found.then(|| {
             div()
                 .flex()
@@ -477,22 +499,9 @@ impl Workspace {
                              or Codex, or add your own.",
                         ),
                 )
-                .child(
-                    div().mt(px(S12)).child(
-                        button_sized(
-                            "empty-agents",
-                            "Add an agent",
-                            Kind::Secondary,
-                            Size::Md,
-                            &t,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if this.overlay.is_none() {
-                                this.open_settings_at(Section::Agents, window, cx);
-                            }
-                        })),
-                    ),
-                )
+                .when(offer_open, |el| {
+                    el.child(div().mt(px(S12)).child(add_agent(cx, Size::Md)))
+                })
         });
         let new = key_button(
             "empty-new",
@@ -507,18 +516,20 @@ impl Workspace {
             }
         }));
         let open_key = keys::key("open-session");
-        let open = key_button(
-            "empty-open",
-            "Open a session",
-            &open_key,
-            Kind::Secondary,
-            &t,
-        )
-        .on_click(cx.listener(|this, _, window, cx| {
-            if this.overlay.is_none() {
-                this.open_picker(window, cx);
-            }
-        }));
+        let open = offer_open.then(|| {
+            key_button(
+                "empty-open",
+                "Open a session",
+                &open_key,
+                Kind::Secondary,
+                &t,
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                if this.overlay.is_none() {
+                    this.open_picker(window, cx);
+                }
+            }))
+        });
         // A workspace with nothing in it yet, while others have tabs, says
         // which one this is and how tabs get here.
         let (title, line) = match self.kennel.tabs.is_empty() {
@@ -587,10 +598,20 @@ impl Workspace {
                     .justify_center()
                     .gap(px(S8))
                     .child(new)
-                    .child(open),
+                    .children(open)
+                    .children(add_in_actions),
             )
-            .children(
-                action_hint("help", "All keys", &t).map(|hint| div().mt(px(S16)).child(hint)),
+            .child(
+                div()
+                    .mt(px(S16))
+                    .flex()
+                    .justify_center()
+                    .gap(px(S16))
+                    // Without its button, the key to the picker is still taught.
+                    .when(!offer_open, |el| {
+                        el.children(action_hint("open-session", "Open a session", &t))
+                    })
+                    .children(action_hint("help", "All keys", &t)),
             );
         div()
             .flex()
@@ -886,6 +907,13 @@ enum Below {
     Nothing,
 }
 
+// Whether the welcome offers "Open a session": while what's on disk and
+// installed isn't known yet, while it would lead somewhere, and always
+// once it has been on screen.
+fn offers_open(shown: bool, dead_end: bool, pending: bool) -> bool {
+    shown || pending || !dead_end
+}
+
 fn below(listed: bool, scanned: Option<usize>, agent: bool) -> Below {
     match (listed, scanned, agent) {
         (true, _, _) => Below::Recent,
@@ -1034,7 +1062,22 @@ fn last_output(last_lines: &[String], t: &Tokens) -> Option<AnyElement> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Below, Welcome, below, counts, found, found_line, found_opacity};
+    use super::{Below, Welcome, below, counts, found, found_line, found_opacity, offers_open};
+
+    #[test]
+    fn the_welcome_offers_open_a_session_only_where_it_leads() {
+        // Not known yet: offered, so a first run with sessions never blinks.
+        assert!(offers_open(false, false, true));
+        assert!(offers_open(false, true, true));
+        // Known: offered only when there is a session to open.
+        assert!(offers_open(false, false, false));
+        assert!(!offers_open(false, true, false));
+        // Once on screen it stays.
+        assert!(offers_open(true, true, false));
+        // The dead ends: no sessions found with an agent installed.
+        assert_eq!(below(false, Some(0), true), Below::NoSessions);
+        assert_eq!(below(false, None, true), Below::Nothing);
+    }
     use kennel::provider::Provider;
 
     #[test]

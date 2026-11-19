@@ -916,3 +916,6 @@ The first release. Everything below is new.
   color codes, control characters and the invisible marks that turn text round or hide it,
   so a first prompt that pasted colored output no longer names its tab with boxes or
   reversed text.
+- With no session to reopen, or neither Claude Code nor Codex installed, the welcome no
+  longer offers "Open a session", which led to a picker that only said so again; without
+  an agent, "Add an agent" takes its place beside "New tab".
