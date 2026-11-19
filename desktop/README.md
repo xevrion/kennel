@@ -273,7 +273,7 @@ Settings › Terminal sets how every tab's terminal looks and how much it keeps,
 
 They are kept in `desktop.json` as `font_family`, `font_size`, `line_height`, `cursor`, `cursor_blink` and `scrollback`; a file without them draws the terminal as before.
 
-Things move only while they change: a segmented choice slides its thumb to what you pick, a switch's knob stretches while you press it and travels when you let go, and buttons, rows, segments and badges show a fill under the pointer and a stronger one as you press them. With the system's reduce motion setting on, or when kennel draws without a GPU, the thumb and the knob snap into place instead, and spinners hold still.
+Things move only while they change: a segmented choice slides its thumb to what you pick, a switch's knob stretches while you press it and travels when you let go, its track taking the accent as it goes, and buttons, rows, segments and badges show a fill under the pointer and a stronger one as you press them. With the system's reduce motion setting on, or when kennel draws without a GPU, the thumb and the knob snap into place instead, and spinners hold still.
 
 ## Keys
 

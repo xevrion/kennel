@@ -1111,8 +1111,12 @@ pub fn switch(
     enabled: bool,
     t: &Tokens,
 ) -> Stateful<Div> {
+    let knob = knob.clamp(0., 1.);
+    // The track's color goes with the knob, not the moment you click: the
+    // accent fades in over the off track as the knob travels, and the off
+    // track's edge fades out. Under calm the knob is already at its end.
     let off_edge = BoxShadow {
-        color: t.switch_off_edge,
+        color: t.switch_off_edge.opacity(t.switch_off_edge.a * (1. - knob)),
         offset: point(px(0.), px(0.)),
         blur_radius: px(0.),
         // An edge, as thin as the borders.
@@ -1120,17 +1124,14 @@ pub fn switch(
         inset: true,
     };
     let travel = SWITCH_W - 2. * S2 - SWITCH_KNOB;
-    let knob = knob.clamp(0., 1.);
     let (track_hover, off_hover) = (t.accent_hover, t.switch_off_hover);
     // Pressed, the knob is wider and travels less, so it stays in the track.
     let pressed_at = knob * (travel - SWITCH_PRESS);
     let el = div().id(id);
     let el = if enabled {
-        // On, the track is the accent, so the ring keeps a gap from it.
-        let mut shadow = ring(on.then_some(t.accent_fg), t);
-        if !on {
-            shadow.push(off_edge.clone());
-        }
+        // Mostly on, the track is the accent, so the ring keeps a gap from it.
+        let mut shadow = ring((knob > 0.5).then_some(t.accent_fg), t);
+        shadow.push(off_edge.clone());
         let toggled = if on { Toggled::True } else { Toggled::False };
         keyable(el, Role::Switch, label.to_string(), move |s| {
             s.shadow(shadow)
@@ -1146,13 +1147,27 @@ pub fn switch(
         .w(px(SWITCH_W))
         .h(px(SWITCH_H))
         .px(px(S2))
+        .relative()
         .rounded_full()
-        .when(on, |el| el.bg(t.accent))
-        .when(!on, |el| el.bg(t.switch_off).shadow(vec![off_edge]))
+        .bg(t.switch_off)
+        .shadow(vec![off_edge])
         .when(enabled, |el| {
-            el.cursor_pointer()
-                .hover(move |s| s.bg(if on { track_hover } else { off_hover }))
+            el.cursor_pointer().hover(move |s| s.bg(off_hover))
         })
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .w(px(SWITCH_W))
+                .h(px(SWITCH_H))
+                .rounded_full()
+                .bg(t.accent)
+                .opacity(knob)
+                .when(enabled, |el| {
+                    el.group_hover(SWITCH, move |s| s.bg(track_hover))
+                }),
+        )
         .child(
             div()
                 .id("knob")

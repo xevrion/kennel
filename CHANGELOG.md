@@ -602,7 +602,8 @@ The first release. Everything below is new.
   dialog's run choice) slides its raised thumb to what you pick, and snaps there with reduce
   motion on.
 - More of what you click answers a press: a switch changes shade under the pointer and
-  stretches its knob while you press it, then the knob travels when you let go, and segments,
+  stretches its knob while you press it, then the knob travels when you let go, its track
+  taking the accent as it goes, and segments,
   inbox, timeline and "who wrote this" rows, session cards, toast actions and their close
   button, the search scope badges and the new tab dialog's worktree row all show a press. A
   button that can't be used now, like "Nothing to clear", no longer changes under the pointer,
