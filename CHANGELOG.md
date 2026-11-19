@@ -590,6 +590,8 @@ The first release. Everything below is new.
 - While another app is in front, the sidebar's spinners hold still and the open tab draws its
   output four times a second, so a window you aren't using costs little battery; it catches
   up the moment you come back.
+- With reduced motion on, or when kennel draws without a GPU, every spinner holds still and
+  nothing redraws the window to turn it.
 - The palettes (sessions, the quick switcher, keys, the inbox, the library, "Who wrote this?"
   and undo's timeline), the find bar and the new tab dialog's folder and "More agents" lists
   fade in and out instead of popping, already mostly there in the frame the key lands. Menus

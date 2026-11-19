@@ -610,7 +610,9 @@ impl Fx {
             || self.toasts.iter().any(ToastFx::moving)
             || self.knobs.values().any(|knob| !knob.is_settled())
             || self.thumbs_moving()
-            || !self.pulses.is_empty()
+            // A still halo needs no frames while it shows, only one when it
+            // ends (still_halo_ends).
+            || (!self.calm && !self.pulses.is_empty())
             || self.locate.is_some()
             || self.welcome.is_some()
             || self.new_output.moving()
@@ -690,6 +692,15 @@ impl Fx {
     // The tab started waiting on you: its halo plays once.
     pub fn pulse(&mut self, tab: TabId, now: Instant) {
         self.pulses.insert(tab, now);
+    }
+
+    // When the first still halo under calm is over, for the one redraw that
+    // takes it away. None without calm, where the halo asks for frames.
+    pub fn still_halo_ends(&self) -> Option<Instant> {
+        if !self.calm {
+            return None;
+        }
+        self.pulses.values().min().map(|at| *at + STILL_HALO)
     }
 
     // The halo's alpha on a tab's glyph now, None once it is over: two sine
@@ -1106,10 +1117,15 @@ mod tests {
         fx.welcome = Some(start);
         fx.step(0., start, true);
         assert_eq!(fx.halo(1, start + PULSE / 4), Some(STILL_ALPHA));
+        // Still, so it asks for no frames while it shows, only for the one
+        // that ends it.
+        assert!(!fx.moving());
+        assert_eq!(fx.still_halo_ends(), Some(start + STILL_HALO));
         assert!(fx.locate.is_none() && fx.welcome.is_none());
         assert_eq!(fx.welcome_chunk(2, 6., start), (1., 0.));
         fx.step(0., start + STILL_HALO, true);
         assert!(!fx.moving());
+        assert_eq!(fx.still_halo_ends(), None);
     }
 
     #[test]

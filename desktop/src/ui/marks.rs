@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -194,10 +195,32 @@ pub fn unseen(t: &Tokens) -> Div {
 pub use super::style::SPIN_STEP;
 const SPIN_STEPS: u128 = 12;
 
+// Set each frame by the workspace (Workspace::calm): with reduced motion,
+// or drawing on the cpu, every spinner holds its first step. Its timer is
+// off then (sync_spin), and a still glyph keeps a redraw for some other
+// reason (a hover, output) from jumping it to a new angle. Per thread, as
+// the windows are drawn on one.
+thread_local! {
+    static STILL: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn hold_still(still: bool) {
+    STILL.set(still);
+}
+
+#[cfg(test)]
+pub fn still() -> bool {
+    STILL.get()
+}
+
 pub fn spinner(color: Hsla) -> Svg {
     static EPOCH: OnceLock<Instant> = OnceLock::new();
     let elapsed = EPOCH.get_or_init(Instant::now).elapsed().as_millis();
-    let step = elapsed / SPIN_STEP.as_millis() % SPIN_STEPS;
+    let step = if STILL.get() {
+        0
+    } else {
+        elapsed / SPIN_STEP.as_millis() % SPIN_STEPS
+    };
     let turn = Transformation::rotate(percentage(step as f32 / SPIN_STEPS as f32));
     icon(assets::SPINNER, ICON_XS, color).with_transformation(turn)
 }
