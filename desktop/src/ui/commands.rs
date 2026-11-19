@@ -228,6 +228,16 @@ impl Workspace {
             window.focus(&focus, cx);
             return;
         }
+        // Under a form or a question only the app-wide handler (main.rs,
+        // for the menu with the window closed) gets here, which the menu
+        // can't grey: it shows what holds the keys.
+        if self.stance() == Stance::Holds {
+            if let Some(overlay) = &self.overlay {
+                let focus = self.overlay_home(overlay, cx);
+                window.focus(&focus, cx);
+            }
+            return;
+        }
         if self.make_way(window, cx) {
             self.open_settings(window, cx);
         }
