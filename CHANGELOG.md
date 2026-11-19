@@ -923,3 +923,6 @@ The first release. Everything below is new.
 - An open tab menu looks at the tab's folder once, as it opens, and the library looks for the
   files a session changed while it reads the transcript, so neither asks the disk on every
   frame. A folder on a network or a disk asleep no longer makes them stutter.
+- A tab left waiting on you overnight no longer wakes kennel every minute: its "Waiting 14h"
+  is redrawn when it would read differently, once an hour after ten hours and once a day
+  after a day. Working tabs still count each minute.
