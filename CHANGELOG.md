@@ -30,7 +30,9 @@ The first release. Everything below is new.
   done), once per race, and the other worktrees can be removed, never with uncommitted work in
   them. A keep never writes over or deletes a file your checkout has without tracking it, ignored
   ones too, whether the lane's commits or its uncommitted changes would, nor the files of yours
-  in a folder the lane turns into a file; it names the file and keeps nothing. A lane on another
+  in a folder the lane turns into a file; it names the file and keeps nothing. A rename that
+  changes only a name's case keeps once the lane commits it; left uncommitted on a disk that
+  ignores case, it is named and nothing is kept, never dropped. A lane on another
   account is offered only when it would start with none of the race place's other variables.
 - Once a folder points claude or codex at another account (`CLAUDE_CONFIG_DIR` or
   `CODEX_HOME` in its environment), a tab's row says which account it is on, the pane header

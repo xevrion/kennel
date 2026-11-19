@@ -832,6 +832,160 @@ fn a_rename_that_changes_only_case_keeps_or_says_why_not() {
     );
 }
 
+// Home's disk spells a tracked file otherwise than HEAD does, which git
+// status calls clean on a disk that ignores case: Readme.md renamed to
+// README.md in a file manager, and HEAD's Docs/a and docs/b, which git
+// puts in one folder Docs there. A lane that changes the file by HEAD's
+// spelling keeps, its commits and its uncommitted changes alike: the file
+// is tracked, not one of yours.
+#[test]
+fn a_tracked_file_renamed_only_on_homes_disk_keeps() {
+    let top = std::env::var_os("KENNEL_CASE_BLIND").map(PathBuf::from);
+    let top = top.as_deref();
+    for committed in [true, false] {
+        let Some((repo, base, lane)) = case_repo(top) else {
+            return;
+        };
+        let blind = ignores_case(&repo.home);
+        fs::rename(repo.home.join("Readme.md"), repo.home.join("README.md")).unwrap();
+        fs::write(lane.path.join("Readme.md"), "read me now\n").unwrap();
+        if committed {
+            repo.commit(&lane.path, "edit");
+        }
+        match keep(&repo.home, "r", &base, &lane, ALL) {
+            Ok(_) if blind => {
+                assert_eq!(
+                    fs::read(repo.home.join("README.md")).unwrap(),
+                    b"read me now\n"
+                );
+                let status = sh_git(&repo.home, &["status", "--porcelain"]).unwrap();
+                assert_eq!(status.is_empty(), committed, "{status}");
+            }
+            // Elsewhere home has a deleted file and an untracked one.
+            Err(KeepFailed::Blocked(_)) if !blind => {}
+            other => panic!("blind {blind}, committed {committed}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_file_in_a_folder_head_spells_two_ways_keeps() {
+    let top = std::env::var_os("KENNEL_CASE_BLIND").map(PathBuf::from);
+    let top = top.as_deref();
+    for committed in [true, false] {
+        let Some((repo, _, _)) = case_repo(top) else {
+            return;
+        };
+        fs::create_dir_all(repo.home.join("docs")).unwrap();
+        fs::write(repo.home.join("docs/b"), "bee\n").unwrap();
+        let blob = sh_git(&repo.home, &["hash-object", "-w", "docs/b"]).unwrap();
+        let info = format!("100644,{},docs/b", blob.trim());
+        git_ok(&repo.home, &["update-index", "--add", "--cacheinfo", &info]);
+        repo.commit(&repo.home, "docs/b");
+        let tracked = sh_git(&repo.home, &["ls-files"]).unwrap();
+        assert!(tracked.contains("Docs/a\n") && tracked.contains("docs/b\n"));
+        assert_eq!(sh_git(&repo.home, &["status", "--porcelain"]).unwrap(), "");
+        let base = head_commit(&repo.home).unwrap();
+        let lane = repo.lane("docs");
+        make(&repo.home, &base, &pairs(std::slice::from_ref(&lane))).unwrap();
+        fs::write(lane.path.join("docs/b"), "bee two\n").unwrap();
+        if committed {
+            repo.commit(&lane.path, "edit b");
+        }
+        let kept = keep(&repo.home, "r", &base, &lane, ALL).unwrap();
+        assert_eq!(kept.commits, usize::from(committed));
+        assert_eq!(fs::read(repo.home.join("docs/b")).unwrap(), b"bee two\n");
+    }
+}
+
+// A lane whose index git splits (core.splitIndex) keeps its uncommitted
+// changes like any other, and its own index stays as it was: kennel's copy
+// writes no shared index of its own into the lane's git folder, where
+// git's clean-up of old ones could take the lane's.
+#[test]
+fn a_lane_with_a_split_index_keeps_its_changes() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["a"]);
+    let lane = &lanes[0];
+    git_ok(&lane.path, &["config", "core.splitIndex", "true"]);
+    // Every write makes a new shared index, as one that changes a fifth of
+    // the files does.
+    git_ok(&lane.path, &["config", "splitIndex.maxPercentChange", "0"]);
+    git_ok(&lane.path, &["update-index", "--split-index"]);
+    fs::write(lane.path.join("a.txt"), "one\n").unwrap();
+    fs::write(lane.path.join("new.txt"), "new\n").unwrap();
+    git_ok(&lane.path, &["add", "new.txt"]);
+    let staged = sh_git(&lane.path, &["status", "--porcelain"]).unwrap();
+    let git_dir = sh_git(&lane.path, &["rev-parse", "--absolute-git-dir"]).unwrap();
+    let git_dir = PathBuf::from(git_dir.trim());
+    let shared = names_in(&git_dir);
+    assert!(
+        shared.iter().any(|n| n.starts_with("sharedindex.")),
+        "{shared:?}"
+    );
+    let kept = keep(&repo.home, "r", &repo.base, lane, ALL).unwrap();
+    assert_eq!(names_in(&git_dir), shared);
+    assert_eq!((kept.commits, kept.files), (0, 2));
+    assert_eq!(fs::read(repo.home.join("a.txt")).unwrap(), b"one\n");
+    assert_eq!(fs::read(repo.home.join("new.txt")).unwrap(), b"new\n");
+    assert_eq!(
+        sh_git(&lane.path, &["status", "--porcelain"]).unwrap(),
+        staged
+    );
+}
+
+// A rename that changes only the case, made without git mv and left
+// uncommitted. On a disk that ignores case git can't see it, in the lane
+// or in a patch, so the keep says so and changes nothing rather than drop
+// it; elsewhere git sees a delete and a new file, and it keeps. A name the
+// disk spells otherwise only because HEAD spells one folder two ways is
+// no rename.
+#[test]
+fn a_case_rename_git_cant_see_is_said_not_dropped() {
+    let top = std::env::var_os("KENNEL_CASE_BLIND").map(PathBuf::from);
+    let top = top.as_deref();
+    for (from, to) in [("Readme.md", "README.md"), ("Docs", "docs")] {
+        let Some((repo, base, lane)) = case_repo(top) else {
+            return;
+        };
+        let blind = ignores_case(&repo.home);
+        fs::write(lane.path.join("b.txt"), "changed\n").unwrap();
+        fs::rename(lane.path.join(from), lane.path.join(to)).unwrap();
+        let before = picture(&repo.home);
+        match keep(&repo.home, "r", &base, &lane, ALL) {
+            Err(KeepFailed::CaseMoved(name)) if blind => {
+                assert_eq!(name, to);
+                assert_eq!(picture(&repo.home), before);
+                let mark = Race::before_ref("r");
+                assert!(sh_git(&repo.home, &["rev-parse", "--verify", "-q", &mark]).is_none());
+            }
+            Ok(_) if !blind => {
+                let names = names_in(&repo.home);
+                assert!(names.contains(&to.to_string()), "{names:?}");
+                assert!(!names.contains(&from.to_string()), "{names:?}");
+            }
+            other => panic!("blind {blind}, {from}: {other:?}"),
+        }
+    }
+
+    // HEAD's Docs/a and docs/b, one folder Docs on this disk, keep.
+    let Some((repo, _, _)) = case_repo(top) else {
+        return;
+    };
+    fs::create_dir_all(repo.home.join("docs")).unwrap();
+    fs::write(repo.home.join("docs/b"), "bee\n").unwrap();
+    let blob = sh_git(&repo.home, &["hash-object", "-w", "docs/b"]).unwrap();
+    let info = format!("100644,{},docs/b", blob.trim());
+    git_ok(&repo.home, &["update-index", "--add", "--cacheinfo", &info]);
+    repo.commit(&repo.home, "docs/b");
+    let base = head_commit(&repo.home).unwrap();
+    let lane = repo.lane("docs");
+    make(&repo.home, &base, &pairs(std::slice::from_ref(&lane))).unwrap();
+    fs::write(lane.path.join("b.txt"), "changed\n").unwrap();
+    keep(&repo.home, "r", &base, &lane, ALL).unwrap();
+    assert_eq!(fs::read(repo.home.join("b.txt")).unwrap(), b"changed\n");
+}
+
 #[test]
 fn a_case_only_rename_is_found_in_a_patch() {
     let patch = b"diff --git a/Readme.md b/Readme.md\n\

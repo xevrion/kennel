@@ -10,7 +10,7 @@
 //! --force, a branch is deleted only while it still points at the base, and
 //! a keep that can't finish leaves the checkout exactly as it was.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -519,6 +519,11 @@ pub enum KeepFailed {
     // case, which git apply can't do on a disk that ignores case. Committed,
     // the rename keeps. The commits picked before were taken back.
     CaseRenamed(String),
+    // The lane renamed a file or folder to this name, changing only its
+    // case, without git mv, and didn't commit it: on a disk that ignores
+    // case git sees no change, and the keep would drop the rename. Nothing
+    // was kept.
+    CaseMoved(String),
     // The lane merged other work in, and picking its own commits wouldn't
     // bring what the merge did; nothing was kept.
     Merged,
@@ -585,6 +590,11 @@ fn keep_marked(
         true => uncommitted_patch(&lane.path).map_err(KeepFailed::Git)?,
         false => (Vec::new(), Vec::new()),
     };
+    if what.changes
+        && let Some(name) = case_moved(&lane.path).map_err(KeepFailed::Git)?
+    {
+        return Err(KeepFailed::CaseMoved(name));
+    }
     let tip = head_commit(&lane.path)
         .ok_or_else(|| KeepFailed::Git(format!("Can't read {}", lane.branch)))?;
     let picks = match what.commits {
@@ -724,14 +734,18 @@ fn listed(out: &[u8]) -> Result<Vec<String>, String> {
 // track (git refuses to write over an untracked file only when it adds it,
 // and over an ignored one never), or, where home has a folder, the first
 // untracked or ignored file in it, which making that path a file would
-// delete. Each is looked up as home's disk spells it, so a lane that only
-// changes a name's case, on a disk that ignores case, meets the file home
-// tracks under the old spelling.
+// delete. Each is looked up as home's disk spells it, and counts as
+// tracked when HEAD has it by that spelling or by the lane's: on a disk
+// that ignores case the two are one file, and git status is clean when
+// the disk and HEAD spell it differently (a rename in a file manager, or
+// HEAD's Docs/a and docs/b in one folder). What comes back is the disk's
+// spelling, a file HEAD has in neither.
 fn endangered(home: &Path, names: &[String]) -> Result<Option<String>, String> {
     let mut listings = BTreeMap::new();
-    let mut there: Vec<String> = Vec::new();
+    // (home's spelling, the lane's) of each path found.
+    let mut there: Vec<(String, String)> = Vec::new();
     for name in names {
-        let Some(found) = on_disk(home, name, &mut listings) else {
+        let Some((found, theirs)) = on_disk(home, name, &mut listings) else {
             continue;
         };
         if fs::symlink_metadata(home.join(&found)).is_ok_and(|m| m.is_dir()) {
@@ -740,8 +754,8 @@ fn endangered(home: &Path, names: &[String]) -> Result<Option<String>, String> {
             }
             continue;
         }
-        if !there.contains(&found) {
-            there.push(found);
+        if !there.iter().any(|(f, _)| *f == found) {
+            there.push((found, theirs));
         }
     }
     if there.is_empty() {
@@ -752,12 +766,14 @@ fn endangered(home: &Path, names: &[String]) -> Result<Option<String>, String> {
     let mut ls = git::git(home);
     ls.env("GIT_LITERAL_PATHSPECS", "1")
         .args(["ls-tree", "-z", "--name-only", "HEAD", "--"])
-        .args(&there);
+        .args(there.iter().flat_map(|(f, t)| [f, t]));
     let tracked = output(ls)?;
     let tracked: Vec<&[u8]> = tracked.split(|&b| b == 0).collect();
+    let has = |name: &String| tracked.contains(&name.as_bytes());
     Ok(there
         .into_iter()
-        .find(|name| !tracked.contains(&name.as_bytes())))
+        .find(|(found, theirs)| !has(found) && !has(theirs))
+        .map(|(found, _)| found))
 }
 
 // The first file or folder in home's `folder` that home doesn't track,
@@ -783,25 +799,28 @@ fn untracked_in(home: &Path, folder: &str) -> Result<Option<String>, String> {
 }
 
 // `name` (a path from the checkout's top, with /) if home has something
-// there, else the first folder on its way that is a file or a link, spelled
-// as home's disk has it. `listings` keeps the folders read so far.
+// there, else the first folder on its way that is a file or a link: spelled
+// as home's disk has it, and as `name` has it. `listings` keeps the folders
+// read so far.
 fn on_disk(
     home: &Path,
     name: &str,
     listings: &mut BTreeMap<String, Vec<String>>,
-) -> Option<String> {
+) -> Option<(String, String)> {
     let parts: Vec<&str> = name.split('/').collect();
     let mut at = String::new();
+    let mut theirs = String::new();
     for (i, part) in parts.iter().enumerate() {
         let path = joined(&at, part);
         let meta = fs::symlink_metadata(home.join(&path)).ok()?;
         let spelled = spelled(home, &at, part, listings);
         at = joined(&at, &spelled);
+        theirs = joined(&theirs, part);
         if i + 1 < parts.len() && !meta.is_dir() {
-            return Some(at);
+            return Some((at, theirs));
         }
     }
-    Some(at)
+    Some((at, theirs))
 }
 
 fn joined(folder: &str, name: &str) -> String {
@@ -840,6 +859,45 @@ fn spelled(
         (Some(only), None) => only.clone(),
         _ => part.to_string(),
     }
+}
+
+// The first file or folder in `lane` whose name its disk spells otherwise
+// than its index does, and than any path in the index does: one renamed
+// changing only its case without git mv, which git can't see on a disk
+// that ignores case. A disk that doesn't never finds a file by the index's
+// name in another spelling, and a spelling some other path in the index
+// has (HEAD's Docs/a and docs/b, one folder Docs on disk) is no rename.
+fn case_moved(lane: &Path) -> Result<Option<String>, String> {
+    let out = read(lane, &["ls-files", "-z"])?;
+    let mut known: BTreeSet<String> = BTreeSet::new();
+    let mut names: Vec<&str> = Vec::new();
+    for raw in out.split(|&b| b == 0).filter(|raw| !raw.is_empty()) {
+        let Ok(name) = std::str::from_utf8(raw) else {
+            continue;
+        };
+        let mut at = String::new();
+        for part in name.split('/') {
+            at = joined(&at, part);
+            known.insert(at.clone());
+        }
+        names.push(name);
+    }
+    let mut listings = BTreeMap::new();
+    for name in names {
+        if fs::symlink_metadata(lane.join(name)).is_err() {
+            continue;
+        }
+        let mut at = String::new();
+        for part in name.split('/') {
+            let spelled = spelled(lane, &at, part, &mut listings);
+            let theirs = joined(&at, &spelled);
+            if spelled != part && !known.contains(&theirs) {
+                return Ok(Some(theirs));
+            }
+            at = joined(&at, part);
+        }
+    }
+    Ok(None)
 }
 
 // The name a file is renamed to in `patch` when the patch deletes a file
@@ -934,9 +992,14 @@ fn stopped_on(home: &Path) -> Option<String> {
 fn uncommitted_patch(lane: &Path) -> Result<(Vec<u8>, Vec<u8>), String> {
     let (scratch, git_dir) = tempfile_path(lane)?;
     let index = scratch.join("index");
+    // Unsplit: a split index writes shared ones into the lane's git
+    // folder, and the clean-up of old ones that comes with it could take
+    // the one the lane's own index reads.
     let with_index = |args: &[&str]| -> Result<Vec<u8>, String> {
         let mut git = git::git(lane);
-        git.env("GIT_INDEX_FILE", &index).args(args);
+        git.env("GIT_INDEX_FILE", &index)
+            .args(["-c", "core.splitIndex=false"])
+            .args(args);
         output(git)
     };
     let result = (|| {

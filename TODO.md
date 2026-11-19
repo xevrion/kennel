@@ -1764,8 +1764,12 @@ Kept from the original PRD, so new ideas stay small:
       while home has ignored or untracked files in it, committed or not, a
       rename that changes only case (kept when committed; uncommitted,
       refused in its own words on a disk that ignores case and kept on one
-      that doesn't; run on this Mac's disk and on a case-sensitive APFS
-      image through `KENNEL_CASE_BLIND`), a lane whose folder git
+      that doesn't; one made without git mv refused, never dropped; a
+      tracked file home's disk spells otherwise than HEAD, renamed in a
+      file manager or in HEAD's Docs/a and docs/b, kept; run on this
+      Mac's disk and on a case-sensitive APFS image through
+      `KENNEL_CASE_BLIND`), a lane with a split index kept with no
+      shared index written into its git folder, a lane whose folder git
       can't make leaving no branch, tidy never removing work, a sh
       stand-in agent that edits, commits and exits, and a property test of
       random lanes and keeps, 200 cases run once); desktop/src/race.rs

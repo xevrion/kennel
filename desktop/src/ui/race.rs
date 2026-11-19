@@ -421,6 +421,9 @@ pub fn keep_failed_words(failed: &KeepFailed, at: &str, branch: &str) -> String 
         KeepFailed::CaseRenamed(file) => format!(
             "Its uncommitted changes rename a file to {file}, changing only its case, which Git can't carry over on this disk. Commit that in {branch} and keep again. {UNCHANGED}"
         ),
+        KeepFailed::CaseMoved(name) => format!(
+            "It renamed something to {name}, changing only its case, without telling Git, which can't see that on this disk. Rename it with git mv in {branch}, commit, and keep again. {UNCHANGED}"
+        ),
         KeepFailed::Merged => format!(
             "It merged other work in, which picking its commits can't bring. Merge {branch} yourself. {UNCHANGED}"
         ),
@@ -2512,6 +2515,15 @@ mod tests {
         assert!(
             case.ends_with(unchanged) && !case.contains("without tracking"),
             "{case}"
+        );
+        let moved = keep_failed_words(&KeepFailed::CaseMoved("docs".into()), "~/api", "race/x");
+        assert!(
+            moved.contains("docs") && moved.contains("git mv in race/x"),
+            "{moved}"
+        );
+        assert!(
+            moved.ends_with(unchanged) && !moved.contains("without tracking"),
+            "{moved}"
         );
         // Git wouldn't take kennel's commits back: never "nothing changed".
         let stuck = KeepFailed::NotPutBack {
