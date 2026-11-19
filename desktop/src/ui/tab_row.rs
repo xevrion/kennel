@@ -211,6 +211,7 @@ impl Workspace {
                 } else {
                     Menu::new(id, e.position)
                 };
+                let menu = menu.pressed(e.button, e.position);
                 this.open_overlay(Overlay::Menu(menu), window, cx);
             }),
         )
@@ -738,7 +739,8 @@ impl Workspace {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    let menu = Menu::folder(right.clone(), e.position);
+                    let menu =
+                        Menu::folder(right.clone(), e.position).pressed(e.button, e.position);
                     this.open_overlay(Overlay::Menu(menu), window, cx);
                 }),
             )
