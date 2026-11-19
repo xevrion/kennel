@@ -906,3 +906,6 @@ The first release. Everything below is new.
   session only a full search finds is looked for when the tab wakes, off the window's thread.
 - The race compare view finds each lane's transcript off the window's thread, so it no longer
   stutters each time a lane's agent reports.
+- A long diff in the race compare view scrolls smoothly: only the lines in sight are drawn,
+  and the diff is read into lines once, when it arrives. It has a scrollbar, and starts at
+  the top for each file picked.
