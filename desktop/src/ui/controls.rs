@@ -11,10 +11,10 @@ use gpui_kit::*;
 use super::fx::{self, Laid, Rect, SlideKey};
 use super::style::px;
 use super::style::{
-    H_BUTTON, H_BUTTON_MD, H_FOOTER_ACTIONS, H_ICON_BUTTON, H_INPUT, H_KEYCAP, H_SEARCH, H_SECTION,
-    H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_XS, R_LG, R_MD, R_SEGMENT, R_SM, R_XS,
-    S2, S4, S6, S8, S10, S12, S16, SWITCH_H, SWITCH_KNOB, SWITCH_PRESS, SWITCH_W, Type, TypeExt,
-    W_EMPTY_LINE, design, hairline,
+    H_ACCENT_BAR, H_BADGE, H_BUTTON, H_BUTTON_MD, H_FOOTER_ACTIONS, H_ICON_BUTTON, H_INPUT,
+    H_KEYCAP, H_SEARCH, H_SECTION, H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_XS,
+    R_BAR, R_LG, R_MD, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12, S16, SWITCH_H, SWITCH_KNOB,
+    SWITCH_PRESS, SWITCH_W, Type, TypeExt, W_ACCENT_BAR, W_EMPTY_LINE, design, hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::theme::{self, Elevation, Tokens};
@@ -733,10 +733,10 @@ pub fn accent_bar(row_height: f32, t: &Tokens) -> Div {
     div()
         .absolute()
         .left(px(S2))
-        .top(px((row_height - 16.) / 2.))
-        .w(px(3.))
-        .h(px(16.))
-        .rounded(px(2.))
+        .top(px((row_height - H_ACCENT_BAR) / 2.))
+        .w(px(W_ACCENT_BAR))
+        .h(px(H_ACCENT_BAR))
+        .rounded(px(R_BAR))
         .bg(t.marker)
 }
 
@@ -942,7 +942,7 @@ fn badge_face(tone: Tone, t: &Tokens) -> Div {
         .flex()
         .flex_none()
         .items_center()
-        .h(px(18.))
+        .h(px(H_BADGE))
         .px(px(S6))
         .rounded_full()
         .bg(fill)
@@ -1020,14 +1020,14 @@ pub fn progress(fraction: f32, tone: Tone, t: &Tokens) -> Div {
         .flex_none()
         .w_full()
         .h(px(S4))
-        .rounded(px(2.))
+        .rounded(px(R_BAR))
         .bg(t.text_primary.opacity(0.08))
         .overflow_hidden()
         .child(
             div()
                 .h_full()
                 .w(relative(fraction))
-                .rounded(px(2.))
+                .rounded(px(R_BAR))
                 .bg(tone.solid(t)),
         )
 }

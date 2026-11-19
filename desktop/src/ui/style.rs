@@ -96,6 +96,11 @@ pub const S40: f32 = 40.;
 // control around its 6 px thumbs; menus, popovers and toasts; dialogs and the
 // palettes.
 pub const R_XS: f32 = 4.;
+// The ends of thin bars: a progress track and its fill, the list bar.
+pub const R_BAR: f32 = 2.;
+// "You are here" beside a list's row (controls::accent_bar).
+pub const W_ACCENT_BAR: f32 = 3.;
+pub const H_ACCENT_BAR: f32 = 16.;
 pub const R_SM: f32 = 6.;
 pub const R_SEGMENT: f32 = 8.;
 pub const R_MD: f32 = 10.;
@@ -110,6 +115,8 @@ pub const H_INPUT: f32 = 32.;
 pub const H_INPUT_INNER: f32 = H_INPUT - 2.;
 pub const H_SEARCH: f32 = 48.;
 pub const H_KEYCAP: f32 = 18.;
+// A badge is as tall as a keycap, so the two line up side by side.
+pub const H_BADGE: f32 = H_KEYCAP;
 pub const H_SEGMENTED: f32 = 28.;
 pub const H_SEGMENT: f32 = 24.;
 pub const H_TAB_ROW: f32 = 48.;

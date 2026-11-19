@@ -896,3 +896,5 @@ The first release. Everything below is new.
   and screen readers name them; `enter` or `space` moves a lane to the next agent and a
   shift-click to the one before. "Side by side" is the same row as the dialog's other
   switches, and the agent button has the edge of the fields beside it.
+- The frame that shows where a dropped file goes in a pane is drawn on whole pixels, so it
+  stays sharp at an interface size of 125% or 150% like the focus rings.
