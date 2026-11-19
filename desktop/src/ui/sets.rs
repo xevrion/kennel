@@ -416,7 +416,7 @@ impl Workspace {
         let field = input_frame(&t, focused && !failed)
             .when(failed, |el| el.border_color(t.danger))
             .font_family(mono())
-            .child(bare_input(&form.input, 13., 30.));
+            .child(bare_input(&form.input, "Set name", 13., 30.));
         dialog_body(title, None, &t)
             .child(super::forms::prose(
                 &description,

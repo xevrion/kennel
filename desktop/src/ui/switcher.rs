@@ -293,7 +293,7 @@ impl Workspace {
         let count = switcher.matches.len();
         let scroll = switcher.scroll.clone();
         let query = switcher.query.read(cx).value().trim().to_string();
-        let header = search_row(&switcher.query, [], &t);
+        let header = search_row(&switcher.query, "Search tabs", [], &t);
         let body = if count > 0 {
             let list = uniform_list(
                 "switcher",

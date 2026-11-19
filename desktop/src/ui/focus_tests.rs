@@ -1,0 +1,318 @@
+//! Keyboard focus through dialogs and settings, pressed for real in a
+//! window that never reaches a screen (headless.rs). What each test checks
+//! is in docs/design/keyboard-focus.md, "Tests".
+
+use std::time::Duration;
+
+use gpui_kit::{Point, point};
+
+use super::style::px;
+
+use super::confirm::{ConfirmDialog, HOLD};
+use super::headless::Headless;
+use super::keyboard::TabClaim;
+use super::workspace::Overlay;
+use crate::app::Confirm;
+use crate::platform;
+
+fn claim(h: &mut Headless, forward: bool) -> TabClaim {
+    h.read(|this, window, cx| this.tab_claim(forward, window, cx))
+}
+
+fn open_confirm(h: &mut Headless, held: bool) {
+    h.window.update(|this, window, cx| {
+        let dialog = ConfirmDialog::new(Confirm::Quit, &this.kennel);
+        let dialog = if held { dialog.asked() } else { dialog };
+        this.open_overlay(Overlay::Confirm(dialog), window, cx);
+    });
+    h.window.draw();
+}
+
+fn yes_focused(h: &mut Headless) -> Option<bool> {
+    h.read(|this, _, _| match &this.overlay {
+        Some(Overlay::Confirm(dialog)) => Some(dialog.focus_is_yes()),
+        _ => None,
+    })
+}
+
+fn is_open(h: &mut Headless) -> bool {
+    h.read(|this, _, _| this.overlay.is_some())
+}
+
+// Somewhere over the window's middle, away from every button.
+fn nowhere() -> Point<gpui_kit::Pixels> {
+    point(px(4.), px(4.))
+}
+
+#[test]
+fn settings_tab_goes_round_every_control_and_back_again() {
+    let mut h = Headless::new();
+    h.steps("settings");
+    assert_eq!(h.focused(), "field:filter");
+    let forward = h.round("tab", 400);
+    // Round and back to the filter, through controls only, the theme cards
+    // and the list of keys as one stop each, and never behind the sheet.
+    assert!(forward.len() > 20, "{forward:?}");
+    assert_eq!(forward.iter().filter(|f| *f == "themes").count(), 1);
+    assert_eq!(forward.iter().filter(|f| *f == "keys").count(), 1);
+    assert!(!forward.iter().any(|f| f == "nothing"));
+    assert_eq!(h.focused(), "field:filter");
+    assert!(h.inside());
+    // Shift+tab from the filter goes to the page's last control, and tab
+    // from there back to the filter.
+    h.press("shift-tab");
+    assert_eq!(Some(&h.focused()), forward.last());
+    h.press("tab");
+    assert_eq!(h.focused(), "field:filter");
+}
+
+#[test]
+fn shift_tab_goes_the_same_way_back() {
+    for steps in ["new-tab", "picker", "library", "workspaces", "agent-form"] {
+        let mut h = Headless::new();
+        h.steps(steps);
+        // Back from the home round to it, then forward again from the first
+        // control on the way: the same stops the other way round.
+        let back = h.round("shift-tab", 60);
+        assert!(!back.is_empty(), "{steps}");
+        for _ in 0..back.len() {
+            h.press("shift-tab");
+        }
+        let mut forward = vec![h.focused()];
+        for _ in 1..back.len() {
+            h.press("tab");
+            forward.push(h.focused());
+        }
+        forward.reverse();
+        assert_eq!(forward, back, "{steps}");
+    }
+}
+
+#[test]
+fn settings_scrolls_to_the_control_tab_lands_on() {
+    let mut h = Headless::new();
+    h.steps("settings");
+    let top = h.read(|this, _, _| match &this.overlay {
+        Some(Overlay::Settings(page)) => page.scroll.offset().y,
+        _ => px(1.),
+    });
+    assert_eq!(top, px(0.));
+    // Back from the filter is the last control on the page, at its foot.
+    h.press("shift-tab");
+    h.window.draw();
+    let offset = h.read(|this, _, _| match &this.overlay {
+        Some(Overlay::Settings(page)) => page.scroll.offset().y,
+        _ => px(0.),
+    });
+    assert!(offset < px(0.), "{offset:?}");
+}
+
+#[test]
+fn the_folder_field_completes_and_the_task_field_moves_on() {
+    let mut h = Headless::new();
+    h.steps("new-tab");
+    assert_eq!(h.focused(), "field:folder");
+    // The folder field's tab is its own: it completes and keeps the keys.
+    assert_eq!(claim(&mut h, true), TabClaim::Completes);
+    h.press("tab");
+    assert_eq!(h.focused(), "field:folder");
+    // Shift+tab from it goes back, to the dialog's last control.
+    assert_eq!(claim(&mut h, false), TabClaim::None);
+    h.press("shift-tab");
+    assert_eq!(h.focused(), "control:Open");
+    // The task field is reached, and tab there goes on in reading order
+    // to the buttons under it, not back up to the folder field.
+    h.press("shift-tab");
+    h.press("shift-tab");
+    assert_eq!(h.focused(), "field:task");
+    assert_eq!(claim(&mut h, true), TabClaim::None);
+    h.press("tab");
+    assert_eq!(h.focused(), "control:Cancel");
+    h.press("tab");
+    assert_eq!(h.focused(), "control:Open");
+    // And on round to the field again.
+    h.press("tab");
+    assert_eq!(h.focused(), "field:folder");
+    assert!(h.inside());
+}
+
+#[test]
+fn the_pickers_search_field_switches_search_inside_and_shift_tab_leaves() {
+    for (steps, last) in [
+        ("picker", "control:Library"),
+        ("library", "control:Search inside"),
+    ] {
+        let mut h = Headless::new();
+        h.steps(steps);
+        let inside = |h: &mut Headless| {
+            h.read(|this, _, _| match &this.overlay {
+                Some(Overlay::Picker(picker)) => picker.inside,
+                Some(Overlay::Library(library)) => library.inside,
+                _ => panic!("closed"),
+            })
+        };
+        assert_eq!(h.focused(), "field:search");
+        assert_eq!(claim(&mut h, true), TabClaim::Completes);
+        assert!(!inside(&mut h));
+        h.press("tab");
+        assert!(inside(&mut h), "{steps}");
+        assert_eq!(h.focused(), "field:search");
+        h.press("tab");
+        assert!(!inside(&mut h));
+        // Back from the field goes round to the last control, and on from
+        // there comes back to the field.
+        let back = h.round("shift-tab", 40);
+        assert_eq!(
+            back.first().map(String::as_str),
+            Some(last),
+            "{steps}: {back:?}"
+        );
+        assert!(!back.iter().any(|f| f == "nothing"));
+        assert_eq!(h.focused(), "field:search");
+        h.press("shift-tab");
+        h.press("tab");
+        assert_eq!(h.focused(), "field:search");
+    }
+}
+
+#[test]
+fn esc_clears_the_search_before_it_closes_the_picker() {
+    let mut h = Headless::new();
+    h.steps("picker");
+    h.window.simulate_input("api");
+    h.window.draw();
+    h.press("escape");
+    let query = h.read(|this, _, cx| match &this.overlay {
+        Some(Overlay::Picker(picker)) => picker.query(cx),
+        _ => "closed".into(),
+    });
+    assert_eq!(query, "");
+    h.press("escape");
+    assert!(!is_open(&mut h));
+}
+
+#[test]
+fn your_own_question_moves_its_focus_with_tab_and_the_arrows() {
+    let mut h = Headless::new();
+    open_confirm(&mut h, false);
+    // Quit starts on the answer you asked for.
+    assert_eq!(yes_focused(&mut h), Some(true));
+    assert_eq!(claim(&mut h, true), TabClaim::None);
+    let first_is_yes = platform::window::PRIMARY_FIRST;
+    h.press("shift-tab");
+    assert_eq!(yes_focused(&mut h), Some(first_is_yes));
+    h.press("tab");
+    assert_eq!(yes_focused(&mut h), Some(!first_is_yes));
+    h.press("left");
+    assert_eq!(yes_focused(&mut h), Some(first_is_yes));
+    h.press("right");
+    assert_eq!(yes_focused(&mut h), Some(!first_is_yes));
+    // The keys stay on the question itself, never behind it.
+    assert_eq!(h.focused(), "surface");
+    // Esc closes it without an answer.
+    h.press("escape");
+    assert!(!is_open(&mut h));
+}
+
+#[test]
+fn a_held_question_moves_nothing_and_enter_after_tab_says_no() {
+    let mut h = Headless::new();
+    let before = h.focused();
+    open_confirm(&mut h, true);
+    // From outside: on the answer that changes nothing, and held.
+    assert_eq!(yes_focused(&mut h), Some(false));
+    for key in ["tab", "shift-tab", "left", "right"] {
+        h.press(key);
+        assert_eq!(yes_focused(&mut h), Some(false), "{key}");
+    }
+    assert_eq!(claim(&mut h, true), TabClaim::Held);
+    assert_eq!(claim(&mut h, false), TabClaim::Held);
+    // A tab then enter typed into a shell as it came up: no.
+    h.press("tab");
+    h.press("enter");
+    assert!(!is_open(&mut h));
+    assert_eq!(h.focused(), before);
+    // Left alone for the hold, the next key moves it, and each key starts
+    // the hold again.
+    open_confirm(&mut h, true);
+    std::thread::sleep(HOLD + Duration::from_millis(150));
+    h.press("tab");
+    assert_eq!(yes_focused(&mut h), Some(!platform::window::PRIMARY_FIRST));
+    h.press("shift-tab");
+    assert_eq!(yes_focused(&mut h), Some(!platform::window::PRIMARY_FIRST));
+    h.press("escape");
+    assert!(!is_open(&mut h));
+}
+
+#[test]
+fn the_agent_form_gives_the_keys_back_to_the_button_that_opened_it() {
+    let mut h = Headless::new();
+    h.steps("settings");
+    h.tab_to("control:Your own…");
+    h.press("enter");
+    let form = h.read(|this, _, _| matches!(this.overlay, Some(Overlay::Agent(_))));
+    assert!(form);
+    h.press("escape");
+    let settings = h.read(|this, _, _| matches!(this.overlay, Some(Overlay::Settings(_))));
+    assert!(settings);
+    // Once drawn, the keys go on to the control (return_to_opener).
+    h.window.draw();
+    assert_eq!(h.focused(), "control:Your own…");
+    // Esc again closes settings, and the keys go back where they were.
+    h.press("escape");
+    assert!(!is_open(&mut h));
+}
+
+#[test]
+fn closing_a_dialog_gives_the_keys_back() {
+    for steps in [
+        "settings",
+        "new-tab",
+        "picker",
+        "library",
+        "help",
+        "workspaces",
+    ] {
+        let mut h = Headless::new();
+        let before = h.focused();
+        h.steps(steps);
+        assert_ne!(h.focused(), before, "{steps}");
+        h.press("tab");
+        h.press("escape");
+        // A field cleared by the first esc closes on the second.
+        if is_open(&mut h) {
+            h.press("escape");
+        }
+        assert!(!is_open(&mut h), "{steps}");
+        assert_eq!(h.focused(), before, "{steps}");
+    }
+}
+
+#[test]
+fn the_ring_comes_with_the_keyboard_and_goes_with_the_mouse() {
+    let mut h = Headless::new();
+    h.steps("settings");
+    h.press("tab");
+    assert!(h.focused().starts_with("control:"));
+    assert!(h.ring_would_show());
+    h.window.simulate_mouse_move(nowhere());
+    h.window.draw();
+    assert!(!h.ring_would_show());
+    // The keys stay where they were.
+    assert!(h.focused().starts_with("control:"));
+}
+
+#[test]
+fn the_demo_steps_draw_a_ring_in_a_dialog_and_in_settings() {
+    // What a screenshot of the ring is taken with (ui/demo.rs, press=).
+    for (steps, on) in [
+        ("settings,press=tab*2", "control:Done"),
+        ("new-tab,press=shift-tab", "control:Open"),
+    ] {
+        let mut h = Headless::new();
+        h.steps(steps);
+        h.window.draw();
+        assert_eq!(h.focused(), on, "{steps}");
+        assert!(h.ring_would_show(), "{steps}");
+    }
+}

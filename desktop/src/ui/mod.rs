@@ -25,11 +25,15 @@ pub mod demo;
 mod editor_setting;
 mod elsewhere;
 mod filters;
+#[cfg(test)]
+mod focus_tests;
 mod footprint;
 mod forms;
 #[allow(dead_code)]
 mod fx;
 mod hand_off;
+#[cfg(test)]
+mod headless;
 mod help;
 mod inbox;
 mod key_changer;

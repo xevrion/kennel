@@ -968,7 +968,7 @@ impl Workspace {
                 .child(middle(&tilde(root, home), 36))
                 .into_any_element()
         });
-        let header = search_row(&view.query, spinner.into_iter().chain(folder), t);
+        let header = search_row(&view.query, "File", spinner.into_iter().chain(folder), t);
         let query = view.query(cx);
         let count = view.count();
         let list = if count > 0 {

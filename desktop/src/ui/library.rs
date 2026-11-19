@@ -414,7 +414,7 @@ pub struct Library {
     folder: Option<PathBuf>,
     agent: Option<Provider>,
     // Searching what was said instead of titles and folders.
-    inside: bool,
+    pub(super) inside: bool,
     lines: Vec<Line>,
     selected: usize,
     // The session to select again when the list is made again.
@@ -1904,7 +1904,7 @@ impl Workspace {
             .chain(inside)
             .chain(views)
             .chain([agents.into_any_element()]);
-        search_row(&library.query, right, t)
+        search_row(&library.query, "Search sessions", right, t)
     }
 
     // What the page says with nothing to list: why, and what to do next.

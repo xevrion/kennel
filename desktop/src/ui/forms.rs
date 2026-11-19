@@ -302,7 +302,7 @@ impl Workspace {
                 div().flex().flex_col().child(label).child(
                     input_frame(&t, focused)
                         .font_family(mono())
-                        .child(bare_input(input, 13., 30.)),
+                        .child(bare_input(input, name, 13., 30.)),
                 )
             };
         let fields = form.fields.iter().zip(FIELDS).enumerate().map(field);
@@ -372,6 +372,7 @@ impl Workspace {
             .typ(Type::Mono)
             .child(
                 Textarea::new(&form.input)
+                    .aria_label("Environment variables")
                     .appearance(false)
                     .px_0()
                     .py_0()
@@ -391,7 +392,12 @@ impl Workspace {
                         .child("· optional, for the account set above"),
                 ),
             )
-            .child(input_frame(&t, account_focused).child(bare_input(&form.account, 13., 30.)))
+            .child(input_frame(&t, account_focused).child(bare_input(
+                &form.account,
+                "Account name",
+                13.,
+                30.,
+            )))
             .children(form.account_error.clone().map(|err| field_error(err, &t)));
         div()
             .key_context(ENV)

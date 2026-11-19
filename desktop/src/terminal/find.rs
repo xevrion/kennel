@@ -474,12 +474,12 @@ impl TerminalView {
                     .h(px(28.))
                     .px(px(S8))
                     .child(icon(IconName::Search.path(), ICON, t.text_muted))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(bare_input(&find.input, 13., 18.)),
-                    ),
+                    .child(div().flex_1().min_w_0().child(bare_input(
+                        &find.input,
+                        "Find",
+                        13.,
+                        18.,
+                    ))),
             )
             // Wide enough for "no matches", so stepping never moves the
             // buttons, and set against them.

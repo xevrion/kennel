@@ -992,7 +992,7 @@ pub(super) fn rename_input(
         .border_color(t.accent)
         .shadow(focus_glow(t))
         .font_weight(weight)
-        .child(bare_input(input, size, line))
+        .child(bare_input(input, "Name", size, line))
         .into_any_element()
 }
 

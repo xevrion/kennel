@@ -1658,8 +1658,11 @@ impl Workspace {
         let menu = draw_menu(&look, &t, Some((cx, sub_bounds)))
             .when(presence.moving(), |el| el.opacity(presence.opacity()))
             .id("menu")
+            .role(Role::Menu)
+            .aria_label("Menu")
             .key_context(format!("{OVERLAY} {MENU}").as_str())
             .track_focus(&self.overlay_focus)
+            .tab_group()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             // Typing a line's first letter goes to it; enter then acts.
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {

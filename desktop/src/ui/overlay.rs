@@ -121,6 +121,31 @@ impl Kind {
         }
     }
 
+    // What a screen reader calls the dialog, as its title says.
+    fn name(self) -> &'static str {
+        match self {
+            Kind::NewTab => "New tab",
+            Kind::Picker => "Open a session",
+            Kind::Switcher => "Switch tab",
+            Kind::Confirm => "Question",
+            Kind::Help => "Keys",
+            Kind::Menu => "Menu",
+            Kind::Settings => "Settings",
+            Kind::Agent => "Add an agent",
+            Kind::Env => "Environment",
+            Kind::SetName => "Save as a set",
+            Kind::Watch => "Watch for text",
+            Kind::Usage => "Usage",
+            Kind::Inbox => "Inbox",
+            Kind::Library => "Library",
+            Kind::PickUp => "Pick up where you left off",
+            Kind::Who => "Who wrote this?",
+            Kind::Timeline => "Timeline",
+            Kind::Spaces => "Workspaces",
+            Kind::Accounts => "Accounts",
+        }
+    }
+
     fn pace(self) -> Pace {
         match self {
             Kind::Picker
@@ -370,11 +395,22 @@ impl Workspace {
         let room = size.height - top - px(BOTTOM);
         let presence = &self.fx.overlay;
         let root = self.modal_root(kind);
+        // A dialog to a screen reader, named by its title; a question it
+        // has to answer is an alert.
+        let (role, name) = match self.overlay.as_ref().or(self.leaving.as_ref()) {
+            Some(Overlay::Confirm(dialog)) => (Role::AlertDialog, dialog.title(&self.kennel)),
+            _ => (Role::Dialog, kind.name().to_string()),
+        };
         let dialog = modal_surface(&t)
             .id("dialog")
+            .role(role)
+            .aria_label(name)
             .when(live, |el| {
+                // Its stops together, in the order they are drawn, which is
+                // reading order (keyboard.rs, tab_within).
                 el.key_context(context.as_str())
                     .track_focus(&root)
+                    .tab_group()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             })
             .flex_none()
@@ -414,6 +450,7 @@ impl Workspace {
 // the palette shows on the right (a spinner, the search's scope).
 pub(super) fn search_row(
     query: &Entity<InputState>,
+    label: &str,
     right: impl IntoIterator<Item = AnyElement>,
     t: &Tokens,
 ) -> Div {
@@ -428,7 +465,7 @@ pub(super) fn search_row(
         .child(icon(IconName::Search.path(), SEARCH_ICON, t.text_muted))
         .child(div().flex_1().min_w_0().child({
             let (size, line, _) = Type::Search.metrics();
-            bare_input(query, size, line)
+            bare_input(query, label, size, line)
         }))
         .child(
             div()

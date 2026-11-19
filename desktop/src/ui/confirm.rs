@@ -6,7 +6,7 @@ use kennel::paths::{folder_name, tilde};
 use kennel::sessions::LIVE;
 use kennel::text::fit;
 
-use super::controls::{Kind, Size, focus_ring, key_button, key_button_with};
+use super::controls::{Kind, Size, focus_ring, key_button_with};
 use super::forms::{dialog_body, dialog_footer, prose};
 use super::marks::Shape;
 use super::style::px;
@@ -182,6 +182,11 @@ impl ConfirmDialog {
             self.yes_focused = lands_on_yes(false, platform::window::PRIMARY_FIRST);
             true
         }
+    }
+
+    // What a screen reader calls the question: its title.
+    pub fn title(&self, kennel: &Kennel) -> String {
+        self.wording(kennel).title
     }
 
     fn wording(&self, kennel: &Kennel) -> Wording {
@@ -384,6 +389,32 @@ fn busy_and_running(kennel: &Kennel, ids: &[u64]) -> (usize, usize) {
     (busy, tabs.iter().filter(|t| t.awake()).count())
 }
 
+// How the two answers look. The one enter gives is drawn strong: yes in
+// its solid danger face, or no as the primary button while yes goes soft.
+// The ring is on it too once the keyboard is in use, and on neither for the
+// mouse, as focus_visible does for every other control.
+#[derive(Debug, PartialEq, Eq)]
+struct Faces {
+    no: Kind,
+    yes_strong: bool,
+    // Which answer the ring is on, yes when true.
+    ring: Option<bool>,
+}
+
+impl Faces {
+    fn of(yes_focused: bool, keyboard: bool) -> Faces {
+        Faces {
+            no: if yes_focused {
+                Kind::Ghost
+            } else {
+                Kind::Primary
+            },
+            yes_strong: yes_focused,
+            ring: keyboard.then_some(yes_focused),
+        }
+    }
+}
+
 // Closing several tabs leaves a toast whose undo opens them all again.
 const UNDO: &str = "Undo on the toast that follows brings the tabs back.";
 
@@ -465,9 +496,14 @@ impl Workspace {
         // The dialog moves its own focus between the answers (yes_focused)
         // and enter answers from it, so neither button takes the keys
         // itself: two of them would show two rings and press the other.
-        let no = key_button("confirm-no", copy.no, "n", Kind::Ghost, &t)
+        // The answer enter gives wears the strong face whether or not a key
+        // was pressed; the ring joins it only for the keyboard.
+        let faces = Faces::of(yes_focused, window.last_input_was_keyboard());
+        let no = key_button_with("confirm-no", copy.no, "n", faces.no, Size::Lg, false, &t)
             .tab_stop(false)
-            .when(!yes_focused, |el| el.child(focus_ring(R_SM, &t)))
+            .when(faces.ring == Some(false), |el| {
+                el.child(focus_ring(R_SM, &t))
+            })
             .on_click(cx.listener(|this, _, window, cx| this.choose(false, window, cx)));
         let yes = key_button_with(
             "confirm-yes",
@@ -475,11 +511,13 @@ impl Workspace {
             "y",
             Kind::Danger,
             Size::Lg,
-            yes_focused,
+            faces.yes_strong,
             &t,
         )
         .tab_stop(false)
-        .when(yes_focused, |el| el.child(focus_ring(R_SM, &t)))
+        .when(faces.ring == Some(true), |el| {
+            el.child(focus_ring(R_SM, &t))
+        })
         .on_click(cx.listener(|this, _, window, cx| this.choose(true, window, cx)));
         // Every line as written, blank ones too, scrolled when long, with
         // its size under it and a word when some of it is out of sight. That
@@ -778,6 +816,30 @@ mod tests {
         assert_eq!(size_of("x"), "1 line, 1 byte");
         assert_eq!(size_of("fix\nthe typo"), "2 lines, 12 bytes");
         assert_eq!(size_of(&"a\n".repeat(2048)), "2049 lines, 4 KB");
+    }
+
+    #[test]
+    fn the_answer_enter_gives_wears_the_strong_face_and_the_ring_waits_for_a_key() {
+        use super::super::controls::Kind;
+        use super::Faces;
+        // On yes: yes solid, no a ghost; on no: no the primary, yes soft.
+        assert_eq!(Faces::of(true, false).no, Kind::Ghost);
+        assert!(Faces::of(true, false).yes_strong);
+        assert_eq!(Faces::of(false, false).no, Kind::Primary);
+        assert!(!Faces::of(false, false).yes_strong);
+        // No ring for the mouse, and with the keyboard on the focused one.
+        assert_eq!(Faces::of(true, false).ring, None);
+        assert_eq!(Faces::of(true, true).ring, Some(true));
+        assert_eq!(Faces::of(false, true).ring, Some(false));
+        // Whichever side a system draws yes on, a move toward it puts the
+        // strong face there, since the face follows the focus, not the place.
+        for primary_first in [false, true] {
+            for toward_first in [false, true] {
+                let yes = lands_on_yes(toward_first, primary_first);
+                assert_eq!(Faces::of(yes, false).yes_strong, yes);
+                assert_eq!(Faces::of(yes, false).no == Kind::Primary, !yes);
+            }
+        }
     }
 
     #[test]

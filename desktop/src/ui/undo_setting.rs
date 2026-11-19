@@ -69,7 +69,12 @@ impl Workspace {
                 input_frame(t, focused)
                     .w_full()
                     .font_family(mono())
-                    .child(bare_input(&field.input, 12., 16.)),
+                    .child(bare_input(
+                        &field.input,
+                        "Folders undo leaves out",
+                        12.,
+                        16.,
+                    )),
             )
             .into_any_element()
     }

@@ -6,6 +6,8 @@
 //! on and esc goes back. When an overlay closes, the keys go back to where
 //! they were before it opened.
 
+use std::mem::{Discriminant, discriminant};
+
 use gpui_kit::*;
 
 use super::quicklook::CloseLook;
@@ -15,7 +17,108 @@ use crate::actions::{CONTROL, FocusControls, LeaveControl, NextControl, PrevCont
 // More than any surface has, so going round always ends.
 const MOST_STOPS: usize = 512;
 
+// Who takes tab before it goes on to the next control. One rule holds
+// everywhere (tab and shift+tab go round the open surface's controls in
+// reading order), and these are the only exceptions, checked in this order.
+// docs/design/keyboard-focus.md has why each is there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TabClaim {
+    // Goes on to the next control.
+    None,
+    // A question asked from outside, still held: tab moves nothing, so a
+    // tab and enter typed into a shell as it came up can't answer it.
+    Held,
+    // A field whose own key tab is, in its hints and the key sheet: the new
+    // tab dialog's folder field completes, the picker's and the library's
+    // search fields switch "search inside". Forward only; shift+tab from
+    // them always goes back, so every control is still reached.
+    Completes,
+}
+
+// The control a dialog was opened from, inside another dialog: which kind
+// of dialog, and how many tabs from that dialog's home the control is. Its
+// own focus handle goes with it while the second dialog is up, since the
+// first isn't drawn then, so it is found again by its place in the order.
+pub(super) struct Opener {
+    surface: Discriminant<Overlay>,
+    steps: usize,
+}
+
+// That dialog is back: once it has been drawn, the keys go `steps` tabs on
+// from its home.
+pub(super) struct Returning {
+    steps: usize,
+    drawn: bool,
+}
+
 impl Workspace {
+    // Tab or shift+tab, wherever the keys are: every binding of tab comes
+    // here (Complete and Back in a dialog's field, NextControl and
+    // PrevControl on a control, Next and Prev in a confirm).
+    pub(super) fn tab_key(
+        &mut self,
+        forward: bool,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        match self.tab_claim(forward, window, cx) {
+            TabClaim::Held => return,
+            TabClaim::Completes => return self.complete_field(window, cx),
+            TabClaim::None => {}
+        }
+        match &mut self.overlay {
+            // The confirm moves its own focus between its two answers
+            // (confirm.rs), which are no tab stops.
+            Some(Overlay::Confirm(dialog)) => {
+                let moved = match forward {
+                    true => dialog.focus_last(),
+                    false => dialog.focus_first(),
+                };
+                if moved {
+                    cx.notify();
+                }
+            }
+            Some(Overlay::Settings(_)) => self.settings_tab(forward, window, cx),
+            Some(_) => self.tab_within(forward, window, cx),
+            // The inline rename has nothing else to go to.
+            None if self.rename.is_some() => {}
+            None => self.tab_within(forward, window, cx),
+        }
+    }
+
+    // The one list of who takes tab before the next control does.
+    pub(super) fn tab_claim(&self, forward: bool, window: &Window, cx: &App) -> TabClaim {
+        match &self.overlay {
+            Some(Overlay::Confirm(dialog)) if !dialog.settled() => TabClaim::Held,
+            _ if !forward => TabClaim::None,
+            Some(Overlay::Picker(picker)) if picker.query.focus_handle(cx).is_focused(window) => {
+                TabClaim::Completes
+            }
+            Some(Overlay::Library(library))
+                if library.query.focus_handle(cx).is_focused(window) =>
+            {
+                TabClaim::Completes
+            }
+            Some(Overlay::NewTab(dialog)) if dialog.completes_on_tab(window, cx) => {
+                TabClaim::Completes
+            }
+            _ => TabClaim::None,
+        }
+    }
+
+    // What a field that claims tab does with it.
+    fn complete_field(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        match &mut self.overlay {
+            Some(Overlay::Picker(_)) => self.toggle_inside(window, cx),
+            Some(Overlay::Library(_)) => self.library_inside(window, cx),
+            Some(Overlay::NewTab(dialog)) => {
+                dialog.complete(&self.kennel.home, window, cx);
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
     // Tab and shift+tab. In an overlay the keys stay inside it, wrapping at
     // its ends; elsewhere they go through the window's controls.
     pub(super) fn tab_within(&mut self, forward: bool, window: &mut Window, cx: &mut App) {
@@ -71,7 +174,8 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         // A confirm's keys are its own: tab, left and right move between
-        // its answers and enter gives the one it marks.
+        // its answers and enter gives the one it marks. In other dialogs it
+        // goes on to the next control, never doing a field's own tab.
         if let Some(Overlay::Confirm(_)) = &self.overlay {
             return;
         }
@@ -97,7 +201,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        self.tab_within(true, window, cx);
+        self.tab_key(true, window, cx);
     }
 
     pub(super) fn prev_control(
@@ -106,7 +210,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        self.tab_within(false, window, cx);
+        self.tab_key(false, window, cx);
     }
 
     // Esc on a control: in a dialog or the image viewer, what esc does
@@ -123,6 +227,86 @@ impl Workspace {
             self.close_look(&CloseLook, window, cx);
         } else {
             self.focus_active(window, cx);
+        }
+    }
+
+    // `next` is opening. Over another kind of dialog, it remembers the
+    // control there that had the keys; back to the dialog it was opened
+    // from, the keys go to that control again (return_to_opener).
+    pub(super) fn note_opener(&mut self, next: &Overlay, window: &mut Window, cx: &mut App) {
+        let next = discriminant(next);
+        if let Some(opener) = self.opened_from.take_if(|opener| opener.surface == next) {
+            self.returning = Some(Returning {
+                steps: opener.steps,
+                drawn: false,
+            });
+            return;
+        }
+        let Some(open) = &self.overlay else {
+            self.opened_from = None;
+            return;
+        };
+        let surface = discriminant(open);
+        if surface != next {
+            let steps = self.steps_from_home(window, cx);
+            self.opened_from = Some(Opener { surface, steps });
+        }
+    }
+
+    // How many tabs from the open dialog's home the keys are, by going
+    // round from there; 0 when they are on the home or nowhere in it.
+    fn steps_from_home(&mut self, window: &mut Window, cx: &mut App) -> usize {
+        let Some(open) = &self.overlay else {
+            return 0;
+        };
+        let home = self.overlay_home(open, cx);
+        let Some(now) = window.focused(cx) else {
+            return 0;
+        };
+        if now == home {
+            return 0;
+        }
+        window.focus(&home, cx);
+        let mut steps = 0;
+        for step in 1..MOST_STOPS {
+            self.tab_within(true, window, cx);
+            match window.focused(cx) {
+                Some(f) if f == now => {
+                    steps = step;
+                    break;
+                }
+                Some(f) if f == home => break,
+                None => break,
+                _ => {}
+            }
+        }
+        window.focus(&now, cx);
+        steps
+    }
+
+    // In render: the dialog that came back has been drawn once, so its
+    // controls are in the tab order and the keys can go on to the opener.
+    pub(super) fn return_to_opener(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(returning) = &mut self.returning else {
+            return;
+        };
+        if !returning.drawn {
+            returning.drawn = true;
+            window.request_animation_frame();
+            return;
+        }
+        let steps = returning.steps;
+        self.returning = None;
+        let Some(open) = &self.overlay else {
+            return;
+        };
+        let home = self.overlay_home(open, cx);
+        window.focus(&home, cx);
+        for _ in 0..steps {
+            self.tab_within(true, window, cx);
+        }
+        if let Some(Overlay::Settings(page)) = &self.overlay {
+            page.reveal_focused(window);
         }
     }
 

@@ -620,13 +620,9 @@ impl Workspace {
         self.move_selection(1, cx);
     }
 
-    // Shift+tab: back a control, or in settings back through the page.
+    // Shift+tab in a dialog's field (keyboard.rs, tab_key).
     pub(super) fn back(&mut self, _: &Back, window: &mut Window, cx: &mut Context<Workspace>) {
-        match &self.overlay {
-            Some(Overlay::Settings(_)) => self.settings_tab(false, window, cx),
-            Some(_) => self.tab_within(false, window, cx),
-            None => {}
-        }
+        self.tab_key(false, window, cx);
     }
 
     pub(super) fn page_up(&mut self, _: &PageUp, _: &mut Window, cx: &mut Context<Workspace>) {
@@ -664,23 +660,15 @@ impl Workspace {
         cx.notify();
     }
 
+    // Tab in a dialog's field: the field's own tab where it has one, else
+    // on to the next control (keyboard.rs, tab_key).
     pub(super) fn complete(
         &mut self,
         _: &Complete,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        match &mut self.overlay {
-            Some(Overlay::Picker(_)) => return self.toggle_inside(window, cx),
-            Some(Overlay::Library(_)) => return self.library_inside(window, cx),
-            Some(Overlay::NewTab(dialog)) => dialog.complete(&self.kennel.home, window, cx),
-            Some(Overlay::Settings(_)) => return self.settings_tab(true, window, cx),
-            // In every other dialog tab goes on to the next control. The
-            // inline rename has no other.
-            Some(_) => return self.tab_within(true, window, cx),
-            None => return,
-        }
-        cx.notify();
+        self.tab_key(true, window, cx);
     }
 
     pub(super) fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -785,9 +773,9 @@ impl Workspace {
     }
 
     // Left: the confirm's button drawn first, or out of a menu's submenu.
-    pub(super) fn prev(&mut self, _: &Prev, _: &mut Window, cx: &mut Context<Workspace>) {
+    pub(super) fn prev(&mut self, _: &Prev, window: &mut Window, cx: &mut Context<Workspace>) {
         let changed = match &mut self.overlay {
-            Some(Overlay::Confirm(dialog)) => dialog.focus_first(),
+            Some(Overlay::Confirm(_)) => return self.tab_key(false, window, cx),
             Some(Overlay::Menu(menu)) => menu.close_sub(),
             _ => false,
         };
@@ -797,9 +785,9 @@ impl Workspace {
     }
 
     // Right: the confirm's button drawn last, or into "move to" in a menu.
-    pub(super) fn next(&mut self, _: &Next, _: &mut Window, cx: &mut Context<Workspace>) {
+    pub(super) fn next(&mut self, _: &Next, window: &mut Window, cx: &mut Context<Workspace>) {
         let changed = match &mut self.overlay {
-            Some(Overlay::Confirm(dialog)) => dialog.focus_last(),
+            Some(Overlay::Confirm(_)) => return self.tab_key(true, window, cx),
             Some(Overlay::Menu(menu)) => menu.open_sub_on_key(&self.kennel, &self.branches),
             _ => false,
         };

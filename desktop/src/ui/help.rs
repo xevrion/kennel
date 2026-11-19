@@ -593,7 +593,7 @@ impl Workspace {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(bare_input(&filter, 13., 24.)),
+                    .child(bare_input(&filter, "Filter keys", 13., 24.)),
             );
         // One meaning per key: esc clears a filter before it closes, and
         // enter shows only while there is a line for it to run. Hidden, it
