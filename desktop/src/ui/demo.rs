@@ -76,11 +76,7 @@ impl Workspace {
                     dialog.set_text(arg.to_string(), window, cx);
                 }
             }
-            "complete" => {
-                if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
-                    dialog.complete(&self.kennel.home, window, cx);
-                }
-            }
+            "complete" => self.complete_new_tab(window, cx),
             "worktree" => {
                 if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
                     dialog.toggle_worktree(window, cx);

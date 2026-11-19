@@ -914,3 +914,6 @@ The first release. Everything below is new.
 - A long sidebar builds only the rows near what shows, so a window with many tabs draws as
   quickly as one with a few. The active tab, a row being renamed or dragged and the folder a
   drag would drop into are always there.
+- Pressing tab in the new tab dialog's folder field never freezes the dialog: the folder is
+  read off the window's thread, and only names that match are looked at, so a big folder,
+  a network mount or a disk asleep no longer holds it up. A link to a folder still completes.

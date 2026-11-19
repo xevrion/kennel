@@ -84,6 +84,9 @@ pub struct NewTab {
     // next one is in.
     repo: Option<(String, Option<Repo>)>,
     looking: bool,
+    // Tab's folder completion reads the folder typed off the UI thread for
+    // the same reason; a second tab waits for the first answer.
+    completing: bool,
     // What git or the branch check said, kept with the branch it was for.
     refused: Option<(String, String)>,
     // While git makes the worktree, enter does nothing more.
@@ -270,6 +273,7 @@ impl NewTab {
             branch,
             repo: None,
             looking: false,
+            completing: false,
             refused: None,
             making: false,
             task: super::task::input(window, cx),
@@ -629,14 +633,16 @@ impl NewTab {
         self.more_open(window, cx) || self.input.focus_handle(cx).is_focused(window)
     }
 
-    pub fn complete(&mut self, home: &Path, window: &mut Window, cx: &mut App) {
+    // What tab does in the dialog. Completing a folder from the disk is
+    // left to Workspace::complete_folder: this gives the text to complete.
+    pub fn complete(&mut self, window: &mut Window, cx: &mut App) -> Option<String> {
         // Tab in "More agents" goes back to the folder field.
         if self.close_more(window, cx) {
-            return;
+            return None;
         }
         if self.listed(cx).is_some() {
             self.take(self.selected, window, cx);
-            return;
+            return None;
         }
         let text = self.text(cx);
         if self.offers_recent(cx) {
@@ -648,10 +654,30 @@ impl NewTab {
                 sets: self.sets.clone(),
             });
             self.selected = 0;
+            return None;
+        }
+        if self.completing {
+            return None;
+        }
+        self.completing = true;
+        Some(text)
+    }
+
+    // The disk's answer for `text`: the folder field completed as far as
+    // the folders in it agree, and the ones it could still be listed. Not
+    // when the field changed while the folder was read.
+    pub fn completed(
+        &mut self,
+        text: String,
+        (completed, names): (Option<String>, Vec<String>),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.completing = false;
+        if self.text(cx) != text {
             return;
         }
         let sets = matching_sets(&self.sets, &text);
-        let (completed, names) = paths::complete_dir(&text, home);
         let text = completed.unwrap_or(text);
         self.set_text(text.clone(), window, cx);
         self.listed = Some(Listed {
@@ -1218,6 +1244,37 @@ impl Workspace {
     // Starts looking for the checkout the folder text is in when the text
     // has changed since the last answer and no lookup is running. A text
     // typed meanwhile gets its own lookup once this one is back.
+    // Tab in the new tab dialog. The folder typed is read off the UI
+    // thread: a big folder, a network mount or a disk asleep can take a
+    // while to list.
+    pub(super) fn complete_new_tab(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(Overlay::NewTab(dialog)) = &mut self.overlay else {
+            return;
+        };
+        let Some(text) = dialog.complete(window, cx) else {
+            return;
+        };
+        let home = self.kennel.home.clone();
+        let opened = self.opened;
+        cx.spawn_in(window, async move |this, cx| {
+            let asked = text.clone();
+            let found = cx
+                .background_spawn(async move { paths::complete_dir(&asked, &home) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                // Not for a dialog closed, or closed and opened again.
+                if this.opened != opened {
+                    return;
+                }
+                if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                    dialog.completed(text, found, window, cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn look_for_repo(&mut self, cx: &mut Context<Workspace>) {
         let Some(Overlay::NewTab(dialog)) = &mut self.overlay else {
             return;

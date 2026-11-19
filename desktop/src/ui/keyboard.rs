@@ -116,8 +116,8 @@ impl Workspace {
         match &mut self.overlay {
             Some(Overlay::Picker(_)) => self.toggle_inside(window, cx),
             Some(Overlay::Library(_)) => self.library_inside(window, cx),
-            Some(Overlay::NewTab(dialog)) => {
-                dialog.complete(&self.kennel.home, window, cx);
+            Some(Overlay::NewTab(_)) => {
+                self.complete_new_tab(window, cx);
                 cx.notify();
             }
             _ => {}
