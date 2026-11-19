@@ -911,3 +911,6 @@ The first release. Everything below is new.
   the top for each file picked.
 - The timeline draws only the moments in sight, so a folder with hundreds of copies opens and
   moves as quickly as one with a few, and it opens scrolled to the copy picked.
+- A long sidebar builds only the rows near what shows, so a window with many tabs draws as
+  quickly as one with a few. The active tab, a row being renamed or dragged and the folder a
+  drag would drop into are always there.

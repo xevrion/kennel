@@ -21,6 +21,7 @@ use super::style::{
     H_FOLDER_ROW, H_PANE_HEADER, H_TAB_ROW, ICON, ICON_SM, R_SM, S2, S4, S6, S8, S12, Type,
     TypeExt, design, hairline,
 };
+use super::tab_row::Renaming;
 use super::theme::{self, Elevation, MONO_12, Tokens, UI_12};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{LIST, Quit};
@@ -349,6 +350,19 @@ impl SidebarState {
                 below + usize::from(from >= bottom - px(1.)),
             )
         })
+    }
+
+    // The part of the list worth building rows for, in the list's own
+    // coordinates: what shows, and a screenful above and below so a scroll
+    // never finds a gap. None, for all of it, until the list is laid out
+    // and while it fits.
+    fn built_window(&self) -> Option<(Pixels, Pixels)> {
+        let height = self.scroll.bounds().size.height;
+        if height <= px(0.) || self.scroll.max_offset().y <= px(0.) {
+            return None;
+        }
+        let top = -self.scroll.offset().y;
+        Some((top - height, top + height + height))
     }
 
     // Scrolls just enough to bring `row` a cue's height inside the visible
@@ -1038,12 +1052,35 @@ impl Workspace {
         // The folder a dragged tab would drop into is drawn over the tab,
         // which covers its header otherwise: the tab goes in under it.
         let mut target = None;
+        // Rows far out of sight aren't built: a long list costs a frame what
+        // a screenful does. The active tab, the folder a drag would drop
+        // into and a row being renamed, whose input has the keys, always are.
+        let window = self.sidebar.built_window();
+        let renaming = self.rename.as_ref().map(|r| &r.target);
+        let dragged = self.sidebar.drag.as_ref();
         for placed in &rows {
             let key = self.key(placed.row);
             let (offset, opacity) = self.motion.rows.at(&key);
             // A row coming out from under its folder's header shows only
             // below the header: its top is cut off until it is clear.
             let drawn = placed.top + px(offset);
+            let kept = match placed.row {
+                Row::Folder(f) => {
+                    let id = self.kennel.folders[f].id.as_str();
+                    into == Some(id)
+                        || matches!(renaming, Some(Renaming::Folder(r)) if r == id)
+                        || dragged.is_some_and(|d| matches!(&d.what, Dragged::Folder(r) if r == id))
+                }
+                Row::Tab(i) => {
+                    let id = self.kennel.tabs[i].id;
+                    i == self.kennel.active
+                        || matches!(renaming, Some(Renaming::Tab(r) | Renaming::Note(r)) if *r == id)
+                        || dragged.is_some_and(|d| d.tabs.contains(&id))
+                }
+            };
+            if !kept && window.is_some_and(|window| !in_window(drawn, placed.height, window)) {
+                continue;
+            }
             let cut = self.motion.rows.clip(&key, FOLDER_ROW).map_or(0., |clip| {
                 motion::cut(design(drawn), design(placed.height), clip)
             });
@@ -1557,15 +1594,33 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
         }))
 }
 
+// Whether a row drawn from `top`, `height` tall, reaches into `window`.
+fn in_window(top: Pixels, height: Pixels, (from, to): (Pixels, Pixels)) -> bool {
+    top + height > from && top < to
+}
+
 #[cfg(test)]
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
         DEFAULT_WIDTH, HEADER_BUTTON, HeaderFit, HeaderRoom, LIGHTS_SHRINK, MAX_WIDTH, MIN_WIDTH,
-        S6, count_room, header_fit, start_room, word_room,
+        S6, count_room, header_fit, in_window, px, start_room, word_room,
     };
     use crate::prefs::INTERFACE_SIZES;
     use crate::ui::inbox::inbox_button_width;
+
+    // A row is built when any of it reaches into the window, and not when
+    // it ends at its top or starts at its bottom.
+    #[test]
+    fn rows_are_built_only_where_they_reach_the_window() {
+        let window = (px(100.), px(300.));
+        assert!(in_window(px(150.), px(40.), window));
+        assert!(in_window(px(80.), px(40.), window));
+        assert!(in_window(px(290.), px(40.), window));
+        assert!(!in_window(px(60.), px(40.), window));
+        assert!(!in_window(px(300.), px(40.), window));
+        assert!(!in_window(px(-500.), px(40.), window));
+    }
 
     // The Mac's lights take 80 window pixels, so more design pixels the
     // smaller the interface is.
