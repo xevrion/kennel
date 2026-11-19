@@ -195,9 +195,12 @@ pub fn scroll_bars(cx: &App) -> ScrollBars {
 
 // A double click on the header does what the user picked for title bars
 // in System Settings: zoom, minimize or nothing.
-pub fn double_click_title(window: &Window) {
+pub fn double_click_title(window: &Window, _: Point<Pixels>) {
     window.titlebar_double_click();
 }
+
+// GPUI reads the Mac's setting itself (titlebar_double_click).
+pub fn read_title_clicks(_: &App) {}
 
 // The kennel menu: about, settings, the system's services, hide and quit.
 // Settings and quit run kennel's own actions, so they show the keys

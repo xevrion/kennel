@@ -292,8 +292,11 @@ pub use imp::clipboard;
 // - `title_inset(window)`: the room at the header's left that the system's
 //   own window buttons take, in window pixels (the Mac's traffic lights,
 //   which sit in kennel's header). Zero where they are elsewhere.
-// - `double_click_title(window)`: what a double click on the header's
-//   empty part does, as one on the system's title bar would.
+// - `double_click_title(window, position)`: what a double click on the
+//   header's empty part does, as one on the system's title bar would.
+// - `read_title_clicks(cx)`: reads, off the main thread, the desktop's
+//   setting for that where GPUI doesn't (GNOME's, through the settings
+//   portal). Nothing elsewhere.
 // - `frame(window, FrameLook, content)`: the window's content inside the
 //   frame kennel draws where the compositor asks it to (client_frame.rs),
 //   or as it is where the system draws one.
@@ -400,6 +403,35 @@ pub fn show_folder(system: System) -> Option<&'static str> {
 
 // What the menu line that shows a file in its folder says. Linux's file
 // managers differ by desktop, so there it says what it does.
+// What a double click on kennel's own title bar does, from GNOME's
+// org.gnome.desktop.wm.preferences action-double-click-titlebar where the
+// desktop says (Linux), else a zoom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // Only Linux reads the setting.
+pub enum TitleClick {
+    Zoom,
+    Minimize,
+    // The compositor's window menu, at the pointer.
+    Menu,
+    Nothing,
+}
+
+// GNOME's names for it. Lowering and shading a window are beyond what a
+// window can ask its compositor, so those do nothing, like "none" and a
+// name kennel doesn't know; GPUI maximizes both ways at once.
+#[allow(dead_code)] // Only Linux reads the setting.
+pub fn title_click(setting: Option<&str>) -> TitleClick {
+    match setting {
+        None => TitleClick::Zoom,
+        Some("toggle-maximize" | "toggle-maximize-horizontally" | "toggle-maximize-vertically") => {
+            TitleClick::Zoom
+        }
+        Some("minimize") => TitleClick::Minimize,
+        Some("menu") => TitleClick::Menu,
+        Some(_) => TitleClick::Nothing,
+    }
+}
+
 // When scroll bars show, as the system's own lists do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(dead_code)] // Each system names only its own.
@@ -413,6 +445,7 @@ pub enum ScrollBars {
 
 impl ScrollBars {
     // The Mac's and Windows' one setting: hide them when idle, or don't.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub fn from_auto_hide(auto_hide: bool) -> ScrollBars {
         if auto_hide {
             ScrollBars::Scrolling
@@ -1635,6 +1668,21 @@ mod tests {
         assert_eq!(show_folder(System::Mac), Some("Show in Finder"));
         assert_eq!(show_folder(System::Windows), Some("Open in File Explorer"));
         assert_eq!(show_folder(System::Linux), None);
+    }
+
+    #[test]
+    fn a_title_bar_double_click_does_what_gnome_is_set_to() {
+        assert_eq!(title_click(None), TitleClick::Zoom);
+        assert_eq!(title_click(Some("toggle-maximize")), TitleClick::Zoom);
+        assert_eq!(
+            title_click(Some("toggle-maximize-vertically")),
+            TitleClick::Zoom
+        );
+        assert_eq!(title_click(Some("minimize")), TitleClick::Minimize);
+        assert_eq!(title_click(Some("menu")), TitleClick::Menu);
+        assert_eq!(title_click(Some("none")), TitleClick::Nothing);
+        assert_eq!(title_click(Some("lower")), TitleClick::Nothing);
+        assert_eq!(title_click(Some("toggle-shade")), TitleClick::Nothing);
     }
 
     #[test]

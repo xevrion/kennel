@@ -160,7 +160,10 @@ pub fn margins(_: &Window) -> Edges<Pixels> {
 
 // Windows takes a press in a drag area as one on the caption, double
 // clicks included, and maximizes or restores by itself.
-pub fn double_click_title(_: &Window) {}
+pub fn double_click_title(_: &Window, _: Point<Pixels>) {}
+
+// Windows does what it does with a double click on its caption itself.
+pub fn read_title_clicks(_: &App) {}
 
 // Settings › Accessibility › Visual effects › "Always show scrollbars"
 // (Windows 10's "Automatically hide scroll bars", off) keeps them up.

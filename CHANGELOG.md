@@ -44,6 +44,9 @@ The first release. Everything below is new.
 - On a Mac, a right click on kennel's icon in the Dock lists the tabs waiting on you and the
   ones that finished, and has a new tab, plan usage and the mini window, as the menu bar
   item's menu does.
+- On GNOME a double click on kennel's own title bar does what "Double-click" in the desktop's
+  window settings says (maximize, minimize, the window menu or nothing), instead of always
+  maximizing.
 - A key for full screen: `alt+shift+enter` (`ctrl+cmd+f` on a Mac, `shift+f11` on Windows),
   `full-screen` in keys.json.
 - Fields, dialogs, menus and list rows carry a name and a role for screen readers: a field

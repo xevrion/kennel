@@ -17,7 +17,9 @@ with no tab names. With the sound setting on, kennel plays the system's own aler
 and first asks whether you have notifications paused: on Linux it reads the notification
 server's `Inhibited` property and GNOME's `show-banners` setting (running `gsettings`),
 then starts `canberra-gtk-play`; on Windows it asks `SHQueryUserNotificationState`. Nothing
-of the answer is kept.
+of the answer is kept. At start on Linux kennel asks the desktop's settings portal, on your
+session bus, what a double click on a title bar should do (GNOME's
+`action-double-click-titlebar`), and keeps the answer in memory only.
 
 ## What kennel keeps
 

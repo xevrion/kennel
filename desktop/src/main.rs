@@ -658,6 +658,7 @@ fn run(
         profile::step("keys bound");
         // After the keys, so the menus show them.
         platform::window::app_menus(cx);
+        platform::window::read_title_clicks(cx);
         profile::step("menus");
         if profile::on() {
             profile::report();

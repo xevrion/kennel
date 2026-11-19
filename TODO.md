@@ -922,6 +922,15 @@ commit once it lands and is tried on a real screen.
       tall, so lights placed at y 13 sit about 4 px low. The fix is
       likely a light position that follows the size (`window_options`
       sets it once, so a change of size would have to move them too).
+- [ ] Try GNOME's title bar double click setting on a GNOME Wayland
+      session (built, cross-checked, not run): with
+      `gsettings set org.gnome.desktop.wm.preferences
+      action-double-click-titlebar` set to `minimize`, `menu` and `none`,
+      a double click on the sidebar's and the pane's header minimizes,
+      opens the window menu at the pointer and does nothing; on KDE or
+      without a portal it still maximizes. Read once at start
+      (platform/linux/window.rs); a change waits for the next start
+      unless kennel listens for SettingChanged.
 - [ ] Check the Dock icon's menu on a real Mac (built, not seen yet,
       ui/dock_menu.rs): a right click lists the tabs waiting on you and
       the ones that finished, a pick brings the window up on that tab
