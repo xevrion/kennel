@@ -10,11 +10,17 @@
 // key or a click elsewhere closes it, and the key goes nowhere else, so esc
 // meant for the card never reaches the agent.
 //
+// A key pressed while alt is held means alt is part of a key on its way
+// (alt+j, or a character typed with option on a Mac), so it ends the
+// hover's wait, and alt has to be let go and pressed again before pointing
+// at a row shows anything. Holding the peek key down sends it again and
+// again; those repeats leave the card where it is.
+//
 // A running tab shows its live screen, captured again each time its terminal
 // draws, through a subscription that lives only as long as the card; a
 // sleeping tab shows its last screen (screens.rs). Nothing is kept once the
-// card is gone, and nothing runs while no card is up but the one timer of a
-// hover's wait.
+// card is gone, and nothing runs while no card is up but, while alt is held,
+// the one timer of a hover's wait and a listener for keys pressed with it.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -77,6 +83,14 @@ pub(super) struct Glancing {
     // The row under the pointer, for alt pressed while already over it.
     hovered: Option<u64>,
     wait: Option<(u64, Task<()>)>,
+    // Every key pressed in this window while alt is held.
+    alt_keys: Option<Subscription>,
+    // A key was pressed with alt held: no hover shows a tab until alt is
+    // let go.
+    spent: bool,
+    // A press of the peek key with a card up, until its key-down says
+    // whether it was the key held down repeating (step_on_press).
+    stepping: bool,
 }
 
 impl Glancing {
@@ -84,6 +98,13 @@ impl Glancing {
     pub(super) fn showing(&self) -> Option<u64> {
         let card = self.card.as_ref()?;
         card.presence.shown().then_some(card.tab)
+    }
+
+    // Alt let go, or perhaps let go where this window couldn't see it.
+    pub(super) fn alt_up(&mut self) {
+        self.alt_keys = None;
+        self.spent = false;
+        self.wait = None;
     }
 }
 
@@ -130,8 +151,46 @@ pub(super) fn fit_font(size: f32, natural: Size<Pixels>, room: Size<Pixels>) -> 
 }
 
 impl Workspace {
-    // The peek key.
+    // The peek key. With a card up a press may be the key held down
+    // repeating, which only its key-down event says: the key goes on to
+    // the workspace's key listeners (step_on_press), and when it came from
+    // no key at all (a demo step), the card moves on once this is done.
     pub(super) fn peek_tab(&mut self, _: &PeekTab, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlay.is_some() {
+            return;
+        }
+        if self.glancing.showing().is_some() {
+            self.glancing.stepping = true;
+            cx.propagate();
+            cx.defer_in(window, |this, window, cx| {
+                if std::mem::take(&mut this.glancing.stepping) {
+                    this.step_glance(window, cx);
+                }
+            });
+            return;
+        }
+        self.step_glance(window, cx);
+    }
+
+    // A key-down heard ahead of the terminal: true when it was the peek
+    // key's, which goes no further. A repeat leaves the card as it is.
+    pub(super) fn step_on_press(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !std::mem::take(&mut self.glancing.stepping) {
+            return false;
+        }
+        if !event.is_held {
+            self.step_glance(window, cx);
+        }
+        true
+    }
+
+    // The card on to the next tab, or up on the first.
+    fn step_glance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.overlay.is_some() {
             return;
         }
@@ -230,6 +289,23 @@ impl Workspace {
         })
     }
 
+    // Keys pressed in this window while alt is held, ahead of their
+    // bindings, which would otherwise keep them from the workspace: any of
+    // them ends the hover's wait until alt is let go.
+    fn hear_alt_keys(window: &Window, cx: &mut Context<Self>) -> Subscription {
+        let workspace = cx.weak_entity();
+        let ours = window.window_handle().window_id();
+        cx.intercept_keystrokes(move |_, window, cx| {
+            if window.window_handle().window_id() != ours {
+                return;
+            }
+            let _ = workspace.update(cx, |this, _| {
+                this.glancing.spent = true;
+                this.glancing.wait = None;
+            });
+        })
+    }
+
     // True when the key was the card's, and goes nowhere else.
     fn glance_key(
         &mut self,
@@ -240,6 +316,9 @@ impl Workspace {
         let Some(id) = self.glancing.showing() else {
             return false;
         };
+        if window.modifiers().alt {
+            self.glancing.spent = true;
+        }
         if keystroke.key == "enter" {
             self.go_to_glance(id, window, cx);
         } else {
@@ -259,6 +338,13 @@ impl Workspace {
             && lets_go(card.by, modifiers)
         {
             self.close_glance(cx);
+        }
+        if !modifiers.alt {
+            self.glancing.alt_up();
+            return;
+        }
+        if self.glancing.alt_keys.is_none() {
+            self.glancing.alt_keys = Some(Self::hear_alt_keys(window, cx));
         }
         if !hover_held(modifiers) {
             self.glancing.wait = None;
@@ -293,7 +379,7 @@ impl Workspace {
             return;
         }
         self.glancing.hovered = Some(id);
-        if !hover_held(window.modifiers()) {
+        if !hover_held(window.modifiers()) || self.glancing.spent {
             return;
         }
         // With a card up already, from one row to the next shows at once.
@@ -307,7 +393,11 @@ impl Workspace {
 
     fn wait_to_glance(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let waiting = self.glancing.wait.as_ref().is_some_and(|(w, _)| *w == id);
-        if waiting || self.glancing.showing() == Some(id) || self.overlay.is_some() {
+        if waiting
+            || self.glancing.spent
+            || self.glancing.showing() == Some(id)
+            || self.overlay.is_some()
+        {
             return;
         }
         let task = cx.spawn_in(window, async move |this, cx| {
@@ -315,7 +405,11 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.glancing.wait = None;
                 let still_here = this.glancing.hovered == Some(id);
-                if still_here && hover_held(window.modifiers()) && window.is_window_active() {
+                if still_here
+                    && !this.glancing.spent
+                    && hover_held(window.modifiers())
+                    && window.is_window_active()
+                {
                     this.open_glance(id, By::Hover, window, cx);
                 }
             });
@@ -532,7 +626,10 @@ impl Workspace {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use gpui_kit::{Modifiers, px, size};
+    use gpui_kit::{
+        Capslock, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent,
+        MouseButton, point, px, size,
+    };
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
 
@@ -691,6 +788,146 @@ mod tests {
         });
         assert_eq!(on, Some(api));
         assert!(asleep);
+    }
+
+    // The key as it is bound, whichever system's keys the tests run with.
+    fn peek_key(h: &mut Headless) -> String {
+        h.read(|_, _, cx| {
+            let keymap = cx.key_bindings();
+            let keymap = keymap.borrow();
+            let binding = keymap.bindings_for_action(&crate::actions::PeekTab).next();
+            binding.expect("the peek key is bound").keystrokes()[0]
+                .inner()
+                .unparse()
+        })
+    }
+
+    fn modifiers(h: &mut Headless, modifiers: Modifiers) {
+        h.window.simulate_event(ModifiersChangedEvent {
+            modifiers,
+            capslock: Capslock::default(),
+        });
+    }
+
+    #[test]
+    fn holding_the_peek_key_down_leaves_the_card_where_it_is() {
+        let mut h = Headless::new();
+        let (api, _) = two_tabs(&mut h);
+        let notes = h.window.update(|this, window, cx| {
+            let c = this.kennel.insert(spec("notes"), None);
+            this.show(c, window, cx);
+            this.focus_active(window, cx);
+            this.kennel.tabs[c].id
+        });
+        h.window.draw();
+        // From notes: web was left last, then api.
+        let key = peek_key(&mut h);
+        let keystroke = Keystroke::parse(&key).unwrap();
+        modifiers(&mut h, keystroke.modifiers);
+        h.window.simulate_keystroke(&key);
+        h.window.draw();
+        let web = h.read(|this, _, _| this.kennel.tabs[1].id);
+        assert_eq!(open(&mut h), Some(web));
+        // The key held down: its repeats move nothing, and reach nothing
+        // else either.
+        for _ in 0..5 {
+            h.window.simulate_event(KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: true,
+                prefer_character_input: false,
+            });
+            h.window.draw();
+            assert_eq!(open(&mut h), Some(web));
+        }
+        assert!(h.read(|this, _, _| !this.glancing.stepping));
+        // Let up and pressed again, it moves on.
+        h.window.simulate_event(KeyUpEvent {
+            keystroke: keystroke.clone(),
+        });
+        h.window.simulate_keystroke(&key);
+        h.window.draw();
+        assert_eq!(open(&mut h), Some(api));
+        assert_eq!(
+            h.read(|this, _, _| this.kennel.tab().map(|t| t.id)),
+            Some(notes)
+        );
+    }
+
+    // The window in front, as a hover only shows in it.
+    fn in_front(h: &mut Headless) {
+        h.window.update(|_, window, _| window.activate_window());
+        h.wait(Duration::ZERO);
+        assert!(h.read(|_, window, _| window.is_window_active()));
+    }
+
+    // Two tabs with the pointer resting on api's row and alt held.
+    fn alt_over_api(h: &mut Headless) -> u64 {
+        let (api, _) = two_tabs(h);
+        in_front(h);
+        modifiers(h, Modifiers::alt());
+        h.window
+            .update(|this, window, cx| this.hover_glance(api, true, window, cx));
+        api
+    }
+
+    #[test]
+    fn alt_held_over_a_row_shows_its_tab_after_a_moment() {
+        let mut h = Headless::new();
+        let api = alt_over_api(&mut h);
+        assert_eq!(open(&mut h), None);
+        h.wait(Duration::from_millis(400));
+        assert_eq!(open(&mut h), Some(api));
+    }
+
+    #[test]
+    fn a_key_pressed_with_alt_held_ends_the_wait_until_alt_is_pressed_again() {
+        let mut h = Headless::new();
+        let (api, web) = two_tabs(&mut h);
+        in_front(&mut h);
+        modifiers(&mut h, Modifiers::alt());
+        h.window
+            .update(|this, window, cx| this.hover_glance(api, true, window, cx));
+        // alt+j: the next tab with Linux's keys, a character on a Mac.
+        h.press("alt-j");
+        h.wait(Duration::from_millis(400));
+        assert_eq!(open(&mut h), None);
+        // Still held, onto the row of whichever tab is not open now:
+        // nothing either.
+        let on = h.read(|this, _, _| this.kennel.tab().map(|t| t.id));
+        let other = if on == Some(api) { web } else { api };
+        h.window.update(|this, window, cx| {
+            this.hover_glance(api, false, window, cx);
+            this.hover_glance(other, true, window, cx);
+        });
+        h.wait(Duration::from_millis(400));
+        assert_eq!(open(&mut h), None);
+        // Let go and held again, the row shows its tab.
+        modifiers(&mut h, Modifiers::none());
+        modifiers(&mut h, Modifiers::alt());
+        h.wait(Duration::from_millis(400));
+        assert_eq!(open(&mut h), Some(other));
+    }
+
+    #[test]
+    fn a_click_on_the_card_goes_to_its_tab() {
+        let mut h = Headless::new();
+        let (api, _) = two_tabs(&mut h);
+        h.steps("peek-tab");
+        assert_eq!(open(&mut h), Some(api));
+        // The middle of the pane area right of the sidebar, where the card
+        // sits.
+        let at = h.read(|this, window, _| {
+            let view = window.viewport_size();
+            let left = px(this.sidebar.width);
+            point(left + (view.width - left) / 2., view.height / 2.)
+        });
+        h.window.simulate_click(at, MouseButton::Left);
+        h.window.draw();
+        assert_eq!(open(&mut h), None);
+        assert_eq!(
+            h.read(|this, _, _| this.kennel.tab().map(|t| t.id)),
+            Some(api)
+        );
     }
 
     #[test]

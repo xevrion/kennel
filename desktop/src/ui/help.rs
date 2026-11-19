@@ -254,7 +254,7 @@ const TABS: [Line; 35] = [
         RUNS,
     ),
     Line::on_tab(
-        "Peek at the tab you were on before, while held",
+        "Peek at the tab you were on before, until you let go",
         Keys::Main(&["peek-tab"]),
         RUNS,
     ),
@@ -1125,7 +1125,7 @@ mod tests {
             ("Notify me when the tab prints some text", &["alt+shift+o"]),
             ("Next and previous tab", &["alt+j", "alt+k"]),
             (
-                "Peek at the tab you were on before, while held",
+                "Peek at the tab you were on before, until you let go",
                 &["alt+shift+v"],
             ),
             ("Move the tab down and up", &["alt+shift+j", "alt+shift+k"]),

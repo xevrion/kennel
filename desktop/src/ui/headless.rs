@@ -51,6 +51,14 @@ impl Headless {
         self.window.draw();
     }
 
+    // Time passes on gpui's test clock, what was waiting for it runs, and
+    // a frame is drawn.
+    pub fn wait(&mut self, time: std::time::Duration) {
+        self._app.advance_clock(time);
+        self._app.run_until_parked();
+        self.window.draw();
+    }
+
     // A key, then a frame, as a person pressing it would get.
     // Down and up, since enter and space press a control as they come up.
     pub fn press(&mut self, key: &str) {

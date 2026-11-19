@@ -610,6 +610,7 @@ impl Workspace {
             if !window.is_window_active() {
                 this.end_peek(cx);
                 this.close_glance(cx);
+                this.glancing.alt_up();
             } else {
                 // Back from an editor, maybe with keys.json changed in it.
                 this.reread_keys(cx);
@@ -1522,6 +1523,13 @@ impl Workspace {
                 this.peek_modifiers(e.modifiers, window, cx);
                 this.glance_modifiers(e.modifiers, window, cx);
                 this.modifiers_over_panes(e.modifiers, cx);
+            }))
+            // The peek key, sent on by peek_tab to tell a press from a
+            // repeat; it never reaches the terminal.
+            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if this.step_on_press(e, window, cx) {
+                    cx.stop_propagation();
+                }
             }))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 this.typed = true;

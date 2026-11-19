@@ -1718,8 +1718,19 @@ Kept from the original PRD, so new ideas stay small:
       further; the peek key passes to its binding (`keys::is`). Presence
       fade, snapped under reduced motion; nothing is kept or observed once
       it is gone. Tested headless (`ui/glance.rs` tests: order, letting go,
-      esc, enter, the real key, a closed tab) and `KENNEL_DEMO=peek-tab`,
-      `peek-tab=N`. Needs a real screen: the hold and release on each
+      esc, enter, the real key, a closed tab, a click on the card, a held
+      repeat, the hover's wait and a key pressed during it) and
+      `KENNEL_DEMO=peek-tab`, `peek-tab=N`. After review: a key pressed
+      while alt is held (heard by an interceptor that lives only while alt
+      is down) ends the hover's wait until alt is let go, so `alt+j alt+j`
+      with the pointer on a row never opens a card mid-typing; and with a
+      card up the peek key's action lets its key-down on to the workspace
+      (`step_on_press`), where a repeat (`is_held`) leaves the card where
+      it is. Under X11 gpui marks no key as held, so holding the key there
+      still steps at the repeat rate. Still open: a card opened by hovering
+      can't be clicked, since moving the pointer to it leaves the rows and
+      closes it; and while a card is up the whole workspace redraws on
+      each output frame of the tab it shows. Needs a real screen: the hold and release on each
       system (that a Mac and Windows report the modifiers let go while the
       key repeats), the live card's redraw cost with a busy agent, the
       alt hover beside a window manager's alt-drag on Linux, and whether
