@@ -53,7 +53,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "Are the keys the same on macOS and Windows?",
-        a: "No. This page shows the Linux keys. On a Mac they're cmd keys (cmd+o opens a session, shift+cmd+u undoes), and on Windows kennel stays off alt (ctrl+shift+p, ctrl+shift+backspace). The key sheet in the app shows yours, and every key can be changed.",
+        a: "No. This page shows the Linux keys. On a Mac they're cmd keys (cmd+o opens a session, shift+cmd+u undoes), and on Windows kennel stays off alt (ctrl+shift+p, ctrl+shift+backspace). All keys in the app shows yours, and every key can be changed.",
     },
     {
         q: "Is it free? Do I need an account?",

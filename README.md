@@ -112,7 +112,7 @@ what it leaves out is in the [full guide](desktop/README.md).
 Keys in this README are the Linux ones. On a Mac they are ⌘ keys (`shift+cmd+u` for undo,
 `cmd+y` for who wrote a line, `cmd+o` for any session), and on Windows kennel stays off `alt`,
 which programs in the background take (`ctrl+shift+backspace`, `ctrl+shift+j`,
-`ctrl+shift+p`). The key sheet in the app (`alt+/`, `cmd+/` on a Mac, `f1` on Windows) shows
+`ctrl+shift+p`). All keys in the app (`alt+/`, `cmd+/` on a Mac, `f1` on Windows) shows
 yours.
 
 ## How kennel is different
@@ -302,7 +302,7 @@ kennel/desktop/packaging/install.sh
 - `kennel-desktop open ~/Coding/api --codex` adds a tab from any terminal, and
   `--task "fix the login test"` starts it on a task, for your own scripts and Git hooks.
 
-Every key is in the app's key sheet (`alt+/`, `cmd+/` on a Mac, `f1` on Windows) and in the
+Every key is in All keys in the app (`alt+/`, `cmd+/` on a Mac, `f1` on Windows) and in the
 [full guide](desktop/README.md#your-own-keys), for each system.
 
 ## What kennel doesn't do
