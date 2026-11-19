@@ -1355,9 +1355,12 @@ impl Workspace {
             Some(Overlay::Switcher(_) | Overlay::Picker(_) | Overlay::Library(_))
         );
         let k = &self.kennel;
-        let listed_spins = (0..k.tabs.len())
-            .filter(|&i| every || k.space_of(i) == k.space)
-            .any(|i| spins(&k.tabs[i]));
+        // The sidebar counts only the rows scrolled into sight, so a long
+        // list with its busy tabs out of view rests.
+        let listed_spins = match every {
+            true => k.tabs.iter().any(spins),
+            false => mode != SidebarMode::Hidden && self.spins_in_sidebar(spins),
+        };
         let listed = mode != SidebarMode::Hidden || every;
         // While another app is in front the spinners hold still: each step
         // redraws the whole window, which a window you aren't using doesn't

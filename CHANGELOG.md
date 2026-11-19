@@ -901,3 +901,6 @@ The first release. Everything below is new.
 - A program that prints nothing when it starts (a REPL with no banner, a script reading its
   input) no longer stays behind "Starting" with a spinning mark: after 3 seconds, or 10 for
   claude and codex, its terminal shows and its mark says it runs.
+- A long sidebar builds only the rows near where it is scrolled, and a working tab scrolled
+  out of sight no longer redraws the window for its spinner, so a hundred tabs or more stay
+  light.
