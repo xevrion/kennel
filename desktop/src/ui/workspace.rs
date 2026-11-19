@@ -198,6 +198,8 @@ pub struct Workspace {
     // Tabs using far more memory or CPU than they should (runaway.rs).
     pub(super) runaways: crate::runaway::Runaways,
     pub(super) branches: Branches,
+    // The ports each running tab listens on (ports.rs).
+    pub(super) ports: super::ports::Ports,
     // The sessions running outside kennel, for the sidebar (elsewhere.rs).
     pub(super) elsewhere: Elsewhere,
     pub(super) usage: UsageState,
@@ -429,6 +431,7 @@ impl Workspace {
             tight: Default::default(),
             runaways: crate::runaway::Runaways::default(),
             branches: Branches::default(),
+            ports: Default::default(),
             elsewhere: Elsewhere::default(),
             usage: UsageState::default(),
             callers: Default::default(),

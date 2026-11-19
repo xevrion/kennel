@@ -46,6 +46,7 @@ pub fn sample(roots: &[(u64, u32)]) -> Sample {
                     bytes: tree::total(&members, memory),
                     cpu: tree::total(&members, cpu),
                     busy: tree::windows_busy(shell, pid, &members, &names),
+                    procs: tree::fingerprint(&members),
                 },
                 // No job to say what sleeping would end: no guess either.
                 None => {
@@ -54,6 +55,7 @@ pub fn sample(roots: &[(u64, u32)]) -> Sample {
                         bytes: tree::total(&walked, memory),
                         cpu: tree::total(&walked, cpu),
                         busy: None,
+                        procs: tree::fingerprint(&walked),
                     }
                 }
             };
@@ -66,6 +68,31 @@ pub fn sample(roots: &[(u64, u32)]) -> Sample {
         tabs,
         tight: tight(),
     }
+}
+
+// Each root's processes as sample counts them: its job's, else those found
+// down the snapshot's parent ids, taken only when some root has no job.
+// None for a root that is gone.
+pub(super) fn tab_members(roots: &[u32]) -> Vec<Option<Vec<u32>>> {
+    let jobs: Vec<Option<Vec<u32>>> = roots
+        .iter()
+        .map(|&pid| process::tree_of(pid).and_then(|(job, _)| job.pids()))
+        .collect();
+    let rows = match jobs.iter().any(Option::is_none) {
+        true => snapshot(),
+        false => Vec::new(),
+    };
+    roots
+        .iter()
+        .zip(jobs)
+        .map(|(&pid, job)| {
+            job.or_else(|| {
+                rows.iter()
+                    .any(|row| row.pid == pid)
+                    .then(|| tree::windows_walk(pid, &rows, created))
+            })
+        })
+        .collect()
 }
 
 pub const METHOD: &str = "the private working set, what Task Manager shows";

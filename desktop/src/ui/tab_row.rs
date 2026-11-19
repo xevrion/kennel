@@ -386,12 +386,16 @@ impl Workspace {
         // on one baseline.
         let room_of = |m: &String| px(MONO_12) * m.chars().count() as f32 + px(S8);
         let memory_room = memory.as_ref().map_or(px(0.), room_of);
+        // A port its dev server listens on (ports.rs) comes first, since it
+        // says what the tab is, like the path.
+        let port = self.port_mark(tab, cx);
         // "queued" or a limit stop (composer.rs) sits after it.
         let prompt = self.prompt_row_mark(tab);
         // Then its share of the 5-hour window once that is worth a look,
         // or that its brake stopped it (brake.rs).
         let share = self.share_row_mark(tab);
         let marks = [
+            port.as_ref().map(|(m, _)| m),
             runaway.as_ref().map(|(m, ..)| m),
             prompt.as_ref(),
             share.as_ref().map(|(m, _)| m),
@@ -619,6 +623,7 @@ impl Workspace {
                             .children(path)
                             .children(note),
                     )
+                    .children(port.map(|(_, mark)| mark.ml(px(S8))))
                     .children(memory.map(|m| div().flex_none().ml(px(S8)).child(m)))
                     .children(runaway)
                     .children(prompt.map(|m| div().flex_none().ml(px(S8)).child(m)))
