@@ -17,15 +17,72 @@ use crate::prefs::{self, FONT_DEFAULT, FONT_MAX, FONT_MIN, INTERFACE_DEFAULT};
 // Rows moved by pageup and pagedown in the palette.
 const PAGE: isize = 10;
 
-// The global keys. While a dialog or the palette is open they do nothing, so
-// a stray alt key can't stack a second dialog on top.
+// How what is in front meets a command from a key or the menu bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stance {
+    // Nothing is: the command runs.
+    Clear,
+    // A sheet or popover that only shows things: it closes and the command
+    // runs, as a Mac app's panel gives way to the menu.
+    Gives,
+    // A form, a question or a restore under way: the commands that would
+    // leave it do nothing, so a stray key can't stack a second dialog on
+    // top or drop what was typed, and the menu bar shows them grey.
+    Holds,
+}
+
+pub(super) fn stance(overlay: Option<&Overlay>) -> Stance {
+    match overlay {
+        None => Stance::Clear,
+        Some(
+            Overlay::Help
+            | Overlay::Usage
+            | Overlay::Inbox(_)
+            | Overlay::Library(_)
+            | Overlay::Who(_)
+            | Overlay::Spaces(_)
+            | Overlay::Menu(_)
+            | Overlay::Picker(_)
+            | Overlay::Switcher(_)
+            | Overlay::Settings(_),
+        ) => Stance::Gives,
+        Some(Overlay::Timeline(timeline)) if !timeline.in_preview() => Stance::Gives,
+        Some(_) => Stance::Holds,
+    }
+}
+
+// The global keys.
 impl Workspace {
     pub(super) fn idle(&self) -> bool {
         self.overlay.is_none()
     }
 
+    pub(super) fn stance(&self) -> Stance {
+        stance(self.overlay.as_ref())
+    }
+
+    // Whether the commands that leave what is in front are there: the
+    // workspace registers them only then, so the menu bar greys them while
+    // a form or a question holds.
+    pub(super) fn commands_live(&self) -> bool {
+        self.stance() != Stance::Holds
+    }
+
+    // Before a command that opens something or moves away: true once
+    // nothing is in front, closing a sheet that gives way first.
+    pub(super) fn make_way(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> bool {
+        match self.stance() {
+            Stance::Clear => true,
+            Stance::Gives => {
+                self.close_overlay(window, cx);
+                true
+            }
+            Stance::Holds => false,
+        }
+    }
+
     pub(super) fn new_tab(&mut self, _: &NewTab, window: &mut Window, cx: &mut Context<Workspace>) {
-        if self.idle() {
+        if self.make_way(window, cx) {
             self.open_new_tab(window, cx);
         }
     }
@@ -127,7 +184,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if self.idle() {
+        if self.make_way(window, cx) {
             self.make_folder(&[], window, cx);
         }
     }
@@ -165,7 +222,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if self.idle() {
+        // Already open, it keeps where it was and takes the keys.
+        if let Some(Overlay::Settings(page)) = &self.overlay {
+            let focus = page.focus(cx);
+            window.focus(&focus, cx);
+            return;
+        }
+        if self.make_way(window, cx) {
             self.open_settings(window, cx);
         }
     }
@@ -257,7 +320,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if !self.idle() {
+        if !self.make_way(window, cx) {
             return;
         }
         if self.kennel.closed.is_empty() {
@@ -302,7 +365,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if self.idle() {
+        if matches!(self.overlay, Some(Overlay::Picker(_))) {
+            return;
+        }
+        if self.make_way(window, cx) {
             self.open_picker(window, cx);
         }
     }
@@ -327,7 +393,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if self.idle() {
+        if matches!(self.overlay, Some(Overlay::Switcher(_))) {
+            return;
+        }
+        if self.make_way(window, cx) {
             self.open_switcher(window, cx);
         }
     }
@@ -357,7 +426,9 @@ impl Workspace {
     }
 
     fn step(&mut self, step: isize, window: &mut Window, cx: &mut Context<Workspace>) {
-        if let Some(index) = self.kennel.neighbor(step).filter(|_| self.idle()) {
+        if let Some(index) = self.kennel.neighbor(step)
+            && self.make_way(window, cx)
+        {
             self.show(index, window, cx);
         }
     }
@@ -461,9 +532,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if self.idle() {
-            let ids = self.key_targets();
-            self.ask_close_all(ids, window, cx);
+        // A sheet in front closes, as cmd+w closes a Mac app's front panel,
+        // and the tab behind it stays.
+        match self.stance() {
+            Stance::Clear => {
+                let ids = self.key_targets();
+                self.ask_close_all(ids, window, cx);
+            }
+            Stance::Gives => self.close_overlay(window, cx),
+            Stance::Holds => {}
         }
     }
 
@@ -546,7 +623,12 @@ impl Workspace {
     }
 
     pub(super) fn help(&mut self, _: &Help, window: &mut Window, cx: &mut Context<Workspace>) {
-        if self.idle() {
+        if matches!(self.overlay, Some(Overlay::Help)) {
+            let focus = self.help_filter.focus_handle(cx);
+            window.focus(&focus, cx);
+            return;
+        }
+        if self.make_way(window, cx) {
             self.open_overlay(Overlay::Help, window, cx);
         }
     }
@@ -905,5 +987,22 @@ impl Workspace {
             | Confirm::KeepAccounts { .. }
             | Confirm::FromTab { .. } => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Stance, stance};
+    use crate::ui::inbox::Inbox;
+    use crate::ui::workspace::Overlay;
+
+    // With nothing in front a command runs; a sheet that only shows things
+    // gives way to it, so the menu bar's items always do what they say.
+    #[test]
+    fn a_sheet_gives_way_to_a_command() {
+        assert_eq!(stance(None), Stance::Clear);
+        assert_eq!(stance(Some(&Overlay::Help)), Stance::Gives);
+        assert_eq!(stance(Some(&Overlay::Usage)), Stance::Gives);
+        assert_eq!(stance(Some(&Overlay::Inbox(Inbox::new()))), Stance::Gives);
     }
 }

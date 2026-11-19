@@ -958,7 +958,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if self.idle() {
+        if self.make_way(window, cx) {
             self.start_split(None, window, cx);
         }
     }

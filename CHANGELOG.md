@@ -29,6 +29,11 @@ The first release. Everything below is new.
 - A question's answer that `enter` gives is drawn as the strong button, and moves with
   `tab` and the arrow keys; its focus ring shows only once you use the keyboard, like every
   other control's.
+- A command from a key or the Mac's menu bar, like a new tab, settings or the key sheet,
+  closes a sheet or popover that only shows things and runs, where it did nothing before;
+  under a form, a question or a restore the Mac's menu bar shows those commands grey. The
+  close tab key (`cmd+w` on a Mac) closes the sheet in front and leaves the tab open, and on
+  a Mac `cmd+.` cancels a dialog, a question or a menu as `esc` does.
 - Fields, dialogs, menus and list rows carry a name and a role for screen readers: a field
   by what goes in it rather than its placeholder, a dialog by its title, a question as an
   alert, and the selected row of a list as you move through it.

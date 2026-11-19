@@ -1,5 +1,7 @@
 use gpui_kit::{Action, App, KeyBinding, NoAction};
 
+use crate::platform::System;
+
 // The root view's key context. Key bindings run before the terminal's own key
 // handler sees the key, so keys bound here are taken from the program in the
 // tab; keys.rs says which ones kennel takes by default and why.
@@ -184,10 +186,10 @@ pub struct SelectTab(pub usize);
 // bound here are fixed: moving through a dialog, a menu or a confirm.
 pub fn bind(cx: &mut App) {
     crate::keys::bind(cx);
-    cx.bind_keys(fixed());
+    cx.bind_keys(fixed(crate::platform::SYSTEM));
 }
 
-fn fixed() -> Vec<KeyBinding> {
+fn fixed(system: System) -> Vec<KeyBinding> {
     let overlay = Some(OVERLAY);
     let mut keys = vec![
         KeyBinding::new("up", Up, overlay),
@@ -209,6 +211,11 @@ fn fixed() -> Vec<KeyBinding> {
         KeyBinding::new("left", Prev, Some(MENU)),
         KeyBinding::new("right", Next, Some(MENU)),
     ];
+    keys.extend(
+        crate::platform::cancel_keys(system)
+            .iter()
+            .map(|key| KeyBinding::new(key, Cancel, overlay)),
+    );
     let spaces = Some(SPACES);
     keys.extend((1..=9).map(|n| KeyBinding::new(&n.to_string(), PickWorkspace(n), spaces)));
     keys.extend([
@@ -257,7 +264,7 @@ mod tests {
     // ones, which win where both bind a key in the same context.
     fn keymap(keys: &[Vec<Key>], system: System) -> Keymap {
         let (mut bindings, _) = keys::bindings_for(keys, system, &DummyKeyboardMapper);
-        bindings.extend(fixed());
+        bindings.extend(fixed(system));
         Keymap::new(bindings)
     }
 
@@ -332,5 +339,26 @@ mod tests {
         let confirm = [CONTEXT, confirm.as_str()];
         assert_eq!(runs("tab", &confirm), Some("overlay::Next"));
         assert_eq!(runs("shift-tab", &confirm), Some("overlay::Prev"));
+    }
+
+    // cmd+. cancels as esc does on a Mac: a dialog, a question, a menu,
+    // and a dialog's control too. Elsewhere it is no key of kennel's.
+    #[test]
+    fn on_a_mac_cmd_period_cancels_like_esc() {
+        let confirm = format!("{OVERLAY} {CONFIRM}");
+        let places: [&[&str]; 3] = [
+            &[CONTEXT, OVERLAY],
+            &[CONTEXT, confirm.as_str()],
+            &[CONTEXT, OVERLAY, CONTROL],
+        ];
+        let mac = keymap(&keys::default_keys(System::Mac), System::Mac);
+        for place in places {
+            assert_eq!(runs_in(&mac, "cmd-.", place), Some("overlay::Cancel"));
+        }
+        for system in [System::Linux, System::Windows] {
+            let keymap = keymap(&keys::default_keys(system), system);
+            assert_eq!(runs_in(&keymap, "cmd-.", &[CONTEXT, OVERLAY]), None);
+        }
+        assert_eq!(runs_in(&mac, "cmd-.", &[CONTEXT]), None);
     }
 }

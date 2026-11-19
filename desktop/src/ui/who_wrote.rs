@@ -621,10 +621,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        match &self.overlay {
-            None => {}
-            Some(Overlay::Who(_)) => return self.close_overlay(window, cx),
-            Some(_) => return,
+        if let Some(Overlay::Who(_)) = &self.overlay {
+            return self.close_overlay(window, cx);
+        }
+        if !self.make_way(window, cx) {
+            return;
         }
         let root = self.kennel.tab().map(|tab| project_of(&tab.spec.cwd));
         self.open_who(root, window, cx);

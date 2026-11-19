@@ -978,7 +978,16 @@ impl Workspace {
             None => (self.kennel.acct_word().unwrap_or_default(), false),
             Some(Overlay::Picker(picker)) => (picker.query(cx), picker.inside()),
             Some(Overlay::Library(_)) => return self.close_overlay(window, cx),
-            Some(_) => return,
+            // A sheet that gives way closes first.
+            Some(_) => {
+                if !self.make_way(window, cx) {
+                    return;
+                }
+                match self.shelf.view {
+                    View::Usage => (String::new(), false),
+                    _ => (self.kennel.acct_word().unwrap_or_default(), false),
+                }
+            }
         };
         let view = self.shelf.view;
         self.show_library(&query, view, None, window, cx);

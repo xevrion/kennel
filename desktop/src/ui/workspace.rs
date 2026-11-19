@@ -1412,132 +1412,137 @@ impl Workspace {
     }
 
     fn register_actions(&self, root: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
-        root.on_action(cx.listener(Self::new_tab))
-            .on_action(cx.listener(Self::reopen_tab))
-            .on_action(cx.listener(Self::open_session))
-            .on_action(cx.listener(Self::quick_switch))
-            .on_action(cx.listener(Self::needs_you))
-            .on_action(cx.listener(Self::next_tab))
-            .on_action(cx.listener(Self::prev_tab))
-            .on_action(cx.listener(Self::select_tab))
-            .on_action(cx.listener(Self::move_down))
-            .on_action(cx.listener(Self::move_up))
-            .on_action(cx.listener(Self::rename_tab))
-            .on_action(cx.listener(Self::sleep_tab))
-            .on_action(cx.listener(Self::sleep_idle))
-            .on_action(cx.listener(Self::wake_tab))
-            // Before any handler, so a key let go always counts (WakeKey
-            // in tabs.rs).
-            .capture_key_up(
-                cx.listener(|this, e: &KeyUpEvent, _, _| this.wake_key.went_up(&e.keystroke.key)),
-            )
-            .on_action(cx.listener(Self::close_tab))
-            .on_action(cx.listener(Self::toggle_sidebar))
-            .on_action(cx.listener(Self::hide_sleeping))
-            .on_action(cx.listener(Self::help))
-            .on_action(cx.listener(Self::quit))
-            .on_action(cx.listener(Self::close_window))
-            .on_action(cx.listener(Self::new_folder))
-            .on_action(cx.listener(Self::settings))
-            .on_action(cx.listener(Self::zoom_in))
-            .on_action(cx.listener(Self::zoom_out))
-            .on_action(cx.listener(Self::zoom_reset))
-            .on_action(cx.listener(Self::interface_bigger))
-            .on_action(cx.listener(Self::interface_smaller))
-            .on_action(cx.listener(Self::interface_reset))
-            .on_action(cx.listener(Self::show_usage))
-            .on_action(cx.listener(Self::queue_message))
-            .on_action(cx.listener(Self::hand_off_key))
-            .on_action(cx.listener(Self::look_at_images))
-            .on_action(cx.listener(Self::up))
-            .on_action(cx.listener(Self::down))
-            .on_action(cx.listener(Self::page_up))
-            .on_action(cx.listener(Self::page_down))
-            .on_action(cx.listener(Self::complete))
-            .on_action(cx.listener(Self::back))
-            .on_action(cx.listener(Self::focus_controls))
-            .on_action(cx.listener(Self::next_control))
-            .on_action(cx.listener(Self::prev_control))
-            .on_action(cx.listener(Self::leave_control))
-            .on_action(cx.listener(Self::submit))
-            .on_action(cx.listener(Self::cancel))
-            .on_action(cx.listener(Self::prev))
-            .on_action(cx.listener(Self::next))
-            .on_action(cx.listener(Self::yes))
-            .on_action(cx.listener(Self::no))
-            .on_action(cx.listener(Self::toggle_worktree))
-            .on_action(cx.listener(Self::toggle_race))
-            .on_action(cx.listener(Self::compare_race))
-            .on_action(cx.listener(Self::tick_race))
-            .on_action(cx.listener(Self::keep_race_lane))
-            .on_action(cx.listener(Self::show_inbox))
-            .on_action(cx.listener(Self::mark_all_read))
-            .on_action(cx.listener(Self::snooze_selected))
-            .on_action(cx.listener(Self::snooze_tab))
-            .on_action(cx.listener(Self::note_tab))
-            .on_action(cx.listener(Self::watch_tab))
-            .on_action(cx.listener(Self::open_library))
-            .on_action(cx.listener(Self::who_wrote))
-            .on_action(cx.listener(Self::show_timeline))
-            .on_action(cx.listener(Self::copy_answer))
-            .on_action(cx.listener(Self::copy_receipt))
-            .on_action(cx.listener(Self::open_in_editor))
-            .on_action(cx.listener(Self::pick_sessions))
-            .on_action(cx.listener(Self::split_pane))
-            .on_action(cx.listener(Self::close_pane))
-            .on_action(cx.listener(Self::focus_pane_left))
-            .on_action(cx.listener(Self::focus_pane_right))
-            .on_action(cx.listener(Self::focus_pane_up))
-            .on_action(cx.listener(Self::focus_pane_down))
-            .on_action(cx.listener(Self::zoom_pane))
-            .on_action(cx.listener(Self::show_workspaces))
-            .on_action(cx.listener(Self::next_workspace))
-            .on_action(cx.listener(Self::prev_workspace))
-            .on_action(cx.listener(Self::pick_workspace))
-            .on_action(cx.listener(Self::new_workspace_key))
-            .on_action(cx.listener(Self::rename_workspace_key))
-            .on_action(cx.listener(Self::workspace_account_key))
-            .on_action(cx.listener(Self::delete_workspace_key))
-            .on_action(cx.listener(Self::workspace_up))
-            .on_action(cx.listener(Self::workspace_down))
-            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                if e.keystroke.key == "escape" && this.sidebar.cancel_drag(window, cx) {
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-            }))
-            // Only while the list has the keys: in a terminal esc is the
-            // program's, and in a dialog the dialog's.
-            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                let plain = !e.keystroke.modifiers.modified();
-                if e.keystroke.key == "escape"
-                    && plain
-                    && this.list_focus.is_focused(window)
-                    && this.clear_selection(cx)
-                {
-                    this.focus_active(window, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| {
-                this.peek_modifiers(e.modifiers, window, cx);
-                this.modifiers_over_panes(e.modifiers, cx);
-            }))
-            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                this.typed = true;
-                this.saw_input();
-                this.end_peek(cx);
-                this.pick_up_early_key(e, window, cx);
-            }))
-            // Not heard while a dialog is up: its scrim blocks the mouse
-            // from everything behind it. A confirm hears its presses itself
-            // (confirm::every_press).
-            .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
-                this.saw_input();
-                this.end_peek(cx);
-            }))
-            .on_mouse_move(cx.listener(|this, _, _, cx| this.end_peek(cx)))
-            .on_scroll_wheel(cx.listener(|this, _, _, cx| this.end_peek(cx)))
+        // The commands that open something or move away are there only
+        // while nothing holds the keys (commands.rs, Stance), so the Mac's
+        // menu bar shows them grey under a form or a question.
+        root.when(self.commands_live(), |root| {
+            root.on_action(cx.listener(Self::new_tab))
+                .on_action(cx.listener(Self::reopen_tab))
+                .on_action(cx.listener(Self::open_session))
+                .on_action(cx.listener(Self::quick_switch))
+                .on_action(cx.listener(Self::next_tab))
+                .on_action(cx.listener(Self::prev_tab))
+                .on_action(cx.listener(Self::close_tab))
+                .on_action(cx.listener(Self::help))
+                .on_action(cx.listener(Self::new_folder))
+                .on_action(cx.listener(Self::settings))
+                .on_action(cx.listener(Self::show_usage))
+                .on_action(cx.listener(Self::show_inbox))
+                .on_action(cx.listener(Self::open_library))
+                .on_action(cx.listener(Self::who_wrote))
+                .on_action(cx.listener(Self::show_timeline))
+                .on_action(cx.listener(Self::split_pane))
+                .on_action(cx.listener(Self::zoom_pane))
+                .on_action(cx.listener(Self::show_workspaces))
+                .on_action(cx.listener(Self::next_workspace))
+                .on_action(cx.listener(Self::prev_workspace))
+        })
+        .on_action(cx.listener(Self::needs_you))
+        .on_action(cx.listener(Self::select_tab))
+        .on_action(cx.listener(Self::move_down))
+        .on_action(cx.listener(Self::move_up))
+        .on_action(cx.listener(Self::rename_tab))
+        .on_action(cx.listener(Self::sleep_tab))
+        .on_action(cx.listener(Self::sleep_idle))
+        .on_action(cx.listener(Self::wake_tab))
+        // Before any handler, so a key let go always counts (WakeKey
+        // in tabs.rs).
+        .capture_key_up(
+            cx.listener(|this, e: &KeyUpEvent, _, _| this.wake_key.went_up(&e.keystroke.key)),
+        )
+        .on_action(cx.listener(Self::toggle_sidebar))
+        .on_action(cx.listener(Self::hide_sleeping))
+        .on_action(cx.listener(Self::quit))
+        .on_action(cx.listener(Self::close_window))
+        .on_action(cx.listener(Self::zoom_in))
+        .on_action(cx.listener(Self::zoom_out))
+        .on_action(cx.listener(Self::zoom_reset))
+        .on_action(cx.listener(Self::interface_bigger))
+        .on_action(cx.listener(Self::interface_smaller))
+        .on_action(cx.listener(Self::interface_reset))
+        .on_action(cx.listener(Self::queue_message))
+        .on_action(cx.listener(Self::hand_off_key))
+        .on_action(cx.listener(Self::look_at_images))
+        .on_action(cx.listener(Self::up))
+        .on_action(cx.listener(Self::down))
+        .on_action(cx.listener(Self::page_up))
+        .on_action(cx.listener(Self::page_down))
+        .on_action(cx.listener(Self::complete))
+        .on_action(cx.listener(Self::back))
+        .on_action(cx.listener(Self::focus_controls))
+        .on_action(cx.listener(Self::next_control))
+        .on_action(cx.listener(Self::prev_control))
+        .on_action(cx.listener(Self::leave_control))
+        .on_action(cx.listener(Self::submit))
+        .on_action(cx.listener(Self::cancel))
+        .on_action(cx.listener(Self::prev))
+        .on_action(cx.listener(Self::next))
+        .on_action(cx.listener(Self::yes))
+        .on_action(cx.listener(Self::no))
+        .on_action(cx.listener(Self::toggle_worktree))
+        .on_action(cx.listener(Self::toggle_race))
+        .on_action(cx.listener(Self::compare_race))
+        .on_action(cx.listener(Self::tick_race))
+        .on_action(cx.listener(Self::keep_race_lane))
+        .on_action(cx.listener(Self::mark_all_read))
+        .on_action(cx.listener(Self::snooze_selected))
+        .on_action(cx.listener(Self::snooze_tab))
+        .on_action(cx.listener(Self::note_tab))
+        .on_action(cx.listener(Self::watch_tab))
+        .on_action(cx.listener(Self::copy_answer))
+        .on_action(cx.listener(Self::copy_receipt))
+        .on_action(cx.listener(Self::open_in_editor))
+        .on_action(cx.listener(Self::pick_sessions))
+        .on_action(cx.listener(Self::close_pane))
+        .on_action(cx.listener(Self::focus_pane_left))
+        .on_action(cx.listener(Self::focus_pane_right))
+        .on_action(cx.listener(Self::focus_pane_up))
+        .on_action(cx.listener(Self::focus_pane_down))
+        .on_action(cx.listener(Self::pick_workspace))
+        .on_action(cx.listener(Self::new_workspace_key))
+        .on_action(cx.listener(Self::rename_workspace_key))
+        .on_action(cx.listener(Self::workspace_account_key))
+        .on_action(cx.listener(Self::delete_workspace_key))
+        .on_action(cx.listener(Self::workspace_up))
+        .on_action(cx.listener(Self::workspace_down))
+        .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+            if e.keystroke.key == "escape" && this.sidebar.cancel_drag(window, cx) {
+                cx.stop_propagation();
+                cx.notify();
+            }
+        }))
+        // Only while the list has the keys: in a terminal esc is the
+        // program's, and in a dialog the dialog's.
+        .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+            let plain = !e.keystroke.modifiers.modified();
+            if e.keystroke.key == "escape"
+                && plain
+                && this.list_focus.is_focused(window)
+                && this.clear_selection(cx)
+            {
+                this.focus_active(window, cx);
+                cx.stop_propagation();
+            }
+        }))
+        .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| {
+            this.peek_modifiers(e.modifiers, window, cx);
+            this.modifiers_over_panes(e.modifiers, cx);
+        }))
+        .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+            this.typed = true;
+            this.saw_input();
+            this.end_peek(cx);
+            this.pick_up_early_key(e, window, cx);
+        }))
+        // Not heard while a dialog is up: its scrim blocks the mouse
+        // from everything behind it. A confirm hears its presses itself
+        // (confirm::every_press).
+        .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+            this.saw_input();
+            this.end_peek(cx);
+        }))
+        .on_mouse_move(cx.listener(|this, _, _, cx| this.end_peek(cx)))
+        .on_scroll_wheel(cx.listener(|this, _, _, cx| this.end_peek(cx)))
     }
 }
 

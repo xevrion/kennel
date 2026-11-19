@@ -1490,6 +1490,11 @@ const LIVE_SYSTEM: System = crate::platform::SYSTEM;
 #[cfg(test)]
 const LIVE_SYSTEM: System = System::Linux;
 
+// Whose keys these are: the system's, or Linux's in tests.
+pub fn system() -> System {
+    LIVE.with_borrow(|live| live.system)
+}
+
 // Gives `id` these keys, as keys.json would, for a test on this thread.
 #[cfg(test)]
 pub fn set_for_test(id: &str, texts: &[&str]) {

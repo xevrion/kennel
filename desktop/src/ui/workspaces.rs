@@ -303,8 +303,11 @@ impl Workspace {
     ) {
         match &self.overlay {
             Some(Overlay::Spaces(_)) => self.close_overlay(window, cx),
-            None => self.open_workspaces(window, cx),
-            Some(_) => {}
+            _ => {
+                if self.make_way(window, cx) {
+                    self.open_workspaces(window, cx);
+                }
+            }
         }
     }
 

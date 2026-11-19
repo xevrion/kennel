@@ -335,13 +335,17 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match &self.overlay {
-            Some(Overlay::Timeline(_)) => self.close_overlay(window, cx),
-            None => {
-                if let Some(id) = self.kennel.tab().map(|t| t.id) {
+            // Not while a restore is planned or under way: that holds.
+            Some(Overlay::Timeline(timeline)) if !timeline.in_preview() => {
+                self.close_overlay(window, cx)
+            }
+            _ => {
+                if let Some(id) = self.kennel.tab().map(|t| t.id)
+                    && self.make_way(window, cx)
+                {
                     self.open_timeline(id, window, cx);
                 }
             }
-            Some(_) => {}
         }
     }
 
