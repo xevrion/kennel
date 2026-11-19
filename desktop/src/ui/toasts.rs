@@ -7,6 +7,7 @@ use std::time::Duration;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::snapshots::Restored;
+use kennel::text::io_words;
 
 use super::controls::{
     Kind, Size, TOOLTIP_DELAY, button_off, button_sized, icon, keyable, ring, tooltip,
@@ -237,9 +238,68 @@ pub struct Toasts {
     heights: Rc<RefCell<HashMap<u64, f32>>>,
     // The window is in the background, so no toast goes on a timer.
     away: bool,
+    // What kennel could not save last time it tried (Workspace::saved).
+    failing: Vec<Saving>,
+}
+
+// What kennel writes to its state folder as you go: on a full disk every
+// change fails the same way, so a toast says so once, and once more when
+// saving works again.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Saving {
+    Tabs,
+    Closed,
+}
+
+impl Saving {
+    fn failed(self, why: &str) -> String {
+        match self {
+            Saving::Tabs => format!(
+                "Couldn't save your tabs. {why}, so changes since then won't be there after a restart"
+            ),
+            Saving::Closed => format!(
+                "Couldn't save closed tabs. {why}, so tabs closed since then can't be reopened after a restart"
+            ),
+        }
+    }
+
+    fn again(self) -> &'static str {
+        match self {
+            Saving::Tabs => "Saved your tabs again",
+            Saving::Closed => "Saved closed tabs again",
+        }
+    }
+}
+
+// What a save's result shows, given whether the last one of the same kind
+// failed: an error only when it starts failing, a word when it works again.
+fn save_news(what: Saving, result: &std::io::Result<()>, failing: bool) -> Option<(Note, String)> {
+    match (result, failing) {
+        (Err(err), false) => Some((Note::Error, what.failed(&io_words(err)))),
+        (Ok(()), true) => Some((Note::Done, what.again().to_string())),
+        _ => None,
+    }
 }
 
 impl Workspace {
+    // Says once that a save failed, and when one works again.
+    pub(super) fn saved(
+        &mut self,
+        what: Saving,
+        result: std::io::Result<()>,
+        cx: &mut Context<Workspace>,
+    ) {
+        let failing = self.toasts.failing.contains(&what);
+        let news = save_news(what, &result, failing);
+        self.toasts.failing.retain(|w| *w != what);
+        if result.is_err() {
+            self.toasts.failing.push(what);
+        }
+        if let Some((note, text)) = news {
+            self.notice(note, text, None, cx);
+        }
+    }
+
     pub(super) fn toast(&mut self, text: String, error: bool, cx: &mut Context<Workspace>) {
         let note = if error { Note::Error } else { Note::Info };
         self.notice(note, text, None, cx);
@@ -796,11 +856,32 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
 
 #[cfg(test)]
 mod tests {
-    use super::{Act, Note, Showing, keys_moved, merges, pushed_out, split, times_out};
+    use super::{
+        Act, Note, Saving, Showing, keys_moved, merges, pushed_out, save_news, split, times_out,
+    };
 
     // What note_toast_focus does with each frame's look at the keys: the
     // toast holds them until they leave, and only then does its clock
     // start again, unless the pointer still holds it or it is going.
+    #[test]
+    fn a_failing_save_says_so_once() {
+        use std::io::{Error, ErrorKind};
+        let full = || Err(Error::from(ErrorKind::StorageFull));
+        let (note, text) = save_news(Saving::Tabs, &full(), false).unwrap();
+        assert_eq!(note, Note::Error);
+        assert_eq!(
+            text,
+            "Couldn't save your tabs. The disk is full, so changes since then won't be there after a restart"
+        );
+        assert_eq!(split(&text, true).0, "Couldn't save your tabs");
+        assert!(save_news(Saving::Tabs, &full(), true).is_none());
+        assert_eq!(
+            save_news(Saving::Closed, &Ok(()), true),
+            Some((Note::Done, "Saved closed tabs again".to_string()))
+        );
+        assert!(save_news(Saving::Tabs, &Ok(()), false).is_none());
+    }
+
     #[test]
     fn a_toast_notes_the_keys_arriving_and_starts_over_when_they_leave() {
         let mut focused = false;

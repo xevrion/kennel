@@ -907,6 +907,34 @@ pub fn clean_copy(text: &str, dedent: bool, first: FirstLine) -> String {
         .join("\n")
 }
 
+// An error from the disk in words, at the start of a sentence: "The disk is
+// full", not "No space left on device (os error 28)".
+pub fn io_words(err: &std::io::Error) -> String {
+    use std::io::ErrorKind;
+    let words = match err.kind() {
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "The disk is full",
+        ErrorKind::ReadOnlyFilesystem => "The disk is read-only",
+        ErrorKind::PermissionDenied => "kennel isn't allowed to write to its folder",
+        ErrorKind::NotFound => "kennel's folder is missing",
+        _ => return said(&err.to_string()),
+    };
+    words.to_string()
+}
+
+// The system's words for an error without its number, starting with a
+// capital: "Is a directory".
+fn said(text: &str) -> String {
+    let text = match text.rfind(" (os error ") {
+        Some(at) if text.ends_with(')') => &text[..at],
+        _ => text,
+    };
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => "Something went wrong".to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1740,5 +1768,33 @@ mod tests {
         assert_eq!(ago(21 * 86_400), "3w");
         assert_eq!(ago(100 * 86_400), "3mo");
         assert_eq!(age(now + Duration::from_secs(9), now), "now");
+    }
+
+    #[test]
+    fn disk_errors_read_as_words() {
+        use std::io::{Error, ErrorKind};
+        let full = Error::from_raw_os_error(28);
+        assert_eq!(full.kind(), ErrorKind::StorageFull);
+        assert_eq!(io_words(&full), "The disk is full");
+        assert_eq!(
+            io_words(&Error::from(ErrorKind::QuotaExceeded)),
+            "The disk is full"
+        );
+        assert_eq!(
+            io_words(&Error::from(ErrorKind::ReadOnlyFilesystem)),
+            "The disk is read-only"
+        );
+        assert_eq!(
+            io_words(&Error::from(ErrorKind::PermissionDenied)),
+            "kennel isn't allowed to write to its folder"
+        );
+        assert_eq!(
+            io_words(&Error::from(ErrorKind::NotFound)),
+            "kennel's folder is missing"
+        );
+        // Anything else is the system's words, without the number.
+        assert_eq!(said("is a directory (os error 21)"), "Is a directory");
+        assert_eq!(said("odd (thing)"), "Odd (thing)");
+        assert_eq!(io_words(&Error::other("bad json")), "Bad json");
     }
 }

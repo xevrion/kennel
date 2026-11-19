@@ -45,7 +45,7 @@ use super::tab_row::Rename;
 use super::tabs::WakeKey;
 use super::theme;
 use super::timeline::Timeline;
-use super::toasts::Toasts;
+use super::toasts::{Saving, Toasts};
 use super::turns::Turns;
 use super::undo_setting::{CopiesSize, ExcludeField};
 use super::usage::UsageState;
@@ -917,9 +917,8 @@ impl Workspace {
     }
 
     pub(super) fn save(&mut self, cx: &mut Context<Workspace>) {
-        if let Err(err) = self.kennel.save() {
-            self.toast(format!("Could not save tabs: {err}"), true, cx);
-        }
+        let saved = self.kennel.save();
+        self.saved(Saving::Tabs, saved, cx);
         // Every move goes through here: dragged, moved by key or from the
         // menu, or out of a deleted folder.
         let text = match self.kennel.newly_off_account() {

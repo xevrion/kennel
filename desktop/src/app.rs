@@ -1311,7 +1311,7 @@ impl Kennel {
         let mut agents = self.agents.clone();
         agents.push(agents::check(agent, &agents)?);
         agents::save(&self.state_dir, &agents)
-            .map_err(|e| format!("Could not save agents: {e}"))?;
+            .map_err(|e| format!("Couldn't save agents. {}", kennel::text::io_words(&e)))?;
         self.agents = agents;
         Ok(())
     }
@@ -1324,7 +1324,7 @@ impl Kennel {
         let mut agents = self.agents.clone();
         agents.retain(|a| a.name != name);
         agents::save(&self.state_dir, &agents)
-            .map_err(|e| format!("Could not save agents: {e}"))?;
+            .map_err(|e| format!("Couldn't save agents. {}", kennel::text::io_words(&e)))?;
         self.agents = agents;
         Ok(())
     }
@@ -1364,7 +1364,8 @@ impl Kennel {
         }
         let (mut file, _) = sets::load(&self.state_dir);
         change(&mut file.sets)?;
-        sets::save(&self.state_dir, &file).map_err(|e| format!("Could not save sets: {e}"))?;
+        sets::save(&self.state_dir, &file)
+            .map_err(|e| format!("Couldn't save sets. {}", kennel::text::io_words(&e)))?;
         self.sets = file.sets;
         Ok(())
     }
@@ -5001,6 +5002,36 @@ mod tests {
         assert!(k.pin(id_of(&k, "b"), None));
         assert_eq!(k.delete_folder(&fun), (1, 1, 0));
         assert!(k.tabs.iter().all(|t| t.spec.folder.is_none()));
+    }
+
+    #[test]
+    fn a_deleted_folder_comes_back_as_it_was() {
+        let mut k = kennel(&["a", "b", "c", "d"]);
+        let (work, api) = (k.new_folder("work"), k.new_folder("api"));
+        k.place(id_of(&k, "a"), Some(work.clone()), None);
+        k.place(id_of(&k, "b"), Some(api.clone()), None);
+        assert!(k.place_folder(&api, &FolderAt::Into(work.clone())));
+        k.place(id_of(&k, "c"), Some(work.clone()), None);
+        assert!(k.pin(id_of(&k, "c"), None));
+        let i = k.folder_index(&work).unwrap();
+        k.folders[i]
+            .env
+            .insert("CLAUDE_CONFIG_DIR".into(), "~/.claude-work".into());
+        let (shown, before) = (layout(&k), k.placing());
+        k.delete_folder(&work);
+        let after = k.placing();
+        assert_ne!(before, after);
+        assert!(k.undelete_folder(&before, &after));
+        assert_eq!(k.placing(), before);
+        assert_eq!(layout(&k), shown);
+        assert_eq!(k.folder(&work).unwrap().env.len(), 1);
+        // Once the sidebar changed, it stays as it is.
+        k.delete_folder(&work);
+        let after = k.placing();
+        k.place(id_of(&k, "d"), Some(api.clone()), None);
+        let moved = k.placing();
+        assert!(!k.undelete_folder(&before, &after));
+        assert_eq!(k.placing(), moved);
     }
 
     #[test]

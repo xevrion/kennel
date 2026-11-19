@@ -19,7 +19,7 @@ use kennel::text::fit;
 use super::menu::Menu;
 use super::pane::HOLD_SAYS;
 use super::theme;
-use super::toasts::{Act, Note};
+use super::toasts::{Act, Note, Saving};
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, ForkCheck, Kennel, Reopened, Run, Status, Tab};
 use crate::attention::What;
@@ -690,6 +690,7 @@ impl Workspace {
         self.sync_awake(cx);
         match failed {
             None => {
+                self.saved(Saving::Closed, Ok(()), cx);
                 let (closed, does) = match &names[..] {
                     [name] => (format!("Closed {}", fit(name, 24)), "reopens it"),
                     _ => (
@@ -701,7 +702,7 @@ impl Workspace {
                 self.notice(Note::Done, text, Some(Act::Reopen(undo)), cx);
             }
             // The reopen-tab key still brings them back until kennel quits.
-            Some(err) => self.toast(format!("Could not save closed tabs: {err}"), true, cx),
+            Some(err) => self.saved(Saving::Closed, Err(err), cx),
         }
         if let Some(view) = self.kennel.tab().and_then(|t| t.view()) {
             view.read(cx).report_focus(true);
@@ -723,9 +724,8 @@ impl Workspace {
     ) {
         let before = self.kennel.tab().and_then(|t| t.view().cloned());
         let reopened = self.kennel.reopen(at);
-        if let Err(err) = self.kennel.save_closed() {
-            self.toast(format!("Could not save closed tabs: {err}"), true, cx);
-        }
+        let saved = self.kennel.save_closed();
+        self.saved(Saving::Closed, saved, cx);
         match reopened {
             Some(Reopened::Added(index)) => {
                 if let Some(view) = before {
@@ -869,10 +869,9 @@ impl Workspace {
         let index = self.kennel.insert(spec, Some(session.title.clone()));
         // The session may have been on the recently closed list, under a
         // name the query did not match; insert took it off.
-        if self.kennel.closed.len() != listed
-            && let Err(err) = self.kennel.save_closed()
-        {
-            self.toast(format!("Could not save closed tabs: {err}"), true, cx);
+        if self.kennel.closed.len() != listed {
+            let saved = self.kennel.save_closed();
+            self.saved(Saving::Closed, saved, cx);
         }
         self.start(index, false, window, cx);
         self.read_branches(cx);

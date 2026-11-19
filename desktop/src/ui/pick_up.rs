@@ -13,7 +13,7 @@ use super::marks;
 use super::style::px;
 use super::style::{H_LIST_ROW, R_MD, S2, S6, S10, S12, Type, TypeExt};
 use super::theme::{self, MONO_12, Tokens};
-use super::toasts::{Act, Note};
+use super::toasts::{Act, Note, Saving};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::PickSessions;
 use crate::platform;
@@ -257,10 +257,9 @@ impl Workspace {
         let listed = self.kennel.closed.len();
         // Out of sight, wherever their folders are (Kennel::bring_back).
         let added = self.kennel.bring_back(&sessions);
-        if self.kennel.closed.len() != listed
-            && let Err(err) = self.kennel.save_closed()
-        {
-            self.toast(format!("Could not save closed tabs: {err}"), true, cx);
+        if self.kennel.closed.len() != listed {
+            let saved = self.kennel.save_closed();
+            self.saved(Saving::Closed, saved, cx);
         }
         self.save(cx);
         self.read_branches(cx);
