@@ -9,14 +9,14 @@ use kennel::text::{age, fit};
 
 use super::app_mark;
 use super::controls::{
-    Kind, Named, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, badge, button_sized, icon,
-    key_button, keycap, middle, ringed, row, section_label, start, tooltip,
+    Kind, Named, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, badge, button_sized, ghost_sm,
+    icon, key_button, keycap, middle, row, section_label, start, tooltip,
 };
 use super::marks::{self, Shape};
 use super::settings::Section;
 use super::style::px;
 use super::style::{
-    H_LIST_ROW, ICON_SM, R_LG, R_MD, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, S32, Type, TypeExt,
+    H_LIST_ROW, ICON_SM, R_LG, R_MD, S2, S4, S6, S8, S10, S12, S16, S24, S32, Type, TypeExt,
 };
 use super::theme::{self, Elevation, MONO_12, Tokens};
 use super::workspace::{SidebarMode, Workspace};
@@ -737,18 +737,9 @@ impl Workspace {
         });
         // With more on disk than the list shows, the way to all of them.
         let total = self.reopenable().count();
-        let (hover, pressed) = (t.hover, t.pressed);
         let all = (total >= COUNT_FROM).then(|| {
-            ringed(div().id("recent-all"), Role::Button, "Every session", t)
-                .flex()
-                .items_center()
+            ghost_sm("recent-all", Role::Button, "Every session", t)
                 .gap(px(S6))
-                .h(px(24.))
-                .px(px(S6))
-                .rounded(px(R_SM))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
                 .on_click(cx.listener(|this, _, window, cx| {
                     if this.overlay.is_none() {
                         this.open_picker(window, cx);

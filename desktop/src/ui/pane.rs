@@ -20,7 +20,7 @@ use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
     H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, MEMORY_WORTH_SHOWING,
-    R_XS, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, hairline, text_width,
+    R_XS, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, hairline, stroke, text_width,
 };
 use super::tab_row::{Renaming, account_tip};
 use super::tabs::{HeldKey, held_key, offers_start_now};
@@ -276,9 +276,11 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .when(shown, |el| el.bg(tint).border(px(2.)).border_color(accent))
+            .when(shown, |el| {
+                el.bg(tint).border(stroke(2.)).border_color(accent)
+            })
             .drag_over::<ExternalPaths>(move |s, _, _, _| {
-                s.bg(tint).border(px(2.)).border_color(accent)
+                s.bg(tint).border(stroke(2.)).border_color(accent)
             })
             .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
                 if let Some(index) = id.and_then(|id| this.kennel.index_of(id)) {

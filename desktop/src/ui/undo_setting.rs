@@ -9,8 +9,9 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 
 use super::controls::{Kind, Size, bare_input, button_off, button_sized, input_frame};
+use super::style::Type;
 use super::style::px;
-use super::theme::{Tokens, mono};
+use super::theme::Tokens;
 use super::timeline::bytes;
 use super::workspace::Workspace;
 use crate::app::Confirm;
@@ -77,17 +78,12 @@ impl Workspace {
         let focused = field.input.focus_handle(cx).is_focused(window);
         div()
             .w(px(FIELD_W))
-            .child(
-                input_frame(t, focused)
-                    .w_full()
-                    .font_family(mono())
-                    .child(bare_input(
-                        &field.input,
-                        "Folders undo leaves out",
-                        12.,
-                        16.,
-                    )),
-            )
+            .child(input_frame(t, focused).w_full().child(bare_input(
+                &field.input,
+                "Folders undo leaves out",
+                Type::Mono,
+                Type::Mono.metrics().1,
+            )))
             .into_any_element()
     }
 

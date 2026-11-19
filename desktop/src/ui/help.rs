@@ -6,11 +6,11 @@ use gpui_kit::*;
 use kennel::paths::tilde;
 
 use super::controls::{
-    accent_bar, bare_input, chord, empty_state, hint, icon, input_frame, keycap, quoted,
-    section_label, sheet_header, sheet_header_noted,
+    accent_bar, chord, empty_state, filter_field, hint, keycap, quoted, section_label,
+    sheet_header, sheet_header_noted,
 };
 use super::style::px;
-use super::style::{H_MENU_ITEM, ICON, INSET_X, R_SM, S2, S4, S6, S12, S16, S32, Type, TypeExt};
+use super::style::{H_MENU_ITEM, INSET_X, R_SM, S2, S4, S6, S12, S16, S32, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::toasts;
 use super::workspace::Workspace;
@@ -540,7 +540,6 @@ const KEYS_MAX: f32 = 0.6;
 const FADE: f32 = 16.;
 // The filter field in the title row.
 const FILTER_WIDTH: f32 = 200.;
-const FILTER_HEIGHT: f32 = 28.;
 // Where a filter that matches nothing says so.
 const EMPTY_HEIGHT: f32 = 120.;
 
@@ -636,17 +635,10 @@ impl Workspace {
         let words = query_words(&query);
         let selected = self.help_selected(cx);
         let has_tab = self.kennel.tab().is_some();
-        let field = input_frame(&t, filter.focus_handle(cx).is_focused(window))
+        let focused = filter.focus_handle(cx).is_focused(window);
+        let field = filter_field(&filter, "Filter keys", focused, &t)
             .flex_none()
-            .w(px(FILTER_WIDTH))
-            .h(px(FILTER_HEIGHT))
-            .child(icon(IconName::Search.path(), ICON, t.text_muted))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(bare_input(&filter, "Filter keys", 13., 24.)),
-            );
+            .w(px(FILTER_WIDTH));
         // One meaning per key: esc clears a filter before it closes, and
         // enter shows only while there is a line for it to run. Hidden, it
         // keeps its width, so the field never shifts under your typing.

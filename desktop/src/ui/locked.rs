@@ -3,7 +3,7 @@ use gpui_kit::*;
 
 use super::controls::{Kind, key_button};
 use super::style::px;
-use super::style::{Type, TypeExt};
+use super::style::{S8, S24, Type, TypeExt, W_NOTICE_LINE};
 use super::theme;
 use crate::prefs::Prefs;
 
@@ -50,22 +50,17 @@ impl Render for Locked {
             .flex_col()
             .items_center()
             .justify_center()
-            .p(px(24.))
+            .p(px(S24))
             .bg(t.bg_pane)
             .font_family(cx.theme().font_family.clone())
             .typ(Type::Body)
             .text_color(t.text_primary)
+            .child(div().typ(Type::Display).child("kennel is already running"))
             .child(
                 div()
-                    .text_size(px(20.))
-                    .line_height(px(26.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("kennel is already running"),
-            )
-            .child(
-                div()
-                    .mt(px(8.))
-                    .max_w(px(420.))
+                    .mt(px(S8))
+                    .max_w(px(W_NOTICE_LINE))
+                    .typ(Type::Prose)
                     .text_center()
                     .text_color(t.text_secondary)
                     .child(
@@ -74,7 +69,7 @@ impl Render for Locked {
                     ),
             )
             .child(
-                div().mt(px(24.)).child(
+                div().mt(px(S24)).child(
                     key_button("locked-quit", "Quit", "enter", Kind::Primary, &t)
                         .on_click(|_, _, cx| cx.quit()),
                 ),

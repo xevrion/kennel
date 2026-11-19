@@ -13,13 +13,13 @@ use kennel::text::fit;
 
 use super::controls::{
     Kind, Named, Size, TOOLTIP_DELAY, bare_input, button_sized, icon_button, input_frame,
-    key_button, ringed, switch, tooltip,
+    key_button, switch_row, tooltip,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, prose};
 use super::menu::Menu;
 use super::settings::Section;
 use super::style::px;
-use super::style::{H_INPUT, H_SETTING_ROW, R_SM, S6, S8, S10, S20, Type, TypeExt};
+use super::style::{H_INPUT_INNER, H_SETTING_ROW, S8, S10, S20, Type, TypeExt};
 use super::theme::{self, Tokens, mono};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::SavedPrompts;
@@ -330,39 +330,28 @@ impl Workspace {
         let field = input_frame(&t, focused && !failed)
             .when(failed, |el| el.border_color(t.danger))
             .font_family(mono())
-            .child(bare_input(&form.input, "Prompt", 13., 30.));
+            .child(bare_input(&form.input, "Prompt", Type::Mono, H_INPUT_INNER));
         let description = "kennel types it into the tab as a paste would go. Enter is yours \
                            to press, unless it is set to go after it.";
-        let (hover, pressed) = (t.hover, t.pressed);
-        let toggled = if send { Toggled::True } else { Toggled::False };
-        // Padded out past the column's edges like the watch dialog's switch,
-        // so its fill has room while the label lines up with the field.
-        let toggle = div()
-            .id("prompt-send")
-            .flex()
-            .items_center()
-            .gap(px(S8))
-            .h(px(H_INPUT))
-            .mt(px(S8))
-            .px(px(S6))
-            .mx(px(-S6))
-            .rounded(px(R_SM))
-            .typ(Type::Body)
-            .text_color(t.text_primary)
-            .child(div().flex_1().child(SEND_LABEL))
-            // The row is what the keys stop at, so the switch in it is not.
-            .child(switch("prompt-send-switch", SEND_LABEL, send, knob, true, &t).tab_stop(false));
-        let toggle = ringed(toggle, Role::Switch, SEND_LABEL, &t)
-            .aria_toggled(toggled)
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
-            .on_click(cx.listener(|this, _, _, cx| {
-                if let Some(Overlay::Prompt(form)) = &mut this.overlay {
-                    form.send = !form.send;
-                    cx.notify();
-                }
-            }));
+        // A switch row like the new tab dialog's, its fill past the
+        // column's edges while the label lines up with the field.
+        let toggle = switch_row(
+            "prompt-send",
+            SEND_LABEL,
+            SEND_LABEL,
+            None,
+            send,
+            knob,
+            true,
+            &t,
+        )
+        .mt(px(S8))
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(Overlay::Prompt(form)) = &mut this.overlay {
+                form.send = !form.send;
+                cx.notify();
+            }
+        }));
         let title = match form.at {
             Some(_) => "Edit saved prompt",
             None => "Add a saved prompt",

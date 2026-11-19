@@ -11,10 +11,11 @@ use gpui_kit::*;
 use super::fx::{self, Laid, Rect, SlideKey};
 use super::style::px;
 use super::style::{
-    H_BUTTON, H_BUTTON_MD, H_FIELD_TOGGLE, H_ICON_BUTTON, H_INPUT, H_KEYCAP, H_SEARCH, H_SECTION,
-    H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_XS, R_LG, R_MD, R_SEGMENT, R_SM, R_XS,
-    S2, S4, S6, S8, S10, S12, S16, SWITCH_H, SWITCH_KNOB, SWITCH_PRESS, SWITCH_W, Type, TypeExt,
-    W_EMPTY_LINE, design, hairline,
+    H_ACCENT_BAR, H_BADGE, H_BUTTON, H_BUTTON_MD, H_FIELD_TOGGLE, H_FOOTER_ACTIONS, H_ICON_BUTTON,
+    H_INPUT, H_KEYCAP, H_SEARCH, H_SECTION, H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG,
+    ICON_XS, R_BAR, R_LG, R_MD, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12, S16, SWITCH_H,
+    SWITCH_KNOB, SWITCH_PRESS, SWITCH_W, Type, TypeExt, W_ACCENT_BAR, W_EMPTY_LINE, design,
+    hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::theme::{self, Elevation, Tokens};
@@ -155,15 +156,33 @@ pub fn icon(path: impl Into<SharedString>, size: f32, color: Hsla) -> Svg {
 // gpui-component's input with its frame and padding removed, so the field
 // around it sets the look. Input has its own `h` for multi-line inputs, hence
 // the explicit Styled::h. `label` names it for screen readers, which would
-// otherwise read its placeholder, and that changes with the mode.
-pub fn bare_input(state: &Entity<InputState>, label: &str, size: f32, height: f32) -> Input {
+// otherwise read its placeholder, and that changes with the mode. Its text
+// is `role`'s size, and mono for a mono role; the weight stays the parent's,
+// so a rename keeps the name's own.
+pub fn bare_input(state: &Entity<InputState>, label: &str, role: Type, height: f32) -> Input {
+    let (size, _, _) = role.metrics();
     let input = Input::new(state)
         .aria_label(label.to_string())
         .appearance(false)
         .px_0()
         .py_0()
-        .text_size(px(size));
+        .text_size(px(size))
+        .when(role.mono(), |el| el.font_family(theme::mono()));
     Styled::h(input, px(height))
+}
+
+// A filter at the top of a sheet's list (the keys, settings): a field as
+// tall as a medium button, with the search icon.
+pub fn filter_field(state: &Entity<InputState>, label: &str, focused: bool, t: &Tokens) -> Div {
+    input_frame(t, focused)
+        .h(px(H_BUTTON_MD))
+        .child(icon(IconName::Search.path(), ICON, t.text_muted))
+        .child(div().flex_1().min_w_0().child(bare_input(
+            state,
+            label,
+            Type::Body,
+            H_BUTTON_MD - 4.,
+        )))
 }
 
 // A soft ring outside a focused field's accent border.
@@ -334,6 +353,39 @@ pub fn hint(combo: &str, label: &'static str, t: &Tokens) -> Div {
         .text_color(t.text_muted)
         .child(keycap(combo, t))
         .child(label)
+}
+
+// A key hint that is also a button: it lights under the pointer and when
+// pressed like a ghost button. `hint` is the hint as drawn, so a footer can
+// set it on a taller row (settings' nav) or hang its fill past it
+// (`bleed`).
+pub fn hint_button(
+    id: impl Into<ElementId>,
+    hint: Div,
+    label: impl Into<SharedString>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (hover, pressed) = (t.hover, t.pressed);
+    ringed(hint.id(id), Role::Button, label, t)
+        .rounded(px(R_SM))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
+}
+
+// A hint_button in a palette's footer, its fill reaching past the hint
+// without moving it from where the other hints sit.
+pub fn hint_button_bled(
+    id: impl Into<ElementId>,
+    hint: Div,
+    label: impl Into<SharedString>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    hint_button(id, hint, label, t)
+        .py(px(S2))
+        .my(px(-S2))
+        .px(px(S4))
+        .mx(px(-S4))
 }
 
 // The hint for a keys.rs action, with the key it has now; None when
@@ -603,14 +655,92 @@ pub fn sheet_header_noted(
         )
 }
 
+// A sheet_header whose title carries a name someone chose (a tab's, a
+// race's task), which can be any length. It ends in "…" where the row runs
+// out, and shows whole in a tooltip when the sheet, `width` wide, is too
+// narrow for it.
+pub fn sheet_header_named(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    width: Pixels,
+    t: &Tokens,
+) -> Div {
+    let title: SharedString = title.into();
+    let cut = title_cut(&title, width);
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S10))
+        .h(px(H_SEARCH))
+        .pl(px(S16))
+        .child(icon(path, ICON_LG, t.text_muted))
+        .child(sheet_title(title.clone(), t).id(id).when(cut, |el| {
+            el.tooltip(tooltip(title, None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+        }))
+}
+
+// The share of a sheet's top row a title may take, so what goes on its
+// right (the folder) keeps some room.
+const TITLE_SHARE: f32 = 0.6;
+
+// About the average advance of Type::Title's semibold 15 px.
+const TITLE_AVG: f32 = 8.5;
+
+// Whether a sheet `width` wide cuts `title` off, estimated before layout.
+fn title_cut(title: &str, width: Pixels) -> bool {
+    let room = width * TITLE_SHARE - px(S16 + ICON_LG + S10);
+    px(super::style::text_width(title, TITLE_AVG)) > room
+}
+
+// A title shrinks only when its row is out of room, and then is cut with
+// "…" rather than running past the sheet's edge.
 fn sheet_title(title: impl Into<SharedString>, t: &Tokens) -> Div {
     let title: SharedString = title.into();
     div()
-        .flex_none()
-        .whitespace_nowrap()
+        .min_w_0()
+        .max_w(relative(TITLE_SHARE))
+        .truncate()
         .typ(Type::Title)
         .text_color(t.text_primary)
         .child(title)
+}
+
+// The bottom of a sheet with buttons: a line or hints on the left that
+// take the room, and the buttons on the right, passed with the main one
+// last. Where the system puts the main button first
+// (platform::window::PRIMARY_FIRST) they are drawn the other way round, as
+// in a dialog, and `tab` follows them as drawn.
+pub fn sheet_footer(lead: impl IntoElement, buttons: Vec<AnyElement>) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S16))
+        .h(px(H_FOOTER_ACTIONS))
+        .px(px(S16))
+        .child(div().flex_1().min_w_0().child(lead))
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(S8))
+                .children(button_order(
+                    buttons,
+                    crate::platform::window::PRIMARY_FIRST,
+                )),
+        )
+}
+
+// Buttons given with the main one last, in the order they are drawn.
+fn button_order<T>(mut buttons: Vec<T>, primary_first: bool) -> Vec<T> {
+    if primary_first {
+        buttons.reverse();
+    }
+    buttons
 }
 
 // "You are here", shared by every list: a 3 x 16 bar, centered on the row.
@@ -618,25 +748,32 @@ pub fn accent_bar(row_height: f32, t: &Tokens) -> Div {
     div()
         .absolute()
         .left(px(S2))
-        .top(px((row_height - 16.) / 2.))
-        .w(px(3.))
-        .h(px(16.))
-        .rounded(px(2.))
+        .top(px((row_height - H_ACCENT_BAR) / 2.))
+        .w(px(W_ACCENT_BAR))
+        .h(px(H_ACCENT_BAR))
+        .rounded(px(R_BAR))
         .bg(t.marker)
 }
 
 // The keyboard focus ring: a 2 px ring with a 2 px gap between it and the
 // element it surrounds, so it sits 4 px out.
 pub fn focus_ring(radius: f32, t: &Tokens) -> Div {
+    focus_ring_at(radius, S4, t.focus_ring)
+}
+
+// A ring of the same shape `gap` out from an element with corners of
+// `radius`, in `color`: a chosen card's accent ring, or a focus ring around
+// that one.
+pub fn focus_ring_at(radius: f32, gap: f32, color: Hsla) -> Div {
     div()
         .absolute()
-        .top(px(-4.))
-        .left(px(-4.))
-        .right(px(-4.))
-        .bottom(px(-4.))
-        .rounded(px(radius + 4.))
+        .top(px(-gap))
+        .left(px(-gap))
+        .right(px(-gap))
+        .bottom(px(-gap))
+        .rounded(px(radius + gap))
         .border_2()
-        .border_color(t.focus_ring)
+        .border_color(color)
 }
 
 // A 24 px button with a 14 px icon, inside a 28 px hit area. `label` is
@@ -878,7 +1015,7 @@ fn badge_face(tone: Tone, t: &Tokens) -> Div {
         .flex()
         .flex_none()
         .items_center()
-        .h(px(18.))
+        .h(px(H_BADGE))
         .px(px(S6))
         .rounded_full()
         .bg(fill)
@@ -956,14 +1093,14 @@ pub fn progress(fraction: f32, tone: Tone, t: &Tokens) -> Div {
         .flex_none()
         .w_full()
         .h(px(S4))
-        .rounded(px(2.))
+        .rounded(px(R_BAR))
         .bg(t.text_primary.opacity(0.08))
         .overflow_hidden()
         .child(
             div()
                 .h_full()
                 .w(relative(fraction))
-                .rounded(px(2.))
+                .rounded(px(R_BAR))
                 .bg(tone.solid(t)),
         )
 }
@@ -1159,6 +1296,74 @@ const SWITCH: &str = "switch";
 // will go; it travels there when the press lets go.
 // A switch that can't be used (`enabled` false) does neither, and the
 // keys pass it by. `label` names the setting it turns on and off.
+// A switch as a whole row in a form: its words, the key that flips it when
+// it has one, and the switch, with the row as what the keys stop at and
+// the pointer lights. Padded out past the column's edges, so its fill has
+// room around the label and the switch while the label stays in line with
+// the fields above; the 6 px it pulls out sits inside dialog_body's 20 px
+// padding, and nothing between clips, so the fill is never cut off. Not
+// `usable`, it is drawn disabled and takes no keys; the caller adds a
+// tooltip saying why. The caller adds what a click does.
+#[allow(clippy::too_many_arguments)]
+pub fn switch_row(
+    id: impl Into<ElementId>,
+    words: impl Into<SharedString>,
+    name: &str,
+    key: Option<&str>,
+    on: bool,
+    knob: f32,
+    usable: bool,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let words: SharedString = words.into();
+    let row = div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(S8))
+        .h(px(H_INPUT))
+        .px(px(S6))
+        .mx(px(-S6))
+        .rounded(px(R_SM))
+        .typ(Type::Body)
+        .text_color(if usable {
+            t.text_primary
+        } else {
+            t.text_disabled
+        })
+        .child(div().flex_1().child(words))
+        .children(key.map(|key| {
+            if usable {
+                keycap(key, t)
+            } else {
+                keycap_disabled(key, t)
+            }
+        }))
+        // The row is what the keys stop at, so the switch in it is not.
+        .child(
+            switch(
+                SharedString::from(format!("{name} switch")),
+                name,
+                on,
+                knob,
+                usable,
+                t,
+            )
+            .tab_stop(false)
+            .when(!usable, |el| el.opacity(0.4)),
+        );
+    if !usable {
+        return row;
+    }
+    let (hover, pressed) = (t.hover, t.pressed);
+    let toggled = if on { Toggled::True } else { Toggled::False };
+    ringed(row, Role::Switch, name.to_string(), t)
+        .aria_toggled(toggled)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
+}
+
 pub fn switch(
     id: impl Into<ElementId>,
     label: &str,
@@ -1236,9 +1441,9 @@ pub fn switch(
                 .h(px(SWITCH_KNOB))
                 .w(px(SWITCH_KNOB))
                 .rounded_full()
-                .bg(gpui_kit::white())
+                .bg(t.knob)
                 .shadow(vec![BoxShadow {
-                    color: gpui_kit::black().opacity(0.3),
+                    color: t.knob_shadow,
                     offset: point(px(0.), px(1.)),
                     blur_radius: px(2.),
                     spread_radius: px(0.),
@@ -1493,6 +1698,48 @@ pub fn chip_lit(id: impl Into<ElementId>, label: String, t: &Tokens) -> Stateful
     chip_in(id, label, None, true, t)
 }
 
+// A small quiet button whose content varies (a count, a keycap and a word,
+// a link's words and title): 24 px tall, in the small type, lit under the
+// pointer and when pressed. Callers add the children, the margins and what
+// a click does. `label` is what a screen reader calls it.
+pub fn ghost_sm(
+    id: impl Into<ElementId>,
+    role: Role,
+    label: impl Into<SharedString>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (hover, pressed) = (t.hover, t.pressed);
+    ringed(div().id(id), role, label, t)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S4))
+        .h(px(H_ICON_BUTTON))
+        .px(px(S6))
+        .rounded(px(R_SM))
+        .typ(Type::Small)
+        .text_color(t.text_secondary)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
+}
+
+// A chip at ghost_sm's size, for one that sits in a row of small controls,
+// like the library's folder filter. Its edge firms under the pointer as a
+// chip's does.
+pub fn chip_sm(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (hover, strong) = (t.hover, t.border_strong);
+    ghost_sm(id, Role::Button, label, t)
+        .px(px(S8))
+        .border_1()
+        .border_color(t.border)
+        .hover(move |s| s.bg(hover).border_color(strong))
+}
+
 fn chip_in(
     id: impl Into<ElementId>,
     label: String,
@@ -1564,7 +1811,8 @@ pub fn step_button(
 
 #[cfg(test)]
 mod tests {
-    use super::{Named, key_joiner, middle, split_keys, start};
+    use super::{Named, button_order, key_joiner, middle, split_keys, start, title_cut};
+    use crate::ui::style::px;
     use gpui_kit::{Element, InteractiveElement, Role, accesskit, div};
 
     // What an element would hand the accessibility tree: its role and the
@@ -1600,6 +1848,27 @@ mod tests {
         let (role, row) = node(&super::row("r", true, 30., t));
         assert_eq!(role, Some(Role::ListBoxOption));
         assert_eq!(row.is_selected(), Some(true));
+    }
+
+    #[test]
+    fn a_sheet_footers_main_button_goes_where_the_system_puts_it() {
+        assert_eq!(button_order(vec!["Back", "Keep"], false), ["Back", "Keep"]);
+        assert_eq!(button_order(vec!["Back", "Keep"], true), ["Keep", "Back"]);
+        assert_eq!(button_order(vec!["Copy"], true), ["Copy"]);
+    }
+
+    #[test]
+    fn a_long_sheet_title_is_cut_and_a_short_one_is_not() {
+        let sheet = px(960.);
+        assert!(!title_cut("Undo changes in api", sheet));
+        assert!(title_cut(
+            &format!("Undo changes in {}", "a very long session title ".repeat(4)),
+            sheet
+        ));
+        // The same title fits a full sheet and not one in a narrow window.
+        let title = "Race: rewrite the parser so errors carry spans";
+        assert!(!title_cut(title, sheet));
+        assert!(title_cut(title, px(480.)));
     }
 
     #[test]

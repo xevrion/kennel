@@ -21,8 +21,9 @@ use kennel::term::Activity;
 
 use super::controls::{
     CHECK, Kind, Size, TOOLTIP_DELAY, Tone, badge, button_sized, check_row, checkbox, divider,
-    empty_state, key_button, section_label, sheet_header, start, tooltip,
+    empty_state, key_button, section_label, sheet_footer, sheet_header_named, start, tooltip,
 };
+use super::overlay::modal_width;
 use super::style::px;
 use super::style::{INSET_X, R_MD, R_SM, S2, S6, S8, S12, S16, Type};
 use super::style::{TypeExt, W_SHEET, hairline, stroke};
@@ -36,7 +37,6 @@ use crate::procs;
 use crate::undo;
 
 pub const WIDTH: f32 = W_SHEET;
-pub const TOP: f32 = 0.08;
 pub const ICON: &str = "icons/undo-2.svg";
 // The column of copies, and how tall both columns are.
 const LIST_W: f32 = 300.;
@@ -48,7 +48,6 @@ const RAIL_DOT: f32 = 6.;
 // The group a copy's row and its ring answer the pointer as.
 const MOMENT: &str = "moment";
 const FILE_ROW: f32 = 28.;
-const FOOTER: f32 = 52.;
 // Files a "not kept" line names before it says how many more.
 const SKIPPED_NAMED: usize = 3;
 
@@ -680,7 +679,11 @@ impl Workspace {
         }
     }
 
-    pub(super) fn render_timeline(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_timeline(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         let home = self.kennel.home.clone();
         let undo_on = self.prefs.undo;
@@ -688,19 +691,25 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let folder = tilde(&timeline.folder, &home);
-        let header = sheet_header(ICON, format!("Undo changes in {}", timeline.name), &t)
-            .pr(px(S16))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_right()
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .typ(Type::Mono)
-                    .text_color(t.text_muted)
-                    .child(start(&folder, 48)),
-            );
+        let header = sheet_header_named(
+            "timeline-title",
+            ICON,
+            format!("Undo changes in {}", timeline.name),
+            modal_width(WIDTH, window),
+            &t,
+        )
+        .pr(px(S16))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_right()
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .typ(Type::Mono)
+                .text_color(t.text_muted)
+                .child(start(&folder, 48)),
+        );
         let body = match &timeline.load {
             Load::Reading => centered(
                 div()
@@ -920,17 +929,15 @@ impl Workspace {
                     }
                 }))
         });
-        let footer = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(S12))
-            .h(px(FOOTER))
-            .px(px(S16))
-            .child(div().flex_1().min_w_0().children(remove_box))
-            .when(ends_turn, |el| el.child(undo_turn))
-            .child(copy)
-            .when(count > 0, |el| el.child(restore));
+        let mut buttons = Vec::new();
+        if ends_turn {
+            buttons.push(undo_turn.into_any_element());
+        }
+        buttons.push(copy.into_any_element());
+        if count > 0 {
+            buttons.push(restore.into_any_element());
+        }
+        let footer = sheet_footer(div().children(remove_box), buttons);
         div()
             .flex()
             .flex_col()
@@ -1062,16 +1069,11 @@ impl Workspace {
                 .child("kennel keeps a copy of what this replaces first, so it can be undone")
                 .into_any_element(),
         };
-        let footer = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(S8))
-            .h(px(FOOTER))
-            .px(px(S16))
-            .child(div().flex_1().min_w_0().child(said.unwrap_or(promise)))
-            .child(back)
-            .children(action);
+        let buttons = [back.into_any_element()]
+            .into_iter()
+            .chain(action.map(IntoElement::into_any_element))
+            .collect();
+        let footer = sheet_footer(said.unwrap_or(promise), buttons);
         div()
             .flex()
             .flex_col()

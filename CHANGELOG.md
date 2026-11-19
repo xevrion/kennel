@@ -711,8 +711,9 @@ The first release. Everything below is new.
 - Fewer status marks share the waiting color. In themes whose accent is the waiting color,
   like kennel's own, the bar beside the open row and the ring on a row you jumped to are in the
   text color, and the dot for a turn you haven't seen is in the working color. A running tab's
-  dot is gray instead of green, and a live session in the picker says "Live" in gray. Buttons,
-  switches, checkboxes, focus rings and selections still use the theme's accent.
+  dot is gray instead of green, and a live session in the picker and the library says "Live"
+  in gray. Buttons, switches, checkboxes, focus rings and selections still use the theme's
+  accent.
 - Gruvbox Light's accent is Gruvbox's dark blue in place of its orange, so buttons, the bar
   beside the open row, selections and the working spinner stand out on its cream background
   and no longer look like the amber of a tab waiting on you.
@@ -1034,3 +1035,27 @@ The first release. Everything below is new.
   Apple's command line tools it says to finish the install macOS opened.
 - A folder whose name is cut short in the sidebar shows the whole name in a tooltip, as a
   tab's row does.
+- The undo and race sheets cut a long tab name or task off with "…" at the top instead of
+  running it past the sheet's edge, keep room for the folder beside it, and show the whole
+  title in a tooltip when it is cut.
+- Who wrote this and the library shorten a long path from its start, as the picker and the
+  pane header do, so a file's name and line number and a session's last folder stay in view,
+  with the whole path in a tooltip.
+- On Windows, the race, undo and commit sheets put their main button first in the footer,
+  as every dialog does there. The footers of all three now share one height, padding and
+  spacing between buttons.
+- Every sheet (keys, settings, the library, who wrote this, undo and a race) starts at the
+  same height in the window, and settings, the library and who wrote this are the same
+  height, so moving from one to another no longer shifts the top edge.
+- The library's sessions and a race's lanes, files and worktrees to remove light up under
+  the pointer as the picker's and undo's rows do, and a race's selected row has the bar
+  beside it that every other list draws.
+- The small buttons in the sidebar's header, the recent sessions card and the library share
+  one size and fill: the library's "Continued from" and "Continued in" links are as tall as
+  the others, and its folder chip's edge firms under the pointer as every chip's does.
+- In a race's new tab dialog, `tab` reaches each lane's agent and the "Side by side" switch,
+  and screen readers name them; `enter` or `space` moves a lane to the next agent and a
+  shift-click to the one before. "Side by side" is the same row as the dialog's other
+  switches, and the agent button has the edge of the fields beside it.
+- The frame that shows where a dropped file goes in a pane is drawn on whole pixels, so it
+  stays sharp at an interface size of 125% or 150% like the focus rings.

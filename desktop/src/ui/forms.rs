@@ -9,7 +9,7 @@ use super::controls::{
     Kind, bare_input, dialog_description, dialog_title, input_frame, key_button, keycap, start,
 };
 use super::style::px;
-use super::style::{S2, S4, S6, S8, S16, S20, S24, Type, TypeExt};
+use super::style::{H_INPUT_INNER, S2, S4, S6, S8, S16, S20, S24, Type, TypeExt};
 use super::theme::{self, Tokens, mono};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::ENV;
@@ -303,7 +303,7 @@ impl Workspace {
                 div().flex().flex_col().child(label).child(
                     input_frame(&t, focused)
                         .font_family(mono())
-                        .child(bare_input(input, name, 13., 30.)),
+                        .child(bare_input(input, name, Type::Body, H_INPUT_INNER)),
                 )
             };
         let fields = form.fields.iter().zip(FIELDS).enumerate().map(field);
@@ -396,8 +396,8 @@ impl Workspace {
             .child(input_frame(&t, account_focused).child(bare_input(
                 &form.account,
                 "Account name",
-                13.,
-                30.,
+                Type::Body,
+                H_INPUT_INNER,
             )))
             .children(form.account_error.clone().map(|err| field_error(err, &t)));
         div()

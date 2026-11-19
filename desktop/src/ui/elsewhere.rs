@@ -1018,7 +1018,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(S8))
-                    .h(px(18.))
+                    .h(px(Type::Body.metrics().1))
                     .child(marks::elsewhere(seen.turn == Some(Turn::Working), t))
                     .child(
                         div()
@@ -1035,7 +1035,7 @@ impl Workspace {
                 div()
                     .flex()
                     .items_center()
-                    .h(px(16.))
+                    .h(px(Type::Mono.metrics().1))
                     .pl(px(LINE_2))
                     .typ(Type::Mono)
                     .text_color(muted)

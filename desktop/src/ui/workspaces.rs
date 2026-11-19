@@ -17,11 +17,11 @@ use super::controls::{
     segmented, sheet_header, tooltip,
 };
 use super::fx::SlideKey;
-use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X};
+use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_footer_with};
 use super::sets::{Naming, SetForm};
 use super::sidebar::DragTab;
 use super::style::px;
-use super::style::{H_LIST_ROW, H_SEGMENTED, INSET_X, R_SM, S2, S4, S6, S8, S10, S16, Type};
+use super::style::{H_LIST_ROW, H_SEGMENTED, INSET_X, R_SM, S2, S4, S6, S8, S10, Type};
 use super::style::{ICON_SM, TypeExt, design, text_width};
 use super::theme::{self, Tokens, UI_12};
 use super::workspace::{Overlay, Workspace};
@@ -33,8 +33,6 @@ use crate::app::{Confirm, Instead, Keep, Kennel, MoveAsked, SpaceCount, SpaceMov
 
 pub const ICON: &str = "icons/layers.svg";
 const ROW: f32 = H_LIST_ROW;
-// The palettes' footer height (overlay.rs).
-const FOOTER: f32 = 36.;
 // More than this many workspaces, or names too long for the sidebar, and
 // the strip shows only the one on screen, with a way to the switcher.
 const STRIP_MAX: usize = 4;
@@ -992,25 +990,14 @@ impl Workspace {
                         .children(rows),
                 ),
             )
-            .child(
-                div().flex_none().child(divider(false, &t)).child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(S16))
-                        .h(px(FOOTER))
-                        .px(px(ROW_X))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .typ(Type::Small)
-                                .text_color(t.text_muted)
-                                .child("shift+up and down move one"),
-                        )
-                        .children(hints),
-                ),
-            )
+            .child(palette_footer_with(
+                div()
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child("shift+up and down move one"),
+                hints,
+                &t,
+            ))
             .into_any_element()
     }
 

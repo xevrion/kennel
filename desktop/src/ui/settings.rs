@@ -11,18 +11,19 @@ use kennel::paths::tilde;
 use kennel::sets;
 
 use super::controls::{
-    Kind, Named, Size, Slide, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, chip,
-    empty_state, focus_ring, hint, icon, icon_button, input_frame, quoted, ringed, row, segment,
-    segmented, sheet_header, step_button, switch, tooltip,
+    Kind, Named, Size, Slide, TOOLTIP_DELAY, accent_bar, button_sized, chip, empty_state,
+    filter_field, focus_ring, focus_ring_at, hint, hint_button, icon, icon_button, quoted, row,
+    segment, segmented, sheet_header, step_button, switch, tooltip,
 };
 use super::forms::prose;
 use super::fx::SlideKey;
 use super::key_changer::{self, KeyChanger, KeyLine};
 use super::marks;
+use super::overlay::sheet_height;
 use super::palettes::{self, PALETTES, Palette};
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_MENU_ITEM, H_SEGMENTED, H_SETTING_ROW, H_SHEET, ICON, ICON_SM, ICON_XS, R_LG,
+    H_BUTTON_MD, H_MENU_ITEM, H_SEGMENTED, H_SETTING_ROW, ICON, ICON_LG, ICON_SM, ICON_XS, R_LG,
     R_MD, R_SEGMENT, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET, design,
 };
 use super::swatch::mini_window;
@@ -42,7 +43,6 @@ use crate::terminal;
 // The sheet: a nav down the left, the settings scrolling on the right.
 const NAV: f32 = 184.;
 const SHEET: f32 = W_SHEET;
-const SHEET_HEIGHT: f32 = H_SHEET;
 const NAV_ROW: f32 = H_MENU_ITEM;
 // The sheet's corner (controls::modal_surface) less its 1 px edge: the
 // nav's own, so its fill meets the sheet's edge with no corner poking out.
@@ -1425,7 +1425,7 @@ impl Workspace {
         let width = (viewport.width - px(64.)).min(px(SHEET));
         // As tall as the sheet's frame (overlay.rs), so in a short window
         // no strip is left empty under the pages.
-        let height = (viewport.height * 0.86).min(px(SHEET_HEIGHT));
+        let height = sheet_height(viewport);
         // The pane's width inside its padding, for how many cards fit a row.
         let inner = design(width) - NAV - 1. - 2. - 2. * S24;
         let columns = (((inner + S12) / (CARD + S12)).floor() as usize).max(1);
@@ -1522,18 +1522,11 @@ impl Workspace {
                     .pl(px(S12)),
             )
             .child(
-                input_frame(&t, filter_focused)
+                filter_field(&filter, "Filter settings", filter_focused, &t)
                     .mt(px(S12))
-                    .h(px(NAV_ROW))
-                    // Less its edge.
-                    .px(px(S12 - 1.))
-                    .child(icon("icons/search.svg", ICON, t.text_muted))
-                    .child(div().flex_1().min_w_0().child(bare_input(
-                        &filter,
-                        "Filter settings",
-                        13.,
-                        24.,
-                    ))),
+                    // Its icon in line with the nav's rows: their inset
+                    // less the field's edge.
+                    .px(px(S12 - 1.)),
             )
             .child(
                 div()
@@ -3085,12 +3078,7 @@ fn footer_hint(combo: &str, label: &'static str, t: &Tokens) -> Div {
 // One that is also a ghost button. Pressing it leaves the keys where they
 // were, so the theme cards keep them.
 fn footer_action(id: &'static str, combo: &str, label: &'static str, t: &Tokens) -> Stateful<Div> {
-    let (hover, pressed) = (t.hover, t.pressed);
-    ringed(footer_hint(combo, label, t).id(id), Role::Button, label, t)
-        .rounded(px(R_SM))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
+    hint_button(id, footer_hint(combo, label, t), label, t)
 }
 
 // A theme as a card: the theme's own window in small, its name under it.
@@ -3135,7 +3123,7 @@ fn theme_card(
                         .inset_0()
                         .rounded(px(R_SM))
                         .border_1()
-                        .border_color(if t.dark { white() } else { black() }.opacity(0.1)),
+                        .border_color(t.preview_edge),
                 ),
         )
         .child(
@@ -3150,18 +3138,7 @@ fn theme_card(
                 .child(div().truncate().child(p.name)),
         )
         .when(chosen, |el| {
-            el.child(
-                div()
-                    .absolute()
-                    .top(px(-4.))
-                    .left(px(-4.))
-                    .right(px(-4.))
-                    .bottom(px(-4.))
-                    .rounded(px(R_MD + 4.))
-                    .border_2()
-                    .border_color(t.accent),
-            )
-            .child(
+            el.child(focus_ring_at(R_MD, S4, t.accent)).child(
                 div()
                     .absolute()
                     .top(px(S10))
@@ -3169,7 +3146,7 @@ fn theme_card(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(px(16.))
+                    .size(px(ICON_LG))
                     .rounded_full()
                     .bg(t.accent)
                     .child(icon("icons/check.svg", ICON_XS, t.accent_fg)),
@@ -3179,17 +3156,7 @@ fn theme_card(
         // The arrow keys on the picked card: a focus ring around its accent
         // ring, 2 px apart, so the keys' place always shows.
         .when(cursor && chosen, |el| {
-            el.child(
-                div()
-                    .absolute()
-                    .top(px(-S8))
-                    .left(px(-S8))
-                    .right(px(-S8))
-                    .bottom(px(-S8))
-                    .rounded(px(R_MD + S8))
-                    .border_2()
-                    .border_color(t.focus_ring),
-            )
+            el.child(focus_ring_at(R_MD, S8, t.focus_ring))
         })
         .tooltip(tooltip(note, None))
         .tooltip_show_delay(TOOLTIP_DELAY)

@@ -22,15 +22,17 @@ use kennel::text::fit;
 use kennel::{facts, receipt, turn};
 
 use super::controls::{
-    CHECK, Kind, Size, button_sized, check_row, checkbox, divider, empty_state, hint, icon,
-    key_button, ringed, sheet_header, start,
+    CHECK, Kind, Size, TOOLTIP_DELAY, accent_bar, button_sized, check_row, checkbox, divider,
+    empty_state, hint, icon, key_button, ringed, row, sheet_footer, sheet_header_named, start,
+    switch_row, tooltip,
 };
 use super::marks;
 use super::new_tab::NewTab;
+use super::overlay::modal_width;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_MENU_ITEM, H_ROW, ICON_LG, ICON_SM, R_SM, S2, S4, S6, S8, S12, S16, Type,
-    TypeExt, W_SHEET,
+    H_BUTTON_MD, H_FOOTER_ACTIONS, H_MENU_ITEM, H_ROW, ICON_LG, ICON_SM, R_SM, S2, S4, S6, S8, S12,
+    S16, Type, TypeExt, W_SHEET,
 };
 use super::theme::{self, Tokens, mono};
 use super::toasts::{Act, Note};
@@ -39,11 +41,9 @@ use crate::assets;
 use crate::race::{Choice, LaneNow, NEVER_STARTED};
 
 pub const WIDTH: f32 = W_SHEET;
-pub const TOP: f32 = 0.08;
 const ICON: &str = assets::GIT_BRANCH;
 const BODY_H: f32 = 420.;
 const LIST_W: f32 = 320.;
-const FOOTER: f32 = 52.;
 // The most of a diff the pane draws, in lines.
 const DIFF_LINES: usize = 2000;
 
@@ -165,7 +165,9 @@ impl NewTab {
     }
 
     // A click on a lane's choice moves it on to the next one there is.
-    fn next_choice(&mut self, lane: usize, choices: &[Choice]) {
+    // The lane's agent steps to the next choice, or `back` to the one
+    // before, round the list.
+    fn step_choice(&mut self, lane: usize, choices: &[Choice], back: bool) {
         let Some(form) = &mut self.race else {
             return;
         };
@@ -173,7 +175,7 @@ impl NewTab {
             return;
         };
         let at = choices.iter().position(|c| c == now).unwrap_or(0);
-        if let Some(next) = choices.get((at + 1) % choices.len().max(1)) {
+        if let Some(next) = choices.get(stepped(at, choices.len(), back)) {
             form.lanes[lane] = next.clone();
             form.refused = None;
         }
@@ -921,7 +923,11 @@ impl Workspace {
             .map(|s| (s.provider, s.path.clone()))
     }
 
-    pub(super) fn render_race(&mut self, cx: &mut Context<Workspace>) -> AnyElement {
+    pub(super) fn render_race(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         let home = self.kennel.home.clone();
         let Some(Overlay::Race(view)) = &self.overlay else {
@@ -931,19 +937,25 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let title = fit(record.task.lines().next().unwrap_or("race"), 60);
-        let header = sheet_header(ICON, format!("Race: {title}"), &t)
-            .pr(px(S16))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_right()
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .typ(Type::Mono)
-                    .text_color(t.text_muted)
-                    .child(start(&tilde(&record.home, &home), 48)),
-            );
+        let header = sheet_header_named(
+            "race-title",
+            ICON,
+            format!("Race: {title}"),
+            modal_width(WIDTH, window),
+            &t,
+        )
+        .pr(px(S16))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_right()
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .typ(Type::Mono)
+                .text_color(t.text_muted)
+                .child(start(&tilde(&record.home, &home), 48)),
+        );
         let body = match &view.mode {
             Mode::Lanes => self.race_lanes(view, record, &t, cx),
             Mode::Files {
@@ -1001,16 +1013,12 @@ impl Workspace {
             .child(hint("up+down", "Move", t))
             .child(hint("enter", "Files", t))
             .when(record.kept.is_none(), |el| el.child(hint("k", "Keep", t)));
-        let footer = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(S12))
-            .h(px(FOOTER))
-            .px(px(S16))
-            .child(div().flex_1().min_w_0().child(hints))
-            .children(tidy)
-            .child(copy);
+        let buttons = tidy
+            .map(IntoElement::into_any_element)
+            .into_iter()
+            .chain([copy.into_any_element()])
+            .collect();
+        let footer = sheet_footer(hints, buttons);
         div()
             .flex()
             .flex_col()
@@ -1068,18 +1076,8 @@ impl Workspace {
                     Some((a, r)) => format!("+{a} -{r}"),
                     None => "binary".into(),
                 };
-                let pressed = t.selected_hover;
-                div()
-                    .id(("race-file", i))
-                    .flex()
-                    .items_center()
-                    .gap(px(S8))
-                    .h(px(H_MENU_ITEM))
-                    .px(px(S8))
-                    .rounded(px(R_SM))
-                    .cursor_pointer()
-                    .when(i == selected, |el| el.bg(t.selected))
-                    .active(move |s| s.bg(pressed))
+                row(("race-file", i), i == selected, H_MENU_ITEM, t)
+                    .when(i == selected, |el| el.child(accent_bar(H_MENU_ITEM, t)))
                     .child(div().w(px(S12)).typ(Type::Mono).text_color(tone).child(did))
                     .child(
                         div()
@@ -1148,22 +1146,13 @@ impl Workspace {
                 }
             },
         ));
-        let footer = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(S12))
-            .h(px(FOOTER))
-            .px(px(S16))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child(changes_line(&facts.changes)),
-            )
-            .child(back);
+        let footer = sheet_footer(
+            div()
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child(changes_line(&facts.changes)),
+            vec![back.into_any_element()],
+        );
         div()
             .flex()
             .flex_col()
@@ -1285,16 +1274,10 @@ impl Workspace {
                 }
             }),
         );
-        let footer = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_end()
-            .gap(px(S8))
-            .h(px(FOOTER))
-            .px(px(S16))
-            .child(back)
-            .child(keep);
+        let footer = sheet_footer(
+            div(),
+            vec![back.into_any_element(), keep.into_any_element()],
+        );
         div()
             .flex()
             .flex_col()
@@ -1354,11 +1337,17 @@ impl Workspace {
                 .gap(px(S8))
                 .h(px(H_ROW))
                 .px(px(S8))
+                .relative()
                 .rounded(px(R_SM))
-                .when(i == form.selected, |el| el.bg(t.selected))
-                .when(tickable, |el| el.group(CHECK).cursor_pointer())
-                .when(tickable && i != form.selected, |el| {
-                    el.hover(|s| s.bg(t.hover)).active(|s| s.bg(t.pressed))
+                .when(i == form.selected, |el| {
+                    el.bg(t.selected).child(accent_bar(H_ROW, t))
+                })
+                .when(tickable, |el| {
+                    let (hover, pressed) = lit(i == form.selected, t);
+                    el.group(CHECK)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(hover))
+                        .active(move |s| s.bg(pressed))
                 })
                 .child(checkbox(row.ticked, t).when(!tickable, |el| el.opacity(0.4)))
                 .child(
@@ -1400,17 +1389,10 @@ impl Workspace {
                 .text_color(t.text_secondary)
                 .child(line.clone())
         });
-        let footer = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_end()
-            .gap(px(S8))
-            .h(px(FOOTER))
-            .px(px(S16))
-            .child(div().flex_1().child(hint("space", "Tick", t)))
-            .child(back)
-            .child(go);
+        let footer = sheet_footer(
+            hint("space", "Tick", t),
+            vec![back.into_any_element(), go.into_any_element()],
+        );
         let promise = "Their tabs close and their transcripts stay. Git refuses a worktree with changes, and kennel never forces it";
         div()
             .flex()
@@ -1996,84 +1978,94 @@ impl Workspace {
         let form = dialog.race.as_ref()?;
         let choices = self.race_choices_now(window, cx);
         let names = dialog.lane_branches(cx);
-        let rows: Vec<AnyElement> =
-            form.lanes
-                .iter()
-                .enumerate()
-                .map(|(i, choice)| {
-                    let refused = form
-                        .refused
-                        .as_ref()
-                        .filter(|(lane, _)| *lane == i)
-                        .map(|(_, said)| said.clone());
-                    let name = names.get(i).cloned().unwrap_or_default();
-                    let choices = choices.clone();
-                    let pick = div()
-                        .id(("race-lane", i))
-                        .flex()
-                        .items_center()
-                        .gap(px(S8))
-                        .h(px(H_BUTTON_MD))
-                        .px(px(S8))
-                        .rounded(px(R_SM))
-                        .bg(t.bg_inset)
-                        .border_1()
-                        .border_color(t.divider)
-                        .cursor_pointer()
-                        .hover({
-                            let hover = t.hover;
-                            move |s| s.bg(hover)
-                        })
-                        .child(marks::provider(choice.provider, t.text_secondary).size(px(ICON_SM)))
-                        .child(
-                            div()
-                                .typ(Type::Body)
-                                .text_color(t.text_primary)
-                                .child(choice.label.clone()),
-                        )
-                        .child(icon("icons/chevron-down.svg", ICON_SM, t.text_muted))
+        let rows: Vec<AnyElement> = form
+            .lanes
+            .iter()
+            .enumerate()
+            .map(|(i, choice)| {
+                let refused = form
+                    .refused
+                    .as_ref()
+                    .filter(|(lane, _)| *lane == i)
+                    .map(|(_, said)| said.clone());
+                let name = names.get(i).cloned().unwrap_or_default();
+                let choices = choices.clone();
+                // A click, enter or space steps to the next agent, and a
+                // shift-click back to the one before. It opens no menu,
+                // so its icon is a stepper's, not a dropdown's.
+                let (hover, pressed) = (t.hover, t.pressed);
+                let pick = ringed(
+                    div().id(("race-lane", i)),
+                    Role::Button,
+                    format!("Lane {}: {}, pick the next agent", i + 1, choice.label),
+                    t,
+                )
+                .flex()
+                .items_center()
+                .gap(px(S8))
+                .h(px(H_BUTTON_MD))
+                .px(px(S8))
+                .rounded(px(R_SM))
+                .bg(t.bg_inset)
+                .border_1()
+                .border_color(t.border_strong)
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(pressed))
+                .child(marks::provider(choice.provider, t.text_secondary).size(px(ICON_SM)))
+                .child(
+                    div()
+                        .typ(Type::Body)
+                        .text_color(t.text_primary)
+                        .child(choice.label.clone()),
+                )
+                .child(icon("icons/chevrons-up-down.svg", ICON_SM, t.text_muted))
+                .tooltip(tooltip("Next agent, shift-click for the one before", None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+                .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                    if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                        dialog.step_choice(i, &choices, e.modifiers().shift);
+                        cx.notify();
+                    }
+                }));
+                let remove = (form.lanes.len() > race::LEAST).then(|| {
+                    button_sized(("race-lane-remove", i), "Remove", Kind::Ghost, Size::Md, t)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
-                                dialog.next_choice(i, &choices);
+                                dialog.remove_lane(i);
                                 cx.notify();
                             }
-                        }));
-                    let remove = (form.lanes.len() > race::LEAST).then(|| {
-                        button_sized(("race-lane-remove", i), "Remove", Kind::Ghost, Size::Md, t)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
-                                    dialog.remove_lane(i);
-                                    cx.notify();
-                                }
-                            }))
-                    });
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(S2))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(S8))
-                                .child(pick)
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .typ(Type::Mono)
-                                        .text_color(t.text_muted)
-                                        .child(name),
-                                )
-                                .children(remove),
-                        )
-                        .children(refused.map(|said| {
-                            div().typ(Type::Small).text_color(t.danger_text).child(said)
                         }))
-                        .into_any_element()
-                })
-                .collect();
+                });
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(S2))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(S8))
+                            .child(pick)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .typ(Type::Mono)
+                                    .text_color(t.text_muted)
+                                    .child(name),
+                            )
+                            .children(remove),
+                    )
+                    .children(
+                        refused.map(|said| {
+                            div().typ(Type::Small).text_color(t.danger_text).child(said)
+                        }),
+                    )
+                    .into_any_element()
+            })
+            .collect();
         let add = (form.lanes.len() < race::MOST).then(|| {
             let choices = choices.clone();
             button_sized("race-add", "Add a lane", Kind::Ghost, Size::Md, t).on_click(cx.listener(
@@ -2085,35 +2077,25 @@ impl Workspace {
                 },
             ))
         });
-        let side = div()
-            .id("race-side")
-            .flex()
-            .items_center()
-            .gap(px(S8))
-            .h(px(H_BUTTON_MD))
-            .cursor_pointer()
-            .typ(Type::Body)
-            .text_color(t.text_primary)
-            .child(div().flex_1().child("Side by side"))
-            .child(
-                super::controls::switch(
-                    "race-side-switch",
-                    "Side by side",
-                    form.side,
-                    knob,
-                    true,
-                    t,
-                )
-                .tab_stop(false),
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                if let Some(Overlay::NewTab(dialog)) = &mut this.overlay
-                    && let Some(form) = &mut dialog.race
-                {
-                    form.side = !form.side;
-                    cx.notify();
-                }
-            }));
+        // Like the dialog's other switches, with no key of its own.
+        let side = switch_row(
+            "race-side",
+            "Side by side",
+            "Side by side",
+            None,
+            form.side,
+            knob,
+            true,
+            t,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(Overlay::NewTab(dialog)) = &mut this.overlay
+                && let Some(form) = &mut dialog.race
+            {
+                form.side = !form.side;
+                cx.notify();
+            }
+        }));
         let text = dialog.text_now(cx);
         let note = match &form.look {
             Some((seen, Some(look))) if *seen == text && look.changes => {
@@ -2149,6 +2131,24 @@ impl Workspace {
         if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
             dialog.follow_task(window, cx);
         }
+    }
+}
+
+// Where a step from `at` lands in a list of `len`, round its ends.
+fn stepped(at: usize, len: usize, back: bool) -> usize {
+    match (len, back) {
+        (0, _) => 0,
+        (_, false) => (at + 1) % len,
+        (_, true) => (at + len - 1) % len,
+    }
+}
+
+// A row's fill under the pointer and while pressed, as controls::row has
+// them, for the rows here that aren't built on it.
+fn lit(selected: bool, t: &Tokens) -> (Hsla, Hsla) {
+    match selected {
+        true => (t.selected_hover, t.selected_pressed),
+        false => (t.hover, t.pressed),
     }
 }
 
@@ -2217,15 +2217,21 @@ fn lane_row(
             .into_any_element(),
         );
     }
-    let pressed = t.selected_hover;
+    let (hover, pressed) = lit(selected, t);
     div()
         .id(("race-row", index))
+        .relative()
         .flex()
         .items_start()
         .gap(px(S12))
         .p(px(S12))
         .rounded(px(R_SM))
-        .when(selected, |el| el.bg(t.selected))
+        // The bar sits level with the agent's mark on the first line.
+        .when(selected, |el| {
+            el.bg(t.selected)
+                .child(accent_bar(2. * (S12 + S2 + ICON_LG / 2.), t))
+        })
+        .hover(move |s| s.bg(hover))
         .active(move |s| s.bg(pressed))
         .cursor_pointer()
         .child(
@@ -2374,7 +2380,7 @@ fn centered(content: impl IntoElement) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .h(px(BODY_H + FOOTER))
+        .h(px(BODY_H + H_FOOTER_ACTIONS))
         .child(content)
 }
 
@@ -2469,7 +2475,9 @@ use crate::app::Tab;
 
 #[cfg(test)]
 mod tests {
-    use super::{Ask, DIFF_LINES, Diff, Hold, Line, PathBuf, Roots, lane_transcript};
+    use super::{Ask, DIFF_LINES, Diff, Hold, Line, PathBuf, Roots, lane_transcript, stepped};
+    use crate::ui::headless::Headless;
+    use crate::ui::workspace::Overlay;
 
     // A diff is read into lines once: each line's kind, blank ones kept as
     // a space so they keep their height, and the widest one found.
@@ -2523,6 +2531,66 @@ mod tests {
         assert_eq!(lane_transcript(Some(ask(gone)), seen.clone()), seen);
         assert_eq!(lane_transcript(None, seen.clone()), seen);
         assert_eq!(lane_transcript(None, None), None);
+    }
+
+    fn race_form(h: &mut Headless) -> Option<(bool, String)> {
+        h.read(|this, _, _| match &this.overlay {
+            Some(Overlay::NewTab(dialog)) => dialog
+                .race
+                .as_ref()
+                .map(|form| (form.side, form.lanes[0].label.clone())),
+            _ => None,
+        })
+    }
+
+    fn back_to(h: &mut Headless, name: &str) {
+        for _ in 0..80 {
+            if h.focused() == name {
+                return;
+            }
+            h.press("shift-tab");
+        }
+        panic!("shift+tab never reached {name}");
+    }
+
+    #[test]
+    fn the_keys_reach_a_lanes_agent_and_side_by_side() {
+        let mut h = Headless::new();
+        h.steps("new-tab");
+        // The throwaway home is no checkout, so the race is put in by hand.
+        h.window.update(|this, _, cx| {
+            if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                dialog.race = Some(RaceForm::new(Provider::Claude, &[], false));
+            }
+            cx.notify();
+        });
+        h.window.draw();
+        // The folder field keeps tab to complete, so go round the other way.
+        let stops = h.round("shift-tab", 80);
+        let lane = "control:Lane 1: claude, pick the next agent";
+        assert!(stops.iter().any(|s| s == lane), "{stops:?}");
+        assert!(
+            stops.iter().any(|s| s == "control:Side by side"),
+            "{stops:?}"
+        );
+        // Space flips side by side, and steps the lane to the next agent.
+        assert_eq!(race_form(&mut h), Some((true, "claude".into())));
+        back_to(&mut h, "control:Side by side");
+        h.press("space");
+        assert_eq!(race_form(&mut h).map(|f| f.0), Some(false));
+        back_to(&mut h, lane);
+        h.press("space");
+        assert_ne!(race_form(&mut h).map(|f| f.1), Some("claude".into()));
+    }
+
+    #[test]
+    fn a_lanes_agent_steps_both_ways_round_the_list() {
+        assert_eq!(stepped(0, 3, false), 1);
+        assert_eq!(stepped(2, 3, false), 0);
+        assert_eq!(stepped(0, 3, true), 2);
+        assert_eq!(stepped(2, 3, true), 1);
+        assert_eq!(stepped(0, 1, true), 0);
+        assert_eq!(stepped(0, 0, false), 0);
     }
 
     // A lane's tab is the one made in its worktree: when a tab can't be

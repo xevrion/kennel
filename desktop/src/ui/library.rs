@@ -25,23 +25,24 @@ use kennel::text::{age, days_from_civil};
 
 use super::controls::{
     Kind, Named, Slide, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge,
-    badge_button, divider, empty_state, hint, icon, key_button, quoted, ringed, segment, segmented,
-    start, tooltip,
+    badge_button, chip_sm, divider, empty_state, ghost_sm, hint, hint_button_bled, icon,
+    key_button, quoted, ringed, segment, segmented, start, tooltip,
 };
 use super::filters::{FileLookup, Owner};
 use super::fx::SlideKey;
-use super::marks::{self, Shape};
+use super::marks::{self, FOLDER_GONE, SessionTag, Shape};
 use super::overlay::{
-    LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row, word_marks,
+    LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row, sheet_height,
+    word_marks,
 };
 use super::picker;
-use super::style::TypeExt;
 use super::style::px;
 use super::style::{
     BUSY_DELAY, H_DAY_BAR, H_HIT_ROW, H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8,
     S10, S12, S16, S24, Type, W_DAY_BAR, W_SHEET,
 };
-use super::theme::{self, MONO_12, Tokens};
+use super::style::{TypeExt, text_width};
+use super::theme::{self, MONO_11, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{ByDay, NextAgent, NextSpan, ThisFolder};
 use crate::clock::{MONTHS, clock};
@@ -58,12 +59,9 @@ use crate::spend::{self, project_of};
 // memory (Shelf). The usage view's token counts (kennel::share::History)
 // are read each time it opens, off the UI thread, and kept nowhere.
 
-// The page's width and height at most, and where it sits (overlay.rs).
+// The page's width; its height and where it sits are every sheet's
+// (overlay.rs, sheet_height).
 pub(super) const WIDTH: f32 = W_SHEET;
-pub(super) const TOP: f32 = 0.06;
-const HEIGHT: f32 = 780.;
-// Room left under it, as overlay.rs leaves under any modal.
-const BOTTOM: f32 = 32.;
 const ROW: f32 = H_LIST_ROW;
 const HIT_ROW: f32 = H_HIT_ROW;
 // The detail pane's share of the page, and its narrowest and widest.
@@ -1779,7 +1777,7 @@ impl Workspace {
         let t = theme::tokens(cx).clone();
         let viewport = window.viewport_size();
         let width = modal_width(WIDTH, window);
-        let height = (viewport.height * (1. - TOP) - px(BOTTOM)).min(px(HEIGHT));
+        let height = sheet_height(viewport);
         let detail_width = (width * DETAIL_SHARE).clamp(px(DETAIL_MIN), px(DETAIL_MAX));
         let list_width = width - detail_width - px(1.);
         let scanning = self.scanning;
@@ -1894,23 +1892,8 @@ impl Workspace {
                 || tilde(folder, &self.kennel.home),
                 |n| n.to_string_lossy().into_owned(),
             );
-            let (hover, pressed) = (t.hover, t.pressed);
             let label = format!("{name}, show every project");
-            ringed(div().id("library-folder"), Role::Button, label, t)
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(S4))
-                .h(px(24.))
-                .px(px(S8))
-                .rounded(px(R_SM))
-                .border_1()
-                .border_color(t.border)
-                .typ(Type::Small)
-                .text_color(t.text_secondary)
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
+            chip_sm("library-folder", label, t)
                 .child(icon(IconName::Folder.path(), ICON_SM, t.text_muted))
                 .child(name)
                 .child(icon("icons/close.svg", ICON_SM, t.text_muted))
@@ -2122,7 +2105,8 @@ impl Workspace {
         let folders = library.view == View::Days || inside;
         let folder_chars = ((FOLDER - S8) / MONO_12).floor() as usize;
         let today = local_day(now);
-        let pressed = t.selected_hover;
+        // A press selects the row, so it deepens the selected fill.
+        let pressed = t.selected_pressed;
         range
             .filter_map(|ix| {
                 let line = library.lines.get(ix)?;
@@ -2130,7 +2114,8 @@ impl Workspace {
                 let i = match line {
                     Line::Heading { title, path, count } => {
                         return Some(
-                            heading(title, path.as_deref(), *count, &t).into_any_element(),
+                            heading(title, path.as_deref(), *count, list_width, &t)
+                                .into_any_element(),
                         );
                     }
                     Line::Spent {
@@ -2294,14 +2279,13 @@ impl Workspace {
             .child(marks::provider(s.provider, t.text_muted).size(px(ICON_SM)))
             .child(agent)
             .child("·")
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .typ(Type::Mono)
-                    .child(tilde(&s.cwd, home)),
-            )
-            .when(gone, |el| el.child(badge("Folder gone", Tone::Neutral, t)));
+            .child(shortened_path(
+                "library-detail-folder",
+                &tilde(&s.cwd, home),
+                meta_path_chars(width, agent, gone),
+                t,
+            ))
+            .when(gone, |el| el.child(badge(FOLDER_GONE, Tone::Neutral, t)));
         let label = self.enter_label(s);
         // A session whose folder is gone can't start there: no button
         // offers to, and the pane says why.
@@ -2417,26 +2401,19 @@ impl Workspace {
             let target = list.iter().find(|o| Some(&o.id) == id.as_ref())?;
             let title = self.kennel.label(target).to_string();
             let id = target.id.clone();
-            let (hover, pressed) = (t.hover, t.pressed);
             let label = format!("{words} {title}");
+            // Its fill hangs past the column so its words line up with it.
             Some(
-                ringed(
-                    div().id(SharedString::from(format!("library-{words}"))),
+                ghost_sm(
+                    SharedString::from(format!("library-{words}")),
                     Role::Link,
                     label,
                     t,
                 )
-                .flex()
-                .items_center()
+                .flex_shrink(1.)
+                .min_w_0()
                 .gap(px(S6))
-                .h(px(22.))
-                .px(px(S4))
-                .mx(px(-S4))
-                .rounded(px(R_SM))
-                .typ(Type::Small)
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
+                .mx(px(-S6))
                 .child(div().flex_none().text_color(t.text_muted).child(words))
                 .child(
                     div()
@@ -2640,27 +2617,13 @@ impl Workspace {
             let found = library.inside.then_some(library.end);
             listed_count(&library.lines, library.view, found, narrowed, list.len())
         };
-        let (hover, pressed) = (t.hover, t.pressed);
         let flip = if library.inside {
             "Search titles"
         } else {
             "Search inside"
         };
-        let mode = ringed(
-            hint("tab", flip, t).id("library-mode"),
-            Role::Button,
-            flip,
-            t,
-        )
-        .py(px(S2))
-        .my(px(-S2))
-        .px(px(S4))
-        .mx(px(-S4))
-        .rounded(px(R_SM))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
-        .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)));
+        let mode = hint_button_bled("library-mode", hint("tab", flip, t), flip, t)
+            .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)));
         let selected = library.lines.get(library.selected);
         let folder = match (&library.folder, selected) {
             (Some(_), _) => action_hint("library-folder", "Every project", t),
@@ -2779,9 +2742,50 @@ impl Workspace {
     }
 }
 
+// How many characters of the folder fit in the detail pane's line under
+// the title, after the agent's mark and name and a "Folder gone" badge.
+fn meta_path_chars(width: Pixels, agent: &str, gone: bool) -> usize {
+    let badge = match gone {
+        true => MONO_11 * FOLDER_GONE.len() as f32 + 2. * S6 + S6,
+        false => 0.,
+    };
+    let room = width
+        - px(2. * S24)
+        - px(ICON_SM + S6)
+        - px(text_width(agent, 6.5) + S6)
+        - px(text_width("·", 6.5) + S6)
+        - px(badge);
+    (room / px(MONO_12)).floor().max(0.) as usize
+}
+
+// A path in `chars` characters, losing its start first as everywhere else
+// so the last folder stays in view, and whole in a tooltip when cut.
+fn shortened_path(id: &'static str, path: &str, chars: usize, t: &Tokens) -> Stateful<Div> {
+    let shown = start(path, chars);
+    let cut = shown != path;
+    let path = path.to_string();
+    div()
+        .id(id)
+        .min_w_0()
+        .truncate()
+        .typ(Type::Mono)
+        .text_color(t.text_muted)
+        .child(shown)
+        .when(cut, |el| {
+            el.tooltip(tooltip(path, None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+        })
+}
+
+// The fill under the pointer: a step past the row's own.
+fn row_hover(selected: bool, t: &Tokens) -> Hsla {
+    if selected { t.selected_hover } else { t.hover }
+}
+
 // The older sessions a project holds past its newest few; enter or a click
 // lists them all.
 fn more_row(count: usize, name: &str, selected: bool, t: &Tokens) -> Div {
+    let hover = row_hover(selected, t);
     div()
         .relative()
         .flex()
@@ -2793,6 +2797,7 @@ fn more_row(count: usize, name: &str, selected: bool, t: &Tokens) -> Div {
         .pl(px(INSET_X + MARK + MARK_GAP))
         .rounded(px(R_SM))
         .cursor_pointer()
+        .hover(move |s| s.bg(hover))
         .typ(Type::Small)
         .text_color(t.text_muted)
         .when(selected, |el| {
@@ -2828,17 +2833,27 @@ fn more_detail(folder: &Path, count: usize, home: &Path, width: Pixels, t: &Toke
         .child(
             div()
                 .mt(px(S4))
-                .typ(Type::Mono)
+                .flex()
                 .text_color(t.text_muted)
-                .truncate()
-                .child(tilde(folder, home)),
+                .child(shortened_path(
+                    "library-more-folder",
+                    &tilde(folder, home),
+                    (((width - px(2. * S24)) / px(MONO_12)).floor().max(0.)) as usize,
+                    t,
+                )),
         )
         .child(note(&format!("{older} here. enter lists every one"), t).mt(px(S16)))
 }
 
 // A group's heading: a folder's name with its path, or a day, and how many
 // sessions it holds.
-fn heading(title: &str, path: Option<&str>, count: usize, t: &Tokens) -> Div {
+fn heading(title: &str, path: Option<&str>, count: usize, list_width: Pixels, t: &Tokens) -> Div {
+    let count = count.to_string();
+    let room = list_width
+        - px(2. * (LIST_PAD + INSET_X))
+        - px(text_width(title, 7.) + S8)
+        - px(MONO_11 * count.chars().count() as f32 + S8);
+    let chars = (room / px(MONO_11)).floor().max(0.) as usize;
     div()
         .flex()
         .items_end()
@@ -2862,7 +2877,7 @@ fn heading(title: &str, path: Option<&str>, count: usize, t: &Tokens) -> Div {
                 .typ(Type::MonoSmall)
                 .font_weight(FontWeight::NORMAL)
                 .text_color(t.text_muted)
-                .children(path.map(String::from)),
+                .children(path.map(|p| start(p, chars))),
         )
         .child(
             div()
@@ -2870,7 +2885,7 @@ fn heading(title: &str, path: Option<&str>, count: usize, t: &Tokens) -> Div {
                 .typ(Type::MonoSmall)
                 .font_weight(FontWeight::NORMAL)
                 .text_color(t.text_muted)
-                .child(count.to_string()),
+                .child(count),
         )
 }
 
@@ -3072,36 +3087,11 @@ struct Row<'a> {
 
 impl Row<'_> {
     fn render(self, t: &Tokens) -> Div {
+        // The row under the pointer lights as every list's does; a click
+        // selects it, so its press is the selected one's.
+        let hover = row_hover(self.selected, t);
         let height = if self.hit.is_some() { HIT_ROW } else { ROW };
-        let tag = match (self.open, self.live, self.gone) {
-            (Some(shape), _, _) => Some(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(S6))
-                    .typ(Type::Small)
-                    .text_color(t.text_secondary)
-                    .child(marks::status(shape, t))
-                    .child("Open"),
-            ),
-            (None, true, _) => Some(
-                div()
-                    .flex_none()
-                    .typ(Type::Small)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.warn_text)
-                    .child("Live"),
-            ),
-            (None, false, true) => Some(
-                div()
-                    .flex_none()
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child("Folder gone"),
-            ),
-            (None, false, false) => None,
-        };
+        let tag = SessionTag::of(self.open, self.live, self.gone).map(|tag| tag.render(t));
         let unknown = self.unknown.then(|| {
             badge("Unknown", Tone::Warn, t)
                 .id("unknown")
@@ -3190,6 +3180,7 @@ impl Row<'_> {
             .px(px(INSET_X))
             .rounded(px(R_SM))
             .cursor_pointer()
+            .hover(move |s| s.bg(hover))
             .when(self.selected, |el| {
                 el.bg(t.selected).child(accent_bar(height, t))
             })
@@ -3202,9 +3193,10 @@ impl Row<'_> {
 mod tests {
     use super::{
         Known, Line, ROW_READ_CAP, SHELVED, Shelf, Spent, View, Want, arrange, arrange_usage,
-        count_sessions, day_title, length, listed_count, project_of, short_file, stamp, stepped,
-        whole_title, within, worked,
+        count_sessions, day_title, length, listed_count, meta_path_chars, project_of, short_file,
+        stamp, stepped, whole_title, within, worked,
     };
+    use crate::ui::style::px;
     use kennel::share::{Account, History, Used};
     use std::path::PathBuf;
 
@@ -3257,6 +3249,16 @@ mod tests {
     // Every folder its own project.
     fn same(cwd: &Path) -> &Path {
         cwd
+    }
+
+    #[test]
+    fn the_detail_folder_is_budgeted_from_the_room_it_has() {
+        let wide = meta_path_chars(px(420.), "claude", false);
+        let narrow = meta_path_chars(px(300.), "claude", false);
+        assert!(wide > narrow && narrow > 0);
+        // The "Folder gone" badge takes its share of the line.
+        assert!(meta_path_chars(px(420.), "claude", true) < wide);
+        assert_eq!(meta_path_chars(px(40.), "claude", true), 0);
     }
 
     #[test]

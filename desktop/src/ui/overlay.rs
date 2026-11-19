@@ -9,15 +9,12 @@ use gpui_kit::*;
 
 use super::controls::{Named, bare_input, divider, icon, modal_surface};
 use super::fx::Presence;
-use super::library;
 use super::style::px;
 use super::style::{
-    H_SEARCH, H_SHEET, INSET_X, QUICK, QUICK_FROM, RISE_DIALOG, S6, S8, S10, S16, Type, TypeExt,
-    W_DIALOG, W_PALETTE, W_SHEET,
+    H_FOOTER, H_SEARCH, H_SHEET, INSET_X, QUICK, QUICK_FROM, RISE_DIALOG, S6, S8, S10, S16,
+    SHEET_VIEWPORT, TOP_SHEET, Type, TypeExt, W_DIALOG, W_PALETTE, W_SHEET,
 };
 use super::theme::{self, Tokens};
-use super::timeline;
-use super::who_wrote;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{
     CONFIRM, INBOX, LIBRARY, NEW_TAB, OVERLAY, PICK_UP, PICKER, RACE, SPACES, TIMELINE,
@@ -49,7 +46,6 @@ pub(super) const MARK_GAP: f32 = S10;
 // = 6 + 12 + 14 + 10.
 pub(super) const SEARCH_X: f32 = S16;
 const SEARCH_ICON: f32 = 16.;
-const FOOTER: f32 = 36.;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -181,23 +177,25 @@ impl Kind {
         let (width, top) = match self {
             Kind::Picker | Kind::Switcher | Kind::Inbox => (W_PALETTE, 0.12),
             Kind::Spaces | Kind::Accounts => (W_DIALOG, 0.12),
-            Kind::Help => (W_SHEET, 0.1),
             Kind::NewTab => (W_DIALOG, 0.18),
             Kind::Confirm => (W_DIALOG, 0.22),
             Kind::Agent | Kind::Env | Kind::SetName | Kind::Watch | Kind::Prompt => {
                 (W_DIALOG, 0.18)
             }
-            Kind::Settings | Kind::Menu | Kind::Usage => (W_SHEET, 0.07),
-            Kind::Library => (library::WIDTH, library::TOP),
+            Kind::Help
+            | Kind::Settings
+            | Kind::Library
+            | Kind::Who
+            | Kind::Timeline
+            | Kind::Race => (W_SHEET, TOP_SHEET),
+            // The menus that open over a sheet's place start where it does.
+            Kind::Menu | Kind::Usage => (W_SHEET, TOP_SHEET),
             Kind::PickUp => (W_DIALOG, 0.18),
-            Kind::Who => (who_wrote::WIDTH, who_wrote::TOP),
-            Kind::Timeline => (timeline::WIDTH, timeline::TOP),
-            Kind::Race => (super::race::WIDTH, super::race::TOP),
         };
         Frame {
             width,
             top,
-            sheet: self == Kind::Settings,
+            sheet: matches!(self, Kind::Settings | Kind::Library | Kind::Who),
         }
     }
 }
@@ -206,6 +204,21 @@ impl Kind {
 pub(super) fn modal_width(width: f32, window: &Window) -> Pixels {
     let room = window.viewport_size().width - px(MARGIN);
     px(width).min(room).max(px(MIN_WIDTH).min(room))
+}
+
+// Where a modal whose frame starts `share` of the way down sits in a window
+// `height` tall.
+fn top_in(share: f32, height: Pixels) -> Pixels {
+    (height * share)
+        .min(height - px(BOTTOM + ROOM))
+        .max(px(TOP_MIN))
+}
+
+// How tall a sheet that fills its frame is in this window: H_SHEET at most,
+// less in a short window, and never past the room under its top.
+pub(super) fn sheet_height(viewport: Size<Pixels>) -> Pixels {
+    let room = viewport.height - top_in(TOP_SHEET, viewport.height) - px(BOTTOM);
+    px(H_SHEET).min(viewport.height * SHEET_VIEWPORT).min(room)
 }
 
 // The palettes size their columns from this before layout.
@@ -371,9 +384,9 @@ impl Workspace {
             Kind::Library => self.render_library(window, cx),
             Kind::PickUp => self.render_pick_up(cx),
             Kind::Who => self.render_who(window, cx),
-            Kind::Timeline => self.render_timeline(cx),
+            Kind::Timeline => self.render_timeline(window, cx),
             Kind::Spaces => self.render_spaces(cx),
-            Kind::Race => self.render_race(cx),
+            Kind::Race => self.render_race(window, cx),
             Kind::Accounts => self.render_accounts(cx),
             Kind::Menu | Kind::Usage => Empty.into_any_element(),
         }
@@ -404,9 +417,7 @@ impl Workspace {
             Kind::Race => format!("{OVERLAY} {RACE}"),
             _ => OVERLAY.to_string(),
         };
-        let top = (size.height * frame.top)
-            .min(size.height - px(BOTTOM + ROOM))
-            .max(px(TOP_MIN));
+        let top = top_in(frame.top, size.height);
         let room = size.height - top - px(BOTTOM);
         let presence = &self.fx.overlay;
         let root = self.modal_root(kind);
@@ -431,7 +442,7 @@ impl Workspace {
             .flex_none()
             .w(modal_width(frame.width, window))
             .max_h(room)
-            .when(frame.sheet, |el| el.h(px(H_SHEET).min(size.height * 0.86)))
+            .when(frame.sheet, |el| el.h(sheet_height(size)))
             .child(content)
             // On its way out its own controls take no hover and no clicks,
             // so a second click cannot act on a dialog that has closed.
@@ -479,8 +490,8 @@ pub(super) fn search_row(
         .pr(px(ROW_X))
         .child(icon(IconName::Search.path(), SEARCH_ICON, t.text_muted))
         .child(div().flex_1().min_w_0().child({
-            let (size, line, _) = Type::Search.metrics();
-            bare_input(query, label, size, line)
+            let (_, line, _) = Type::Search.metrics();
+            bare_input(query, label, Type::Search, line)
         }))
         .child(
             div()
@@ -538,30 +549,35 @@ pub(super) fn palette_footer(
     t: &Tokens,
 ) -> Div {
     let count: SharedString = count.into();
+    let tally = div()
+        .flex()
+        .items_baseline()
+        .whitespace_nowrap()
+        .typ(Type::Small)
+        .text_color(t.text_muted)
+        .children(digit_runs(&count).into_iter().map(|(run, digits)| {
+            div()
+                .flex_none()
+                .when(digits, |el| el.typ(Type::Mono))
+                .child(run)
+        }));
+    palette_footer_with(tally, hints, t)
+}
+
+// The same with a tally made of parts, like the inbox's.
+pub(super) fn palette_footer_with(
+    tally: Div,
+    hints: impl IntoIterator<Item = AnyElement>,
+    t: &Tokens,
+) -> Div {
     div().flex_none().child(divider(false, t)).child(
         div()
             .flex()
             .items_center()
             .gap(px(S16))
-            .h(px(FOOTER))
+            .h(px(H_FOOTER))
             .px(px(ROW_X))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_baseline()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .children(digit_runs(&count).into_iter().map(|(run, digits)| {
-                        div()
-                            .flex_none()
-                            .when(digits, |el| el.typ(Type::Mono))
-                            .child(run)
-                    })),
-            )
+            .child(tally.flex_1().min_w_0().overflow_hidden())
             .children(hints),
     )
 }
@@ -640,7 +656,41 @@ pub(super) fn join(mut marks: Vec<Range<usize>>) -> Vec<Range<usize>> {
 #[cfg(test)]
 mod tests {
     use super::super::style::{H_KEYCAP, ICON_EMPTY, S2, S12, Type, W_EMPTY_LINE};
-    use super::{EMPTY_HEIGHT, Kind, Pace, digit_runs, join, word_marks};
+    use super::super::style::{H_SHEET, TOP_SHEET, W_SHEET, px};
+    use super::{
+        BOTTOM, EMPTY_HEIGHT, Kind, Pace, digit_runs, join, sheet_height, top_in, word_marks,
+    };
+    use gpui_kit::size;
+
+    #[test]
+    fn every_sheet_starts_at_the_same_top_and_fills_the_same_height() {
+        for kind in [
+            Kind::Help,
+            Kind::Settings,
+            Kind::Library,
+            Kind::Who,
+            Kind::Timeline,
+            Kind::Race,
+        ] {
+            let frame = kind.frame();
+            assert_eq!(frame.width, W_SHEET);
+            assert_eq!(frame.top, TOP_SHEET);
+        }
+        for kind in [Kind::Settings, Kind::Library, Kind::Who] {
+            assert!(kind.frame().sheet);
+        }
+        // Tall, the sheet is H_SHEET; short, it shrinks and stays in the
+        // room under its top.
+        assert_eq!(sheet_height(size(px(1600.), px(1100.))), px(H_SHEET));
+        for tall in [300., 400., 600., 700., 800.] {
+            let height = sheet_height(size(px(1200.), px(tall)));
+            assert!(height < px(H_SHEET), "{tall}");
+            assert!(
+                height <= px(tall) - top_in(TOP_SHEET, px(tall)) - px(BOTTOM),
+                "{tall}"
+            );
+        }
+    }
 
     #[test]
     fn palettes_fade_in_quickly_and_dialogs_rise() {

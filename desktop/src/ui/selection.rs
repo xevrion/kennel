@@ -5,10 +5,10 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{TOOLTIP_DELAY, ringed, tooltip};
+use super::controls::{TOOLTIP_DELAY, ghost_sm, tooltip};
 use super::sidebar::Row;
 use super::style::px;
-use super::style::{R_SM, S2, S4, S6, Type, TypeExt};
+use super::style::{S2, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::Workspace;
 use crate::platform::System;
@@ -175,23 +175,10 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Stateful<Div> {
         let count = self.selection.len();
-        let (hover, pressed) = (t.hover, t.pressed);
         let label = format!("{count} selected, clear the selection");
-        ringed(div().id("selected-count"), Role::Button, label, t)
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(S4))
-            .h(px(24.))
+        ghost_sm("selected-count", Role::Button, label, t)
             // Where the awake count sits, 8 px after the wordmark.
             .ml(px(S2))
-            .px(px(S6))
-            .rounded(px(R_SM))
-            .typ(Type::Small)
-            .text_color(t.text_secondary)
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
             .tooltip(tooltip("Clear the selection", Some("esc")))
             .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {

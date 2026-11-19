@@ -20,11 +20,11 @@ use kennel::text::fit;
 
 use super::controls::{
     Kind, Size, TOOLTIP_DELAY, bare_input, button_sized, chip, chip_lit, icon_button, input_frame,
-    tooltip,
+    start, tooltip,
 };
 use super::style::px;
 use super::style::{
-    H_INPUT, H_SETTING_ROW, ICON_SM, R_LG, R_XS, S2, S6, S8, S10, S12, S24, Type, TypeExt,
+    H_INPUT_INNER, H_SETTING_ROW, ICON_SM, R_LG, R_XS, S2, S6, S8, S10, S12, S24, Type, TypeExt,
 };
 use super::theme::Tokens;
 use super::workspace::{Overlay, Workspace};
@@ -543,13 +543,7 @@ impl Workspace {
             .min_w_0()
             .gap(px(S2))
             .child(name_el)
-            .child(
-                div()
-                    .truncate()
-                    .typ(Type::Mono)
-                    .text_color(t.text_muted)
-                    .child(folders.join("  ·  ")),
-            )
+            .child(account_dirs(i, &folders, t))
             .child(
                 div()
                     .truncate()
@@ -743,8 +737,8 @@ impl Workspace {
         let field = input_frame(t, focused).w_full().child(bare_input(
             &form.input,
             "Account name",
-            14.,
-            H_INPUT - 2.,
+            Type::Body,
+            H_INPUT_INNER,
         ));
         let agent = |id: &'static str, label: &'static str, on: bool, claude: bool, codex: bool| {
             let el = if on {
@@ -938,6 +932,30 @@ impl Workspace {
         )
     }
 }
+
+// An account's folders on one line, each losing its start first as paths
+// do everywhere, so the folder's own name stays in view, and whole in a
+// tooltip when one is cut.
+fn account_dirs(i: usize, folders: &[String], t: &Tokens) -> Stateful<Div> {
+    let shown: Vec<String> = folders.iter().map(|f| start(f, DIR_CHARS)).collect();
+    let cut = shown.iter().zip(folders).any(|(a, b)| a != b);
+    let whole = folders.join("\n");
+    div()
+        .id(("account-dirs", i))
+        .min_w_0()
+        .truncate()
+        .typ(Type::Mono)
+        .text_color(t.text_muted)
+        .child(shown.join("  ·  "))
+        .when(cut, |el| {
+            el.tooltip(tooltip(whole, None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+        })
+}
+
+// The characters each of an account's folders gets on its row, two to a
+// line beside the row's buttons.
+const DIR_CHARS: usize = 32;
 
 #[cfg(test)]
 mod tests {

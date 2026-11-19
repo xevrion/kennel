@@ -96,6 +96,11 @@ pub const S40: f32 = 40.;
 // control around its 6 px thumbs; menus, popovers and toasts; dialogs and the
 // palettes.
 pub const R_XS: f32 = 4.;
+// The ends of thin bars: a progress track and its fill, the list bar.
+pub const R_BAR: f32 = 2.;
+// "You are here" beside a list's row (controls::accent_bar).
+pub const W_ACCENT_BAR: f32 = 3.;
+pub const H_ACCENT_BAR: f32 = 16.;
 pub const R_SM: f32 = 6.;
 pub const R_SEGMENT: f32 = 8.;
 pub const R_MD: f32 = 10.;
@@ -106,10 +111,14 @@ pub const H_BUTTON: f32 = 32.;
 pub const H_BUTTON_MD: f32 = 28.;
 pub const H_ICON_BUTTON: f32 = 24.;
 pub const H_INPUT: f32 = 32.;
+// A field's text inside its frame's 1 px edge.
+pub const H_INPUT_INNER: f32 = H_INPUT - 2.;
 pub const H_SEARCH: f32 = 48.;
 pub const H_KEYCAP: f32 = 18.;
 // A toggle inside a 28 px field, as find's "Aa": 4 px clear of its edge.
 pub const H_FIELD_TOGGLE: f32 = 20.;
+// A badge is as tall as a keycap, so the two line up side by side.
+pub const H_BADGE: f32 = H_KEYCAP;
 pub const H_SEGMENTED: f32 = 28.;
 pub const H_SEGMENT: f32 = 24.;
 pub const H_TAB_ROW: f32 = 48.;
@@ -123,6 +132,10 @@ pub const H_SECTION: f32 = 28.;
 pub const H_ROW: f32 = 32.;
 pub const H_PANE_HEADER: f32 = 40.;
 pub const H_TOAST: f32 = 44.;
+// The bottom of a palette or list sheet with its key hints, and the taller
+// one of a sheet whose footer holds buttons.
+pub const H_FOOTER: f32 = 36.;
+pub const H_FOOTER_ACTIONS: f32 = 52.;
 // The most a question shows of quoted text, a tab's task, before it scrolls.
 pub const H_QUOTED: f32 = 160.;
 // One day's bar in the library's usage view: its track's height and
@@ -138,8 +151,11 @@ pub const SWITCH_PRESS: f32 = 2.;
 pub const INSET_X: f32 = 12.;
 // Overlay widths, three in all: dialogs (confirm, an agent, environment,
 // pick up, new tab); the palettes (picker, switcher, inbox); and the sheets
-// (help, settings, timeline, who wrote this, the library). A sheet is also
-// at most H_SHEET tall.
+// (help, settings, timeline, race, who wrote this, the library). Every sheet
+// shares one frame: it starts TOP_SHEET of the window's height down, and
+// one that fills it (settings, the library, who wrote this) is H_SHEET tall
+// at most and SHEET_VIEWPORT of the window in a short one. So going from
+// one to another that it links to, the top edge stays where it was.
 pub const W_DIALOG: f32 = 480.;
 pub const W_PALETTE: f32 = 640.;
 pub const W_SHEET: f32 = 960.;
@@ -147,8 +163,12 @@ pub const H_SHEET: f32 = 720.;
 // The narrowest pane the docked sidebar leaves: about 60 columns, room for
 // claude's or codex's screen without wrapping it to pieces.
 pub const MIN_PANE: f32 = 480.;
-// How wide an empty state's line runs before it wraps.
+pub const TOP_SHEET: f32 = 0.07;
+pub const SHEET_VIEWPORT: f32 = 0.86;
+// How wide an empty state's line runs before it wraps, and the line of a
+// notice that fills the window (another kennel has the tabs).
 pub const W_EMPTY_LINE: f32 = 320.;
+pub const W_NOTICE_LINE: f32 = 420.;
 // The mini window (ui/mini.rs): its width, its header, and room for this
 // many tab rows before its list scrolls.
 pub const W_MINI: f32 = 300.;

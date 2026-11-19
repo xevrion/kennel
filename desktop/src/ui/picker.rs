@@ -24,18 +24,18 @@ use kennel::text::age;
 
 use super::controls::{
     Kind, Named, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge,
-    badge_button, button_sized, divider, empty_state, grouped, hint, quoted, ringed, section_label,
-    start, tooltip,
+    badge_button, button_sized, divider, empty_state, grouped, hint, hint_button_bled, quoted,
+    section_label, start, tooltip,
 };
 use super::filters::{FileLookup, Owner};
-use super::marks::{self, Shape};
+use super::marks::{self, SessionTag, Shape};
 use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, ROW_X, emphasized, palette_empty, palette_footer, palette_list,
     picker_width, search_row, word_marks,
 };
 use super::style::px;
 use super::style::{
-    BUSY_DELAY, H_BUTTON_MD, H_HIT_ROW, H_LIST_ROW, ICON_LG, INSET_X, R_SM, S2, S4, S6, S8, Type,
+    BUSY_DELAY, H_BUTTON_MD, H_HIT_ROW, H_LIST_ROW, ICON_LG, INSET_X, R_SM, S2, S4, S8, Type,
     TypeExt,
 };
 use super::theme::{self, MONO_12, Tokens};
@@ -955,27 +955,13 @@ impl Workspace {
         // enter says where it goes for the row it is on. The tab hint is
         // also a button, so it lights under the pointer like one; its fill
         // reaches past it without moving it.
-        let (hover, pressed) = (t.hover, t.pressed);
         let words = if inside {
             "Search titles"
         } else {
             "Search inside"
         };
-        let mode = ringed(
-            hint("tab", words, &t).id("search-mode"),
-            Role::Button,
-            words,
-            &t,
-        )
-        .py(px(S2))
-        .my(px(-S2))
-        .px(px(S4))
-        .mx(px(-S4))
-        .rounded(px(R_SM))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
-        .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
+        let mode = hint_button_bled("search-mode", hint("tab", words, &t), words, &t)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
         let enter = selected.map(|item| {
             let go = self.open_tab_of(item).is_some();
             hint("enter", if go { "Go to tab" } else { "Reopen" }, &t).into_any_element()
@@ -983,15 +969,7 @@ impl Workspace {
         let esc = if query.is_empty() { "Close" } else { "Clear" };
         // The whole page, the query going along.
         let library = action_hint("library", "Library", &t).map(|hint| {
-            ringed(hint.id("picker-library"), Role::Button, "Library", &t)
-                .py(px(S2))
-                .my(px(-S2))
-                .px(px(S4))
-                .mx(px(-S4))
-                .rounded(px(R_SM))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
+            hint_button_bled("picker-library", hint, "Library", &t)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_library(&crate::actions::OpenLibrary, window, cx)
                 }))
@@ -1634,28 +1612,7 @@ struct Row<'a> {
 impl Row<'_> {
     fn render(self, t: &Tokens) -> Div {
         let height = if self.hit.is_some() { HIT_ROW } else { ROW };
-        let tag = match (self.open, self.live) {
-            (Some(shape), _) => Some(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(S6))
-                    .typ(Type::Small)
-                    .text_color(t.text_secondary)
-                    .child(marks::status(shape, t))
-                    .child("Open"),
-            ),
-            (None, true) => Some(
-                div()
-                    .flex_none()
-                    .typ(Type::Small)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.text_secondary)
-                    .child("Live"),
-            ),
-            (None, false) => None,
-        };
+        let tag = SessionTag::of(self.open, self.live, false).map(|tag| tag.render(t));
         let unknown = self.unknown.then(|| {
             badge("Unknown", Tone::Warn, t)
                 .id("unknown")

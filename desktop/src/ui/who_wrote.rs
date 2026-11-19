@@ -20,15 +20,17 @@ use kennel::text::{age, fit, mask_secrets};
 
 use super::controls::{
     Kind, Named, Size, TOOLTIP_DELAY, Tone, badge, button_sized, divider, empty_state, hint, icon,
-    icon_button, keycap, middle, progress, quoted, ringed, tooltip,
+    icon_button, keycap, middle, progress, quoted, ringed, start, tooltip,
 };
 use super::marks;
 use super::overlay::{
-    LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row,
+    LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row, sheet_height,
 };
 use super::style::px;
+use super::style::text_width;
 use super::style::{
-    H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8, S12, S16, Type, TypeExt, W_SHEET,
+    H_ICON_BUTTON, H_LIST_ROW, H_SEARCH, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8, S12, S16,
+    Type, TypeExt, W_SHEET,
 };
 use super::switcher::{fuzzy, fuzzy_marks};
 use super::theme::{self, MONO_12, Tokens};
@@ -47,11 +49,9 @@ use crate::why;
 // Transcripts are read off the UI thread; what they said stays in memory
 // (Workspace::who_cache) so the next lookup reads only what changed.
 
-// The page's width and height at most, and where it sits (overlay.rs).
+// The page's width; its height and where it sits are every sheet's
+// (overlay.rs, sheet_height).
 pub(super) const WIDTH: f32 = W_SHEET;
-pub(super) const TOP: f32 = 0.06;
-const HEIGHT: f32 = 760.;
-const BOTTOM: f32 = 32.;
 // One line of the file, and the two lines over each group.
 const ROW: f32 = 22.;
 const FILE_ROW: f32 = H_LIST_ROW;
@@ -920,7 +920,7 @@ impl Workspace {
         let t = theme::tokens(cx).clone();
         let viewport = window.viewport_size();
         let width = modal_width(WIDTH, window);
-        let height = (viewport.height * (1. - TOP) - px(BOTTOM)).min(px(HEIGHT));
+        let height = sheet_height(viewport);
         let committing = matches!(&self.overlay, Some(Overlay::Who(v)) if v.commits.is_some());
         let looking =
             committing || matches!(&self.overlay, Some(Overlay::Who(v)) if v.look.is_some());
@@ -1159,36 +1159,54 @@ impl Workspace {
             }))
             .into_any_element()
         });
-        let place = match look.line {
-            Some(line) => format!("{}:{line}", tilde(&look.file, home)),
-            None => tilde(&look.file, home),
-        };
-        let status = match &look.found {
-            None => div(),
-            Some(Ok(found)) => div().flex_none().child(match found.touchers.len() {
+        let said = match &look.found {
+            Some(Ok(found)) => Some(match found.touchers.len() {
                 0 => "No session kennel can see edited it".to_string(),
                 1 => "1 session worked on it".into(),
                 n => format!("{n} sessions worked on it"),
             }),
-            Some(Err(_)) => div(),
+            None | Some(Err(_)) => None,
         };
+        // The path is shortened from its start, as everywhere else, so the
+        // file's name and the line stay in view in a narrow window.
+        let room = width
+            - px(if back.is_some() {
+                S8 + H_ICON_BUTTON + S8
+            } else {
+                S16
+            })
+            - px(S16)
+            - said
+                .as_ref()
+                .map_or(px(0.), |s| px(text_width(s, 6.5) + S8));
+        let path = tilde(&look.file, home);
+        let chars = (room / px(MONO_12)).floor().max(0.) as usize;
+        let place = place_shown(&path, look.line, chars);
+        let full = place_shown(&path, look.line, usize::MAX);
+        let shortened = place != full;
+        let status = div().flex_none().children(said);
         let header = div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(S8))
-            .h(px(48.))
+            .h(px(H_SEARCH))
             .pl(px(if back.is_some() { S8 } else { S16 }))
             .pr(px(S16))
             .children(back)
             .child(
                 div()
+                    .id("who-place")
                     .flex_1()
                     .min_w_0()
                     .truncate()
                     .typ(Type::Mono)
                     .text_color(t.text_primary)
-                    .child(place),
+                    .child(place)
+                    .when(shortened, |el| {
+                        el.tooltip(tooltip(full, None))
+                            .tooltip_show_delay(TOOLTIP_DELAY)
+                    }),
             )
             .child(status.typ(Type::Small).text_color(t.text_muted));
         let body = match &look.found {
@@ -1770,6 +1788,18 @@ fn project_of(dir: &Path) -> PathBuf {
     Checkout::find(dir).map_or_else(|| dir.to_path_buf(), |c| c.top)
 }
 
+// A file's path and line in `chars` characters at most: the path loses its
+// start first, and the line number is never cut.
+fn place_shown(path: &str, line: Option<usize>, chars: usize) -> String {
+    let suffix = line.map(|l| format!(":{l}")).unwrap_or_default();
+    let room = chars.saturating_sub(suffix.chars().count()).max(PLACE_MIN);
+    start(path, room) + &suffix
+}
+
+// Fewer characters than this of a path say nothing, so the header keeps
+// them even when the row has to cut them off.
+const PLACE_MIN: usize = 8;
+
 #[cfg(test)]
 mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
@@ -1783,13 +1813,25 @@ mod tests {
     use kennel::platform;
 
     use super::{
-        Found, Group, Listed, Look, Row, Who, asked_tab, list_files, nobody, pasted, question,
-        ranked, removed_place, rows,
+        Found, Group, Listed, Look, Row, Who, asked_tab, list_files, nobody, pasted, place_shown,
+        question, ranked, removed_place, rows,
     };
     use crate::app::Kennel;
     use crate::doorbell::Resume;
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
+
+    #[test]
+    fn a_narrow_header_keeps_the_file_name_and_the_line() {
+        let path = "~/Coding/kennel/desktop/src/ui/who_wrote.rs";
+        assert_eq!(place_shown(path, Some(123), 100), format!("{path}:123"));
+        assert_eq!(place_shown(path, None, 100), path);
+        let shown = place_shown(path, Some(123), 20);
+        assert_eq!(shown, "…ui/who_wrote.rs:123");
+        assert_eq!(shown.chars().count(), 20);
+        // However narrow, the line and the end of the name stay.
+        assert!(place_shown(path, Some(123), 0).ends_with("ote.rs:123"));
+    }
 
     #[test]
     fn lines_taken_out_at_the_end_say_so() {
