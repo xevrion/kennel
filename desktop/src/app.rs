@@ -2545,7 +2545,8 @@ impl Kennel {
         if !cwd.is_dir() {
             let shown = tilde(&cwd, &home);
             tab.status = Status::Failed(format!(
-                "{shown} isn't there any more. Move it back and press enter, or close this tab."
+                "{shown} isn't there any more. {}",
+                crate::keys::fill("Move it back[ and press {wake-tab}], or close this tab.")
             ));
             return None;
         }
@@ -6645,6 +6646,16 @@ mod tests {
         assert_eq!(
             message,
             "~/gone isn't there any more. Move it back and press enter, or close this tab."
+        );
+        // With wake-tab taken away in keys.json, the sentence names no key.
+        crate::keys::set_for_test("wake-tab", &[]);
+        assert!(k.launch(0, true).is_none());
+        let Status::Failed(message) = &k.tabs[0].status else {
+            panic!("tab did not fail");
+        };
+        assert_eq!(
+            message,
+            "~/gone isn't there any more. Move it back, or close this tab."
         );
     }
 

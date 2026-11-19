@@ -880,7 +880,8 @@ pub(super) fn missing_program(message: &str) -> Option<&str> {
 
 // Why a start failed. A missing program is set in mono, at the head of its
 // own short sentence, with what to do about it on the line below. Enter
-// sets up agents on this card, so that line sends you to retry instead.
+// sets up agents on this card, so that line names no key: the Retry button
+// beside it shows its own.
 fn failure(message: &str, t: &Tokens) -> AnyElement {
     let text = div().typ(Type::Small).text_color(t.text_secondary);
     let Some(program) = missing_program(message) else {
@@ -888,7 +889,6 @@ fn failure(message: &str, t: &Tokens) -> AnyElement {
     };
     let rest = &message[program.len()..];
     let (first, then) = rest.split_once(". ").unwrap_or((rest, ""));
-    let then = then.replace("then press enter", "then retry");
     text.flex()
         .flex_col()
         .gap(px(S2))
@@ -904,7 +904,7 @@ fn failure(message: &str, t: &Tokens) -> AnyElement {
                 )
                 .child(format!("{first}.")),
         )
-        .when(!then.is_empty(), |el| el.child(then))
+        .when(!then.is_empty(), |el| el.child(then.to_string()))
         .into_any_element()
 }
 
