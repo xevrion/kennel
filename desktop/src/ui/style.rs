@@ -198,6 +198,9 @@ pub const SLIDE: f32 = 0.22;
 // does wait for is a tooltip: most of them, then the status glyphs, which
 // people hover to read.
 pub const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
+// How long work runs before a spinner says so: a search that is done
+// sooner never shows one.
+pub const BUSY_DELAY: Duration = Duration::from_millis(200);
 pub const TOOLTIP_DELAY_STATUS: Duration = Duration::from_millis(200);
 // How far a dialog or toast starts below its place, how far a toast sinks on
 // its way out, and how far above its place a new sidebar row starts.

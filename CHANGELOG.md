@@ -583,6 +583,9 @@ The first release. Everything below is new.
   in any folder, listed in Settings › Undo › "Leave out", where you can take one off (`*.key`
   also matches slide decks saved as `.key` on a Mac); a list an earlier build saved and you never changed gains them.
   The copies' folder carries a `CACHEDIR.TAG`, so backup tools that read it pass it over.
+- Searching inside keeps the last results on screen while you type and swaps in the new ones
+  in one frame, so the palette never empties and shrinks between keys, and its spinner
+  shows only for a search that takes more than a moment. The library searches the same way.
 - Searching inside always lists the newest sessions that said it, however long an older one
   takes to read, and finds what a running session said since the search before, reading only
   what it added. It keeps 256 MB of text at most: past that it searches the newest sessions

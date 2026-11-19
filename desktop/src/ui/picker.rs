@@ -34,7 +34,8 @@ use super::overlay::{
 };
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_HIT_ROW, H_LIST_ROW, ICON_LG, INSET_X, R_SM, S2, S4, S6, S8, Type, TypeExt,
+    BUSY_DELAY, H_BUTTON_MD, H_HIT_ROW, H_LIST_ROW, ICON_LG, INSET_X, R_SM, S2, S4, S6, S8, Type,
+    TypeExt,
 };
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -134,7 +135,13 @@ pub struct Picker {
     // The text of every transcript read so far. It lives as long as the
     // picker, so only the first search reads the disk.
     index: Arc<Index>,
+    // A search inside is under way, its results not in yet.
     searching: bool,
+    // When the search under way began reading, past the typing pause: its
+    // spinner shows from BUSY_DELAY on (busy_shown), and `busy_wake` draws
+    // the frame that shows it.
+    busy_since: Option<Instant>,
+    busy_wake: Option<Task<()>>,
     // The session to highlight again when the search under way finds it,
     // after the list was read again under the same query.
     keep: Option<String>,
@@ -196,6 +203,8 @@ impl Picker {
             slept: HashMap::new(),
             index: Arc::default(),
             searching: false,
+            busy_since: None,
+            busy_wake: None,
             keep: None,
             end: End::All,
             search: None,
@@ -209,9 +218,21 @@ impl Picker {
         self.query.read(cx).value().to_string()
     }
 
-    // Searching inside, or reading which sessions edited a `file:`.
+    // Searching inside long enough to say so, or reading which sessions
+    // edited a `file:`: the spinner shows.
     pub fn searching(&self) -> bool {
-        self.searching || self.file.as_ref().is_some_and(|f| f.reading().is_some())
+        self.busy_shown(Instant::now()) || self.file.as_ref().is_some_and(|f| f.reading().is_some())
+    }
+
+    fn busy_shown(&self, now: Instant) -> bool {
+        busy_shown(self.busy_since, now)
+    }
+
+    // A search inside stopped or finished: no spinner.
+    fn not_busy(&mut self) {
+        self.searching = false;
+        self.busy_since = None;
+        self.busy_wake = None;
     }
 
     pub fn inside(&self) -> bool {
@@ -440,6 +461,12 @@ pub(super) fn no_sessions_line() -> String {
 }
 
 // The footer's word for `n` sessions listed. How a search inside ended only
+// Whether a search that began reading at `since` has run long enough for
+// its spinner. The library's search goes by it too.
+pub(super) fn busy_shown(since: Option<Instant>, now: Instant) -> bool {
+    since.is_some_and(|since| now.duration_since(since) >= BUSY_DELAY)
+}
+
 // counts while searching inside: a title filter lists every session.
 fn sessions_count(end: End, inside: bool, n: usize) -> String {
     let end = if inside { end } else { End::All };
@@ -633,7 +660,7 @@ impl Workspace {
             return;
         }
         picker.search = None;
-        picker.searching = false;
+        picker.not_busy();
         picker.hits.clear();
         picker.printed.clear();
         picker.end = End::All;
@@ -684,7 +711,7 @@ impl Workspace {
         let list = self.sessions.as_deref().unwrap_or_default();
         if search::needle(&query).is_none() {
             picker.search = None;
-            picker.searching = false;
+            picker.not_busy();
             picker.clear_hits();
             return;
         }
@@ -700,9 +727,24 @@ impl Workspace {
             .collect();
         let index = picker.index.clone();
         let dir = self.kennel.state_dir().to_path_buf();
+        // Results not final, so an empty list says it is searching, not
+        // that nothing matched; the spinner waits for the search itself.
         picker.searching = true;
+        picker.busy_since = None;
+        picker.busy_wake = None;
         picker.search = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(DEBOUNCE).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(Overlay::Picker(picker)) = &mut this.overlay {
+                    picker.busy_since = Some(Instant::now());
+                    // One frame when the spinner is due, which the spinner's
+                    // own steps don't give under reduced motion.
+                    picker.busy_wake = Some(cx.spawn(async |this, cx| {
+                        cx.background_executor().timer(BUSY_DELAY).await;
+                        this.update(cx, |_, cx| cx.notify()).ok();
+                    }));
+                }
+            });
             // Sleeping tabs' screens are read once, on the first search.
             let unread = (this.update(cx, |this, _| this.unread_screens())).unwrap_or_default();
             if !unread.is_empty() {
@@ -733,25 +775,41 @@ impl Workspace {
                     let _ = found.send_blocking((places[at], hit));
                 })
             });
-            let _ = this.update(cx, |this, cx| {
-                let printed = match &this.overlay {
-                    Some(Overlay::Picker(picker)) if tabs_too => {
-                        this.search_tabs(&tabs_query, &picker.slept, cx)
+            // The last query's rows stay until the new ones replace them in
+            // one frame: lines the tabs printed at once, else the first
+            // sessions found, else the search's end. Never an empty list
+            // between, which would shrink the palette and grow it again.
+            let mut pending = this
+                .update(cx, |this, cx| {
+                    let printed = match &this.overlay {
+                        Some(Overlay::Picker(picker)) if tabs_too => {
+                            this.search_tabs(&tabs_query, &picker.slept, cx)
+                        }
+                        _ => Vec::new(),
+                    };
+                    if printed.is_empty() {
+                        return Some(printed);
                     }
-                    _ => Vec::new(),
-                };
-                if let Some(Overlay::Picker(picker)) = &mut this.overlay {
-                    picker.clear_hits();
-                    picker.set_printed(printed);
-                }
-                cx.notify();
-            });
+                    if let Some(Overlay::Picker(picker)) = &mut this.overlay {
+                        picker.clear_hits();
+                        picker.set_printed(printed);
+                    }
+                    cx.notify();
+                    None
+                })
+                .ok()
+                .flatten();
             while let Ok(first) = hits.recv().await {
                 let batch = iter::once(first)
                     .chain(iter::from_fn(|| hits.try_recv().ok()))
                     .collect();
+                let fresh = pending.take();
                 let _ = this.update(cx, |this, cx| {
                     if let Some(Overlay::Picker(picker)) = &mut this.overlay {
+                        if let Some(printed) = fresh {
+                            picker.clear_hits();
+                            picker.set_printed(printed);
+                        }
                         picker.add_hits(batch, this.sessions.as_deref().unwrap_or_default());
                     }
                     cx.notify();
@@ -760,7 +818,11 @@ impl Workspace {
             let end = work.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(Overlay::Picker(picker)) = &mut this.overlay {
-                    picker.searching = false;
+                    if let Some(printed) = pending {
+                        picker.clear_hits();
+                        picker.set_printed(printed);
+                    }
+                    picker.not_busy();
                     picker.end = end;
                 }
                 cx.notify();
@@ -861,7 +923,7 @@ impl Workspace {
         let selected = picker.selected();
         let scroll = picker.scroll.clone();
         let inside = picker.inside;
-        let busy = self.scanning || picker.searching;
+        let busy = self.scanning || picker.busy_shown(Instant::now());
         // Which way tab searches, and a click to switch for the mouse. Under
         // the pointer the badge's fill deepens, as a button's would.
         let (label, tone, flip) = if inside {
@@ -1249,19 +1311,21 @@ impl Workspace {
     fn picker_empty(&self, query: &str, t: &Tokens) -> AnyElement {
         let inside = matches!(&self.overlay, Some(Overlay::Picker(p)) if p.inside);
         let searching = matches!(&self.overlay, Some(Overlay::Picker(p)) if p.searching);
+        let spins =
+            matches!(&self.overlay, Some(Overlay::Picker(p)) if p.busy_shown(Instant::now()));
         let end = match &self.overlay {
             Some(Overlay::Picker(p)) => p.end,
             _ => End::All,
         };
         let query = query.trim();
-        let busy = |what: String| {
+        let busy = |what: String, spins: bool| {
             div()
                 .flex()
                 .items_center()
                 .gap(px(S8))
                 .typ(Type::Small)
                 .text_color(t.text_muted)
-                .child(marks::spinner(t.text_muted))
+                .when(spins, |el| el.child(marks::spinner(t.text_muted)))
                 .child(what)
                 .into_any_element()
         };
@@ -1277,7 +1341,7 @@ impl Workspace {
         if self.sessions.is_some()
             && let Some(reading) = reading
         {
-            busy(reading)
+            busy(reading, true)
         } else if self.sessions.is_none() {
             // The empty state's look, with the spinner in the icon's place.
             div()
@@ -1306,7 +1370,7 @@ impl Workspace {
             empty_state(inside_icon, "Search inside every session", line, t).into_any_element()
         } else if inside && searching {
             let count = self.sessions.as_ref().map_or(0, Vec::len);
-            busy(format!("Searching {count} sessions…"))
+            busy(format!("Searching {count} sessions…"), spins)
         } else if inside {
             let title = format!("Nothing said or printed matches “{}”", said.trim());
             let line = searched(end);
@@ -1759,8 +1823,8 @@ mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
     use super::{
-        Item, PREVIEWS_KEPT, Previews, Who, filter_with, first_selectable, preview_lines,
-        session_of, stepped,
+        BUSY_DELAY, Item, PREVIEWS_KEPT, Previews, Who, busy_shown, filter_with, first_selectable,
+        preview_lines, session_of, stepped,
     };
     use crate::app::Kennel;
     use kennel::filter::{self, Facts};
@@ -1823,6 +1887,16 @@ mod tests {
             items.extend(sessions);
         }
         items
+    }
+
+    // A search done before BUSY_DELAY never shows a spinner, and none
+    // shows while typing pauses, before the search starts reading.
+    #[test]
+    fn a_quick_search_shows_no_spinner() {
+        let since = std::time::Instant::now();
+        assert!(!busy_shown(None, since + BUSY_DELAY * 2));
+        assert!(!busy_shown(Some(since), since + BUSY_DELAY / 2));
+        assert!(busy_shown(Some(since), since + BUSY_DELAY));
     }
 
     #[test]
