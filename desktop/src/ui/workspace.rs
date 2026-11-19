@@ -150,6 +150,14 @@ pub struct Workspace {
     // The workspace the next new tab goes in loose, by id: a session handed
     // on to a workspace's account (ui/hand_off.rs).
     pub(super) new_tab_space: Option<String>,
+    // The account the next new tab picks for itself, from the new tab
+    // dialog's account row or "Continue in..." onto an added account
+    // (TabSpec::chosen_account). Taken by create.
+    pub(super) new_tab_account: Option<std::path::PathBuf>,
+    // The account folders found in the home folder, by name only, once
+    // looked for (ui/account_setting.rs), and whether a look runs now.
+    pub(super) found_accounts: Option<Vec<kennel::accounts::Found>>,
+    pub(super) finding_accounts: bool,
     // A folder's or workspace's environment dialog as it was typed, while
     // the question its tabs' accounts asked is open: "Keep it" brings it
     // back (accounts.rs). Whose it is, its text and account name.
@@ -415,6 +423,9 @@ impl Workspace {
             new_tab_folder: None,
             parked_env: None,
             new_tab_space: None,
+            new_tab_account: None,
+            found_accounts: None,
+            finding_accounts: false,
             new_tab_exact: false,
             card_focus: cx.focus_handle(),
             overlay_focus: cx.focus_handle(),
@@ -671,6 +682,7 @@ impl Workspace {
         }
         self.new_tab_folder = None;
         self.new_tab_space = None;
+        self.new_tab_account = None;
         self.new_tab_exact = false;
         for view in self.kennel.tabs.iter().filter_map(|t| t.view()) {
             view.update(cx, |view, cx| view.window_closed(cx));
@@ -1109,6 +1121,7 @@ impl Workspace {
         self.dismiss(cx);
         self.new_tab_folder = None;
         self.new_tab_space = None;
+        self.new_tab_account = None;
         self.new_tab_exact = false;
         self.focus_active(window, cx);
         self.give_keys_back(window, cx);
@@ -1451,6 +1464,7 @@ impl Workspace {
             .on_action(cx.listener(Self::show_usage))
             .on_action(cx.listener(Self::queue_message))
             .on_action(cx.listener(Self::hand_off_key))
+            .on_action(cx.listener(Self::switch_account_key))
             .on_action(cx.listener(Self::look_at_images))
             .on_action(cx.listener(Self::up))
             .on_action(cx.listener(Self::down))

@@ -99,6 +99,7 @@ impl ConfirmDialog {
                 | Confirm::ClearCopies
                 | Confirm::DeleteSet(_)
                 | Confirm::LeaveAccount { .. }
+                | Confirm::FollowPlace(_)
                 | Confirm::FromTab { .. }
         ) && !careful;
         let loses = match &kind {
@@ -371,6 +372,26 @@ impl ConfirmDialog {
                     body,
                     no: "Keep it",
                     yes: "Change account",
+                    quoted: None,
+                }
+            }
+            Confirm::NewTabsAccount { name, keeps, .. } => {
+                let (title, body) = super::accounts::new_tabs_words(kennel, name, keeps);
+                Wording {
+                    title,
+                    body,
+                    no: "Keep it",
+                    yes: "Change account",
+                    quoted: None,
+                }
+            }
+            Confirm::FollowPlace(id) => {
+                let (title, body) = super::account_menu::follow_words(kennel, *id);
+                Wording {
+                    title,
+                    body,
+                    no: "Keep it",
+                    yes: "Follow anyway",
                     quoted: None,
                 }
             }

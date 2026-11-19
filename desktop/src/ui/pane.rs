@@ -941,12 +941,18 @@ fn tab_heading(
         .gap(px(S8))
         .child(title)
         .children(account.map(|(name, tip)| {
+            // A click opens the account menu (ui/account_menu.rs).
             badge(name, Tone::Neutral, t)
                 .id("pane-account")
+                .cursor_pointer()
                 .tooltip(tooltip(tip, None))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                    let at = e.position() + point(px(0.), px(16.));
+                    this.open_account_menu(id, at, window, cx);
+                }))
         }))
         .children(note)
         .child(copy);

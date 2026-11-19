@@ -72,6 +72,15 @@ impl Places {
         }
     }
 
+    // The account the new tab picks for itself, when the chosen place is
+    // an account added by name that no folder gives.
+    pub fn pick_for(&self, program: &Program) -> Option<PathBuf> {
+        match self.target() {
+            Some(t) if *program == Program::Builtin(t.provider) => t.pick.clone(),
+            _ => None,
+        }
+    }
+
     // The workspace the new tab goes in loose, when the chosen place is a
     // workspace's account; None leaves it to the folder, or the one on
     // screen.
@@ -138,6 +147,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        self.hand_off_tab_on(id, None, window, cx);
+    }
+
+    // The same with the account `want` (an agent and its folder) picked,
+    // from the account menu and the offers when an account runs low.
+    pub(super) fn hand_off_tab_on(
+        &mut self,
+        id: u64,
+        want: Option<(Provider, PathBuf)>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         let Some(tab) = self.kennel.by_id(id) else {
             return;
         };
@@ -151,7 +172,7 @@ impl Workspace {
             self.toast(text.into(), false, cx);
             return;
         };
-        self.read_hand_off(source, window, cx);
+        self.read_hand_off(source, want, window, cx);
     }
 
     // From the library's session panel and the key there.
@@ -186,7 +207,7 @@ impl Workspace {
             roots,
             hold: Hold::default(),
         };
-        self.read_hand_off(source, window, cx);
+        self.read_hand_off(source, None, window, cx);
     }
 
     fn tab_source(&self, id: u64) -> Option<Source> {
@@ -209,11 +230,25 @@ impl Workspace {
     // Reads the transcript, its facts and the branch off the UI thread, and
     // looks for each place's agent, then opens the dialog with the brief.
     // Not over a dialog you opened in the meantime.
-    fn read_hand_off(&mut self, source: Source, window: &mut Window, cx: &mut Context<Workspace>) {
+    fn read_hand_off(
+        &mut self,
+        source: Source,
+        want: Option<(Provider, PathBuf)>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         let read = source.clone();
+        let targets = self.hand_off_targets(&source);
+        let chosen = want
+            .and_then(|(provider, dir)| {
+                targets.iter().position(|t| {
+                    t.provider == provider && self.target_dir(t, &source).as_ref() == Some(&dir)
+                })
+            })
+            .unwrap_or(0);
         let mut places = Places {
-            targets: self.hand_off_targets(&source),
-            chosen: 0,
+            targets,
+            chosen,
             own: source.folder.clone(),
         };
         let looks = self.hand_off_looks(&places.targets);
@@ -301,9 +336,19 @@ impl Workspace {
         self.open_overlay(Overlay::NewTab(Box::new(dialog)), window, cx);
     }
 
+    // The account folder a target's tab would run its agent on.
+    fn target_dir(&self, target: &Target, source: &Source) -> Option<PathBuf> {
+        if let Some(pick) = &target.pick {
+            return Some(pick.clone());
+        }
+        let place = Place::in_space(target.folder.as_deref(), target.workspace.as_deref());
+        let roots = self.kennel.roots(place).at(&source.cwd);
+        roots.dir(target.provider).map(PathBuf::from)
+    }
+
     // Where the source can go on (Kennel::account_places).
     fn hand_off_targets(&self, source: &Source) -> Vec<Target> {
-        let accounts = self.kennel.account_places();
+        let accounts = self.kennel.hand_off_accounts();
         handoff::targets(
             source.provider,
             &source.roots,
@@ -319,7 +364,10 @@ impl Workspace {
         targets
             .iter()
             .map(|t| {
-                let place = Place::in_space(t.folder.as_deref(), t.workspace.as_deref());
+                let place = Place {
+                    chosen: t.pick.as_deref().map(|d| (t.provider, d)),
+                    ..Place::in_space(t.folder.as_deref(), t.workspace.as_deref())
+                };
                 let vars = self.kennel.vars(place);
                 (t.provider.label().to_string(), vars)
             })
@@ -337,6 +385,12 @@ impl Workspace {
         let Some(name) = self.kennel.by_id(id).map(|t| fit(&t.name(), 24)) else {
             return;
         };
+        // Another account of the agent with room: it says which.
+        if let Some((words, act)) = self.offer_for_tab(id) {
+            let text = format!("{name} stopped at its usage limit · {words}");
+            self.notice(Note::Info, text, Some(act), cx);
+            return;
+        }
         let looks = self.hand_off_looks(&self.hand_off_targets(&source));
         cx.spawn(async move |this, cx| {
             let there = cx
@@ -569,6 +623,7 @@ mod tests {
             name: id.into(),
             claude: Some(PathBuf::from(claude)),
             codex: None,
+            added: false,
         }
     }
 

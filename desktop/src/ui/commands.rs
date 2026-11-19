@@ -901,6 +901,15 @@ impl Workspace {
             Confirm::MoveFolderInstead { instead, to, .. } => {
                 self.move_instead(&instead, to, window, cx)
             }
+            Confirm::NewTabsAccount {
+                new_tabs,
+                name,
+                keeps,
+            } => self.set_new_tabs(new_tabs, name, &keeps, cx),
+            Confirm::FollowPlace(id) => {
+                self.kennel.asked_off(&[id]);
+                self.follow_place_now(id, cx);
+            }
             Confirm::LeaveAccount { .. }
             | Confirm::KeepAccounts { .. }
             | Confirm::FromTab { .. } => {}

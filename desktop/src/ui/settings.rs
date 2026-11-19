@@ -107,18 +107,20 @@ pub enum Section {
     Background,
     Undo,
     Agents,
+    Accounts,
     Keys,
     About,
 }
 
 impl Section {
-    const ALL: [Section; 8] = [
+    const ALL: [Section; 9] = [
         Section::Appearance,
         Section::Terminal,
         Section::Tabs,
         Section::Background,
         Section::Undo,
         Section::Agents,
+        Section::Accounts,
         Section::Keys,
         Section::About,
     ];
@@ -140,6 +142,7 @@ impl Section {
             Section::Background => "Background",
             Section::Undo => "Undo",
             Section::Agents => "Agents",
+            Section::Accounts => "Accounts",
             Section::Keys => "Keys",
             Section::About => "About",
         }
@@ -180,6 +183,7 @@ enum Setting {
     Reserve,
     LoopStop,
     Agents,
+    Accounts,
     Sets,
     GettingStarted,
     Tips,
@@ -556,6 +560,13 @@ const ENTRIES: &[Entry] = &[
         description: "Any coding CLI in a tab",
         keywords: "cli command preset custom your own opencode aider gemini",
     },
+    Entry {
+        setting: Setting::Accounts,
+        section: Section::Accounts,
+        label: "Accounts",
+        description: "Each Claude or Codex account is a folder of its own. You sign in inside a tab on it",
+        keywords: "account accounts login sign in plan max team seat claude_config_dir codex_home profile switch default",
+    },
     // Every action in keys.rs is a line under it (key_changer.rs), found by
     // its name and its keys too.
     Entry {
@@ -637,6 +648,8 @@ pub struct SettingsPage {
     repeat: Option<Task<()>>,
     // While set, the footprint's button says "Copied" (footprint.rs).
     pub(super) copied: Option<Task<()>>,
+    // Adding or renaming an account (account_setting.rs).
+    pub(super) account_form: Option<super::account_setting::AccountForm>,
     _changes: Subscription,
     _blur: Subscription,
     _landing: [Subscription; 2],
@@ -694,6 +707,7 @@ impl SettingsPage {
             opened_at: Instant::now(),
             repeat: None,
             copied: None,
+            account_form: None,
             _changes: changes,
             _blur: blur,
             _landing: landing,
@@ -947,6 +961,7 @@ impl Workspace {
         self.fx.knobs.clear();
         let page = SettingsPage::new(window, cx);
         self.open_overlay(Overlay::Settings(Box::new(page)), window, cx);
+        self.find_accounts(cx);
     }
 
     // Opens settings at one section: "set up agents" on a card.
@@ -1640,6 +1655,7 @@ impl Workspace {
                         query.is_empty()
                             || e.matches(query)
                             || self.agent_matches(e, query)
+                            || self.account_matches(e, query)
                             || self.quit_hint_matches(e, query)
                     }
                 })
@@ -1698,6 +1714,19 @@ impl Workspace {
                             blocks.push(el);
                         }
                     }
+                    Setting::Accounts => {
+                        blocks.push(
+                            setting_row(
+                                entry.label,
+                                entry.description(),
+                                div().into_any_element(),
+                                true,
+                                t,
+                            )
+                            .into_any_element(),
+                        );
+                        blocks.extend(self.account_setting_rows(window, t, cx));
+                    }
                     Setting::Keys => {
                         let (words, error) = self.keys_description(entry.description());
                         let control = self.reset_all_control(gallery_focused, t, cx);
@@ -1753,6 +1782,12 @@ impl Workspace {
             starts,
             card_rows,
         }
+    }
+
+    // Found by an account's name too.
+    fn account_matches(&self, entry: &Entry, query: &str) -> bool {
+        entry.setting == Setting::Accounts
+            && (self.kennel.account_rows().iter()).any(|r| r.name.to_lowercase().contains(query))
     }
 
     fn agent_matches(&self, entry: &Entry, query: &str) -> bool {
@@ -2228,6 +2263,7 @@ impl Workspace {
             Setting::DarkThemes
             | Setting::LightThemes
             | Setting::Agents
+            | Setting::Accounts
             | Setting::Keys
             | Setting::Sets => div().into_any_element(),
         }

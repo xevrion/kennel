@@ -31,7 +31,7 @@ use crate::actions::{
     ToggleRace, ToggleSidebar, ToggleWorktree, WakeTab, WatchTab, WhoWrote, ZoomIn, ZoomOut,
     ZoomPane, ZoomReset,
 };
-use crate::actions::{NextWorkspace, PrevWorkspace, SPACES, ShowWorkspaces};
+use crate::actions::{NextWorkspace, PrevWorkspace, SPACES, ShowWorkspaces, SwitchAccount};
 use crate::keymap_file::{self, Problem};
 use crate::platform::System;
 use crate::terminal::{
@@ -156,6 +156,12 @@ pub const ENTRIES: &[Entry] = &[
         id: "hand-off",
         name: "Continue the session in another agent or account",
         binds: &[(CONTEXT, &HandOffSession), (LIBRARY, &HandOffSession)],
+    },
+    // The active tab's account menu (ui/account_menu.rs).
+    Entry {
+        id: "switch-account",
+        name: "Switch this tab's account",
+        binds: &[(CONTEXT, &SwitchAccount)],
     },
     Entry {
         id: "next-tab",
@@ -591,6 +597,8 @@ const LINUX: Table = &[
     // takes it; readline reads it as M-n (history search), as it does the
     // other alt+shift keys here.
     ("hand-off", &["alt+shift+n"]),
+    // Beside alt+l, the plan's usage, which says which account runs low.
+    ("switch-account", &["alt+shift+l"]),
     ("next-tab", &["alt+j", "ctrl+tab"]),
     ("prev-tab", &["alt+k", "ctrl+shift+tab"]),
     ("select-tab-1", &["ctrl+1"]),
@@ -763,6 +771,9 @@ const WINDOWS: Table = &[
     // Beside f2 and shift+f2, which rename the tab and note it. Every
     // ctrl+shift letter is taken already or a recorder's, o among them.
     ("hand-off", &["ctrl+shift+f2"]),
+    // Beside ctrl+shift+f2, which continues a session elsewhere; every
+    // ctrl+shift letter is taken or a recorder's.
+    ("switch-account", &["ctrl+shift+f4"]),
     ("next-tab", &["ctrl+tab", "ctrl+pagedown"]),
     ("prev-tab", &["ctrl+shift+tab", "ctrl+pageup"]),
     ("select-tab-1", &["ctrl+1"]),
@@ -908,6 +919,8 @@ const MAC: Table = &[
     ("queue-message", &["shift+cmd+a"]),
     // cmd+n is a new tab and shift+cmd+n a new folder.
     ("hand-off", &["alt+cmd+n"]),
+    // Beside cmd+l, the plan's usage.
+    ("switch-account", &["alt+cmd+l"]),
     ("next-tab", &["shift+cmd+]", "ctrl+tab"]),
     ("prev-tab", &["shift+cmd+[", "ctrl+shift+tab"]),
     ("select-tab-1", &["cmd+1"]),
@@ -1972,6 +1985,7 @@ mod tests {
             "Kennel alt-k kennel::PrevTab",
             "Kennel alt-shift-j kennel::MoveTabDown",
             "Kennel alt-shift-k kennel::MoveTabUp",
+            "Kennel alt-shift-l kennel::SwitchAccount",
             "Kennel alt-shift-u kennel::ShowTimeline",
             "Kennel alt-e kennel::RenameTab",
             "Kennel alt-z kennel::SleepTab",

@@ -117,6 +117,10 @@ pub struct NewTab {
     // "Race": the task in several lanes, each its own agent and worktree
     // (ui/race.rs). None is the dialog as it always was.
     pub race: Option<super::race::RaceForm>,
+    // The account picked with the account row's "Change", for that agent;
+    // none runs where the tab's folder, workspace or kennel's default
+    // sends it (TabSpec::chosen_account).
+    pub account: Option<(Provider, PathBuf)>,
 }
 
 // A project set as the dialog lists it.
@@ -279,6 +283,7 @@ impl NewTab {
             place: None,
             going: None,
             race: None,
+            account: None,
         }
     }
 
@@ -937,8 +942,14 @@ impl Workspace {
             let place = self.new_tab_place(&dialog, &path);
             if let Some(handoff) = &dialog.handoff {
                 self.new_tab_space = handoff.places.space_for(&dialog.program);
+                self.new_tab_account = handoff.places.pick_for(&dialog.program);
+            }
+            // The account picked in the dialog, for the agent it runs.
+            if dialog.handoff.is_none() {
+                self.new_tab_account = dialog.picked_account();
             }
             if dialog.race.is_some() {
+                self.new_tab_account = None;
                 self.submit_race(dialog, path, place, window, cx);
             } else if dialog.worktree {
                 dialog.going = place;
@@ -1607,21 +1618,23 @@ impl Workspace {
         }
     }
 
-    // Under the wake note, once folders give claude or codex more than one
-    // account: which one the new tab will use, from the folder it goes in.
-    // Handing a session on, the places list says it instead (hand_off.rs).
+    // Under the wake note, once claude or codex has more than one
+    // account: which one the new tab will use, from the folder it goes in,
+    // its workspace or kennel's default, or the one picked with "Change".
+    // Handing a session on, the places list says it instead (hand_off.rs);
+    // a set opens its own tabs with their own variables.
     fn account_note(
         &self,
         dialog: &NewTab,
         home: &Path,
         t: &Tokens,
         window: &Window,
-        cx: &App,
+        cx: &mut Context<Workspace>,
     ) -> Option<Div> {
         let Program::Builtin(provider) = dialog.program else {
             return None;
         };
-        if dialog.handoff.is_some() {
+        if dialog.handoff.is_some() || dialog.set.is_some() {
             return None;
         }
         let folder = self.new_tab_place_now(dialog, window, cx);
@@ -1629,8 +1642,17 @@ impl Workspace {
             folder: folder.as_deref(),
             ..self.kennel.loose_here()
         };
-        let label = self.kennel.account_label(place, provider)?;
+        let label = match dialog.picked_account() {
+            Some(dir) => self.kennel.labels().label(provider, &dir, None)?,
+            None => self.kennel.account_label(place, provider)?,
+        };
         let dir = tilde(&label.dir, home);
+        let several = self.kennel.accounts_of(provider).len() > 1;
+        let change = several.then(|| {
+            button_sized("new-tab-account", "Change", Kind::Ghost, Size::Md, t)
+                .mr(px(-S6))
+                .on_click(cx.listener(|this, _, window, cx| this.next_new_tab_account(window, cx)))
+        });
         Some(
             div()
                 .mt(px(S6))
@@ -1640,8 +1662,41 @@ impl Workspace {
                 .typ(Type::Prose)
                 .text_color(t.text_muted)
                 .child(icon(USER, ICON_SM, t.text_muted))
-                .child(account_line(provider, &label.name, &dir)),
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(account_line(provider, &label.name, &dir)),
+                )
+                .children(change),
         )
+    }
+
+    // "Change" on the account row: the next account of the agent, round
+    // again; the place's own clears the pick.
+    pub(super) fn next_new_tab_account(&mut self, window: &Window, cx: &mut Context<Workspace>) {
+        let Some(Overlay::NewTab(dialog)) = &self.overlay else {
+            return;
+        };
+        let Program::Builtin(provider) = dialog.program else {
+            return;
+        };
+        let folder = self.new_tab_place_now(dialog, window, cx);
+        let place = Place {
+            folder: folder.as_deref(),
+            ..self.kennel.loose_here()
+        };
+        let follows = self.kennel.roots(place).dir(provider).map(PathBuf::from);
+        let now = dialog.picked_account().or_else(|| follows.clone());
+        let dirs: Vec<PathBuf> = (self.kennel.accounts_of(provider).into_iter())
+            .map(|o| o.dir)
+            .collect();
+        let next = next_account(&dirs, now.as_deref());
+        let pick = next.filter(|d| Some(d) != follows.as_ref());
+        if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
+            dialog.account = pick.map(|d| (provider, d));
+        }
+        cx.notify();
     }
 
     // The run choice's row: the built-ins and one agent, in equal cells.
@@ -1747,6 +1802,13 @@ fn place_words(folder: Option<&str>) -> String {
         Some(folder) => format!("In the {} folder", fit(folder, 32)),
         None => "Not in a sidebar folder".to_string(),
     }
+}
+
+// The account after `now` in "Change"'s round, the first after the last.
+fn next_account(dirs: &[PathBuf], now: Option<&Path>) -> Option<PathBuf> {
+    let at = now.and_then(|n| dirs.iter().position(|d| d == n));
+    let next = at.map_or(0, |i| (i + 1) % dirs.len().max(1));
+    dirs.get(next).cloned()
 }
 
 // What the new tab dialog says about the account a new tab starts on.
@@ -1885,6 +1947,16 @@ fn more_button(
                     }
                 }))
         })
+}
+
+impl NewTab {
+    // The account picked with "Change", while the dialog runs that agent.
+    pub fn picked_account(&self) -> Option<PathBuf> {
+        match (&self.account, &self.program) {
+            (Some((p, dir)), Program::Builtin(q)) if p == q => Some(dir.clone()),
+            _ => None,
+        }
+    }
 }
 
 impl NewTab {
@@ -2323,6 +2395,35 @@ fn worktree_section(
                     .child(note),
             ),
     )
+}
+
+#[cfg(test)]
+mod account_round {
+    use super::next_account;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn change_goes_round_the_accounts() {
+        let dirs = [
+            PathBuf::from("/a"),
+            PathBuf::from("/b"),
+            PathBuf::from("/c"),
+        ];
+        assert_eq!(
+            next_account(&dirs, Some(Path::new("/a"))),
+            Some("/b".into())
+        );
+        assert_eq!(
+            next_account(&dirs, Some(Path::new("/c"))),
+            Some("/a".into())
+        );
+        assert_eq!(next_account(&dirs, None), Some("/a".into()));
+        assert_eq!(
+            next_account(&dirs, Some(Path::new("/gone"))),
+            Some("/a".into())
+        );
+        assert_eq!(next_account(&[], None), None);
+    }
 }
 
 #[cfg(test)]

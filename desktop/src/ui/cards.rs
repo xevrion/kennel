@@ -525,6 +525,7 @@ impl Workspace {
             .child(chunk(0, header))
             .child(chunk(1, actions))
             .child(chunk(2, div().w_full().children(recent)))
+            .children(self.accounts_found_card(&t, cx))
             .into_any_element()
     }
 
@@ -564,6 +565,10 @@ impl Workspace {
         }
         if self.sessions.is_none() && !self.scanning {
             cx.on_next_frame(window, |this, _, cx| this.scan(cx));
+        }
+        // A first run looks for more accounts on this computer, once.
+        if self.offers_found_accounts() && self.found_accounts.is_none() {
+            self.find_accounts(cx);
         }
     }
 

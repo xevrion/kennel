@@ -88,6 +88,10 @@ pub enum Act {
     Timeline(u64, Option<String>),
     // Opens the compare view of the race in this folder (ui/race.rs).
     Compare(String),
+    // Opens "Continue in..." for the tab with this account of this agent
+    // picked (ui/account_menu.rs), when its own runs low. Nothing starts
+    // until enter there.
+    ContinueOn(u64, kennel::provider::Provider, PathBuf),
 }
 
 impl Act {
@@ -97,6 +101,7 @@ impl Act {
             Act::Timeline(..) => "Open undo",
             Act::Compare(_) => "Compare",
             Act::HandOff(_) => "Continue in…",
+            Act::ContinueOn(..) => "Continue",
             Act::Wake(_) => "Wake them",
             Act::Sleep(..) => "Sleep it",
             Act::Inbox => "Open",
@@ -217,6 +222,7 @@ fn same_act(a: Option<&Act>, b: Option<&Act>) -> bool {
     match (a, b) {
         (None, None) | (Some(Act::Inbox), Some(Act::Inbox)) => true,
         (Some(Act::HandOff(a)), Some(Act::HandOff(b))) => a == b,
+        (Some(Act::ContinueOn(a, p, d)), Some(Act::ContinueOn(b, q, e))) => (a, p, d) == (b, q, e),
         (Some(Act::Sleep(a, p)), Some(Act::Sleep(b, q))) => (a, p) == (b, q),
         _ => false,
     }
@@ -403,6 +409,12 @@ impl Workspace {
                     self.close_overlay(window, cx);
                 }
                 self.hand_off_tab(id, window, cx);
+            }
+            Some(Act::ContinueOn(id, provider, dir)) => {
+                if self.overlay.is_some() {
+                    self.close_overlay(window, cx);
+                }
+                self.hand_off_tab_on(id, Some((provider, dir)), window, cx);
             }
             Some(Act::Ask(session, text)) => self.ask_why(&session, text, cx),
             Some(Act::Unrestore(undo)) => {

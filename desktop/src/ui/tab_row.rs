@@ -430,12 +430,20 @@ impl Workspace {
             None => line_chars,
         };
         let account = account.map(|label| {
+            // A click opens the account menu (ui/account_menu.rs), not the
+            // row.
             div()
                 .id(("row-account", id))
                 .flex()
                 .flex_none()
                 .items_center()
                 .gap(px(S4))
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_account_menu(id, e.position(), window, cx);
+                }))
                 .tooltip(tooltip(account_tip(tab, &label, &self.kennel.home), None))
                 .tooltip_show_delay(TOOLTIP_DELAY)
                 .child(icon(USER, ICON_SM, muted))

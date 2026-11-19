@@ -755,7 +755,8 @@ impl Workspace {
             Program::Agent(name) => (Provider::Shell, Some(name)),
         };
         let workspace = self.new_tab_space.take();
-        let spec = TabSpec {
+        let picked = self.new_tab_account.take();
+        let mut spec = TabSpec {
             chosen_account: None,
             name: None,
             cwd,
@@ -774,6 +775,8 @@ impl Workspace {
             pane: None,
             account: None,
         };
+        // Written only while it differs from where the tab sits.
+        spec.chosen_account = self.kennel.pick_for(&spec, picked);
         self.add(spec, window, cx);
     }
 

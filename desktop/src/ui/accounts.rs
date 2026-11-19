@@ -26,12 +26,13 @@ const ROW: f32 = H_LIST_ROW;
 const FOOTER: f32 = 36.;
 
 // The account list: kennel's own, every other account kennel knows, the
-// one in use marked, and "Another account…" last.
+// one in use marked, then "Add account…" and "Another account…" last.
 pub struct AccountList {
     pub target: EnvFor,
     pub rows: Vec<(Pick, String)>,
     pub current: Pick,
-    // A row by its place, or rows.len() for "Another account…".
+    // A row by its place, rows.len() for "Add account…", or one more for
+    // "Another account…".
     pub selected: usize,
 }
 
@@ -55,7 +56,7 @@ impl AccountList {
     }
 
     pub fn step(&mut self, step: isize) {
-        let last = self.rows.len() as isize;
+        let last = self.rows.len() as isize + 1;
         self.selected = (self.selected as isize + step).clamp(0, last) as usize;
     }
 
@@ -203,6 +204,18 @@ pub(super) fn keep_accounts_words(
         kept_body(distinct_tabs(keeps), &on_words(keeps), &new),
         keep_words(kennel, keeps),
         fit(name, 24),
+    );
+    (title, body)
+}
+
+// Running new tabs on another account: its title and body.
+pub(super) fn new_tabs_words(kennel: &Kennel, name: &str, keeps: &[Keep]) -> (String, String) {
+    let name = fit(name, 24);
+    let title = format!("Run new tabs on {name}?");
+    let body = format!(
+        "{} {} New tabs in every workspace that sets no account run on {name}. No tab closes.",
+        kept_body(distinct_tabs(keeps), &on_words(keeps), &name),
+        keep_words(kennel, keeps),
     );
     (title, body)
 }
@@ -407,9 +420,16 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         let picked = list.rows.get(list.selected).map(|(p, _)| p.clone());
+        let list_add = list.selected == list.rows.len();
         let target = list.target.clone();
         self.overlay = Some(Overlay::Accounts(list));
         self.close_overlay(window, cx);
+        // "Add account…": Settings › Accounts with the form open.
+        if picked.is_none() && list_add {
+            self.open_settings_at(super::settings::Section::Accounts, window, cx);
+            self.open_account_form(None, String::new(), window, cx);
+            return;
+        }
         let Some(pick) = picked else {
             match target {
                 EnvFor::Space(id) => {
@@ -731,7 +751,17 @@ impl Workspace {
                 self.account_row(i, name.clone(), dirs, current, i == selected, &t, cx)
             })
             .collect();
-        let other = list.rows.len();
+        let add = list.rows.len();
+        rows.push(self.account_row(
+            add,
+            "Add account…".into(),
+            "By name, signed in inside a tab".into(),
+            false,
+            selected == add,
+            &t,
+            cx,
+        ));
+        let other = add + 1;
         rows.push(self.account_row(
             other,
             "Another account…".into(),

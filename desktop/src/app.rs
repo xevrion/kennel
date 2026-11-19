@@ -482,6 +482,17 @@ pub enum Confirm {
         account: String,
         keeps: Vec<Keep>,
     },
+    // Running new tabs on another account (Settings › Accounts): every
+    // workspace that sets none changes with it, so the tabs with sessions on
+    // the old one are kept on it. Nothing changes until you say.
+    NewTabsAccount {
+        new_tabs: kennel::accounts::NewTabs,
+        name: String,
+        keeps: Vec<Keep>,
+    },
+    // A tab's own account given up for its place's, which doesn't have its
+    // session (the account menu's "Follow api's account").
+    FollowPlace(u64),
     // A program in a tab, by its id where kennel knows which, asked the
     // doorbell to open a tab or a session (ui/callers.rs).
     FromTab {
@@ -952,7 +963,7 @@ impl Kennel {
     // in place of its conversation.
     pub fn resume_elsewhere(&self, index: usize) -> Option<(Vec<(String, String)>, Launch)> {
         let spec = &self.tabs.get(index)?.spec;
-        let mut vars = self.vars(Place::of(spec));
+        let mut vars = self.tab_env(spec);
         if let Some(moved) = self.moved(index)
             && let Some(var) = folders::account_key(spec.provider)
         {
@@ -1105,6 +1116,7 @@ impl Kennel {
                 name: kennel::text::fit(name, 24),
                 claude: (roots.claude != own.claude).then(|| roots.claude.clone()),
                 codex: (roots.codex != own.codex).then(|| roots.codex.clone()),
+                added: false,
             };
             (account.claude.is_some() || account.codex.is_some()).then_some(account)
         };
@@ -1117,6 +1129,24 @@ impl Kennel {
         let folders = (self.folders.iter())
             .filter_map(|f| account(Place::at(Some(&f.id)), &f.name, Some(&f.id), None));
         spaces.chain(folders).collect()
+    }
+
+    // Where a session can go on ("Continue in..."): the places that set an
+    // account (account_places), then each account added by name, which a
+    // tab reaches by picking it.
+    pub fn hand_off_accounts(&self) -> Vec<kennel::handoff::Account> {
+        let mut out = self.account_places();
+        for added in &self.book.added {
+            out.push(kennel::handoff::Account {
+                folder: None,
+                workspace: None,
+                name: kennel::text::fit(&added.name, 24),
+                claude: added.dir(Provider::Claude, &self.home),
+                codex: added.dir(Provider::Codex, &self.home),
+                added: true,
+            });
+        }
+        out
     }
 
     // Every account the picker lists sessions from: kennel's own, then any
@@ -4379,6 +4409,9 @@ impl Kennel {
         }
     }
 }
+
+mod named;
+pub use named::{AccountRow, Other};
 
 #[cfg(test)]
 mod accounts_tests;
