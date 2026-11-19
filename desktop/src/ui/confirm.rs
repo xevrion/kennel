@@ -6,7 +6,7 @@ use kennel::paths::{folder_name, tilde};
 use kennel::sessions::LIVE;
 use kennel::text::fit;
 
-use super::controls::{Kind, Size, focus_ring, key_button_with};
+use super::controls::{Kind, Size, focus_ring, key_button_off, key_button_with, tooltip};
 use super::forms::{dialog_body, dialog_footer, prose};
 use super::marks::Shape;
 use super::style::px;
@@ -37,6 +37,9 @@ pub struct ConfirmDialog {
     loses: Loss,
     // The quoted task's box, to tell whether part of it is out of sight.
     quoted: ScrollHandle,
+    // The frame that draws yes live again once the hold runs out, and when
+    // it is due; a click during the hold puts it later.
+    wake: Option<(Instant, Task<()>)>,
 }
 
 // A question asked from outside is held until it has been on screen for
@@ -63,6 +66,12 @@ impl Hold {
     fn held_at(&self, now: Instant) -> bool {
         let within = |at: Instant| now < at + HOLD;
         self.drawn.is_none_or(within) || self.last_input.is_some_and(within)
+    }
+
+    // When the hold runs out, with no key or click before then.
+    fn until(&self) -> Option<Instant> {
+        let drawn = self.drawn?;
+        Some(self.last_input.map_or(drawn, |at| at.max(drawn)) + HOLD)
     }
 }
 
@@ -117,6 +126,7 @@ impl ConfirmDialog {
             hold,
             loses,
             quoted: ScrollHandle::new(),
+            wake: None,
         }
     }
 
@@ -132,6 +142,13 @@ impl ConfirmDialog {
     // doesn't answer it.
     pub fn is_from_outside(&self) -> bool {
         self.hold.is_some()
+    }
+
+    // Whether yes would be refused now: the hold hasn't run out. The yes
+    // button is drawn off until it has. This follows the clock, not
+    // settled(), which only changes as the next key or click comes.
+    pub fn held(&self, now: Instant) -> bool {
+        self.hold.is_some_and(|hold| hold.held_at(now))
     }
 
     // Whether the question takes a yes and focus moves yet: the key or
@@ -505,20 +522,43 @@ impl Workspace {
                 el.child(focus_ring(R_SM, &t))
             })
             .on_click(cx.listener(|this, _, window, cx| this.choose(false, window, cx)));
-        let yes = key_button_with(
-            "confirm-yes",
-            copy.yes,
-            "y",
-            Kind::Danger,
-            Size::Lg,
-            faces.yes_strong,
-            &t,
-        )
-        .tab_stop(false)
-        .when(faces.ring == Some(true), |el| {
-            el.child(focus_ring(R_SM, &t))
-        })
-        .on_click(cx.listener(|this, _, window, cx| this.choose(true, window, cx)));
+        // Held, yes is drawn off, saying why, and one frame is asked for
+        // when the hold runs out to draw it live. A click still goes to
+        // answer(), which refuses it and holds on.
+        let now = Instant::now();
+        let held = dialog.held(now);
+        if held
+            && let Some(until) = dialog.hold.and_then(|hold| hold.until())
+            && dialog.wake.as_ref().is_none_or(|(due, _)| *due < until)
+        {
+            let wait = until.saturating_duration_since(now);
+            let task = cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                this.update(cx, |_, cx| cx.notify()).ok();
+            });
+            dialog.wake = Some((until, task));
+        }
+        let yes = if held {
+            key_button_off("confirm-yes", copy.yes, "y", Kind::Danger, Size::Lg, &t).tooltip(
+                tooltip("Wait a moment: this was asked from outside kennel", None),
+            )
+        } else {
+            key_button_with(
+                "confirm-yes",
+                copy.yes,
+                "y",
+                Kind::Danger,
+                Size::Lg,
+                faces.yes_strong,
+                &t,
+            )
+        };
+        let yes = yes
+            .tab_stop(false)
+            .when(faces.ring == Some(true), |el| {
+                el.child(focus_ring(R_SM, &t))
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.choose(true, window, cx)));
         // Every line as written, blank ones too, scrolled when long, with
         // its size under it and a word when some of it is out of sight. That
         // is known once the box is laid out, so the first frame asks for one
@@ -610,8 +650,31 @@ mod tests {
             hold: None,
             loses: Loss::Nothing,
             quoted: gpui_kit::ScrollHandle::new(),
+            wake: None,
         }
         .asked()
+    }
+
+    // The yes button's look follows the clock: off for HOLD from the first
+    // frame and from each key or click, then live, even though settled()
+    // only changes once the next key or click comes.
+    #[test]
+    fn yes_looks_off_while_held_and_live_after() {
+        let start = Instant::now();
+        let mut dialog = held_quit();
+        dialog.drawn(start);
+        assert!(dialog.held(start + HOLD / 2));
+        assert!(!dialog.held(start + HOLD));
+        assert!(!dialog.settled());
+        dialog.pointer_down(start + HOLD * 2);
+        assert!(dialog.held(start + HOLD * 2 + HOLD / 2));
+        assert!(!dialog.held(start + HOLD * 3));
+        assert_eq!(dialog.hold.unwrap().until(), Some(start + HOLD * 3));
+        let own = ConfirmDialog {
+            hold: None,
+            ..held_quit()
+        };
+        assert!(!own.held(start));
     }
 
     #[test]

@@ -820,7 +820,8 @@ The first release. Everything below is new.
   double quote in a name the question quotes shows as its code too, so the name can't end
   its quote early. The question starts on "Don't open", takes no yes and no move of the
   focus until it has been on screen for a second and no key or click has gone down for a
-  second (a click on the question or around it counts), and `y` doesn't answer it; one
+  second (a click on the question or around it counts), its yes button dimmed until then,
+  and `y` doesn't answer it; one
   question at a time, and none from a tab for a minute after you said no. `quit` from a tab
   is refused, and a `quit` from anywhere, `--force` included, now asks in the window while
   tabs run, held the same way and not answered by `y` either, since a program can ask the

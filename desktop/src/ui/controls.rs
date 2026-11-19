@@ -480,6 +480,19 @@ fn button_in(
         .child(label.to_string())
 }
 
+// key_button_with for an answer that can't be given yet: dimmed with its
+// key, and no fill under the pointer, so it never looks like it would act.
+pub fn key_button_off(
+    id: impl Into<ElementId>,
+    label: &str,
+    combo: &str,
+    kind: Kind,
+    size: Size,
+    t: &Tokens,
+) -> Stateful<Div> {
+    button_in(id, label, kind, size, false, false, t).child(keycap_disabled(combo, t))
+}
+
 // A button with the key that also triggers it, after its label. Filled
 // buttons draw the key in their own text color.
 pub fn key_button(
