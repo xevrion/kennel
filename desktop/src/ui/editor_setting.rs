@@ -82,7 +82,7 @@ impl Workspace {
                 input_frame(t, focused)
                     .w_full()
                     .font_family(mono())
-                    .child(bare_input(&field.input, 12., 16.)),
+                    .child(bare_input(&field.input, "Editor command", 12., 16.)),
             )
             .when(broken, |el| {
                 el.child(

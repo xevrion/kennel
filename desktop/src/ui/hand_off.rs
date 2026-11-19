@@ -562,6 +562,7 @@ pub(super) fn brief_section(
         .when(!usable, |el| el.opacity(0.5))
         .child(
             Textarea::new(&handoff.brief)
+                .aria_label("Task")
                 .appearance(false)
                 .px_0()
                 .py_0()

@@ -20,6 +20,7 @@ use super::elsewhere::Elsewhere;
 use super::forms::{AgentForm, EnvForm};
 use super::fx::{Fx, SlideKey};
 use super::inbox::Inbox;
+use super::keyboard::{Opener, Returning};
 use super::library::{Library, Shelf};
 use super::marks::{SPIN_STEP, Shape};
 use super::menu::{Leaving, Menu};
@@ -161,6 +162,11 @@ pub struct Workspace {
     // Where the keys were when the first overlay opened, and the tab open
     // then, to give them back there when it closes (keyboard.rs).
     pub(super) return_to: Option<(WeakFocusHandle, Option<u64>)>,
+    // A dialog opened from another one (the agent form from Settings)
+    // remembers the control in the first that opened it, and puts the keys
+    // back on it when that dialog comes back (keyboard.rs).
+    pub(super) opened_from: Option<Opener>,
+    pub(super) returning: Option<Returning>,
     // Counts overlays opened, so work started for one can tell it is still
     // the one open.
     pub(super) opened: u64,
@@ -407,6 +413,8 @@ impl Workspace {
             overlay_focus: cx.focus_handle(),
             modal_focus: cx.focus_handle(),
             return_to: None,
+            opened_from: None,
+            returning: None,
             opened: 0,
             bus: None,
             shown: notify::Shown::default(),
@@ -1030,11 +1038,15 @@ impl Workspace {
         if self.overlay.is_none() {
             self.remember_keys(window, cx);
         }
+        self.note_opener(&overlay, window, cx);
         if let Overlay::Agent(form) = &overlay {
             form.make_tab_stops(cx);
         }
         if let Overlay::Env(form) = &overlay {
             form.make_tab_stops(cx);
+        }
+        if let Overlay::NewTab(dialog) = &overlay {
+            dialog.make_tab_stops(cx);
         }
         // Tab comes back round to it after the dialog's buttons.
         let focus = self.overlay_home(&overlay, cx).tab_stop(true);
@@ -1079,6 +1091,8 @@ impl Workspace {
     }
 
     pub(super) fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.opened_from = None;
+        self.returning = None;
         self.end_preview(window, cx);
         self.dismiss(cx);
         self.new_tab_folder = None;
@@ -1130,6 +1144,7 @@ impl Render for Workspace {
         self.caption = Caption::of(window, cx);
         self.update_title(window);
         self.keep_selection(window, cx);
+        self.return_to_opener(window, cx);
         self.sidebar.forget_finished_drag(cx);
         // A drag cancelled or let go outside the list folds what it opened.
         if self.sidebar.drag.is_none() && self.fold_sprung(None) {

@@ -612,8 +612,8 @@ pub struct SettingsPage {
     // on the first gallery's heading and on the keys' row. Tab onto one
     // gives the arrow keys to the cards or the list (enter_cards,
     // enter_keys), and tab from there goes on from it.
-    cards_stop: FocusHandle,
-    keys_stop: FocusHandle,
+    pub(super) cards_stop: FocusHandle,
+    pub(super) keys_stop: FocusHandle,
     // A theme is showing that isn't saved: enter keeps it, esc puts the
     // saved one back, and so does closing the sheet.
     previewing: bool,
@@ -720,6 +720,14 @@ impl SettingsPage {
         }
     }
 
+    // A control below or above the pane's edge scrolls into view, by the
+    // block of the page that holds it as last drawn.
+    pub(super) fn reveal_focused(&self, window: &Window) {
+        if let Some(at) = focused_block(window) {
+            self.scroll.scroll_to_item(at);
+        }
+    }
+
     // Scrolls a section's heading to the top of the pane, or as near as the
     // page's end allows, by where it was last drawn.
     fn jump(&mut self, section: Section) {
@@ -787,6 +795,26 @@ impl SettingsPage {
             .last()
             .map_or(Section::Appearance, |(s, _)| *s)
     }
+}
+
+// Each block of the page says where it is, so the block holding the keys
+// can be told from the keys' context (focused_block).
+const BLOCK: &str = "SettingsBlock";
+
+fn block_context(at: usize) -> KeyContext {
+    let mut context = KeyContext::default();
+    context.add(BLOCK);
+    context.set("at", at.to_string());
+    context
+}
+
+fn focused_block(window: &Window) -> Option<usize> {
+    window
+        .context_stack()
+        .iter()
+        .rev()
+        .find(|context| context.contains(BLOCK))
+        .and_then(|context| context.get("at")?.parse().ok())
 }
 
 // A theme's window in small as a view of its own, drawn cached: the 32 of
@@ -1049,6 +1077,9 @@ impl Workspace {
             window.focus(&from, cx);
         }
         self.tab_within(forward, window, cx);
+        if let Some(Overlay::Settings(page)) = &self.overlay {
+            page.reveal_focused(window);
+        }
         cx.notify();
     }
 
@@ -1464,12 +1495,12 @@ impl Workspace {
                     // Less its edge.
                     .px(px(S12 - 1.))
                     .child(icon("icons/search.svg", ICON, t.text_muted))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(bare_input(&filter, 13., 24.)),
-                    ),
+                    .child(div().flex_1().min_w_0().child(bare_input(
+                        &filter,
+                        "Filter settings",
+                        13.,
+                        24.,
+                    ))),
             )
             .child(
                 div()
@@ -1535,7 +1566,15 @@ impl Workspace {
                             this.gallery_key(key, window, cx);
                             cx.stop_propagation();
                         }))
-                        .children(blocks),
+                        .children(blocks.into_iter().enumerate().map(|(at, block)| {
+                            // Tab, landing on a control in this block, scrolls
+                            // to it (settings_tab).
+                            div()
+                                .flex()
+                                .flex_col()
+                                .key_context(block_context(at))
+                                .child(block)
+                        })),
                 )
                 .vertical_scrollbar(&scroll)
                 .into_any_element()

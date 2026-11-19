@@ -108,14 +108,29 @@ pub fn keyable(
     label: impl Into<SharedString>,
     focused: impl FnOnce(StyleRefinement) -> StyleRefinement,
 ) -> Stateful<Div> {
+    let label: SharedString = label.into();
     el.focusable()
         .tab_stop(true)
-        .key_context(CONTROL)
+        .key_context(control_context(&label))
         .role(role)
         .aria_label(label)
         .focus_visible(focused)
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
+
+// The control's key context, with the name a screen reader would read:
+// a dialog that comes back finds the control it was left on by that name
+// (keyboard.rs, return_to_opener), and tests tell by it which control has
+// the keys (ui/headless.rs).
+fn control_context(label: &str) -> KeyContext {
+    let mut context = KeyContext::default();
+    context.add(CONTROL);
+    context.set(CONTROL_NAME, label.to_string());
+    context
+}
+
+// What a control's key context calls its name.
+pub const CONTROL_NAME: &str = "name";
 
 // keyable with only the ring.
 pub fn ringed(
@@ -138,9 +153,11 @@ pub fn icon(path: impl Into<SharedString>, size: f32, color: Hsla) -> Svg {
 
 // gpui-component's input with its frame and padding removed, so the field
 // around it sets the look. Input has its own `h` for multi-line inputs, hence
-// the explicit Styled::h.
-pub fn bare_input(state: &Entity<InputState>, size: f32, height: f32) -> Input {
+// the explicit Styled::h. `label` names it for screen readers, which would
+// otherwise read its placeholder, and that changes with the mode.
+pub fn bare_input(state: &Entity<InputState>, label: &str, size: f32, height: f32) -> Input {
     let input = Input::new(state)
+        .aria_label(label.to_string())
         .appearance(false)
         .px_0()
         .py_0()
@@ -725,6 +742,11 @@ pub fn row(id: impl Into<ElementId>, selected: bool, height: f32, t: &Tokens) ->
         .when(selected, |el| el.bg(t.selected))
         .hover(move |s| s.bg(hover))
         .active(move |s| s.bg(pressed))
+        // An option of its list; the selected one is read as focused while
+        // the keys stay in the field or on the surface above it.
+        .role(Role::ListBoxOption)
+        .aria_selected(selected)
+        .when(selected, |el| el.aria_active_descendant())
 }
 
 // A heading over a group of rows, lowercase. Add a right side (a badge, a

@@ -122,7 +122,7 @@ pub struct Picker {
     matches: Vec<Item>,
     scroll: UniformListScrollHandle,
     // Searching inside the sessions instead of their titles and folders.
-    inside: bool,
+    pub(super) inside: bool,
     // In there, the snippet for each session in `matches`, in order.
     hits: Vec<Hit>,
     // And the lines the tabs printed, listed above the sessions.
@@ -880,6 +880,7 @@ impl Workspace {
             (busy && !first_scan).then(|| marks::spinner(t.text_muted).into_any_element());
         let header = search_row(
             &picker.query,
+            "Search sessions",
             spinner.into_iter().chain([scope.into_any_element()]),
             &t,
         );

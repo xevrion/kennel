@@ -202,7 +202,7 @@ impl Workspace {
         let field = input_frame(&t, focused && !failed)
             .when(failed, |el| el.border_color(t.danger))
             .font_family(mono())
-            .child(bare_input(&form.input, 13., 30.));
+            .child(bare_input(&form.input, "Text to watch for", 13., 30.));
         let description = "kennel tells you when new output has this text. Case doesn't \
                            matter, and * stands for anything on the same line. What you type \
                            into the tab doesn't count.";

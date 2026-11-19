@@ -185,6 +185,9 @@ impl Workspace {
             }
             return;
         }
+        // A set renamed from the settings: its rename button there is
+        // named after it, so the keys look for the new name.
+        let mut renamed = None;
         let done = match &form.naming {
             Naming::Save { folder } => self.kennel.save_set(folder, &text).map(|name| {
                 let n = sets::find(&self.kennel.sets, &name).map_or(0, |s| s.tabs.len());
@@ -194,10 +197,11 @@ impl Workspace {
                     fit(&name, 24)
                 )
             }),
-            Naming::Rename { old } => self
-                .kennel
-                .rename_set(old, &text)
-                .map(|name| format!("Renamed the set {}", fit(&name, 24))),
+            Naming::Rename { old } => self.kennel.rename_set(old, &text).map(|name| {
+                let said = format!("Renamed the set {}", fit(&name, 24));
+                renamed = Some(name);
+                said
+            }),
             Naming::NewSpace { .. } | Naming::RenameSpace { .. } => return,
         };
         match done {
@@ -208,6 +212,9 @@ impl Workspace {
                 self.overlay = Some(Overlay::SetName(form));
                 if back {
                     self.open_settings_at(Section::Tabs, window, cx);
+                    if let Some(name) = renamed {
+                        self.return_to_control(format!("Rename {name}"));
+                    }
                 } else {
                     self.close_overlay(window, cx);
                 }
@@ -416,7 +423,7 @@ impl Workspace {
         let field = input_frame(&t, focused && !failed)
             .when(failed, |el| el.border_color(t.danger))
             .font_family(mono())
-            .child(bare_input(&form.input, 13., 30.));
+            .child(bare_input(&form.input, "Set name", 13., 30.));
         dialog_body(title, None, &t)
             .child(super::forms::prose(
                 &description,

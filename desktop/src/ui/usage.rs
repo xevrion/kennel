@@ -410,6 +410,7 @@ impl Workspace {
                 .id("usage")
                 .key_context(OVERLAY)
                 .track_focus(&self.overlay_focus)
+                .tab_group()
                 .occlude()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .into_any_element()

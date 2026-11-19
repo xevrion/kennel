@@ -46,16 +46,6 @@ fn place_task(
     ))
 }
 
-// Whether tab goes from the task field to the folder field, given whether
-// the brief has the keys when handing a session on (None otherwise) and
-// whether the task field has them. Handing on, the brief is the task field.
-// Left to the folder field, tab there would list the recent folders, every
-// one another project, and enter in the brief would start the tab in the
-// first (submit_new_tab).
-fn tab_leaves(brief: Option<bool>, task: bool) -> bool {
-    brief.unwrap_or(task)
-}
-
 // Whether the program the dialog has picked takes a task.
 fn takes_task(program: &Program) -> bool {
     matches!(
@@ -73,20 +63,6 @@ impl NewTab {
             None => self.task.read(cx).value().trim().to_string(),
         };
         (takes_task(&self.program) && !text.is_empty()).then_some(text)
-    }
-
-    // Tab leaves the task field for the folder field.
-    pub(super) fn leave_task(&self, window: &mut Window, cx: &mut App) -> bool {
-        let brief = self
-            .handoff
-            .as_ref()
-            .map(|handoff| handoff.brief.focus_handle(cx).is_focused(window));
-        if !tab_leaves(brief, self.task.focus_handle(cx).is_focused(window)) {
-            return false;
-        }
-        let focus = self.input.focus_handle(cx);
-        window.focus(&focus, cx);
-        true
     }
 }
 
@@ -175,7 +151,7 @@ pub(super) fn section(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(bare_input(&dialog.task, 13., 30.).disabled(!usable)),
+                .child(bare_input(&dialog.task, "Task", 13., 30.).disabled(!usable)),
         );
     // Greyed like the field, while the reason beside it stays readable.
     let label = field_label("Task, optional", t)
@@ -197,21 +173,11 @@ pub(super) fn section(
 #[cfg(test)]
 mod tests {
     // Not super::*: gpui's own test attribute would come with it.
-    use super::{place_task, tab_leaves};
+    use super::place_task;
     use crate::queue::Queue;
     use kennel::launch::Launch;
     use kennel::term::Activity;
     use std::path::{Path, PathBuf};
-
-    #[test]
-    fn tab_in_the_brief_goes_to_the_folder_field_and_never_lists_other_folders() {
-        // Handing a session on, the brief is the field tab leaves.
-        assert!(tab_leaves(Some(true), false));
-        assert!(!tab_leaves(Some(false), false));
-        // Otherwise the task field is.
-        assert!(tab_leaves(None, true));
-        assert!(!tab_leaves(None, false));
-    }
 
     fn launch(program: &str) -> Launch {
         Launch {

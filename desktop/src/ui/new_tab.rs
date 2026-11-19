@@ -507,16 +507,6 @@ impl NewTab {
         });
     }
 
-    // Tab leaves the branch field for the folder field.
-    fn leave_branch(&self, window: &mut Window, cx: &mut App) -> bool {
-        if !self.branch.focus_handle(cx).is_focused(window) {
-            return false;
-        }
-        let focus = self.input.focus_handle(cx);
-        window.focus(&focus, cx);
-        true
-    }
-
     fn listed(&self, cx: &App) -> Option<&Listed> {
         let text = self.text(cx);
         self.listed
@@ -592,12 +582,28 @@ impl NewTab {
     // Like a shell: the first tab completes as far as the folders agree and
     // lists them, the next takes the highlighted one. On the text the dialog
     // opened with, the first tab lists recent folders instead.
+    // Tab reaches the branch and task fields, and the brief when handing
+    // a session on, like any control. The folder field is the dialog's home
+    // and a stop already (Workspace::open_overlay).
+    pub fn make_tab_stops(&self, cx: &App) {
+        let _ = self.branch.focus_handle(cx).tab_stop(true);
+        let _ = self.task.focus_handle(cx).tab_stop(true);
+        if let Some(handoff) = &self.handoff {
+            let _ = handoff.brief.focus_handle(cx).tab_stop(true);
+        }
+    }
+
+    // Whether tab is the field's own here (keyboard.rs, TabClaim): the
+    // folder field completes, and the filter of "More agents" closes its
+    // list back to the folder field. The branch, task and brief fields go
+    // on to the next control like any other.
+    pub fn completes_on_tab(&self, window: &Window, cx: &App) -> bool {
+        self.more_open(window, cx) || self.input.focus_handle(cx).is_focused(window)
+    }
+
     pub fn complete(&mut self, home: &Path, window: &mut Window, cx: &mut App) {
         // Tab in "More agents" goes back to the folder field.
-        if self.close_more(window, cx)
-            || self.leave_branch(window, cx)
-            || self.leave_task(window, cx)
-        {
+        if self.close_more(window, cx) {
             return;
         }
         if self.listed(cx).is_some() {
@@ -1421,7 +1427,7 @@ impl Workspace {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(bare_input(&dialog.input, 13., 30.)),
+                    .child(bare_input(&dialog.input, "Folder", 13., 30.)),
             )
             .child(browse);
         let folder_hint = if dialog.offers_recent(cx) && !dialog.sets.is_empty() {
@@ -1862,12 +1868,12 @@ impl NewTab {
             .h(px(H_INPUT))
             .px(px(S6))
             .child(icon(IconName::Search.path(), 14., t.text_muted))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(bare_input(&more.query, 13., 30.)),
-            );
+            .child(div().flex_1().min_w_0().child(bare_input(
+                &more.query,
+                "Filter agents",
+                13.,
+                30.,
+            )));
         let empty = matching.is_empty().then(|| {
             div()
                 .flex()
@@ -2164,7 +2170,7 @@ fn worktree_section(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(bare_input(&dialog.branch, 13., 30.)),
+                .child(bare_input(&dialog.branch, "Branch", 13., 30.)),
         );
     section.child(
         div()

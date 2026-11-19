@@ -21,6 +21,17 @@ The first release. Everything below is new.
   in the Dock still brings the main window back, and is an ordinary window on Linux that
   "Always on top" or a window rule keeps up. kennel
   remembers whether it was up and where.
+- In the new tab dialog, `tab` in the branch and task fields (and in the task when
+  continuing a session elsewhere) goes on to the next control instead of back to the folder
+  field, and `shift+tab` reaches both fields. In settings, the page scrolls to the control
+  `tab` lands on. A dialog opened from another one, like "Your own…" in Settings › Agents,
+  gives the keys back to the button that opened it when it closes or is saved.
+- A question's answer that `enter` gives is drawn as the strong button, and moves with
+  `tab` and the arrow keys; its focus ring shows only once you use the keyboard, like every
+  other control's.
+- Fields, dialogs, menus and list rows carry a name and a role for screen readers: a field
+  by what goes in it rather than its placeholder, a dialog by its title, a question as an
+  alert, and the selected row of a list as you move through it.
 - Once a folder points claude or codex at another account (`CLAUDE_CONFIG_DIR` or
   `CODEX_HOME` in its environment), a tab's row says which account it is on, the pane header
   says it for every claude and codex tab ("default" for kennel's own), and the new tab
