@@ -81,11 +81,13 @@ impl Keys {
     }
 }
 
-// esc, then the system's own, written as the sheet writes keys.
+// esc, then the system's own, labeled as the system labels keys.
 fn cancel_keys(system: crate::platform::System) -> Vec<String> {
     let more = crate::platform::cancel_keys(system);
-    std::iter::once("esc".to_string())
-        .chain(more.iter().map(|key| key.replace('-', "+")))
+    std::iter::once("escape")
+        .chain(more.iter().copied())
+        .filter_map(|text| keys::Key::parse(text, system).ok())
+        .map(|key| key.label(system))
         .collect()
 }
 
@@ -1031,7 +1033,7 @@ mod tests {
 
     #[test]
     fn the_sheet_gives_the_macs_cmd_period_beside_esc() {
-        assert_eq!(super::cancel_keys(System::Mac), ["esc", "cmd+."]);
+        assert_eq!(super::cancel_keys(System::Mac), ["⎋", "⌘."]);
         assert_eq!(super::cancel_keys(System::Linux), ["esc"]);
         assert_eq!(super::cancel_keys(System::Windows), ["esc"]);
     }

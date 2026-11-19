@@ -394,10 +394,11 @@ pub fn show_folder(system: System) -> Option<&'static str> {
 // What the menu line that shows a file in its folder says. Linux's file
 // managers differ by desktop, so there it says what it does.
 // The keys besides esc that cancel a dialog, a question or a menu: the
-// Mac's cmd+. as every Mac dialog takes it.
+// Mac's cmd+. as every Mac dialog takes it. Spelled as keys.json spells
+// keys.
 pub fn cancel_keys(system: System) -> &'static [&'static str] {
     match system {
-        System::Mac => &["cmd-."],
+        System::Mac => &["cmd+."],
         System::Linux | System::Windows => &[],
     }
 }
@@ -1609,7 +1610,7 @@ mod tests {
 
     #[test]
     fn only_the_mac_has_a_second_cancel_key() {
-        assert_eq!(cancel_keys(System::Mac), &["cmd-."]);
+        assert_eq!(cancel_keys(System::Mac), &["cmd+."]);
         assert!(cancel_keys(System::Linux).is_empty());
         assert!(cancel_keys(System::Windows).is_empty());
     }

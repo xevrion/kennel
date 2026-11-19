@@ -214,7 +214,7 @@ fn fixed(system: System) -> Vec<KeyBinding> {
     keys.extend(
         crate::platform::cancel_keys(system)
             .iter()
-            .map(|key| KeyBinding::new(key, Cancel, overlay)),
+            .map(|key| KeyBinding::new(&key.replace('+', "-"), Cancel, overlay)),
     );
     let spaces = Some(SPACES);
     keys.extend((1..=9).map(|n| KeyBinding::new(&n.to_string(), PickWorkspace(n), spaces)));
