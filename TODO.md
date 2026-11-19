@@ -1584,6 +1584,15 @@ before it is built.
 
 ### Decided against for now
 
+- **Resuming the same session on another account** (2026-11-19). When a
+  tab hits its limit, "Continue in…" starts a new session on the other
+  account from a written brief and the old transcript's path; kennel
+  doesn't copy the transcript into the other account's folder to resume
+  it there, since kennel never writes transcripts and claude may drop or
+  warn about the first account's thinking anyway (not checked on a real
+  claude). Asked for by people with several Claude subscriptions; revisit
+  only if the brief proves too thin.
+
 - Status labels: Mark tabs as todo, in progress, in review or done, and
   group by that. A task board is not what kennel is.
 - Done shelf: Move finished work out of the way without closing it. Sleep
