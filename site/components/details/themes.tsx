@@ -39,7 +39,7 @@ const THEMES = [
   { dark: false, bg: "#eff1f5", side: "#e6e9ef", fg: "#4c4f69", accent: "#8839ef" }, // catppuccin-latte
   { dark: false, bg: "#e1e2e7", side: "#d0d5e3", fg: "#3760bf", accent: "#2e7de9" }, // tokyo-night-day
   { dark: false, bg: "#faf4ed", side: "#f2e9e1", fg: "#464261", accent: "#907aa9" }, // rose-pine-dawn
-  { dark: false, bg: "#fbf1c7", side: "#f2e5bc", fg: "#3c3836", accent: "#af3a03" }, // gruvbox-light
+  { dark: false, bg: "#fbf1c7", side: "#f2e5bc", fg: "#3c3836", accent: "#076678" }, // gruvbox-light
   { dark: false, bg: "#fdf6e3", side: "#efebd4", fg: "#5c6a72", accent: "#8da101" }, // everforest-light
   { dark: false, bg: "#f2ecbc", side: "#e5ddb0", fg: "#545464", accent: "#4d699b" }, // kanagawa-lotus
   { dark: false, bg: "#fafafa", side: "#ebebec", fg: "#242529", accent: "#5c78e2" }, // one-light

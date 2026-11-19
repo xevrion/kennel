@@ -866,7 +866,8 @@ mod tests {
 
     // The values the design was checked with (tokens.json from the reference
     // script), for three themes that exercise each branch: kennel dark,
-    // nord's chrome lighter than its pane, gruvbox light's blue working.
+    // nord's chrome lighter than its pane, gruvbox light's faint selection
+    // taking its accent.
     #[test]
     fn tokens_match_the_reference_script() {
         let keys = [
@@ -903,8 +904,8 @@ mod tests {
             (
                 "gruvbox-light",
                 [
-                    "#f2e5bc", "#fefbee", "#f5f2e6", "#6e6258", "#6f6453", "#958a73", "#af3a03",
-                    "#ffffff", "#79740e", "#b57614", "#9d0006", "#458588", "#88816f", "#e7b78d",
+                    "#f2e5bc", "#fefbee", "#f5f2e6", "#6e6258", "#6f6453", "#958a73", "#076678",
+                    "#ffffff", "#79740e", "#b57614", "#9d0006", "#076678", "#88816f", "#bcc9b2",
                 ],
             ),
         ];
@@ -1021,10 +1022,23 @@ mod tests {
                 p.id
             );
         }
-        // Gruvbox light's orange accent hands working to its blue.
-        let gruvbox = palettes::by_id("gruvbox-light").unwrap();
-        let t = derive(gruvbox, None);
-        assert!(t.working != t.accent);
+    }
+
+    // Gruvbox light's accent is its faded blue, which reads as text on every
+    // surface and stays far from the amber of waiting, so it keeps the
+    // marker, the unseen pip and the working spinner for itself.
+    #[test]
+    fn gruvbox_lights_accent_reads_clearly() {
+        let t = derive(palettes::by_id("gruvbox-light").unwrap(), None);
+        assert_eq!(rgb_of(t.accent), [0x07, 0x66, 0x78]);
+        for s in [t.bg_chrome, t.bg_pane, t.bg_elevated] {
+            let ratio = contrast(t.accent, s);
+            assert!(ratio >= 4.5, "accent {ratio:.2} < 4.5");
+        }
+        assert!(hue_dist(t.accent, t.warn) >= 30.);
+        for c in [t.marker, t.unseen, t.working, t.accent_text] {
+            assert_eq!(rgb_of(c), rgb_of(t.accent));
+        }
     }
 
     // Amber is for waiting on you only: neither "you are here" nor the

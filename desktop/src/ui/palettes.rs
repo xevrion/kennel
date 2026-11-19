@@ -818,7 +818,10 @@ pub const PALETTES: &[Palette] = &[
         fg: 0x3c3836,
         fg_muted: 0x7c6f64,
         fg_muted_aa: Some(0x776b60),
-        accent: 0xaf3a03,
+        // Gruvbox's faded blue, not its orange: an orange accent sits next to
+        // the amber that means waiting, so it gave up the marker and the
+        // working spinner and read faint beside the yellow warn.
+        accent: 0x076678,
         accent_fg: 0xffffff,
         ok: 0x79740e,
         warn: 0xb57614,
