@@ -25,7 +25,8 @@ use kennel::text::{age, days_from_civil};
 
 use super::controls::{
     Kind, Slide, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge, badge_button,
-    divider, empty_state, hint, icon, key_button, ringed, segment, segmented, start, tooltip,
+    divider, empty_state, hint, hint_button_bled, icon, key_button, ringed, segment, segmented,
+    start, tooltip,
 };
 use super::filters::{FileLookup, Owner};
 use super::fx::SlideKey;
@@ -2577,27 +2578,13 @@ impl Workspace {
             let found = library.inside.then_some(library.end);
             listed_count(&library.lines, library.view, found, narrowed, list.len())
         };
-        let (hover, pressed) = (t.hover, t.pressed);
         let flip = if library.inside {
             "Search titles"
         } else {
             "Search inside"
         };
-        let mode = ringed(
-            hint("tab", flip, t).id("library-mode"),
-            Role::Button,
-            flip,
-            t,
-        )
-        .py(px(S2))
-        .my(px(-S2))
-        .px(px(S4))
-        .mx(px(-S4))
-        .rounded(px(R_SM))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
-        .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)));
+        let mode = hint_button_bled("library-mode", hint("tab", flip, t), flip, t)
+            .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)));
         let selected = library.lines.get(library.selected);
         let folder = match (&library.folder, selected) {
             (Some(_), _) => action_hint("library-folder", "Every project", t),

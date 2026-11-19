@@ -12,7 +12,7 @@ use kennel::sets;
 
 use super::controls::{
     Kind, Size, Slide, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, chip, empty_state,
-    focus_ring, hint, icon, icon_button, input_frame, ringed, row, segment, segmented,
+    focus_ring, hint, hint_button, icon, icon_button, input_frame, row, segment, segmented,
     sheet_header, step_button, switch, tooltip,
 };
 use super::forms::prose;
@@ -3009,12 +3009,7 @@ fn footer_hint(combo: &str, label: &'static str, t: &Tokens) -> Div {
 // One that is also a ghost button. Pressing it leaves the keys where they
 // were, so the theme cards keep them.
 fn footer_action(id: &'static str, combo: &str, label: &'static str, t: &Tokens) -> Stateful<Div> {
-    let (hover, pressed) = (t.hover, t.pressed);
-    ringed(footer_hint(combo, label, t).id(id), Role::Button, label, t)
-        .rounded(px(R_SM))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
+    hint_button(id, footer_hint(combo, label, t), label, t)
 }
 
 // A theme as a card: the theme's own window in small, its name under it.

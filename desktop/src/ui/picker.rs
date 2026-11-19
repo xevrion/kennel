@@ -24,7 +24,7 @@ use kennel::text::age;
 
 use super::controls::{
     Kind, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge, badge_button,
-    button_sized, divider, empty_state, hint, ringed, section_label, start, tooltip,
+    button_sized, divider, empty_state, hint, hint_button_bled, section_label, start, tooltip,
 };
 use super::filters::{FileLookup, Owner};
 use super::marks::{self, SessionTag, Shape};
@@ -905,27 +905,13 @@ impl Workspace {
         // enter says where it goes for the row it is on. The tab hint is
         // also a button, so it lights under the pointer like one; its fill
         // reaches past it without moving it.
-        let (hover, pressed) = (t.hover, t.pressed);
         let words = if inside {
             "Search titles"
         } else {
             "Search inside"
         };
-        let mode = ringed(
-            hint("tab", words, &t).id("search-mode"),
-            Role::Button,
-            words,
-            &t,
-        )
-        .py(px(S2))
-        .my(px(-S2))
-        .px(px(S4))
-        .mx(px(-S4))
-        .rounded(px(R_SM))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
-        .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
+        let mode = hint_button_bled("search-mode", hint("tab", words, &t), words, &t)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
         let enter = selected.map(|item| {
             let go = self.open_tab_of(item).is_some();
             hint("enter", if go { "Go to tab" } else { "Reopen" }, &t).into_any_element()
@@ -933,15 +919,7 @@ impl Workspace {
         let esc = if query.is_empty() { "Close" } else { "Clear" };
         // The whole page, the query going along.
         let library = action_hint("library", "Library", &t).map(|hint| {
-            ringed(hint.id("picker-library"), Role::Button, "Library", &t)
-                .py(px(S2))
-                .my(px(-S2))
-                .px(px(S4))
-                .mx(px(-S4))
-                .rounded(px(R_SM))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
+            hint_button_bled("picker-library", hint, "Library", &t)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_library(&crate::actions::OpenLibrary, window, cx)
                 }))

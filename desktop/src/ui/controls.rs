@@ -335,6 +335,39 @@ pub fn hint(combo: &str, label: &'static str, t: &Tokens) -> Div {
         .child(label)
 }
 
+// A key hint that is also a button: it lights under the pointer and when
+// pressed like a ghost button. `hint` is the hint as drawn, so a footer can
+// set it on a taller row (settings' nav) or hang its fill past it
+// (`bleed`).
+pub fn hint_button(
+    id: impl Into<ElementId>,
+    hint: Div,
+    label: impl Into<SharedString>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (hover, pressed) = (t.hover, t.pressed);
+    ringed(hint.id(id), Role::Button, label, t)
+        .rounded(px(R_SM))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
+}
+
+// A hint_button in a palette's footer, its fill reaching past the hint
+// without moving it from where the other hints sit.
+pub fn hint_button_bled(
+    id: impl Into<ElementId>,
+    hint: Div,
+    label: impl Into<SharedString>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    hint_button(id, hint, label, t)
+        .py(px(S2))
+        .my(px(-S2))
+        .px(px(S4))
+        .mx(px(-S4))
+}
+
 // The hint for a keys.rs action, with the key it has now; None when
 // keys.json left it without one, so no hint names a key that does nothing.
 pub fn action_hint(id: &str, label: &'static str, t: &Tokens) -> Option<Div> {
