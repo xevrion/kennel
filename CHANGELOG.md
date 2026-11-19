@@ -898,3 +898,6 @@ The first release. Everything below is new.
 - The welcome looks for Claude Code and Codex again when you come back to the window or
   change your agents, so one installed while kennel is open shows up, with its sessions,
   without a restart.
+- A program that prints nothing when it starts (a REPL with no banner, a script reading its
+  input) no longer stays behind "Starting" with a spinning mark: after 3 seconds, or 10 for
+  claude and codex, its terminal shows and its mark says it runs.

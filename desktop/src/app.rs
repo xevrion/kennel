@@ -40,6 +40,10 @@ const DISCOVER_FOR: Duration = Duration::from_secs(30);
 pub struct Run {
     pub view: Entity<TerminalView>,
     pub started: bool,
+    // Printed nothing for a while after it opened (STARTING_GRACE): the
+    // pane stops covering it and its mark stops spinning, though `started`
+    // still waits for the first byte, and what waits on it waits too.
+    pub quiet: bool,
     // What the view's output is watched for (ui/watch.rs), said here for
     // the row and the menu. It goes with the run, as the view's watch does.
     pub watching: Option<Watching>,
@@ -51,10 +55,21 @@ impl Run {
         Run {
             view,
             started: false,
+            quiet: false,
             watching: None,
             _events: events,
         }
     }
+
+    // Still behind "Starting": nothing printed, and not yet long enough to
+    // call it a program that starts in silence.
+    pub fn starting(&self) -> bool {
+        starting(self.started, self.quiet)
+    }
+}
+
+fn starting(started: bool, quiet: bool) -> bool {
+    !started && !quiet
 }
 
 pub enum Status {
@@ -4484,6 +4499,15 @@ mod accounts_tests;
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn a_run_stops_starting_when_it_prints_or_stays_quiet() {
+        assert!(starting(false, false));
+        assert!(!starting(true, false));
+        // Quiet past its grace: drawn as running, though not started.
+        assert!(!starting(false, true));
+        assert!(!starting(true, true));
+    }
 
     fn kennel(names: &[&str]) -> Kennel {
         let missing = PathBuf::from("/nonexistent/kennel-state");

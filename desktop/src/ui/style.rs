@@ -221,6 +221,12 @@ pub const PULSES: u32 = 2;
 pub const LOCATE: Duration = Duration::from_millis(900);
 // The first-run welcome, one chunk after another.
 pub const STAGGER: Duration = Duration::from_millis(60);
+// A program that has printed nothing this long after it opened is taken
+// to start in silence (a REPL with no banner, a script reading its input):
+// its pane uncovers and its mark stops spinning. claude and codex can take
+// longer to draw from cold, so they get more.
+pub const STARTING_GRACE: Duration = Duration::from_secs(3);
+pub const AGENT_STARTING_GRACE: Duration = Duration::from_secs(10);
 // The spinner turns a twelfth every step.
 pub const SPIN_STEP: Duration = Duration::from_millis(75);
 

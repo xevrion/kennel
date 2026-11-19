@@ -27,7 +27,7 @@ use super::tabs::{HeldKey, held_key, offers_start_now};
 use super::theme::{self, MONO_11, MONO_12, Tokens, UI_13};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{CARD, WakeTab};
-use crate::app::{Status, Tab};
+use crate::app::{Run, Status, Tab};
 use crate::assets;
 use crate::keys;
 use crate::procs;
@@ -717,7 +717,7 @@ impl Workspace {
         t: &Tokens,
     ) -> AnyElement {
         let tab = self.kennel.tabs.get(index);
-        let started = tab.and_then(Tab::run).is_some_and(|r| r.started);
+        let starting = tab.and_then(Tab::run).is_some_and(Run::starting);
         let provider = tab.map(|tab| tab.spec.label());
         // Cached, so frames drawn for the sidebar (a spinner, a hover) reuse
         // the terminal's last paint instead of laying out its grid again. The
@@ -727,7 +727,7 @@ impl Workspace {
             .relative()
             .size_full()
             .child(terminal)
-            .when(!started, |el| {
+            .when(starting, |el| {
                 el.child(
                     div()
                         .absolute()
