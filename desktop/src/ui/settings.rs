@@ -11,8 +11,8 @@ use kennel::paths::tilde;
 use kennel::sets;
 
 use super::controls::{
-    Kind, Size, Slide, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, chip, empty_state,
-    focus_ring, hint, icon, icon_button, input_frame, ringed, row, segment, segmented,
+    Kind, Named, Size, Slide, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, chip,
+    empty_state, focus_ring, hint, icon, icon_button, input_frame, ringed, row, segment, segmented,
     sheet_header, step_button, switch, tooltip,
 };
 use super::forms::prose;
@@ -1508,6 +1508,8 @@ impl Workspace {
                     .flex_col()
                     .gap(px(S2))
                     .mt(px(S12))
+                    .id("settings-nav")
+                    .list_box("Sections")
                     .children(nav_rows),
             )
             .child(div().flex_1())
@@ -1673,7 +1675,10 @@ impl Workspace {
                         let header = if first_gallery == Some(dark) {
                             stop(header, "cards-stop", &cards_stop, "Themes").into_any_element()
                         } else {
-                            header.into_any_element()
+                            header
+                                .id(entry.label)
+                                .named_group(entry.label)
+                                .into_any_element()
                         };
                         blocks.push(header);
                         for (r, chunk) in cards.chunks(columns).enumerate() {
@@ -1722,8 +1727,11 @@ impl Workspace {
                             Setting::FontFamily => font_family_description(),
                             _ => entry.description(),
                         };
+                        // Read as one: the label names the control beside it.
                         blocks.push(
                             setting_row(entry.label, description, control, first, t)
+                                .id(entry.label)
+                                .named_group(entry.label)
                                 .into_any_element(),
                         );
                         if setting == Setting::Footprint {
@@ -2274,6 +2282,8 @@ impl Workspace {
                     None => tabs,
                 };
                 div()
+                    .id(("set-row", i))
+                    .named_group(set.name.clone())
                     .flex()
                     .flex_none()
                     .items_center()
@@ -2714,6 +2724,8 @@ impl Workspace {
                 };
                 let program = Program::Agent(agent.name.clone());
                 div()
+                    .id(("agent-row", i))
+                    .named_group(agent.name.clone())
                     .flex()
                     .flex_none()
                     .items_center()
@@ -2968,8 +2980,7 @@ fn setting_row(
 fn stop(row: Div, id: &'static str, handle: &FocusHandle, label: &'static str) -> Stateful<Div> {
     row.id(id)
         .track_focus(handle)
-        .role(Role::Group)
-        .aria_label(label)
+        .named_group(label)
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 

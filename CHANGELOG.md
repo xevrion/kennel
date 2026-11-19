@@ -32,6 +32,10 @@ The first release. Everything below is new.
 - Fields, dialogs, menus and list rows carry a name and a role for screen readers: a field
   by what goes in it rather than its placeholder, a dialog by its title, a question as an
   alert, and the selected row of a list as you move through it.
+- Screen readers read a list (the picker, the library, the tab switcher, the inbox, the file
+  finder, recent sessions, settings' sections) by its name with its rows as its options, a
+  menu's lines as menu items and a submenu by the line that opens it, and each settings row
+  as one group named by its label.
 - Racing, in testing: turn on "Race the task across agents" (`alt+r`) in the new tab dialog and
   one task runs in two to four tabs at once, each the agent you pick (claude, codex, or either
   on another workspace's or folder's account), each in a new Git worktree off the same commit,

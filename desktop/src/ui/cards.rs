@@ -9,7 +9,7 @@ use kennel::text::age;
 
 use super::app_mark;
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, badge, button_sized, icon,
+    Kind, Named, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, badge, button_sized, icon,
     key_button, keycap, middle, ringed, row, section_label, start, tooltip,
 };
 use super::marks::{self, Shape};
@@ -688,7 +688,15 @@ impl Workspace {
                         .pr(px(S6))
                         .children(all),
                 )
-                .children(rows),
+                .child(
+                    div()
+                        .id("recent-list")
+                        .list_box("Recent")
+                        .flex()
+                        .flex_col()
+                        .gap(px(S2))
+                        .children(rows),
+                ),
         )
     }
 

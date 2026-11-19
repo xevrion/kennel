@@ -23,8 +23,8 @@ use kennel::term::{self, Found, Screen};
 use kennel::text::age;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge, badge_button,
-    button_sized, divider, empty_state, hint, ringed, section_label, start, tooltip,
+    Kind, Named, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge,
+    badge_button, button_sized, divider, empty_state, hint, ringed, section_label, start, tooltip,
 };
 use super::filters::{FileLookup, Owner};
 use super::marks::{self, Shape};
@@ -897,7 +897,7 @@ impl Workspace {
                     this.picker_rows(range, window, cx)
                 }),
             );
-            palette_list(list, &scroll, row * count.min(max) as f32, &t)
+            palette_list(list, &scroll, row * count.min(max) as f32, "Sessions", &t)
         } else {
             palette_empty(self.picker_empty(&query, &t), &t)
         };
@@ -1444,6 +1444,7 @@ impl Workspace {
                 Some(
                     row.render(&t)
                         .id(("session", ix))
+                        .option(selected)
                         .active(move |s| s.bg(pressed))
                         .on_mouse_move(cx.listener(move |this, _, _, cx| {
                             if let Some(Overlay::Picker(picker)) = &mut this.overlay
