@@ -885,3 +885,6 @@ The first release. Everything below is new.
 - Every sheet (keys, settings, the library, who wrote this, undo and a race) starts at the
   same height in the window, and settings, the library and who wrote this are the same
   height, so moving from one to another no longer shifts the top edge.
+- The library's sessions and a race's lanes, files and worktrees to remove light up under
+  the pointer as the picker's and undo's rows do, and a race's selected row has the bar
+  beside it that every other list draws.

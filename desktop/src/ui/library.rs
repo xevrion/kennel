@@ -2061,7 +2061,8 @@ impl Workspace {
         let folders = library.view == View::Days || inside;
         let folder_chars = ((FOLDER - S8) / MONO_12).floor() as usize;
         let today = local_day(now);
-        let pressed = t.selected_hover;
+        // A press selects the row, so it deepens the selected fill.
+        let pressed = t.selected_pressed;
         range
             .filter_map(|ix| {
                 let line = library.lines.get(ix)?;
@@ -2752,9 +2753,15 @@ fn shortened_path(id: &'static str, path: &str, chars: usize, t: &Tokens) -> Sta
         })
 }
 
+// The fill under the pointer: a step past the row's own.
+fn row_hover(selected: bool, t: &Tokens) -> Hsla {
+    if selected { t.selected_hover } else { t.hover }
+}
+
 // The older sessions a project holds past its newest few; enter or a click
 // lists them all.
 fn more_row(count: usize, name: &str, selected: bool, t: &Tokens) -> Div {
+    let hover = row_hover(selected, t);
     div()
         .relative()
         .flex()
@@ -2766,6 +2773,7 @@ fn more_row(count: usize, name: &str, selected: bool, t: &Tokens) -> Div {
         .pl(px(INSET_X + MARK + MARK_GAP))
         .rounded(px(R_SM))
         .cursor_pointer()
+        .hover(move |s| s.bg(hover))
         .typ(Type::Small)
         .text_color(t.text_muted)
         .when(selected, |el| {
@@ -3055,6 +3063,9 @@ struct Row<'a> {
 
 impl Row<'_> {
     fn render(self, t: &Tokens) -> Div {
+        // The row under the pointer lights as every list's does; a click
+        // selects it, so its press is the selected one's.
+        let hover = row_hover(self.selected, t);
         let height = if self.hit.is_some() { HIT_ROW } else { ROW };
         let tag = match (self.open, self.live, self.gone) {
             (Some(shape), _, _) => Some(
@@ -3173,6 +3184,7 @@ impl Row<'_> {
             .px(px(INSET_X))
             .rounded(px(R_SM))
             .cursor_pointer()
+            .hover(move |s| s.bg(hover))
             .when(self.selected, |el| {
                 el.bg(t.selected).child(accent_bar(height, t))
             })

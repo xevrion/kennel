@@ -19,8 +19,8 @@ use kennel::text::fit;
 use kennel::{facts, receipt, turn};
 
 use super::controls::{
-    Kind, Size, button_sized, checkbox, divider, empty_state, hint, icon, key_button, ringed,
-    sheet_footer, sheet_header_named, start,
+    Kind, Size, accent_bar, button_sized, checkbox, divider, empty_state, hint, icon, key_button,
+    ringed, row, sheet_footer, sheet_header_named, start,
 };
 use super::marks;
 use super::new_tab::NewTab;
@@ -1065,18 +1065,8 @@ impl Workspace {
                     Some((a, r)) => format!("+{a} -{r}"),
                     None => "binary".into(),
                 };
-                let pressed = t.selected_hover;
-                div()
-                    .id(("race-file", i))
-                    .flex()
-                    .items_center()
-                    .gap(px(S8))
-                    .h(px(H_MENU_ITEM))
-                    .px(px(S8))
-                    .rounded(px(R_SM))
-                    .cursor_pointer()
-                    .when(i == selected, |el| el.bg(t.selected))
-                    .active(move |s| s.bg(pressed))
+                row(("race-file", i), i == selected, H_MENU_ITEM, t)
+                    .when(i == selected, |el| el.child(accent_bar(H_MENU_ITEM, t)))
                     .child(div().w(px(S12)).typ(Type::Mono).text_color(tone).child(did))
                     .child(
                         div()
@@ -1330,9 +1320,17 @@ impl Workspace {
                 .gap(px(S8))
                 .h(px(H_ROW))
                 .px(px(S8))
+                .relative()
                 .rounded(px(R_SM))
-                .when(i == form.selected, |el| el.bg(t.selected))
-                .when(tickable, |el| el.cursor_pointer())
+                .when(i == form.selected, |el| {
+                    el.bg(t.selected).child(accent_bar(H_ROW, t))
+                })
+                .when(tickable, |el| {
+                    let (hover, pressed) = lit(i == form.selected, t);
+                    el.cursor_pointer()
+                        .hover(move |s| s.bg(hover))
+                        .active(move |s| s.bg(pressed))
+                })
                 .child(checkbox(row.ticked, t).when(!tickable, |el| el.opacity(0.4)))
                 .child(
                     div()
@@ -2115,6 +2113,15 @@ impl Workspace {
     }
 }
 
+// A row's fill under the pointer and while pressed, as controls::row has
+// them, for the rows here that aren't built on it.
+fn lit(selected: bool, t: &Tokens) -> (Hsla, Hsla) {
+    match selected {
+        true => (t.selected_hover, t.selected_pressed),
+        false => (t.hover, t.pressed),
+    }
+}
+
 // One row of the compare view.
 fn lane_row(
     this: &Workspace,
@@ -2180,15 +2187,21 @@ fn lane_row(
             .into_any_element(),
         );
     }
-    let pressed = t.selected_hover;
+    let (hover, pressed) = lit(selected, t);
     div()
         .id(("race-row", index))
+        .relative()
         .flex()
         .items_start()
         .gap(px(S12))
         .p(px(S12))
         .rounded(px(R_SM))
-        .when(selected, |el| el.bg(t.selected))
+        // The bar sits level with the agent's mark on the first line.
+        .when(selected, |el| {
+            el.bg(t.selected)
+                .child(accent_bar(2. * (S12 + S2 + ICON_LG / 2.), t))
+        })
+        .hover(move |s| s.bg(hover))
         .active(move |s| s.bg(pressed))
         .cursor_pointer()
         .child(
