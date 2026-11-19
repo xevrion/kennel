@@ -45,6 +45,37 @@ const DEFAULT_CELL_PX: (u16, u16) = (8, 16);
 const MARK_LINES: usize = 3;
 const HOLD_FOR: Duration = Duration::from_secs(2);
 
+// What Screen::reset_modes feeds the terminal, in this order: the main
+// screen first, since the other one has modes and a cursor of its own. The
+// scroll region and origin mode go inside a saved cursor, as setting the
+// region moves the cursor to the top, and the charsets and colors after it,
+// since restoring the cursor brings back its charsets and colors too.
+const RESET_MODES: &[u8] = concat!(
+    // The main screen.
+    "\x1b[?1049l",
+    // The whole screen scrolls, the cursor where it was.
+    "\x1b7\x1b[r\x1b[?6l\x1b8",
+    // No mouse reports, in no special encoding.
+    "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l",
+    // No focus reports, and pastes arrive as typing.
+    "\x1b[?1004l\x1b[?2004l",
+    // Plain cursor keys and keypad.
+    "\x1b[?1l\x1b>",
+    // The cursor shown, in the shape from settings.
+    "\x1b[?25h\x1b[0 q",
+    // Lines wrap, typing doesn't insert, and the wheel on the other screen
+    // sends arrows, as a new terminal starts.
+    "\x1b[?7h\x1b[4l\x1b[?1007h",
+    // The usual charset in every slot, and the first in use, so a stray
+    // line-drawing charset stops turning letters into box corners.
+    "\x1b(B\x1b)B\x1b*B\x1b+B\x0f",
+    // Plain text, out of any link.
+    "\x1b[0m\x1b]8;;\x1b\\",
+    // The theme's colors back, for every one a program changed.
+    "\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\",
+)
+.as_bytes();
+
 // The most text a program may put on the clipboard at once (OSC 52). More
 // than this is a program gone wrong, not a yank, and is left out.
 pub const COPY_LIMIT: usize = 1024 * 1024;
@@ -563,6 +594,19 @@ impl Screen {
             grid.cursor.point.line = Line(0);
         }
         grid.clear_history();
+    }
+
+    // Puts back the modes a program that crashed or was killed left on, as
+    // `reset` would, without touching the program or the scrollback: back
+    // to the main screen, no mouse reports, no bracketed paste, the cursor
+    // shown, plain text in the usual charset. Nothing reaches the program,
+    // and what it printed stays. A synchronized update it never ended is
+    // drawn first; the escape the reset starts with ends any sequence the
+    // program left half sent, so that can't swallow what comes next.
+    pub fn reset_modes(&mut self) {
+        self.hold = None;
+        self.parser.stop_sync(&mut self.term);
+        self.parser.advance(&mut self.term, RESET_MODES);
     }
 
     // The selection as copy and the primary selection take it: see
@@ -1192,6 +1236,102 @@ mod tests {
         s.feed(b"\x1b[?1049h\x1b[2;1Hmenu", &COLORS);
         s.clear();
         assert_eq!(s.last_lines(4), ["", "menu"]);
+    }
+
+    const PLAIN: Modes = Modes {
+        app_cursor: false,
+        bracketed_paste: false,
+        mouse: Mouse::Off,
+        sgr_mouse: false,
+        alt_screen: false,
+        alt_scroll: true,
+        focus: false,
+    };
+
+    // A program that died on the other screen with every mode on, as a
+    // crashed editor or a killed TUI leaves a tab.
+    const CRASHED: &[u8] = b"\x1b[?1049h\x1b[?25l\x1b[?1h\x1b=\x1b[?2004h\x1b[?1000h\x1b[?1002h\
+        \x1b[?1003h\x1b[?1006h\x1b[?1004h\x1b[?1007l\x1b[2;3r\x1b(0\x1b[1;31m\x1b[5 q";
+
+    #[test]
+    fn a_new_screen_has_the_plain_modes() {
+        assert_eq!(Screen::new(20, 4).modes(), PLAIN);
+    }
+
+    #[test]
+    fn reset_puts_back_every_mode_a_crashed_program_left() {
+        let mut s = Screen::new(20, 4);
+        s.feed(CRASHED, &COLORS);
+        assert_ne!(s.modes(), PLAIN);
+        assert_eq!(s.cursor(), None);
+        s.reset_modes();
+        assert_eq!(s.modes(), PLAIN);
+        assert!(!s.term.mode().contains(TermMode::APP_KEYPAD));
+        assert!(s.term.mode().contains(TermMode::LINE_WRAP));
+        assert!(s.cursor().is_some());
+        assert_eq!(
+            s.term.cursor_style(),
+            Screen::new(20, 4).term.cursor_style()
+        );
+    }
+
+    #[test]
+    fn reset_keeps_the_scrollback_and_the_main_screen() {
+        let mut s = Screen::new(20, 4);
+        s.feed(b"one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n$ vim", &COLORS);
+        let history = s.grid().history_size();
+        assert!(history > 0);
+        s.feed(CRASHED, &COLORS);
+        s.feed(b"\x1b[1;1Hlqqk", &COLORS);
+        s.reset_modes();
+        assert_eq!(s.grid().history_size(), history);
+        assert_eq!(s.last_lines(2), ["five", "$ vim"]);
+        // The cursor is where the program on the main screen left it.
+        assert_eq!(s.cursor(), Some((5, 3)));
+    }
+
+    #[test]
+    fn reset_leaves_the_cursor_where_it_was_and_the_whole_screen_scrolling() {
+        let mut s = Screen::new(20, 4);
+        s.feed(b"\x1b[3;4r\x1b[1;1H$ ls\r\n\x1b(0\x1b[7m", &COLORS);
+        s.reset_modes();
+        assert_eq!(s.cursor(), Some((0, 1)));
+        // Letters are letters again, not box corners, and not inverted.
+        s.feed(b"qx", &COLORS);
+        assert_eq!(s.row_text(Line(1)), "qx");
+        assert!(!s.grid()[Line(1)][Column(0)].flags.contains(Flags::INVERSE));
+        // The prompt scrolls off the top into the scrollback, which a
+        // region below the first line would have kept it out of.
+        s.feed(b"\r\n\r\n\r\nend", &COLORS);
+        assert_eq!(s.grid().history_size(), 1);
+        assert_eq!(s.row_text(Line(-1)), "$ ls");
+    }
+
+    #[test]
+    fn reset_ends_a_half_sent_sequence_and_draws_an_unended_update() {
+        let mut s = Screen::new(20, 4);
+        s.feed(b"\x1b[?2026hheld", &COLORS);
+        assert_eq!(s.row_text(Line(0)), "");
+        s.reset_modes();
+        assert_eq!(s.row_text(Line(0)), "held");
+        s.feed(b"\r\n\x1b]0;a title that never ends", &COLORS);
+        s.reset_modes();
+        s.feed(b"ok", &COLORS);
+        assert_eq!(s.row_text(Line(1)), "ok");
+    }
+
+    #[test]
+    fn reset_brings_the_theme_colors_back() {
+        let mut s = Screen::new(20, 4);
+        s.feed(
+            b"\x1b]11;rgb:ff/00/00\x1b\\\x1b]4;1;rgb:00/ff/00\x1b\\",
+            &COLORS,
+        );
+        let bg = NamedColor::Background as usize;
+        assert!(s.term.colors()[bg].is_some() && s.term.colors()[1].is_some());
+        s.reset_modes();
+        assert_eq!(s.term.colors()[bg], None);
+        assert_eq!(s.term.colors()[1], None);
     }
 
     #[test]
