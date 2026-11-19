@@ -467,8 +467,23 @@ commit once it lands and is tried on a real screen.
       dialog footers are built six ways; hard-coded keys in copy; "Delete
       folder" reads as deleting files; raw save errors; tabs.json written on
       every tab switch on the UI thread; claude wakes walk its projects on
-      the UI thread). Being fixed on the `ux-*` branches, one per area.
-      Motion's 12 are fixed on `ux-motion` (still spinners and halo under
+      the UI thread). All six `ux-*` branches landed together on
+      `integrate-ux` (2026-11-20), merged over main's newer features, with
+      their rules carried to those: `switch-account` and `saved-prompts`
+      close a sheet in front and grey under a form like the other commands
+      (`make_way`, `commands_live`); the saved prompt and account fields
+      take the type scale (`bare_input` with a `Type`); the saved prompt
+      and watch dialogs' switches are `switch_row`s; the accounts list's
+      rows light under the pointer; an account's folders cut from the
+      start with a tooltip; the keys sheet's empty title uses `quoted`;
+      saved prompts' names drop what wouldn't draw (`shown_title`); the
+      mini window's close tooltip looks its key up; the one-account toast
+      opens Settings › Accounts; and tabs.json's writer reports each
+      write's result so a save that fails says so once and again when it
+      works (`writes::soon`, `Saving::Tabs`). Speed and states are under
+      "Done"; native's checks are under the Mac menu bar items below and
+      consistency's in "UI consistency pass on a real screen".
+      Motion's 12 (still spinners and halo under
       calm, search inside swapping results in one frame, quick look's fade
       out, closed hand while dragging, pixel springs resting at half a
       pixel, the switch track following its knob, steady segment weight,
@@ -476,12 +491,13 @@ commit once it lands and is tried on a real screen.
       dimmed), with unit and headless tests; still to see on a real screen:
       the switch's accent fade, the drag cursor on each system, and the
       busy toast's spinner. The clear button's fixed width was left out.
-      Copy (13 findings) is done on `ux-copy`, tested without a screen.
+      Copy's 13, tested without a screen.
       Left there: screenshots of the workspaces footer at 480 px, the
       longer add agent note and the submodule notes in the new tab dialog;
       filter word hints under the session search (a new surface, the
       owner's call); an "Open settings" button in the timeline's and the
-      usage popover's empty states.
+      usage popover's empty states. Left for this item: every surface on
+      a real screen on each system, then move it to "Done".
 - [ ] **Linux and Windows build and run everything from 2026-11-15 and 16**
       (S): `scripts/check.sh --all` on Linux and a build on a Windows PC.
       Type-checked from a Mac on 2026-11-19 with `scripts/check-cross.sh`

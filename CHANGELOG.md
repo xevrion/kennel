@@ -1063,3 +1063,8 @@ The first release. Everything below is new.
   switches, and the agent button has the edge of the fields beside it.
 - The frame that shows where a dropped file goes in a pane is drawn on whole pixels, so it
   stays sharp at an interface size of 125% or 150% like the focus rings.
+- The account and saved prompt keys close a sheet in front and wait under a form like the
+  other commands. Settings › Accounts' rows light under the pointer and keep the end of a
+  long folder in view, the saved prompt and watch dialogs' switches are the same row as the
+  new tab dialog's, and a tabs.json that can't be saved says so once and again when saving
+  works.
