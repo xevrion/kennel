@@ -235,6 +235,14 @@ pub struct Toasts {
     away: bool,
 }
 
+impl Toasts {
+    // What the toasts up now say, oldest first.
+    #[cfg(test)]
+    pub(super) fn texts(&self) -> Vec<&str> {
+        self.list.iter().map(|t| t.text.as_str()).collect()
+    }
+}
+
 impl Workspace {
     pub(super) fn toast(&mut self, text: String, error: bool, cx: &mut Context<Workspace>) {
         let note = if error { Note::Error } else { Note::Info };

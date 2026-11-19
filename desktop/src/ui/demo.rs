@@ -423,6 +423,38 @@ impl Workspace {
                     self.submit_watch(form, window, cx);
                 }
             }
+            // prompts opens the saved prompts for the active tab, as their
+            // key does; prompts-menu the tab's menu with them open;
+            // send-prompt=N types the Nth into the active tab, as picking
+            // it does. prompt-add=TEXT saves a prompt through its dialog
+            // (underscores for spaces), prompt-send=TEXT one that presses
+            // enter; prompt-add alone leaves the dialog open, and
+            // prompt-edit=N opens it on the Nth.
+            "prompts" => window.dispatch_action(Box::new(crate::actions::SavedPrompts), cx),
+            "prompts-menu" => {
+                if let Some(id) = active {
+                    self.demo_prompts_menu(id, window, cx);
+                }
+            }
+            "send-prompt" => {
+                if let (Some(id), Ok(n)) = (active, arg.parse::<usize>()) {
+                    self.send_saved_prompt(id, n.saturating_sub(1), window, cx);
+                }
+            }
+            "prompt-edit" => {
+                if let Ok(n) = arg.parse::<usize>() {
+                    self.open_prompt_form(Some(n.saturating_sub(1)), window, cx);
+                }
+            }
+            "prompt-add" | "prompt-send" => {
+                self.open_prompt_form(None, window, cx);
+                if !arg.is_empty()
+                    && let Some(Overlay::Prompt(mut form)) = self.overlay.take()
+                {
+                    form.set(&arg.replace('_', " "), name == "prompt-send", window, cx);
+                    self.submit_prompt_form(form, window, cx);
+                }
+            }
             // save-set=NAME saves the first folder's tabs as a project set
             // through its name dialog, as the folder menu's item and enter
             // would; save-set alone leaves the dialog open for a screenshot.

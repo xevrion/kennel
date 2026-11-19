@@ -95,6 +95,7 @@ gpui_kit::actions!(
         SnoozeTab,
         CopyAnswer,
         WatchTab,
+        SavedPrompts,
         OpenInEditor,
         ToggleMini,
     ]

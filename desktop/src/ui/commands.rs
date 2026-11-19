@@ -700,6 +700,7 @@ impl Workspace {
             Some(Overlay::Env(form)) => self.submit_env(form, window, cx),
             Some(Overlay::SetName(form)) => self.submit_set_form(form, window, cx),
             Some(Overlay::Watch(form)) => self.submit_watch(form, window, cx),
+            Some(Overlay::Prompt(form)) => self.submit_prompt_form(form, window, cx),
             Some(Overlay::Inbox(inbox)) => self.submit_inbox(inbox, window, cx),
             Some(Overlay::Spaces(list)) => self.submit_workspaces(list, window, cx),
             Some(Overlay::Accounts(list)) => self.submit_accounts(list, window, cx),
@@ -752,6 +753,10 @@ impl Workspace {
         }
         if let Some(Overlay::SetName(_)) = &self.overlay {
             self.cancel_set_form(window, cx);
+            return;
+        }
+        if let Some(Overlay::Prompt(_)) = &self.overlay {
+            self.cancel_prompt_form(window, cx);
             return;
         }
         if self.settings_escape(window, cx)

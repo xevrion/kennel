@@ -180,6 +180,7 @@ enum Setting {
     Reserve,
     LoopStop,
     Agents,
+    Prompts,
     Sets,
     GettingStarted,
     Tips,
@@ -555,6 +556,13 @@ const ENTRIES: &[Entry] = &[
         label: "Agents",
         description: "Any coding CLI in a tab",
         keywords: "cli command preset custom your own opencode aider gemini",
+    },
+    Entry {
+        setting: Setting::Prompts,
+        section: Section::Agents,
+        label: "Saved prompts",
+        description: "Typed into a tab from its menu[ or with {saved-prompts}], as a paste would go. Only those set to press enter after them are sent",
+        keywords: "prompt prompts snippet snippets canned message template reuse compact type send paste",
     },
     // Every action in keys.rs is a line under it (key_changer.rs), found by
     // its name and its keys too.
@@ -1740,6 +1748,9 @@ impl Workspace {
                         if setting == Setting::Sets {
                             blocks.extend(self.set_rows(t, cx));
                         }
+                        if setting == Setting::Prompts {
+                            blocks.extend(self.prompt_rows(t, cx));
+                        }
                         first = false;
                     }
                 }
@@ -2226,6 +2237,7 @@ impl Workspace {
                 .into_any_element()
             }
             Setting::UndoExclude => self.exclude_control(window, t, cx),
+            Setting::Prompts => self.add_prompt_control(t, cx),
             Setting::UndoCovers => self.clear_copies_control(t, cx),
             Setting::Footprint => self.footprint_control(t, cx),
             Setting::Version => div()
