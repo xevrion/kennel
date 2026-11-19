@@ -10,6 +10,11 @@ The first release. Everything below is new.
 
 ### Added
 
+- A claude tab no longer spins forever after its turn ends when a background agent it
+  said was working went quiet, as one carried over from before a restart does: after 10
+  minutes with nothing new from that agent and claude's own turn over, the tab is idle.
+  The spinners also step evenly, one spoke a frame, and hold still while kennel isn't in
+  front instead of jumping whenever something else redraws.
 - Shell tabs named by what runs, in testing: a shell tab you haven't named shows the command
   running in it ("bun run dev", "cargo test", "nvim main.rs") and goes back to its folder's
   name at the prompt. A name you gave the tab always wins. kennel reads it only after the

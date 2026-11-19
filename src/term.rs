@@ -1198,13 +1198,26 @@ pub struct ActivityScan {
     carry: Vec<u8>,
     // Each id's last state; "" is the program's own.
     states: BTreeMap<String, Activity>,
+    // When each id's state last arrived.
+    heard: BTreeMap<String, Instant>,
     // Notifications asked for since `take_notices` last looked.
     notices: usize,
 }
 
+// How long a background agent may say it works, with the program's own
+// turn over and nothing new from that agent, before it stops keeping the
+// tab working. A program restarted mid-task can carry over an agent that
+// is gone and never clears it, which would spin the tab forever; one that
+// is really at work keeps sending its progress.
+pub const STALE_AGENT: Duration = Duration::from_secs(10 * 60);
+
 impl ActivityScan {
     // The tab's activity after this output, when it held any report.
     pub fn feed(&mut self, bytes: &[u8]) -> Option<Activity> {
+        self.feed_at(bytes, Instant::now())
+    }
+
+    pub fn feed_at(&mut self, bytes: &[u8], now: Instant) -> Option<Activity> {
         let mut data = std::mem::take(&mut self.carry);
         data.extend_from_slice(bytes);
         if !data.contains(&0x1b) {
@@ -1221,11 +1234,13 @@ impl ActivityScan {
                 "idle" => Activity::Idle,
                 "clear" if id.is_empty() => {
                     self.states.clear();
+                    self.heard.clear();
                     heard = true;
                     continue;
                 }
                 "clear" => {
                     self.states.remove(id);
+                    self.heard.remove(id);
                     heard = true;
                     continue;
                 }
@@ -1234,9 +1249,31 @@ impl ActivityScan {
                 _ => continue,
             };
             self.states.insert(id.clone(), activity);
+            self.heard.insert(id.clone(), now);
             heard = true;
         }
-        heard.then(|| self.overall())
+        heard.then(|| self.overall(now))
+    }
+
+    // The tab's activity once a background agent that said it works has
+    // gone quiet past STALE_AGENT (see stale_at), when that changes it.
+    pub fn recheck(&self, was: Activity, now: Instant) -> Option<Activity> {
+        let now = self.overall(now);
+        (now != was).then_some(now)
+    }
+
+    // When a background agent's "working" stops counting: the soonest one
+    // goes stale while the program's own turn isn't working. None while
+    // nothing would change.
+    pub fn stale_at(&self) -> Option<Instant> {
+        if self.own() == Activity::Working {
+            return None;
+        }
+        (self.states.iter())
+            .filter(|(id, state)| !id.is_empty() && **state == Activity::Working)
+            .filter_map(|(id, _)| self.heard.get(id))
+            .map(|at| *at + STALE_AGENT)
+            .min()
     }
 
     // What the program's own turn is doing, apart from its background
@@ -1251,11 +1288,21 @@ impl ActivityScan {
 
     // Waiting on you beats working, which beats idle: a finished turn with a
     // background agent still going is still working.
-    fn overall(&self) -> Activity {
+    // A background agent's work counts while the program's own turn works
+    // too, or while that agent was heard from in the last STALE_AGENT.
+    fn overall(&self, now: Instant) -> Activity {
         let any = |a: Activity| self.states.values().any(|&s| s == a);
+        let own = self.own() == Activity::Working;
+        let working = (self.states.iter()).any(|(id, &state)| {
+            state == Activity::Working
+                && (own
+                    || id.is_empty()
+                    || (self.heard.get(id))
+                        .is_some_and(|at| now.saturating_duration_since(*at) < STALE_AGENT))
+        });
         if any(Activity::Blocked) {
             Activity::Blocked
-        } else if any(Activity::Working) {
+        } else if working {
             Activity::Working
         } else {
             Activity::Idle
@@ -1529,6 +1576,46 @@ mod tests {
         assert_eq!(scan.own(), Activity::Working);
         scan.feed(b"\x1b]7501;state=blocked\x07");
         assert_eq!(scan.own(), Activity::Blocked);
+    }
+
+    // A background agent still going after the turn keeps the tab working
+    // while it is heard from; one carried over from before a restart that
+    // never clears stops spinning the tab after STALE_AGENT.
+    #[test]
+    fn a_background_agent_that_goes_quiet_stops_keeping_the_tab_working() {
+        let mut scan = ActivityScan::default();
+        let t0 = Instant::now();
+        scan.feed_at(b"\x1b]7501;state=working:id=agent-1\x07", t0);
+        assert_eq!(
+            scan.feed_at(b"\x1b]7501;state=idle\x07", t0),
+            Some(Activity::Working)
+        );
+        assert_eq!(scan.stale_at(), Some(t0 + STALE_AGENT));
+        let soon = t0 + STALE_AGENT / 2;
+        assert_eq!(scan.recheck(Activity::Working, soon), None);
+        // Its progress refreshes it.
+        scan.feed_at(b"\x1b]7501;state=working:id=agent-1:progress=40\x07", soon);
+        assert_eq!(scan.stale_at(), Some(soon + STALE_AGENT));
+        let later = soon + STALE_AGENT;
+        assert_eq!(scan.recheck(Activity::Working, later), Some(Activity::Idle));
+        // A new turn of the program's own counts it again, and nothing goes
+        // stale while that turn works.
+        assert_eq!(
+            scan.feed_at(b"\x1b]7501;state=working\x07", later),
+            Some(Activity::Working)
+        );
+        assert_eq!(scan.stale_at(), None);
+    }
+
+    // A background agent waiting on you is never dropped: it needs you.
+    #[test]
+    fn a_quiet_background_agent_waiting_on_you_still_asks() {
+        let mut scan = ActivityScan::default();
+        let t0 = Instant::now();
+        scan.feed_at(b"\x1b]7501;state=blocked:id=agent-1\x07", t0);
+        scan.feed_at(b"\x1b]7501;state=idle\x07", t0);
+        assert_eq!(scan.stale_at(), None);
+        assert_eq!(scan.recheck(Activity::Blocked, t0 + STALE_AGENT * 2), None);
     }
 
     #[test]

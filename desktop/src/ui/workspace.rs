@@ -23,7 +23,7 @@ use super::fx::{Fx, SlideKey};
 use super::inbox::Inbox;
 use super::keyboard::{Opener, Returning};
 use super::library::{Library, Shelf};
-use super::marks::{SPIN_STEP, Shape};
+use super::marks::Shape;
 use super::menu::{Leaving, Menu};
 use super::meter::Meter;
 use super::motion::Motion;
@@ -1214,8 +1214,8 @@ impl Render for Workspace {
         let t = theme::tokens(cx).clone();
         let mode = self.sidebar_mode(window);
         let drawn = self.animate(mode, window, cx);
-        super::marks::hold_still(self.calm(cx));
         self.sync_spin(mode, cx);
+        super::marks::hold_still(self.calm(cx) || self.spin.is_none());
         self.sync_halo(cx);
         self.sync_minute(cx);
         let strip = match drawn {
@@ -1442,7 +1442,9 @@ impl Workspace {
         self.spin = visible.then(|| {
             cx.spawn(async |this, cx| {
                 loop {
-                    cx.background_executor().timer(SPIN_STEP).await;
+                    cx.background_executor()
+                        .timer(super::marks::next_step_in())
+                        .await;
                     if this.update(cx, |_, cx| cx.notify()).is_err() {
                         break;
                     }
@@ -1695,9 +1697,11 @@ mod tests {
         assert!(docks(1200., 420.));
     }
 
-    // A tab starting wants its spinner turning, until reduced motion asks
-    // for stillness: then the glyph holds and no timer redraws the window.
-    // (A test window is never in front, so the timer itself can't start.)
+    // A tab starting wants its spinner turning, but a window that isn't in
+    // front runs no spinner timer, so its glyph holds still: a redraw for
+    // other output must not jump it to a new angle. Reduced motion holds it
+    // too. (A test window is never in front, so the timer itself can't
+    // start.)
     #[test]
     fn spinners_hold_still_with_reduced_motion() {
         let mut h = Headless::new();
@@ -1709,14 +1713,12 @@ mod tests {
         h.steps("hold");
         let mode = super::SidebarMode::Docked;
         assert!(h.read(|this, _, _| this.spin_wanted(mode)));
-        assert!(!super::super::marks::still());
+        assert!(h.read(|this, _, _| this.spin.is_none()));
+        assert!(super::super::marks::still());
         h.window.update(|_, _, cx| cx.set_reduce_motion(true));
         h.window.draw();
         assert!(super::super::marks::still());
         assert!(h.read(|this, _, _| this.spin.is_none()));
-        h.window.update(|_, _, cx| cx.set_reduce_motion(false));
-        h.window.draw();
-        assert!(!super::super::marks::still());
     }
 
     #[test]

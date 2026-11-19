@@ -26,8 +26,7 @@ use super::marks::{self, Shape};
 use super::motion;
 use super::style::px;
 use super::style::{
-    H_MINI_HEADER, H_TAB_ROW, R_SM, S2, S4, S8, SPIN_STEP, Type, TypeExt, W_MINI, W_MINI_MARK,
-    mini_height,
+    H_MINI_HEADER, H_TAB_ROW, R_SM, S2, S4, S8, Type, TypeExt, W_MINI, W_MINI_MARK, mini_height,
 };
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;
@@ -212,7 +211,9 @@ impl Mini {
         self.spin = wanted.then(|| {
             cx.spawn(async |this, cx| {
                 loop {
-                    cx.background_executor().timer(SPIN_STEP).await;
+                    cx.background_executor()
+                        .timer(super::marks::next_step_in())
+                        .await;
                     if this.update(cx, |_, cx| cx.notify()).is_err() {
                         break;
                     }
@@ -387,6 +388,9 @@ impl Render for Mini {
         super::style::fit_rem(window);
         let calm = motion::calm(window, cx);
         self.sync_spin(calm, cx);
+        // The main window sets this for its own frame; the mini window,
+        // drawn on the same thread, sets it for its own.
+        super::marks::hold_still(calm || self.spin.is_none());
         let t = theme::tokens(cx).clone();
         let font = cx
             .try_global::<gpui_kit::component::theme::Theme>()

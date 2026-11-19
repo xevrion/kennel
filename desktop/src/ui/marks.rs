@@ -203,11 +203,12 @@ pub fn unseen(t: &Tokens) -> Div {
 pub use super::style::SPIN_STEP;
 const SPIN_STEPS: u128 = 12;
 
-// Set each frame by the workspace (Workspace::calm): with reduced motion,
-// or drawing on the cpu, every spinner holds its first step. Its timer is
-// off then (sync_spin), and a still glyph keeps a redraw for some other
-// reason (a hover, output) from jumping it to a new angle. Per thread, as
-// the windows are drawn on one.
+// Set each frame by the window being drawn: with reduced motion, drawing
+// on the cpu, or whenever its spinner timer is off (sync_spin: another app
+// in front), every spinner holds its first step. A still glyph keeps a
+// redraw for some other reason (a hover, output) from jumping it to a new
+// angle, which read as a spinner that lags. Per thread, as the windows are
+// drawn on one, so each window sets it before it draws.
 thread_local! {
     static STILL: Cell<bool> = const { Cell::new(false) };
 }
@@ -221,9 +222,24 @@ pub fn still() -> bool {
     STILL.get()
 }
 
-pub fn spinner(color: Hsla) -> Svg {
+// The clock every spinner steps by, so all of them turn together.
+fn since_epoch() -> u128 {
     static EPOCH: OnceLock<Instant> = OnceLock::new();
-    let elapsed = EPOCH.get_or_init(Instant::now).elapsed().as_millis();
+    EPOCH.get_or_init(Instant::now).elapsed().as_millis()
+}
+
+// How long until the spinners' next step. A timer of a whole SPIN_STEP
+// after a late redraw would land some frames two steps on and others on the
+// same one, which reads as a stutter; waking at the step itself gives one
+// spoke a frame.
+pub fn next_step_in() -> std::time::Duration {
+    let step = SPIN_STEP.as_millis();
+    let left = step - since_epoch() % step;
+    std::time::Duration::from_millis(left as u64)
+}
+
+pub fn spinner(color: Hsla) -> Svg {
+    let elapsed = since_epoch();
     let step = if STILL.get() {
         0
     } else {
@@ -340,11 +356,23 @@ impl SessionTag {
 mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
-    use super::{SessionTag, Shape, described, explained};
+    use super::{SPIN_STEP, SessionTag, Shape, described, explained, next_step_in, since_epoch};
     use crate::app::Status;
     use crate::ui::palettes::PALETTES;
     use crate::ui::theme::derived;
     use kennel::signs::Source;
+
+    // The spinner's timer wakes at the next step, never later than a whole
+    // step and never at once, so each frame turns it by one spoke.
+    #[test]
+    fn the_spinner_wakes_on_its_next_step() {
+        for _ in 0..50 {
+            let wait = next_step_in();
+            assert!(wait > std::time::Duration::ZERO && wait <= SPIN_STEP);
+            let landed = since_epoch() + wait.as_millis();
+            assert!(landed % SPIN_STEP.as_millis() <= 1);
+        }
+    }
 
     #[test]
     fn a_live_session_is_never_amber_in_any_theme() {

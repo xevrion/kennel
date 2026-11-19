@@ -139,7 +139,7 @@ impl Signs {
         now: Instant,
         poked: Option<Instant>,
     ) -> Option<Activity> {
-        let reported = self.scan.feed(bytes);
+        let reported = self.scan.feed_at(bytes, now);
         let notices = self.scan.take_notices();
         if let Some(activity) = reported {
             self.reported(activity);
@@ -254,19 +254,27 @@ impl Signs {
     }
 
     // When to call `check`: only while it works, when its frames would
-    // have been quiet long enough.
+    // have been quiet long enough, or, for a program that reports, when a
+    // background agent it said works goes stale (term.rs STALE_AGENT).
     pub fn deadline(&self) -> Option<Instant> {
         match self.activity {
             Activity::Working if self.listen == Listen::All => self.alive.map(|at| at + QUIET),
+            Activity::Working if self.reported => self.scan.stale_at(),
             _ => None,
         }
     }
 
-    // The turn is over once its frames have stopped for QUIET.
+    // The turn is over once its frames have stopped for QUIET; a reported
+    // one once nothing but stale background agents keeps it working.
     pub fn check(&mut self, now: Instant) -> Option<Activity> {
         let due = self.deadline().is_some_and(|at| now >= at);
         if !due {
             return None;
+        }
+        if self.reported && self.listen != Listen::All {
+            let activity = self.scan.recheck(self.activity, now)?;
+            self.activity = activity;
+            return Some(activity);
         }
         self.alive = None;
         self.turn(Activity::Idle, Source::Output)
@@ -475,6 +483,25 @@ mod tests {
         assert_eq!(signs.deadline(), Some(last + QUIET));
         assert_eq!(signs.check(last + QUIET - ms(1)), None);
         assert_eq!(signs.check(last + QUIET), Some(Activity::Idle));
+        assert_eq!(signs.deadline(), None);
+    }
+
+    // A claude restarted mid-task can say a background agent works and
+    // never clear it: once its own turn is over, the tab stops working when
+    // that agent has been quiet for STALE_AGENT, through the same deadline
+    // the terminal waits on.
+    #[test]
+    fn a_reported_agent_left_working_ends_the_tab_once_it_goes_stale() {
+        let mut signs = Signs::new(Listen::Reports);
+        let t0 = Instant::now();
+        let report = |body: &str| format!("\x1b]7501;{body}\x07").into_bytes();
+        signs.read(&report("state=working:id=a1"), 0, t0, None);
+        signs.read(&report("state=idle"), 0, t0, None);
+        assert_eq!(signs.activity, Activity::Working);
+        let stale = t0 + crate::term::STALE_AGENT;
+        assert_eq!(signs.deadline(), Some(stale));
+        assert_eq!(signs.check(stale - ms(1)), None);
+        assert_eq!(signs.check(stale), Some(Activity::Idle));
         assert_eq!(signs.deadline(), None);
     }
 
