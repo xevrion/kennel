@@ -564,7 +564,7 @@ impl Fx {
         for toast in &mut self.toasts {
             toast.presence.step(dt);
             if let Some(slot) = &mut toast.slot {
-                slot.step(dt);
+                slot.step_px(dt);
             }
         }
         self.toasts.retain(|toast| toast.presence.visible());
@@ -573,7 +573,7 @@ impl Fx {
         }
         for thumb in self.thumbs.values_mut() {
             for spring in thumb.springs() {
-                spring.step(dt);
+                spring.step_px(dt);
             }
         }
         let halo = self.halo_for();
@@ -587,12 +587,12 @@ impl Fx {
         self.new_output.step(dt);
         self.chips.step(dt);
         for spring in self.ring.iter_mut().flatten() {
-            spring.step(dt);
+            spring.step_px(dt);
         }
         self.cards_shown.step(dt);
         self.space_in.step(dt);
         for spring in self.cards.iter_mut().flat_map(|(_, s)| s.iter_mut()) {
-            spring.step(dt);
+            spring.step_px(dt);
         }
         if self.cards_shown.target() == 0. && self.cards_shown.is_settled() {
             self.cards.clear();
