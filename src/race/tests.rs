@@ -600,6 +600,113 @@ fn a_keep_never_writes_over_a_file_home_stopped_tracking_that_the_lane_changed()
     assert!(sh_git(&repo.home, &["rev-parse", "--verify", "-q", &mark]).is_none());
 }
 
+// The lane's uncommitted edit or delete of a file home has stopped tracking
+// since the base and now ignores: a plain `git apply` would change or
+// delete your copy whatever git thinks of it, and `git status` would show
+// nothing. The keep is refused, and the commit picked before is taken back.
+#[test]
+fn uncommitted_changes_never_change_or_delete_a_file_home_stopped_tracking() {
+    let Some(repo) = Repo::new() else { return };
+    fs::write(repo.home.join("config.local"), "a\nb\nc\n").unwrap();
+    repo.commit(&repo.home, "config");
+    let base = head_commit(&repo.home).unwrap();
+    let edits = repo.lane("edits");
+    let deletes = repo.lane("deletes");
+    make(&repo.home, &base, &pairs(&[edits.clone(), deletes.clone()])).unwrap();
+    fs::write(edits.path.join("new.txt"), "picked\n").unwrap();
+    repo.commit(&edits.path, "picked");
+    fs::write(edits.path.join("config.local"), "a\nLANE\nc\n").unwrap();
+    fs::remove_file(deletes.path.join("config.local")).unwrap();
+
+    git_ok(&repo.home, &["rm", "-q", "--cached", "config.local"]);
+    fs::write(repo.home.join(".gitignore"), "target/\nconfig.local\n").unwrap();
+    git_ok(&repo.home, &["add", ".gitignore"]);
+    git_ok(&repo.home, &["commit", "-qm", "untrack config"]);
+    let mark = Race::before_ref("r");
+
+    // Yours has a line of its own, so the lane's edit would apply to it.
+    fs::write(repo.home.join("config.local"), "a\nb\nc\nMY PRECIOUS\n").unwrap();
+    let before = picture(&repo.home);
+    match keep(&repo.home, "r", &base, &edits, ALL).unwrap_err() {
+        KeepFailed::Overwrites(file) => assert_eq!(file, "config.local"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(picture(&repo.home), before);
+    assert!(sh_git(&repo.home, &["rev-parse", "--verify", "-q", &mark]).is_none());
+
+    // Yours still matches the base, so the lane's delete would take it.
+    fs::write(repo.home.join("config.local"), "a\nb\nc\n").unwrap();
+    let before = picture(&repo.home);
+    match keep(&repo.home, "r", &base, &deletes, ALL).unwrap_err() {
+        KeepFailed::Overwrites(file) => assert_eq!(file, "config.local"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(picture(&repo.home), before);
+    assert!(sh_git(&repo.home, &["rev-parse", "--verify", "-q", &mark]).is_none());
+
+    // With yours moved away, the delete has nothing to take and the edit
+    // nothing to apply to: git says so, and the picked commit goes back.
+    fs::remove_file(repo.home.join("config.local")).unwrap();
+    let before = picture(&repo.home);
+    match keep(&repo.home, "r", &base, &edits, ALL).unwrap_err() {
+        KeepFailed::Refused(said) => assert!(said.contains("config.local"), "{said}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(picture(&repo.home), before);
+}
+
+// A lane that turns a folder home tracks into a file, committed or not:
+// git would take the folder away, and with it the files in it that home
+// ignores or doesn't track, which were never committed anywhere.
+#[test]
+fn a_keep_never_deletes_untracked_files_in_a_folder_the_lane_makes_a_file() {
+    let Some(repo) = Repo::new() else { return };
+    fs::create_dir_all(repo.home.join("foo")).unwrap();
+    fs::write(repo.home.join("foo/a"), "tracked\n").unwrap();
+    fs::write(repo.home.join(".gitignore"), "target/\nfoo/*.secret\n").unwrap();
+    repo.commit(&repo.home, "foo");
+    let base = head_commit(&repo.home).unwrap();
+    let committed = repo.lane("committed");
+    let uncommitted = repo.lane("uncommitted");
+    make(
+        &repo.home,
+        &base,
+        &pairs(&[committed.clone(), uncommitted.clone()]),
+    )
+    .unwrap();
+    for lane in [&committed, &uncommitted] {
+        git_ok(&lane.path, &["rm", "-rq", "foo"]);
+        fs::write(lane.path.join("foo"), "now a file\n").unwrap();
+    }
+    repo.commit(&committed.path, "foo is a file");
+    fs::write(repo.home.join("foo/my.secret"), "never committed\n").unwrap();
+    let mark = Race::before_ref("r");
+
+    let before = picture(&repo.home);
+    for lane in [&committed, &uncommitted] {
+        match keep(&repo.home, "r", &base, lane, ALL).unwrap_err() {
+            KeepFailed::Overwrites(file) => assert_eq!(file, "foo/my.secret"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(picture(&repo.home), before);
+        assert!(sh_git(&repo.home, &["rev-parse", "--verify", "-q", &mark]).is_none());
+    }
+
+    // An untracked file that isn't ignored counts the same.
+    fs::remove_file(repo.home.join("foo/my.secret")).unwrap();
+    fs::write(repo.home.join("foo/draft.txt"), "mine\n").unwrap();
+    match keep(&repo.home, "r", &base, &committed, ALL).unwrap_err() {
+        KeepFailed::Overwrites(file) => assert_eq!(file, "foo/draft.txt"),
+        other => panic!("{other:?}"),
+    }
+
+    // With nothing of yours in it, the folder becomes the lane's file.
+    fs::remove_file(repo.home.join("foo/draft.txt")).unwrap();
+    let kept = keep(&repo.home, "r", &base, &committed, ALL).unwrap();
+    assert_eq!(kept.commits, 1);
+    assert_eq!(fs::read(repo.home.join("foo")).unwrap(), b"now a file\n");
+}
+
 #[test]
 fn changes_that_dont_apply_take_back_the_commits_kept_before_them() {
     let Some(repo) = Repo::new() else { return };

@@ -192,7 +192,11 @@ Then, off the UI thread, in home:
    conflict, and the abort deletes it. So if home has such a file
    untracked or ignored, or a file
    or link where the commits put a folder, nothing is kept and kennel
-   names it.
+   names it. Where the commits put a file (or anything) at a path home
+   has a folder, `git ls-files --others --directory --no-empty-directory`
+   in that folder must list nothing: a commit that turns a tracked folder
+   into a file takes the folder away, and the ignored or untracked files in
+   it, which no commit holds, with it.
 1. `git cherry-pick --allow-empty` of the commits `git rev-list --reverse
    --right-only --cherry-pick --no-merges HEAD...TIP ^BASE` lists, when
    ticked: the lane's own commits, none home has by id or as the same
@@ -205,8 +209,15 @@ Then, off the UI thread, in home:
 2. The lane's uncommitted changes (`git diff --binary HEAD` in the lane,
    with its untracked files), applied with a plain `git apply` after `git
    apply --check`. A plain apply never touches home's index and writes no
-   file when any part doesn't fit, and it refuses to write over a file
-   home already has, ignored ones too. If they don't apply, the commits from step 1 are undone
+   file when any part doesn't fit. It refuses to add a file home already
+   has, ignored ones too, but it changes or deletes whatever is on disk
+   without asking git whether home tracks it. So first every path the
+   patch touches, deletes included (`git diff --cached --name-only -z`
+   through the same index), gets step 0's check against home as step 1
+   left it: on disk but not tracked at that HEAD, under a file or link
+   home doesn't track, or a folder with untracked or ignored files in it
+   means nothing is kept and kennel names the file, with step 1's commits
+   taken back as below. If they don't apply, the commits from step 1 are undone
    with `git reset --keep` to the `before` ref (home was clean, and only
    kennel's own new commits go), and kennel says which file refused. If
    git refuses that reset, kennel says the commits are still there instead

@@ -509,10 +509,11 @@ pub enum KeepFailed {
     // The uncommitted changes don't apply; git's line, which names the
     // file. The commits picked before were taken back.
     Refused(String),
-    // A commit to pick adds or changes this file, which home has on disk without
-    // tracking it (an ignored .env, say): the cherry-pick would write over
-    // it without a word, and a failed keep's reset would then delete it.
-    // Nothing was kept.
+    // A commit to pick, or the uncommitted changes, would write over or
+    // delete this file, which home has on disk without tracking it (an
+    // ignored .env, say), or which sits in a folder of home's the lane makes
+    // a file: git would do it without a word, and a failed keep's reset
+    // could then delete it. Nothing was kept.
     Overwrites(String),
     // The lane merged other work in, and picking its own commits wouldn't
     // bring what the merge did; nothing was kept.
@@ -576,9 +577,9 @@ fn keep_marked(
 ) -> Result<(usize, usize), KeepFailed> {
     // Read the lane before home is touched, so nothing it does meanwhile
     // gets half in.
-    let patch = match what.changes {
+    let (patch, patched) = match what.changes {
         true => uncommitted_patch(&lane.path).map_err(KeepFailed::Git)?,
-        false => Vec::new(),
+        false => (Vec::new(), Vec::new()),
     };
     let tip = head_commit(&lane.path)
         .ok_or_else(|| KeepFailed::Git(format!("Can't read {}", lane.branch)))?;
@@ -614,6 +615,17 @@ fn keep_marked(
     }
     let mut files = 0;
     if !patch.is_empty() {
+        // `git apply` refuses to add a file that is there already, but
+        // changes or deletes one whatever is on disk, tracked or not. So
+        // every file the patch touches is checked against home as the
+        // picks left it.
+        let found = match listed(&patched) {
+            Err(odd) => Some(odd),
+            Ok(names) => endangered(home, &names).map_err(KeepFailed::Git)?,
+        };
+        if let Some(file) = found {
+            return Err(put_back(home, before_sha, KeepFailed::Overwrites(file)));
+        }
         files = patch_files(&patch);
         let applied = apply(home, &patch, true).and_then(|()| apply(home, &patch, false));
         if let Err(said) = applied {
@@ -649,13 +661,11 @@ pub fn picks(home: &Path, base: &str, tip: &str) -> Result<Vec<String>, String> 
 }
 
 // The first file one of `picks` writes (adds, changes or renames to) that
-// home has on disk but doesn't track, or that sits under a file or link
-// home doesn't track: git refuses to write over an untracked file, but
-// writes over an ignored one as if it were not there. A changed one counts
-// too: when home has stopped tracking a file the lane changed, the
-// cherry-pick stops on a modify/delete conflict after it has written the
-// lane's copy over yours, and the abort then deletes it. A name that
-// isn't UTF-8 can't be looked for, so it counts as there.
+// a cherry-pick would write over or delete without a word, as
+// `endangered` says. A changed one counts too: when home has stopped
+// tracking a file the lane changed, the cherry-pick stops on a
+// modify/delete conflict after it has written the lane's copy over yours,
+// and the abort then deletes it.
 fn overwrites(home: &Path, picks: &[String]) -> Result<Option<String>, String> {
     if picks.is_empty() {
         return Ok(None);
@@ -673,16 +683,49 @@ fn overwrites(home: &Path, picks: &[String]) -> Result<Option<String>, String> {
     args.extend(picks.iter().map(String::as_str));
     args.push("--");
     let out = read(home, &args)?;
-    let mut there: Vec<String> = Vec::new();
+    match listed(&out) {
+        Err(odd) => Ok(Some(odd)),
+        Ok(names) => endangered(home, &names),
+    }
+}
+
+// The names in git's -z list of paths, each once. A name that isn't UTF-8
+// can't be looked for on disk, so it comes back as the error, to count as
+// there.
+fn listed(out: &[u8]) -> Result<Vec<String>, String> {
+    let mut names: Vec<String> = Vec::new();
     for raw in out.split(|&b| b == 0) {
-        // Each commit's list starts on a line of its own.
+        // `log`'s list for each commit starts on a line of its own.
         let raw = raw.strip_prefix(b"\n").unwrap_or(raw);
         if raw.is_empty() {
             continue;
         }
         let Ok(name) = std::str::from_utf8(raw) else {
-            return Ok(Some(String::from_utf8_lossy(raw).into_owned()));
+            return Err(String::from_utf8_lossy(raw).into_owned());
         };
+        if !names.iter().any(|n| n == name) {
+            names.push(name.to_string());
+        }
+    }
+    Ok(names)
+}
+
+// The first of `names` (paths from the checkout's top, with /) that git
+// would write over or delete in home without a word: one home has on disk
+// but doesn't track at HEAD, or that sits under a file or link home doesn't
+// track (git refuses to write over an untracked file only when it adds it,
+// and over an ignored one never), or, where home has a folder, the first
+// untracked or ignored file in it, which making that path a file would
+// delete.
+fn endangered(home: &Path, names: &[String]) -> Result<Option<String>, String> {
+    let mut there: Vec<String> = Vec::new();
+    for name in names {
+        if fs::symlink_metadata(home.join(name)).is_ok_and(|m| m.is_dir()) {
+            if let Some(file) = untracked_in(home, name)? {
+                return Ok(Some(file));
+            }
+            continue;
+        }
         if let Some(found) = on_disk(home, name)
             && !there.contains(&found)
         {
@@ -692,8 +735,8 @@ fn overwrites(home: &Path, picks: &[String]) -> Result<Option<String>, String> {
     if there.is_empty() {
         return Ok(None);
     }
-    // Of those, the ones home's HEAD has are tracked: the cherry-pick
-    // merges with them, or stops, as with any other file.
+    // Of those, the ones home's HEAD has are tracked: git merges with them,
+    // or stops, as with any other file.
     let mut ls = git::git(home);
     ls.env("GIT_LITERAL_PATHSPECS", "1")
         .args(["ls-tree", "-z", "--name-only", "HEAD", "--"])
@@ -703,6 +746,28 @@ fn overwrites(home: &Path, picks: &[String]) -> Result<Option<String>, String> {
     Ok(there
         .into_iter()
         .find(|name| !tracked.contains(&name.as_bytes())))
+}
+
+// The first file or folder in home's `folder` that home doesn't track,
+// ignored ones too. A folder that is all untracked comes back whole, and an
+// empty one not at all, as nothing would be lost with it.
+fn untracked_in(home: &Path, folder: &str) -> Result<Option<String>, String> {
+    let mut ls = git::git(home);
+    ls.env("GIT_LITERAL_PATHSPECS", "1")
+        .args([
+            "ls-files",
+            "-z",
+            "--others",
+            "--directory",
+            "--no-empty-directory",
+            "--",
+        ])
+        .arg(format!("{folder}/"));
+    let out = output(ls)?;
+    Ok(out
+        .split(|&b| b == 0)
+        .find(|raw| !raw.is_empty())
+        .map(|raw| String::from_utf8_lossy(raw).into_owned()))
 }
 
 // `name` (a path from the checkout's top, with /) if home has something
@@ -773,9 +838,10 @@ fn stopped_on(home: &Path) -> Option<String> {
 }
 
 // The lane's uncommitted changes against its own HEAD as one binary patch,
-// untracked files that aren't ignored included. Read through an index of
-// kennel's own, so the lane's index and files stay as they are.
-fn uncommitted_patch(lane: &Path) -> Result<Vec<u8>, String> {
+// untracked files that aren't ignored included, and git's -z list of the
+// paths it touches, deletes too. Read through an index of kennel's own, so
+// the lane's index and files stay as they are.
+fn uncommitted_patch(lane: &Path) -> Result<(Vec<u8>, Vec<u8>), String> {
     let scratch = tempfile_path(lane)?;
     let index = scratch.join("index");
     let with_index = |args: &[&str]| -> Result<Vec<u8>, String> {
@@ -786,7 +852,16 @@ fn uncommitted_patch(lane: &Path) -> Result<Vec<u8>, String> {
     let result = (|| {
         with_index(&["read-tree", "HEAD"])?;
         with_index(&["add", "-A", "--", "."])?;
-        with_index(&["diff", "--cached", "--binary", "--no-renames", "HEAD"])
+        let patch = with_index(&["diff", "--cached", "--binary", "--no-renames", "HEAD"])?;
+        let names = with_index(&[
+            "diff",
+            "--cached",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "HEAD",
+        ])?;
+        Ok((patch, names))
     })();
     let _ = fs::remove_dir_all(&scratch);
     result

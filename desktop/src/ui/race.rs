@@ -416,7 +416,7 @@ pub fn keep_failed_words(failed: &KeepFailed, at: &str, branch: &str) -> String 
             format!("Its uncommitted changes don't apply: {said}. {UNCHANGED}")
         }
         KeepFailed::Overwrites(file) => format!(
-            "One of its commits writes {file}, which your checkout already has untracked or ignored. Move yours away first. {UNCHANGED}"
+            "Keeping it would write over or delete {file}, which your checkout has without tracking it. Move yours away first. {UNCHANGED}"
         ),
         KeepFailed::Merged => format!(
             "It merged other work in, which picking its commits can't bring. Merge {branch} yourself. {UNCHANGED}"
