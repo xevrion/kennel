@@ -901,3 +901,6 @@ The first release. Everything below is new.
 - Waking a claude tab looks through `~/.claude/projects` for its transcript once, not
   several times: where each transcript was found is remembered while kennel runs and
   checked first, and one that has gone from there is looked for again.
+- Reopening a closed codex tab no longer reads through all of `~/.codex/sessions` while the
+  window waits: its account is found from the day folders its session id names, and a
+  session only a full search finds is looked for when the tab wakes, off the window's thread.

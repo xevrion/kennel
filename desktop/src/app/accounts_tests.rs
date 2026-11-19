@@ -1282,3 +1282,25 @@ fn a_codex_rollout_on_its_day_wakes_the_tab_with_no_walk() {
     assert_eq!(w.k.rollout_to_find(index, false), None);
     assert_eq!(w.k.launch(index, false).unwrap().args, ["resume", V7]);
 }
+
+// Reopened with ctrl+shift+t, a codex tab whose rollout is in its day folder
+// under the account it last ran on goes to that account, looked up with no
+// walk of sessions/ (has_session).
+#[test]
+fn a_reopened_codex_tab_finds_its_account_without_walking() {
+    let mut w = world();
+    let cwd = w.cwd.clone();
+    w.k.switch_workspace(0);
+    let old = w.home.join(".codex-old");
+    rollout(&old, "2026/01/02", V7);
+    let index = codex(&mut w.k, &cwd, V7, Some(old.clone()));
+    let closed = w.k.tabs.remove(index).spec;
+    w.k.active = 0;
+    closed::remember(&mut w.k.closed, Closed::new(closed, None));
+    let Some(Reopened::Added(index)) = w.k.reopen(0) else {
+        panic!("not reopened");
+    };
+    assert_eq!(w.k.tabs[index].spec.account, Some(old.clone()));
+    assert_eq!(w.k.rollout_to_find(index, false), None);
+    assert_eq!(w.k.launch(index, false).unwrap().args, ["resume", V7]);
+}

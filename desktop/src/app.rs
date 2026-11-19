@@ -579,11 +579,15 @@ pub enum SpaceMove {
     Alone(Vec<u64>),
 }
 
-// Whether the account `roots` holds the session `id` of `provider`.
-fn has_session(roots: &Roots, provider: Provider, id: &str) -> bool {
+// Whether the account `roots` holds the session `id` of `provider`, as far
+// as can be told without walking a whole codex sessions/ folder, which
+// would stall the window (Rollouts::has). A rollout only a walk finds is
+// left to the wake, which walks off the UI thread and fails the tab with
+// the way to its account.
+fn has_session(rollouts: &Rollouts, roots: &Roots, provider: Provider, id: &str) -> bool {
     match provider {
         Provider::Claude => launch::claude_transcript(roots, id).is_some(),
-        Provider::Codex => sessions::find(roots, provider, id).is_some(),
+        Provider::Codex => rollouts.has(&roots.codex, id) == Some(true),
         Provider::Shell => false,
     }
 }
@@ -2540,11 +2544,11 @@ impl Kennel {
             },
         });
         if let (true, Some(id)) = (agent, tab.session.clone())
-            && !has_session(&at, tab.provider, &id)
+            && !has_session(&self.rollouts, &at, tab.provider, &id)
             && let Some(dir) = (self.accounts().into_iter())
                 .map(|r| r.at(&tab.cwd))
                 .chain(last)
-                .find(|r| has_session(r, tab.provider, &id))
+                .find(|r| has_session(&self.rollouts, r, tab.provider, &id))
                 .and_then(|r| r.dir(tab.provider).map(Path::to_path_buf))
         {
             let opening = self.place_for_dir(tab.provider, &dir, tab.folder.clone());
