@@ -917,3 +917,6 @@ The first release. Everything below is new.
 - Pressing tab in the new tab dialog's folder field never freezes the dialog: the folder is
   read off the window's thread, and only names that match are looked at, so a big folder,
   a network mount or a disk asleep no longer holds it up. A link to a folder still completes.
+- Opening the settings no longer waits while kennel looks for editors: PATH is searched once,
+  off the window's thread, and the editor field's chips and suggestion appear as soon as it
+  is done.

@@ -215,16 +215,47 @@ pub fn folder_plan(
 
 // What the settings field shows when it is empty: the command kennel picked
 // on its own, placeholders and all, or None when there is none.
-pub fn detected() -> Option<String> {
+fn detected(on_path: impl Fn(&str) -> bool, apps: &[EditorApp]) -> Option<String> {
     let var = |key: &str| std::env::var(key).ok();
     let template = template(
         "",
         var("VISUAL").as_deref(),
         var("EDITOR").as_deref(),
         on_path,
-        installed(),
+        apps,
     )?;
     Some(typed(&template.words))
+}
+
+// What the editor setting shows: the command kennel would pick on its own
+// (detected) and the editors to pick from (choices).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    pub detected: Option<String>,
+    pub choices: Vec<Choice>,
+}
+
+// Looked for afresh each time the settings open, off the UI thread, since
+// it searches PATH for every editor kennel knows: once each, not once for
+// the placeholder and again for the chips.
+pub fn found_here() -> Found {
+    found(on_path, &platform::files::editor_apps())
+}
+
+fn found(on_path: impl Fn(&str) -> bool, apps: &[EditorApp]) -> Found {
+    let known = |p: &str| WINDOWED.contains(&p) || IN_TERMINAL.contains(&p);
+    let there: Vec<&str> = (WINDOWED.into_iter().chain(IN_TERMINAL))
+        .filter(|p| on_path(p))
+        .collect();
+    // $VISUAL or $EDITOR can name one kennel doesn't know.
+    let here = |p: &str| match known(p) {
+        true => there.contains(&p),
+        false => on_path(p),
+    };
+    Found {
+        detected: detected(here, apps),
+        choices: choices(here, apps),
+    }
 }
 
 // The words as one line the settings field takes back: quoted where a
@@ -438,11 +469,6 @@ pub fn folder_plan_here(setting: &str, folder: &Path) -> Plan {
         installed(),
         folder,
     )
-}
-
-// The editors to pick from in the settings, looked for afresh.
-pub fn choices_here() -> Vec<Choice> {
-    choices(on_path, &platform::files::editor_apps())
 }
 
 // Starts a windowed editor in `cwd` and leaves it running; a thread waits
@@ -683,6 +709,40 @@ mod tests {
         // Picked in the settings, the app's command says its name too.
         let typed = "'/Applications/Zed.app/Contents/MacOS/cli' {file}:{line}:{col}";
         assert_eq!(plan(typed, None, None, |_| false, &[], &p).name, "Zed");
+    }
+
+    // The settings' placeholder and chips come from one search of PATH,
+    // each known editor looked for once, and say what each would alone.
+    #[test]
+    fn the_settings_look_for_each_editor_once() {
+        let apps = [zed_app()];
+        let asked = std::cell::RefCell::new(Vec::<String>::new());
+        let on_path = |n: &str| {
+            asked.borrow_mut().push(n.to_string());
+            ["vim", "code"].contains(&n)
+        };
+        let found = found(on_path, &apps);
+        // Only the known ones: $VISUAL or $EDITOR may name another.
+        let asked: Vec<String> = (asked.into_inner().into_iter())
+            .filter(|n| WINDOWED.contains(&n.as_str()) || IN_TERMINAL.contains(&n.as_str()))
+            .collect();
+        let mut once = asked.clone();
+        once.sort();
+        once.dedup();
+        assert_eq!(asked.len(), once.len(), "{asked:?}");
+        let alone = |n: &str| ["vim", "code"].contains(&n);
+        assert_eq!(found.choices, choices(alone, &apps));
+        // $VISUAL and $EDITOR are the environment's, so only compare.
+        let var = |key: &str| std::env::var(key).ok();
+        let alone_detected = template(
+            "",
+            var("VISUAL").as_deref(),
+            var("EDITOR").as_deref(),
+            alone,
+            &apps,
+        )
+        .map(|t| typed(&t.words));
+        assert_eq!(found.detected, alone_detected);
     }
 
     #[test]
