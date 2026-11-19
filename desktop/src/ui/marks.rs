@@ -37,7 +37,7 @@ impl Shape {
     pub fn of(tab: &Tab) -> Shape {
         match &tab.status {
             Status::Holding { .. } => Shape::Starting,
-            Status::Running(run) if !run.started => Shape::Starting,
+            Status::Running(run) if run.starting() => Shape::Starting,
             Status::Running(_) => match tab.activity {
                 Activity::Idle => Shape::Running,
                 Activity::Working => Shape::Working,

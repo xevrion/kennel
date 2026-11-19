@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use futures_lite::StreamExt;
 use gpui_kit::*;
@@ -18,6 +18,7 @@ use kennel::text::fit;
 
 use super::menu::Menu;
 use super::pane::HOLD_SAYS;
+use super::style::{AGENT_STARTING_GRACE, STARTING_GRACE};
 use super::theme;
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
@@ -218,6 +219,32 @@ impl Workspace {
         }
     }
 
+    // A program still silent after its grace stops showing as starting.
+    // Once, not a timer that ticks; a run that has printed, or been
+    // replaced by another, is left alone.
+    fn quiet_later(
+        &mut self,
+        id: u64,
+        view: EntityId,
+        grace: Duration,
+        cx: &mut Context<Workspace>,
+    ) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(grace).await;
+            let _ = this.update(cx, |this, cx| {
+                let tab = this.kennel.by_id_mut(id);
+                if let Some(Status::Running(run)) = tab.map(|t| &mut t.status)
+                    && run.view.entity_id() == view
+                    && !run.started
+                {
+                    run.quiet = true;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     // A copy that takes more than a moment: the pane then says what the
     // tab waits for. Once, not a timer that ticks.
     fn say_holding_later(&mut self, cx: &mut Context<Workspace>) {
@@ -272,7 +299,10 @@ impl Workspace {
                     this.on_terminal(id, event, cx);
                 });
                 let pid = view.read(cx).pid();
+                let grace = starting_grace(tab.spec.provider, tab.spec.agent.as_deref());
+                let entity = view.entity_id();
                 tab.launched(Run::new(view, events), pid, Instant::now());
+                self.quiet_later(id, entity, grace, cx);
                 if let Some(screen) = held {
                     self.hold_screen(id, screen, cx);
                 }
@@ -1159,6 +1189,16 @@ pub(super) fn put_to_sleep(tab: &mut Tab, queue: &mut Queue) -> bool {
     true
 }
 
+// How long a tab's program may print nothing before it counts as one that
+// starts in silence: claude and codex themselves get longer.
+fn starting_grace(provider: Provider, agent: Option<&str>) -> Duration {
+    let own = matches!(provider, Provider::Claude | Provider::Codex) && agent.is_none();
+    match own {
+        true => AGENT_STARTING_GRACE,
+        false => STARTING_GRACE,
+    }
+}
+
 // Whether a tab waiting for its copy offers "Start now" yet: only after it
 // has waited HOLD_SAYS (render_holding in pane.rs, and start_now).
 pub(super) fn offers_start_now(status: &Status, now: Instant) -> bool {
@@ -1307,8 +1347,22 @@ mod tests {
     use super::{
         HOLD_SAYS, HeldKey, Status, WakeKey, held_key, offers_start_now, put_to_sleep, tab_in_sight,
     };
-    use super::{open_program, opened};
+    use super::{open_program, opened, starting_grace};
     use crate::doorbell::Open;
+    use crate::ui::style::{AGENT_STARTING_GRACE, STARTING_GRACE};
+
+    #[test]
+    fn a_silent_program_stops_showing_as_starting_sooner_than_claude_or_codex() {
+        assert_eq!(starting_grace(Provider::Claude, None), AGENT_STARTING_GRACE);
+        assert_eq!(starting_grace(Provider::Codex, None), AGENT_STARTING_GRACE);
+        assert_eq!(starting_grace(Provider::Shell, None), STARTING_GRACE);
+        // Another agent CLI in a claude tab is not claude.
+        assert_eq!(
+            starting_grace(Provider::Claude, Some("opencode")),
+            STARTING_GRACE
+        );
+        assert!(STARTING_GRACE < AGENT_STARTING_GRACE);
+    }
 
     use std::path::Path;
 

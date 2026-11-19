@@ -25,7 +25,7 @@ use super::tab_row::Renaming;
 use super::theme::{self, Elevation, MONO_12, Tokens, UI_12};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{LIST, Quit};
-use crate::app::{AccountChange, Confirm};
+use crate::app::{AccountChange, Confirm, Tab};
 use crate::assets;
 use crate::keys;
 use kennel::folders::{self, FolderAt, Group, Slot, Top};
@@ -314,8 +314,11 @@ impl SidebarState {
         }
     }
 
-    pub fn resize_to(&mut self, width: f32) {
-        self.width = width.clamp(MIN_WIDTH, MAX_WIDTH).round();
+    // `most` is the room the window leaves, when it leaves less than
+    // MAX_WIDTH; never below MIN_WIDTH.
+    pub fn resize_to(&mut self, width: f32, most: Option<f32>) {
+        let most = most.map_or(MAX_WIDTH, |m| m.min(MAX_WIDTH)).max(MIN_WIDTH);
+        self.width = width.clamp(MIN_WIDTH, most).round();
     }
 
     // A drag released outside the list never reaches its drop handler.
@@ -334,6 +337,17 @@ impl SidebarState {
     pub fn cancel_drag(&mut self, window: &mut Window, cx: &mut App) -> bool {
         self.spring = None;
         self.drag.take().is_some() && cx.stop_active_drag(window)
+    }
+
+    // The visible part of the list, in the list's own coordinates, and
+    // `margin` viewports more on each side. None until it is laid out.
+    pub(super) fn view(&self, margin: f32) -> Option<(Pixels, Pixels)> {
+        let height = self.scroll.bounds().size.height;
+        if height <= px(0.) {
+            return None;
+        }
+        let top = -self.scroll.offset().y;
+        Some((top - height * margin, top + height * (1. + margin)))
     }
 
     // Rows hidden above and below the visible part of the list, as their
@@ -396,7 +410,35 @@ impl SidebarState {
     }
 }
 
+// Whether a row from `span.0` to `span.1` reaches into `view`.
+fn overlaps(span: (Pixels, Pixels), view: (Pixels, Pixels)) -> bool {
+    span.1 > view.0 && span.0 < view.1
+}
+
 impl Workspace {
+    // Whether a spinning mark is in the visible part of the sidebar: a
+    // tab's row, or a folded folder's header standing for its tabs. Before
+    // the list is laid out, any of the workspace's tabs counts.
+    pub(super) fn spins_in_sidebar(&self, spins: impl Fn(&Tab) -> bool) -> bool {
+        let k = &self.kennel;
+        let any = (0..k.tabs.len())
+            .filter(|&i| k.space_of(i) == k.space)
+            .any(|i| spins(&k.tabs[i]));
+        let Some(view) = self.sidebar.view(0.).filter(|_| any) else {
+            return any;
+        };
+        self.rows()
+            .iter()
+            .filter(|p| overlaps((p.top, p.bottom()), view))
+            .any(|p| match p.row {
+                Row::Tab(i) => spins(&k.tabs[i]),
+                Row::Folder(f) => {
+                    let folder = &k.folders[f];
+                    folder.collapsed && k.in_tree(&folder.id).any(&spins)
+                }
+            })
+    }
+
     // The list from top to bottom, as folders::outline lays it out: the
     // pinned tabs, then the folders and the tabs in no folder in their
     // order, each folder's header with its tabs and then the folders inside
@@ -1605,8 +1647,22 @@ mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
         DEFAULT_WIDTH, HEADER_BUTTON, HeaderFit, HeaderRoom, LIGHTS_SHRINK, MAX_WIDTH, MIN_WIDTH,
-        S6, count_room, header_fit, in_window, px, start_room, word_room,
+        S6, count_room, header_fit, in_window, overlaps, px, start_room, word_room,
     };
+
+    #[test]
+    fn a_row_is_built_only_when_it_reaches_into_view() {
+        let view = (px(100.), px(300.));
+        let row = |top: f32| (px(top), px(top + 32.));
+        assert!(overlaps(row(150.), view));
+        // Cut by either edge, it still shows a part.
+        assert!(overlaps(row(80.), view));
+        assert!(overlaps(row(290.), view));
+        // Touching an edge shows nothing of it.
+        assert!(!overlaps(row(68.), view));
+        assert!(!overlaps(row(300.), view));
+        assert!(!overlaps(row(1000.), view));
+    }
     use crate::prefs::INTERFACE_SIZES;
     use crate::ui::inbox::inbox_button_width;
 

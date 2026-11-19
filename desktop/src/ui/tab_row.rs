@@ -10,7 +10,7 @@ use gpui_kit::*;
 use kennel::folders::AccountLabel;
 use kennel::git::Head;
 use kennel::paths::tilde;
-use kennel::text::{fit, short_path};
+use kennel::text::{columns, fit, short_path};
 
 use super::controls::{
     TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, accent_bar, action_tooltip, badge, bare_input,
@@ -29,7 +29,7 @@ use super::style::{
     H_TAB_ROW, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type, TypeExt, stroke,
     text_width,
 };
-use super::theme::{self, Elevation, MONO_12, Tokens, UI_13};
+use super::theme::{self, Elevation, MONO_11, MONO_12, Tokens, UI_12, UI_13};
 use super::watch::{WATCH_MARK, watch_mark};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
@@ -468,7 +468,7 @@ impl Workspace {
         let account = self.kennel.tab_account(tab).filter(|a| !a.own);
         let account_chars = account
             .as_ref()
-            .map_or(0, |a| a.name.chars().count().min(ACCOUNT_CHARS));
+            .map_or(0, |a| columns(&a.name).min(ACCOUNT_CHARS));
         let account = account.filter(|_| line_chars >= account_chars + BRANCH_EXTRA + MIN_PATH);
         let line_chars = match account {
             Some(_) => line_chars - account_chars - BRANCH_EXTRA,
@@ -500,7 +500,7 @@ impl Workspace {
             let usual = matches!(place.head, Head::Branch(_)) && USUAL.contains(&label);
             (place.worktree.is_some() || !usual).then_some(label)
         });
-        let branch_len = branch.map_or(0, |b| b.chars().count());
+        let branch_len = branch.map_or(0, columns);
         let (branch_chars, path_chars) = split_line(line_chars, branch_len);
         let branch = branch.map(|name| {
             div()
@@ -850,12 +850,29 @@ impl Workspace {
         } else {
             FontWeight::MEDIUM
         };
+        // A race folder says how far its lanes are, as "2 of 3 done".
+        let race = self.kennel.race_tally(&folder.id).filter(|_| !highlight);
+        // The full name shows in a tooltip when it is likely cut short; not
+        // on the copy a drag lifts, nor while something is dragged over.
+        let room = folder_name_room(
+            self.sidebar.width,
+            indent,
+            &tabs.len().to_string(),
+            summary.is_some(),
+            race.as_deref(),
+        );
+        let clipped = !lifted && !highlight && name_clipped(&folder.name, UI_12, px(room));
         let name = match self.renaming(&Renaming::Folder(id.clone())) {
             Some(input) => rename_input(input, Type::Small, weight, &t),
             None => div()
+                .id(("folder-name", index))
                 .flex_1()
                 .min_w_0()
                 .truncate()
+                .when(clipped, |el| {
+                    el.tooltip(tooltip(folder.name.clone(), None))
+                        .tooltip_show_delay(TOOLTIP_DELAY)
+                })
                 .typ(Type::Small)
                 .font_weight(weight)
                 .text_color(if unseen {
@@ -875,8 +892,6 @@ impl Workspace {
                     .reduce(f32::max)
             })
             .flatten();
-        // A race folder says how far its lanes are, as "2 of 3 done".
-        let race = self.kennel.race_tally(&folder.id).filter(|_| !highlight);
         // Opaque, so tabs unfolding from under the header stay hidden.
         let fill = if highlight {
             t.bg_chrome.blend(t.accent_soft)
@@ -1006,15 +1021,39 @@ fn name_weight(tab: &Tab) -> FontWeight {
 
 // Whether a name likely draws wider than `room`, so its row offers the
 // full name in a tooltip: CJK and emoji count twice (text_width).
-fn name_clipped(name: &str, room: Pixels) -> bool {
-    px(text_width(name, UI_13)) > room
+fn name_clipped(name: &str, avg: f32, room: Pixels) -> bool {
+    px(text_width(name, avg)) > room
+}
+
+// The room a folder header leaves its name, in design px: the list's and
+// the header's padding, its nesting, the chevron, the count badge and,
+// when they show, the folded status mark and a race's tally.
+fn folder_name_room(
+    sidebar: f32,
+    indent: f32,
+    count: &str,
+    summary: bool,
+    race: Option<&str>,
+) -> f32 {
+    let badge = MONO_11 * count.len() as f32 + 2. * S6;
+    let summary = if summary { marks::GLYPH + S8 } else { 0. };
+    let race = race.map_or(0., |tally| text_width(tally, UI_12) + S8);
+    sidebar
+        - LIST_LEFT
+        - LIST_RIGHT
+        - indent
+        - (ROW_X + S6)
+        - (marks::GLYPH + S8)
+        - (badge + S8)
+        - summary
+        - race
 }
 
 // The full name shows in a tooltip, but only for names likely cut short.
 fn name_label(tab: &Tab, color: Hsla, room: Pixels, marked: bool) -> AnyElement {
     let weight = name_weight(tab);
     let name = tab.name();
-    let clipped = name_clipped(&name, room);
+    let clipped = name_clipped(&name, UI_13, room);
     div()
         .id(("row-name", tab.id))
         // A pinned or watched tab's marks follow the name and take the rest.
@@ -1063,8 +1102,34 @@ pub(super) fn rename_input(
 
 #[cfg(test)]
 mod tests {
-    use super::{name_clipped, split_line};
+    use super::{ACCOUNT_CHARS, UI_12, UI_13, folder_name_room, name_clipped, split_line};
+
+    // A nested folder in a narrow sidebar, with a race's tally, leaves its
+    // name little room: two long names that differ only at the end offer
+    // their full names.
+    #[test]
+    fn a_folder_name_cut_short_offers_its_full_name() {
+        let wide = folder_name_room(420., 0., "3", false, None);
+        let narrow = folder_name_room(200., 12., "12", true, Some("2 of 3 done"));
+        assert!(narrow < wide);
+        let name = "client-acme-backend-v2";
+        assert!(!name_clipped(name, UI_12, px(wide)));
+        assert!(name_clipped(name, UI_12, px(narrow)));
+    }
     use crate::ui::style::px;
+    use kennel::text::{columns, fit};
+
+    // The row's budget for an account or a branch is in the columns fit
+    // cuts in: a 6 character Japanese account takes 12 and comes back whole.
+    #[test]
+    fn a_cjk_account_or_branch_is_budgeted_in_columns() {
+        let name = "日本語のタブ";
+        let budget = columns(name).min(ACCOUNT_CHARS);
+        assert_eq!(budget, 12);
+        assert_eq!(fit(name, budget), name);
+        let (branch, _) = split_line(40, columns("機能/ログイン"));
+        assert_eq!(fit("機能/ログイン", branch), "機能/ログイン");
+    }
 
     // A row 100 px wide holds about 14 latin letters at 13 px but only 7
     // CJK ones, drawn twice as wide: an 8 character Japanese name is cut
@@ -1072,11 +1137,11 @@ mod tests {
     #[test]
     fn a_cjk_or_emoji_name_cut_short_offers_its_full_name() {
         let room = px(100.);
-        assert!(!name_clipped("api-refactors", room));
-        assert!(name_clipped("api-refactors-two", room));
-        assert!(name_clipped("日本語のタブ名前", room));
-        assert!(!name_clipped("日本語のタブ", room));
-        assert!(name_clipped("🚀🚀🚀🚀🚀🚀🚀🚀", room));
+        assert!(!name_clipped("api-refactors", UI_13, room));
+        assert!(name_clipped("api-refactors-two", UI_13, room));
+        assert!(name_clipped("日本語のタブ名前", UI_13, room));
+        assert!(!name_clipped("日本語のタブ", UI_13, room));
+        assert!(name_clipped("🚀🚀🚀🚀🚀🚀🚀🚀", UI_13, room));
     }
 
     #[test]

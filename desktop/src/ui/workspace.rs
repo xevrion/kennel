@@ -41,7 +41,7 @@ use super::settings::SettingsPage;
 use super::sidebar::{DragTab, FOOTER, ResizeSidebar, SidebarState};
 use super::snooze::Reminder;
 use super::style::px;
-use super::style::{Type, TypeExt, design, hairline};
+use super::style::{MIN_PANE, Type, TypeExt, design, hairline};
 use super::switcher::Switcher;
 use super::tab_row::Rename;
 use super::tabs::WakeKey;
@@ -66,7 +66,8 @@ use crate::prefs::Prefs;
 use crate::undo::Keeper;
 use crate::writes;
 
-// Below this window width the sidebar hides itself unless alt+s forces it back.
+// Below this window width, or when the pane would be narrower than MIN_PANE
+// beside it, the sidebar hides itself unless alt+s forces it back.
 const AUTO_SIDEBAR: f32 = 720.;
 // The toast stack's width, unless the docked sidebar is narrower.
 const TOASTS_WIDTH: f32 = 320.;
@@ -834,8 +835,7 @@ impl Workspace {
                 None => SidebarMode::Hidden,
             };
         }
-        let wide = window.viewport_size().width >= px(AUTO_SIDEBAR);
-        if wide {
+        if docks(design(window.viewport_size().width), self.sidebar.width) {
             SidebarMode::Docked
         } else {
             SidebarMode::Floating
@@ -844,7 +844,7 @@ impl Workspace {
 
     // Hidden by alt+s, or by a narrow window when nothing pinned it.
     fn sidebar_hidden(&self, window: &Window) -> bool {
-        let wide = window.viewport_size().width >= px(AUTO_SIDEBAR);
+        let wide = docks(design(window.viewport_size().width), self.sidebar.width);
         matches!(
             (self.sidebar.pinned, wide),
             (Some(false), _) | (None, false)
@@ -1249,9 +1249,14 @@ impl Render for Workspace {
             .typ(Type::Body)
             .text_color(t.text_primary)
             .on_drag_move(
-                cx.listener(|this, e: &DragMoveEvent<ResizeSidebar>, _, cx| {
+                cx.listener(|this, e: &DragMoveEvent<ResizeSidebar>, window, cx| {
+                    // Docked, it stops where the pane would get too narrow,
+                    // instead of jumping out of the window mid-drag.
+                    let docked = this.sidebar_mode(window) == SidebarMode::Docked;
+                    let room = (design(window.viewport_size().width) - MIN_PANE - 1.).floor();
+                    let most = docked.then_some(room);
                     this.sidebar
-                        .resize_to(design(e.event.position.x - e.bounds.left()));
+                        .resize_to(design(e.event.position.x - e.bounds.left()), most);
                     cx.notify();
                 }),
             )
@@ -1406,9 +1411,12 @@ impl Workspace {
             Some(Overlay::Switcher(_) | Overlay::Picker(_) | Overlay::Library(_))
         );
         let k = &self.kennel;
-        let listed_spins = (0..k.tabs.len())
-            .filter(|&i| every || k.space_of(i) == k.space)
-            .any(|i| spins(&k.tabs[i]));
+        // The sidebar counts only the rows scrolled into sight, so a long
+        // list with its busy tabs out of view rests.
+        let listed_spins = match every {
+            true => k.tabs.iter().any(spins),
+            false => mode != SidebarMode::Hidden && self.spins_in_sidebar(spins),
+        };
         let listed = mode != SidebarMode::Hidden || every;
         // Every tab you can see, in each pane of a split that is drawn.
         let on_screen = self.kennel.tabs_in_sight();
@@ -1668,10 +1676,25 @@ impl Workspace {
     }
 }
 
+// Docks only when the window is wide and the pane still keeps MIN_PANE
+// beside the sidebar (and its hairline), in design pixels.
+fn docks(window: f32, sidebar: f32) -> bool {
+    window >= AUTO_SIDEBAR && window - sidebar - 1. >= MIN_PANE
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::headless::Headless;
-    use super::window_title;
+    use super::{docks, window_title};
+
+    #[test]
+    fn the_sidebar_docks_only_while_the_pane_keeps_its_room() {
+        assert!(!docks(760., 420.));
+        assert!(docks(760., 264.));
+        assert!(docks(720., 200.));
+        assert!(!docks(719., 200.));
+        assert!(docks(1200., 420.));
+    }
 
     // A tab starting wants its spinner turning, until reduced motion asks
     // for stillness: then the glyph holds and no timer redraws the window.

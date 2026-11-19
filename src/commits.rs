@@ -138,6 +138,8 @@ pub enum Problem {
     Locked,
     // A message hook refused a commit's message, or left it empty.
     Hook(Refused),
+    // Git isn't there to run, or is macOS's stand-in for it: what to do.
+    NoGit(String),
     Stopped,
     Git(String),
 }
@@ -230,6 +232,7 @@ impl Problem {
             Problem::Hook(r) => r.message(),
             Problem::Stopped => "stopped before the sessions were all read".into(),
             Problem::Git(err) => format!("Git said: {err}"),
+            Problem::NoGit(what) => what.clone(),
         }
     }
 }
@@ -887,7 +890,7 @@ fn finished(
             .stdout(Stdio::piped());
         let out = call
             .output()
-            .map_err(|e| Problem::Git(format!("could not run Git: {e}")))?;
+            .map_err(|e| Problem::NoGit(git::not_started(&e)))?;
         if !out.status.success() {
             // `git hook run` sends what the hook prints all to stderr.
             let mut said = String::from_utf8_lossy(&out.stderr).into_owned();
@@ -1592,6 +1595,15 @@ fn current(path: &Path) -> Option<u64> {
     fs::read(path).ok().map(|b| hash(&b))
 }
 
+// What git said when it failed, or that it is the stand-in for one that
+// isn't installed.
+fn git_failed(err: &str) -> Problem {
+    match git::missing(err) {
+        Some(missing) => Problem::NoGit(missing.into()),
+        None => Problem::Git(git::message(err)),
+    }
+}
+
 // Runs git in `top`, with `index` as its index file when given, and gives
 // back what it printed.
 fn run(
@@ -1601,11 +1613,7 @@ fn run(
     input: Option<&[u8]>,
 ) -> Result<Vec<u8>, Problem> {
     let (ok, out, err) = status(top, index, args, input)?;
-    if ok {
-        Ok(out)
-    } else {
-        Err(Problem::Git(git::message(&err)))
-    }
+    if ok { Ok(out) } else { Err(git_failed(&err)) }
 }
 
 fn status(
@@ -1628,7 +1636,7 @@ fn status(
     }
     let mut child = cmd
         .spawn()
-        .map_err(|e| Problem::Git(format!("could not run Git: {e}")))?;
+        .map_err(|e| Problem::NoGit(git::not_started(&e)))?;
     // The input goes in from a thread of its own while this one reads what
     // comes out: check-attr answers each path as it reads it, so with
     // thousands of paths both pipes fill and each side would wait on the
@@ -1705,7 +1713,7 @@ fn branch(top: &Path) -> Result<(String, String), Problem> {
         return Err(if err.trim().is_empty() {
             Problem::Staged
         } else {
-            Problem::Git(git::message(&err))
+            git_failed(&err)
         });
     }
     Ok((reference, head))

@@ -319,9 +319,7 @@ pub fn store_stash(dir: &Path, sha: &str, message: &str) -> Result<(), String> {
 }
 
 pub(crate) fn run(mut git: Command) -> Result<(), String> {
-    let out = git
-        .output()
-        .map_err(|e| format!("Could not run Git: {e}"))?;
+    let out = git.output().map_err(|e| not_started(&e))?;
     if out.status.success() {
         Ok(())
     } else {
@@ -329,8 +327,29 @@ pub(crate) fn run(mut git: Command) -> Result<(), String> {
     }
 }
 
+pub const NOT_INSTALLED: &str = "Git isn't installed. Install it, then try again";
+pub const NEEDS_TOOLS: &str =
+    "Git needs Apple's command line tools. Finish the install macOS opened, then try again";
+
+// Why git didn't start, in words that say what to do.
+pub(crate) fn not_started(e: &std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => NOT_INSTALLED.into(),
+        _ => format!("Couldn't start Git: {e}"),
+    }
+}
+
+// What git printed when it is the stand-in for one that isn't installed
+// (platform::git_missing), as what to do about it.
+pub(crate) fn missing(stderr: &str) -> Option<&'static str> {
+    platform::git_missing(stderr).then_some(NEEDS_TOOLS)
+}
+
 // The line that says what went wrong, without git's "fatal: " in front.
 pub(crate) fn message(stderr: &str) -> String {
+    if let Some(missing) = missing(stderr) {
+        return missing.into();
+    }
     let lines: Vec<&str> = stderr
         .lines()
         .map(str::trim)
@@ -352,6 +371,19 @@ pub(crate) fn message(stderr: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn git_missing_says_what_to_do() {
+        let gone = Command::new("kennel-test-no-such-git");
+        assert_eq!(run(gone), Err(NOT_INSTALLED.to_string()));
+        let stand_in = "xcrun: error: invalid active developer path \
+                        (/Library/Developer/CommandLineTools), missing xcrun";
+        assert_eq!(message(stand_in), NEEDS_TOOLS);
+        assert_eq!(
+            message("fatal: not a git repository"),
+            "not a git repository"
+        );
+    }
 
     #[test]
     fn head_says_branch_or_short_commit() {

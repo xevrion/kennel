@@ -527,14 +527,15 @@ mod tests {
             dir: tmp.path().into(),
         };
         assert_eq!(resume.check_from_tab(), Ok(()));
+        // The title read from the transcript has lost what it hid
+        // (sessions::clean); the tab's own name is still shown as codes.
         let found = resume.found_title().expect("the planted transcript");
-        assert!(found.contains('\u{202E}'), "{found:?}");
+        assert_eq!(found, "tidyup fdp");
         resume.title = found;
         let q = words(&k, &Asks::Session(resume.clone()), Some(api));
         assert_eq!(q.title, "“api[U+202E]gnp.exe” asks to open a session");
         assert!(
-            q.body
-                .starts_with("“tidy[U+200B]up [U+E0072][U+202E]fdp”, a claude session"),
+            q.body.starts_with("“tidyup fdp”, a claude session"),
             "{}",
             q.body
         );

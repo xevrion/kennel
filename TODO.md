@@ -1876,6 +1876,25 @@ Kept from the original PRD, so new ideas stay small:
       screen: the race diff's sideways scroll and scrollbar, the timeline's
       padding and rail, and the sidebar while scrolling fast.
 
+- [x] **Edge states, from the UX review** (2026-11-19, `ux-states`). The
+      welcome looks for claude and codex again when the window comes back
+      or the agents change (`Welcome::recheck`), and offers "Open a
+      session" only where it leads somewhere (`cards::offers_open`); a
+      program silent at start stops showing as starting after
+      STARTING_GRACE (3 s, 10 s for claude and codex) without counting as
+      started (`Run::quiet`); the sidebar's spinner counts only rows in
+      sight (`sidebar::overlaps`, `spins_in_sidebar`), with ux-speed's
+      culling building the rows; the sidebar docks only
+      while the pane keeps MIN_PANE (`workspace::docks`); empty states quote
+      at most 32 columns of the query (`controls::quoted`); workspace,
+      account and branch widths count columns (`text::columns`); session
+      titles and pasted names drop escapes, controls and hidden characters
+      (`text::shown_title`); a missing Git or the Mac's stand-in says what
+      to do (`git::not_started`, `platform::git_missing`); a cut folder name
+      has a tooltip. Not yet looked at on a real screen; the
+      sidebar's culling isn't measured with scripts/bench.sh yet, and the
+      new tab dialog still offers a worktree when no git is on PATH.
+
 - [x] **A release build without warnings** (2026-11-19). `focus_place`,
       `demo_earlier` and `undo::Ticket::detached`, which only the
       KENNEL_DEMO steps and tests call, are compiled only in debug and test
@@ -2421,7 +2440,8 @@ Kept from the original PRD, so new ideas stay small:
       third review: a click is heard by the window itself
       (`confirm::every_press`), since the scrim keeps it from the
       workspace's root; a joiner or variation selector inside an emoji
-      passes (`doorbell::Run`); a double quote in a quoted name shows as
+      passes (`text::HiddenRun`, in the core library since session titles
+      use it too); a double quote in a quoted name shows as
       its code (`doorbell::quoted`). Tested on a Mac: unit tests of judge
       and the wire, a gpui test window clicking a held question through
       its scrim, the requests end to end through the real socket, and the

@@ -144,6 +144,9 @@ pub const W_DIALOG: f32 = 480.;
 pub const W_PALETTE: f32 = 640.;
 pub const W_SHEET: f32 = 960.;
 pub const H_SHEET: f32 = 720.;
+// The narrowest pane the docked sidebar leaves: about 60 columns, room for
+// claude's or codex's screen without wrapping it to pieces.
+pub const MIN_PANE: f32 = 480.;
 // How wide an empty state's line runs before it wraps.
 pub const W_EMPTY_LINE: f32 = 320.;
 // The mini window (ui/mini.rs): its width, its header, and room for this
@@ -232,6 +235,12 @@ pub const PULSES: u32 = 2;
 pub const LOCATE: Duration = Duration::from_millis(900);
 // The first-run welcome, one chunk after another.
 pub const STAGGER: Duration = Duration::from_millis(60);
+// A program that has printed nothing this long after it opened is taken
+// to start in silence (a REPL with no banner, a script reading its input):
+// its pane uncovers and its mark stops spinning. claude and codex can take
+// longer to draw from cold, so they get more.
+pub const STARTING_GRACE: Duration = Duration::from_secs(3);
+pub const AGENT_STARTING_GRACE: Duration = Duration::from_secs(10);
 // The spinner turns a twelfth every step.
 pub const SPIN_STEP: Duration = Duration::from_millis(75);
 

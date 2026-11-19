@@ -12,6 +12,7 @@ use kennel::agents::Program;
 use kennel::launch::{self, Roots};
 use kennel::provider::Provider;
 use kennel::sessions::{self, Session};
+use kennel::text::{HiddenRun, each_hidden};
 
 use crate::api::{self, Board};
 use crate::platform::Caller;
@@ -413,140 +414,6 @@ impl Resume {
     }
 }
 
-// Characters that show as nothing or change how the text around them
-// shows: bidi controls, zero-width ones, line and paragraph separators,
-// fillers that draw blank, and tags and variation selectors, both of which
-// can carry text an agent reads and you don't see. The joiner and the two
-// emoji variation selectors are fine where they make an emoji (Run).
-fn hides(c: char) -> bool {
-    matches!(
-        c as u32,
-        0xAD | 0x34F
-            | 0x61C
-            | 0x115F
-            | 0x1160
-            | 0x17B4
-            | 0x17B5
-            | 0x180B..=0x180F
-            | 0x200B..=0x200F
-            | 0x2028..=0x202E
-            | 0x2060..=0x206F
-            | 0x2800
-            | 0x3164
-            | 0xFE00..=0xFE0F
-            | 0xFEFF
-            | 0xFFA0
-            | 0xFFF0..=0xFFFB
-            | 0x1BCA0..=0x1BCA3
-            | 0x1D173..=0x1D17A
-            | 0xE0000..=0xE0FFF
-    )
-}
-
-// Marks that draw on the letter before them, like accents, take no room
-// of their own, so a long run of them piles up over the lines below. Two
-// in a row are ordinary (ệ written as e and two accents); more aren't.
-const MOST_MARKS: usize = 2;
-
-const JOINER: char = '\u{200D}';
-const AS_EMOJI: char = '\u{FE0F}';
-const AS_TEXT: char = '\u{FE0E}';
-const KEYCAP: char = '\u{20E3}';
-
-// A picture an emoji sequence is made of: a character Unicode marks
-// Emoji=Yes, other than the digits, # and *, the regional indicators of a
-// flag and the skin tones, which only ever come inside a sequence. No
-// crate in the tree has the Extended_Pictographic property itself; this
-// is the same set for every emoji Unicode lists, and leaves out the
-// unassigned code points and the few non-emoji pictographs that property
-// adds.
-fn pictograph(c: char) -> bool {
-    use unicode_properties::emoji::{UnicodeEmoji, is_regional_indicator};
-    !c.is_ascii() && c.is_emoji_char() && !is_regional_indicator(c) && !skin_tone(c)
-}
-
-fn skin_tone(c: char) -> bool {
-    matches!(c, '\u{1F3FB}'..='\u{1F3FF}')
-}
-
-// What came before, for whether a joiner or a variation selector makes
-// part of an emoji: ❤️ is a heart and FE0F, 👩🏽‍💻 a woman, a skin tone,
-// the joiner and a laptop, 1️⃣ a 1, FE0F and the keycap.
-#[derive(Clone, Copy, Default, PartialEq)]
-enum Last {
-    #[default]
-    Other,
-    // A picture with nothing after it yet: a selector or a skin tone may
-    // follow, or a joiner to the next picture.
-    Picture,
-    // A picture with its selector or skin tone: only a joiner may follow.
-    Dressed,
-    // A digit, # or *, which FE0F and the keycap make a key.
-    KeyBase,
-}
-
-// How a run of text stands, for hidden: the characters in a row that took
-// no room, and what the last one was.
-#[derive(Default)]
-struct Run {
-    marks: usize,
-    last: Last,
-}
-
-impl Run {
-    // Whether c, with `next` after it, shows wrong or not at all: a
-    // control, a character that hides (above) outside an emoji sequence,
-    // or a mark past the second in a row.
-    fn hidden(&mut self, c: char, next: Option<char>) -> bool {
-        let in_emoji = match c {
-            AS_EMOJI | AS_TEXT if self.last == Last::Picture => {
-                self.last = Last::Dressed;
-                true
-            }
-            AS_EMOJI if self.last == Last::KeyBase && next == Some(KEYCAP) => {
-                self.last = Last::Other;
-                true
-            }
-            JOINER
-                if matches!(self.last, Last::Picture | Last::Dressed)
-                    && next.is_some_and(pictograph) =>
-            {
-                self.last = Last::Other;
-                true
-            }
-            _ => {
-                self.last = match c {
-                    c if pictograph(c) => Last::Picture,
-                    c if skin_tone(c) && self.last == Last::Picture => Last::Dressed,
-                    '0'..='9' | '#' | '*' => Last::KeyBase,
-                    _ => Last::Other,
-                };
-                false
-            }
-        };
-        if !in_emoji && (c.is_control() || hides(c)) {
-            self.marks = 0;
-            return true;
-        }
-        self.marks = if kennel::text::takes_no_room(c) {
-            self.marks + 1
-        } else {
-            0
-        };
-        self.marks > MOST_MARKS
-    }
-}
-
-// Each character of text with whether it shows wrong or not at all.
-fn each_hidden(text: &str) -> impl Iterator<Item = (char, bool)> + '_ {
-    let mut run = Run::default();
-    let mut chars = text.chars().peekable();
-    std::iter::from_fn(move || {
-        let c = chars.next()?;
-        Some((c, run.hidden(c, chars.peek().copied())))
-    })
-}
-
 fn first_hidden(text: &str) -> Option<char> {
     each_hidden(text)
         .find(|&(_, hidden)| hidden)
@@ -624,12 +491,12 @@ fn unseen(what: &str, c: char) -> String {
 // newlines are fine, and so is a carriage return before a newline.
 fn task_hides(task: &str) -> Result<(), String> {
     let mut chars = task.chars().peekable();
-    let mut run = Run::default();
+    let mut run = HiddenRun::default();
     while let Some(c) = chars.next() {
         let next = chars.peek().copied();
         let fine = matches!(c, '\n' | '\t') || (c == '\r' && next == Some('\n'));
         if fine {
-            run = Run::default();
+            run = HiddenRun::default();
         } else if run.hidden(c, next) {
             return Err(unseen("the task", c));
         }

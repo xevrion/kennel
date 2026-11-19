@@ -10,7 +10,7 @@ use kennel::paths::tilde;
 use kennel::term::Activity;
 
 use super::controls::{
-    Named, Tone, accent_bar, action_hint, badge, empty_state, hint, icon, keycap, start,
+    Named, Tone, accent_bar, action_hint, badge, empty_state, hint, icon, keycap, quoted, start,
 };
 use super::marks::{self, Shape};
 use super::overlay::{
@@ -310,7 +310,7 @@ impl Workspace {
                 );
             palette_empty(empty, &t)
         } else {
-            let title = format!("Nothing matches “{query}”");
+            let title = format!("Nothing matches {}", quoted(&query));
             let line = "Names, folders and paths are searched";
             palette_empty(empty_state(IconName::Search.path(), title, line, &t), &t)
         };

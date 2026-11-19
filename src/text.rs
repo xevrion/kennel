@@ -12,6 +12,12 @@ pub fn takes_no_room(c: char) -> bool {
     c.width() == Some(0)
 }
 
+// The columns `text` takes in a monospace grid: a CJK character or an emoji
+// takes two. The unit `fit` cuts in, so a budget counted with it agrees.
+pub fn columns(text: &str) -> usize {
+    text.width()
+}
+
 pub fn fit(text: &str, width: usize) -> String {
     if text.width() <= width {
         return text.to_string();
@@ -441,6 +447,206 @@ pub fn visible(text: &str) -> Cow<'_, str> {
                 out.push(char::from(c as u8 + 0x40));
             }
             c => out.push_str(&format!("\\x{:02x}", c as u32)),
+        }
+    }
+    Cow::Owned(out)
+}
+
+// Characters that show as nothing or change how the text around them
+// shows: bidi controls, zero-width ones, line and paragraph separators,
+// fillers that draw blank, and tags and variation selectors, both of which
+// can carry text an agent reads and you don't see. The joiner and the two
+// emoji variation selectors are fine where they make an emoji (HiddenRun).
+fn hides(c: char) -> bool {
+    matches!(
+        c as u32,
+        0xAD | 0x34F
+            | 0x61C
+            | 0x115F
+            | 0x1160
+            | 0x17B4
+            | 0x17B5
+            | 0x180B..=0x180F
+            | 0x200B..=0x200F
+            | 0x2028..=0x202E
+            | 0x2060..=0x206F
+            | 0x2800
+            | 0x3164
+            | 0xFE00..=0xFE0F
+            | 0xFEFF
+            | 0xFFA0
+            | 0xFFF0..=0xFFFB
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0000..=0xE0FFF
+    )
+}
+
+// Marks that draw on the letter before them, like accents, take no room
+// of their own, so a long run of them piles up over the lines below. Two
+// in a row are ordinary (ệ written as e and two accents); more aren't.
+const MOST_MARKS: usize = 2;
+
+const JOINER: char = '\u{200D}';
+const AS_EMOJI: char = '\u{FE0F}';
+const AS_TEXT: char = '\u{FE0E}';
+const KEYCAP: char = '\u{20E3}';
+
+// A picture an emoji sequence is made of: a character Unicode marks
+// Emoji=Yes, other than the digits, # and *, the regional indicators of a
+// flag and the skin tones, which only ever come inside a sequence. No
+// crate in the tree has the Extended_Pictographic property itself; this
+// is the same set for every emoji Unicode lists, and leaves out the
+// unassigned code points and the few non-emoji pictographs that property
+// adds.
+fn pictograph(c: char) -> bool {
+    use unicode_properties::emoji::{UnicodeEmoji, is_regional_indicator};
+    !c.is_ascii() && c.is_emoji_char() && !is_regional_indicator(c) && !skin_tone(c)
+}
+
+fn skin_tone(c: char) -> bool {
+    matches!(c, '\u{1F3FB}'..='\u{1F3FF}')
+}
+
+// What came before, for whether a joiner or a variation selector makes
+// part of an emoji: ❤️ is a heart and FE0F, 👩🏽‍💻 a woman, a skin tone,
+// the joiner and a laptop, 1️⃣ a 1, FE0F and the keycap.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Last {
+    #[default]
+    Other,
+    // A picture with nothing after it yet: a selector or a skin tone may
+    // follow, or a joiner to the next picture.
+    Picture,
+    // A picture with its selector or skin tone: only a joiner may follow.
+    Dressed,
+    // A digit, # or *, which FE0F and the keycap make a key.
+    KeyBase,
+}
+
+// How a run of text stands, for hidden: the characters in a row that took
+// no room, and what the last one was.
+#[derive(Default)]
+pub struct HiddenRun {
+    marks: usize,
+    last: Last,
+}
+
+impl HiddenRun {
+    // Whether c, with `next` after it, shows wrong or not at all: a
+    // control, a character that hides (above) outside an emoji sequence,
+    // or a mark past the second in a row.
+    pub fn hidden(&mut self, c: char, next: Option<char>) -> bool {
+        let in_emoji = match c {
+            AS_EMOJI | AS_TEXT if self.last == Last::Picture => {
+                self.last = Last::Dressed;
+                true
+            }
+            AS_EMOJI if self.last == Last::KeyBase && next == Some(KEYCAP) => {
+                self.last = Last::Other;
+                true
+            }
+            JOINER
+                if matches!(self.last, Last::Picture | Last::Dressed)
+                    && next.is_some_and(pictograph) =>
+            {
+                self.last = Last::Other;
+                true
+            }
+            _ => {
+                self.last = match c {
+                    c if pictograph(c) => Last::Picture,
+                    c if skin_tone(c) && self.last == Last::Picture => Last::Dressed,
+                    '0'..='9' | '#' | '*' => Last::KeyBase,
+                    _ => Last::Other,
+                };
+                false
+            }
+        };
+        if !in_emoji && (c.is_control() || hides(c)) {
+            self.marks = 0;
+            return true;
+        }
+        self.marks = if takes_no_room(c) { self.marks + 1 } else { 0 };
+        self.marks > MOST_MARKS
+    }
+}
+
+// Each character of text with whether it shows wrong or not at all.
+pub fn each_hidden(text: &str) -> impl Iterator<Item = (char, bool)> + '_ {
+    let mut run = HiddenRun::default();
+    let mut chars = text.chars().peekable();
+    std::iter::from_fn(move || {
+        let c = chars.next()?;
+        Some((c, run.hidden(c, chars.peek().copied())))
+    })
+}
+
+// `text` as a title kennel draws: terminal escape sequences gone whole (a
+// prompt that pasted colored output starts with ESC [31m), any other
+// control a space so the words around it stay apart, and every character
+// that would show wrong or not at all (each_hidden) left out. Joiners and
+// selectors inside an emoji stay.
+pub fn shown_title(text: &str) -> String {
+    let plain = without_escapes(text);
+    let mut out = String::with_capacity(plain.len());
+    for (c, hidden) in each_hidden(&plain) {
+        match hidden {
+            false => out.push(c),
+            true if c.is_control() => out.push(' '),
+            true => {}
+        }
+    }
+    out
+}
+
+const ESC: char = '\u{1b}';
+const BEL: char = '\u{7}';
+const CSI: char = '\u{9b}';
+const OSC: char = '\u{9d}';
+const ST: char = '\u{9c}';
+
+// `text` with each escape sequence taken out with the ESC that starts it:
+// CSI (ESC [ up to a final byte from @ to ~), OSC and the other strings
+// (ESC ], P, X, ^ or _ up to BEL or ST), and any other two-character
+// escape; and the one-character C1 forms of CSI and OSC the same way.
+fn without_escapes(text: &str) -> Cow<'_, str> {
+    if !text.contains([ESC, CSI, OSC]) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let kind = match c {
+            ESC => match chars.next() {
+                Some('[') => CSI,
+                Some(']' | 'P' | 'X' | '^' | '_') => OSC,
+                // Any other escape is two characters, both gone.
+                _ => continue,
+            },
+            CSI | OSC => c,
+            c => {
+                out.push(c);
+                continue;
+            }
+        };
+        if kind == CSI {
+            for c in chars.by_ref() {
+                if ('\u{40}'..='\u{7e}').contains(&c) {
+                    break;
+                }
+            }
+            continue;
+        }
+        while let Some(c) = chars.next() {
+            match c {
+                BEL | ST => break,
+                ESC if chars.peek() == Some(&'\\') => {
+                    chars.next();
+                    break;
+                }
+                _ => {}
+            }
         }
     }
     Cow::Owned(out)
@@ -910,6 +1116,15 @@ pub fn clean_copy(text: &str, dedent: bool, first: FirstLine) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_characters_take_two_columns_as_fit_counts_them() {
+        assert_eq!(columns("abcdef"), 6);
+        assert_eq!(columns("日本語のタブ"), 12);
+        // A budget counted in columns keeps the whole name.
+        assert_eq!(fit("日本語のタブ", columns("日本語のタブ")), "日本語のタブ");
+        assert_eq!(fit("日本語のタブ", 6), "日本…");
+    }
 
     const WHOLE: FirstLine = FirstLine {
         column: 0,

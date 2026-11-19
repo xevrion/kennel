@@ -173,6 +173,7 @@ impl Workspace {
         let name = agent.name.trim().to_string();
         match self.kennel.add_agent(agent) {
             Ok(()) => {
+                self.welcome.recheck();
                 self.done(format!("Added {}", fit(&name, 24)), cx);
                 // Back in its place, so settings takes over its scrim.
                 self.overlay = Some(Overlay::Agent(form));

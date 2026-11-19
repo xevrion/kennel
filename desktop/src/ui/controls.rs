@@ -20,6 +20,7 @@ pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::theme::{self, Elevation, Tokens};
 use crate::actions::CONTROL;
 use crate::keys;
+use kennel::text::fit;
 
 // What a button is for. Primary is the one filled action of a surface;
 // Secondary sits beside it with an edge; Ghost is everything quiet; Danger
@@ -967,6 +968,15 @@ pub fn progress(fraction: f32, tone: Tone, t: &Tokens) -> Div {
         )
 }
 
+// What you typed, in quotes, for an empty state's title: cut to
+// QUOTED_COLUMNS, so a pasted error or path can't push the title past its
+// room.
+pub const QUOTED_COLUMNS: usize = 32;
+
+pub fn quoted(query: &str) -> String {
+    format!("“{}”", fit(query.trim(), QUOTED_COLUMNS))
+}
+
 // What a list or a surface says when it has nothing to show, and what to
 // do next. Add a row of hints, or at most one action, as a further child.
 // The line wraps at W_EMPTY_LINE, so a wide sheet doesn't stretch it into
@@ -987,6 +997,7 @@ pub fn empty_state(
         .child(
             div()
                 .mt(px(S12))
+                .max_w(px(W_EMPTY_LINE))
                 .typ(Type::Heading)
                 .text_color(t.text_primary)
                 .child(title),

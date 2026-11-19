@@ -681,47 +681,83 @@ mod tests {
     // line that grows into a third line fails here before it overflows.
     #[test]
     fn every_empty_state_fits_a_palette() {
-        use super::super::picker::{no_sessions_line, searched};
+        use super::super::controls::quoted;
+        use super::super::picker::{NO_SESSIONS, no_sessions_line, searched};
         use super::super::{inbox, switcher};
         use kennel::search::End;
 
         let (size, line, _) = Type::Prose.metrics();
         let per_line = (W_EMPTY_LINE / (size * 0.55)).floor() as usize;
-        let lines = |text: &str| {
+        let wrapped = |text: &str, per_line: usize| {
             let mut count = 1;
             let mut used = 0;
             for word in text.split(' ') {
                 let need = if used == 0 {
-                    word.len()
+                    word.chars().count()
                 } else {
-                    used + 1 + word.len()
+                    used + 1 + word.chars().count()
                 };
                 if need > per_line && used > 0 {
                     count += 1;
-                    used = word.len();
+                    used = word.chars().count();
                 } else {
                     used = need;
                 }
             }
             count
         };
-        let height = |text: &str, hint: bool| {
+        let lines = |text: &str| wrapped(text, per_line);
+        // A title that quotes what you typed has the longest query it can:
+        // a pasted word with no spaces, cut to QUOTED_COLUMNS.
+        let (heading, heading_line, _) = Type::Heading.metrics();
+        let title_per_line = (W_EMPTY_LINE / (heading * 0.55)).floor() as usize;
+        let long = quoted(&"x".repeat(200));
+        let height = |title: &str, text: &str, hint: bool| {
             let hint = if hint { S12 + H_KEYCAP } else { 0. };
-            let title = Type::Heading.metrics().1;
+            let title = wrapped(title, title_per_line) as f32 * heading_line;
             ICON_EMPTY + S12 + title + S2 + lines(text) as f32 * line + hint
         };
         let states = [
-            (switcher::NO_TABS_LINE.to_string(), true),
-            ("Names, folders and paths are searched".into(), false),
-            (inbox::empty_line(), false),
-            (no_sessions_line(), false),
-            (searched(End::Newest(100_000)), false),
-            (searched(End::All), false),
-            ("Type a word from the conversation".into(), false),
-            ("tab searches inside every session".into(), false),
+            (
+                "No tabs yet".into(),
+                switcher::NO_TABS_LINE.to_string(),
+                true,
+            ),
+            (
+                format!("Nothing matches {long}"),
+                "Names, folders and paths are searched".into(),
+                false,
+            ),
+            ("Nothing yet".into(), inbox::empty_line(), false),
+            (NO_SESSIONS.into(), no_sessions_line(), false),
+            (
+                format!("Nothing said or printed matches {long}"),
+                searched(End::Newest(100_000)),
+                false,
+            ),
+            (
+                format!("Nothing said or printed matches {long}"),
+                searched(End::All),
+                false,
+            ),
+            (
+                "Search inside every session".into(),
+                "Type a word from the conversation".into(),
+                false,
+            ),
+            (
+                format!("No session mentions {long}"),
+                "tab searches inside every session".into(),
+                false,
+            ),
+            (
+                format!("No session matches {long}"),
+                "file: reads the sessions that worked in or around its folder".into(),
+                false,
+            ),
         ];
-        for (text, hint) in states {
-            let tallest = height(&text, hint);
+        for (title, text, hint) in states {
+            let tallest = height(&title, &text, hint);
             assert!(tallest + 2. * S12 <= EMPTY_HEIGHT, "{tallest}: {text}");
         }
     }

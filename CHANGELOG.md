@@ -990,7 +990,8 @@ The first release. Everything below is new.
 - The timeline draws only the moments in sight, so a folder with hundreds of copies opens and
   moves as quickly as one with a few, and it opens scrolled to the copy picked.
 - A long sidebar builds only the rows near what shows, so a window with many tabs draws as
-  quickly as one with a few. The active tab, a row being renamed or dragged and the folder a
+  quickly as one with a few, and a working tab scrolled out of sight no longer redraws the
+  window for its spinner. The active tab, a row being renamed or dragged and the folder a
   drag would drop into are always there.
 - Pressing tab in the new tab dialog's folder field never freezes the dialog: the folder is
   read off the window's thread, and only names that match are looked at, so a big folder,
@@ -1007,3 +1008,29 @@ The first release. Everything below is new.
 - "Commit by session" lists the first 8 files of each commit and of the new files left out,
   then "12 more files", which lists the rest when clicked, so a plan with thousands of files
   scrolls smoothly. Every file still goes in its commit.
+- The welcome looks for Claude Code and Codex again when you come back to the window or
+  change your agents, so one installed while kennel is open shows up, with its sessions,
+  without a restart.
+- A program that prints nothing when it starts (a REPL with no banner, a script reading its
+  input) no longer stays behind "Starting" with a spinning mark: after 3 seconds, or 10 for
+  claude and codex, its terminal shows and its mark says it runs.
+- The sidebar docks beside the terminal only while that leaves the terminal at least 480 px
+  wide; in a window too narrow for both it hides or floats as it does under 720 px, and
+  dragging its edge while docked stops at that point.
+- An empty list's title quotes at most 32 columns of what you typed, so a pasted error or
+  path no longer spills its title out of the palette.
+- Workspace names in the sidebar's strip, the account in the pane's header and the account
+  and branch on a tab's row are measured as wide as they draw, so Chinese, Japanese or
+  Korean names no longer overflow the strip or get cut short with room to spare.
+- Session titles, and the names you paste for a tab, folder or workspace, leave out terminal
+  color codes, control characters and the invisible marks that turn text round or hide it,
+  so a first prompt that pasted colored output no longer names its tab with boxes or
+  reversed text.
+- With no session to reopen, or neither Claude Code nor Codex installed, the welcome no
+  longer offers "Open a session", which led to a picker that only said so again; without
+  an agent, "Add an agent" takes its place beside "New tab".
+- When Git isn't installed, making a worktree, a race or commits by session says "Git isn't
+  installed. Install it, then try again" instead of a raw system error, and on a Mac without
+  Apple's command line tools it says to finish the install macOS opened.
+- A folder whose name is cut short in the sidebar shows the whole name in a tooltip, as a
+  tab's row does.
