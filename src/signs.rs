@@ -862,6 +862,7 @@ mod tests {
     #[test]
     fn claude_and_codex_tabs_listen_only_to_their_reports() {
         let spec = |provider, agent: Option<&str>| TabSpec {
+            chosen_account: None,
             name: None,
             cwd: PathBuf::from("/p"),
             provider,

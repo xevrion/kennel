@@ -490,6 +490,7 @@ impl Workspace {
             _keys_down: keys_down,
         };
         workspace.kennel.hide_asleep = workspace.prefs.hide_asleep;
+        workspace.kennel.book = workspace.prefs.book();
         // Taken as there until the tray says otherwise, which it does at
         // once on a panel without one. So for the first frames there the
         // footer has no quit button, then gains it and the jump field
@@ -881,6 +882,8 @@ impl Workspace {
             sidebar_width: self.sidebar.width,
             sidebar: self.sidebar.pinned,
             hide_asleep: self.kennel.hide_asleep,
+            accounts: self.kennel.book.added.clone(),
+            default_account: self.kennel.book.new_tabs.clone(),
             // The next start offers what was worked on since (pick_up.rs).
             last_run: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

@@ -92,6 +92,18 @@ pub struct TabSpec {
         deserialize_with = "lenient_path"
     )]
     pub account: Option<PathBuf>,
+    // The claude or codex folder picked for this tab alone, which wins over
+    // its folder's and workspace's (folders::Place::of). Written only when
+    // it differs from theirs, so a tab with none follows where it sits. An
+    // empty or relative value loads as none. A kennel from before it drops
+    // it when it saves; `account` above then stops the tab at launch rather
+    // than starting an empty session on its place's account.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_account"
+    )]
+    pub chosen_account: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,6 +190,17 @@ fn lenient_path<'de, D: serde::Deserializer<'de>>(
 ) -> Result<Option<PathBuf>, D::Error> {
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
     Ok(value.and_then(|v| v.as_str().filter(|s| !s.is_empty()).map(PathBuf::from)))
+}
+
+// A tab's own account: a whole path, or one from home with ~.
+fn lenient_account<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<PathBuf>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value
+        .and_then(|v| v.as_str().map(str::trim).map(str::to_string))
+        .filter(|s| crate::accounts::usable(s))
+        .map(PathBuf::from))
 }
 
 fn lenient_flag<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
@@ -720,6 +743,7 @@ mod tests {
             active: 1,
             tabs: vec![
                 TabSpec {
+                    chosen_account: None,
                     name: Some("psdlift".into()),
                     cwd: "/home/me/Coding/psdlift".into(),
                     provider: Provider::Claude,
@@ -738,6 +762,7 @@ mod tests {
                     account: None,
                 },
                 TabSpec {
+                    chosen_account: None,
                     name: None,
                     cwd: "/home/me/os-lab".into(),
                     provider: Provider::Codex,
@@ -1577,5 +1602,36 @@ mod tests {
         assert_eq!(resolve_dir(os("/k"), system), PathBuf::from("/k"));
         assert_eq!(resolve_dir(os(""), system), system());
         assert_eq!(resolve_dir(None, system), system());
+    }
+
+    #[test]
+    fn a_tabs_own_account_loads_leniently_and_is_left_out_while_none() {
+        let spec = |extra: serde_json::Value| {
+            let mut v = serde_json::json!({ "cwd": "/", "provider": "claude", "session": null });
+            if let serde_json::Value::Object(m) = extra {
+                v.as_object_mut().unwrap().extend(m);
+            }
+            serde_json::from_value::<TabSpec>(v).unwrap()
+        };
+        assert_eq!(spec(serde_json::json!({})).chosen_account, None);
+        for bad in [
+            serde_json::json!(""),
+            serde_json::json!("relative/x"),
+            serde_json::json!(3),
+            serde_json::json!(null),
+        ] {
+            let s = spec(serde_json::json!({ "chosen_account": bad }));
+            assert_eq!(s.chosen_account, None);
+        }
+        let s = spec(serde_json::json!({ "chosen_account": "~/.claude-work" }));
+        assert_eq!(s.chosen_account, Some(PathBuf::from("~/.claude-work")));
+        let s = spec(serde_json::json!({ "chosen_account": "/home/me/.claude-work" }));
+        let text = serde_json::to_string(&s).unwrap();
+        assert!(text.contains("\"chosen_account\":\"/home/me/.claude-work\""));
+        let back: TabSpec = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, s);
+        // None writes nothing, so a file without picks reads as before.
+        let plain = serde_json::to_string(&spec(serde_json::json!({}))).unwrap();
+        assert!(!plain.contains("chosen_account"));
     }
 }

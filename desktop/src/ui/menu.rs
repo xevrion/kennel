@@ -2194,6 +2194,7 @@ mod tests {
         let missing = "/nonexistent/kennel-state".into();
         let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
         let shell = TabSpec {
+            chosen_account: None,
             name: None,
             cwd: "/".into(),
             provider: Provider::Shell,
@@ -2241,6 +2242,7 @@ mod tests {
         let missing = "/nonexistent/kennel-state".into();
         let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
         let shell = TabSpec {
+            chosen_account: None,
             name: None,
             cwd: "/".into(),
             provider: Provider::Shell,
@@ -2287,6 +2289,7 @@ mod tests {
         let missing = "/nonexistent/kennel-state".into();
         let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
         let spec = |provider, agent: Option<&str>| TabSpec {
+            chosen_account: None,
             name: None,
             cwd: "/".into(),
             provider,

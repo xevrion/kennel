@@ -4,6 +4,7 @@ use crate::state;
 
 fn tab(name: &str) -> TabSpec {
     TabSpec {
+        chosen_account: None,
         name: Some(name.into()),
         cwd: "/".into(),
         provider: Provider::Shell,

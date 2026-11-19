@@ -991,6 +991,7 @@ mod tests {
 
     fn spec(cwd: &Path, agent: Option<&str>) -> TabSpec {
         TabSpec {
+            chosen_account: None,
             name: None,
             cwd: cwd.into(),
             provider: Provider::Shell,

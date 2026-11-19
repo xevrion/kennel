@@ -756,6 +756,7 @@ impl Workspace {
         };
         let workspace = self.new_tab_space.take();
         let spec = TabSpec {
+            chosen_account: None,
             name: None,
             cwd,
             provider,
@@ -847,6 +848,7 @@ impl Workspace {
         let wanted = self.new_folder_for_tab();
         let opening = self.kennel.place_for(session, wanted);
         let spec = TabSpec {
+            chosen_account: None,
             name: None,
             cwd: session.cwd.clone(),
             provider: session.provider,
@@ -1240,6 +1242,7 @@ pub(super) fn opened(open: Open, program: Program, folder: Option<String>) -> Op
         Program::Agent(name) => (Provider::Shell, Some(name)),
     };
     let spec = TabSpec {
+        chosen_account: None,
         name: open.name,
         cwd: open.dir,
         provider,
@@ -1549,6 +1552,7 @@ mod tests {
         let mut tab = Tab::new(
             7,
             TabSpec {
+                chosen_account: None,
                 name: None,
                 cwd: PathBuf::from("/p"),
                 provider: kennel::provider::Provider::Claude,
@@ -1786,6 +1790,7 @@ mod tests {
         let missing = PathBuf::from("/nonexistent/kennel-state");
         let (mut k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
         let spec = |name: &str| TabSpec {
+            chosen_account: None,
             name: Some(name.to_string()),
             cwd: format!("/home/me/{name}").into(),
             provider: kennel::provider::Provider::Shell,

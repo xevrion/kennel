@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::AtomicBool;
 
 use gpui_kit::{Entity, Subscription};
+use kennel::accounts::Book;
 use kennel::agents::{self, Agent};
 use kennel::closed::{self, Closed};
 use kennel::facts;
@@ -653,6 +654,10 @@ pub struct Kennel {
     // What walks of codex sessions/ folders found, for tabs waking, and the
     // tabs waiting on one (Kennel::rollout_to_find).
     pub rollouts: Rollouts,
+    // The accounts added by name and the one new tabs run on, from
+    // desktop.json (kennel::accounts). Workspace sets it from the prefs and
+    // saves it back with them.
+    pub book: Book,
     // The races whose worktrees git is making now, by folder id (race.rs).
     pub racing: HashSet<String>,
 }
@@ -699,11 +704,12 @@ impl Rollouts {
 // each workspace names or sets an account. A pane's width changing doesn't
 // rename anything.
 type LabelsKey = (
+    Book,
     Vec<Folder>,
     Vec<(String, String, BTreeMap<String, String>, Option<String>)>,
 );
 
-fn labels_key(folders: &[Folder], spaces: &[Space]) -> LabelsKey {
+fn labels_key(book: &Book, folders: &[Folder], spaces: &[Space]) -> LabelsKey {
     let spaces = (spaces.iter())
         .map(|s| {
             (
@@ -714,7 +720,7 @@ fn labels_key(folders: &[Folder], spaces: &[Space]) -> LabelsKey {
             )
         })
         .collect();
-    (folders.to_vec(), spaces)
+    (book.clone(), folders.to_vec(), spaces)
 }
 
 // Where a session opens (Kennel::place_for): in a folder, or loose in a
@@ -749,6 +755,7 @@ impl Kennel {
             sets: sets.sets,
             active: saved.active,
             hide_asleep: false,
+            book: Book::default(),
             zoomed: false,
             drawn: Vec::new(),
             home,
@@ -798,7 +805,7 @@ impl Kennel {
     // What a tab at `place` starts with on top of kennel's environment:
     // its workspace's variables, then its folders' (folders::env_at).
     pub fn vars(&self, place: Place) -> Vec<(String, String)> {
-        folders::env_at(&self.folders, &self.spaces, place, &self.home)
+        folders::env_at(&self.book, &self.folders, &self.spaces, place, &self.home)
     }
 
     // Where claude and codex keep sessions for tabs at `place`: where a tab
@@ -1116,7 +1123,7 @@ impl Kennel {
     // a workspace or folder points to.
     pub fn accounts(&self) -> Vec<Roots> {
         let tabs: Vec<&TabSpec> = self.tabs.iter().map(|t| &t.spec).collect();
-        let mut out = folders::accounts(&self.folders, &self.spaces, &tabs, &self.home);
+        let mut out = folders::accounts(&self.book, &self.folders, &self.spaces, &tabs, &self.home);
         // A running tab still on an account nothing points to any more is
         // one whose sessions are listed too.
         for tab in self.tabs.iter().filter(|t| t.awake()) {
@@ -1202,10 +1209,10 @@ impl Kennel {
     // The account labels for the folders and workspaces as they are now,
     // worked out again only when they have changed.
     pub fn labels(&self) -> Ref<'_, AccountLabels> {
-        let key = labels_key(&self.folders, &self.spaces);
+        let key = labels_key(&self.book, &self.folders, &self.spaces);
         let stale = (self.labels.borrow().as_ref()).is_none_or(|(was, _)| *was != key);
         if stale {
-            let labels = AccountLabels::new(&self.folders, &self.spaces, &self.home);
+            let labels = AccountLabels::new(&self.book, &self.folders, &self.spaces, &self.home);
             *self.labels.borrow_mut() = Some((key, labels));
         }
         Ref::map(self.labels.borrow(), |l| match l {
@@ -1237,7 +1244,7 @@ impl Kennel {
             return None;
         }
         let dir = labels.dir(place, provider)?;
-        labels.label(provider, dir, None)
+        labels.label(provider, &dir, None)
     }
 
     // The account the tab's agent runs on: an awake tab's is the one it
@@ -2305,6 +2312,7 @@ impl Kennel {
             }
             let opening = self.place_for(session, None);
             let spec = TabSpec {
+                chosen_account: None,
                 name: None,
                 cwd: session.cwd.clone(),
                 provider: session.provider,
@@ -2421,6 +2429,7 @@ impl Kennel {
         let place = Place {
             folder: tab.folder.as_deref(),
             space: self.spaces.get(space).map(|s| s.id.as_str()),
+            chosen: Place::of(&tab).chosen,
         };
         let at = self.roots(place).at(&tab.cwd);
         if let (true, Some(id)) = (agent, tab.session.clone())
@@ -2744,6 +2753,7 @@ impl Kennel {
     pub fn fork(&mut self, session: &Session, wanted: Option<String>) -> usize {
         let opening = self.place_for(session, wanted);
         let spec = TabSpec {
+            chosen_account: None,
             name: None,
             cwd: session.cwd.clone(),
             provider: Provider::Claude,
@@ -2782,6 +2792,7 @@ impl Kennel {
         let held = launch::claude_next(&roots, &session.id);
         let opening = self.place_for(session, wanted);
         let spec = TabSpec {
+            chosen_account: None,
             name: None,
             cwd: session.cwd.clone(),
             provider: Provider::Claude,
@@ -3269,9 +3280,11 @@ impl Kennel {
     // find it. Returns the variable that would change.
     pub fn account_moves(&self, index: usize, to: Option<&str>) -> Option<&'static str> {
         let tab = self.tabs.get(index)?;
+        // The account the tab picked for itself goes with it.
         let place = Place {
             folder: to,
             space: tab.spec.workspace.as_deref(),
+            chosen: Place::of(&tab.spec).chosen,
         };
         let to = self.roots(place).at(&tab.spec.cwd);
         self.shift(tab, &to)
@@ -3442,7 +3455,13 @@ impl Kennel {
         };
         let mut vars = Vec::new();
         for tab in self.tabs.iter().filter(inside) {
-            let env = folders::env_at(&alone, &self.spaces, Place::of(&tab.spec), &self.home);
+            let env = folders::env_at(
+                &self.book,
+                &alone,
+                &self.spaces,
+                Place::of(&tab.spec),
+                &self.home,
+            );
             let to = Roots::new(&self.home, &env).at(&tab.spec.cwd);
             if let Some(v) = self.shift(tab, &to)
                 && !vars.contains(&v)
@@ -3609,6 +3628,7 @@ pub enum KeepIn {
 // What a trial change is undone from: everything a change to folders,
 // workspaces or where tabs sit touches.
 struct Trial {
+    book: Book,
     folders: Vec<Folder>,
     spaces: Vec<Space>,
     space: usize,
@@ -3631,6 +3651,7 @@ pub enum Pick {
 impl Kennel {
     fn snapshot(&self) -> Trial {
         Trial {
+            book: self.book.clone(),
             folders: self.folders.clone(),
             spaces: self.spaces.clone(),
             space: self.space,
@@ -3649,6 +3670,7 @@ impl Kennel {
         for (tab, (_, spec)) in self.tabs.iter_mut().zip(trial.specs) {
             tab.spec = spec;
         }
+        self.book = trial.book;
         self.folders = trial.folders;
         self.spaces = trial.spaces;
         self.space = trial.space;
@@ -4036,8 +4058,12 @@ impl Kennel {
     pub fn space_env_with(&self, space: usize, pick: &Pick) -> BTreeMap<String, String> {
         let mut env = (self.spaces.get(space)).map_or_else(BTreeMap::new, |s| s.env.clone());
         let own = Roots::new(&self.home, &[]);
+        // Where a workspace that sets nothing runs: the account new tabs run
+        // on, which kennel's own has to be written out against.
+        let base = Roots::new(&self.home, &self.book.vars());
         for provider in [Provider::Claude, Provider::Codex] {
-            let Some(key) = folders::account_key(provider) else {
+            let (Some(key), Some(own_dir)) = (folders::account_key(provider), own.dir(provider))
+            else {
                 continue;
             };
             match pick {
@@ -4045,6 +4071,9 @@ impl Kennel {
                     if let Some(dir) = roots.dir(provider) {
                         env.insert(key.to_string(), tilde(dir, &self.home));
                     }
+                }
+                _ if base.dir(provider) != own.dir(provider) => {
+                    env.insert(key.to_string(), self.account_value(provider, own_dir));
                 }
                 _ => {
                     env.remove(key);
@@ -4069,7 +4098,13 @@ impl Kennel {
         bare[f].env.clear();
         let under = Roots::new(
             &self.home,
-            &folders::env_at(&bare, &self.spaces, Place::at(Some(folder)), &self.home),
+            &folders::env_at(
+                &self.book,
+                &bare,
+                &self.spaces,
+                Place::at(Some(folder)),
+                &self.home,
+            ),
         );
         for provider in [Provider::Claude, Provider::Codex] {
             let (Some(key), Some(own_dir)) = (folders::account_key(provider), own.dir(provider))
@@ -4364,6 +4399,7 @@ mod tests {
 
     fn spec(name: &str) -> TabSpec {
         TabSpec {
+            chosen_account: None,
             name: Some(name.to_string()),
             cwd: format!("/home/me/{name}").into(),
             provider: Provider::Shell,

@@ -484,6 +484,7 @@ mod tests {
 
     fn spec(cwd: &Path, provider: Provider, folder: &str) -> TabSpec {
         TabSpec {
+            chosen_account: None,
             name: None,
             cwd: cwd.to_path_buf(),
             provider,

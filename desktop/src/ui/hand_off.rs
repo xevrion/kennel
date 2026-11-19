@@ -170,10 +170,7 @@ impl Workspace {
             return;
         }
         let opening = self.kennel.place_for(session, None);
-        let place = Place {
-            folder: opening.folder.as_deref(),
-            space: opening.workspace.as_deref(),
-        };
+        let place = Place::in_space(opening.folder.as_deref(), opening.workspace.as_deref());
         let roots = self.kennel.roots(place).at(&session.cwd);
         let folder = opening.folder;
         let tab = self.kennel.tabs.iter().find(|t| {
@@ -322,10 +319,7 @@ impl Workspace {
         targets
             .iter()
             .map(|t| {
-                let place = Place {
-                    folder: t.folder.as_deref(),
-                    space: t.workspace.as_deref(),
-                };
+                let place = Place::in_space(t.folder.as_deref(), t.workspace.as_deref());
                 let vars = self.kennel.vars(place);
                 (t.provider.label().to_string(), vars)
             })
