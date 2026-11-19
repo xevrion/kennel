@@ -922,3 +922,5 @@ The first release. Everything below is new.
 - When Git isn't installed, making a worktree, a race or commits by session says "Git isn't
   installed. Install it, then try again" instead of a raw system error, and on a Mac without
   Apple's command line tools it says to finish the install macOS opened.
+- A folder whose name is cut short in the sidebar shows the whole name in a tooltip, as a
+  tab's row does.
