@@ -424,9 +424,16 @@ commit once it lands and is tried on a real screen.
       once on 2026-11-18 while other builds ran, then passed four times.
       Make it wait on a sync point instead of time, like the other
       doorbell tests.
-- [ ] **Linux and Windows compile everything from 2026-11-15 and 16** (S):
-      `scripts/check.sh --all` on Linux; a lot of platform code went in from
-      a Mac and has only been type-checked for macOS.
+- [ ] **Linux and Windows build and run everything from 2026-11-15 and 16**
+      (S): `scripts/check.sh --all` on Linux and a build on a Windows PC.
+      Type-checked from a Mac on 2026-11-19 with `scripts/check-cross.sh`
+      (stand-in pkg-config, stdio.h and llvm-rc): `cargo check` and
+      `cargo clippy -D warnings` over the workspace and all targets pass for
+      x86_64-unknown-linux-gnu and x86_64-pc-windows-msvc on Rust 1.95.0
+      and 1.99.1; the one error was stable clippy's `chunks_exact` lint in
+      `tray/sni.rs`. Still unverified: linking against the real system
+      libraries, the Windows resource file (`build.rs`, gpui's manifest),
+      running the tests on Linux and Windows, and the app itself on each.
 - [ ] **Try the review fixes of 2026-11-18 on a real PC** (M): landed on
       `land-review-fixes` from a Mac, where the Windows and Linux code was
       only type-checked. Still to try: on a Windows PC, an agent installed
@@ -1784,6 +1791,11 @@ Kept from the original PRD, so new ideas stay small:
       scoring lanes, racing without Git, more than four lanes. "Start" on
       a lane after a restart types the masked task the record keeps.
 
+- [x] **A codex test that aged out** (2026-11-19): two app tests wrote
+      their codex rollouts into a fixed `sessions/2026/11/16` folder, and
+      kennel only looks for a tab's rollout in the last few days' folders,
+      so they began failing three days later. They now write into today's
+      folder. Not a bug in kennel itself.
 - [x] **Sound and the count on the app icon** rebuilt on `redo-sound-badge`
       (2026-11-18) after `feature-sound-badge` failed review. The sound goes
       through `send_news` (`notify::say`), so the settings, the snooze, the

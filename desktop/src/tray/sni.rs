@@ -183,8 +183,10 @@ fn pixmaps(pngs: &[&[u8]]) -> Vec<Icon> {
             width: width as i32,
             height: height as i32,
             data: pixels
-                .chunks_exact(4)
-                .flat_map(|p| [p[3], p[0], p[1], p[2]])
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|&[r, g, b, a]| [a, r, g, b])
                 .collect(),
         })
         .collect()
@@ -212,8 +214,10 @@ mod tests {
         let amber = |icons: &[Icon]| {
             icons.iter().all(|icon| {
                 icon.data
-                    .chunks_exact(4)
-                    .any(|p| p[0] == 255 && p[1] > 200 && p[2] > 120 && p[3] < 60)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|&[a, r, g, b]| a == 255 && r > 200 && g > 120 && b < 60)
             })
         };
         assert!(amber(&pixmaps(&ATTENTION_ICONS)));

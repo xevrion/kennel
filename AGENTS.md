@@ -63,6 +63,7 @@ scripts/bench.sh     memory, CPU and startup numbers for the README
 scripts/soak.sh      hours of stand-in agents (soak-agent.sh); fails if kennel grows. For Linux and macOS
 scripts/check.sh     every check a pull request needs; --all adds Windows and macOS
 scripts/check-macos.sh  cargo check for macOS, on Linux
+scripts/check-cross.sh  cargo check or clippy for Linux and Windows, from a Mac
 scripts/icons.sh     the app icon's PNGs, kennel.ico and the macOS and Windows tray icons
 scripts/licenses.sh  the THIRD_PARTY_* license files, from Cargo.lock
 docs/RELEASING.md    the commands for a release
