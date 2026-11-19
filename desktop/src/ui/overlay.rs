@@ -483,8 +483,8 @@ pub(super) fn search_row(
         .pr(px(ROW_X))
         .child(icon(IconName::Search.path(), SEARCH_ICON, t.text_muted))
         .child(div().flex_1().min_w_0().child({
-            let (size, line, _) = Type::Search.metrics();
-            bare_input(query, label, size, line)
+            let (_, line, _) = Type::Search.metrics();
+            bare_input(query, label, Type::Search, line)
         }))
         .child(
             div()

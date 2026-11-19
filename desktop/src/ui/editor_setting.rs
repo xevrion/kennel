@@ -13,7 +13,7 @@ use gpui_kit::*;
 use super::controls::{bare_input, chip, chip_lit, input_frame};
 use super::style::px;
 use super::style::{S4, Type, TypeExt};
-use super::theme::{Tokens, mono};
+use super::theme::Tokens;
 use super::workspace::Workspace;
 use crate::open_file;
 
@@ -78,12 +78,12 @@ impl Workspace {
             .flex_col()
             .gap(px(S4))
             .w(px(FIELD_W))
-            .child(
-                input_frame(t, focused)
-                    .w_full()
-                    .font_family(mono())
-                    .child(bare_input(&field.input, "Editor command", 12., 16.)),
-            )
+            .child(input_frame(t, focused).w_full().child(bare_input(
+                &field.input,
+                "Editor command",
+                Type::Mono,
+                Type::Mono.metrics().1,
+            )))
             .when(broken, |el| {
                 el.child(
                     div()

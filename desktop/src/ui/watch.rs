@@ -17,7 +17,7 @@ use super::controls::{
 };
 use super::forms::{dialog_body, dialog_footer, field_error, prose};
 use super::style::px;
-use super::style::{H_INPUT, ICON_SM, R_SM, S6, S8, S20, Type, TypeExt};
+use super::style::{H_INPUT, H_INPUT_INNER, ICON_SM, R_SM, S6, S8, S20, Type, TypeExt};
 use super::theme::{self, mono};
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
@@ -202,7 +202,12 @@ impl Workspace {
         let field = input_frame(&t, focused && !failed)
             .when(failed, |el| el.border_color(t.danger))
             .font_family(mono())
-            .child(bare_input(&form.input, "Text to watch for", 13., 30.));
+            .child(bare_input(
+                &form.input,
+                "Text to watch for",
+                Type::Body,
+                H_INPUT_INNER,
+            ));
         let description = "kennel tells you when new output has this text. Case doesn't \
                            matter, and * stands for anything on the same line. What you type \
                            into the tab doesn't count.";

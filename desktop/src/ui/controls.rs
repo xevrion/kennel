@@ -154,15 +154,33 @@ pub fn icon(path: impl Into<SharedString>, size: f32, color: Hsla) -> Svg {
 // gpui-component's input with its frame and padding removed, so the field
 // around it sets the look. Input has its own `h` for multi-line inputs, hence
 // the explicit Styled::h. `label` names it for screen readers, which would
-// otherwise read its placeholder, and that changes with the mode.
-pub fn bare_input(state: &Entity<InputState>, label: &str, size: f32, height: f32) -> Input {
+// otherwise read its placeholder, and that changes with the mode. Its text
+// is `role`'s size, and mono for a mono role; the weight stays the parent's,
+// so a rename keeps the name's own.
+pub fn bare_input(state: &Entity<InputState>, label: &str, role: Type, height: f32) -> Input {
+    let (size, _, _) = role.metrics();
     let input = Input::new(state)
         .aria_label(label.to_string())
         .appearance(false)
         .px_0()
         .py_0()
-        .text_size(px(size));
+        .text_size(px(size))
+        .when(role.mono(), |el| el.font_family(theme::mono()));
     Styled::h(input, px(height))
+}
+
+// A filter at the top of a sheet's list (the keys, settings): a field as
+// tall as a medium button, with the search icon.
+pub fn filter_field(state: &Entity<InputState>, label: &str, focused: bool, t: &Tokens) -> Div {
+    input_frame(t, focused)
+        .h(px(H_BUTTON_MD))
+        .child(icon(IconName::Search.path(), ICON, t.text_muted))
+        .child(div().flex_1().min_w_0().child(bare_input(
+            state,
+            label,
+            Type::Body,
+            H_BUTTON_MD - 4.,
+        )))
 }
 
 // A soft ring outside a focused field's accent border.

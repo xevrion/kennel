@@ -11,9 +11,9 @@ use kennel::paths::tilde;
 use kennel::sets;
 
 use super::controls::{
-    Kind, Size, Slide, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, chip, empty_state,
-    focus_ring, hint, hint_button, icon, icon_button, input_frame, row, segment, segmented,
-    sheet_header, step_button, switch, tooltip,
+    Kind, Size, Slide, TOOLTIP_DELAY, accent_bar, button_sized, chip, empty_state, filter_field,
+    focus_ring, hint, hint_button, icon, icon_button, row, segment, segmented, sheet_header,
+    step_button, switch, tooltip,
 };
 use super::forms::prose;
 use super::fx::SlideKey;
@@ -1489,18 +1489,11 @@ impl Workspace {
                     .pl(px(S12)),
             )
             .child(
-                input_frame(&t, filter_focused)
+                filter_field(&filter, "Filter settings", filter_focused, &t)
                     .mt(px(S12))
-                    .h(px(NAV_ROW))
-                    // Less its edge.
-                    .px(px(S12 - 1.))
-                    .child(icon("icons/search.svg", ICON, t.text_muted))
-                    .child(div().flex_1().min_w_0().child(bare_input(
-                        &filter,
-                        "Filter settings",
-                        13.,
-                        24.,
-                    ))),
+                    // Its icon in line with the nav's rows: their inset
+                    // less the field's edge.
+                    .px(px(S12 - 1.)),
             )
             .child(
                 div()

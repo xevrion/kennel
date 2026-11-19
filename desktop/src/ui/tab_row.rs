@@ -985,7 +985,7 @@ pub(super) fn rename_input(
     weight: FontWeight,
     t: &Tokens,
 ) -> AnyElement {
-    let (size, line, _) = ty.metrics();
+    let (_, line, _) = ty.metrics();
     div()
         .key_context(OVERLAY)
         .flex()
@@ -1001,7 +1001,7 @@ pub(super) fn rename_input(
         .border_color(t.accent)
         .shadow(focus_glow(t))
         .font_weight(weight)
-        .child(bare_input(input, "Name", size, line))
+        .child(bare_input(input, "Name", ty, line))
         .into_any_element()
 }
 

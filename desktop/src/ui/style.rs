@@ -106,6 +106,8 @@ pub const H_BUTTON: f32 = 32.;
 pub const H_BUTTON_MD: f32 = 28.;
 pub const H_ICON_BUTTON: f32 = 24.;
 pub const H_INPUT: f32 = 32.;
+// A field's text inside its frame's 1 px edge.
+pub const H_INPUT_INNER: f32 = H_INPUT - 2.;
 pub const H_SEARCH: f32 = 48.;
 pub const H_KEYCAP: f32 = 18.;
 pub const H_SEGMENTED: f32 = 28.;

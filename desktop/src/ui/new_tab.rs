@@ -27,7 +27,8 @@ use super::hand_off::{HandOff, Places};
 use super::marks;
 use super::style::px;
 use super::style::{
-    H_INPUT, H_MENU_ITEM, ICON_SM, R_SEGMENT, R_SM, S2, S4, S6, S8, S16, S20, Type, TypeExt,
+    H_INPUT, H_INPUT_INNER, H_MENU_ITEM, ICON, ICON_SM, R_SEGMENT, R_SM, S2, S4, S6, S8, S16, S20,
+    Type, TypeExt,
 };
 use super::tabs::dialog_folder;
 use super::theme::{self, Tokens, mono};
@@ -1461,12 +1462,12 @@ impl Workspace {
         let field = input_frame(&t, focused && error.is_none())
             .when(error.is_some(), |el| el.border_color(t.danger))
             .font_family(mono())
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(bare_input(&dialog.input, "Folder", 13., 30.)),
-            )
+            .child(div().flex_1().min_w_0().child(bare_input(
+                &dialog.input,
+                "Folder",
+                Type::Body,
+                H_INPUT_INNER,
+            )))
             .child(browse);
         let folder_hint = if dialog.offers_recent(cx) && !dialog.sets.is_empty() {
             hint("tab", "Recent and sets", &t)
@@ -1918,12 +1919,12 @@ impl NewTab {
             .gap(px(S8))
             .h(px(H_INPUT))
             .px(px(S6))
-            .child(icon(IconName::Search.path(), 14., t.text_muted))
+            .child(icon(IconName::Search.path(), ICON, t.text_muted))
             .child(div().flex_1().min_w_0().child(bare_input(
                 &more.query,
                 "Filter agents",
-                13.,
-                30.,
+                Type::Body,
+                H_INPUT_INNER,
             )));
         let empty = matching.is_empty().then(|| {
             div()
@@ -2250,12 +2251,12 @@ fn worktree_section(
     let field = input_frame(t, focused && !bad)
         .when(bad, |el| el.border_color(t.danger))
         .font_family(mono())
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(bare_input(&dialog.branch, "Branch", 13., 30.)),
-        );
+        .child(div().flex_1().min_w_0().child(bare_input(
+            &dialog.branch,
+            "Branch",
+            Type::Body,
+            H_INPUT_INNER,
+        )));
     section.child(
         div()
             .flex()

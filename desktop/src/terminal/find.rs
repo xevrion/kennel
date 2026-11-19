@@ -477,8 +477,8 @@ impl TerminalView {
                     .child(div().flex_1().min_w_0().child(bare_input(
                         &find.input,
                         "Find",
-                        13.,
-                        18.,
+                        Type::Body,
+                        Type::Body.metrics().1,
                     ))),
             )
             // Wide enough for "no matches", so stepping never moves the

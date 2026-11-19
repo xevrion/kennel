@@ -14,8 +14,8 @@ use super::controls::{Kind, bare_input, input_frame, key_button};
 use super::forms::{dialog_body, dialog_footer, field_error};
 use super::new_tab::SetOffer;
 use super::settings::Section;
-use super::style::S20;
 use super::style::px;
+use super::style::{H_INPUT_INNER, S20, Type};
 use super::theme::{self, mono};
 use super::workspace::{Overlay, Workspace};
 use crate::app::Confirm;
@@ -423,7 +423,12 @@ impl Workspace {
         let field = input_frame(&t, focused && !failed)
             .when(failed, |el| el.border_color(t.danger))
             .font_family(mono())
-            .child(bare_input(&form.input, "Set name", 13., 30.));
+            .child(bare_input(
+                &form.input,
+                "Set name",
+                Type::Body,
+                H_INPUT_INNER,
+            ));
         dialog_body(title, None, &t)
             .child(super::forms::prose(
                 &description,
