@@ -415,6 +415,7 @@ impl Workspace {
                 );
                 self.toast(text, false, cx);
             }
+            TerminalEvent::Reset => self.done("Reset the terminal".into(), cx),
         }
         // A task held back from the command line goes in at the first
         // status the agent reports itself (TerminalEvent::own_report).

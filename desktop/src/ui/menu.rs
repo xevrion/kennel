@@ -111,6 +111,9 @@ enum Item {
     // it is watched now, and stopping.
     Watch(bool),
     Unwatch,
+    // The modes a program that crashed left the terminal in, put back
+    // (Screen::reset_modes).
+    ResetTerminal,
     // Split view (ui/panes.rs). A tab on screen splits its pane and picks
     // what goes beside it, down or not; a tab off screen comes in beside
     // the focused pane itself.
@@ -224,6 +227,7 @@ impl Item {
             Item::Watch(false) => "Notify me when it prints…".into(),
             Item::Watch(true) => "Change what it watches for…".into(),
             Item::Unwatch => "Stop watching".into(),
+            Item::ResetTerminal => "Reset terminal".into(),
             Item::SplitHere(false) => "Split right…".into(),
             Item::SplitHere(true) => "Split down…".into(),
             Item::ShowBeside(false) => "Show to the right".into(),
@@ -281,6 +285,7 @@ impl Item {
             Item::SnoozeMenu(_) => "snooze-tab",
             Item::CopyAnswer => "copy-answer",
             Item::Watch(_) => "watch-tab",
+            Item::ResetTerminal => "reset-terminal",
             Item::OpenInEditor => "open-in-editor",
             Item::SplitHere(_) => "split-pane",
             Item::Zoom(_) => "zoom-pane",
@@ -336,6 +341,7 @@ impl Item {
             Item::SnoozeOff => "icons/alarm-clock-off.svg",
             Item::Watch(_) => super::watch::EYE,
             Item::Unwatch => super::watch::EYE_OFF,
+            Item::ResetTerminal => "icons/rotate-ccw.svg",
             Item::SplitHere(false) | Item::ShowBeside(false) => "icons/panel-right.svg",
             Item::SplitHere(true) | Item::ShowBeside(true) => "icons/panel-bottom.svg",
             Item::SwapMenu | Item::SwapWith(_) => "icons/replace.svg",
@@ -422,6 +428,9 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
         if watched {
             entries.push(Some((Item::Unwatch, true)));
         }
+        // For a tab a program left with the mouse captured, no cursor or
+        // box corners for letters.
+        entries.push(Some((Item::ResetTerminal, true)));
     }
     entries.extend(pane_entries(kennel, index));
     let pin = if tab.spec.pinned {
@@ -1427,6 +1436,11 @@ impl Workspace {
             Item::SnoozeOff => self.set_snooze(id, None, cx),
             Item::Watch(_) => self.open_watch(id, window, cx),
             Item::Unwatch => self.stop_watch(id, cx),
+            Item::ResetTerminal => {
+                if let Some(run) = self.kennel.by_id(id).and_then(|t| t.run()) {
+                    run.view.update(cx, |view, cx| view.reset_terminal(cx));
+                }
+            }
             Item::SplitHere(down) => {
                 self.show(index, window, cx);
                 let side = if down { Side::Down } else { Side::Right };

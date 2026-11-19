@@ -78,6 +78,7 @@ gpui_kit::actions!(
         Paste,
         SelectAll,
         ClearScreen,
+        ResetTerminal,
         LineStart,
         LineEnd,
         WordBack,
@@ -158,6 +159,9 @@ pub enum TerminalEvent {
     // A paste found only an image, and kennel knows no key the program
     // reads one with (a shell tab, or another agent CLI's).
     ImageRefused,
+    // The terminal's modes were put back (reset_terminal), which may change
+    // nothing on screen, so the window says it was done.
+    Reset,
 }
 
 // What a paste sends, from what the clipboard holds.
@@ -1338,6 +1342,29 @@ impl TerminalView {
         cx.notify();
     }
 
+    fn reset_key(
+        &mut self,
+        _: &ResetTerminal,
+        window: &mut Window,
+        cx: &mut Context<TerminalView>,
+    ) {
+        if !self.takes_terminal_key(window, cx) {
+            return;
+        }
+        self.reset_terminal(cx);
+    }
+
+    // For a tab a program left stuck in its modes (see Screen::reset_modes),
+    // from the key or the tab's menu. The program goes on running and hears
+    // nothing of it. A waking tab's last screen goes first, so what is reset
+    // is the live one under it.
+    pub fn reset_terminal(&mut self, cx: &mut Context<TerminalView>) {
+        self.end_hold(cx);
+        self.screen.reset_modes();
+        cx.emit(TerminalEvent::Reset);
+        cx.notify();
+    }
+
     fn edit(&mut self, edit: input::Edit, window: &Window, cx: &mut Context<TerminalView>) {
         if !self.takes_terminal_key(window, cx) {
             return;
@@ -1400,6 +1427,7 @@ impl Render for TerminalView {
             .on_action(cx.listener(TerminalView::paste))
             .on_action(cx.listener(TerminalView::select_all))
             .on_action(cx.listener(TerminalView::clear_screen))
+            .on_action(cx.listener(TerminalView::reset_key))
             .on_action(cx.listener(TerminalView::line_start))
             .on_action(cx.listener(TerminalView::line_end))
             .on_action(cx.listener(TerminalView::word_back))

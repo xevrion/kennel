@@ -10,6 +10,12 @@ The first release. Everything below is new.
 
 ### Added
 
+- Reset terminal, in testing: `ctrl+shift+r` (`option+cmd+r` on a Mac, no key on Windows
+  until keys.json gives it one), "Reset terminal" in a running tab's menu, or Edit › "Reset
+  terminal" on a Mac puts back a terminal a program that crashed left stuck: on the other
+  screen, with clicks sent to the program, pastes wrapped, no cursor, box corners for
+  letters or odd colors. The program keeps running, nothing is sent to it, and the
+  scrollback stays.
 - The mini window, in testing: `alt+shift+m` (`ctrl+cmd+m` on a Mac, `ctrl+shift+f9` on
   Windows), the tray's "Show mini window", View › "Show or hide mini window" on a Mac or
   "Show the mini window" in Settings › Background opens a small window that lists, from every workspace, the tabs
