@@ -892,3 +892,7 @@ The first release. Everything below is new.
 - The small buttons in the sidebar's header, the recent sessions card and the library share
   one size and fill: the library's "Continued from" and "Continued in" links are as tall as
   the others, and its folder chip's edge firms under the pointer as every chip's does.
+- In a race's new tab dialog, `tab` reaches each lane's agent and the "Side by side" switch,
+  and screen readers name them; `enter` or `space` moves a lane to the next agent and a
+  shift-click to the one before. "Side by side" is the same row as the dialog's other
+  switches, and the agent button has the edge of the fields beside it.

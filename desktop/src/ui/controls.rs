@@ -1189,6 +1189,74 @@ const SWITCH: &str = "switch";
 // will go; it travels there when the press lets go.
 // A switch that can't be used (`enabled` false) does neither, and the
 // keys pass it by. `label` names the setting it turns on and off.
+// A switch as a whole row in a form: its words, the key that flips it when
+// it has one, and the switch, with the row as what the keys stop at and
+// the pointer lights. Padded out past the column's edges, so its fill has
+// room around the label and the switch while the label stays in line with
+// the fields above; the 6 px it pulls out sits inside dialog_body's 20 px
+// padding, and nothing between clips, so the fill is never cut off. Not
+// `usable`, it is drawn disabled and takes no keys; the caller adds a
+// tooltip saying why. The caller adds what a click does.
+#[allow(clippy::too_many_arguments)]
+pub fn switch_row(
+    id: impl Into<ElementId>,
+    words: impl Into<SharedString>,
+    name: &str,
+    key: Option<&str>,
+    on: bool,
+    knob: f32,
+    usable: bool,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let words: SharedString = words.into();
+    let row = div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(S8))
+        .h(px(H_INPUT))
+        .px(px(S6))
+        .mx(px(-S6))
+        .rounded(px(R_SM))
+        .typ(Type::Body)
+        .text_color(if usable {
+            t.text_primary
+        } else {
+            t.text_disabled
+        })
+        .child(div().flex_1().child(words))
+        .children(key.map(|key| {
+            if usable {
+                keycap(key, t)
+            } else {
+                keycap_disabled(key, t)
+            }
+        }))
+        // The row is what the keys stop at, so the switch in it is not.
+        .child(
+            switch(
+                SharedString::from(format!("{name} switch")),
+                name,
+                on,
+                knob,
+                usable,
+                t,
+            )
+            .tab_stop(false)
+            .when(!usable, |el| el.opacity(0.4)),
+        );
+    if !usable {
+        return row;
+    }
+    let (hover, pressed) = (t.hover, t.pressed);
+    let toggled = if on { Toggled::True } else { Toggled::False };
+    ringed(row, Role::Switch, name.to_string(), t)
+        .aria_toggled(toggled)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
+}
+
 pub fn switch(
     id: impl Into<ElementId>,
     label: &str,

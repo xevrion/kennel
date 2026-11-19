@@ -19,7 +19,7 @@ use kennel::text::fit;
 use super::controls::{
     Kind, Size, Slide, TOOLTIP_DELAY, bare_input, button_sized, divider, hint, icon, icon_button,
     input_frame, key_button, keycap, keycap_disabled, popover_surface, ringed, section_label, slid,
-    switch, tooltip,
+    switch_row, tooltip,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, field_label};
 use super::fx::{Presence, SlideKey};
@@ -2124,48 +2124,26 @@ fn race_toggle(dialog: &NewTab, knob: f32, t: &Tokens, cx: &mut Context<Workspac
     let on = dialog.race.is_some();
     let usable = dialog.can_race();
     let label = "Race the task across agents";
-    let row = div()
-        .id("race-toggle")
-        .flex()
-        .items_center()
-        .gap(px(S8))
-        .h(px(H_INPUT))
-        .px(px(S6))
-        .mx(px(-S6))
-        .mt(px(S8))
-        .rounded(px(R_SM))
-        .typ(Type::Body)
-        .text_color(if usable {
-            t.text_primary
-        } else {
-            t.text_disabled
-        })
-        .child(div().flex_1().child(label))
-        .child(if usable {
-            keycap(&keys::key("toggle-race"), t)
-        } else {
-            keycap_disabled(&keys::key("toggle-race"), t)
-        })
-        .child(
-            switch("race-switch", label, on, knob, usable, t)
-                .tab_stop(false)
-                .when(!usable, |el| el.opacity(0.4)),
-        );
-    let (hover, pressed) = (t.hover, t.pressed);
-    let toggled = if on { Toggled::True } else { Toggled::False };
+    let key = keys::first("toggle-race");
+    let row = switch_row(
+        "race-toggle",
+        label,
+        label,
+        key.as_deref(),
+        on,
+        knob,
+        usable,
+        t,
+    )
+    .mt(px(S8));
     let row = if usable {
-        ringed(row, Role::Switch, label, t)
-            .aria_toggled(toggled)
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
-            .on_click(cx.listener(|this, _, window, cx| {
-                if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
-                    dialog.toggle_race(window, cx);
-                    cx.notify();
-                }
-                this.look_for_base(cx);
-            }))
+        row.on_click(cx.listener(|this, _, window, cx| {
+            if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                dialog.toggle_race(window, cx);
+                cx.notify();
+            }
+            this.look_for_base(cx);
+        }))
     } else {
         row.tooltip(tooltip("A race needs a folder in a Git repository", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
@@ -2196,56 +2174,31 @@ fn worktree_section(
         (Some(_), Some(repo)) if repo.submodule => Some("That folder is a submodule"),
         (Some(_), Some(_)) => None,
     };
-    // Padded out past the column's edges, so its fill under the pointer
-    // has room around the label and the switch while the label stays in
-    // line with the fields above. The 6 px it pulls out sits inside
-    // dialog_body's 20 px padding, and nothing between clips, so the fill
-    // is never cut off.
-    let toggle = div()
-        .id("worktree-toggle")
-        .flex()
-        .items_center()
-        .gap(px(S8))
-        .h(px(H_INPUT))
-        .px(px(S6))
-        .mx(px(-S6))
-        .rounded(px(R_SM))
-        .typ(Type::Body)
-        .text_color(if usable || racing {
-            t.text_primary
-        } else {
-            t.text_disabled
-        })
-        .child(div().flex_1().child(if racing {
-            "In new worktrees, one per lane"
-        } else {
-            "In a new worktree"
-        }))
-        .child(if usable {
-            keycap(&keys::key("toggle-worktree"), t)
-        } else {
-            keycap_disabled(&keys::key("toggle-worktree"), t)
-        })
-        // The row is what the keys stop at, so the switch in it is not.
-        .child(
-            switch("worktree-switch", "In a new worktree", on, knob, usable, t)
-                .tab_stop(false)
-                .when(!usable, |el| el.opacity(0.4)),
-        );
-    let (hover, pressed) = (t.hover, t.pressed);
-    let toggled = if on { Toggled::True } else { Toggled::False };
+    let words = if racing {
+        "In new worktrees, one per lane"
+    } else {
+        "In a new worktree"
+    };
+    let key = keys::first("toggle-worktree");
+    let toggle = switch_row(
+        "worktree-toggle",
+        words,
+        "In a new worktree",
+        key.as_deref(),
+        on,
+        knob,
+        usable,
+        t,
+    )
+    // Racing, it is on for every lane: said in full, not grayed out.
+    .when(racing, |el| el.text_color(t.text_primary));
     let toggle = if usable {
-        ringed(toggle, Role::Switch, "In a new worktree", t)
-            .aria_toggled(toggled)
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
-            .on_click(cx.listener(|this, _, window, cx| {
-                if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
-                    dialog.toggle_worktree(window, cx);
-                    cx.notify();
-                }
-            }))
+        toggle.on_click(cx.listener(|this, _, window, cx| {
+            if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                dialog.toggle_worktree(window, cx);
+                cx.notify();
+            }
+        }))
     } else {
         let why = if racing {
             Some("A race starts every lane in a worktree of its own")
