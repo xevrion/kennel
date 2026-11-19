@@ -314,8 +314,11 @@ impl SidebarState {
         }
     }
 
-    pub fn resize_to(&mut self, width: f32) {
-        self.width = width.clamp(MIN_WIDTH, MAX_WIDTH).round();
+    // `most` is the room the window leaves, when it leaves less than
+    // MAX_WIDTH; never below MIN_WIDTH.
+    pub fn resize_to(&mut self, width: f32, most: Option<f32>) {
+        let most = most.map_or(MAX_WIDTH, |m| m.min(MAX_WIDTH)).max(MIN_WIDTH);
+        self.width = width.clamp(MIN_WIDTH, most).round();
     }
 
     // A drag released outside the list never reaches its drop handler.

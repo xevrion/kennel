@@ -142,6 +142,9 @@ pub const W_DIALOG: f32 = 480.;
 pub const W_PALETTE: f32 = 640.;
 pub const W_SHEET: f32 = 960.;
 pub const H_SHEET: f32 = 720.;
+// The narrowest pane the docked sidebar leaves: about 60 columns, room for
+// claude's or codex's screen without wrapping it to pieces.
+pub const MIN_PANE: f32 = 480.;
 // How wide an empty state's line runs before it wraps.
 pub const W_EMPTY_LINE: f32 = 320.;
 // The mini window (ui/mini.rs): its width, its header, and room for this

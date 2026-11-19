@@ -904,3 +904,6 @@ The first release. Everything below is new.
 - A long sidebar builds only the rows near where it is scrolled, and a working tab scrolled
   out of sight no longer redraws the window for its spinner, so a hundred tabs or more stay
   light.
+- The sidebar docks beside the terminal only while that leaves the terminal at least 480 px
+  wide; in a window too narrow for both it hides or floats as it does under 720 px, and
+  dragging its edge while docked stops at that point.
