@@ -1241,9 +1241,6 @@ impl Workspace {
         }
     }
 
-    // Starts looking for the checkout the folder text is in when the text
-    // has changed since the last answer and no lookup is running. A text
-    // typed meanwhile gets its own lookup once this one is back.
     // Tab in the new tab dialog. The folder typed is read off the UI
     // thread: a big folder, a network mount or a disk asleep can take a
     // while to list.
@@ -1275,6 +1272,9 @@ impl Workspace {
         .detach();
     }
 
+    // Starts looking for the checkout the folder text is in when the text
+    // has changed since the last answer and no lookup is running. A text
+    // typed meanwhile gets its own lookup once this one is back.
     fn look_for_repo(&mut self, cx: &mut Context<Workspace>) {
         let Some(Overlay::NewTab(dialog)) = &mut self.overlay else {
             return;

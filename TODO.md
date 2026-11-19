@@ -1778,10 +1778,12 @@ Kept from the original PRD, so new ideas stay small:
       screen: the race diff's sideways scroll and scrollbar, the timeline's
       padding and rail, and the sidebar while scrolling fast.
 
-- [x] **A release build without warnings** (2026-11-19). `side_by_side`,
-      `focus_place`, `demo_earlier` and `undo::Ticket::detached`, which only
-      the KENNEL_DEMO steps and tests call, are compiled only in debug and
-      test builds, so `cargo check --profile desktop` warns about nothing.
+- [x] **A release build without warnings** (2026-11-19). `focus_place`,
+      `demo_earlier` and `undo::Ticket::detached`, which only the
+      KENNEL_DEMO steps and tests call, are compiled only in debug and test
+      builds, so `cargo check --profile desktop` warns about nothing.
+      `side_by_side` is in every build again, since a race shows its lanes
+      side by side.
       `packaging/macos/build.sh` puts the toolchain `rust-toolchain.toml`
       pins first on the PATH: on a Mac whose cargo and rustc link straight
       into stable (1.99.1), the pin was ignored and 1.99's `rust-objcopy`

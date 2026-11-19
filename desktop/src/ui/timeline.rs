@@ -1086,7 +1086,7 @@ impl Workspace {
 }
 
 impl Workspace {
-    // The rows of the files list in view: the heading, then the files.
+    // The rows of the moments list in view, one copy each.
     fn timeline_moment_rows(
         &mut self,
         range: Range<usize>,
@@ -1111,6 +1111,7 @@ impl Workspace {
             .collect()
     }
 
+    // The rows of the files list in view: the heading, then the files.
     fn timeline_file_rows(
         &mut self,
         range: Range<usize>,
