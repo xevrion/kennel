@@ -9,7 +9,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, accent_bar, button_with, focus_ring, icon_button, keycap, tooltip,
+    Kind, Named, Size, TOOLTIP_DELAY, accent_bar, button_with, focus_ring, icon_button, keycap,
+    tooltip,
 };
 use super::forms::prose;
 use super::style::px;
@@ -645,6 +646,7 @@ impl Workspace {
         let gallery = page.gallery.clone();
         div()
             .id(("key-line", i))
+            .named_group(ENTRIES[i].name)
             .relative()
             .flex()
             .flex_none()

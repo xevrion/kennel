@@ -24,8 +24,9 @@ use kennel::share::{self, History, Project};
 use kennel::text::{age, days_from_civil};
 
 use super::controls::{
-    Kind, Slide, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge, badge_button,
-    divider, empty_state, hint, icon, key_button, ringed, segment, segmented, start, tooltip,
+    Kind, Named, Slide, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge,
+    badge_button, divider, empty_state, hint, icon, key_button, ringed, segment, segmented, start,
+    tooltip,
 };
 use super::filters::{FileLookup, Owner};
 use super::fx::SlideKey;
@@ -1778,6 +1779,8 @@ impl Workspace {
                 .min_h_0()
                 .child(
                     div()
+                        .id("library-list")
+                        .list_box("Sessions")
                         .relative()
                         .w(list_width)
                         .h_full()
@@ -2091,6 +2094,7 @@ impl Workspace {
                         return Some(
                             more_row(*count, &name, selected, &t)
                                 .id(("library-row", ix))
+                                .option(selected)
                                 .active(move |s| s.bg(pressed))
                                 .on_click(
                                     cx.listener(move |this, _, _, cx| this.library_more(ix, cx)),
@@ -2146,6 +2150,7 @@ impl Workspace {
                 Some(
                     row.render(&t)
                         .id(("library-row", ix))
+                        .option(selected)
                         .active(move |s| s.bg(pressed))
                         .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                             if let Some(Overlay::Library(library)) = &mut this.overlay {

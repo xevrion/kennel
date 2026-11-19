@@ -19,7 +19,7 @@ use kennel::platform;
 use kennel::text::{age, fit, mask_secrets};
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, Tone, badge, button_sized, divider, empty_state, hint, icon,
+    Kind, Named, Size, TOOLTIP_DELAY, Tone, badge, button_sized, divider, empty_state, hint, icon,
     icon_button, keycap, middle, progress, ringed, tooltip,
 };
 use super::marks;
@@ -988,6 +988,8 @@ impl Workspace {
             .size_full();
             let shown = count.clamp(LISTED_FEW, LISTED_MOST) as f32;
             div()
+                .id("who-list")
+                .list_box("Files")
                 .relative()
                 .flex_none()
                 .h(px(shown * FILE_ROW + 2. * LIST_PAD))

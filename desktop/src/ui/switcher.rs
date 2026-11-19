@@ -10,7 +10,7 @@ use kennel::paths::tilde;
 use kennel::term::Activity;
 
 use super::controls::{
-    Tone, accent_bar, action_hint, badge, empty_state, hint, icon, keycap, start,
+    Named, Tone, accent_bar, action_hint, badge, empty_state, hint, icon, keycap, start,
 };
 use super::marks::{self, Shape};
 use super::overlay::{
@@ -302,7 +302,7 @@ impl Workspace {
                     this.switcher_rows(range, window, cx)
                 }),
             );
-            palette_list(list, &scroll, ROW * count.min(MAX_ROWS) as f32, &t)
+            palette_list(list, &scroll, ROW * count.min(MAX_ROWS) as f32, "Tabs", &t)
         } else if self.kennel.tabs.is_empty() {
             let empty = empty_state(IconName::Plus.path(), "No tabs yet", NO_TABS_LINE, &t)
                 .children(
@@ -407,6 +407,7 @@ impl Workspace {
                 let body = self.switcher_row(row, look, &t)?;
                 Some(
                     body.id(("switch", ix))
+                        .option(selected)
                         .active(move |s| s.bg(pressed))
                         .on_mouse_move(cx.listener(move |this, _, _, cx| {
                             if let Some(Overlay::Switcher(switcher)) = &mut this.overlay

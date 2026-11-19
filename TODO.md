@@ -1744,10 +1744,20 @@ Kept from the original PRD, so new ideas stay small:
       and to the opener (after esc, saving the agent form and renaming a
       set), the ring after a key and not after the mouse, and
       `KENNEL_DEMO=settings,press=tab*2` / `new-tab,press=shift-tab` for
-      screenshots of the ring. Not tested: the names, since gpui's test
-      window builds no accessibility tree (`a11y_init` does nothing
-      there); settings rows have no `Group` name yet, and the lists no
-      `ListBox` container. Needs a real screen: the whole pass with a
+      screenshots of the ring. Followed up on `polish-a11y-names`
+      (2026-11-19): every settings row is a `Group` named by its label
+      (setting rows, the theme headers, sets, agents and key lines), and
+      the lists a `ListBox` named like their search field (picker and
+      library "Sessions", switcher "Tabs", inbox "Inbox", the file
+      finder "Files", the welcome's "Recent", settings' "Sections"), their
+      rows `ListBoxOption`; menu lines are `MenuItem`s, the lit one the
+      active descendant, and a submenu is a `Menu` named by its line. All
+      through `controls::Named` (`list_box`, `option`, `named_group`;
+      gpui's own `group` is the hover group). Unit tests read each
+      builder's role, name and selected state off the element
+      (`a11y_role`, `write_a11y_info`); the tree itself stays untested,
+      since gpui's test window builds none (`a11y_init` does nothing
+      there). Needs a real screen: the whole pass with a
       keyboard only on Linux, macOS and Windows, the confirm's faces in
       light and dark themes and with Windows' main-button-first footer,
       and VoiceOver, Orca and Narrator on the dialogs and settings.

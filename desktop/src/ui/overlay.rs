@@ -7,7 +7,7 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{bare_input, divider, icon, modal_surface};
+use super::controls::{Named, bare_input, divider, icon, modal_surface};
 use super::fx::Presence;
 use super::library;
 use super::style::px;
@@ -485,15 +485,19 @@ pub(super) fn search_row(
         )
 }
 
-// The list under the search row, `height` tall without its padding.
+// The list under the search row, `height` tall without its padding, named
+// `name` for screen readers.
 pub(super) fn palette_list(
     list: UniformList,
     scroll: &UniformListScrollHandle,
     height: f32,
+    name: &'static str,
     t: &Tokens,
 ) -> Div {
     div().flex_none().child(divider(false, t)).child(
         div()
+            .id("palette-list")
+            .list_box(name)
             .relative()
             .p(px(LIST_PAD))
             .child(list.track_scroll(scroll).h(px(height)))

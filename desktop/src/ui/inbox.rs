@@ -5,8 +5,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    TOOLTIP_DELAY, accent_bar, action_hint, action_tooltip, divider, empty_state, hint, icon,
-    icon_button_tinted, ringed, section_label, sheet_header, tooltip,
+    Named, TOOLTIP_DELAY, accent_bar, action_hint, action_tooltip, divider, empty_state, hint,
+    icon, icon_button_tinted, ringed, section_label, sheet_header, tooltip,
 };
 use super::marks::{self, Shape};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty};
@@ -262,6 +262,7 @@ impl Workspace {
                     .child(
                         div()
                             .id("inbox-list")
+                            .list_box("Inbox")
                             .flex()
                             .flex_col()
                             .h(px(height))
@@ -329,6 +330,7 @@ impl Workspace {
         let pressed = t.selected_hover;
         div()
             .id(("inbox", ix))
+            .option(selected)
             .relative()
             .flex()
             .flex_none()

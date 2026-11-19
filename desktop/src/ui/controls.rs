@@ -742,12 +742,37 @@ pub fn row(id: impl Into<ElementId>, selected: bool, height: f32, t: &Tokens) ->
         .when(selected, |el| el.bg(t.selected))
         .hover(move |s| s.bg(hover))
         .active(move |s| s.bg(pressed))
-        // An option of its list; the selected one is read as focused while
-        // the keys stay in the field or on the surface above it.
-        .role(Role::ListBoxOption)
-        .aria_selected(selected)
-        .when(selected, |el| el.aria_active_descendant())
+        .option(selected)
 }
+
+// The screen reader's names for the parts of a surface: a list, an option
+// of it, and a group of controls that belong together, such as a settings
+// row's label and its control. gpui's test window builds no accessibility
+// tree (its a11y_init does nothing), so these are checked by reading.
+pub trait Named: StatefulInteractiveElement + Sized {
+    // A list of options, named like the field that searches it.
+    fn list_box(self, name: impl Into<SharedString>) -> Self {
+        self.role(Role::ListBox).aria_label(name)
+    }
+
+    // An option of its list; the selected one is read as focused while
+    // the keys stay in the field or on the surface above it.
+    fn option(self, selected: bool) -> Self {
+        let el = self.role(Role::ListBoxOption).aria_selected(selected);
+        if selected {
+            el.aria_active_descendant()
+        } else {
+            el
+        }
+    }
+
+    // Controls read together under one name.
+    fn named_group(self, name: impl Into<SharedString>) -> Self {
+        self.role(Role::Group).aria_label(name)
+    }
+}
+
+impl<E: StatefulInteractiveElement + Sized> Named for E {}
 
 // A heading over a group of rows, lowercase. Add a right side (a badge, a
 // ghost action) as a further child.
@@ -1357,7 +1382,43 @@ pub fn step_button(
 
 #[cfg(test)]
 mod tests {
-    use super::{key_joiner, middle, split_keys, start};
+    use super::{Named, key_joiner, middle, split_keys, start};
+    use gpui_kit::{Element, InteractiveElement, Role, accesskit, div};
+
+    // What an element would hand the accessibility tree: its role and the
+    // node gpui fills in. The tree itself can't be read in a test, since
+    // gpui's test window never turns accessibility on (a11y_init does
+    // nothing there), but each element's part of it can.
+    fn node(el: &impl Element) -> (Option<Role>, accesskit::Node) {
+        let mut node = accesskit::Node::new(Role::Unknown);
+        el.write_a11y_info(&mut node);
+        (el.a11y_role(), node)
+    }
+
+    #[test]
+    fn a_list_box_a_group_and_an_option_carry_their_role_and_name() {
+        let (role, list) = node(&div().id("list").list_box("Sessions"));
+        assert_eq!(role, Some(Role::ListBox));
+        assert_eq!(list.label(), Some("Sessions"));
+
+        let (role, group) = node(&div().id("row").named_group("Font size"));
+        assert_eq!(role, Some(Role::Group));
+        assert_eq!(group.label(), Some("Font size"));
+
+        let (role, picked) = node(&div().id("a").option(true));
+        assert_eq!(role, Some(Role::ListBoxOption));
+        assert_eq!(picked.is_selected(), Some(true));
+        let (_, other) = node(&div().id("b").option(false));
+        assert_eq!(other.is_selected(), Some(false));
+    }
+
+    #[test]
+    fn a_list_row_is_an_option_of_its_list() {
+        let t = crate::ui::theme::derived("kennel");
+        let (role, row) = node(&super::row("r", true, 30., t));
+        assert_eq!(role, Some(Role::ListBoxOption));
+        assert_eq!(row.is_selected(), Some(true));
+    }
 
     #[test]
     fn keys_written_out_keep_their_pluses_and_mac_glyphs_stay_together() {

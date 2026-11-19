@@ -1851,7 +1851,12 @@ fn draw_menu(
                 draw_line(i, line, true, None, t, cx)
             })
             .collect();
+        // A menu of its own, named by the line that opens it.
+        let name = look.lines.get(sub.at).map(|line| line.label.clone());
         let surface = popover_surface(t)
+            .id("submenu")
+            .role(Role::Menu)
+            .when_some(name, |el, name| el.aria_label(name))
             .min_w(px(SUB_WIDTH.min(look.sub_max)))
             .max_w(px(look.sub_max))
             .when(sub.opacity < 1., |el| el.opacity(sub.opacity))
@@ -1915,8 +1920,15 @@ fn draw_line(
     };
     let keys = line.keys.as_str();
     let id = if sub { "sub-item" } else { "menu-item" };
+    // Read as a line of its menu; the lit one as focused while the keys
+    // stay on the menu, as a list's selected row is.
     let el = div()
         .id((id, index))
+        .role(Role::MenuItem)
+        .when(line.selected, |el| el.aria_active_descendant())
+        .when(item.opens_sub(), |el| {
+            el.aria_expanded(opened == Some(index))
+        })
         .flex()
         .flex_none()
         .items_center()
