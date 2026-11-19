@@ -47,7 +47,7 @@ use super::tab_row::Rename;
 use super::tabs::WakeKey;
 use super::theme;
 use super::timeline::Timeline;
-use super::toasts::Toasts;
+use super::toasts::{Saving, Toasts};
 use super::turns::Turns;
 use super::undo_setting::{CopiesSize, ExcludeField};
 use super::usage::UsageState;
@@ -589,7 +589,7 @@ impl Workspace {
                 match opened {
                     Ok(handle) => handle,
                     Err(err) => {
-                        eprintln!("kennel-desktop: could not open a window: {err}");
+                        eprintln!("kennel-desktop: couldn't open a window: {err}");
                         return;
                     }
                 }
@@ -960,12 +960,11 @@ impl Workspace {
 
     pub(super) fn save(&mut self, cx: &mut Context<Workspace>) {
         // Off the window's thread: tabs.json is saved on every tab switch.
+        // A failure says so once, and so does saving working again.
         if let Some(told) = self.kennel.save_soon() {
             cx.spawn(async move |this, cx| {
-                if let Ok(err) = told.recv().await {
-                    let _ = this.update(cx, |this, cx| {
-                        this.toast(format!("Could not save tabs: {err}"), true, cx);
-                    });
+                if let Ok(saved) = told.recv().await {
+                    let _ = this.update(cx, |this, cx| this.saved(Saving::Tabs, saved, cx));
                 }
             })
             .detach();

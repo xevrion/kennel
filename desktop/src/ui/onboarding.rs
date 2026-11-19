@@ -150,7 +150,7 @@ impl Lesson {
             Lesson::Sessions => "Reopen a session",
             Lesson::Next => "Next tab",
             Lesson::NeedsYou => "What needs you",
-            Lesson::Keys => "Every key",
+            Lesson::Keys => "All keys",
             Lesson::Undo => "Undo an agent",
             Lesson::WhoWrote => "Who wrote a line",
             Lesson::Brake => "Set a brake",
@@ -1473,12 +1473,7 @@ impl Workspace {
         self.prefs.onboarding.list = ListState::Hidden;
         self.save_prefs();
         if say {
-            let text = match keys::first("help") {
-                Some(key) => {
-                    format!("Getting started is hidden. The key sheet ({key}) brings it back")
-                }
-                None => "Getting started is hidden. The key sheet brings it back".into(),
-            };
+            let text = hidden_text();
             self.toast(text, false, cx);
         }
         cx.notify();
@@ -2051,6 +2046,12 @@ fn squeeze(squeezed: bool, content: f32, room: f32, rows: usize) -> bool {
     }
 }
 
+// What the toast says once getting started is hidden: where it comes
+// back, with the key while there is one.
+fn hidden_text() -> String {
+    keys::fill("Getting started is hidden. All keys[ ({help})] brings it back")
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
@@ -2158,6 +2159,19 @@ mod tests {
         );
         crate::keys::set_for_test("sleep-idle", &[]);
         assert_eq!(TipKind::Sleep.hint().0, Some(String::new()));
+    }
+
+    #[test]
+    fn hiding_getting_started_says_where_it_comes_back() {
+        assert_eq!(
+            super::hidden_text(),
+            "Getting started is hidden. All keys (alt+/) brings it back"
+        );
+        crate::keys::set_for_test("help", &[]);
+        assert_eq!(
+            super::hidden_text(),
+            "Getting started is hidden. All keys brings it back"
+        );
     }
 
     #[test]

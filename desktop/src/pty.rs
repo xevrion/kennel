@@ -37,7 +37,7 @@ impl Pty {
     pub fn spawn(launch: &Launch, size: GridSize) -> Result<(Pty, Receiver<PtyEvent>), String> {
         let pty = native_pty_system()
             .openpty(pty_size(size))
-            .map_err(|e| format!("Could not open a terminal: {e}"))?;
+            .map_err(|e| format!("Couldn't open a terminal: {e}"))?;
         // On Windows portable-pty's own lookup tries the bare name in each
         // PATH folder before PATHEXT, so it finds npm's extension-less
         // `claude` shim first, which CreateProcess can't start; there the

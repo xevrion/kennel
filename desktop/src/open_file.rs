@@ -484,7 +484,7 @@ pub fn spawn(program: &str, args: &[String], cwd: &Path) -> Result<(), String> {
     cmd.args(args).current_dir(cwd);
     start(cmd).map_err(|err| match err.kind() {
         std::io::ErrorKind::NotFound => format!("{program} isn't on your PATH"),
-        _ => format!("Could not start {program}: {err}"),
+        _ => format!("Couldn't start {program}: {err}"),
     })
 }
 

@@ -154,7 +154,7 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 39] = [
+const TABS: [Line; 42] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     Line::new(
         "New tab in a Git worktree",
@@ -200,8 +200,23 @@ const TABS: [Line; 39] = [
         TEXT,
     ),
     Line::new(
-        "Picker and library: narrow the list with words",
-        Keys::Fixed(&["agent: in: acct: since: live cut file:"]),
+        "Filter sessions by agent, by where they ran",
+        Keys::Fixed(&["agent:codex", "in:api"]),
+        TEXT,
+    ),
+    Line::new(
+        "Filter sessions by account, by how recent",
+        Keys::Fixed(&["acct:work", "since:2d"]),
+        TEXT,
+    ),
+    Line::new(
+        "Filter sessions written in the last 2 minutes, cut off mid-turn",
+        Keys::Fixed(&["live", "cut"]),
+        TEXT,
+    ),
+    Line::new(
+        "Filter sessions that edited a file",
+        Keys::Fixed(&["file:src/x.rs"]),
         TEXT,
     ),
     Line::new(
@@ -220,12 +235,12 @@ const TABS: [Line; 39] = [
         TEXT,
     ),
     Line::new(
-        "Picker and library: fork a claude session into a tab",
+        "Selected session: fork a claude one into a tab",
         Keys::Main(&["session-fork"]),
         TEXT,
     ),
     Line::new(
-        "Picker and library: copy the session id, its file's path",
+        "Selected session: copy its id, its file's path",
         Keys::Main(&["session-copy-id", "session-copy-path"]),
         TEXT,
     ),
@@ -361,8 +376,8 @@ const PANES: [Line; 7] = [
         RUNS,
     ),
     Line::new(
-        "In the workspaces: go to one, new, rename, account, delete",
-        Keys::Fixed(&["1-9", "n", "r", "a", "delete"]),
+        "In the workspaces: go to one, new, rename, account, reorder, delete",
+        Keys::Fixed(&["1-9", "n", "r", "a", "shift+up", "shift+down", "delete"]),
         TEXT,
     ),
 ];
@@ -459,7 +474,7 @@ const VIEW: [Line; 21] = [
 
 const APP: [Line; 5] = [
     Line::new("Settings", Keys::Main(&["settings"]), RUNS),
-    Line::new("This list", Keys::Main(&["help"]), TEXT),
+    Line::new("All keys", Keys::Main(&["help"]), TEXT),
     // From there tab goes on through the buttons, and esc comes back.
     Line::new(
         "To the buttons, then tab between them",
@@ -650,12 +665,12 @@ impl Workspace {
         let header = if wide {
             sheet_header_noted(
                 ICON_KEYS,
-                "Keys",
+                "All keys",
                 "Everything kennel does from the keyboard",
                 &t,
             )
         } else {
-            sheet_header(ICON_KEYS, "Keys", &t).child(div().flex_1())
+            sheet_header(ICON_KEYS, "All keys", &t).child(div().flex_1())
         };
         let title = header.mx(px(-S12)).pr(px(S16)).child(field).child(
             div()
@@ -910,7 +925,7 @@ impl Workspace {
             .px(px(INSET_X))
             .typ(Type::Small)
             .text_color(t.text_muted)
-            .child("Keys are yours to change, in settings or in")
+            .child("Keys are yours to change, in Settings › Keys or in")
             .child(div().text_color(t.text_secondary).child(file))
     }
 
@@ -1100,7 +1115,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 71);
+        assert_eq!(found("  ").len(), 74);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
         assert_eq!(found("stuck"), ["Reset a terminal a program left stuck"]);
@@ -1115,7 +1130,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 73] = [
+        let before: [(&str, &[&str]); 76] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             (
@@ -1137,9 +1152,18 @@ mod tests {
             ("Open a session", &["alt+g"]),
             ("There, search inside the sessions and tabs", &["tab"]),
             (
-                "Picker and library: narrow the list with words",
-                &["agent: in: acct: since: live cut file:"],
+                "Filter sessions by agent, by where they ran",
+                &["agent:codex", "in:api"],
             ),
+            (
+                "Filter sessions by account, by how recent",
+                &["acct:work", "since:2d"],
+            ),
+            (
+                "Filter sessions written in the last 2 minutes, cut off mid-turn",
+                &["live", "cut"],
+            ),
+            ("Filter sessions that edited a file", &["file:src/x.rs"]),
             (
                 "Every session, by project, by day or what it used",
                 &["alt+shift+g"],
@@ -1149,11 +1173,11 @@ mod tests {
                 &["alt+f", "alt+c", "alt+d", "alt+p"],
             ),
             (
-                "Picker and library: fork a claude session into a tab",
+                "Selected session: fork a claude one into a tab",
                 &["alt+shift+b"],
             ),
             (
-                "Picker and library: copy the session id, its file's path",
+                "Selected session: copy its id, its file's path",
                 &["alt+shift+c", "alt+shift+p"],
             ),
             ("Who wrote a line, and ask that agent why", &["alt+shift+y"]),
@@ -1222,8 +1246,8 @@ mod tests {
                 &["alt+shift+pgdn", "alt+shift+pgup"],
             ),
             (
-                "In the workspaces: go to one, new, rename, account, delete",
-                &["1-9", "n", "r", "a", "delete"],
+                "In the workspaces: go to one, new, rename, account, reorder, delete",
+                &["1-9", "n", "r", "a", "shift+up", "shift+down", "delete"],
             ),
             ("Show or hide the sidebar", &["alt+s"]),
             ("Full screen", &["alt+shift+enter"]),
@@ -1256,7 +1280,7 @@ mod tests {
             ("With a label's keys, copy instead of open", &["shift"]),
             ("Before a label, ask who wrote that file", &["w"]),
             ("Settings", &["ctrl+,"]),
-            ("This list", &["alt+/"]),
+            ("All keys", &["alt+/"]),
             ("To the buttons, then tab between them", &["ctrl+f6"]),
             ("Close a dialog, menu or sheet", &["esc"]),
             ("Quit", &["alt+q", "ctrl+shift+q"]),

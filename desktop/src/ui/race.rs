@@ -565,9 +565,9 @@ impl Workspace {
         let why = if task.is_empty() {
             Some("A race needs a task")
         } else if checkout.is_none() {
-            Some("That folder isn't in a Git repository")
+            Some(Checkout::NOT_A_REPO)
         } else if checkout.as_ref().is_some_and(Checkout::is_submodule) {
-            Some("That folder is a submodule")
+            Some(Checkout::IN_SUBMODULE)
         } else {
             git::check_branch(&prefix).err()
         };

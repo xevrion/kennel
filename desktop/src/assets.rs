@@ -104,12 +104,12 @@ impl Installed {
 pub fn load_fonts(cx: &mut gpui_kit::App) -> Installed {
     let ui = UI_FONTS.iter().map(|f| Cow::Borrowed(*f)).collect();
     if let Err(err) = cx.text_system().add_fonts(ui) {
-        eprintln!("kennel-desktop: could not load the interface font: {err}");
+        eprintln!("kennel-desktop: couldn't load the interface font: {err}");
     }
     if !fonts::BUNDLED.is_empty() {
         let bundled = fonts::BUNDLED.iter().map(|f| Cow::Borrowed(*f)).collect();
         if let Err(err) = cx.text_system().add_fonts(bundled) {
-            eprintln!("kennel-desktop: could not load the emoji font: {err}");
+            eprintln!("kennel-desktop: couldn't load the emoji font: {err}");
         }
     }
     let text = cx.text_system().clone();

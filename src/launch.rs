@@ -366,10 +366,10 @@ fn agent_launch(words: Vec<String>, cwd: &Path, home: &Path) -> Launch {
 pub fn spawn_error(program: &str, err: &str) -> String {
     if !platform::names_a_path(program) && platform::find_program(program).is_none() {
         return format!(
-            "{program} isn't on your PATH. Install it or add it to PATH, then press enter."
+            "{program} isn't on your PATH. Install it or add it to PATH, then try again."
         );
     }
-    format!("Could not start {program}: {err}")
+    format!("Couldn't start {program}: {err}")
 }
 
 pub fn start(provider: Provider, cwd: &Path) -> (Launch, Option<String>) {
@@ -1261,14 +1261,13 @@ mod tests {
     fn missing_program_explains_path() {
         let msg = spawn_error("kennel-no-such-program", "boom");
         assert!(msg.starts_with("kennel-no-such-program isn't on your PATH"));
-        assert_eq!(
-            spawn_error("/bin/x", "boom"),
-            "Could not start /bin/x: boom"
-        );
+        // The key that retries is the app's to name; this text names none.
+        assert!(msg.ends_with("then try again."));
+        assert_eq!(spawn_error("/bin/x", "boom"), "Couldn't start /bin/x: boom");
         // A relative path is a path too, not a name PATH could fix.
         assert_eq!(
             spawn_error("./kennel-no-such-program", "boom"),
-            "Could not start ./kennel-no-such-program: boom"
+            "Couldn't start ./kennel-no-such-program: boom"
         );
     }
 

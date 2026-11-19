@@ -19,7 +19,7 @@ struct Write {
     // Told how the write went; dropped unanswered when a newer text for
     // the same file takes its place, since that one's answer is the one
     // that counts.
-    done: Option<Sender<String>>,
+    done: Option<Sender<io::Result<()>>>,
 }
 
 impl Write {
@@ -40,10 +40,10 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue {
 static MOVED: Condvar = Condvar::new();
 static WRITER: OnceLock<bool> = OnceLock::new();
 
-// Writes `text` as the file `name` in `dir` soon. The receiver hears the
-// error if that write fails, and closes without a word when it worked or a
-// newer save of the same file came first.
-pub fn soon(dir: &Path, name: &'static str, text: Vec<u8>) -> Receiver<String> {
+// Writes `text` as the file `name` in `dir` soon. The receiver hears how
+// that write went, and closes without a word when a newer save of the same
+// file came first, so only the last one says whether saving works.
+pub fn soon(dir: &Path, name: &'static str, text: Vec<u8>) -> Receiver<io::Result<()>> {
     let (done, told) = async_channel::bounded(1);
     let write = Write {
         dir: dir.to_path_buf(),
@@ -104,8 +104,8 @@ fn finish(mut job: Write) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .push((job.file(), thread::current().name().map(String::from)));
-    if let (Err(err), Some(done)) = (written, job.done.take()) {
-        let _ = done.try_send(err.to_string());
+    if let Some(done) = job.done.take() {
+        let _ = done.try_send(written);
     }
 }
 
@@ -181,7 +181,7 @@ mod tests {
         );
     }
 
-    // A write that fails says why to whoever asked.
+    // A write says how it went to whoever asked: why, when it failed.
     #[test]
     fn a_failed_write_is_told() {
         let tmp = tempfile::tempdir().unwrap();
@@ -190,9 +190,9 @@ mod tests {
         // A folder under a file can't be made.
         let told = soon(&blocked.join("under"), "c.json", b"x".to_vec());
         flush();
-        assert!(told.try_recv().is_ok_and(|err| !err.is_empty()));
+        assert!(told.try_recv().is_ok_and(|saved| saved.is_err()));
         let fine = soon(tmp.path(), "c.json", b"x".to_vec());
         flush();
-        assert!(fine.try_recv().is_err());
+        assert!(fine.try_recv().is_ok_and(|saved| saved.is_ok()));
     }
 }

@@ -21,9 +21,11 @@ use super::controls::{
 };
 use super::fx::Presence;
 use super::overlay::palette_footer;
+use super::settings::Section;
 use super::style::px;
 use super::style::{H_PANE_HEADER, RISE_DIALOG, S6, S8, S16, S24, S40, Type, TypeExt};
 use super::theme::{self, Tokens};
+use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::actions::OpenInEditor;
 use crate::images::{self, Fit, Loaded, Picture};
@@ -239,9 +241,10 @@ impl Workspace {
                 Err(err) => self.toast(err, true, cx),
             },
             How::Tab { words } => self.edit_in_tab(id, &plan.name, words, window, cx),
-            How::Default => self.toast(
-                "No editor found. Choose one in settings, under Editor".into(),
-                true,
+            How::Default => self.notice(
+                Note::Error,
+                "No editor found. Pick one in Settings › Tabs › “Editor”".into(),
+                Some(Act::Settings(Section::Tabs)),
                 cx,
             ),
         }
@@ -259,7 +262,7 @@ impl Workspace {
         match platform::files::reveal(path) {
             Some(command) => {
                 if let Err(err) = open_file::start(command) {
-                    self.toast(format!("Could not show the file: {err}"), true, cx);
+                    self.toast(format!("Couldn't show the file: {err}"), true, cx);
                 }
             }
             None => {

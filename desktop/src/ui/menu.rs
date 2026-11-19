@@ -18,9 +18,10 @@ use super::style::px;
 use super::style::{H_MENU_ITEM, ICON, ICON_SM, R_SM, S4, S8, Type, TypeExt, hairline};
 use super::tab_row::Renaming;
 use super::theme::{self, Tokens};
+use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{MENU, OVERLAY};
-use crate::app::{Confirm, Earlier, Kennel, Tab};
+use crate::app::{Confirm, Earlier, Kennel, Placing, Tab};
 use crate::assets;
 use crate::attention::{self, Until};
 use crate::brake;
@@ -225,7 +226,7 @@ impl Item {
             Item::Environment => "Folder environment…".into(),
             Item::Fold => "Collapse".into(),
             Item::Unfold => "Expand".into(),
-            Item::DeleteFolder => "Delete folder".into(),
+            Item::DeleteFolder => "Delete folder, keep its tabs".into(),
             Item::SaveSet => "Save tabs as a set…".into(),
             Item::DeleteSet => "Delete set…".into(),
             Item::AddNote => "Add a note…".into(),
@@ -1906,7 +1907,9 @@ impl Workspace {
             return;
         };
         let name = self.kennel.folders[index].name.clone();
+        let before = self.kennel.placing();
         let (held, pinned, inner) = self.kennel.delete_folder(id);
+        let undo = Act::Undelete(Box::new((before, self.kennel.placing())));
         self.save(cx);
         let tabs = match (held, inner) {
             (0, 0) => String::new(),
@@ -1927,7 +1930,25 @@ impl Workspace {
             1 => ", 1 pinned tab leaves it".into(),
             n => format!(", {n} pinned tabs leave it"),
         };
-        self.done(format!("Deleted {}{tabs}{pins}", fit(&name, 24)), cx);
+        let text = format!("Deleted {}{tabs}{pins}", fit(&name, 24));
+        self.notice(Note::Done, text, Some(undo), cx);
+        cx.notify();
+    }
+
+    // The toast's Undo: the folder back with its name, environment and
+    // what it held, unless the sidebar changed since.
+    pub(super) fn undelete_folder(
+        &mut self,
+        before: &Placing,
+        after: &Placing,
+        cx: &mut Context<Workspace>,
+    ) {
+        if !self.kennel.undelete_folder(before, after) {
+            let text = "The sidebar changed since, so the folder can't come back";
+            self.toast(text.into(), false, cx);
+            return;
+        }
+        self.save(cx);
         cx.notify();
     }
 

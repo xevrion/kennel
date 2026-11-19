@@ -513,7 +513,7 @@ pub const ENTRIES: &[Entry] = &[
     },
     Entry {
         id: "help",
-        name: "Every key, the key sheet",
+        name: "All keys",
         binds: &[(CONTEXT, &Help)],
     },
     Entry {
@@ -577,17 +577,17 @@ pub const ENTRIES: &[Entry] = &[
     // On the highlighted session, in the picker and the library alike.
     Entry {
         id: "session-fork",
-        name: "Picker and library: fork the claude session into a new tab",
+        name: "Selected session: fork the claude session into a new tab",
         binds: &[(PICKER, &ForkSession), (LIBRARY, &ForkSession)],
     },
     Entry {
         id: "session-copy-id",
-        name: "Picker and library: copy the session id",
+        name: "Selected session: copy its id",
         binds: &[(PICKER, &CopySessionId), (LIBRARY, &CopySessionId)],
     },
     Entry {
         id: "session-copy-path",
-        name: "Picker and library: copy the transcript's path",
+        name: "Selected session: copy its transcript's path",
         binds: &[
             (PICKER, &CopyTranscriptPath),
             (LIBRARY, &CopyTranscriptPath),
@@ -1496,7 +1496,7 @@ impl Live {
                 self.keys = default_keys(self.system);
                 return vec![Problem {
                     error: true,
-                    text: format!("{}: Could not read it: {err}", keymap_file::FILE),
+                    text: format!("Couldn't read {}: {err}", keymap_file::FILE),
                 }];
             }
         };
@@ -1908,11 +1908,11 @@ pub fn save(after: Vec<Vec<Key>>, cx: &mut App) -> Result<(), String> {
     let old = match fs::read_to_string(&file) {
         Ok(text) => text,
         Err(err) if err.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(err) => return Err(format!("{}: Could not read it: {err}", keymap_file::FILE)),
+        Err(err) => return Err(format!("Couldn't read {}: {err}", keymap_file::FILE)),
     };
     let text = keymap_file::write(&old, &before, &after, system)?;
     write_file(&file, &text)
-        .map_err(|err| format!("Could not save {}: {err}", keymap_file::FILE))?;
+        .map_err(|err| format!("Couldn't save {}: {err}", keymap_file::FILE))?;
     LIVE.with_borrow_mut(|live| {
         live.keys = after;
         live.stamp = stamp(&file);

@@ -128,7 +128,7 @@ impl Kind {
             Kind::Picker => "Open a session",
             Kind::Switcher => "Switch tab",
             Kind::Confirm => "Question",
-            Kind::Help => "Keys",
+            Kind::Help => "All keys",
             Kind::Menu => "Menu",
             Kind::Settings => "Settings",
             Kind::Agent => "Add an agent",

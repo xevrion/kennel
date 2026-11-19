@@ -135,7 +135,7 @@ impl Workspace {
         let file = name.clone();
         self.after_writes(name, cx, move || {
             if let Err(err) = still::save(&dir, &file, &bytes) {
-                eprintln!("kennel-desktop: could not keep a tab's screen: {err}");
+                eprintln!("kennel-desktop: couldn't keep a tab's screen: {err}");
             }
         });
     }

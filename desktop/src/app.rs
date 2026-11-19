@@ -73,6 +73,23 @@ fn starting(started: bool, quiet: bool) -> bool {
     !started && !quiet
 }
 
+// Where the folders and tabs sat (Kennel::placing).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placing {
+    folders: Vec<Folder>,
+    tabs: Vec<TabPlace>,
+}
+
+// Where one tab sat: the TabSpec fields that place it in the sidebar.
+#[derive(Clone, Debug, PartialEq)]
+struct TabPlace {
+    id: u64,
+    folder: Option<String>,
+    above: Option<String>,
+    pinned: bool,
+    workspace: Option<String>,
+}
+
 pub enum Status {
     Running(Run),
     // Its program waits to start until undo's copy of the folder is whole
@@ -1394,7 +1411,7 @@ impl Kennel {
         let mut agents = self.agents.clone();
         agents.push(agents::check(agent, &agents)?);
         agents::save(&self.state_dir, &agents)
-            .map_err(|e| format!("Could not save agents: {e}"))?;
+            .map_err(|e| format!("Couldn't save agents. {}", kennel::text::io_words(&e)))?;
         self.agents = agents;
         Ok(())
     }
@@ -1407,7 +1424,7 @@ impl Kennel {
         let mut agents = self.agents.clone();
         agents.retain(|a| a.name != name);
         agents::save(&self.state_dir, &agents)
-            .map_err(|e| format!("Could not save agents: {e}"))?;
+            .map_err(|e| format!("Couldn't save agents. {}", kennel::text::io_words(&e)))?;
         self.agents = agents;
         Ok(())
     }
@@ -1447,7 +1464,8 @@ impl Kennel {
         }
         let (mut file, _) = sets::load(&self.state_dir);
         change(&mut file.sets)?;
-        sets::save(&self.state_dir, &file).map_err(|e| format!("Could not save sets: {e}"))?;
+        sets::save(&self.state_dir, &file)
+            .map_err(|e| format!("Couldn't save sets. {}", kennel::text::io_words(&e)))?;
         self.sets = file.sets;
         Ok(())
     }
@@ -1652,8 +1670,8 @@ impl Kennel {
     }
 
     // tabs.json, written off the window's thread (writes::soon). The
-    // receiver hears why, if that write fails.
-    pub fn save_soon(&self) -> Option<async_channel::Receiver<String>> {
+    // receiver hears how that write went, unless a newer save came first.
+    pub fn save_soon(&self) -> Option<async_channel::Receiver<io::Result<()>>> {
         if self.tabs_unread {
             return None;
         }
@@ -1661,7 +1679,7 @@ impl Kennel {
             Ok(text) => Some(writes::soon(&self.state_dir, state::FILE, text)),
             Err(err) => {
                 let (told, heard) = async_channel::bounded(1);
-                let _ = told.try_send(err.to_string());
+                let _ = told.try_send(Err(err));
                 Some(heard)
             }
         }
@@ -1893,6 +1911,43 @@ impl Kennel {
     // how many folders were inside it.
     pub fn delete_folder(&mut self, id: &str) -> (usize, usize, usize) {
         self.scoped(|k| k.delete_folder_here(id))
+    }
+
+    // Where every folder and tab sits in the sidebar, to put a deleted
+    // folder back (Act::Undelete).
+    pub fn placing(&self) -> Placing {
+        Placing {
+            folders: self.folders.clone(),
+            tabs: (self.tabs.iter())
+                .map(|t| TabPlace {
+                    id: t.id,
+                    folder: t.spec.folder.clone(),
+                    above: t.spec.above.clone(),
+                    pinned: t.spec.pinned,
+                    workspace: t.spec.workspace.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    // Puts the sidebar back as `before` had it, if it is still as the
+    // delete left it (`after`): a folder or tab moved, added or closed
+    // since would land somewhere else. Returns whether it went back.
+    pub fn undelete_folder(&mut self, before: &Placing, after: &Placing) -> bool {
+        if self.placing() != *after {
+            return false;
+        }
+        self.folders = before.folders.clone();
+        for tab in &mut self.tabs {
+            if let Some(was) = before.tabs.iter().find(|p| p.id == tab.id) {
+                tab.spec.folder = was.folder.clone();
+                tab.spec.above = was.above.clone();
+                tab.spec.pinned = was.pinned;
+                tab.spec.workspace = was.workspace.clone();
+            }
+        }
+        self.arrange();
+        true
     }
 
     fn delete_folder_here(&mut self, id: &str) -> (usize, usize, usize) {
@@ -2697,7 +2752,8 @@ impl Kennel {
         if !cwd.is_dir() {
             let shown = tilde(&cwd, &home);
             tab.status = Status::Failed(format!(
-                "{shown} isn't there any more. Move it back and press enter, or close this tab."
+                "{shown} isn't there any more. {}",
+                crate::keys::fill("Move it back[ and press {wake-tab}], or close this tab.")
             ));
             return None;
         }
@@ -5147,6 +5203,36 @@ mod tests {
     }
 
     #[test]
+    fn a_deleted_folder_comes_back_as_it_was() {
+        let mut k = kennel(&["a", "b", "c", "d"]);
+        let (work, api) = (k.new_folder("work"), k.new_folder("api"));
+        k.place(id_of(&k, "a"), Some(work.clone()), None);
+        k.place(id_of(&k, "b"), Some(api.clone()), None);
+        assert!(k.place_folder(&api, &FolderAt::Into(work.clone())));
+        k.place(id_of(&k, "c"), Some(work.clone()), None);
+        assert!(k.pin(id_of(&k, "c"), None));
+        let i = k.folder_index(&work).unwrap();
+        k.folders[i]
+            .env
+            .insert("CLAUDE_CONFIG_DIR".into(), "~/.claude-work".into());
+        let (shown, before) = (layout(&k), k.placing());
+        k.delete_folder(&work);
+        let after = k.placing();
+        assert_ne!(before, after);
+        assert!(k.undelete_folder(&before, &after));
+        assert_eq!(k.placing(), before);
+        assert_eq!(layout(&k), shown);
+        assert_eq!(k.folder(&work).unwrap().env.len(), 1);
+        // Once the sidebar changed, it stays as it is.
+        k.delete_folder(&work);
+        let after = k.placing();
+        k.place(id_of(&k, "d"), Some(api.clone()), None);
+        let moved = k.placing();
+        assert!(!k.undelete_folder(&before, &after));
+        assert_eq!(k.placing(), moved);
+    }
+
+    #[test]
     fn moving_a_folder_moves_its_tabs() {
         let mut k = kennel(&["a", "b"]);
         let (work, fun) = (k.new_folder("work"), k.new_folder("fun"));
@@ -6898,6 +6984,16 @@ mod tests {
         assert_eq!(
             message,
             "~/gone isn't there any more. Move it back and press enter, or close this tab."
+        );
+        // With wake-tab taken away in keys.json, the sentence names no key.
+        crate::keys::set_for_test("wake-tab", &[]);
+        assert!(k.launch(0, true).is_none());
+        let Status::Failed(message) = &k.tabs[0].status else {
+            panic!("tab did not fail");
+        };
+        assert_eq!(
+            message,
+            "~/gone isn't there any more. Move it back, or close this tab."
         );
     }
 

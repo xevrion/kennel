@@ -250,7 +250,7 @@ fn check_agent(program: Option<&Program>, state_dir: &Path) -> Result<(), String
     }
     Err(format!(
         "kennel has no agent called {name}: use claude, codex or shell, \
-         or add {name} in settings first"
+         or add {name} in Settings › Agents first"
     ))
 }
 
@@ -376,7 +376,7 @@ fn main() -> ExitCode {
         Err(err) => {
             console::attach_parent_console();
             eprintln!(
-                "kennel-desktop: could not lock {}: {err}",
+                "kennel-desktop: couldn't lock {}: {err}",
                 state_dir.display()
             );
             return ExitCode::FAILURE;
@@ -452,7 +452,7 @@ fn main() -> ExitCode {
             Answer::Refused(why) if why == doorbell::UNKNOWN && resume.is_some() => {
                 eprintln!(
                     "kennel-desktop: the running kennel is older than why --open; \
-                     resume the session from its picker"
+                     resume the session with Open a session there"
                 );
                 return ExitCode::FAILURE;
             }
@@ -531,7 +531,7 @@ fn quit(force: bool) -> ExitCode {
         Ok(true) => {}
         Err(err) => {
             eprintln!(
-                "kennel-desktop: could not lock {}: {err}",
+                "kennel-desktop: couldn't lock {}: {err}",
                 state_dir.display()
             );
             return ExitCode::FAILURE;
@@ -698,7 +698,7 @@ fn run(
         let workspace = match opened {
             Ok(workspace) => workspace,
             Err(err) => {
-                eprintln!("kennel-desktop: could not open a window: {err}");
+                eprintln!("kennel-desktop: couldn't open a window: {err}");
                 cx.quit();
                 return;
             }

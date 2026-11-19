@@ -185,7 +185,7 @@ pub fn write(
         }
     }
     Err(format!(
-        "kennel could not write {FILE} so that it reads back as these keys"
+        "kennel couldn't write {FILE} so that it reads back as these keys"
     ))
 }
 

@@ -873,7 +873,7 @@ fn finished(
         None => message.to_string(),
     };
     let unwritable =
-        |e: std::io::Error| Problem::Git(format!("could not use {}: {e}", note.display()));
+        |e: std::io::Error| Problem::Git(format!("couldn't use {}: {e}", note.display()));
     for &hook in &plan.hooks.run {
         fs::write(note, &message).map_err(unwritable)?;
         // Not through `status`: the variables it sets for kennel's own Git
@@ -1650,11 +1650,11 @@ fn status(
         let wrote = writer.map_or(Ok(()), |w| w.join().unwrap_or(Ok(())));
         (out, wrote)
     });
-    let out = out.map_err(|e| Problem::Git(format!("could not run Git: {e}")))?;
+    let out = out.map_err(|e| Problem::Git(format!("couldn't run Git: {e}")))?;
     // A Git that quit before reading it all says why in its own output.
     match wrote {
         Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => {
-            return Err(Problem::Git(format!("could not talk to Git: {e}")));
+            return Err(Problem::Git(format!("couldn't talk to Git: {e}")));
         }
         _ => {}
     }

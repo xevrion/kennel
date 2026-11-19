@@ -476,6 +476,12 @@ commit once it lands and is tried on a real screen.
       dimmed), with unit and headless tests; still to see on a real screen:
       the switch's accent fade, the drag cursor on each system, and the
       busy toast's spinner. The clear button's fixed width was left out.
+      Copy (13 findings) is done on `ux-copy`, tested without a screen.
+      Left there: screenshots of the workspaces footer at 480 px, the
+      longer add agent note and the submodule notes in the new tab dialog;
+      filter word hints under the session search (a new surface, the
+      owner's call); an "Open settings" button in the timeline's and the
+      usage popover's empty states.
 - [ ] **Linux and Windows build and run everything from 2026-11-15 and 16**
       (S): `scripts/check.sh --all` on Linux and a build on a Windows PC.
       Type-checked from a Mac on 2026-11-19 with `scripts/check-cross.sh`

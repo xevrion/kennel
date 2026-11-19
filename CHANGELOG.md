@@ -57,6 +57,9 @@ The first release. Everything below is new.
   peeks at that tab, unless a key was pressed with that `alt`, and never once the row is
   gone from under the pointer. `enter` goes there, and so does a click on a card the key
   opened; a sleeping tab shows its last screen.
+- All keys (`alt+/`, `cmd+/` on a Mac, `f1` on Windows) lists everything kennel does from the
+  keyboard, and goes by that one name in the sidebar, the menu bar, getting started and
+  Settings › Keys.
 - The mini window, in testing: `alt+shift+m` (`ctrl+cmd+m` on a Mac, `ctrl+shift+f9` on
   Windows), the tray's "Show mini window", View › "Show or hide mini window" on a Mac or
   "Show the mini window" in Settings › Background opens a small window that lists, from every workspace, the tabs
@@ -76,7 +79,7 @@ The first release. Everything below is new.
 - A question's answer that `enter` gives is drawn as the strong button, and moves with
   `tab` and the arrow keys; its focus ring shows only once you use the keyboard, like every
   other control's.
-- A command from a key or the Mac's menu bar, like a new tab, settings or the key sheet,
+- A command from a key or the Mac's menu bar, like a new tab, settings or All keys,
   closes a sheet or popover that only shows things and runs, where it did nothing before;
   under a form, a question or a restore the Mac's menu bar shows those commands grey. The
   close tab key (`cmd+w` on a Mac) closes the sheet in front and leaves the tab open, and on
@@ -441,7 +444,8 @@ The first release. Everything below is new.
 - Folders go anywhere in the sidebar: drag one between tabs in no folder, above or below another
   folder, first or last, and drop it on another folder's header to put it inside. Folding one
   hides the folders in it too, its count includes them, and an inner folder starts from the
-  outer one's environment. Deleting a folder keeps its tabs and folders where it was.
+  outer one's environment. "Delete folder, keep its tabs" keeps its tabs and folders where it
+  was, and the toast's Undo brings the folder back with its environment.
   Unfolding one slides its tabs out from under the header, never drawn over or above it.
 - Project sets: a folder's menu has "Save tabs as a set…", which asks only for a name and
   keeps what each tab runs, its folder under the folder they share, its name, note, brake and

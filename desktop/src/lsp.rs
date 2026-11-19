@@ -591,7 +591,7 @@ impl<W: Write> Server<W> {
                     format!("kennel is reading your sessions ({read} of {total}).")
                 }
                 None if failed => {
-                    "kennel could not read your sessions. It tries again on a hover half a minute from now, or when you save."
+                    "kennel couldn't read your sessions. It tries again on a hover half a minute from now, or when you save."
                         .to_string()
                 }
                 _ => "kennel is reading your sessions.".to_string(),
@@ -693,7 +693,7 @@ impl<W: Write> Server<W> {
                     resume.id
                 )),
                 Answer::Refused(why) if why == doorbell::UNKNOWN => Err(
-                    "The running kennel is older than this. Resume the session from its picker."
+                    "The running kennel is older than this. Resume the session with Open a session there."
                         .into(),
                 ),
                 Answer::Refused(why) => Err(format!("kennel said: {why}")),
@@ -1393,7 +1393,7 @@ mod tests {
         editor.initialize(&api);
         editor.open(&file, "fn a() {}\n");
         let said = editor.hover_text(&file, 0);
-        assert!(said.contains("could not read your sessions"), "{said}");
+        assert!(said.contains("couldn't read your sessions"), "{said}");
         // Code lenses are answered, not kept waiting for a read that ended.
         let lenses = editor.ask(
             "textDocument/codeLens",
