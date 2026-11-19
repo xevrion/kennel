@@ -20,11 +20,11 @@ use kennel::snapshots::{
 use kennel::term::Activity;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, Tone, badge, button_sized, checkbox, divider, empty_state,
-    key_button, ringed, section_label, sheet_header, start, tooltip,
+    CHECK, Kind, Size, TOOLTIP_DELAY, Tone, badge, button_sized, check_row, checkbox, divider,
+    empty_state, key_button, section_label, sheet_header, start, tooltip,
 };
 use super::style::px;
-use super::style::{INSET_X, R_MD, R_SM, R_XS, S2, S6, S8, S12, S16, Type};
+use super::style::{INSET_X, R_MD, R_SM, S2, S6, S8, S12, S16, Type};
 use super::style::{TypeExt, W_SHEET, hairline, stroke};
 use super::theme::{self, MONO_12, Tokens};
 use super::toasts::{Act, Note};
@@ -901,23 +901,11 @@ impl Workspace {
         )
         .on_click(cx.listener(|this, _, _, cx| this.copy_moment_receipt(cx)));
         let remove_box = any_new.then(|| {
-            let ticked = if remove {
-                Toggled::True
-            } else {
-                Toggled::False
-            };
             let words = "Also remove files that are new since";
-            ringed(div().id("timeline-remove"), Role::CheckBox, words, t)
-                .aria_toggled(ticked)
-                .rounded(px(R_XS))
-                .flex()
-                .items_center()
-                .gap(px(S8))
-                .cursor_pointer()
+            check_row(div().id("timeline-remove"), words, remove, true, t)
                 .typ(Type::Small)
                 .text_color(t.text_secondary)
-                .child(checkbox(remove, t))
-                .child("Also remove files that are new since")
+                .child(words)
                 .on_click(cx.listener(|this, _, _, cx| {
                     if let Some(Overlay::Timeline(timeline)) = &mut this.overlay {
                         timeline.remove = !timeline.remove;
@@ -1461,7 +1449,8 @@ fn file_row(
         .px(px(S6))
         .rounded(px(R_SM))
         .when(pickable, |el| {
-            el.cursor_pointer()
+            el.group(CHECK)
+                .cursor_pointer()
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(pressed))
                 .on_click(cx.listener(move |this, _, _, cx| {

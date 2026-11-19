@@ -74,6 +74,18 @@ impl Spring {
         }
     }
 
+    /// For a spring in pixels: the rest test above is made for 0..1, and in
+    /// pixels it would keep redrawing the window for sub pixel moves nobody
+    /// sees. Within half a pixel, and slower than half a pixel a frame (so an
+    /// underdamped one passing through the target doesn't stop there), it
+    /// is there.
+    pub fn step_px(&mut self, dt: f32) {
+        self.step(dt);
+        if (self.value - self.target).abs() < 0.5 && self.velocity.abs() < 30.0 {
+            self.snap();
+        }
+    }
+
     pub fn is_settled(&self) -> bool {
         (self.value - self.target).abs() < 1e-3 && self.velocity.abs() < 1e-2
     }
@@ -156,6 +168,27 @@ mod tests {
             t += 0.15;
         }
         assert!(t <= 0.6, "settled after {t}s");
+    }
+
+    #[test]
+    fn a_pixel_spring_rests_once_within_half_a_pixel() {
+        // A 200 px thumb glide at SLIDE.
+        let mut s = Spring::new(0.0, 0.22, 1.0);
+        s.set_target(200.0);
+        let mut t = 0.0;
+        let mut last = s.value;
+        while !s.is_settled() {
+            s.step_px(1.0 / 60.0);
+            t += 1.0 / 60.0;
+            // No visible jump in the frame it snaps.
+            if s.is_settled() {
+                assert!((s.value - last).abs() < 1.0, "{last} -> {}", s.value);
+            }
+            last = s.value;
+            assert!(t < 1.0);
+        }
+        assert!(t <= 0.35, "settled after {t}s");
+        assert_eq!(s.value, 200.0);
     }
 
     #[test]

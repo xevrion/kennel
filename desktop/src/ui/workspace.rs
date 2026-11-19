@@ -258,6 +258,9 @@ pub struct Workspace {
     pub(super) screens: Screens,
     // An image from a tab's output, shown over everything but dialogs.
     pub(super) look: Option<QuickLook>,
+    // A quick look fading out after it closed: drawn, but it takes no keys
+    // and no clicks, and nothing reads it as open.
+    pub(super) look_leaving: Option<QuickLook>,
     // The settings field for the editor command, while the sheet shows it.
     pub(super) editor_field: Option<EditorField>,
     // What the session library read from transcripts, kept between openings.
@@ -320,6 +323,8 @@ pub struct Workspace {
     ticker: Option<Task<()>>,
     looking: Option<Task<()>>,
     spin: Option<Task<()>>,
+    // The one redraw that ends a still halo under calm, and when it is due.
+    halo_end: Option<(Instant, Task<()>)>,
     _clicks: Task<()>,
     // The current window's appearance, visibility and bounds; each new
     // window replaces them.
@@ -480,6 +485,7 @@ impl Workspace {
             screens: Screens::default(),
             glancing: Default::default(),
             look: None,
+            look_leaving: None,
             editor_field: None,
             shelf: Shelf::default(),
             who_cache: Arc::default(),
@@ -507,6 +513,7 @@ impl Workspace {
             ticker: None,
             looking: None,
             spin: None,
+            halo_end: None,
             _clicks: Self::listen_for_clicks(cx),
             watching_window: Vec::new(),
             _closed: closed,
@@ -696,6 +703,7 @@ impl Workspace {
         self.leaving = None;
         self.popover_out = None;
         self.fx.window_closed();
+        self.look_leaving = None;
         if self.look.take().is_some() {
             crate::images::release_full(cx);
         }
@@ -1207,7 +1215,9 @@ impl Render for Workspace {
         let t = theme::tokens(cx).clone();
         let mode = self.sidebar_mode(window);
         let drawn = self.animate(mode, window, cx);
+        super::marks::hold_still(self.calm(cx));
         self.sync_spin(mode, cx);
+        self.sync_halo(cx);
         self.sync_minute(cx);
         let strip = match drawn {
             SidebarMode::Hidden => None,
@@ -1253,6 +1263,7 @@ impl Render for Workspace {
             // A tab or pane held anywhere: over the list, the panes or
             // neither (panes.rs). This runs before the list's own handler.
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DragTab>, window, cx| {
+                super::controls::grabbing(window, cx);
                 let Some(tabs) = this.sidebar.drag.as_ref().map(|d| d.tabs.clone()) else {
                     return;
                 };
@@ -1260,6 +1271,7 @@ impl Render for Workspace {
             }))
             .on_drag_move(cx.listener(
                 |this, e: &DragMoveEvent<super::panes::DragPane>, window, cx| {
+                    super::controls::grabbing(window, cx);
                     let id = e.drag(cx).0;
                     this.held_moved(vec![id], true, e.event.position, e.bounds, window, cx);
                 },
@@ -1340,6 +1352,7 @@ impl Workspace {
         let shown = mode != SidebarMode::Hidden;
         let dt = self.motion.tick();
         self.fx.step(dt, Instant::now(), calm);
+        self.tick_look(dt);
         // After the step, so a workspace that just came on screen is drawn
         // from the start of its slide.
         self.watch_space(calm);
@@ -1364,6 +1377,7 @@ impl Workspace {
         self.elsewhere.drawn(drawn != SidebarMode::Hidden);
         if self.motion.moving()
             || self.fx.moving()
+            || self.look_moving()
             || self.screens.moving()
             || self.onboarding.moving()
         {
@@ -1374,9 +1388,9 @@ impl Workspace {
         drawn
     }
 
-    // Redraws for the next spinner step while one is on screen, and stops
-    // as soon as none is.
-    fn sync_spin(&mut self, mode: SidebarMode, cx: &mut Context<Workspace>) {
+    // Whether a spinner is on screen: a tab working or starting in a list or
+    // pane, or a palette busy finding sessions.
+    fn spin_wanted(&self, mode: SidebarMode) -> bool {
         let spins = |tab: &Tab| Shape::of(tab).spins();
         let picker_busy = match &self.overlay {
             Some(Overlay::Picker(picker)) => self.scanning || picker.searching(),
@@ -1396,17 +1410,25 @@ impl Workspace {
             .filter(|&i| every || k.space_of(i) == k.space)
             .any(|i| spins(&k.tabs[i]));
         let listed = mode != SidebarMode::Hidden || every;
-        // While another app is in front the spinners hold still: each step
-        // redraws the whole window, which a window you aren't using doesn't
-        // need many times a second.
         // Every tab you can see, in each pane of a split that is drawn.
         let on_screen = self.kennel.tabs_in_sight();
-        let visible = self.window_active(cx)
-            && (picker_busy
-                || on_screen.iter().any(|t| spins(t))
-                // The "Starting" badge over a waking tab's last screen.
-                || on_screen.iter().any(|t| self.held_screen(t.id).is_some())
-                || (listed && listed_spins));
+        picker_busy
+            || self.toast_spins()
+            || on_screen.iter().any(|t| spins(t))
+            // The "Starting" badge over a waking tab's last screen.
+            || on_screen.iter().any(|t| self.held_screen(t.id).is_some())
+            || (listed && listed_spins)
+    }
+
+    // Redraws for the next spinner step while one is on screen, and stops
+    // as soon as none is.
+    fn sync_spin(&mut self, mode: SidebarMode, cx: &mut Context<Workspace>) {
+        // While another app is in front the spinners hold still: each step
+        // redraws the whole window, which a window you aren't using doesn't
+        // need many times a second. Nor do they turn with reduced motion or
+        // on the cpu, where each step is a whole window drawn without a GPU
+        // (marks::hold_still).
+        let visible = !self.calm(cx) && self.window_active(cx) && self.spin_wanted(mode);
         if visible == self.spin.is_some() {
             return;
         }
@@ -1420,6 +1442,30 @@ impl Workspace {
                 }
             })
         });
+    }
+
+    // Under calm a waiting halo holds still and asks for no frames
+    // (Fx::moving), so one wake-up redraws the window when it is over.
+    fn sync_halo(&mut self, cx: &mut Context<Workspace>) {
+        let Some(ends) = self.fx.still_halo_ends() else {
+            self.halo_end = None;
+            return;
+        };
+        let now = Instant::now();
+        if self
+            .halo_end
+            .as_ref()
+            .is_some_and(|(due, _)| *due == ends && ends > now)
+        {
+            return;
+        }
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(ends.saturating_duration_since(now))
+                .await;
+            this.update(cx, |_, cx| cx.notify()).ok();
+        });
+        self.halo_end = Some((ends, task));
     }
 
     // The sidebar forced open over the pane, with a scrim that closes it.
@@ -1624,7 +1670,32 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
+    use super::super::headless::Headless;
     use super::window_title;
+
+    // A tab starting wants its spinner turning, until reduced motion asks
+    // for stillness: then the glyph holds and no timer redraws the window.
+    // (A test window is never in front, so the timer itself can't start.)
+    #[test]
+    fn spinners_hold_still_with_reduced_motion() {
+        let mut h = Headless::new();
+        let spec: kennel::state::TabSpec =
+            serde_json::from_str(r#"{"cwd":"/","provider":"shell","session":null}"#).unwrap();
+        h.window.update(|this, _, _| {
+            this.kennel.insert(spec, None);
+        });
+        h.steps("hold");
+        let mode = super::SidebarMode::Docked;
+        assert!(h.read(|this, _, _| this.spin_wanted(mode)));
+        assert!(!super::super::marks::still());
+        h.window.update(|_, _, cx| cx.set_reduce_motion(true));
+        h.window.draw();
+        assert!(super::super::marks::still());
+        assert!(h.read(|this, _, _| this.spin.is_none()));
+        h.window.update(|_, _, cx| cx.set_reduce_motion(false));
+        h.window.draw();
+        assert!(!super::super::marks::still());
+    }
 
     #[test]
     fn the_window_title_names_the_tab_before_kennel() {

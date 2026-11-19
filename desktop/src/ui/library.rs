@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
@@ -38,8 +38,8 @@ use super::picker;
 use super::style::TypeExt;
 use super::style::px;
 use super::style::{
-    H_DAY_BAR, H_HIT_ROW, H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8, S10, S12,
-    S16, S24, Type, W_DAY_BAR, W_SHEET,
+    BUSY_DELAY, H_DAY_BAR, H_HIT_ROW, H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8,
+    S10, S12, S16, S24, Type, W_DAY_BAR, W_SHEET,
 };
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -441,7 +441,12 @@ pub struct Library {
     // Searching inside: each session's snippet, by its index.
     hits: HashMap<usize, Hit>,
     index: Arc<Index>,
+    // A search inside is under way, its results not in yet; it began reading
+    // at `busy_since`, and its spinner shows from BUSY_DELAY on, drawn by
+    // `busy_wake` (picker::busy_shown).
     searching: bool,
+    busy_since: Option<Instant>,
+    busy_wake: Option<Task<()>>,
     end: End,
     search: Option<Task<()>>,
     wants: Arc<Mutex<Wants>>,
@@ -508,6 +513,8 @@ impl Library {
             hits: HashMap::new(),
             index: Arc::default(),
             searching: false,
+            busy_since: None,
+            busy_wake: None,
             end: End::All,
             search: None,
             wants: Arc::default(),
@@ -524,13 +531,24 @@ impl Library {
         }
     }
 
+    fn busy_shown(&self) -> bool {
+        super::picker::busy_shown(self.busy_since, Instant::now())
+    }
+
+    // A search inside stopped or finished: no spinner.
+    fn not_busy(&mut self) {
+        self.searching = false;
+        self.busy_since = None;
+        self.busy_wake = None;
+    }
+
     pub fn query(&self, cx: &App) -> String {
         self.query.read(cx).value().to_string()
     }
 
     // Searching, or reading a transcript: a spinner on the page turns.
     pub fn busy(&self) -> bool {
-        self.searching
+        self.busy_shown()
             || self.reader.is_some()
             || self.usage.reading.is_some()
             || self.reading_file().is_some()
@@ -1058,7 +1076,7 @@ impl Workspace {
             return;
         }
         library.search = None;
-        library.searching = false;
+        library.not_busy();
         library.hits.clear();
         let home = &self.kennel.home;
         let kennel = &self.kennel;
@@ -1308,7 +1326,7 @@ impl Workspace {
             .collect();
         if search::needle(&query).is_none() || places.is_empty() {
             library.search = None;
-            library.searching = false;
+            library.not_busy();
             library.lines.clear();
             library.hits.clear();
             library.end = End::All;
@@ -1321,6 +1339,8 @@ impl Workspace {
             .collect();
         let index = library.index.clone();
         library.searching = true;
+        library.busy_since = None;
+        library.busy_wake = None;
         library.chosen = false;
         // The task belongs to the page: typing over the search or closing
         // the page drops it, and with it `_stop`, which stops the reading.
@@ -1336,25 +1356,44 @@ impl Workspace {
             });
             let _ = this.update(cx, |this, cx| {
                 if let Some(Overlay::Library(library)) = &mut this.overlay {
+                    library.busy_since = Some(Instant::now());
+                    library.busy_wake = Some(cx.spawn(async |this, cx| {
+                        cx.background_executor().timer(BUSY_DELAY).await;
+                        this.update(cx, |_, cx| cx.notify()).ok();
+                    }));
+                }
+            });
+            // The last query's lines stay until the first sessions found
+            // replace them in one frame, or the search ends with none: never
+            // an empty page between.
+            let mut stale = true;
+            let clear = |this: &mut Workspace| {
+                if let Some(Overlay::Library(library)) = &mut this.overlay {
                     library.lines.clear();
                     library.hits.clear();
                     library.end = End::All;
                 }
-                cx.notify();
-            });
+            };
             while let Ok(first) = hits.recv().await {
                 let batch: Vec<(usize, Hit)> = iter::once(first)
                     .chain(iter::from_fn(|| hits.try_recv().ok()))
                     .collect();
+                let fresh = std::mem::take(&mut stale);
                 let _ = this.update(cx, |this, cx| {
+                    if fresh {
+                        clear(this);
+                    }
                     this.add_library_hits(batch);
                     cx.notify();
                 });
             }
             let end = work.await;
             let _ = this.update(cx, |this, cx| {
+                if stale {
+                    clear(this);
+                }
                 if let Some(Overlay::Library(library)) = &mut this.overlay {
-                    library.searching = false;
+                    library.not_busy();
                     library.end = end;
                 }
                 cx.notify();
@@ -1769,7 +1808,7 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let busy = (scanning && !first_scan)
-            || library.searching
+            || library.busy_shown()
             || library.usage.reading.is_some()
             || library.reading_file().is_some();
         let query = library.query(cx);

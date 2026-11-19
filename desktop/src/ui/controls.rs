@@ -480,6 +480,19 @@ fn button_in(
         .child(label.to_string())
 }
 
+// key_button_with for an answer that can't be given yet: dimmed with its
+// key, and no fill under the pointer, so it never looks like it would act.
+pub fn key_button_off(
+    id: impl Into<ElementId>,
+    label: &str,
+    combo: &str,
+    kind: Kind,
+    size: Size,
+    t: &Tokens,
+) -> Stateful<Div> {
+    button_in(id, label, kind, size, false, false, t).child(keycap_disabled(combo, t))
+}
+
 // A button with the key that also triggers it, after its label. Filled
 // buttons draw the key in their own text color.
 pub fn key_button(
@@ -1090,6 +1103,8 @@ fn shadowed<E: Styled>(fill: Hsla, t: &Tokens) -> impl Fn(E) -> E {
 
 // One segment. The chosen one reads in the primary text over the thumb;
 // the others show a fill under the pointer and a stronger one when pressed.
+// Every segment keeps one weight: a bolder chosen one would be wider, and
+// picking would move the segments beside it under the gliding thumb.
 pub fn segment(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -1115,10 +1130,7 @@ pub fn segment(
         .rounded(px(R_SM))
         .typ(Type::Small)
         .cursor_pointer()
-        .when(chosen, |el| {
-            el.text_color(t.text_primary)
-                .font_weight(FontWeight::MEDIUM)
-        })
+        .when(chosen, |el| el.text_color(t.text_primary))
         .when(!chosen, |el| {
             el.text_color(t.text_muted)
                 .hover(move |s| s.bg(hover).text_color(lit))
@@ -1144,8 +1156,12 @@ pub fn switch(
     enabled: bool,
     t: &Tokens,
 ) -> Stateful<Div> {
+    let knob = knob.clamp(0., 1.);
+    // The track's color goes with the knob, not the moment you click: the
+    // accent fades in over the off track as the knob travels, and the off
+    // track's edge fades out. Under calm the knob is already at its end.
     let off_edge = BoxShadow {
-        color: t.switch_off_edge,
+        color: t.switch_off_edge.opacity(t.switch_off_edge.a * (1. - knob)),
         offset: point(px(0.), px(0.)),
         blur_radius: px(0.),
         // An edge, as thin as the borders.
@@ -1153,17 +1169,14 @@ pub fn switch(
         inset: true,
     };
     let travel = SWITCH_W - 2. * S2 - SWITCH_KNOB;
-    let knob = knob.clamp(0., 1.);
     let (track_hover, off_hover) = (t.accent_hover, t.switch_off_hover);
     // Pressed, the knob is wider and travels less, so it stays in the track.
     let pressed_at = knob * (travel - SWITCH_PRESS);
     let el = div().id(id);
     let el = if enabled {
-        // On, the track is the accent, so the ring keeps a gap from it.
-        let mut shadow = ring(on.then_some(t.accent_fg), t);
-        if !on {
-            shadow.push(off_edge.clone());
-        }
+        // Mostly on, the track is the accent, so the ring keeps a gap from it.
+        let mut shadow = ring((knob > 0.5).then_some(t.accent_fg), t);
+        shadow.push(off_edge.clone());
         let toggled = if on { Toggled::True } else { Toggled::False };
         keyable(el, Role::Switch, label.to_string(), move |s| {
             s.shadow(shadow)
@@ -1179,13 +1192,27 @@ pub fn switch(
         .w(px(SWITCH_W))
         .h(px(SWITCH_H))
         .px(px(S2))
+        .relative()
         .rounded_full()
-        .when(on, |el| el.bg(t.accent))
-        .when(!on, |el| el.bg(t.switch_off).shadow(vec![off_edge]))
+        .bg(t.switch_off)
+        .shadow(vec![off_edge])
         .when(enabled, |el| {
-            el.cursor_pointer()
-                .hover(move |s| s.bg(if on { track_hover } else { off_hover }))
+            el.cursor_pointer().hover(move |s| s.bg(off_hover))
         })
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .w(px(SWITCH_W))
+                .h(px(SWITCH_H))
+                .rounded_full()
+                .bg(t.accent)
+                .opacity(knob)
+                .when(enabled, |el| {
+                    el.group_hover(SWITCH, move |s| s.bg(track_hover))
+                }),
+        )
         .child(
             div()
                 .id("knob")
@@ -1209,11 +1236,28 @@ pub fn switch(
         )
 }
 
+// A tab, folder or pane being moved shows a closed hand, wherever it is.
+// While a drag is on gpui takes the cursor from the drag alone and ignores
+// each element's own, and the drag only exists once it has started, so
+// each move handler calls this first.
+pub fn grabbing(window: &mut Window, cx: &mut App) {
+    if cx.active_drag_cursor_style() != Some(CursorStyle::ClosedHand) {
+        cx.set_active_drag_cursor_style(CursorStyle::ClosedHand, window);
+    }
+}
+
+// The group a row that ticks a checkbox joins (check_row), so the box
+// lights under the pointer anywhere on the row and deepens as it is pressed.
+pub const CHECK: &str = "check";
+
 // A box to tick, filled with the accent once ticked. The row it sits in
-// takes the click, so its label can be clicked too.
-pub fn checkbox(on: bool, t: &Tokens) -> Div {
+// takes the click, so its label can be clicked too; in the CHECK group it
+// answers the pointer.
+pub fn checkbox(on: bool, t: &Tokens) -> Stateful<Div> {
     let check = icon("icons/check.svg", ICON_XS, t.accent_fg);
+    let (lit, pressed, accent_hover) = (t.text_muted, t.pressed, t.accent_hover);
     div()
+        .id("checkbox")
         .flex()
         .flex_none()
         .items_center()
@@ -1221,8 +1265,40 @@ pub fn checkbox(on: bool, t: &Tokens) -> Div {
         .size(px(14.))
         .rounded(px(R_XS))
         .border_1()
-        .when(on, |el| el.bg(t.accent).border_color(t.accent).child(check))
-        .when(!on, |el| el.bg(t.bg_inset).border_color(t.border_strong))
+        .when(on, |el| {
+            el.bg(t.accent)
+                .border_color(t.accent)
+                .group_hover(CHECK, move |s| {
+                    s.bg(accent_hover).border_color(accent_hover)
+                })
+                .child(check)
+        })
+        .when(!on, |el| {
+            el.bg(t.bg_inset)
+                .border_color(t.border_strong)
+                .group_hover(CHECK, move |s| s.border_color(lit))
+                .group_active(CHECK, move |s| s.bg(pressed).border_color(lit))
+        })
+}
+
+// A checkbox with its label: a row that takes the click and the keys, and
+// while it can be ticked, lights its box under the pointer.
+pub fn check_row(
+    el: Stateful<Div>,
+    label: impl Into<SharedString>,
+    on: bool,
+    enabled: bool,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let ticked = if on { Toggled::True } else { Toggled::False };
+    ringed(el, Role::CheckBox, label, t)
+        .aria_toggled(ticked)
+        .rounded(px(R_XS))
+        .flex()
+        .items_center()
+        .gap(px(S8))
+        .when(enabled, |el| el.group(CHECK).cursor_pointer())
+        .child(checkbox(on, t))
 }
 
 pub fn tooltip(

@@ -296,7 +296,6 @@ impl Workspace {
             .border_color(t.border_float)
             .shadow(t.shadow(Elevation::Popover))
             .hover(move |s| s.bg(elevated))
-            .cursor_grabbing()
             // Several tabs move: how many sits on the card's corner.
             .when(tabs.len() > 1 && !into, |el| {
                 el.child(

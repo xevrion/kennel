@@ -17,7 +17,7 @@ use kennel::commits::{self, Plan, Problem, Tangle};
 use kennel::edits::Progress;
 use kennel::paths::tilde;
 
-use super::controls::{Kind, checkbox, divider, empty_state, key_button, ringed};
+use super::controls::{Kind, check_row, divider, empty_state, key_button, ringed};
 use super::marks;
 use super::style::px;
 use super::style::{ICON_SM, R_SM, R_XS, S2, S4, S6, S8, S12, S16, Type, TypeExt};
@@ -418,19 +418,12 @@ impl Workspace {
     ) -> Div {
         let words = "Sign off each commit";
         let on = signoff.unwrap_or(plan.signoff);
-        let ticked = if on { Toggled::True } else { Toggled::False };
-        let tick = ringed(div().id("commits-signoff"), Role::CheckBox, words, t)
-            .aria_toggled(ticked)
-            .rounded(px(R_XS))
-            .flex()
-            .items_center()
-            .gap(px(S8))
+        let tick = check_row(div().id("commits-signoff"), words, on, signoff.is_some(), t)
             .typ(Type::Small)
             .text_color(t.text_secondary)
-            .child(checkbox(on, t))
             .child(words)
             .when(signoff.is_some(), |el| {
-                el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                el.on_click(cx.listener(|this, _, _, cx| {
                     if let Some(Overlay::Who(view)) = &mut this.overlay
                         && let Some(c) = &mut view.commits
                         && matches!(c.stage, Stage::Ready(_))

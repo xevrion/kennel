@@ -454,6 +454,14 @@ commit once it lands and is tried on a real screen.
       folder" reads as deleting files; raw save errors; tabs.json written on
       every tab switch on the UI thread; claude wakes walk its projects on
       the UI thread). Being fixed on the `ux-*` branches, one per area.
+      Motion's 12 are fixed on `ux-motion` (still spinners and halo under
+      calm, search inside swapping results in one frame, quick look's fade
+      out, closed hand while dragging, pixel springs resting at half a
+      pixel, the switch track following its knob, steady segment weight,
+      checkbox hover, "Clearing…", the worktree busy toast, the held yes
+      dimmed), with unit and headless tests; still to see on a real screen:
+      the switch's accent fade, the drag cursor on each system, and the
+      busy toast's spinner. The clear button's fixed width was left out.
 - [ ] **Linux and Windows build and run everything from 2026-11-15 and 16**
       (S): `scripts/check.sh --all` on Linux and a build on a Windows PC.
       Type-checked from a Mac on 2026-11-19 with `scripts/check-cross.sh`

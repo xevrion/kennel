@@ -69,12 +69,7 @@ impl<K: Eq + Hash + Clone> Flip<K> {
 
     fn step(&mut self, dt: f32) {
         for glide in self.rows.values_mut() {
-            glide.offset.step(dt);
-            // The spring's own rest test is made for 0..1. In pixels it would
-            // keep redrawing the window for sub pixel moves nobody sees.
-            if glide.offset.value.abs() < 0.5 {
-                glide.offset.snap();
-            }
+            glide.offset.step_px(dt);
             glide.opacity.step(dt);
             if glide.offset.is_settled() {
                 glide.under = None;

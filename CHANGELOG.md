@@ -155,7 +155,8 @@ The first release. Everything below is new.
   selected tabs dropped there show side by side. Drag a pane by the map in its header, or
   by a lower pane's whole header, onto another pane to swap them, onto an edge to move it,
   or onto the sidebar's list to take it out of the split; its tab keeps running. Outside
-  the list a chip with the tab's name follows the pointer. A drop that would change
+  the list a chip with the tab's name follows the pointer, and while you hold a tab, a
+  folder or a pane the pointer is a closed hand. A drop that would change
   nothing shows nothing, and with reduced motion the cards jump into place. With three
   agents running and no split yet, a one-time tip says you can drag a tab onto the
   terminal.
@@ -435,7 +436,8 @@ The first release. Everything below is new.
   tries. Turning either off lets go of the tabs it stopped. Both are tested on hand-written
   transcripts, not yet on a running agent.
 - Folders with their own environment, git branches on every row, and new tabs in a fresh git
-  worktree.
+  worktree. Removing a worktree from a tab's menu shows "Removing worktree…" with a spinner
+  until git is done, then how it went in the same toast.
 - Folders go anywhere in the sidebar: drag one between tabs in no folder, above or below another
   folder, first or last, and drop it on another folder's header to put it inside. Folding one
   hides the folders in it too, its count includes them, and an inner folder starts from the
@@ -665,6 +667,9 @@ The first release. Everything below is new.
   in any folder, listed in Settings › Undo › "Leave out", where you can take one off (`*.key`
   also matches slide decks saved as `.key` on a Mac); a list an earlier build saved and you never changed gains them.
   The copies' folder carries a `CACHEDIR.TAG`, so backup tools that read it pass it over.
+- Searching inside keeps the last results on screen while you type and swaps in the new ones
+  in one frame, so the palette never empties and shrinks between keys, and its spinner
+  shows only for a search that takes more than a moment. The library searches the same way.
 - Searching inside always lists the newest sessions that said it, however long an older one
   takes to read, and finds what a running session said since the search before, reading only
   what it added. It keeps 256 MB of text at most: past that it searches the newest sessions
@@ -673,21 +678,25 @@ The first release. Everything below is new.
 - While another app is in front, the sidebar's spinners hold still and the open tab draws its
   output four times a second, so a window you aren't using costs little battery; it catches
   up the moment you come back.
+- With reduced motion on, or when kennel draws without a GPU, every spinner holds still and
+  nothing redraws the window to turn it.
 - The palettes (sessions, the quick switcher, keys, the inbox, the library, "Who wrote this?"
-  and undo's timeline), the find bar and the new tab dialog's folder and "More agents" lists
+  and undo's timeline), quick look, the find bar and the new tab dialog's folder and "More agents" lists
   fade in and out instead of popping, already mostly there in the frame the key lands. Menus
   and the usage popover drop a few pixels into place, and the tab menu's submenu slides out
   of it. Nothing moves once they are open, and with reduced motion they come and go at once.
 - A segmented choice (theme mode, new tabs run, the library's views and agents, the new tab
-  dialog's run choice) slides its raised thumb to what you pick, and snaps there with reduce
-  motion on.
+  dialog's run choice) slides its raised thumb to what you pick, the choices beside it
+  staying where they are, and snaps there with reduce motion on.
 - More of what you click answers a press: a switch changes shade under the pointer and
-  stretches its knob while you press it, then the knob travels when you let go, and segments,
+  stretches its knob while you press it, then the knob travels when you let go, its track
+  taking the accent as it goes, and segments,
   inbox, timeline and "who wrote this" rows, session cards, toast actions and their close
-  button, the search scope badges and the new tab dialog's worktree row all show a press. A
-  button that can't be used now, like "Nothing to clear", no longer changes under the pointer,
-  and the tooltips in the library and "who wrote this" wait as long as every other one before
-  they show.
+  button, the search scope badges and the new tab dialog's worktree row all show a press, and
+  a checkbox's border lights while the pointer is anywhere on its row. A button that can't be
+  used now, like "Nothing to clear" or "Clearing…" while undo's copies are deleted, no longer
+  changes under the pointer, and the tooltips in the library and "who wrote this" wait as
+  long as every other one before they show.
 - Icons keep one size for each kind of place: 14 px in buttons, rows and fields, 12 px for
   chevrons and beside small text, 16 px leading a header or a toast, and 24 px over an empty
   list, with more room before its title. A menu's submenu arrow is 12 px like every chevron.
@@ -897,7 +906,8 @@ The first release. Everything below is new.
   double quote in a name the question quotes shows as its code too, so the name can't end
   its quote early. The question starts on "Don't open", takes no yes and no move of the
   focus until it has been on screen for a second and no key or click has gone down for a
-  second (a click on the question or around it counts), and `y` doesn't answer it; one
+  second (a click on the question or around it counts), its yes button dimmed until then,
+  and `y` doesn't answer it; one
   question at a time, and none from a tab for a minute after you said no. `quit` from a tab
   is refused, and a `quit` from anywhere, `--force` included, now asks in the window while
   tabs run, held the same way and not answered by `y` either, since a program can ask the
