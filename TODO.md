@@ -945,6 +945,17 @@ commit once it lands and is tried on a real screen.
       (`cx.perform_dock_menu_action`), open one when none runs, keep the
       list to static items (new tab, the mini window) since a list of tabs
       would go stale, then set `DOCK_MENU` on Windows. Needs a Windows PC.
+- [ ] Check on a real Mac and Windows PC (built and unit tested, not
+      seen): with a form or a question open, File › New tab, Help › All
+      keys and the other commands that would leave it are grey (Settings…
+      stays lit, since it works with the window closed, and brings the form
+      forward); with the key sheet, settings, the inbox or the library in
+      front they close it and run; `cmd+w` closes that sheet and `cmd+.`
+      cancels a dialog. Scroll bars stay up with "Show scroll bars: Always"
+      (and "Always show scrollbars" on Windows) and follow a change once
+      kennel comes back to the front. A right press on a tab, a drag to
+      "Rename" and a release there renames it, on every system, and the
+      pane's `...` opens on the press.
 - [ ] Check the Mac's menu bar on a real Mac (not seen yet): File, Edit,
       View, Window and Help each show the item's key from keys.json (and
       follow a change to it after kennel reads keys.json again), grey out
