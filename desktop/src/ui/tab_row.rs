@@ -202,6 +202,9 @@ impl Workspace {
             MouseButton::Middle,
             cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)),
         )
+        .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+            this.hover_glance(id, *hovered, window, cx)
+        }))
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {

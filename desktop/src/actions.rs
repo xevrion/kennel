@@ -93,6 +93,7 @@ gpui_kit::actions!(
         WatchTab,
         OpenInEditor,
         ToggleMini,
+        PeekTab,
     ]
 );
 

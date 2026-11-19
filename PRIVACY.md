@@ -53,7 +53,8 @@ users already. In it:
   when (`snoozed_until`, the time in seconds since 1970) or that it waits until you open it
   (`snoozed_until_opened`), so a restart keeps the snooze.
 - `screens/`: the last screen of each sleeping tab, its text and colors, so you can see what it
-  was doing.
+  was doing, on its card and when you peek at it. Peeking at a running tab copies its screen
+  in memory only while the card is up, and keeps nothing once it closes.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back, with what
   `tabs.json` keeps of each. A new session closed while it still waited for undo's first copy
   keeps the task you typed for it there too, so reopening it starts it with that task.

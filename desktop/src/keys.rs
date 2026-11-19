@@ -25,8 +25,8 @@ use crate::actions::{
     FocusPaneUp, FocusTask, ForkSession, HandOffSession, Help, HideSleeping, INBOX,
     InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY, LIST, MoreAgents, MoveTabDown,
     MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextSpan, NextTab, NoteTab,
-    OpenInEditor, OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage, QuickSwitch, Quit,
-    RenameTab, ReopenTab, RetryTab, SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage,
+    OpenInEditor, OpenLibrary, OpenSession, PICKER, PeekTab, PrevTab, QueueMessage, QuickSwitch,
+    Quit, RenameTab, ReopenTab, RetryTab, SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage,
     SleepIdle, SleepTab, SnoozeTab, SplitPane, Submit, TIMELINE, ThisFolder, ToggleMini,
     ToggleSidebar, ToggleWorktree, WakeTab, WatchTab, WhoWrote, ZoomIn, ZoomOut, ZoomPane,
     ZoomReset,
@@ -152,6 +152,13 @@ pub const ENTRIES: &[Entry] = &[
         id: "hand-off",
         name: "Continue the session in another agent or account",
         binds: &[(CONTEXT, &HandOffSession), (LIBRARY, &HandOffSession)],
+    },
+    // Held: the tab you were on before, and pressed again the one before
+    // that, until its modifiers are let go (ui/glance.rs).
+    Entry {
+        id: "peek-tab",
+        name: "Peek at the tab you were on before",
+        binds: &[(CONTEXT, &PeekTab)],
     },
     Entry {
         id: "next-tab",
@@ -576,6 +583,10 @@ const LINUX: Table = &[
     // takes it; readline reads it as M-n (history search), as it does the
     // other alt+shift keys here.
     ("hand-off", &["alt+shift+n"]),
+    // v for view, held, with shift as kennel's other keys beside the
+    // agents' alt keys. A shell's line editor has nothing on it; whether
+    // claude or codex use it is not checked yet (TODO.md).
+    ("peek-tab", &["alt+shift+v"]),
     ("next-tab", &["alt+j", "ctrl+tab"]),
     ("prev-tab", &["alt+k", "ctrl+shift+tab"]),
     ("select-tab-1", &["ctrl+1"]),
@@ -745,6 +756,10 @@ const WINDOWS: Table = &[
     // Beside f2 and shift+f2, which rename the tab and note it. Every
     // ctrl+shift letter is taken already or a recorder's, o among them.
     ("hand-off", &["ctrl+shift+f2"]),
+    // Held. ctrl+shift+v pastes and every other ctrl+shift letter is taken
+    // or a recorder's, so a function key no console program takes with
+    // ctrl+shift.
+    ("peek-tab", &["ctrl+shift+f8"]),
     ("next-tab", &["ctrl+tab", "ctrl+pagedown"]),
     ("prev-tab", &["ctrl+shift+tab", "ctrl+pageup"]),
     ("select-tab-1", &["ctrl+1"]),
@@ -885,6 +900,8 @@ const MAC: Table = &[
     ("queue-message", &["shift+cmd+a"]),
     // cmd+n is a new tab and shift+cmd+n a new folder.
     ("hand-off", &["alt+cmd+n"]),
+    // v for view, held, as on Linux with cmd for shift. cmd+v pastes.
+    ("peek-tab", &["alt+cmd+v"]),
     ("next-tab", &["shift+cmd+]", "ctrl+tab"]),
     ("prev-tab", &["shift+cmd+[", "ctrl+shift+tab"]),
     ("select-tab-1", &["cmd+1"]),
@@ -1501,6 +1518,27 @@ pub fn shown(id: &str) -> Vec<String> {
     })
 }
 
+// Whether `keystroke` is one of the keys `id` has now, for a surface that
+// hears keys ahead of the bindings (ui/glance.rs).
+pub fn is(id: &str, keystroke: &gpui_kit::Keystroke) -> bool {
+    let m = keystroke.modifiers;
+    let system = crate::platform::SYSTEM;
+    let Some(key) = Key::pressed(
+        m.control,
+        m.alt,
+        m.shift,
+        m.platform,
+        &keystroke.key,
+        system,
+    ) else {
+        return false;
+    };
+    let Some(at) = index(id) else {
+        return false;
+    };
+    now().get(at).is_some_and(|keys| keys.contains(&key))
+}
+
 // The main key of `id`, for tooltips, buttons and hints, or None when it
 // has none.
 pub fn first(id: &str) -> Option<String> {
@@ -1989,6 +2027,7 @@ mod tests {
             "Kennel alt-a kennel::QueueMessage",
             "Kennel alt-shift-d kennel::OpenInEditor",
             "Kennel alt-shift-n kennel::HandOffSession",
+            "Kennel alt-shift-v kennel::PeekTab",
             "Library alt-shift-n kennel::HandOffSession",
             "Kennel alt-shift-g kennel::OpenLibrary",
             "Kennel alt-shift-y kennel::WhoWrote",

@@ -10,6 +10,12 @@ The first release. Everything below is new.
 
 ### Added
 
+- Peeking at a tab, in testing: hold `alt+shift` and press `v` (`alt+cmd+v` on a Mac,
+  `ctrl+shift+f8` on Windows) to see the tab you were on before in a card over the pane,
+  live, with its name and status, without leaving yours; `v` again goes one tab further
+  back, from any workspace, and letting go closes it. `alt` held over a tab's row in the
+  sidebar peeks at that tab. A click or `enter` goes there; a sleeping tab shows its last
+  screen.
 - The mini window, in testing: `alt+shift+m` (`ctrl+cmd+m` on a Mac, `ctrl+shift+f9` on
   Windows), the tray's "Show mini window", View › "Show or hide mini window" on a Mac or
   "Show the mini window" in Settings › Background opens a small window that lists, from every workspace, the tabs

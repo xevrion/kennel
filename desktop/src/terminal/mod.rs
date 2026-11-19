@@ -12,7 +12,7 @@ mod mouse;
 mod palette;
 mod still;
 
-pub use still::still;
+pub use still::{still, still_size};
 mod spots;
 
 pub use find::{FIND_CONTEXT, OpenFind};
