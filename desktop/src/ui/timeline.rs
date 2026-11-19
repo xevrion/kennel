@@ -37,7 +37,6 @@ use crate::procs;
 use crate::undo;
 
 pub const WIDTH: f32 = W_SHEET;
-pub const TOP: f32 = 0.08;
 pub const ICON: &str = "icons/undo-2.svg";
 // The column of copies, and how tall both columns are.
 const LIST_W: f32 = 300.;

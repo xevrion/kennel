@@ -31,7 +31,8 @@ use super::filters::{FileLookup, Owner};
 use super::fx::SlideKey;
 use super::marks::{self, Shape};
 use super::overlay::{
-    LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row, word_marks,
+    LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row, sheet_height,
+    word_marks,
 };
 use super::picker;
 use super::style::px;
@@ -57,12 +58,9 @@ use crate::spend::{self, project_of};
 // memory (Shelf). The usage view's token counts (kennel::share::History)
 // are read each time it opens, off the UI thread, and kept nowhere.
 
-// The page's width and height at most, and where it sits (overlay.rs).
+// The page's width; its height and where it sits are every sheet's
+// (overlay.rs, sheet_height).
 pub(super) const WIDTH: f32 = W_SHEET;
-pub(super) const TOP: f32 = 0.06;
-const HEIGHT: f32 = 780.;
-// Room left under it, as overlay.rs leaves under any modal.
-const BOTTOM: f32 = 32.;
 const ROW: f32 = H_LIST_ROW;
 const HIT_ROW: f32 = H_HIT_ROW;
 // The detail pane's share of the page, and its narrowest and widest.
@@ -1722,7 +1720,7 @@ impl Workspace {
         let t = theme::tokens(cx).clone();
         let viewport = window.viewport_size();
         let width = modal_width(WIDTH, window);
-        let height = (viewport.height * (1. - TOP) - px(BOTTOM)).min(px(HEIGHT));
+        let height = sheet_height(viewport);
         let detail_width = (width * DETAIL_SHARE).clamp(px(DETAIL_MIN), px(DETAIL_MAX));
         let list_width = width - detail_width - px(1.);
         let scanning = self.scanning;

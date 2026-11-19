@@ -24,7 +24,7 @@ use super::controls::{
 };
 use super::marks;
 use super::overlay::{
-    LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row,
+    LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row, sheet_height,
 };
 use super::style::px;
 use super::style::text_width;
@@ -49,11 +49,9 @@ use crate::why;
 // Transcripts are read off the UI thread; what they said stays in memory
 // (Workspace::who_cache) so the next lookup reads only what changed.
 
-// The page's width and height at most, and where it sits (overlay.rs).
+// The page's width; its height and where it sits are every sheet's
+// (overlay.rs, sheet_height).
 pub(super) const WIDTH: f32 = W_SHEET;
-pub(super) const TOP: f32 = 0.06;
-const HEIGHT: f32 = 760.;
-const BOTTOM: f32 = 32.;
 // One line of the file, and the two lines over each group.
 const ROW: f32 = 22.;
 const FILE_ROW: f32 = H_LIST_ROW;
@@ -921,7 +919,7 @@ impl Workspace {
         let t = theme::tokens(cx).clone();
         let viewport = window.viewport_size();
         let width = modal_width(WIDTH, window);
-        let height = (viewport.height * (1. - TOP) - px(BOTTOM)).min(px(HEIGHT));
+        let height = sheet_height(viewport);
         let committing = matches!(&self.overlay, Some(Overlay::Who(v)) if v.commits.is_some());
         let looking =
             committing || matches!(&self.overlay, Some(Overlay::Who(v)) if v.look.is_some());

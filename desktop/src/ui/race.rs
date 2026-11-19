@@ -37,7 +37,6 @@ use crate::assets;
 use crate::race::{Choice, LaneNow, NEVER_STARTED};
 
 pub const WIDTH: f32 = W_SHEET;
-pub const TOP: f32 = 0.08;
 const ICON: &str = assets::GIT_BRANCH;
 const BODY_H: f32 = 420.;
 const LIST_W: f32 = 320.;

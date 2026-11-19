@@ -19,11 +19,12 @@ use super::forms::prose;
 use super::fx::SlideKey;
 use super::key_changer::{self, KeyChanger, KeyLine};
 use super::marks;
+use super::overlay::sheet_height;
 use super::palettes::{self, PALETTES, Palette};
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_MENU_ITEM, H_SEGMENTED, H_SETTING_ROW, H_SHEET, ICON, ICON_SM, ICON_XS, R_LG,
-    R_MD, R_SEGMENT, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET, design,
+    H_BUTTON_MD, H_MENU_ITEM, H_SEGMENTED, H_SETTING_ROW, ICON, ICON_SM, ICON_XS, R_LG, R_MD,
+    R_SEGMENT, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET, design,
 };
 use super::swatch::mini_window;
 use super::theme::{self, Tokens};
@@ -42,7 +43,6 @@ use crate::terminal;
 // The sheet: a nav down the left, the settings scrolling on the right.
 const NAV: f32 = 184.;
 const SHEET: f32 = W_SHEET;
-const SHEET_HEIGHT: f32 = H_SHEET;
 const NAV_ROW: f32 = H_MENU_ITEM;
 // The sheet's corner (controls::modal_surface) less its 1 px edge: the
 // nav's own, so its fill meets the sheet's edge with no corner poking out.
@@ -1392,7 +1392,7 @@ impl Workspace {
         let width = (viewport.width - px(64.)).min(px(SHEET));
         // As tall as the sheet's frame (overlay.rs), so in a short window
         // no strip is left empty under the pages.
-        let height = (viewport.height * 0.86).min(px(SHEET_HEIGHT));
+        let height = sheet_height(viewport);
         // The pane's width inside its padding, for how many cards fit a row.
         let inner = design(width) - NAV - 1. - 2. - 2. * S24;
         let columns = (((inner + S12) / (CARD + S12)).floor() as usize).max(1);

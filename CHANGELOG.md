@@ -882,3 +882,6 @@ The first release. Everything below is new.
 - On Windows, the race, undo and commit sheets put their main button first in the footer,
   as every dialog does there. The footers of all three now share one height, padding and
   spacing between buttons.
+- Every sheet (keys, settings, the library, who wrote this, undo and a race) starts at the
+  same height in the window, and settings, the library and who wrote this are the same
+  height, so moving from one to another no longer shifts the top edge.

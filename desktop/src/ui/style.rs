@@ -140,12 +140,17 @@ pub const SWITCH_PRESS: f32 = 2.;
 pub const INSET_X: f32 = 12.;
 // Overlay widths, three in all: dialogs (confirm, an agent, environment,
 // pick up, new tab); the palettes (picker, switcher, inbox); and the sheets
-// (help, settings, timeline, who wrote this, the library). A sheet is also
-// at most H_SHEET tall.
+// (help, settings, timeline, race, who wrote this, the library). Every sheet
+// shares one frame: it starts TOP_SHEET of the window's height down, and
+// one that fills it (settings, the library, who wrote this) is H_SHEET tall
+// at most and SHEET_VIEWPORT of the window in a short one. So going from
+// one to another that it links to, the top edge stays where it was.
 pub const W_DIALOG: f32 = 480.;
 pub const W_PALETTE: f32 = 640.;
 pub const W_SHEET: f32 = 960.;
 pub const H_SHEET: f32 = 720.;
+pub const TOP_SHEET: f32 = 0.07;
+pub const SHEET_VIEWPORT: f32 = 0.86;
 // How wide an empty state's line runs before it wraps.
 pub const W_EMPTY_LINE: f32 = 320.;
 // The mini window (ui/mini.rs): its width, its header, and room for this
