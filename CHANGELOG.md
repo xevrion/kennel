@@ -904,3 +904,5 @@ The first release. Everything below is new.
 - Reopening a closed codex tab no longer reads through all of `~/.codex/sessions` while the
   window waits: its account is found from the day folders its session id names, and a
   session only a full search finds is looked for when the tab wakes, off the window's thread.
+- The race compare view finds each lane's transcript off the window's thread, so it no longer
+  stutters each time a lane's agent reports.

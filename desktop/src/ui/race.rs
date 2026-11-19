@@ -12,6 +12,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::agents::Program;
 use kennel::git::{self, Checkout, Head};
+use kennel::launch::{Hold, Roots};
 use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::race::{self, Blocked, Changes, Did, Keep, KeepFailed, Lane, Race, State, Tidy};
@@ -865,17 +866,20 @@ impl Workspace {
         };
         view.reading += 1;
         let (serial, reading) = (view.serial, view.reading);
-        let asks: Vec<(Lane, Option<(Provider, PathBuf)>)> = record
+        let asks: Vec<(Lane, Option<Ask>, Option<(Provider, PathBuf)>)> = record
             .lanes
             .iter()
-            .map(|lane| (lane.clone(), self.lane_transcript(lane)))
+            .map(|lane| (lane.clone(), self.lane_ask(lane), self.lane_seen(lane)))
             .collect();
         let (base, started) = (record.base.clone(), record.started);
         cx.spawn(async move |this, cx| {
             let facts = cx
                 .background_spawn(async move {
                     asks.into_iter()
-                        .map(|(lane, transcript)| read_facts(&lane, &base, started, transcript))
+                        .map(|(lane, ask, seen)| {
+                            let transcript = lane_transcript(ask, seen);
+                            read_facts(&lane, &base, started, transcript)
+                        })
                         .collect::<Vec<_>>()
                 })
                 .await;
@@ -892,19 +896,21 @@ impl Workspace {
         .detach();
     }
 
-    // The transcript a lane's agent writes: its tab's session, else the
-    // newest session kennel has seen in its worktree, so a closed tab
-    // still counts.
-    fn lane_transcript(&self, lane: &Lane) -> Option<(Provider, PathBuf)> {
-        if let Some(tab) = self.kennel.lane_tab(lane)
-            && let Some(session) = tab.spec.session.as_deref()
-        {
-            let roots = self.kennel.tab_roots(tab);
-            let hold = self.kennel.hold(tab.id);
-            if let Some(path) = turn::transcript(&roots, tab.spec.provider, session, &hold) {
-                return Some((tab.spec.provider, path));
-            }
-        }
+    // What finding the transcript of a lane's tab's session needs, taken on
+    // the UI thread; the finding, which walks folders, is lane_transcript's.
+    fn lane_ask(&self, lane: &Lane) -> Option<Ask> {
+        let tab = self.kennel.lane_tab(lane)?;
+        Some(Ask {
+            provider: tab.spec.provider,
+            session: tab.spec.session.clone()?,
+            roots: self.kennel.tab_roots(tab),
+            hold: self.kennel.hold(tab.id),
+        })
+    }
+
+    // The newest session kennel has seen in a lane's worktree, so a closed
+    // tab still counts.
+    fn lane_seen(&self, lane: &Lane) -> Option<(Provider, PathBuf)> {
         self.sessions
             .iter()
             .flatten()
@@ -2324,6 +2330,28 @@ fn receipt_files(changes: &Changes) -> Vec<receipt::File> {
         .collect()
 }
 
+// A lane's tab's session, to find the transcript of off the UI thread.
+struct Ask {
+    provider: Provider,
+    session: String,
+    roots: Roots,
+    hold: Hold,
+}
+
+// The transcript a lane's agent writes: its tab's session's, else the
+// newest session kennel has seen in its worktree (`seen`). Off the UI
+// thread, since finding a session's transcript can walk every project or
+// day folder.
+fn lane_transcript(
+    ask: Option<Ask>,
+    seen: Option<(Provider, PathBuf)>,
+) -> Option<(Provider, PathBuf)> {
+    ask.and_then(|a| {
+        turn::transcript(&a.roots, a.provider, &a.session, &a.hold).map(|path| (a.provider, path))
+    })
+    .or(seen)
+}
+
 // One lane's facts: git's changes in its worktree, and from its transcript
 // the commands run and the time from the race's start to its last write.
 fn read_facts(
@@ -2373,6 +2401,36 @@ use crate::app::Tab;
 
 #[cfg(test)]
 mod tests {
+    use super::{Ask, Hold, PathBuf, Roots, lane_transcript};
+
+    // A lane's transcript is its tab's session's when that has one, else
+    // the newest seen in its worktree, as before the finding moved off the
+    // UI thread.
+    #[test]
+    fn a_lane_reads_its_tabs_transcript_else_the_newest_seen() {
+        let home = tempfile::tempdir().unwrap();
+        let id = "aaaaaaaa-0000-4000-8000-000000000001";
+        let dir = home.path().join(".claude/projects/-w");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(format!("{id}.jsonl"));
+        std::fs::write(&file, "{}\n").unwrap();
+        let seen = Some((Provider::Codex, PathBuf::from("/seen.jsonl")));
+        let ask = |session: &str| Ask {
+            provider: Provider::Claude,
+            session: session.into(),
+            roots: Roots::home(home.path()),
+            hold: Hold::default(),
+        };
+        assert_eq!(
+            lane_transcript(Some(ask(id)), seen.clone()),
+            Some((Provider::Claude, file))
+        );
+        let gone = "bbbbbbbb-0000-4000-8000-000000000002";
+        assert_eq!(lane_transcript(Some(ask(gone)), seen.clone()), seen);
+        assert_eq!(lane_transcript(None, seen.clone()), seen);
+        assert_eq!(lane_transcript(None, None), None);
+    }
+
     // A lane's tab is the one made in its worktree: when a tab can't be
     // made, the one on screen (another lane's, or none of the race's) must
     // not go into the side-by-side split in its place.
