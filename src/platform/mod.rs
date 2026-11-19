@@ -419,9 +419,28 @@ pub(crate) fn search_path(
         .find(|candidate| runnable(candidate))
 }
 
+// Whether what git printed says it is the stand-in macOS ships at
+// /usr/bin/git without Apple's command line tools: it opens the system's
+// install dialog and fails with this. Plain words, so Linux tests it too.
+pub fn git_missing(stderr: &str) -> bool {
+    stderr.contains("invalid active developer path") || stderr.contains("xcode-select")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mac_git_stand_in_is_told_from_git() {
+        assert!(git_missing(
+            "xcrun: error: invalid active developer path (/Library/Developer/CommandLineTools), \
+             missing xcrun at: /Library/Developer/CommandLineTools/usr/bin/xcrun"
+        ));
+        assert!(git_missing(
+            "xcode-select: note: No developer tools were found, requesting install."
+        ));
+        assert!(!git_missing("fatal: not a git repository"));
+    }
 
     fn os(s: &str) -> Option<OsString> {
         Some(s.into())

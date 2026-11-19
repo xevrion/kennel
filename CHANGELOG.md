@@ -919,3 +919,6 @@ The first release. Everything below is new.
 - With no session to reopen, or neither Claude Code nor Codex installed, the welcome no
   longer offers "Open a session", which led to a picker that only said so again; without
   an agent, "Add an agent" takes its place beside "New tab".
+- When Git isn't installed, making a worktree, a race or commits by session says "Git isn't
+  installed. Install it, then try again" instead of a raw system error, and on a Mac without
+  Apple's command line tools it says to finish the install macOS opened.
