@@ -376,9 +376,9 @@ fn inside(base: &Path, rel: &Path) -> Option<PathBuf> {
 // is, when the new worktree has it. Slow on a big repo, so never on the UI
 // thread. The error is git's own message, or why no worktree could be made.
 pub fn worktree(from: &Path, branch: &str) -> Result<PathBuf, String> {
-    let checkout = Checkout::find(from).ok_or("That folder isn't in a Git repository")?;
+    let checkout = Checkout::find(from).ok_or(Checkout::NOT_A_REPO)?;
     if checkout.is_submodule() {
-        return Err("That folder is a submodule".into());
+        return Err(Checkout::IN_SUBMODULE.into());
     }
     git::check_branch(branch).map_err(str::to_string)?;
     let target = git::worktree_path(&checkout.main(), branch);

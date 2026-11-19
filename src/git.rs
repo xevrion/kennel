@@ -88,6 +88,13 @@ impl Checkout {
         .unwrap_or_else(|| self.top.clone())
     }
 
+    // Why a worktree can't be made of a folder, as the new tab dialog, a
+    // race and a set say it.
+    pub const NOT_A_REPO: &str =
+        "That folder isn't in a Git repository, so it can't have a worktree";
+    pub const IN_SUBMODULE: &str =
+        "A worktree can't go inside a submodule. Pick the repository that holds it";
+
     // Whether this is a submodule, or a worktree of one: its git folder sits
     // inside the parent repository's `.git/modules`. A worktree beside it
     // would land inside the parent's checkout and show up in its `git
@@ -319,9 +326,7 @@ pub fn store_stash(dir: &Path, sha: &str, message: &str) -> Result<(), String> {
 }
 
 pub(crate) fn run(mut git: Command) -> Result<(), String> {
-    let out = git
-        .output()
-        .map_err(|e| format!("Couldn't run Git: {e}"))?;
+    let out = git.output().map_err(|e| format!("Couldn't run Git: {e}"))?;
     if out.status.success() {
         Ok(())
     } else {

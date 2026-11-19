@@ -1069,8 +1069,8 @@ impl Workspace {
     ) {
         let branch = dialog.branch_text(cx);
         let made = match Checkout::find(&dir) {
-            None => Err("That folder isn't in a Git repository"),
-            Some(checkout) if checkout.is_submodule() => Err("That folder is a submodule"),
+            None => Err(Checkout::NOT_A_REPO),
+            Some(checkout) if checkout.is_submodule() => Err(Checkout::IN_SUBMODULE),
             Some(checkout) => git::check_branch(&branch).map(|()| checkout),
         };
         let checkout = match made {
@@ -2167,7 +2167,12 @@ fn race_toggle(dialog: &NewTab, knob: f32, t: &Tokens, cx: &mut Context<Workspac
                 this.look_for_base(cx);
             }))
     } else {
-        row.tooltip(tooltip("A race needs a folder in a Git repository", None))
+        // The same reason the worktree switch gives, for a submodule.
+        let why = match dialog.repo() {
+            Some(repo) if repo.submodule => Checkout::IN_SUBMODULE,
+            _ => "A race needs a folder in a Git repository",
+        };
+        row.tooltip(tooltip(why, None))
             .tooltip_show_delay(TOOLTIP_DELAY)
     };
     div().child(row)
@@ -2192,8 +2197,8 @@ fn worktree_section(
     // Nothing to say until the first lookup is back.
     let why = match (&dialog.repo, dialog.repo()) {
         (None, _) => None,
-        (Some(_), None) => Some("That folder isn't in a Git repository"),
-        (Some(_), Some(repo)) if repo.submodule => Some("That folder is a submodule"),
+        (Some(_), None) => Some(Checkout::NOT_A_REPO),
+        (Some(_), Some(repo)) if repo.submodule => Some(Checkout::IN_SUBMODULE),
         (Some(_), Some(_)) => None,
     };
     // Padded out past the column's edges, so its fill under the pointer
@@ -2268,8 +2273,8 @@ fn worktree_section(
         (Some(message), _) => (message.to_string(), true),
         // The first lookup isn't back yet.
         (None, None) if dialog.repo.is_none() => (String::new(), false),
-        (None, None) => ("That folder isn't in a Git repository".into(), true),
-        (None, Some(repo)) if repo.submodule => ("That folder is a submodule".into(), true),
+        (None, None) => (Checkout::NOT_A_REPO.into(), true),
+        (None, Some(repo)) if repo.submodule => (Checkout::IN_SUBMODULE.into(), true),
         (None, Some(_)) if dialog.making && racing => {
             ("Git is making the worktrees…".into(), false)
         }
