@@ -495,6 +495,7 @@ mod tests {
         let mut signs = Signs::new(Listen::Reports);
         let t0 = Instant::now();
         let report = |body: &str| format!("\x1b]7501;{body}\x07").into_bytes();
+        signs.read(&report("state=working"), 0, t0, None);
         signs.read(&report("state=working:id=a1"), 0, t0, None);
         signs.read(&report("state=idle"), 0, t0, None);
         assert_eq!(signs.activity, Activity::Working);

@@ -1200,6 +1200,13 @@ pub struct ActivityScan {
     states: BTreeMap<String, Activity>,
     // When each id's state last arrived.
     heard: BTreeMap<String, Instant>,
+    // The program's own turn has worked since it started (or last cleared
+    // everything).
+    own_worked: bool,
+    // Background agents said to work before that: carried over from before
+    // the program started again, since one just started has none running
+    // yet. They count once the program says something new about them.
+    carried: std::collections::BTreeSet<String>,
     // Notifications asked for since `take_notices` last looked.
     notices: usize,
 }
@@ -1235,12 +1242,15 @@ impl ActivityScan {
                 "clear" if id.is_empty() => {
                     self.states.clear();
                     self.heard.clear();
+                    self.carried.clear();
+                    self.own_worked = false;
                     heard = true;
                     continue;
                 }
                 "clear" => {
                     self.states.remove(id);
                     self.heard.remove(id);
+                    self.carried.remove(id);
                     heard = true;
                     continue;
                 }
@@ -1248,6 +1258,13 @@ impl ActivityScan {
                 // nothing about what it does.
                 _ => continue,
             };
+            if id.is_empty() {
+                self.own_worked |= activity == Activity::Working;
+            } else if !self.own_worked && activity == Activity::Working {
+                self.carried.insert(id.clone());
+            } else {
+                self.carried.remove(id);
+            }
             self.states.insert(id.clone(), activity);
             self.heard.insert(id.clone(), now);
             heard = true;
@@ -1270,7 +1287,9 @@ impl ActivityScan {
             return None;
         }
         (self.states.iter())
-            .filter(|(id, state)| !id.is_empty() && **state == Activity::Working)
+            .filter(|(id, state)| {
+                !id.is_empty() && **state == Activity::Working && !self.carried.contains(*id)
+            })
             .filter_map(|(id, _)| self.heard.get(id))
             .map(|at| *at + STALE_AGENT)
             .min()
@@ -1289,7 +1308,8 @@ impl ActivityScan {
     // Waiting on you beats working, which beats idle: a finished turn with a
     // background agent still going is still working.
     // A background agent's work counts while the program's own turn works
-    // too, or while that agent was heard from in the last STALE_AGENT.
+    // too, or while that agent was heard from in the last STALE_AGENT and
+    // wasn't carried over from before the program started.
     fn overall(&self, now: Instant) -> Activity {
         let any = |a: Activity| self.states.values().any(|&s| s == a);
         let own = self.own() == Activity::Working;
@@ -1297,8 +1317,9 @@ impl ActivityScan {
             state == Activity::Working
                 && (own
                     || id.is_empty()
-                    || (self.heard.get(id))
-                        .is_some_and(|at| now.saturating_duration_since(*at) < STALE_AGENT))
+                    || !self.carried.contains(id)
+                        && (self.heard.get(id))
+                            .is_some_and(|at| now.saturating_duration_since(*at) < STALE_AGENT))
         });
         if any(Activity::Blocked) {
             Activity::Blocked
@@ -1585,6 +1606,7 @@ mod tests {
     fn a_background_agent_that_goes_quiet_stops_keeping_the_tab_working() {
         let mut scan = ActivityScan::default();
         let t0 = Instant::now();
+        scan.feed_at(b"\x1b]7501;state=working\x07", t0);
         scan.feed_at(b"\x1b]7501;state=working:id=agent-1\x07", t0);
         assert_eq!(
             scan.feed_at(b"\x1b]7501;state=idle\x07", t0),
@@ -1607,6 +1629,39 @@ mod tests {
         assert_eq!(scan.stale_at(), None);
     }
 
+    // A program that has just started has no background agent running yet,
+    // so one it says works before its own first turn is carried over from
+    // before the restart, and leaves the tab idle at once. Something new
+    // about it makes it count.
+    #[test]
+    fn a_background_agent_said_to_work_before_the_first_turn_is_carried_over() {
+        let mut scan = ActivityScan::default();
+        let t0 = Instant::now();
+        assert_eq!(
+            scan.feed_at(
+                b"\x1b]7501;state=idle\x07\x1b]7501;state=working:id=old-task\x07",
+                t0
+            ),
+            Some(Activity::Idle)
+        );
+        assert_eq!(scan.stale_at(), None);
+        // While its own turn works the tab works, and after it the carried
+        // agent still doesn't count.
+        assert_eq!(
+            scan.feed_at(b"\x1b]7501;state=working\x07", t0),
+            Some(Activity::Working)
+        );
+        assert_eq!(
+            scan.feed_at(b"\x1b]7501;state=idle\x07", t0),
+            Some(Activity::Idle)
+        );
+        // New progress from it, after a turn of its own, means it runs.
+        assert_eq!(
+            scan.feed_at(b"\x1b]7501;state=working:id=old-task:progress=10\x07", t0),
+            Some(Activity::Working)
+        );
+    }
+
     // A background agent waiting on you is never dropped: it needs you.
     #[test]
     fn a_quiet_background_agent_waiting_on_you_still_asks() {
@@ -1621,6 +1676,9 @@ mod tests {
     #[test]
     fn a_report_cut_inside_its_id_is_read_once_whole() {
         let mut scan = ActivityScan::default();
+        // A turn of its own first: an agent said to work before one is
+        // carried over (see a_background_agent_said_to_work_before_...).
+        scan.feed(b"\x1b]7501;state=working\x07\x1b]7501;state=idle\x07");
         assert_eq!(scan.feed(b"\x1b]7501;state=working:id=ab"), None);
         assert_eq!(scan.feed(b"c\x07"), Some(Activity::Working));
         assert_eq!(

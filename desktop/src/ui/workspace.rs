@@ -1435,7 +1435,10 @@ impl Workspace {
         // need many times a second. Nor do they turn with reduced motion or
         // on the cpu, where each step is a whole window drawn without a GPU
         // (marks::hold_still).
-        let visible = !self.calm(cx) && self.window_active(cx) && self.spin_wanted(mode);
+        // `front` was read off the window this frame (render): the handle
+        // behind window_active can't be read while the window draws, and
+        // would always say it isn't in front.
+        let visible = !self.calm(cx) && self.front && self.spin_wanted(mode);
         if visible == self.spin.is_some() {
             return;
         }
