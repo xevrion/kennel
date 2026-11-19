@@ -39,6 +39,7 @@ pub mod locked;
 mod marks;
 mod menu;
 mod meter;
+pub mod mini;
 pub mod motion;
 mod new_tab;
 mod notes;

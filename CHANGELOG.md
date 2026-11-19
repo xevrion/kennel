@@ -10,6 +10,17 @@ The first release. Everything below is new.
 
 ### Added
 
+- The mini window, in testing: `alt+shift+m` (`ctrl+cmd+m` on a Mac, `ctrl+shift+f9` on
+  Windows), the tray's "Show mini window", View › "Show or hide mini window" on a Mac or
+  "Show the mini window" in Settings › Background opens a small window that lists, from every workspace, the tabs
+  waiting on you with what they ask, the ones working and the ones that finished while you
+  looked elsewhere, with each tab's share of its 5-hour window, its workspace and its
+  account where that helps. A click on a row brings kennel up on that tab, with the keys in it. It stays above
+  your other apps and never takes the keys on macOS and Windows, not even when you click or
+  drag it, floats over full screen apps and every Space on a Mac, where a click on kennel
+  in the Dock still brings the main window back, and is an ordinary window on Linux that
+  "Always on top" or a window rule keeps up. kennel
+  remembers whether it was up and where.
 - Once a folder points claude or codex at another account (`CLAUDE_CONFIG_DIR` or
   `CODEX_HOME` in its environment), a tab's row says which account it is on, the pane header
   says it for every claude and codex tab ("default" for kennel's own), and the new tab

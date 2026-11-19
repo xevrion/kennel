@@ -608,6 +608,13 @@ pub struct Prefs {
     // before kennel says so (ui/tripwire.rs). None is no alarm; the copy
     // before the command is taken either way.
     pub tripwire_alarm: Option<u32>,
+    // Whether the mini window (ui/mini.rs) is up, and where it was, as for
+    // the main window above. None opens it at the top right of the main
+    // display.
+    pub mini: bool,
+    pub mini_x: Option<f32>,
+    pub mini_y: Option<f32>,
+    pub mini_display: Option<String>,
     // Each setting the file had that this kennel read as something else (a
     // step a newer kennel added, or a hand edit) or doesn't know at all, as
     // written, and what it loaded as. Saving puts it back while the setting
@@ -718,6 +725,10 @@ impl Default for Prefs {
             undo_cap: UndoCap::Gb2,
             undo_exclude: undo_exclude(),
             tripwire_alarm: Some(crate::tripwire::ALARM),
+            mini: false,
+            mini_x: None,
+            mini_y: None,
+            mini_display: None,
             unread: Vec::new(),
         }
     }
@@ -1020,6 +1031,38 @@ mod tests {
         let prefs = load(tmp.path()).0;
         assert_eq!(prefs.sidebar_width, 320.);
         assert!(!prefs.tray);
+    }
+
+    // A file from before the mini window opens without it, and its place
+    // comes back as it was saved.
+    #[test]
+    fn the_mini_window_is_off_in_an_older_file_and_keeps_its_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join(FILE), r#"{"sidebar_width": 320}"#).unwrap();
+        let old = load(tmp.path()).0;
+        assert!(!old.mini);
+        assert_eq!(
+            (old.mini_x, old.mini_y, old.mini_display),
+            (None, None, None)
+        );
+        let prefs = Prefs {
+            mini: true,
+            mini_x: Some(1200.),
+            mini_y: Some(16.),
+            mini_display: Some("display-1".into()),
+            ..Prefs::default()
+        };
+        save(tmp.path(), &prefs).unwrap();
+        assert_eq!(load(tmp.path()).0, prefs);
+        // A hand edit that breaks one field costs only that one.
+        fs::write(
+            tmp.path().join(FILE),
+            r#"{"mini": true, "mini_x": "left", "mini_y": 16}"#,
+        )
+        .unwrap();
+        let edited = load(tmp.path()).0;
+        assert!(edited.mini);
+        assert_eq!((edited.mini_x, edited.mini_y), (None, Some(16.)));
     }
 
     #[test]

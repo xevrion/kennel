@@ -12,6 +12,38 @@ unsafe extern "C" {
     fn objc_getClass(name: *const c_char) -> Id;
     fn sel_registerName(name: *const c_char) -> Id;
     fn objc_msgSend();
+    fn class_getInstanceMethod(class: Id, selector: Id) -> Id;
+    fn method_getImplementation(method: Id) -> Option<unsafe extern "C" fn()>;
+    fn method_setImplementation(
+        method: Id,
+        implementation: unsafe extern "C" fn(),
+    ) -> Option<unsafe extern "C" fn()>;
+}
+
+// Puts `implementation` in place of the instance method `selector` of the
+// class `name`, and returns the one it replaced: None when there is no such
+// class or method, or when `implementation` is already there.
+//
+// SAFETY: `implementation` must have the exact C signature of the method it
+// replaces, and must be set from the main thread before anything sends it.
+pub unsafe fn replace_method(
+    name: &CStr,
+    selector: &CStr,
+    implementation: unsafe extern "C" fn(),
+) -> Option<unsafe extern "C" fn()> {
+    let class = class(name);
+    if class.is_null() {
+        return None;
+    }
+    unsafe {
+        let method = class_getInstanceMethod(class, sel_registerName(selector.as_ptr()));
+        if method.is_null()
+            || method_getImplementation(method).map(|f| f as usize) == Some(implementation as usize)
+        {
+            return None;
+        }
+        method_setImplementation(method, implementation)
+    }
 }
 
 // A class by name, null when there is none.
@@ -54,6 +86,27 @@ pub unsafe fn tell(receiver: Id, selector: &CStr, argument: Id) {
     unsafe {
         let message = std::mem::transmute::<unsafe extern "C" fn(), Message>(objc_msgSend);
         message(receiver, sel_registerName(selector.as_ptr()), argument);
+    }
+}
+
+// `[receiver selector:flag]` for a method that takes one BOOL and returns
+// nothing. A null receiver does nothing, as messages to nil do.
+//
+// SAFETY: as for `ask`.
+pub unsafe fn tell_flag(receiver: Id, selector: &CStr, flag: bool) {
+    if receiver.is_null() {
+        return;
+    }
+    // BOOL is a C bool on arm64 and a signed char on x86_64: one byte,
+    // passed in a register either way.
+    type Message = unsafe extern "C" fn(Id, Id, i8);
+    unsafe {
+        let message = std::mem::transmute::<unsafe extern "C" fn(), Message>(objc_msgSend);
+        message(
+            receiver,
+            sel_registerName(selector.as_ptr()),
+            i8::from(flag),
+        );
     }
 }
 
