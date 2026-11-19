@@ -895,3 +895,6 @@ The first release. Everything below is new.
   as before.
 - Programs in a tab no longer get the activation token kennel was launched with
   (`XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`), which was spent on kennel's own window.
+- The welcome looks for Claude Code and Codex again when you come back to the window or
+  change your agents, so one installed while kennel is open shows up, with its sessions,
+  without a restart.

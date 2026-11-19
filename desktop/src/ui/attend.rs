@@ -81,6 +81,8 @@ impl Workspace {
             self.attention.seen_tab(id);
             self.shown.seen(id);
         }
+        // Claude Code or Codex may have been installed while you were away.
+        self.welcome.recheck_missing();
         cx.notify();
     }
 

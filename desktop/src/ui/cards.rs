@@ -67,6 +67,10 @@ pub struct Welcome {
     // claude, then codex, once the check off the UI thread is back.
     agents: Option<[bool; 2]>,
     checking: bool,
+    // Something since the last check may have changed what it would find:
+    // the window came back, or the agents changed. The old answer shows
+    // until the new one is in, so nothing on the welcome blinks.
+    stale: bool,
     selected: Option<usize>,
     played: bool,
     // A frame went by before the recent sessions were known, so they fade
@@ -82,6 +86,36 @@ impl Welcome {
             played: has_tabs,
             ..Welcome::default()
         }
+    }
+
+    // Looks for the agents again the next time the welcome draws. A check
+    // that is already out runs once more after it, so its answer, from
+    // before, is never the last word.
+    pub fn recheck(&mut self) {
+        self.stale = true;
+    }
+
+    // Coming back to the window looks again only for an agent that wasn't
+    // there, which may have been installed meanwhile.
+    pub fn recheck_missing(&mut self) {
+        if self.agents.is_some_and(|f| !f[0] || !f[1]) {
+            self.recheck();
+        }
+    }
+
+    // Whether the welcome's next frame starts a check, and marks it started.
+    fn start_check(&mut self) -> bool {
+        if self.checking || (self.agents.is_some() && !self.stale) {
+            return false;
+        }
+        self.checking = true;
+        self.stale = false;
+        true
+    }
+
+    fn checked(&mut self, found: [bool; 2]) {
+        self.agents = Some(found);
+        self.checking = false;
     }
 }
 
@@ -375,9 +409,17 @@ impl Workspace {
         self.prepare_welcome(window, cx);
         // The newest session is chosen as soon as the list is there, so
         // enter picks it up at once.
-        let listed = !self.recent().is_empty();
+        let count = self.recent().len();
+        let listed = count > 0;
         if listed && self.welcome.selected.is_none() {
             self.welcome.selected = Some(0);
+        }
+        // A check that found an agent gone shortens the list under the
+        // choice.
+        if let Some(i) = self.welcome.selected
+            && i >= count
+        {
+            self.welcome.selected = count.checked_sub(1);
         }
         let column = if listed { WELCOME_WIDE } else { WELCOME };
         let width = px(column).min(self.pane_width(mode, window) - px(2. * S24));
@@ -573,8 +615,7 @@ impl Workspace {
                 window.request_animation_frame();
             }
         }
-        if self.welcome.agents.is_none() && !self.welcome.checking {
-            self.welcome.checking = true;
+        if self.welcome.start_check() {
             // The commands the agents are set up with, which may be paths.
             let commands = ["claude", "codex"].map(|name| {
                 let command = self.kennel.agent(name).map_or(name, |a| a.command.as_str());
@@ -590,8 +631,7 @@ impl Workspace {
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| {
-                    this.welcome.agents = Some(found);
-                    this.welcome.checking = false;
+                    this.welcome.checked(found);
                     cx.notify();
                 });
             })
@@ -994,8 +1034,34 @@ fn last_output(last_lines: &[String], t: &Tokens) -> Option<AnyElement> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Below, below, counts, found, found_line, found_opacity};
+    use super::{Below, Welcome, below, counts, found, found_line, found_opacity};
     use kennel::provider::Provider;
+
+    #[test]
+    fn the_welcome_looks_for_agents_again_when_asked() {
+        let mut welcome = Welcome::new(false);
+        assert!(welcome.start_check());
+        assert!(!welcome.start_check(), "one check at a time");
+        welcome.checked([false, true]);
+        assert!(!welcome.start_check(), "an answer stands until asked again");
+        // Back at the window with claude missing: look again, keeping the
+        // old answer on screen until the new one is in.
+        welcome.recheck_missing();
+        assert!(welcome.start_check());
+        assert_eq!(welcome.agents, Some([false, true]));
+        // Asked again while that check is out: one more after it.
+        welcome.recheck();
+        assert!(!welcome.start_check());
+        welcome.checked([true, true]);
+        assert!(welcome.start_check());
+        welcome.checked([true, true]);
+        // Both found: coming back looks for nothing.
+        welcome.recheck_missing();
+        assert!(!welcome.start_check());
+        // A changed agent can lose one, so that always looks again.
+        welcome.recheck();
+        assert!(welcome.start_check());
+    }
 
     #[test]
     fn the_welcome_says_how_many_sessions_it_found() {

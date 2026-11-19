@@ -2856,6 +2856,7 @@ impl Workspace {
         if let Some(warning) = self.kennel.reload_agents() {
             self.toast(warning, true, cx);
         }
+        self.welcome.recheck();
     }
 
     pub(super) fn add_agent(&mut self, agent: Agent, cx: &mut Context<Workspace>) {
@@ -2864,6 +2865,7 @@ impl Workspace {
             Ok(()) => self.done(format!("Added {name}"), cx),
             Err(err) => self.toast(err, true, cx),
         }
+        self.welcome.recheck();
         cx.notify();
     }
 
@@ -2877,6 +2879,7 @@ impl Workspace {
             self.prefs.agent = None;
             self.save_prefs();
         }
+        self.welcome.recheck();
         cx.notify();
     }
 }
