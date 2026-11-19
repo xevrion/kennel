@@ -91,9 +91,12 @@ lacks:
   README says how. It asks for client decorations, so it draws the same
   header on X11 and Wayland (a compositor that refuses adds its own frame),
   and a right click on that header opens the desktop's window menu, where
-  GNOME and KDE keep "Always on top". It takes the keys when you open it,
-  as any new window does there, and never again: it does not come and go
-  by itself. At start kennel gives the keys back to the main window.
+  GNOME and KDE keep "Always on top". It takes the keys when it opens, as
+  any new window does there, and never again: it does not come and go by
+  itself. Opened from the main window (its key, the settings switch, or at
+  start), kennel gives the keys back to the main window. Opened from the
+  tray while another app is in front, it keeps them, so it has a key
+  context of its own (`Mini`) where the same key hides it again.
 
 ## Toggling it
 
@@ -155,6 +158,8 @@ second, as for the main window.
 - The key: it has defaults on every system and no clash (keys.rs's own
   tests cover every entry).
 - A headless GPUI window draws the view, and a click on a row picks its tab.
+- Its key, as keys.rs binds it, reaches the app while the mini window has
+  the keys.
 - The settings switch is under Background, found by "always on top", and
   names its key.
 - On a Mac, `keep_up`'s panel settings: a stand-in panel is told

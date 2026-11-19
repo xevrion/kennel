@@ -38,6 +38,7 @@ use crate::terminal::{
     ClearScreen, CopySelection, DeleteToLineStart, FIND_CONTEXT, KEY_CONTEXT, LineEnd, LineStart,
     OpenFind, Paste, SelectAll, ShowHints, WordBack, WordForward,
 };
+use crate::ui::mini::MINI;
 use crate::ui::quicklook::{CloseLook, LOOK_CONTEXT, LookAtImages};
 
 // One thing a key can do.
@@ -280,11 +281,12 @@ pub const ENTRIES: &[Entry] = &[
         binds: &[(CONTEXT, &ToggleSidebar)],
     },
     // Handled for the whole app too (main.rs), so the View menu works while
-    // the main window is closed.
+    // the main window is closed, and in the mini window, so its key hides
+    // it where it has the keys (Linux).
     Entry {
         id: "mini-window",
         name: "Show or hide the mini window",
-        binds: &[(CONTEXT, &ToggleMini)],
+        binds: &[(CONTEXT, &ToggleMini), (MINI, &ToggleMini)],
     },
     // Split view (ui/panes.rs). Splitting opens the switcher to pick what
     // goes in the new pane; esc there leaves the layout as it was.
@@ -1951,6 +1953,7 @@ mod tests {
             "Kennel alt-w kennel::CloseTab",
             "Kennel alt-s kennel::ToggleSidebar",
             "Kennel alt-shift-m kennel::ToggleMini",
+            "Mini alt-shift-m kennel::ToggleMini",
             "Kennel ctrl-f6 kennel::FocusControls",
             "Kennel alt-shift-h kennel::HideSleeping",
             "Kennel alt-/ kennel::Help",

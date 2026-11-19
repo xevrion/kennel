@@ -1750,7 +1750,9 @@ Kept from the original PRD, so new ideas stay small:
       not only once the mouse is up, hover and tooltips while kennel isn't
       in front. On Linux: GNOME
       and KDE "Always on top" from the header's right click, the sway and
-      niri rules in the README, X11 with several monitors. Everywhere: the
+      niri rules in the README, X11 with several monitors, the keys going
+      back to the main window when its key opens it there, and its key
+      hiding it when the tray opened it and it has the keys. Everywhere: the
       spinner holds still under reduced motion, the theme follows with the
       main window closed, closing the main window with nothing running
       quits with it, a display unplugged brings it back at the main one's

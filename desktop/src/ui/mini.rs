@@ -36,6 +36,10 @@ use crate::placement::{self, MiniSaved};
 // it.
 pub const TITLE: &str = "kennel mini";
 
+// Its key context. Only its own key works here: where it takes the keys
+// (Linux, opened from the tray), the same key hides it again.
+pub const MINI: &str = "Mini";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Waiting,
@@ -161,6 +165,8 @@ pub struct Mini {
     // Steps the spinner while a listed tab works and motion is on.
     spin: Option<Task<()>>,
     scroll: ScrollHandle,
+    // Holds the keys while the window has them, so its key works there.
+    focus: FocusHandle,
     watching: Vec<Subscription>,
 }
 
@@ -174,6 +180,7 @@ impl Mini {
             close,
             spin: None,
             scroll: ScrollHandle::new(),
+            focus: cx.focus_handle(),
             watching: vec![tint],
         }
     }
@@ -409,6 +416,8 @@ impl Render for Mini {
         };
         div()
             .id("mini")
+            .key_context(MINI)
+            .track_focus(&self.focus)
             .size_full()
             .flex()
             .flex_col()
@@ -438,18 +447,26 @@ impl Workspace {
         if this.read(cx).mini.is_some() {
             Self::close_mini(this, cx);
         } else {
-            Self::open_mini(this, cx);
+            Self::open_mini_keeping_keys(this, cx);
         }
     }
 
-    // After the main window: a new window takes the keys on Linux, which
-    // belong to the tab you were in.
+    // After the main window, if it was up when kennel left off.
     pub fn open_mini_at_start(this: &Entity<Workspace>, cx: &mut App) {
-        if !this.read(cx).prefs.mini {
-            return;
+        if this.read(cx).prefs.mini {
+            Self::open_mini_keeping_keys(this, cx);
         }
+    }
+
+    // A new window takes the keys on Linux, and they belong to the tab you
+    // were in: opened from the main window, they go back to it. From the
+    // tray, with another app in front, there is nowhere of kennel's to send
+    // them, and the mini window's own key hides it again.
+    fn open_mini_keeping_keys(this: &Entity<Workspace>, cx: &mut App) {
+        let main = this.read(cx).window;
+        let had_keys = main.is_some_and(|main| main.is_active(cx) == Some(true));
         Self::open_mini(this, cx);
-        if let Some(main) = this.read(cx).window {
+        if let Some(main) = main.filter(|_| had_keys) {
             let _ = main.update(cx, |_, window, _| window.activate_window());
         }
     }
@@ -513,6 +530,8 @@ impl Workspace {
             cx.new(|cx| {
                 let mut mini = Mini::new(model, pick, close.clone(), cx);
                 mini.watch(&workspace, cx);
+                // So its key works wherever it does get the keys.
+                window.focus(&mini.focus, cx);
                 // The system going dark while the main window is closed: no
                 // one else is there to hear it.
                 let theme = {
@@ -618,6 +637,7 @@ mod tests {
 
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{Kennel, Kind, Mini, Model, Row, mini_size, model};
+    use crate::actions::ToggleMini;
     use crate::attention::Until;
     use crate::turns::Asked;
     use crate::ui::style::{H_MINI_HEADER, H_TAB_ROW, S4};
@@ -842,5 +862,37 @@ mod tests {
         window.update(|mini, _, cx| mini.show(Model::default(), cx));
         window.draw();
         assert!(window.read(|mini, _| mini.spin.is_none()));
+    }
+
+    // Where the mini window has the keys (Linux, opened from the tray), its
+    // own key, as kennel binds it, hides it again: the app hears it there.
+    #[test]
+    fn its_key_works_while_it_has_the_keys() {
+        let mut app = TestApp::new();
+        let heard = Rc::new(RefCell::new(0));
+        let keystroke = app.update(|cx| {
+            cx.set_global(theme::derived("kennel").clone());
+            crate::keys::bind(cx);
+            let heard = heard.clone();
+            cx.on_action(move |_: &ToggleMini, _| *heard.borrow_mut() += 1);
+            let keymap = cx.key_bindings();
+            let keymap = keymap.borrow();
+            let binding = keymap.bindings_for_action(&ToggleMini).next().cloned();
+            let binding = binding.expect("the mini window's key is bound");
+            (binding.keystrokes().iter())
+                .map(|k| k.inner().unparse())
+                .collect::<Vec<_>>()
+                .join(" ")
+        });
+        let mut window = app.open_window(|window, cx| {
+            let pick = Rc::new(|_, _: &mut gpui_kit::App| {});
+            let close = Rc::new(|_: &mut gpui_kit::App| {});
+            let mini = Mini::new(Model::default(), pick, close, cx);
+            window.focus(&mini.focus, cx);
+            mini
+        });
+        window.draw();
+        window.simulate_keystrokes(&keystroke);
+        assert_eq!(*heard.borrow(), 1, "{keystroke} did nothing");
     }
 }
