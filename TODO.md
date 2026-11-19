@@ -1713,13 +1713,21 @@ Kept from the original PRD, so new ideas stay small:
       on the key sheet and in their tooltips through `action_tooltip`.
       `term::find_query_as` takes a `FindMode` and sets case with an inline
       flag, so a capital (or `\S`) no longer turns case on by itself; a regex
-      that doesn't compile is `BadPattern` and the counter says "Invalid
-      regex" in muted text. `Screen::find` now walks left from each match's
+      that doesn't parse (checked with regex-syntax) is `BadPattern::Invalid`
+      and the counter says "Invalid regex" in muted text; one that parses but
+      the lazy DFA refuses (`\w{50}` passes its size limit) is `TooComplex`,
+      "Regex too complex". The DFA refuses Unicode word boundaries, so
+      unescaped `\b` and `\B` become `(?-u:\b)` and `(?-u:\B)`. Known gaps
+      in alacritty_terminal's search: it never returns an empty match, so
+      `x*` finds only the x's and `^` or `$` alone find nothing, and a `\B`
+      that starts the pattern never matches (`x\BERROR` does; a test pins
+      it). `Screen::find` now walks left from each match's
       start, so matches never overlap (RegexIter found 42 and then 4 for
       `\d+`). The mode lives per tab in memory beside the last query;
       search inside's `open_at` sets it back to plain, ignoring case.
       KENNEL_DEMO steps `find-case` and `find-regex`. Tests: term.rs
-      (case, regex, bad pattern, no overlap), find.rs (count and cap,
+      (case, regex, bad and too complex patterns, word boundaries, no
+      overlap), find.rs (count and cap,
       counter width), keys and key sheet lists. Needs a real screen: the
       toggles' look and hover in every theme, their tooltips, the wider bar
       (now about 470 px) in a narrow split pane, and on Windows whether

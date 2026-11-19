@@ -16,7 +16,7 @@ use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kennel::term::{FIND_LIMIT, FindMode, Found, Match, Screen, find_query_as};
+use kennel::term::{BadPattern, FIND_LIMIT, FindMode, Found, Match, Screen, find_query_as};
 
 use super::TerminalView;
 use crate::ui::controls::{
@@ -70,12 +70,12 @@ pub fn bind(cx: &mut App) {
 pub struct FindBar {
     input: Entity<InputState>,
     // The query and mode the matches are for, compiled once while they stay
-    // the same. `bad` when the query is a regex that doesn't compile, which
-    // the counter says instead of "No matches".
+    // the same. `bad` when the query can't be searched for, which the
+    // counter says instead of "No matches".
     query: String,
     mode: FindMode,
     regex: Option<RegexSearch>,
-    bad: bool,
+    bad: Option<BadPattern>,
     matches: Vec<Match>,
     current: Option<usize>,
     // Output or a resize came since the last search, which runs again at
@@ -137,7 +137,7 @@ impl TerminalView {
                 query: String::new(),
                 mode: self.find_mode,
                 regex: None,
-                bad: false,
+                bad: None,
                 matches: Vec::new(),
                 current: None,
                 stale: false,
@@ -351,8 +351,8 @@ impl TerminalView {
             find.query = query.to_string();
             find.mode = mode;
             (find.regex, find.bad) = match find_query_as(&find.query, mode) {
-                Ok(regex) => (regex, false),
-                Err(_) => (None, true),
+                Ok(regex) => (regex, None),
+                Err(bad) => (None, Some(bad)),
             };
         }
         let current = find.current.and_then(|i| find.matches.get(i));
@@ -449,8 +449,8 @@ impl TerminalView {
         let nothing = !query.is_empty() && find.matches.is_empty();
         // A regex half typed is not a mistake yet, so it is said quietly,
         // not in red.
-        let (count, count_color) = if find.bad {
-            ("Invalid regex".to_string(), t.text_muted)
+        let (count, count_color) = if let Some(bad) = find.bad {
+            (bad_label(bad, find.mode).to_string(), t.text_muted)
         } else if nothing {
             ("No matches".to_string(), t.danger_text)
         } else if query.is_empty() {
@@ -673,6 +673,16 @@ fn count(current: Option<usize>, len: usize) -> String {
     }
 }
 
+// What the counter says when the query can't be searched for. Plain text is
+// never invalid, and is too much only when very long.
+fn bad_label(bad: BadPattern, mode: FindMode) -> &'static str {
+    match bad {
+        BadPattern::Invalid => "Invalid regex",
+        BadPattern::TooComplex if mode.regex => "Regex too complex",
+        BadPattern::TooComplex => "Too long to search",
+    }
+}
+
 // The cells of the matches on screen, row by row. Matches found on a wider
 // grid are clipped to this one, so painting never runs past the last column.
 fn hits(
@@ -722,8 +732,8 @@ mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
     use super::{
-        FIND_LIMIT, Hit, Line, Match, Point, SHAKE, SHAKE_PX, count, hits, moved_since, nearest,
-        pushed, shake_offset, step,
+        FIND_LIMIT, Hit, Line, Match, Point, SHAKE, SHAKE_PX, bad_label, count, hits, moved_since,
+        nearest, pushed, shake_offset, step,
     };
     use alacritty_terminal::index::Column;
     use kennel::term::{Colors, FindMode, Rgb, SCROLLBACK, Screen, find_query_as, search_query};
@@ -845,6 +855,21 @@ mod tests {
         assert_eq!(step(None, 3, true), Some(2));
         assert_eq!(step(None, 3, false), Some(0));
         assert_eq!(step(Some(0), 0, true), None);
+    }
+
+    #[test]
+    fn a_regex_the_engine_refuses_is_not_called_invalid() {
+        let regex = FindMode {
+            case: false,
+            regex: true,
+        };
+        let label = |q| match find_query_as(q, regex) {
+            Err(bad) => bad_label(bad, regex),
+            Ok(_) => "",
+        };
+        assert_eq!(label(r"\bERROR\b"), "");
+        assert_eq!(label(r"\w{50}"), "Regex too complex");
+        assert_eq!(label("(unclosed"), "Invalid regex");
     }
 
     #[test]

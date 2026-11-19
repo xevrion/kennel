@@ -834,10 +834,15 @@ pub struct FindMode {
     pub regex: bool,
 }
 
-// A regex the find bar can't compile, which then says so rather than
-// finding nothing.
+// Why the find bar can't search for a regex, which it then says rather
+// than finding nothing: the pattern doesn't parse, or it does but is too big
+// for the terminal's search engine (a long repeat of a Unicode class, like
+// `\w{50}`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BadPattern;
+pub enum BadPattern {
+    Invalid,
+    TooComplex,
+}
 
 // The find bar's query for Screen::find, read as `mode` says. Unlike
 // find_query, a capital doesn't turn case on: the mode alone says. An empty
@@ -849,14 +854,54 @@ pub fn find_query_as(text: &str, mode: FindMode) -> Result<Option<RegexSearch>, 
     // An inline flag, since RegexSearch would turn case on for any capital
     // in the pattern, the one in `\S` too.
     let flag = if mode.case { "(?-i)" } else { "(?i)" };
-    let pattern = if mode.regex {
-        text.to_string()
-    } else {
-        literal(text)
-    };
-    RegexSearch::new(&format!("{flag}{pattern}"))
+    if !mode.regex {
+        return RegexSearch::new(&format!("{flag}{}", literal(text)))
+            .map(Some)
+            .map_err(|_| BadPattern::TooComplex);
+    }
+    let pattern = format!("{flag}{text}");
+    if regex_syntax::Parser::new().parse(&pattern).is_err() {
+        return Err(BadPattern::Invalid);
+    }
+    RegexSearch::new(&format!("{flag}{}", ascii_word_boundaries(text)))
         .map(Some)
-        .map_err(|_| BadPattern)
+        .map_err(|_| BadPattern::TooComplex)
+}
+
+// The search engine refuses Unicode word boundaries, which is what `\b` and
+// `\B` mean by default, so they become ASCII ones: the same wherever words
+// are ASCII, as in logs and code. `\b{start}` and the like keep their braces.
+// An escaped backslash is left as it is.
+fn ascii_word_boundaries(pattern: &str) -> String {
+    let mut out = String::with_capacity(pattern.len());
+    let mut chars = pattern.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some(b @ ('b' | 'B')) => {
+                out.push_str("(?-u:\\");
+                out.push(b);
+                if chars.peek() == Some(&'{') {
+                    for c in chars.by_ref() {
+                        out.push(c);
+                        if c == '}' {
+                            break;
+                        }
+                    }
+                }
+                out.push(')');
+            }
+            Some(next) => {
+                out.push(c);
+                out.push(next);
+            }
+            None => out.push(c),
+        }
+    }
+    out
 }
 
 // A query for Screen::find_first, taken the way search inside takes one
@@ -1996,9 +2041,66 @@ mod tests {
             regex: true,
         };
         assert_eq!(found_as(&s, r"E\w+:", both), [((0, 18), (0, 23))]);
-        // A pattern that also matches nothing still finds, a cell at a
-        // time and never more than the limit.
-        assert!(found_as(&s, "x*", regex).len() <= FIND_LIMIT);
+        // The search engine never reports an empty match, so a pattern that
+        // can match nothing finds only where it matches something: x* finds
+        // the one x, and ^ alone finds nothing.
+        assert_eq!(found_as(&s, "x*", regex), [((0, 5), (0, 5))]);
+        assert!(found_as(&s, "^", regex).is_empty());
+    }
+
+    #[test]
+    fn the_find_bar_takes_word_boundaries() {
+        let mut s = Screen::new(40, 2);
+        s.feed(b"ERROR xERROR ERRORS error", &COLORS);
+        let regex = FindMode {
+            case: false,
+            regex: true,
+        };
+        assert_eq!(
+            found_as(&s, r"\bERROR\b", regex),
+            [((0, 0), (0, 4)), ((0, 20), (0, 24))]
+        );
+        assert_eq!(found_as(&s, r"ERROR\b", regex).len(), 3);
+        assert!(found_as(&s, r"\bRROR", regex).is_empty());
+        assert_eq!(found_as(&s, r"x\BERROR", regex), [((0, 6), (0, 11))]);
+        assert_eq!(found_as(&s, r"RRO\B", regex).len(), 4);
+        // The terminal's search engine never finds a \B that starts the
+        // pattern, though it is valid; this shows when an upgrade fixes it.
+        assert!(found_as(&s, r"\BRROR", regex).is_empty());
+        assert_eq!(found_as(&s, r"\b{start}ERRORS", regex).len(), 1);
+        let both = FindMode {
+            case: true,
+            regex: true,
+        };
+        assert_eq!(found_as(&s, r"\bERROR\b", both), [((0, 0), (0, 4))]);
+    }
+
+    #[test]
+    fn only_unescaped_word_boundaries_are_made_ascii() {
+        assert_eq!(
+            ascii_word_boundaries(r"\bERROR\b"),
+            r"(?-u:\b)ERROR(?-u:\b)"
+        );
+        assert_eq!(ascii_word_boundaries(r"\Bx"), r"(?-u:\B)x");
+        assert_eq!(ascii_word_boundaries(r"\b{start}x"), r"(?-u:\b{start})x");
+        assert_eq!(ascii_word_boundaries(r"\\b\d"), r"\\b\d");
+        assert_eq!(ascii_word_boundaries(r"a\"), r"a\");
+    }
+
+    #[test]
+    fn a_regex_too_big_to_search_says_so() {
+        let regex = FindMode {
+            case: false,
+            regex: true,
+        };
+        assert_eq!(
+            find_query_as(r"\w{50}", regex).err(),
+            Some(BadPattern::TooComplex)
+        );
+        // An escaped backslash before b is a backslash and a b.
+        let mut s = Screen::new(20, 2);
+        s.feed(b"a\\bc", &COLORS);
+        assert_eq!(found_as(&s, r"\\b", regex), [((0, 1), (0, 2))]);
     }
 
     #[test]
@@ -2007,8 +2109,10 @@ mod tests {
             case: false,
             regex: true,
         };
-        assert_eq!(find_query_as("(unclosed", regex).err(), Some(BadPattern));
-        assert_eq!(find_query_as("[a-", regex).err(), Some(BadPattern));
+        let invalid = Some(BadPattern::Invalid);
+        assert_eq!(find_query_as("(unclosed", regex).err(), invalid);
+        assert_eq!(find_query_as("[a-", regex).err(), invalid);
+        assert_eq!(find_query_as(r"\b{nope}", regex).err(), invalid);
         // The same text as plain text is fine.
         assert!(matches!(find_query_as("(unclosed", PLAIN), Ok(Some(_))));
         assert!(matches!(find_query_as("", regex), Ok(None)));

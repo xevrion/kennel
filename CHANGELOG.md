@@ -130,7 +130,9 @@ The first release. Everything below is new.
   in the field, "Aa" (`alt+c`, `alt+cmd+c` on a Mac, `ctrl+m` on Windows) and ".*" (`alt+r`,
   `alt+cmd+r`, `ctrl+r`), match case and read the query as a regex; without "Aa" find ignores
   case, capitals too. A regex that doesn't compile says "Invalid regex" instead of "No
-  matches", and "aa" in "aaaa" is two matches, not three that overlap.
+  matches", one too big to search says "Regex too complex", `\b` and `\B` are ASCII word
+  boundaries (so `\bERROR\b` works), and "aa" in "aaaa" is two matches, not three that
+  overlap.
 - In the picker and the library, `alt+shift+b` forks a claude session into a new tab
   (`claude --resume <id> --fork-session --session-id <new id>`), asking first when another
   terminal is probably still writing it; until claude has written the fork, waking its tab
