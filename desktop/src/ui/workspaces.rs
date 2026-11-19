@@ -961,13 +961,24 @@ impl Workspace {
             .map(|s| self.space_row(s, s == selected, &t, cx))
             .collect();
         rows.push(self.new_space_row(selected == self.kennel.spaces.len(), &t, cx));
+        // esc closes every sheet, so its hint gives way to reordering's.
+        let reorder = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(S6))
+            .typ(Type::Small)
+            .text_color(t.text_muted)
+            .child(keycap("shift+up", &t))
+            .child(keycap("down", &t))
+            .child("Reorder");
         let hints = [
             hint("enter", "Go", &t),
             hint("n", "New", &t),
             hint("r", "Rename", &t),
+            reorder,
             hint("a", "Account", &t),
             hint("delete", "Delete", &t),
-            hint("esc", "Close", &t),
         ]
         .map(IntoElement::into_any_element);
         div()
@@ -992,17 +1003,10 @@ impl Workspace {
                     div()
                         .flex()
                         .items_center()
+                        .justify_end()
                         .gap(px(S16))
                         .h(px(FOOTER))
                         .px(px(ROW_X))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .typ(Type::Small)
-                                .text_color(t.text_muted)
-                                .child("shift+up and down move one"),
-                        )
                         .children(hints),
                 ),
             )
