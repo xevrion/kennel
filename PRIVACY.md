@@ -45,13 +45,16 @@ users already. In it:
   the environment variables you gave a workspace (values included, as you typed them) and the
   account name you gave it, if any, which a lone Main is written for too once it has them;
   and your folders, with the folder each one sits in, the account name you gave it if any,
-  and the environment variables you gave it, values included, as you typed them. Those can be
-  secrets, such as an API key for a second account. For qwen, pi and goose tabs the session
-  id is one kennel made and gave the agent when the tab started; kennel reads none of their
-  files. A new session that was still waiting for undo's first copy when it slept or kennel
-  quit also keeps the task you typed for it, until its agent runs. A snoozed tab keeps until
-  when (`snoozed_until`, the time in seconds since 1970) or that it waits until you open it
-  (`snoozed_until_opened`), so a restart keeps the snooze.
+  and the environment variables you gave it, values included, as you typed them. Those can
+  be secrets, such as an API key for a second account. A race's folder also keeps its record:
+  the task (with anything that looks like a key masked), the checkout it started from, its
+  base commit and branch, when it started, each lane's branch, worktree folder, agent and the
+  folder or workspace whose account it runs on, and which lane you kept. For qwen, pi and
+  goose tabs the session id is one kennel made and gave the agent when the tab started;
+  kennel reads none of their files. A new session that was still waiting for undo's first
+  copy when it slept or kennel quit also keeps the task you typed for it, until its agent
+  runs. A snoozed tab keeps until when (`snoozed_until`, the time in seconds since 1970) or
+  that it waits until you open it (`snoozed_until_opened`), so a restart keeps the snooze.
 - `screens/`: the last screen of each sleeping tab, its text and colors, so you can see what it
   was doing.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back, with what
@@ -201,6 +204,13 @@ belong to Claude and Codex.
   running in another folder, kennel also reads the `.git` file or folder above it and above
   the session's folder, to tell whether they are worktrees of one repository. It is read
   once each time, used at once and kept nowhere.
+- **A race's worktrees**, for the compare view: kennel runs Git in each lane's worktree to
+  read what it changed against the base (`git diff`, `git status`, `git log`, the untracked
+  files that aren't ignored) and reads each lane's transcript for the commands it ran. It
+  writes to your repository only when you start a race (`git worktree add`), on "Keep this
+  one" (a ref under `refs/kennel/race/`, then `git cherry-pick` and `git apply` in your
+  checkout) and on "Remove" (`git worktree remove`, and `git update-ref -d` for a branch
+  still at the base), and only what the question listed. Nothing is sent anywhere.
 - **The files in your project, and the edits in your transcripts**, for
   `kennel-desktop why` and "Who wrote this?": they read the file you ask about, the edits
   and file reads your sessions made in that project (and the prompts you typed in them), and

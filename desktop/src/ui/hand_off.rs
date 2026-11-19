@@ -7,7 +7,7 @@ use gpui_kit::*;
 use kennel::agents::Program;
 use kennel::folders::Place;
 use kennel::git::{self, Head};
-use kennel::handoff::{self, Account, Target};
+use kennel::handoff::{self, Target};
 use kennel::launch::{self, Hold, Roots};
 use kennel::provider::Provider;
 use kennel::sessions::Session;
@@ -304,34 +304,9 @@ impl Workspace {
         self.open_overlay(Overlay::NewTab(Box::new(dialog)), window, cx);
     }
 
-    // Every workspace and folder that sets claude's or codex's config
-    // folder is an account: the workspaces first, in switcher order, then
-    // the folders in the sidebar's. One account shows once, as the
-    // workspace's when both have it.
+    // Where the source can go on (Kennel::account_places).
     fn hand_off_targets(&self, source: &Source) -> Vec<Target> {
-        let home = &self.kennel.home;
-        let own = Roots::new(home, &[]);
-        let account = |place: Place, name: &str, folder: Option<&str>, space: Option<&str>| {
-            let roots = self.kennel.roots(place);
-            let account = Account {
-                folder: folder.map(str::to_string),
-                workspace: space.map(str::to_string),
-                name: fit(name, 24),
-                claude: (roots.claude != own.claude).then(|| roots.claude.clone()),
-                codex: (roots.codex != own.codex).then(|| roots.codex.clone()),
-            };
-            (account.claude.is_some() || account.codex.is_some()).then_some(account)
-        };
-        let k = &self.kennel;
-        let spaces = (k.spaces.iter()).filter_map(|s| {
-            let name = k
-                .space_account_name_of(&s.id)
-                .unwrap_or_else(|| s.name.clone());
-            account(Place::loose(Some(&s.id)), &name, None, Some(&s.id))
-        });
-        let folders = (k.folders.iter())
-            .filter_map(|f| account(Place::at(Some(&f.id)), &f.name, Some(&f.id), None));
-        let accounts: Vec<Account> = spaces.chain(folders).collect();
+        let accounts = self.kennel.account_places();
         handoff::targets(
             source.provider,
             &source.roots,

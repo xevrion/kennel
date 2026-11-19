@@ -44,6 +44,7 @@ impl Workspace {
         match &self.overlay {
             Some(Overlay::Inbox(_)) => self.copy_event_receipt(cx),
             Some(Overlay::Timeline(_)) => self.copy_moment_receipt(cx),
+            Some(Overlay::Race(_)) => self.copy_race_receipts(cx),
             _ => {}
         }
     }

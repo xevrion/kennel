@@ -114,6 +114,9 @@ pub struct NewTab {
     // Where the tab goes once a worktree being made is ready: worked out
     // as enter was pressed, so a refusal leaves the dialog as it was.
     going: Option<String>,
+    // "Race": the task in several lanes, each its own agent and worktree
+    // (ui/race.rs). None is the dialog as it always was.
+    pub race: Option<super::race::RaceForm>,
 }
 
 // A project set as the dialog lists it.
@@ -275,6 +278,7 @@ impl NewTab {
             set: None,
             place: None,
             going: None,
+            race: None,
         }
     }
 
@@ -485,10 +489,29 @@ impl NewTab {
         self.handoff.is_none() && (self.worktree || self.repo().is_some_and(|repo| !repo.submodule))
     }
 
+    // Whether the folder text is in a checkout a worktree can be made of.
+    pub(super) fn in_repo(&self) -> bool {
+        self.repo().is_some_and(|repo| !repo.submodule)
+    }
+
+    // The programs whose command isn't installed, once looked up.
+    pub(super) fn missing(&self) -> &[Program] {
+        &self.missing
+    }
+
+    pub(super) fn set_making(&mut self, making: bool) {
+        self.making = making;
+    }
+
+    pub(super) fn text_now(&self, cx: &App) -> String {
+        self.text(cx)
+    }
+
     // On, the branch field takes the keys, its name selected so typing
-    // replaces it; off, the folder field takes them back.
+    // replaces it; off, the folder field takes them back. A race always
+    // makes worktrees, so it stays on while Race is.
     pub fn toggle_worktree(&mut self, window: &mut Window, cx: &mut App) {
-        if !self.can_worktree() {
+        if !self.can_worktree() || self.race.is_some() {
             return;
         }
         self.worktree = !self.worktree;
@@ -915,7 +938,9 @@ impl Workspace {
             if let Some(handoff) = &dialog.handoff {
                 self.new_tab_space = handoff.places.space_for(&dialog.program);
             }
-            if dialog.worktree {
+            if dialog.race.is_some() {
+                self.submit_race(dialog, path, place, window, cx);
+            } else if dialog.worktree {
                 dialog.going = place;
                 self.make_worktree(dialog, path, window, cx);
             } else {
@@ -963,7 +988,12 @@ impl Workspace {
     }
 
     // Where the tab made now would go, from the text enter would open.
-    fn new_tab_place_now(&self, dialog: &NewTab, window: &Window, cx: &App) -> Option<String> {
+    pub(super) fn new_tab_place_now(
+        &self,
+        dialog: &NewTab,
+        window: &Window,
+        cx: &App,
+    ) -> Option<String> {
         let path = dialog_path(&dialog.place_text(window, cx), &self.kennel.home);
         self.new_tab_place(dialog, &path)
     }
@@ -1064,7 +1094,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let (from, to, name) = (dir.clone(), target.clone(), branch.clone());
             let made = cx
-                .background_spawn(async move { git::add_worktree(&from, &name, &to) })
+                .background_spawn(async move { git::add_worktree(&from, &name, &to, "HEAD") })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 // Joining an empty path would leave a trailing slash.
@@ -1359,6 +1389,8 @@ impl Workspace {
         let home = self.kennel.home.clone();
         self.look_for_repo(cx);
         self.look_for_programs(cx);
+        self.race_follow_task(window, cx);
+        self.look_for_base(cx);
         let recent = match &self.overlay {
             Some(Overlay::NewTab(dialog)) if dialog.recent.is_none() => {
                 Some(self.recent_folders(&dialog.start))
@@ -1378,6 +1410,12 @@ impl Workspace {
         }
         dialog.refilter_more(cx);
         let knob = self.fx.knob("worktree", dialog.worktree, calm);
+        let race_knob = self.fx.knob("race", dialog.race.is_some(), calm);
+        let side_knob = (self.fx).knob(
+            "race-side",
+            dialog.race.as_ref().is_some_and(|r| r.side),
+            calm,
+        );
         // Either list fades in as it opens and out as it closes, drawn as it
         // last looked open while it goes.
         let listing = dialog.listed(cx).is_some();
@@ -1503,6 +1541,12 @@ impl Workspace {
             .handoff
             .is_none()
             .then(|| worktree_section(dialog, knob, &home, &t, window, cx));
+        // Racing, the lanes take the run choice's place, and a switch for
+        // it sits over the worktree's.
+        let lanes = self.race_section(dialog, side_knob, &t, window, cx);
+        let racing = lanes.is_some();
+        let race_toggle = (dialog.handoff.is_none() && dialog.set.is_none())
+            .then(|| race_toggle(dialog, race_knob, &t, cx));
         let title = match dialog.handoff {
             Some(_) => "Continue in a new tab",
             None => "New tab",
@@ -1512,7 +1556,11 @@ impl Workspace {
             .as_ref()
             .and_then(|name| dialog.sets.iter().find(|s| s.name == *name))
             .cloned();
-        let open = if picked.is_some() { "Open set" } else { "Open" };
+        let open = match (&picked, &dialog.race) {
+            (Some(_), _) => "Open set",
+            (None, Some(_)) => "Start the race",
+            (None, None) => "Open",
+        };
         let set = picked.map(|offer| set_section(&offer, &t, cx));
         let one_tab = set.is_none();
         let footer = dialog_footer()
@@ -1533,7 +1581,10 @@ impl Workspace {
         dialog_body(title, None, &t)
             .child(folder)
             .children(set)
-            .when(one_tab, |el| el.child(run).children(targets).child(task))
+            .when(one_tab && !racing, |el| el.child(run).children(targets))
+            .children(lanes)
+            .when(one_tab, |el| el.child(task))
+            .children(race_toggle)
             .children(worktree)
             .child(footer)
             .on_action(cx.listener(Self::focus_task))
@@ -2067,6 +2118,61 @@ fn label_row(text: &'static str, aside: Div, t: &Tokens) -> Div {
         .child(aside)
 }
 
+// "Race" as a switch with its key, over the worktree's: on, the task starts
+// in two to four lanes (ui/race.rs). Drawn disabled outside a checkout.
+fn race_toggle(dialog: &NewTab, knob: f32, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+    let on = dialog.race.is_some();
+    let usable = dialog.can_race();
+    let label = "Race the task across agents";
+    let row = div()
+        .id("race-toggle")
+        .flex()
+        .items_center()
+        .gap(px(S8))
+        .h(px(H_INPUT))
+        .px(px(S6))
+        .mx(px(-S6))
+        .mt(px(S8))
+        .rounded(px(R_SM))
+        .typ(Type::Body)
+        .text_color(if usable {
+            t.text_primary
+        } else {
+            t.text_disabled
+        })
+        .child(div().flex_1().child(label))
+        .child(if usable {
+            keycap(&keys::key("toggle-race"), t)
+        } else {
+            keycap_disabled(&keys::key("toggle-race"), t)
+        })
+        .child(
+            switch("race-switch", label, on, knob, usable, t)
+                .tab_stop(false)
+                .when(!usable, |el| el.opacity(0.4)),
+        );
+    let (hover, pressed) = (t.hover, t.pressed);
+    let toggled = if on { Toggled::True } else { Toggled::False };
+    let row = if usable {
+        ringed(row, Role::Switch, label, t)
+            .aria_toggled(toggled)
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .active(move |s| s.bg(pressed))
+            .on_click(cx.listener(|this, _, window, cx| {
+                if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                    dialog.toggle_race(window, cx);
+                    cx.notify();
+                }
+                this.look_for_base(cx);
+            }))
+    } else {
+        row.tooltip(tooltip("A race needs a folder in a Git repository", None))
+            .tooltip_show_delay(TOOLTIP_DELAY)
+    };
+    div().child(row)
+}
+
 // "in a new worktree" as a switch with its key, and once it is on, the
 // branch field and a line saying where the worktree goes, or why git said no.
 // The switch is always there, so the dialog keeps its height while the
@@ -2080,7 +2186,9 @@ fn worktree_section(
     cx: &mut Context<Workspace>,
 ) -> Div {
     let on = dialog.worktree;
-    let usable = dialog.can_worktree();
+    // A race always makes worktrees: on, and not to be turned off.
+    let racing = dialog.race.is_some();
+    let usable = dialog.can_worktree() && !racing;
     // Nothing to say until the first lookup is back.
     let why = match (&dialog.repo, dialog.repo()) {
         (None, _) => None,
@@ -2103,12 +2211,16 @@ fn worktree_section(
         .mx(px(-S6))
         .rounded(px(R_SM))
         .typ(Type::Body)
-        .text_color(if usable {
+        .text_color(if usable || racing {
             t.text_primary
         } else {
             t.text_disabled
         })
-        .child(div().flex_1().child("In a new worktree"))
+        .child(div().flex_1().child(if racing {
+            "In new worktrees, one per lane"
+        } else {
+            "In a new worktree"
+        }))
         .child(if usable {
             keycap(&keys::key("toggle-worktree"), t)
         } else {
@@ -2135,6 +2247,11 @@ fn worktree_section(
                 }
             }))
     } else {
+        let why = if racing {
+            Some("A race starts every lane in a worktree of its own")
+        } else {
+            why
+        };
         toggle.when_some(why, |el, why| {
             el.tooltip(tooltip(why, None))
                 .tooltip_show_delay(TOOLTIP_DELAY)
@@ -2153,7 +2270,21 @@ fn worktree_section(
         (None, None) if dialog.repo.is_none() => (String::new(), false),
         (None, None) => ("That folder isn't in a Git repository".into(), true),
         (None, Some(repo)) if repo.submodule => ("That folder is a submodule".into(), true),
+        (None, Some(_)) if dialog.making && racing => {
+            ("Git is making the worktrees…".into(), false)
+        }
         (None, Some(_)) if dialog.making => ("Git is making the worktree…".into(), false),
+        (None, Some(repo)) if racing => {
+            let from = repo
+                .head
+                .as_ref()
+                .map_or("HEAD".into(), |h| h.label().to_string());
+            let beside = tilde(&repo.main, home);
+            (
+                format!("Each lane gets a branch from {from}, beside {beside}"),
+                false,
+            )
+        }
         (None, Some(repo)) => {
             let from = repo
                 .head
@@ -2177,7 +2308,10 @@ fn worktree_section(
             .flex()
             .flex_col()
             .mt(px(S8))
-            .child(field_label("Branch", t))
+            .child(field_label(
+                if racing { "Branch prefix" } else { "Branch" },
+                t,
+            ))
             .child(field)
             .child(
                 div()

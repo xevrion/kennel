@@ -1538,7 +1538,7 @@ mod tests {
         assert!(git(&["add", "."]));
         assert!(git(&["commit", "-qm", "base"]));
         let live = kennel::git::worktree_path(&repo, "fix");
-        kennel::git::add_worktree(&repo, "fix", &live).unwrap();
+        kennel::git::add_worktree(&repo, "fix", &live, "HEAD").unwrap();
         Some((repo, core::canonical(&live)))
     }
 

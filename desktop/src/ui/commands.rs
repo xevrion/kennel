@@ -647,6 +647,7 @@ impl Workspace {
             Some(Overlay::Library(library)) => library.step(step),
             Some(Overlay::Who(view)) => view.step(step),
             Some(Overlay::Timeline(timeline)) => timeline.step(step),
+            Some(Overlay::Race(view)) => view.step(step),
             Some(Overlay::Menu(menu)) => menu.step(step, &self.kennel, &self.branches),
             Some(Overlay::Inbox(inbox)) => {
                 let listed = self.attention.listed();
@@ -715,6 +716,10 @@ impl Workspace {
                 self.overlay = Some(Overlay::Timeline(timeline));
                 self.submit_timeline(cx);
             }
+            Some(Overlay::Race(view)) => {
+                self.overlay = Some(Overlay::Race(view));
+                self.submit_race_view(window, cx);
+            }
             None => {}
         }
     }
@@ -764,6 +769,7 @@ impl Workspace {
                 timeline.back();
                 true
             }
+            Some(Overlay::Race(view)) => view.back(),
             _ => false,
         };
         if inner {

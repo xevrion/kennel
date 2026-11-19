@@ -30,6 +30,7 @@ mod procs;
 mod profile;
 mod pty;
 mod queue;
+mod race;
 mod receipt;
 mod recover;
 mod resume_at;

@@ -217,6 +217,11 @@ pub struct Tab {
     // Why it failed to start, when that is its session being under another
     // account than its folder gives it now (Kennel::launch).
     pub moved: Option<Moved>,
+    // Turns its agent finished in this run, and whether the tab was made in
+    // this run for a new session, rather than loaded from tabs.json or
+    // opened on a session: a race's lane is done once one says so (race.rs).
+    pub turns: u32,
+    pub fresh: bool,
 }
 
 // A tab whose saved session is under another claude or codex account than
@@ -279,6 +284,8 @@ impl Tab {
             pid: None,
             title_due: None,
             moved: None,
+            turns: 0,
+            fresh: false,
         }
     }
 
@@ -646,6 +653,8 @@ pub struct Kennel {
     // What walks of codex sessions/ folders found, for tabs waking, and the
     // tabs waiting on one (Kennel::rollout_to_find).
     pub rollouts: Rollouts,
+    // The races whose worktrees git is making now, by folder id (race.rs).
+    pub racing: HashSet<String>,
 }
 
 // A codex tab whose place gives it another account than it last ran on
@@ -756,6 +765,7 @@ impl Kennel {
             labels: RefCell::default(),
             off_account: HashSet::new(),
             rollouts: Rollouts::default(),
+            racing: HashSet::new(),
         };
         let now = Instant::now();
         let clock = SystemTime::now();
@@ -1071,6 +1081,35 @@ impl Kennel {
     // account: said there, so newly_off_account doesn't say it again.
     pub fn asked_off(&mut self, tabs: &[u64]) {
         self.off_account.extend(tabs.iter().copied());
+    }
+
+    // Every workspace and folder that sets claude's or codex's config
+    // folder is an account a session can go on in ("Continue in..." and a
+    // race's lanes): the workspaces first, in switcher order, then the
+    // folders in the sidebar's. handoff::targets shows one account once, as
+    // the workspace's when both have it.
+    pub fn account_places(&self) -> Vec<kennel::handoff::Account> {
+        let own = Roots::new(&self.home, &[]);
+        let account = |place: Place, name: &str, folder: Option<&str>, space: Option<&str>| {
+            let roots = self.roots(place);
+            let account = kennel::handoff::Account {
+                folder: folder.map(str::to_string),
+                workspace: space.map(str::to_string),
+                name: kennel::text::fit(name, 24),
+                claude: (roots.claude != own.claude).then(|| roots.claude.clone()),
+                codex: (roots.codex != own.codex).then(|| roots.codex.clone()),
+            };
+            (account.claude.is_some() || account.codex.is_some()).then_some(account)
+        };
+        let spaces = (self.spaces.iter()).filter_map(|s| {
+            let name = self
+                .space_account_name_of(&s.id)
+                .unwrap_or_else(|| s.name.clone());
+            account(Place::loose(Some(&s.id)), &name, None, Some(&s.id))
+        });
+        let folders = (self.folders.iter())
+            .filter_map(|f| account(Place::at(Some(&f.id)), &f.name, Some(&f.id), None));
+        spaces.chain(folders).collect()
     }
 
     // Every account the picker lists sessions from: kennel's own, then any
@@ -2213,8 +2252,12 @@ impl Kennel {
         }
         let id = self.alloc_id();
         let mine = group(&self.folders, &spec);
+        // A tab made for a new session; one reopened or opened on a session
+        // had its turns before.
+        let fresh = spec.session.is_none();
         let mut tab = Tab::new(id, spec);
         tab.title = title;
+        tab.fresh = fresh;
         self.left_active();
         let index = match self.tab() {
             None => 0,
@@ -2578,6 +2621,9 @@ impl Kennel {
         };
         if news == Some(News::Finished) && !looking {
             tab.unseen = true;
+        }
+        if tab.activity == Activity::Working && activity != Activity::Working {
+            tab.turns += 1;
         }
         if tab.activity != activity {
             tab.quiet_since = Instant::now();

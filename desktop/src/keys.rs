@@ -20,16 +20,16 @@ use gpui_kit::{
 };
 
 use crate::actions::{
-    ByDay, CARD, CONTEXT, ClosePane, CloseTab, CloseWindow, CopyAnswer, CopyReceipt, CopySessionId,
-    CopyTranscriptPath, ENV, FocusControls, FocusPaneDown, FocusPaneLeft, FocusPaneRight,
-    FocusPaneUp, FocusTask, ForkSession, HandOffSession, Help, HideSleeping, INBOX,
+    ByDay, CARD, CONTEXT, ClosePane, CloseTab, CloseWindow, CompareRace, CopyAnswer, CopyReceipt,
+    CopySessionId, CopyTranscriptPath, ENV, FocusControls, FocusPaneDown, FocusPaneLeft,
+    FocusPaneRight, FocusPaneUp, FocusTask, ForkSession, HandOffSession, Help, HideSleeping, INBOX,
     InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY, LIST, MoreAgents, MoveTabDown,
     MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextSpan, NextTab, NoteTab,
-    OpenInEditor, OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage, QuickSwitch, Quit,
+    OpenInEditor, OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage, QuickSwitch, Quit, RACE,
     RenameTab, ReopenTab, RetryTab, SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage,
     SleepIdle, SleepTab, SnoozeTab, SplitPane, Submit, TIMELINE, ThisFolder, ToggleMini,
-    ToggleSidebar, ToggleWorktree, WakeTab, WatchTab, WhoWrote, ZoomIn, ZoomOut, ZoomPane,
-    ZoomReset,
+    ToggleRace, ToggleSidebar, ToggleWorktree, WakeTab, WatchTab, WhoWrote, ZoomIn, ZoomOut,
+    ZoomPane, ZoomReset,
 };
 use crate::actions::{NextWorkspace, PrevWorkspace, SPACES, ShowWorkspaces};
 use crate::keymap_file::{self, Problem};
@@ -134,8 +134,12 @@ pub const ENTRIES: &[Entry] = &[
     // On the inbox's selected row and the timeline's selected copy.
     Entry {
         id: "copy-receipt",
-        name: "Inbox and timeline: copy what the turn did as Markdown",
-        binds: &[(INBOX, &CopyReceipt), (TIMELINE, &CopyReceipt)],
+        name: "Inbox, timeline and race: copy what the turn did as Markdown",
+        binds: &[
+            (INBOX, &CopyReceipt),
+            (TIMELINE, &CopyReceipt),
+            (RACE, &CopyReceipt),
+        ],
     },
     Entry {
         id: "snooze-tab",
@@ -269,6 +273,12 @@ pub const ENTRIES: &[Entry] = &[
         id: "timeline",
         name: "Undo what an agent did, from the tab's timeline",
         binds: &[(CONTEXT, &ShowTimeline)],
+    },
+    // From a race's lane, or anywhere once one is open.
+    Entry {
+        id: "compare-race",
+        name: "Compare the lanes of a race",
+        binds: &[(CONTEXT, &CompareRace)],
     },
     Entry {
         id: "new-folder",
@@ -483,6 +493,11 @@ pub const ENTRIES: &[Entry] = &[
         binds: &[(NEW_TAB, &ToggleWorktree)],
     },
     Entry {
+        id: "toggle-race",
+        name: "New tab dialog: race the task across agents",
+        binds: &[(NEW_TAB, &ToggleRace)],
+    },
+    Entry {
         id: "focus-task",
         name: "New tab dialog: the task field",
         binds: &[(NEW_TAB, &FocusTask)],
@@ -605,6 +620,8 @@ const LINUX: Table = &[
     // u for undo, beside alt+u. Neither claude, codex nor a shell's line
     // editor takes alt+shift+u.
     ("timeline", &["alt+shift+u"]),
+    // r for race.
+    ("compare-race", &["alt+shift+r"]),
     ("new-folder", &["ctrl+shift+n"]),
     ("toggle-sidebar", &["alt+s"]),
     ("mini-window", &["alt+shift+m"]),
@@ -679,6 +696,7 @@ const LINUX: Table = &[
     // No terminal has focus in the new tab dialog, so alt+b, alt+t and
     // alt+m are free there.
     ("toggle-worktree", &["alt+b"]),
+    ("toggle-race", &["alt+r"]),
     ("focus-task", &["alt+t"]),
     ("more-agents", &["alt+m"]),
     ("env-save", &["ctrl+s"]),
@@ -774,6 +792,10 @@ const WINDOWS: Table = &[
     // taken by the graphics drivers' recorders, and ctrl+shift+j is "Who
     // wrote this?".
     ("timeline", &["ctrl+shift+backspace"]),
+    // Every ctrl+shift letter is taken or a recorder's, r among them, so
+    // it starts with no key: the race folder's menu and the toast open
+    // it, and keys.json can give it one.
+    ("compare-race", &[]),
     // d for directory.
     ("new-folder", &["ctrl+shift+d"]),
     // VS Code's ctrl+b, which a terminal tab needs for itself.
@@ -844,6 +866,7 @@ const WINDOWS: Table = &[
     // alt+f4 and the title bar close windows.
     ("close-window", &[]),
     ("toggle-worktree", &["ctrl+b"]),
+    ("toggle-race", &["ctrl+r"]),
     ("focus-task", &["ctrl+t"]),
     ("more-agents", &["ctrl+m"]),
     ("env-save", &["ctrl+s"]),
@@ -913,6 +936,7 @@ const MAC: Table = &[
     // programs see as undo for their own text, and cmd+y is "Who wrote
     // this?".
     ("timeline", &["shift+cmd+u"]),
+    ("compare-race", &["shift+cmd+r"]),
     ("new-folder", &["shift+cmd+n"]),
     // As in VS Code and Zed.
     ("toggle-sidebar", &["cmd+b"]),
@@ -966,6 +990,8 @@ const MAC: Table = &[
     ("close-window", &["shift+cmd+w"]),
     // cmd+b is the sidebar, so the worktree switch takes shift.
     ("toggle-worktree", &["shift+cmd+b"]),
+    // shift+cmd+r compares a race's lanes.
+    ("toggle-race", &["alt+cmd+r"]),
     // cmd+t would open another new tab dialog.
     ("focus-task", &["alt+cmd+t"]),
     // cmd+m minimizes the window.
@@ -2007,6 +2033,8 @@ mod tests {
             "TabList enter kennel::WakeTab",
             "Card alt-r kennel::RetryTab",
             "NewTab alt-b overlay::ToggleWorktree",
+            "NewTab alt-r overlay::ToggleRace",
+            "Kennel alt-shift-r kennel::CompareRace",
             "NewTab alt-m overlay::MoreAgents",
             "NewTab alt-t overlay::FocusTask",
             "Env ctrl-s overlay::Submit",
@@ -2022,6 +2050,7 @@ mod tests {
             "QuickLook alt-shift-i quicklook::CloseLook",
             "Inbox m receipt::CopyReceipt",
             "Timeline m receipt::CopyReceipt",
+            "Race m receipt::CopyReceipt",
             "Kennel alt-shift-space workspaces::ShowWorkspaces",
             "Spaces alt-shift-space workspaces::ShowWorkspaces",
             "Kennel alt-shift-pagedown workspaces::NextWorkspace",

@@ -43,6 +43,15 @@ pub struct Folder {
         deserialize_with = "crate::spaces::lenient_id"
     )]
     pub workspace: Option<String>,
+    // The race the folder holds, when it is one (race.rs). An older kennel
+    // ignores it; one that writes the file again drops it, and every tab,
+    // worktree and branch is still there.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::race::lenient"
+    )]
+    pub race: Option<crate::race::Race>,
 }
 
 impl Folder {
@@ -55,6 +64,7 @@ impl Folder {
             parent: None,
             account: None,
             workspace: None,
+            race: None,
         }
     }
 }

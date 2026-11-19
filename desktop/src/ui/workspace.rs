@@ -99,6 +99,8 @@ pub enum Overlay {
     Timeline(Box<Timeline>),
     // Every workspace, to switch, make, rename and delete (workspaces.rs).
     Spaces(SpaceList),
+    // A race's lanes side by side, to compare, keep one and tidy (race.rs).
+    Race(Box<super::race::RaceView>),
     // The accounts a workspace or folder can run claude and codex on
     // (accounts.rs).
     Accounts(super::accounts::AccountList),
@@ -213,6 +215,8 @@ pub struct Workspace {
     pub(super) help_scroll: ScrollHandle,
     // The task the new tab dialog hands the tab it starts (task.rs).
     pub(super) next_task: Option<String>,
+    // The races whose "all done" toast this run has shown (race.rs).
+    pub(super) raced: std::collections::HashSet<String>,
     // The program and arguments a shell tab opened for a terminal editor
     // starts with instead of the shell alone (quicklook.rs, take_editor).
     pub(super) next_editor: Option<(String, Vec<String>)>,
@@ -346,6 +350,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Workspace {
+        // Races whose lanes all finished before this run had their "all
+        // done" toast then; resumed lanes count as finished at once.
+        let kennel_races_done = kennel.finished_races().into_iter().collect();
         let quit = cx.on_app_quit(|this, cx| {
             this.keep_all_screens(cx);
             // Before the tabs stop, so their exits leave mid-turn.json
@@ -437,6 +444,7 @@ impl Workspace {
             help_cursor: None,
             help_scroll: ScrollHandle::new(),
             next_task: None,
+            raced: kennel_races_done,
             next_editor: None,
             wake_key: WakeKey::default(),
             prompts: Prompts::default(),
@@ -1079,6 +1087,7 @@ impl Workspace {
             | Overlay::PickUp(_)
             | Overlay::Timeline(_)
             | Overlay::Spaces(_)
+            | Overlay::Race(_)
             | Overlay::Accounts(_) => self.overlay_focus.clone(),
             Overlay::Library(library) => library.query.focus_handle(cx),
             // Showing a file's lines or the commits by session, it has no
@@ -1457,6 +1466,10 @@ impl Workspace {
             .on_action(cx.listener(Self::yes))
             .on_action(cx.listener(Self::no))
             .on_action(cx.listener(Self::toggle_worktree))
+            .on_action(cx.listener(Self::toggle_race))
+            .on_action(cx.listener(Self::compare_race))
+            .on_action(cx.listener(Self::tick_race))
+            .on_action(cx.listener(Self::keep_race_lane))
             .on_action(cx.listener(Self::show_inbox))
             .on_action(cx.listener(Self::mark_all_read))
             .on_action(cx.listener(Self::snooze_selected))

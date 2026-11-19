@@ -140,13 +140,20 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 34] = [
+const TABS: [Line; 36] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     Line::new(
         "New tab in a Git worktree",
         Keys::Then("new-tab", "toggle-worktree"),
         TEXT,
     ),
+    Line::new(
+        "Race one task across agents, each in its own worktree",
+        Keys::Then("new-tab", "toggle-race"),
+        TEXT,
+    ),
+    // No key on Windows unless keys.json gives it one.
+    Line::keyed("Compare a race's lanes", Keys::Main(&["compare-race"])),
     Line::new(
         "New tab that starts on a task",
         Keys::Then("new-tab", "focus-task"),
@@ -1054,7 +1061,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 62);
+        assert_eq!(found("  ").len(), 64);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
     }
@@ -1068,9 +1075,14 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 64] = [
+        let before: [(&str, &[&str]); 66] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
+            (
+                "Race one task across agents, each in its own worktree",
+                &["alt+n then alt+r"],
+            ),
+            ("Compare a race's lanes", &["alt+shift+r"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
             ("New tab running another agent", &["alt+n then alt+m"]),
             ("Send a message when the agent is free", &["alt+a"]),

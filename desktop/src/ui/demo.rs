@@ -113,6 +113,12 @@ impl Workspace {
                     self.submit_new_tab(dialog, window, cx);
                 }
             }
+            // A race in the new tab dialog, its lanes made and started,
+            // then the compare view, a lane's files, the keep question and
+            // the tidy one (ui/race.rs).
+            "race" | "race-add" | "race-start" | "compare" | "compare-open" | "keep" | "tidy" => {
+                self.demo_race(name, window, cx)
+            }
             "picker" => self.open_picker(window, cx),
             // The session library as its key opens it, to see a sheet's
             // width and the quick scrim behind it.

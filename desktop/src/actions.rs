@@ -22,8 +22,8 @@ pub const CONFIRM: &str = "Confirm";
 pub const MENU: &str = "Menu";
 // The folder environment dialog, where enter makes a new line.
 pub const ENV: &str = "Env";
-// The new tab dialog, where alt+b turns "in a new worktree" on and off and
-// alt+m opens "More agents". No terminal has focus while it is open, so the
+// The new tab dialog, where alt+b turns "in a new worktree" on and off,
+// alt+r racing the task across agents, and alt+m opens "More agents". No terminal has focus while it is open, so the
 // keys are free to take.
 pub const NEW_TAB: &str = "NewTab";
 // The composer for a tab's next message (ui/composer.rs), where esc closes
@@ -42,6 +42,9 @@ pub const PICKER: &str = "Picker";
 // The offer of yesterday's sessions at start (ui/pick_up.rs), which has no
 // text field, so p is free to pick from them.
 pub const PICK_UP: &str = "PickUp";
+// A race's compare view (ui/race.rs), which has no text field, so space
+// ticks, k keeps the selected lane and m copies the receipts.
+pub const RACE: &str = "Race";
 // The workspace switcher (ui/workspaces.rs), which has no text field, so a
 // digit picks a workspace, n makes one, r renames, a picks its account,
 // delete deletes and shift with an arrow moves one up or down the list.
@@ -87,6 +90,7 @@ gpui_kit::actions!(
         OpenLibrary,
         WhoWrote,
         ShowTimeline,
+        CompareRace,
         FocusControls,
         SnoozeTab,
         CopyAnswer,
@@ -148,6 +152,8 @@ gpui_kit::actions!(session, [CopySessionId, CopyTranscriptPath, ForkSession]);
 
 gpui_kit::actions!(pick_up, [PickSessions]);
 
+gpui_kit::actions!(race, [TickRace, KeepRaceLane]);
+
 gpui_kit::actions!(
     overlay,
     [
@@ -165,7 +171,8 @@ gpui_kit::actions!(
         No,
         ToggleWorktree,
         FocusTask,
-        MoreAgents
+        MoreAgents,
+        ToggleRace
     ]
 );
 
@@ -197,6 +204,8 @@ fn fixed() -> Vec<KeyBinding> {
         KeyBinding::new("r", MarkAllRead, Some(INBOX)),
         KeyBinding::new("s", SnoozeSelected, Some(INBOX)),
         KeyBinding::new("p", PickSessions, Some(PICK_UP)),
+        KeyBinding::new("space", TickRace, Some(RACE)),
+        KeyBinding::new("k", KeepRaceLane, Some(RACE)),
         KeyBinding::new("left", Prev, Some(MENU)),
         KeyBinding::new("right", Next, Some(MENU)),
     ];
