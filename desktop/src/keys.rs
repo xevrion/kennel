@@ -36,7 +36,8 @@ use crate::keymap_file::{self, Problem};
 use crate::platform::System;
 use crate::terminal::{
     ClearScreen, CopySelection, DeleteToLineStart, FIND_CONTEXT, KEY_CONTEXT, LineEnd, LineStart,
-    OpenFind, Paste, ResetTerminal, SelectAll, ShowHints, WordBack, WordForward,
+    OpenFind, Paste, ResetTerminal, SelectAll, ShowHints, ToggleFindCase, ToggleFindRegex,
+    WordBack, WordForward,
 };
 use crate::ui::mini::MINI;
 use crate::ui::quicklook::{CloseLook, LOOK_CONTEXT, LookAtImages};
@@ -471,6 +472,17 @@ pub const ENTRIES: &[Entry] = &[
         name: "Find in the terminal",
         binds: &[(KEY_CONTEXT, &OpenFind), (FIND_CONTEXT, &OpenFind)],
     },
+    // The find bar's two toggles, while it has focus.
+    Entry {
+        id: "find-case",
+        name: "Match case in find",
+        binds: &[(FIND_CONTEXT, &ToggleFindCase)],
+    },
+    Entry {
+        id: "find-regex",
+        name: "Find by regex",
+        binds: &[(FIND_CONTEXT, &ToggleFindRegex)],
+    },
     // Pressed again while the labels are up, it puts them away.
     Entry {
         id: "hints",
@@ -700,6 +712,10 @@ const LINUX: Table = &[
     // cmd+backspace. ctrl+backspace stays the program's.
     ("delete-to-line-start", &["ctrl+shift+backspace"]),
     ("find", &["ctrl+shift+f"]),
+    // As in code editors' find. The bar's field has the keys, not the
+    // terminal, so alt and a letter take nothing from the program.
+    ("find-case", &["alt+c"]),
+    ("find-regex", &["alt+r"]),
     // h for hints. zsh has run-help on it, which keys.json can give back;
     // whether claude or codex use it is not checked yet (TODO.md).
     ("hints", &["alt+h"]),
@@ -878,6 +894,11 @@ const WINDOWS: Table = &[
     ("word-forward", &[]),
     ("delete-to-line-start", &[]),
     ("find", &["ctrl+shift+f"]),
+    // Not alt+c and alt+r, as elsewhere: graphics overlays take alt+r. The
+    // bar's field has the keys, not the terminal, so ctrl and a letter is
+    // free there, m for match case and r for regex.
+    ("find-case", &["ctrl+m"]),
+    ("find-regex", &["ctrl+r"]),
     // Every free ctrl+shift letter is taken, e by the recorders, so a
     // key beside l. Both spellings, as for > and <: shift+; is : on most
     // layouts.
@@ -1008,6 +1029,10 @@ const MAC: Table = &[
     ("word-forward", &["alt+right"]),
     ("delete-to-line-start", &["cmd+backspace"]),
     ("find", &["cmd+f"]),
+    // As in code editors' find on a Mac. Option alone would type a
+    // character into the field.
+    ("find-case", &["alt+cmd+c"]),
+    ("find-regex", &["alt+cmd+r"]),
     // j for jump, as cmd+j is in the library.
     ("hints", &["shift+cmd+j"]),
     ("settings", &["cmd+,"]),
@@ -2073,6 +2098,8 @@ mod tests {
             "Terminal ctrl-shift-r terminal::ResetTerminal",
             "Terminal ctrl-shift-backspace terminal::DeleteToLineStart",
             "Terminal ctrl-shift-f terminal::OpenFind",
+            "Find alt-c terminal::ToggleFindCase",
+            "Find alt-r terminal::ToggleFindRegex",
             "Find ctrl-shift-f terminal::OpenFind",
             "Terminal alt-h terminal::ShowHints",
             "QuickLook alt-shift-i quicklook::CloseLook",

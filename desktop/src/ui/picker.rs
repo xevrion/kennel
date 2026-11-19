@@ -24,7 +24,8 @@ use kennel::text::age;
 
 use super::controls::{
     Kind, Named, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge,
-    badge_button, button_sized, divider, empty_state, hint, ringed, section_label, start, tooltip,
+    badge_button, button_sized, divider, empty_state, grouped, hint, ringed, section_label, start,
+    tooltip,
 };
 use super::filters::{FileLookup, Owner};
 use super::marks::{self, Shape};
@@ -403,19 +404,6 @@ fn lines_in_tabs(n: usize) -> String {
         1 => "1 line in your tabs".into(),
         n => format!("{n} lines in your tabs"),
     }
-}
-
-// A row number as people write it: 4,210.
-fn grouped(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
 }
 
 // What a search inside that found nothing left out, under its title.

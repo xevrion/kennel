@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Grid, Scroll};
-use alacritty_terminal::index::{Column, Direction, Line, Point, Side};
+use alacritty_terminal::index::{Boundary, Column, Direction, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::search::{RegexIter, RegexSearch};
@@ -415,13 +415,28 @@ impl Screen {
     // Where the query `find_query` compiled appears in the scrollback and on
     // screen, top to bottom, following lines that wrap. Past FIND_LIMIT the
     // oldest matches are the ones left out: the newest are where you look.
+    // Matches never overlap. RegexIter would go on from one cell left of a
+    // match's end, so `\d+` over 42 would find 42 and then 4 as well; each
+    // search here goes on from left of the last match's start.
     pub fn find(&self, query: &mut RegexSearch) -> Vec<Match> {
         let grid = self.term.grid();
         let top = Point::new(grid.topmost_line(), Column(0));
-        let bottom = Point::new(grid.bottommost_line(), grid.last_column());
-        let mut found: Vec<Match> = RegexIter::new(bottom, top, Direction::Left, &self.term, query)
-            .take(FIND_LIMIT)
-            .collect();
+        let mut at = Point::new(grid.bottommost_line(), grid.last_column());
+        let mut found: Vec<Match> = Vec::new();
+        while found.len() < FIND_LIMIT {
+            let Some(next) = self.term.regex_search_left(query, at, top) else {
+                break;
+            };
+            let start = *next.start();
+            found.push(next);
+            if start <= top {
+                break;
+            }
+            at = self
+                .term
+                .expand_wide(start, Direction::Left)
+                .sub(&self.term, Boundary::None, 1);
+        }
         found.reverse();
         found
     }
@@ -853,6 +868,84 @@ pub fn find_query(text: &str) -> Option<RegexSearch> {
         return None;
     }
     RegexSearch::new(&literal(text)).ok()
+}
+
+// How the find bar reads what is typed into it: matching case or ignoring
+// it, and as plain text or as a regex.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FindMode {
+    pub case: bool,
+    pub regex: bool,
+}
+
+// Why the find bar can't search for a regex, which it then says rather
+// than finding nothing: the pattern doesn't parse, or it does but is too big
+// for the terminal's search engine (a long repeat of a Unicode class, like
+// `\w{50}`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BadPattern {
+    Invalid,
+    TooComplex,
+}
+
+// The find bar's query for Screen::find, read as `mode` says. Unlike
+// find_query, a capital doesn't turn case on: the mode alone says. An empty
+// query finds nothing.
+pub fn find_query_as(text: &str, mode: FindMode) -> Result<Option<RegexSearch>, BadPattern> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    // An inline flag, since RegexSearch would turn case on for any capital
+    // in the pattern, the one in `\S` too.
+    let flag = if mode.case { "(?-i)" } else { "(?i)" };
+    if !mode.regex {
+        return RegexSearch::new(&format!("{flag}{}", literal(text)))
+            .map(Some)
+            .map_err(|_| BadPattern::TooComplex);
+    }
+    let pattern = format!("{flag}{text}");
+    if regex_syntax::Parser::new().parse(&pattern).is_err() {
+        return Err(BadPattern::Invalid);
+    }
+    RegexSearch::new(&format!("{flag}{}", ascii_word_boundaries(text)))
+        .map(Some)
+        .map_err(|_| BadPattern::TooComplex)
+}
+
+// The search engine refuses Unicode word boundaries, which is what `\b` and
+// `\B` mean by default, so they become ASCII ones: the same wherever words
+// are ASCII, as in logs and code. `\b{start}` and the like keep their braces.
+// An escaped backslash is left as it is.
+fn ascii_word_boundaries(pattern: &str) -> String {
+    let mut out = String::with_capacity(pattern.len());
+    let mut chars = pattern.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some(b @ ('b' | 'B')) => {
+                out.push_str("(?-u:\\");
+                out.push(b);
+                if chars.peek() == Some(&'{') {
+                    for c in chars.by_ref() {
+                        out.push(c);
+                        if c == '}' {
+                            break;
+                        }
+                    }
+                }
+                out.push(')');
+            }
+            Some(next) => {
+                out.push(c);
+                out.push(next);
+            }
+            None => out.push(c),
+        }
+    }
+    out
 }
 
 // A query for Screen::find_first, taken the way search inside takes one
@@ -2026,6 +2119,145 @@ mod tests {
         assert_eq!(found(&s, "Hello"), [((0, 0), (0, 4))]);
     }
 
+    fn found_as(s: &Screen, query: &str, mode: FindMode) -> Vec<((i32, usize), (i32, usize))> {
+        let Ok(Some(mut query)) = find_query_as(query, mode) else {
+            return Vec::new();
+        };
+        s.find(&mut query)
+            .iter()
+            .map(|m| {
+                let (a, b) = (m.start(), m.end());
+                ((a.line.0, a.column.0), (b.line.0, b.column.0))
+            })
+            .collect()
+    }
+
+    const PLAIN: FindMode = FindMode {
+        case: false,
+        regex: false,
+    };
+
+    #[test]
+    fn the_find_bar_matches_case_only_when_asked() {
+        let mut s = Screen::new(30, 2);
+        s.feed(b"Hello hello HELLO", &COLORS);
+        assert_eq!(found_as(&s, "hello", PLAIN).len(), 3);
+        // A capital alone no longer turns case on.
+        assert_eq!(found_as(&s, "Hello", PLAIN).len(), 3);
+        let case = FindMode {
+            case: true,
+            ..PLAIN
+        };
+        assert_eq!(found_as(&s, "Hello", case), [((0, 0), (0, 4))]);
+        assert_eq!(found_as(&s, "hello", case), [((0, 6), (0, 10))]);
+        assert!(found_as(&s, "hELLO", case).is_empty());
+    }
+
+    #[test]
+    fn the_find_bar_reads_a_regex_when_asked() {
+        let mut s = Screen::new(40, 2);
+        s.feed(b"a.b axb error: 42 Error: 7", &COLORS);
+        // Plain text keeps a dot a dot.
+        assert_eq!(found_as(&s, "a.b", PLAIN), [((0, 0), (0, 2))]);
+        let regex = FindMode {
+            regex: true,
+            ..PLAIN
+        };
+        assert_eq!(found_as(&s, "a.b", regex).len(), 2);
+        assert_eq!(
+            found_as(&s, r"error: \d+", regex),
+            [((0, 8), (0, 16)), ((0, 18), (0, 25))]
+        );
+        // Matches don't overlap: 42 is one match, not 42 and 4.
+        assert_eq!(
+            found_as(&s, r"\d+", regex),
+            [((0, 15), (0, 16)), ((0, 25), (0, 25))]
+        );
+        assert_eq!(found(&s, "x"), [((0, 5), (0, 5))]);
+        // \S has a capital, which must not turn case on by itself.
+        assert_eq!(found_as(&s, r"e\S+r:", regex).len(), 2);
+        let both = FindMode {
+            case: true,
+            regex: true,
+        };
+        assert_eq!(found_as(&s, r"E\w+:", both), [((0, 18), (0, 23))]);
+        // The search engine never reports an empty match, so a pattern that
+        // can match nothing finds only where it matches something: x* finds
+        // the one x, and ^ alone finds nothing.
+        assert_eq!(found_as(&s, "x*", regex), [((0, 5), (0, 5))]);
+        assert!(found_as(&s, "^", regex).is_empty());
+    }
+
+    #[test]
+    fn the_find_bar_takes_word_boundaries() {
+        let mut s = Screen::new(40, 2);
+        s.feed(b"ERROR xERROR ERRORS error", &COLORS);
+        let regex = FindMode {
+            case: false,
+            regex: true,
+        };
+        assert_eq!(
+            found_as(&s, r"\bERROR\b", regex),
+            [((0, 0), (0, 4)), ((0, 20), (0, 24))]
+        );
+        assert_eq!(found_as(&s, r"ERROR\b", regex).len(), 3);
+        assert!(found_as(&s, r"\bRROR", regex).is_empty());
+        assert_eq!(found_as(&s, r"x\BERROR", regex), [((0, 6), (0, 11))]);
+        assert_eq!(found_as(&s, r"RRO\B", regex).len(), 4);
+        // The terminal's search engine never finds a \B that starts the
+        // pattern, though it is valid; this shows when an upgrade fixes it.
+        assert!(found_as(&s, r"\BRROR", regex).is_empty());
+        assert_eq!(found_as(&s, r"\b{start}ERRORS", regex).len(), 1);
+        let both = FindMode {
+            case: true,
+            regex: true,
+        };
+        assert_eq!(found_as(&s, r"\bERROR\b", both), [((0, 0), (0, 4))]);
+    }
+
+    #[test]
+    fn only_unescaped_word_boundaries_are_made_ascii() {
+        assert_eq!(
+            ascii_word_boundaries(r"\bERROR\b"),
+            r"(?-u:\b)ERROR(?-u:\b)"
+        );
+        assert_eq!(ascii_word_boundaries(r"\Bx"), r"(?-u:\B)x");
+        assert_eq!(ascii_word_boundaries(r"\b{start}x"), r"(?-u:\b{start})x");
+        assert_eq!(ascii_word_boundaries(r"\\b\d"), r"\\b\d");
+        assert_eq!(ascii_word_boundaries(r"a\"), r"a\");
+    }
+
+    #[test]
+    fn a_regex_too_big_to_search_says_so() {
+        let regex = FindMode {
+            case: false,
+            regex: true,
+        };
+        assert_eq!(
+            find_query_as(r"\w{50}", regex).err(),
+            Some(BadPattern::TooComplex)
+        );
+        // An escaped backslash before b is a backslash and a b.
+        let mut s = Screen::new(20, 2);
+        s.feed(b"a\\bc", &COLORS);
+        assert_eq!(found_as(&s, r"\\b", regex), [((0, 1), (0, 2))]);
+    }
+
+    #[test]
+    fn a_broken_regex_is_told_apart_from_no_match() {
+        let regex = FindMode {
+            case: false,
+            regex: true,
+        };
+        let invalid = Some(BadPattern::Invalid);
+        assert_eq!(find_query_as("(unclosed", regex).err(), invalid);
+        assert_eq!(find_query_as("[a-", regex).err(), invalid);
+        assert_eq!(find_query_as(r"\b{nope}", regex).err(), invalid);
+        // The same text as plain text is fine.
+        assert!(matches!(find_query_as("(unclosed", PLAIN), Ok(Some(_))));
+        assert!(matches!(find_query_as("", regex), Ok(None)));
+    }
+
     #[test]
     fn find_takes_the_query_literally_and_follows_wraps() {
         let mut s = Screen::new(10, 3);
@@ -2033,6 +2265,10 @@ mod tests {
         assert_eq!(found(&s, "a.b"), [((0, 0), (0, 2))]);
         assert_eq!(found(&s, "(x)"), [((0, 8), (1, 0))]);
         assert_eq!(found(&s, "x)"), [((0, 9), (1, 0))]);
+        // Two in a row are two, not three that overlap.
+        let mut s = Screen::new(10, 2);
+        s.feed(b"aaaa", &COLORS);
+        assert_eq!(found(&s, "aa"), [((0, 0), (0, 1)), ((0, 2), (0, 3))]);
     }
 
     #[test]

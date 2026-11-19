@@ -1,7 +1,8 @@
 // Find in the terminal: ctrl+shift+f opens a small bar in the pane's top
 // right that searches the tab's scrollback and screen as you type. Like other
 // terminals it searches up from the bottom, so enter and up go to the next
-// older match, shift+enter and down to the next newer one.
+// older match, shift+enter and down to the next newer one. Two toggles in
+// the field match case and read the query as a regex.
 
 use std::cell::Cell;
 use std::f32::consts::TAU;
@@ -15,22 +16,24 @@ use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kennel::term::{FIND_LIMIT, Found, Match, Screen, find_query};
+use kennel::term::{BadPattern, FIND_LIMIT, FindMode, Found, Match, Screen, find_query_as};
 
 use super::TerminalView;
 use crate::ui::controls::{
-    TOOLTIP_DELAY, bare_input, icon, icon_button, input_frame, popover_surface, tooltip,
+    TOOLTIP_DELAY, action_tooltip, bare_input, field_toggle, grouped, icon, icon_button,
+    input_frame, popover_surface, tooltip,
 };
 use crate::ui::motion::{self, Fade};
 use crate::ui::style::px;
-use crate::ui::style::{H_ICON_BUTTON, ICON, S8, S12, Type, TypeExt};
+use crate::ui::style::{H_ICON_BUTTON, ICON, S2, S8, S12, Type, TypeExt};
 use crate::ui::theme;
 
 pub const FIND_CONTEXT: &str = "Find";
 
-// The query field's width, and the counter's: "no matches" in mono.
-const FIELD: f32 = 220.;
-const COUNTER: f32 = 84.;
+// The query field's width, its two toggles in it, and the counter's:
+// "1,000 of 1,000+" in mono.
+const FIELD: f32 = 264.;
+const COUNTER: f32 = 120.;
 
 // The shake when enter finds nothing, in seconds: how long it lasts, how
 // fast it dies down and one full swing, and how far it swings at most.
@@ -39,10 +42,20 @@ const SHAKE_DECAY: f32 = 0.09;
 const SHAKE_PERIOD: f32 = 0.093;
 const SHAKE_PX: f32 = 4.;
 
-gpui_kit::actions!(terminal, [OpenFind, FindOlder, FindNewer, CloseFind]);
+gpui_kit::actions!(
+    terminal,
+    [
+        OpenFind,
+        FindOlder,
+        FindNewer,
+        CloseFind,
+        ToggleFindCase,
+        ToggleFindRegex
+    ]
+);
 
 // The key that opens the bar, and selects its query again while it has
-// focus, is in keys.rs.
+// focus, is in keys.rs, and so are the toggles'.
 pub fn bind(cx: &mut App) {
     let find = Some(FIND_CONTEXT);
     cx.bind_keys([
@@ -56,9 +69,13 @@ pub fn bind(cx: &mut App) {
 
 pub struct FindBar {
     input: Entity<InputState>,
-    // The query the matches are for, compiled once while it stays the same.
+    // The query and mode the matches are for, compiled once while they stay
+    // the same. `bad` when the query can't be searched for, which the
+    // counter says instead of "No matches".
     query: String,
+    mode: FindMode,
     regex: Option<RegexSearch>,
+    bad: Option<BadPattern>,
     matches: Vec<Match>,
     current: Option<usize>,
     // Output or a resize came since the last search, which runs again at
@@ -118,7 +135,9 @@ impl TerminalView {
             self.find = Some(FindBar {
                 input,
                 query: String::new(),
+                mode: self.find_mode,
                 regex: None,
+                bad: None,
                 matches: Vec::new(),
                 current: None,
                 stale: false,
@@ -227,6 +246,9 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         let at = moved_since(&self.screen, query, found);
+        // Search inside found it as plain text, ignoring case, so the bar
+        // reads it that way too and finds the same match.
+        self.find_mode = FindMode::default();
         self.open_find(&OpenFind, window, cx);
         if let Some(find) = &self.find {
             let query = query.to_string();
@@ -236,6 +258,25 @@ impl TerminalView {
             });
         }
         self.refind_from(Some(at), true, cx);
+        cx.notify();
+    }
+
+    fn toggle_case(&mut self, _: &ToggleFindCase, _: &mut Window, cx: &mut Context<Self>) {
+        self.flip_find_mode(|mode| mode.case = !mode.case, cx);
+    }
+
+    fn toggle_regex(&mut self, _: &ToggleFindRegex, _: &mut Window, cx: &mut Context<Self>) {
+        self.flip_find_mode(|mode| mode.regex = !mode.regex, cx);
+    }
+
+    // A toggle searches again at once, from where the current match is,
+    // and the tab keeps it for the next time the bar opens.
+    pub fn flip_find_mode(&mut self, flip: impl FnOnce(&mut FindMode), cx: &mut Context<Self>) {
+        if !self.find_open() {
+            return;
+        }
+        flip(&mut self.find_mode);
+        self.refind(true, cx);
         cx.notify();
     }
 
@@ -301,13 +342,18 @@ impl TerminalView {
     // refind, with the current match the nearest one at or above `at` when
     // that is given.
     fn refind_from(&mut self, at: Option<Point>, jump: bool, cx: &App) {
+        let mode = self.find_mode;
         let Some(find) = self.find.as_mut().filter(|f| !f.closing) else {
             return;
         };
         let query = find.input.read(cx).value();
-        if find.query != query.as_ref() {
+        if find.query != query.as_ref() || find.mode != mode {
             find.query = query.to_string();
-            find.regex = find_query(&find.query);
+            find.mode = mode;
+            (find.regex, find.bad) = match find_query_as(&find.query, mode) {
+                Ok(regex) => (regex, None),
+                Err(bad) => (None, Some(bad)),
+            };
         }
         let current = find.current.and_then(|i| find.matches.get(i));
         let anchor = match (at, current, find.moved) {
@@ -401,13 +447,28 @@ impl TerminalView {
         let query = find.input.read(cx).value();
         let focused = find.input.focus_handle(cx).is_focused(window);
         let nothing = !query.is_empty() && find.matches.is_empty();
-        let count = if nothing {
-            "No matches".to_string()
+        // A regex half typed is not a mistake yet, so it is said quietly,
+        // not in red.
+        let (count, count_color) = if let Some(bad) = find.bad {
+            (bad_label(bad, find.mode).to_string(), t.text_muted)
+        } else if nothing {
+            ("No matches".to_string(), t.danger_text)
         } else if query.is_empty() {
-            String::new()
+            (String::new(), t.text_muted)
         } else {
-            count(find.current, find.matches.len())
+            (count(find.current, find.matches.len()), t.text_muted)
         };
+        let mode = self.find_mode;
+        let toggle = |id: &'static str, glyph, label: &'static str, key: &'static str, on| {
+            field_toggle(id, glyph, label, on, &t)
+                .tooltip(action_tooltip(label, key))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+        };
+        let case = toggle("find-case", "Aa", "Match case", "find-case", mode.case)
+            .on_click(cx.listener(|this, _, _, cx| this.flip_find_mode(|m| m.case = !m.case, cx)));
+        let regex = toggle("find-regex", ".*", "Regex", "find-regex", mode.regex).on_click(
+            cx.listener(|this, _, _, cx| this.flip_find_mode(|m| m.regex = !m.regex, cx)),
+        );
         // With nothing to step through the arrows go quiet and do nothing.
         let can_step = !find.matches.is_empty();
         let step = |id: &'static str, path: &'static str, label: &'static str, keys, older| {
@@ -457,6 +518,8 @@ impl TerminalView {
                     .on_action(cx.listener(TerminalView::close_find))
                     .on_action(cx.listener(TerminalView::find_older))
                     .on_action(cx.listener(TerminalView::find_newer))
+                    .on_action(cx.listener(TerminalView::toggle_case))
+                    .on_action(cx.listener(TerminalView::toggle_regex))
             })
             .flex_row()
             .items_center()
@@ -472,17 +535,26 @@ impl TerminalView {
                     .left(px(shake.unwrap_or(0.)))
                     .w(px(FIELD))
                     .h(px(28.))
-                    .px(px(S8))
+                    .pl(px(S8))
+                    .pr(px(S2))
                     .child(icon(IconName::Search.path(), ICON, t.text_muted))
                     .child(div().flex_1().min_w_0().child(bare_input(
                         &find.input,
                         "Find",
                         13.,
                         18.,
-                    ))),
+                    )))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .gap(px(S2))
+                            .child(case)
+                            .child(regex),
+                    ),
             )
-            // Wide enough for "no matches", so stepping never moves the
-            // buttons, and set against them.
+            // Wide enough for the longest count, so stepping never moves
+            // the buttons, and set against them.
             .child(
                 div()
                     .flex_none()
@@ -490,7 +562,7 @@ impl TerminalView {
                     .pr(px(S8))
                     .text_right()
                     .typ(Type::Mono)
-                    .text_color(if nothing { t.danger_text } else { t.text_muted })
+                    .text_color(count_color)
                     .child(count),
             )
             .child(older)
@@ -559,7 +631,7 @@ fn moved_since(screen: &Screen, query: &str, found: &Found) -> Point {
         Some(lines) => Point::new(found.at.line - lines as i32, found.at.column),
         None => found.at,
     };
-    let Some(mut regex) = find_query(query) else {
+    let Ok(Some(mut regex)) = find_query_as(query, FindMode::default()) else {
         return at;
     };
     screen
@@ -585,16 +657,29 @@ fn step(current: Option<usize>, len: usize, older: bool) -> Option<usize> {
     })
 }
 
-// "3/17", counted from the top; past FIND_LIMIT the total is a floor.
+// "3 of 17", counted from the newest match, where find starts, so enter
+// counts up as it goes back. Past FIND_LIMIT the oldest matches are not
+// found and the total is a floor, "1,000+"; counted from the newest, the
+// place of every match found is still true.
 fn count(current: Option<usize>, len: usize) -> String {
     let total = if len >= FIND_LIMIT {
-        format!("{FIND_LIMIT}+")
+        format!("{}+", grouped(FIND_LIMIT))
     } else {
-        len.to_string()
+        grouped(len)
     };
     match current {
-        Some(i) => format!("{}/{total}", i + 1),
-        None => format!("0/{total}"),
+        Some(i) if i < len => format!("{} of {total}", grouped(len - i)),
+        _ => total,
+    }
+}
+
+// What the counter says when the query can't be searched for. Plain text is
+// never invalid, and is too much only when very long.
+fn bad_label(bad: BadPattern, mode: FindMode) -> &'static str {
+    match bad {
+        BadPattern::Invalid => "Invalid regex",
+        BadPattern::TooComplex if mode.regex => "Regex too complex",
+        BadPattern::TooComplex => "Too long to search",
     }
 }
 
@@ -647,11 +732,11 @@ mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
     use super::{
-        FIND_LIMIT, Hit, Line, Match, Point, SHAKE, SHAKE_PX, count, hits, moved_since, nearest,
-        pushed, shake_offset, step,
+        FIND_LIMIT, Hit, Line, Match, Point, SHAKE, SHAKE_PX, bad_label, count, hits, moved_since,
+        nearest, pushed, shake_offset, step,
     };
     use alacritty_terminal::index::Column;
-    use kennel::term::{Colors, Rgb, SCROLLBACK, Screen, find_query, search_query};
+    use kennel::term::{Colors, FindMode, Rgb, SCROLLBACK, Screen, find_query_as, search_query};
 
     // Prints a dev server's errors after `before` lines of requests, picks
     // the oldest error as search inside would, prints four more requests,
@@ -682,7 +767,11 @@ mod tests {
         for _ in 0..4 {
             screen.feed(b"GET / 200\r\n", &colors);
         }
-        let matches = screen.find(&mut find_query("error").unwrap());
+        let matches = screen.find(
+            &mut find_query_as("error", FindMode::default())
+                .unwrap()
+                .unwrap(),
+        );
         let current = nearest(&matches, moved_since(&screen, "error", &picked)).unwrap();
         assert_eq!(
             screen.line_at(matches[current].start().line),
@@ -769,10 +858,37 @@ mod tests {
     }
 
     #[test]
-    fn count_reads_like_an_editor() {
-        assert_eq!(count(Some(2), 17), "3/17");
-        assert_eq!(count(None, 0), "0/0");
-        assert_eq!(count(Some(0), FIND_LIMIT), format!("1/{FIND_LIMIT}+"));
+    fn a_regex_the_engine_refuses_is_not_called_invalid() {
+        let regex = FindMode {
+            case: false,
+            regex: true,
+        };
+        let label = |q| match find_query_as(q, regex) {
+            Err(bad) => bad_label(bad, regex),
+            Ok(_) => "",
+        };
+        assert_eq!(label(r"\bERROR\b"), "");
+        assert_eq!(label(r"\w{50}"), "Regex too complex");
+        assert_eq!(label("(unclosed"), "Invalid regex");
+    }
+
+    #[test]
+    fn count_goes_up_from_the_newest_match() {
+        // Matches run top to bottom, so the last one is the newest.
+        assert_eq!(count(Some(16), 17), "1 of 17");
+        assert_eq!(count(Some(14), 17), "3 of 17");
+        assert_eq!(count(Some(0), 17), "17 of 17");
+        assert_eq!(count(None, 4), "4");
+        assert_eq!(count(Some(0), 999), "999 of 999");
+    }
+
+    #[test]
+    fn a_full_count_says_it_stopped() {
+        assert_eq!(FIND_LIMIT, 1_000);
+        assert_eq!(count(Some(FIND_LIMIT - 1), FIND_LIMIT), "1 of 1,000+");
+        assert_eq!(count(Some(0), FIND_LIMIT), "1,000 of 1,000+");
+        // The longest count fits the counter's width, in 12 px mono.
+        assert!(count(Some(0), FIND_LIMIT).chars().count() as f32 * 7.3 + 8. <= super::COUNTER);
     }
 
     #[test]

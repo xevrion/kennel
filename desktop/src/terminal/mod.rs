@@ -15,7 +15,7 @@ mod still;
 pub use still::still;
 mod spots;
 
-pub use find::{FIND_CONTEXT, OpenFind};
+pub use find::{FIND_CONTEXT, OpenFind, ToggleFindCase, ToggleFindRegex};
 pub use hints::{Picked, ShowHints};
 pub use input::{PlainClick, link_click, link_held, plain_click};
 pub use metrics::{Look, family, monospace_families, own_family, pick_family, set_family};
@@ -417,9 +417,10 @@ pub struct TerminalView {
     // What the child was last told about focus, so it hears each change once.
     focus_reported: Cell<bool>,
     // The find bar while it is open, and the query it last had, offered
-    // again when it reopens.
+    // again when it reopens, with whether it matched case or read a regex.
     find: Option<find::FindBar>,
     last_query: String,
+    find_mode: kennel::term::FindMode,
     // The keyboard hints while they are up, and the lookup of a path
     // picked from them.
     hints: Option<hints::Hints>,
@@ -543,6 +544,7 @@ impl TerminalView {
             focus_reported: Cell::new(false),
             find: None,
             last_query: String::new(),
+            find_mode: Default::default(),
             hints: None,
             hint_lookup: None,
             bar: element::Bar::default(),
