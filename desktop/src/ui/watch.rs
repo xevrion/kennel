@@ -13,11 +13,11 @@ use kennel::text::fit;
 use kennel::watch::Watching;
 
 use super::controls::{
-    Kind, TOOLTIP_DELAY, bare_input, button, icon, input_frame, key_button, ringed, switch, tooltip,
+    Kind, TOOLTIP_DELAY, bare_input, button, icon, input_frame, key_button, switch_row, tooltip,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, prose};
 use super::style::px;
-use super::style::{H_INPUT, ICON_SM, R_SM, S6, S8, S20, Type, TypeExt};
+use super::style::{H_INPUT_INNER, ICON_SM, S8, S20, Type};
 use super::theme::{self, mono};
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
@@ -202,41 +202,34 @@ impl Workspace {
         let field = input_frame(&t, focused && !failed)
             .when(failed, |el| el.border_color(t.danger))
             .font_family(mono())
-            .child(bare_input(&form.input, "Text to watch for", 13., 30.));
+            .child(bare_input(
+                &form.input,
+                "Text to watch for",
+                Type::Body,
+                H_INPUT_INNER,
+            ));
         let description = "kennel tells you when new output has this text. Case doesn't \
                            matter, and * stands for anything on the same line. What you type \
                            into the tab doesn't count.";
-        let (hover, pressed) = (t.hover, t.pressed);
-        let toggled = if keep { Toggled::True } else { Toggled::False };
-        // Padded out past the column's edges like the new tab dialog's
-        // worktree switch, so its fill has room while the label lines up
-        // with the field.
-        let toggle = div()
-            .id("watch-keep")
-            .flex()
-            .items_center()
-            .gap(px(S8))
-            .h(px(H_INPUT))
-            .mt(px(S8))
-            .px(px(S6))
-            .mx(px(-S6))
-            .rounded(px(R_SM))
-            .typ(Type::Body)
-            .text_color(t.text_primary)
-            .child(div().flex_1().child(KEEP_LABEL))
-            // The row is what the keys stop at, so the switch in it is not.
-            .child(switch("watch-keep-switch", KEEP_LABEL, keep, knob, true, &t).tab_stop(false));
-        let toggle = ringed(toggle, Role::Switch, KEEP_LABEL, &t)
-            .aria_toggled(toggled)
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
-            .on_click(cx.listener(|this, _, _, cx| {
-                if let Some(Overlay::Watch(form)) = &mut this.overlay {
-                    form.keep = !form.keep;
-                    cx.notify();
-                }
-            }));
+        // A switch row like the new tab dialog's, its fill past the
+        // column's edges while the label lines up with the field.
+        let toggle = switch_row(
+            "watch-keep",
+            KEEP_LABEL,
+            KEEP_LABEL,
+            None,
+            keep,
+            knob,
+            true,
+            &t,
+        )
+        .mt(px(S8))
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(Overlay::Watch(form)) = &mut this.overlay {
+                form.keep = !form.keep;
+                cx.notify();
+            }
+        }));
         let stop = form.watched.then(|| {
             let id = form.tab;
             button("watch-stop", "Stop watching", Kind::Ghost, &t).on_click(cx.listener(
