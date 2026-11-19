@@ -868,7 +868,7 @@ impl Workspace {
         };
         view.reading += 1;
         let (serial, reading) = (view.serial, view.reading);
-        let asks: Vec<(Lane, Option<Ask>, Option<(Provider, PathBuf)>)> = record
+        let asks: Vec<(Lane, Option<Ask>, Seen)> = record
             .lanes
             .iter()
             .map(|lane| (lane.clone(), self.lane_ask(lane), self.lane_seen(lane)))
@@ -912,7 +912,7 @@ impl Workspace {
 
     // The newest session kennel has seen in a lane's worktree, so a closed
     // tab still counts.
-    fn lane_seen(&self, lane: &Lane) -> Option<(Provider, PathBuf)> {
+    fn lane_seen(&self, lane: &Lane) -> Seen {
         self.sessions
             .iter()
             .flatten()
@@ -2403,6 +2403,9 @@ fn receipt_files(changes: &Changes) -> Vec<receipt::File> {
         .collect()
 }
 
+// The newest session kennel has seen in a lane's worktree, and its agent.
+type Seen = Option<(Provider, PathBuf)>;
+
 // A lane's tab's session, to find the transcript of off the UI thread.
 struct Ask {
     provider: Provider,
@@ -2415,10 +2418,7 @@ struct Ask {
 // newest session kennel has seen in its worktree (`seen`). Off the UI
 // thread, since finding a session's transcript can walk every project or
 // day folder.
-fn lane_transcript(
-    ask: Option<Ask>,
-    seen: Option<(Provider, PathBuf)>,
-) -> Option<(Provider, PathBuf)> {
+fn lane_transcript(ask: Option<Ask>, seen: Seen) -> Seen {
     ask.and_then(|a| {
         turn::transcript(&a.roots, a.provider, &a.session, &a.hold).map(|path| (a.provider, path))
     })
