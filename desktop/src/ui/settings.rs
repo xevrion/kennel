@@ -12,8 +12,8 @@ use kennel::sets;
 
 use super::controls::{
     Kind, Size, Slide, TOOLTIP_DELAY, accent_bar, button_sized, chip, empty_state, filter_field,
-    focus_ring, hint, hint_button, icon, icon_button, row, segment, segmented, sheet_header,
-    step_button, switch, tooltip,
+    focus_ring, focus_ring_at, hint, hint_button, icon, icon_button, row, segment, segmented,
+    sheet_header, step_button, switch, tooltip,
 };
 use super::forms::prose;
 use super::fx::SlideKey;
@@ -23,8 +23,8 @@ use super::overlay::sheet_height;
 use super::palettes::{self, PALETTES, Palette};
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_MENU_ITEM, H_SEGMENTED, H_SETTING_ROW, ICON, ICON_SM, ICON_XS, R_LG, R_MD,
-    R_SEGMENT, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET, design,
+    H_BUTTON_MD, H_MENU_ITEM, H_SEGMENTED, H_SETTING_ROW, ICON, ICON_LG, ICON_SM, ICON_XS, R_LG,
+    R_MD, R_SEGMENT, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET, design,
 };
 use super::swatch::mini_window;
 use super::theme::{self, Tokens};
@@ -3047,7 +3047,7 @@ fn theme_card(
                         .inset_0()
                         .rounded(px(R_SM))
                         .border_1()
-                        .border_color(if t.dark { white() } else { black() }.opacity(0.1)),
+                        .border_color(t.preview_edge),
                 ),
         )
         .child(
@@ -3062,18 +3062,7 @@ fn theme_card(
                 .child(div().truncate().child(p.name)),
         )
         .when(chosen, |el| {
-            el.child(
-                div()
-                    .absolute()
-                    .top(px(-4.))
-                    .left(px(-4.))
-                    .right(px(-4.))
-                    .bottom(px(-4.))
-                    .rounded(px(R_MD + 4.))
-                    .border_2()
-                    .border_color(t.accent),
-            )
-            .child(
+            el.child(focus_ring_at(R_MD, S4, t.accent)).child(
                 div()
                     .absolute()
                     .top(px(S10))
@@ -3081,7 +3070,7 @@ fn theme_card(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(px(16.))
+                    .size(px(ICON_LG))
                     .rounded_full()
                     .bg(t.accent)
                     .child(icon("icons/check.svg", ICON_XS, t.accent_fg)),
@@ -3091,17 +3080,7 @@ fn theme_card(
         // The arrow keys on the picked card: a focus ring around its accent
         // ring, 2 px apart, so the keys' place always shows.
         .when(cursor && chosen, |el| {
-            el.child(
-                div()
-                    .absolute()
-                    .top(px(-S8))
-                    .left(px(-S8))
-                    .right(px(-S8))
-                    .bottom(px(-S8))
-                    .rounded(px(R_MD + S8))
-                    .border_2()
-                    .border_color(t.focus_ring),
-            )
+            el.child(focus_ring_at(R_MD, S8, t.focus_ring))
         })
         .tooltip(tooltip(note, None))
         .tooltip_show_delay(TOOLTIP_DELAY)

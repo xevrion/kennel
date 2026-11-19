@@ -105,6 +105,14 @@ pub struct Tokens {
     pub switch_off: Hsla,
     pub switch_off_hover: Hsla,
     pub switch_off_edge: Hsla,
+    // A switch's knob and the shadow under it: white in every theme, as
+    // the systems' are, its shadow setting it off a pale accent.
+    pub knob: Hsla,
+    pub knob_shadow: Hsla,
+    // The edge around a theme's preview in settings: faint white or black,
+    // not the theme's own, so a theme as light or as dark as the sheet
+    // still has one.
+    pub preview_edge: Hsla,
     // Black in dark themes, the theme's own ink in light ones.
     pub shadow: Hsla,
     pub terminal: TerminalColors,
@@ -630,6 +638,9 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         switch_off: text_primary.opacity(0.2),
         switch_off_hover: text_primary.opacity(0.28),
         switch_off_edge: text_primary.opacity(0.3),
+        knob: white(),
+        knob_shadow: black().opacity(0.3),
+        preview_edge: if dark { white() } else { black() }.opacity(0.1),
         shadow: if dark {
             black()
         } else {
@@ -716,6 +727,8 @@ mod tests {
                 check(what, c, &reading, 4.5);
             }
             check("accent_fg", t.accent_fg, &[t.accent], 4.5);
+            // The knob's shadow does the rest on a pale accent.
+            check("knob", t.knob, &[t.accent], 1.5);
             check("danger_fg", t.danger_fg, &[t.danger], 4.5);
             let term = &t.terminal;
             check(

@@ -743,15 +743,22 @@ pub fn accent_bar(row_height: f32, t: &Tokens) -> Div {
 // The keyboard focus ring: a 2 px ring with a 2 px gap between it and the
 // element it surrounds, so it sits 4 px out.
 pub fn focus_ring(radius: f32, t: &Tokens) -> Div {
+    focus_ring_at(radius, S4, t.focus_ring)
+}
+
+// A ring of the same shape `gap` out from an element with corners of
+// `radius`, in `color`: a chosen card's accent ring, or a focus ring around
+// that one.
+pub fn focus_ring_at(radius: f32, gap: f32, color: Hsla) -> Div {
     div()
         .absolute()
-        .top(px(-4.))
-        .left(px(-4.))
-        .right(px(-4.))
-        .bottom(px(-4.))
-        .rounded(px(radius + 4.))
+        .top(px(-gap))
+        .left(px(-gap))
+        .right(px(-gap))
+        .bottom(px(-gap))
+        .rounded(px(radius + gap))
         .border_2()
-        .border_color(t.focus_ring)
+        .border_color(color)
 }
 
 // A 24 px button with a 14 px icon, inside a 28 px hit area. `label` is
@@ -1337,9 +1344,9 @@ pub fn switch(
                 .h(px(SWITCH_KNOB))
                 .w(px(SWITCH_KNOB))
                 .rounded_full()
-                .bg(gpui_kit::white())
+                .bg(t.knob)
                 .shadow(vec![BoxShadow {
-                    color: gpui_kit::black().opacity(0.3),
+                    color: t.knob_shadow,
                     offset: point(px(0.), px(1.)),
                     blur_radius: px(2.),
                     spread_radius: px(0.),
