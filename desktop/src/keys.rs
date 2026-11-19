@@ -25,18 +25,19 @@ use crate::actions::{
     FocusPaneRight, FocusPaneUp, FocusTask, ForkSession, HandOffSession, Help, HideSleeping, INBOX,
     InterfaceBigger, InterfaceReset, InterfaceSmaller, LIBRARY, LIST, MoreAgents, MoveTabDown,
     MoveTabUp, NEW_TAB, NeedsYou, NewFolder, NewTab, NextAgent, NextSpan, NextTab, NoteTab,
-    OpenInEditor, OpenLibrary, OpenSession, PICKER, PrevTab, QueueMessage, QuickSwitch, Quit, RACE,
-    RenameTab, ReopenTab, RetryTab, SelectTab, Settings, ShowInbox, ShowTimeline, ShowUsage,
-    SleepIdle, SleepTab, SnoozeTab, SplitPane, Submit, TIMELINE, ThisFolder, ToggleMini,
-    ToggleRace, ToggleSidebar, ToggleWorktree, WakeTab, WatchTab, WhoWrote, ZoomIn, ZoomOut,
-    ZoomPane, ZoomReset,
+    OpenInEditor, OpenLibrary, OpenSession, PICKER, PeekTab, PrevTab, QueueMessage, QuickSwitch,
+    Quit, RACE, RenameTab, ReopenTab, RetryTab, SavedPrompts, SelectTab, Settings, ShowInbox,
+    ShowTimeline, ShowUsage, SleepIdle, SleepTab, SnoozeTab, SplitPane, Submit, TIMELINE,
+    ThisFolder, ToggleMini, ToggleRace, ToggleSidebar, ToggleWorktree, WakeTab, WatchTab, WhoWrote,
+    ZoomIn, ZoomOut, ZoomPane, ZoomReset,
 };
 use crate::actions::{NextWorkspace, PrevWorkspace, SPACES, ShowWorkspaces, SwitchAccount};
 use crate::keymap_file::{self, Problem};
 use crate::platform::System;
 use crate::terminal::{
     ClearScreen, CopySelection, DeleteToLineStart, FIND_CONTEXT, KEY_CONTEXT, LineEnd, LineStart,
-    OpenFind, Paste, ResetTerminal, SelectAll, ShowHints, WordBack, WordForward,
+    OpenFind, Paste, ResetTerminal, SelectAll, ShowHints, ToggleFindCase, ToggleFindRegex,
+    WordBack, WordForward,
 };
 use crate::ui::mini::MINI;
 use crate::ui::quicklook::{CloseLook, LOOK_CONTEXT, LookAtImages};
@@ -163,6 +164,13 @@ pub const ENTRIES: &[Entry] = &[
         name: "Switch this tab's account",
         binds: &[(CONTEXT, &SwitchAccount)],
     },
+    // Held: the tab you were on before, and pressed again the one before
+    // that, until its modifiers are let go (ui/glance.rs).
+    Entry {
+        id: "peek-tab",
+        name: "Peek at the tab you were on before",
+        binds: &[(CONTEXT, &PeekTab)],
+    },
     Entry {
         id: "next-tab",
         name: "Next tab",
@@ -242,6 +250,11 @@ pub const ENTRIES: &[Entry] = &[
         id: "watch-tab",
         name: "Notify me when the tab prints some text",
         binds: &[(CONTEXT, &WatchTab)],
+    },
+    Entry {
+        id: "saved-prompts",
+        name: "Type a saved prompt into the tab",
+        binds: &[(CONTEXT, &SavedPrompts)],
     },
     Entry {
         id: "sleep-tab",
@@ -471,6 +484,17 @@ pub const ENTRIES: &[Entry] = &[
         name: "Find in the terminal",
         binds: &[(KEY_CONTEXT, &OpenFind), (FIND_CONTEXT, &OpenFind)],
     },
+    // The find bar's two toggles, while it has focus.
+    Entry {
+        id: "find-case",
+        name: "Match case in find",
+        binds: &[(FIND_CONTEXT, &ToggleFindCase)],
+    },
+    Entry {
+        id: "find-regex",
+        name: "Find by regex",
+        binds: &[(FIND_CONTEXT, &ToggleFindRegex)],
+    },
     // Pressed again while the labels are up, it puts them away.
     Entry {
         id: "hints",
@@ -604,6 +628,10 @@ const LINUX: Table = &[
     ("hand-off", &["alt+shift+n"]),
     // Beside alt+l, the plan's usage, which says which account runs low.
     ("switch-account", &["alt+shift+l"]),
+    // v for view, held, with shift as kennel's other keys beside the
+    // agents' alt keys. A shell's line editor has nothing on it; whether
+    // claude or codex use it is not checked yet (TODO.md).
+    ("peek-tab", &["alt+shift+v"]),
     ("next-tab", &["alt+j", "ctrl+tab"]),
     ("prev-tab", &["alt+k", "ctrl+shift+tab"]),
     ("select-tab-1", &["ctrl+1"]),
@@ -622,6 +650,9 @@ const LINUX: Table = &[
     ("note-tab", &["alt+shift+e"]),
     // o for output. Claude takes alt+o, not alt+shift+o.
     ("watch-tab", &["alt+shift+o"]),
+    // t for type. Neither claude, codex nor a shell's line editor takes
+    // alt+shift+t; alt+shift+p is the picker's for a transcript's path.
+    ("saved-prompts", &["alt+shift+t"]),
     ("sleep-tab", &["alt+z"]),
     ("sleep-idle", &["alt+shift+z"]),
     ("wake-tab", &["enter"]),
@@ -700,6 +731,10 @@ const LINUX: Table = &[
     // cmd+backspace. ctrl+backspace stays the program's.
     ("delete-to-line-start", &["ctrl+shift+backspace"]),
     ("find", &["ctrl+shift+f"]),
+    // As in code editors' find. The bar's field has the keys, not the
+    // terminal, so alt and a letter take nothing from the program.
+    ("find-case", &["alt+c"]),
+    ("find-regex", &["alt+r"]),
     // h for hints. zsh has run-help on it, which keys.json can give back;
     // whether claude or codex use it is not checked yet (TODO.md).
     ("hints", &["alt+h"]),
@@ -783,6 +818,10 @@ const WINDOWS: Table = &[
     // Beside ctrl+shift+f2, which continues a session elsewhere; every
     // ctrl+shift letter is taken or a recorder's.
     ("switch-account", &["ctrl+shift+f4"]),
+    // Held. ctrl+shift+v pastes and every other ctrl+shift letter is taken
+    // or a recorder's, so a function key no console program takes with
+    // ctrl+shift.
+    ("peek-tab", &["ctrl+shift+f8"]),
     ("next-tab", &["ctrl+tab", "ctrl+pagedown"]),
     ("prev-tab", &["ctrl+shift+tab", "ctrl+pageup"]),
     ("select-tab-1", &["ctrl+1"]),
@@ -801,6 +840,9 @@ const WINDOWS: Table = &[
     // With the other keys for the tab on f2. Not ctrl+shift+o, which
     // graphics drivers' recorders take.
     ("watch-tab", &["ctrl+shift+f3"]),
+    // With the other keys for the tab on f2 to f4 (ctrl+shift+f4 switches
+    // its account): every ctrl+shift letter is taken or a recorder's.
+    ("saved-prompts", &["ctrl+shift+f5"]),
     ("sleep-tab", &["ctrl+shift+z"]),
     // Next to ctrl+shift+z, which sleeps the one tab.
     ("sleep-idle", &["ctrl+shift+x"]),
@@ -878,6 +920,11 @@ const WINDOWS: Table = &[
     ("word-forward", &[]),
     ("delete-to-line-start", &[]),
     ("find", &["ctrl+shift+f"]),
+    // Not alt+c and alt+r, as elsewhere: graphics overlays take alt+r. The
+    // bar's field has the keys, not the terminal, so ctrl and a letter is
+    // free there, m for match case and r for regex.
+    ("find-case", &["ctrl+m"]),
+    ("find-regex", &["ctrl+r"]),
     // Every free ctrl+shift letter is taken, e by the recorders, so a
     // key beside l. Both spellings, as for > and <: shift+; is : on most
     // layouts.
@@ -932,6 +979,8 @@ const MAC: Table = &[
     ("hand-off", &["alt+cmd+n"]),
     // Beside cmd+l, the plan's usage.
     ("switch-account", &["alt+cmd+l"]),
+    // v for view, held, as on Linux with cmd for shift. cmd+v pastes.
+    ("peek-tab", &["alt+cmd+v"]),
     ("next-tab", &["shift+cmd+]", "ctrl+tab"]),
     ("prev-tab", &["shift+cmd+[", "ctrl+shift+tab"]),
     ("select-tab-1", &["cmd+1"]),
@@ -949,6 +998,8 @@ const MAC: Table = &[
     ("note-tab", &["shift+cmd+e"]),
     // o for output, beside cmd+o and shift+cmd+o, which open sessions.
     ("watch-tab", &["alt+cmd+o"]),
+    // p for prompt; cmd+p goes to a tab by name.
+    ("saved-prompts", &["shift+cmd+p"]),
     // Not cmd+z, which is undo.
     ("sleep-tab", &["alt+cmd+s"]),
     ("sleep-idle", &["alt+shift+cmd+s"]),
@@ -1008,6 +1059,10 @@ const MAC: Table = &[
     ("word-forward", &["alt+right"]),
     ("delete-to-line-start", &["cmd+backspace"]),
     ("find", &["cmd+f"]),
+    // As in code editors' find on a Mac. Option alone would type a
+    // character into the field.
+    ("find-case", &["alt+cmd+c"]),
+    ("find-regex", &["alt+cmd+r"]),
     // j for jump, as cmd+j is in the library.
     ("hints", &["shift+cmd+j"]),
     ("settings", &["cmd+,"]),
@@ -1553,6 +1608,27 @@ pub fn shown(id: &str) -> Vec<String> {
     })
 }
 
+// Whether `keystroke` is one of the keys `id` has now, for a surface that
+// hears keys ahead of the bindings (ui/glance.rs).
+pub fn is(id: &str, keystroke: &gpui_kit::Keystroke) -> bool {
+    let m = keystroke.modifiers;
+    let system = crate::platform::SYSTEM;
+    let Some(key) = Key::pressed(
+        m.control,
+        m.alt,
+        m.shift,
+        m.platform,
+        &keystroke.key,
+        system,
+    ) else {
+        return false;
+    };
+    let Some(at) = index(id) else {
+        return false;
+    };
+    now().get(at).is_some_and(|keys| keys.contains(&key))
+}
+
 // The main key of `id`, for tooltips, buttons and hints, or None when it
 // has none.
 pub fn first(id: &str) -> Option<String> {
@@ -2039,9 +2115,11 @@ mod tests {
             "Kennel alt-shift-s kennel::SnoozeTab",
             "Kennel alt-shift-e kennel::NoteTab",
             "Kennel alt-shift-o kennel::WatchTab",
+            "Kennel alt-shift-t kennel::SavedPrompts",
             "Kennel alt-a kennel::QueueMessage",
             "Kennel alt-shift-d kennel::OpenInEditor",
             "Kennel alt-shift-n kennel::HandOffSession",
+            "Kennel alt-shift-v kennel::PeekTab",
             "Library alt-shift-n kennel::HandOffSession",
             "Kennel alt-shift-g kennel::OpenLibrary",
             "Kennel alt-shift-y kennel::WhoWrote",
@@ -2073,6 +2151,8 @@ mod tests {
             "Terminal ctrl-shift-r terminal::ResetTerminal",
             "Terminal ctrl-shift-backspace terminal::DeleteToLineStart",
             "Terminal ctrl-shift-f terminal::OpenFind",
+            "Find alt-c terminal::ToggleFindCase",
+            "Find alt-r terminal::ToggleFindRegex",
             "Find ctrl-shift-f terminal::OpenFind",
             "Terminal alt-h terminal::ShowHints",
             "QuickLook alt-shift-i quicklook::CloseLook",

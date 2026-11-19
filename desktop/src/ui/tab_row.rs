@@ -94,6 +94,8 @@ pub enum Renaming {
 pub struct Rename {
     pub target: Renaming,
     pub input: Entity<InputState>,
+    // What the field started with.
+    started: String,
     _blur: Subscription,
 }
 
@@ -113,6 +115,7 @@ impl Workspace {
         let Some(name) = name else {
             return;
         };
+        let started = name.clone();
         let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
         input.update(cx, |input, cx| {
             input.focus(window, cx);
@@ -126,6 +129,7 @@ impl Workspace {
         self.rename = Some(Rename {
             target,
             input,
+            started,
             _blur: blur,
         });
         cx.notify();
@@ -137,6 +141,10 @@ impl Workspace {
         };
         let text = rename.input.read(cx).value();
         match &rename.target {
+            // Left as it started, the field renames nothing: a shell tab's
+            // name may have been the command that ran then (Tab::running),
+            // which has ended since.
+            Renaming::Tab(_) if text.trim() == rename.started.trim() => {}
             Renaming::Tab(id) => self.kennel.rename(*id, &text),
             Renaming::Folder(id) => self.kennel.rename_folder(id, &text),
             Renaming::Note(id) => self.kennel.set_note(*id, &text),
@@ -202,6 +210,9 @@ impl Workspace {
             MouseButton::Middle,
             cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)),
         )
+        .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+            this.hover_glance(id, *hovered, window, cx)
+        }))
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
@@ -386,12 +397,16 @@ impl Workspace {
         // on one baseline.
         let room_of = |m: &String| px(MONO_12) * m.chars().count() as f32 + px(S8);
         let memory_room = memory.as_ref().map_or(px(0.), room_of);
+        // A port its dev server listens on (ports.rs) comes first, since it
+        // says what the tab is, like the path.
+        let port = self.port_mark(tab, cx);
         // "queued" or a limit stop (composer.rs) sits after it.
         let prompt = self.prompt_row_mark(tab);
         // Then its share of the 5-hour window once that is worth a look,
         // or that its brake stopped it (brake.rs).
         let share = self.share_row_mark(tab);
         let marks = [
+            port.as_ref().map(|(m, _)| m),
             runaway.as_ref().map(|(m, ..)| m),
             prompt.as_ref(),
             share.as_ref().map(|(m, _)| m),
@@ -416,7 +431,37 @@ impl Workspace {
             .row_snooze(tab, muted)
             .or_else(|| self.row_timer(tab, muted, &t))
             .map_or((None, px(0.)), |(timer, room)| (Some(timer), room));
-        let line_chars = ((row_room - memory_room - timer_room) / px(MONO_12)).floor() as usize;
+        // What the agent left uncommitted (changes.rs), after the memory:
+        // the count while the line keeps some path beside it, else a dot.
+        // "Not counted" gets no dot, since nothing says the folder is dirty.
+        let changes = self.changes.of(tab).and_then(|count| {
+            let label = count.label()?;
+            let free = row_room - memory_room - timer_room - room_of(&label);
+            let fits = (free / px(MONO_12)).floor() >= (MIN_PATH + BRANCH_EXTRA) as f32;
+            if !fits && !count.dirty() {
+                return None;
+            }
+            let room = match fits {
+                true => room_of(&label),
+                false => px(marks::DIRTY + S8),
+            };
+            let mark = div()
+                .id(("row-changes", id))
+                .flex()
+                .flex_none()
+                .items_center()
+                .ml(px(S8))
+                .tooltip(super::changes::tooltip(count.clone()))
+                .tooltip_show_delay(TOOLTIP_DELAY);
+            let mark = match fits {
+                true => mark.child(label),
+                false => mark.child(marks::dirty(muted)),
+            };
+            Some((mark, room))
+        });
+        let (changes, changes_room) = changes.map_or((None, px(0.)), |(m, r)| (Some(m), r));
+        let line_chars =
+            ((row_room - memory_room - timer_room - changes_room) / px(MONO_12)).floor() as usize;
         // A tab on another account than kennel's own says which first, so
         // two tabs in one project on two accounts read apart. It goes on a
         // sidebar too narrow to leave the branch or path some room.
@@ -627,7 +672,9 @@ impl Workspace {
                             .children(path)
                             .children(note),
                     )
+                    .children(port.map(|(_, mark)| mark.ml(px(S8))))
                     .children(memory.map(|m| div().flex_none().ml(px(S8)).child(m)))
+                    .children(changes)
                     .children(runaway)
                     .children(prompt.map(|m| div().flex_none().ml(px(S8)).child(m)))
                     .children(share.map(|(m, braked)| {

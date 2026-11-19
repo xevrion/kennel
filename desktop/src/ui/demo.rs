@@ -423,6 +423,38 @@ impl Workspace {
                     self.submit_watch(form, window, cx);
                 }
             }
+            // prompts opens the saved prompts for the active tab, as their
+            // key does; prompts-menu the tab's menu with them open;
+            // send-prompt=N types the Nth into the active tab, as picking
+            // it does. prompt-add=TEXT saves a prompt through its dialog
+            // (underscores for spaces), prompt-send=TEXT one that presses
+            // enter; prompt-add alone leaves the dialog open, and
+            // prompt-edit=N opens it on the Nth.
+            "prompts" => window.dispatch_action(Box::new(crate::actions::SavedPrompts), cx),
+            "prompts-menu" => {
+                if let Some(id) = active {
+                    self.demo_prompts_menu(id, window, cx);
+                }
+            }
+            "send-prompt" => {
+                if let (Some(id), Ok(n)) = (active, arg.parse::<usize>()) {
+                    self.send_saved_prompt(id, n.saturating_sub(1), window, cx);
+                }
+            }
+            "prompt-edit" => {
+                if let Ok(n) = arg.parse::<usize>() {
+                    self.open_prompt_form(Some(n.saturating_sub(1)), window, cx);
+                }
+            }
+            "prompt-add" | "prompt-send" => {
+                self.open_prompt_form(None, window, cx);
+                if !arg.is_empty()
+                    && let Some(Overlay::Prompt(mut form)) = self.overlay.take()
+                {
+                    form.set(&arg.replace('_', " "), name == "prompt-send", window, cx);
+                    self.submit_prompt_form(form, window, cx);
+                }
+            }
             // save-set=NAME saves the first folder's tabs as a project set
             // through its name dialog, as the folder menu's item and enter
             // would; save-set alone leaves the dialog open for a screenshot.
@@ -517,6 +549,24 @@ impl Workspace {
                     view.update(cx, |view, cx| view.demo_find(&query, window, cx));
                 }
             }
+            // find-case and find-regex press the open find bar's toggles.
+            "find-case" | "find-regex" => {
+                if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
+                    let case = name == "find-case";
+                    view.update(cx, |view, cx| {
+                        view.flip_find_mode(
+                            |mode| {
+                                if case {
+                                    mode.case = !mode.case;
+                                } else {
+                                    mode.regex = !mode.regex;
+                                }
+                            },
+                            cx,
+                        )
+                    });
+                }
+            }
             "find-older" => {
                 if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
                     view.update(cx, |view, cx| view.step_find(true, cx));
@@ -588,6 +638,18 @@ impl Workspace {
             }
             // peek shows the tab numbers as if ctrl were held.
             "peek" => self.sidebar.peek = true,
+            // peek-tab presses the peek key, as if its modifiers stayed
+            // held; peek-tab=N peeks at the tab at place N, as alt over its
+            // row would.
+            "peek-tab" if arg.is_empty() => self.peek_tab(&crate::actions::PeekTab, window, cx),
+            "peek-tab" => {
+                if let Some(id) = (arg.parse::<usize>().ok())
+                    .and_then(|i| self.kennel.tabs.get(i))
+                    .map(|t| t.id)
+                {
+                    self.open_glance(id, super::glance::By::Hover, window, cx);
+                }
+            }
             // needs-you goes where alt+u goes.
             "needs-you" => self.needs_you(&crate::actions::NeedsYou, window, cx),
             // snooze presses the snooze key on the active tab; snooze=N:30,

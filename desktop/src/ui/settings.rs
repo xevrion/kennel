@@ -75,7 +75,7 @@ const KEY_FOOTER: [&str; 2] = ["settings-key-first", "settings-key-second"];
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 21] = [
+pub(super) const SWITCHES: [&str; 22] = [
     "cursor-blink",
     "sidebar",
     "asleep",
@@ -97,6 +97,7 @@ pub(super) const SWITCHES: [&str; 21] = [
     "loop-stop",
     "plain-click",
     "elsewhere",
+    "changes",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -184,6 +185,7 @@ enum Setting {
     LoopStop,
     Agents,
     Accounts,
+    Prompts,
     Sets,
     GettingStarted,
     Tips,
@@ -195,6 +197,7 @@ enum Setting {
     OptionAsMeta,
     PickUp,
     Elsewhere,
+    RowChanges,
     Undo,
     UndoCap,
     UndoExclude,
@@ -379,6 +382,13 @@ const ENTRIES: &[Entry] = &[
         label: "Show sessions running elsewhere",
         description: "Claude and Codex sessions open in another terminal, at the foot of the sidebar",
         keywords: "elsewhere outside other terminal editor live sessions sidebar",
+    },
+    Entry {
+        setting: Setting::RowChanges,
+        section: Section::Tabs,
+        label: "Show uncommitted changes on rows",
+        description: "What a Claude or Codex tab's folder has left uncommitted, from Git",
+        keywords: "changes uncommitted diff git dirty lines files added removed row sidebar",
     },
     Entry {
         setting: Setting::KeepScreens,
@@ -566,6 +576,13 @@ const ENTRIES: &[Entry] = &[
         label: "Accounts",
         description: "Each Claude or Codex account is a folder of its own. You sign in inside a tab on it",
         keywords: "account accounts login sign in plan max team seat claude_config_dir codex_home profile switch default",
+    },
+    Entry {
+        setting: Setting::Prompts,
+        section: Section::Agents,
+        label: "Saved prompts",
+        description: "Typed into a tab from its menu[ or with {saved-prompts}], as a paste would go. Only those set to press enter after them are sent",
+        keywords: "prompt prompts snippet snippets canned message template reuse compact type send paste",
     },
     // Every action in keys.rs is a line under it (key_changer.rs), found by
     // its name and its keys too.
@@ -1258,6 +1275,7 @@ impl Workspace {
             "tips" => self.prefs.onboarding.tips = !self.prefs.onboarding.tips,
             "pick-up" => self.prefs.pick_up = !self.prefs.pick_up,
             "elsewhere" => return self.set_elsewhere(!self.prefs.elsewhere, cx),
+            "changes" => return self.set_row_changes(!self.prefs.row_changes, cx),
             "auto-continue" => {
                 self.prefs.auto_continue = !self.prefs.auto_continue;
                 if self.prefs.auto_continue {
@@ -1769,6 +1787,9 @@ impl Workspace {
                         if setting == Setting::Sets {
                             blocks.extend(self.set_rows(t, cx));
                         }
+                        if setting == Setting::Prompts {
+                            blocks.extend(self.prompt_rows(t, cx));
+                        }
                         first = false;
                     }
                 }
@@ -2231,6 +2252,10 @@ impl Workspace {
                 let on = self.prefs.elsewhere;
                 knob(self, "elsewhere", on)
             }
+            Setting::RowChanges => {
+                let on = self.prefs.row_changes;
+                knob(self, "changes", on)
+            }
             Setting::Editor => self.editor_control(window, t, cx),
             Setting::Undo => {
                 let on = self.prefs.undo;
@@ -2261,6 +2286,7 @@ impl Workspace {
                 .into_any_element()
             }
             Setting::UndoExclude => self.exclude_control(window, t, cx),
+            Setting::Prompts => self.add_prompt_control(t, cx),
             Setting::UndoCovers => self.clear_copies_control(t, cx),
             Setting::Footprint => self.footprint_control(t, cx),
             Setting::Version => div()

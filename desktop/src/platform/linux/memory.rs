@@ -22,6 +22,7 @@ pub fn sample(roots: &[(u64, u32)]) -> Sample {
                 bytes: tree::total(&tree, memory),
                 cpu: tree::total(&tree, cpu),
                 busy: tree::busy(pid, &tree, &table),
+                procs: tree::fingerprint(&tree),
             };
             (tab, pid, reading)
         })
@@ -60,6 +61,20 @@ pub fn alive(pid: u32) -> bool {
     })
 }
 
+// Each root's processes, as tab_tree finds them, from one read of /proc;
+// empty for a root that is gone.
+pub(super) fn tab_trees(roots: &[u32]) -> Vec<Vec<u32>> {
+    let table = processes();
+    let children = tree::children(&table);
+    roots
+        .iter()
+        .map(|&pid| match table.contains_key(&pid) {
+            true => tree::tree(pid, &table, &children),
+            false => Vec::new(),
+        })
+        .collect()
+}
+
 // The tab's processes, its program first, by the rules sample counts them by.
 pub(super) fn tab_tree(pid: u32) -> Vec<u32> {
     let table = processes();
@@ -67,6 +82,11 @@ pub(super) fn tab_tree(pid: u32) -> Vec<u32> {
         true => tree::tree(pid, &table, &tree::children(&table)),
         false => Vec::new(),
     }
+}
+
+// One process's /proc/PID/stat, None once it is gone.
+pub(super) fn stat(pid: u32) -> Option<Stat> {
+    parse_stat(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
 fn processes() -> HashMap<u32, Stat> {

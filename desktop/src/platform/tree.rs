@@ -80,6 +80,21 @@ pub fn total<T: std::ops::Add<Output = T>>(
         .reduce(|a, b| a + b)
 }
 
+// Which processes a tree holds, as one number that changes when a process
+// starts or ends in it, whatever order they were found in. None for a
+// tree with nothing in it.
+pub fn fingerprint(pids: &[u32]) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    if pids.is_empty() {
+        return None;
+    }
+    let mut sorted = pids.to_vec();
+    sorted.sort_unstable();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    sorted.hash(&mut hasher);
+    Some(hasher.finish())
+}
+
 // Whether sleeping the tab rooted at `root` would kill work in progress.
 // `tree` is what tree() found under it. No terminal at all (tpgid -1)
 // says nothing either way.
@@ -108,6 +123,36 @@ pub fn busy(root: u32, tree: &[u32], table: &HashMap<u32, Stat>) -> Option<bool>
             // background too: a dev server it started dies with it.
             || (!shell_tab && stat.shell)
     }))
+}
+
+// The process a shell tab is named by while a command runs in it
+// (terminal/running.rs): the leader of the process group that has the
+// tab's terminal, when that group is not the tab's own program's, so a
+// shell at its prompt names nothing. A pipeline's leader can exit while the
+// rest of it runs (`cat log | less`); then another process of that group in
+// the tab's tree (`members`, only read in that case). Only a process in the
+// tab's own session counts, so a pid reused since names nothing. No
+// terminal at all (tpgid 0 or less) names nothing either.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn foreground(
+    root: u32,
+    stat_of: impl Fn(u32) -> Option<Stat>,
+    members: impl FnOnce() -> Vec<u32>,
+) -> Option<u32> {
+    let top = stat_of(root)?;
+    if top.tpgid <= 0 || top.tpgid == top.pgrp {
+        return None;
+    }
+    let group = top.tpgid;
+    let in_group =
+        |pid: u32| stat_of(pid).is_some_and(|s| s.pgrp == group && s.session == top.session);
+    let leader = u32::try_from(group).ok()?;
+    if in_group(leader) {
+        return Some(leader);
+    }
+    members()
+        .into_iter()
+        .find(|&pid| pid != root && in_group(pid))
 }
 
 // macOS.
@@ -239,6 +284,44 @@ pub fn windows_busy(
     })
 }
 
+// The program a Windows shell tab is named by while a command runs in it,
+// from the processes in the tab's job (`members`) and a snapshot's parent
+// ids. Windows has no terminal foreground, so this is the newest program
+// the shell started that is still in the job, past any shell it went
+// through (Git Bash's stub, or cmd running npm's `.cmd`). A shell with
+// nothing below it is at its prompt, nested or not, and names nothing. A
+// child counts only when it was created after its parent (`created`), as
+// in windows_walk.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn windows_foreground(
+    root: u32,
+    members: &[u32],
+    rows: &[Process],
+    created: impl Fn(u32) -> Option<u64>,
+) -> Option<u32> {
+    // Deeper than any shell starts shells, and never a loop.
+    const MOST_SHELLS: usize = 16;
+    if !members.contains(&root) {
+        return None;
+    }
+    let mut at = root;
+    for _ in 0..MOST_SHELLS {
+        let born = created(at)?;
+        let newest = rows
+            .iter()
+            .filter(|row| row.ppid == at && row.pid != at && row.pid != root)
+            .filter(|row| members.contains(&row.pid) && !console_host(&row.name))
+            .filter_map(|row| Some((created(row.pid).filter(|&kid| kid >= born)?, row)))
+            .max_by_key(|&(kid, _)| kid)
+            .map(|(_, row)| row)?;
+        if !windows_shell(&newest.name) {
+            return Some(newest.pid);
+        }
+        at = newest.pid;
+    }
+    None
+}
+
 // The PATH a tab's program is looked up on: the tab's own when its variables
 // set one, else None for kennel's. Windows reads `Path` and `PATH` as one
 // variable, and the last one set is what the program gets.
@@ -307,6 +390,16 @@ mod tests {
 
     fn names(rows: &[(u32, &str)]) -> HashMap<u32, String> {
         rows.iter().map(|&(pid, n)| (pid, n.to_string())).collect()
+    }
+
+    #[test]
+    fn a_trees_fingerprint_changes_with_its_processes_and_not_their_order() {
+        let dev = fingerprint(&[10, 11, 12]);
+        assert!(dev.is_some());
+        assert_eq!(fingerprint(&[12, 10, 11]), dev);
+        assert_ne!(fingerprint(&[10, 11]), dev);
+        assert_ne!(fingerprint(&[10, 11, 13]), dev);
+        assert_eq!(fingerprint(&[]), None);
     }
 
     #[test]
@@ -520,6 +613,124 @@ mod tests {
         assert_eq!(windows_walk(14, &rows, created), [14]);
         // A root that is gone has nothing known below it.
         assert_eq!(windows_walk(42, &rows, created), [42]);
+    }
+
+    // One process for foreground(): (ppid, pgrp, session, tty, tpgid).
+    type Row = (u32, i32, i32, i32, i32);
+
+    // A stat_of for foreground() from each pid's row.
+    fn reader(rows: &[(u32, Row)]) -> impl Fn(u32) -> Option<Stat> + use<> {
+        let rows: HashMap<u32, Row> = rows.iter().copied().collect();
+        move |pid| {
+            rows.get(&pid)
+                .map(|&(ppid, pgrp, session, tty, tpgid)| stat(ppid, pgrp, session, tty, tpgid))
+        }
+    }
+
+    #[test]
+    fn a_shell_at_its_prompt_names_nothing() {
+        // zsh holds its terminal.
+        let read = reader(&[(7, (1, 7, 7, 3, 7))]);
+        assert_eq!(foreground(7, read, Vec::new), None);
+        // No terminal at all.
+        let read = reader(&[(7, (1, 7, 7, 0, 0))]);
+        assert_eq!(foreground(7, read, Vec::new), None);
+        // Gone.
+        assert_eq!(foreground(7, |_| None, Vec::new), None);
+    }
+
+    #[test]
+    fn a_command_with_the_terminal_names_the_tab() {
+        // zsh runs `cargo test`, whose group has the terminal, beside a
+        // background job (`bun run dev &`) in a group of its own.
+        let read = reader(&[
+            (7, (1, 7, 7, 3, 20)),
+            (9, (7, 9, 7, 3, 20)),
+            (20, (7, 20, 7, 3, 20)),
+            (21, (20, 20, 7, 3, 20)),
+        ]);
+        let never = || -> Vec<u32> { panic!("the leader was there") };
+        assert_eq!(foreground(7, read, never), Some(20));
+    }
+
+    #[test]
+    fn a_pipeline_whose_leader_exited_names_the_rest_of_it() {
+        // `cat log | less`: cat (30) is gone, less (31) still runs in its
+        // group. 40 has the group's number but another session: a process
+        // that only took a pid like it.
+        let rows = [
+            (7, (1, 7, 7, 3, 30)),
+            (31, (7, 30, 7, 3, 30)),
+            (40, (1, 30, 40, 0, 0)),
+        ];
+        assert_eq!(foreground(7, reader(&rows), || vec![7, 40, 31]), Some(31));
+        assert_eq!(foreground(7, reader(&rows), || vec![7, 40]), None);
+        // A leader in another session is no leader of the tab's.
+        let read = reader(&[(7, (1, 7, 7, 3, 30)), (30, (1, 30, 30, 0, 0))]);
+        assert_eq!(foreground(7, read, || vec![7]), None);
+    }
+
+    #[test]
+    fn a_windows_shell_tab_is_named_by_the_newest_program_it_started() {
+        let row = |pid, ppid, name: &str| Process {
+            pid,
+            ppid,
+            name: name.into(),
+        };
+        let rows = [
+            row(10, 4, "pwsh.exe"),
+            row(11, 10, "conhost.exe"),
+            row(12, 10, "node.exe"),
+            row(13, 12, "node.exe"),
+            row(14, 10, "cargo.exe"),
+            // A process 10 that exited long ago started this one.
+            row(15, 10, "svchost.exe"),
+        ];
+        let born = HashMap::from([
+            (10, 100),
+            (11, 101),
+            (12, 110),
+            (13, 111),
+            (14, 120),
+            (15, 5),
+        ]);
+        let created = |pid| born.get(&pid).copied();
+        let all = [10, 11, 12, 13, 14, 15];
+        assert_eq!(windows_foreground(10, &all, &rows, created), Some(14));
+        assert_eq!(
+            windows_foreground(10, &[10, 11, 12, 13], &rows, created),
+            Some(12)
+        );
+        // At its prompt, beside its console host only.
+        assert_eq!(windows_foreground(10, &[10, 11], &rows, created), None);
+        // Not in the job: nothing known.
+        assert_eq!(windows_foreground(10, &[11, 12], &rows, created), None);
+    }
+
+    #[test]
+    fn a_windows_shell_tab_looks_past_the_shells_it_went_through() {
+        let row = |pid, ppid, name: &str| Process {
+            pid,
+            ppid,
+            name: name.into(),
+        };
+        // Git Bash's stub runs the real bash, at its prompt; then the real
+        // bash runs `npm run dev`, which is cmd running node.
+        let rows = [
+            row(40, 4, "bash.exe"),
+            row(41, 40, "bash.exe"),
+            row(42, 41, "cmd.exe"),
+            row(43, 42, "node.exe"),
+        ];
+        let born = HashMap::from([(40, 1), (41, 2), (42, 3), (43, 4)]);
+        let created = |pid| born.get(&pid).copied();
+        assert_eq!(windows_foreground(40, &[40, 41], &rows, created), None);
+        assert_eq!(
+            windows_foreground(40, &[40, 41, 42, 43], &rows, created),
+            Some(43)
+        );
+        // A cmd that has not started node yet names nothing.
+        assert_eq!(windows_foreground(40, &[40, 41, 42], &rows, created), None);
     }
 
     #[test]

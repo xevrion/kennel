@@ -13,6 +13,7 @@ use kennel::text::fit;
 use super::branches::Branches;
 use super::controls::{icon, key_text, popover_surface};
 use super::forms::EnvFor;
+use super::prompts::SENDS;
 use super::style::px;
 use super::style::{H_MENU_ITEM, ICON, ICON_SM, R_SM, S4, S8, Type, TypeExt, hairline};
 use super::tab_row::Renaming;
@@ -25,6 +26,7 @@ use crate::attention::{self, Until};
 use crate::brake;
 use crate::keys;
 use crate::open_file::Place;
+use crate::prompts::{NUMBERED, SavedPrompt, one_line};
 use crate::terminal::Target as ClickTarget;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -114,6 +116,13 @@ enum Item {
     // The modes a program that crashed left the terminal in, put back
     // (Screen::reset_modes).
     ResetTerminal,
+    // Saved prompts (ui/prompts.rs): the tab menu's line that opens them as
+    // a submenu; then each by its place in the list, what the list says
+    // when it is empty, and the settings where they are kept.
+    PromptsMenu,
+    PromptAt(usize),
+    PromptsNone,
+    PromptsManage,
     // Split view (ui/panes.rs). A tab on screen splits its pane and picks
     // what goes beside it, down or not; a tab off screen comes in beside
     // the focused pane itself.
@@ -196,6 +205,11 @@ impl Item {
             Item::EarlierFork(true) => "Resume instead".into(),
             Item::EarlierReading => "Reading…".into(),
             Item::EarlierNone => "No earlier sessions".into(),
+            Item::PromptsMenu => "Type a saved prompt".into(),
+            // The prompt itself (prompt_lines).
+            Item::PromptAt(_) => String::new(),
+            Item::PromptsNone => "No saved prompts".into(),
+            Item::PromptsManage => "Edit saved prompts…".into(),
             Item::CopyAnswer => "Copy last answer".into(),
             Item::OpenInEditor => "Open in editor".into(),
             Item::OpenFolder => crate::platform::show_folder(crate::platform::SYSTEM)
@@ -312,6 +326,7 @@ impl Item {
                 | Item::BrakeMenu(_)
                 | Item::SnoozeMenu(_)
                 | Item::EarlierMenu
+                | Item::PromptsMenu
                 | Item::SwapMenu
                 | Item::SpaceMenu
                 | Item::AccountMenu
@@ -334,6 +349,7 @@ impl Item {
             Item::CopyAnswer => "copy-answer",
             Item::Watch(_) => "watch-tab",
             Item::ResetTerminal => "reset-terminal",
+            Item::PromptsMenu => "saved-prompts",
             Item::OpenInEditor => "open-in-editor",
             Item::SplitHere(_) => "split-pane",
             Item::Zoom(_) => "zoom-pane",
@@ -391,6 +407,8 @@ impl Item {
             Item::Watch(_) => super::watch::EYE,
             Item::Unwatch => super::watch::EYE_OFF,
             Item::ResetTerminal => "icons/rotate-ccw.svg",
+            Item::PromptsMenu | Item::PromptAt(_) | Item::PromptsNone => super::prompts::ICON,
+            Item::PromptsManage => "icons/settings-2.svg",
             Item::SplitHere(false) | Item::ShowBeside(false) => "icons/panel-right.svg",
             Item::SplitHere(true) | Item::ShowBeside(true) => "icons/panel-bottom.svg",
             Item::SwapMenu | Item::SwapWith(_) => "icons/replace.svg",
@@ -535,6 +553,7 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
         // For a tab a program left with the mouse captured, no cursor or
         // box corners for letters.
         entries.push(Some((Item::ResetTerminal, true)));
+        entries.push(Some((Item::PromptsMenu, true)));
     }
     entries.extend(pane_entries(kennel, index));
     let pin = if tab.spec.pinned {
@@ -738,6 +757,19 @@ fn snooze_entries(snoozed: bool) -> Vec<Entry> {
     entries
 }
 
+// Each saved prompt, or that there are none, then the settings that keep
+// them.
+fn prompt_entries(prompts: &[SavedPrompt]) -> Vec<Entry> {
+    let mut entries: Vec<Entry> = (0..prompts.len())
+        .map(|i| Some((Item::PromptAt(i), true)))
+        .collect();
+    if entries.is_empty() {
+        entries.push(Some((Item::PromptsNone, false)));
+    }
+    entries.extend([None, Some((Item::PromptsManage, true))]);
+    entries
+}
+
 // The menu for several picked tabs: only what makes sense for all of them
 // at once, each line saying how many it acts on.
 fn picked_entries(kennel: &Kennel, ids: &[u64]) -> Vec<Entry> {
@@ -833,6 +865,8 @@ enum Target {
     Folder(String),
     // A file path the tab printed, from a right click on it.
     File(u64, Place),
+    // The tab's saved prompts on their own, from their key.
+    Prompts(u64),
 }
 
 fn file_entries() -> Vec<Entry> {
@@ -876,6 +910,8 @@ pub struct Menu {
     // Reading the tab's earlier sessions, from when the menu opened
     // (Workspace::read_earlier).
     _earlier: Task<()>,
+    // The saved prompts as they were when the menu opened (open_overlay).
+    pub(super) prompts: Vec<SavedPrompt>,
 }
 
 // Where the open submenu was drawn, noted after layout (draw_menu).
@@ -923,6 +959,30 @@ impl Menu {
         menu
     }
 
+    // The saved prompts on their own, hanging from the pane's more button
+    // as the tab's menu does, or at `position` when it isn't on screen.
+    // The first one is highlighted, so enter types it.
+    pub fn prompts(
+        tab: u64,
+        prompts: Vec<SavedPrompt>,
+        button: Option<Bounds<Pixels>>,
+        position: Point<Pixels>,
+    ) -> Menu {
+        let mut menu = match button {
+            Some(button) => Menu {
+                anchor: Anchor::TopRight,
+                ..Menu::at(
+                    Target::Prompts(tab),
+                    point(button.right(), button.bottom() + px(S4)),
+                )
+            },
+            None => Menu::at(Target::Prompts(tab), position),
+        };
+        menu.selected = next_usable(&prompt_entries(&prompts), None, 1);
+        menu.prompts = prompts;
+        menu
+    }
+
     // A selection of one gets that tab's own menu.
     pub fn tabs(ids: Vec<u64>, position: Point<Pixels>) -> Menu {
         match ids[..] {
@@ -947,6 +1007,7 @@ impl Menu {
             sub_last: None,
             earlier_fork: false,
             _earlier: Task::ready(()),
+            prompts: Vec::new(),
         }
     }
 
@@ -1004,6 +1065,7 @@ impl Menu {
                 .folder_index(id)
                 .map(|index| folder_entries(kennel, index)),
             Target::File(..) => Some(file_entries()),
+            Target::Prompts(_) => Some(prompt_entries(&self.prompts)),
         }
         .unwrap_or_default()
     }
@@ -1034,6 +1096,9 @@ impl Menu {
                 None => Vec::new(),
             };
         }
+        if self.sub_of == Item::PromptsMenu {
+            return prompt_entries(&self.prompts);
+        }
         if let (Item::SwapMenu, Target::Tab(id)) = (self.sub_of, &self.target) {
             return match kennel.index_of(*id) {
                 Some(index) => swap_entries(kennel, index),
@@ -1046,7 +1111,7 @@ impl Menu {
                 None => return Vec::new(),
             },
             Target::Tabs(ids) => picked_moves(kennel, ids),
-            Target::Folder(_) | Target::File(..) => return Vec::new(),
+            Target::Folder(_) | Target::File(..) | Target::Prompts(_) => return Vec::new(),
         };
         entries.extend([None, Some((Item::MoveToNew, true))]);
         entries
@@ -1076,8 +1141,8 @@ impl Menu {
             (self.entries(kennel, branches), self.selected)
         };
         let starts = |i: usize| match entries[i] {
-            Some((item, true)) => item
-                .label(kennel, sub)
+            Some((item, true)) => self
+                .label_of(item, kennel, sub)
                 .chars()
                 .next()
                 .is_some_and(|c| c.to_lowercase().eq(letter.to_lowercase())),
@@ -1095,6 +1160,27 @@ impl Menu {
             self.selected = Some(next);
         }
         true
+    }
+
+    // A line's words: a saved prompt's own, else the item's.
+    fn label_of(&self, item: Item, kennel: &Kennel, sub: bool) -> String {
+        match item {
+            Item::PromptAt(i) => self
+                .prompts
+                .get(i)
+                .map_or(String::new(), |p| prompt_label(&p.text)),
+            item => item.label(kennel, sub),
+        }
+    }
+
+    // In the list from the key, a digit types the saved prompt at that
+    // place. False for any other key, or a place with no prompt.
+    pub fn digit(&mut self, key: &str) -> Option<(u64, usize)> {
+        let Target::Prompts(tab) = self.target else {
+            return None;
+        };
+        let n: usize = key.parse().ok().filter(|n| (1..=NUMBERED).contains(n))?;
+        (n <= self.prompts.len()).then_some((tab, n - 1))
     }
 
     // Esc and left close an open submenu before the menu.
@@ -1281,6 +1367,36 @@ fn earlier_detail(earlier: &Earlier, now: SystemTime) -> String {
     format!("{age} · {turns}")
 }
 
+// The longest a saved prompt is in a menu, in characters.
+const PROMPT_CHARS: usize = 48;
+
+// A saved prompt on one line, cut to fit a menu.
+fn prompt_label(text: &str) -> String {
+    fit(&one_line(text), PROMPT_CHARS)
+}
+
+// Each saved prompt's line says the prompt, and "sends" when enter goes
+// after it; in the list from the key, the first nine have their digit.
+fn prompt_lines(lines: &mut [Line], prompts: &[SavedPrompt], numbered: bool) {
+    for line in lines {
+        let Some(Item::PromptAt(i)) = line.item else {
+            continue;
+        };
+        let Some(prompt) = prompts.get(i) else {
+            continue;
+        };
+        line.label = prompt_label(&prompt.text);
+        line.detail = if prompt.send {
+            SENDS.into()
+        } else {
+            String::new()
+        };
+        if numbered && i < NUMBERED {
+            line.keys = (i + 1).to_string();
+        }
+    }
+}
+
 // The keys act on the active tab, so a menu shows them only when that is
 // the tab it is for.
 fn lines(
@@ -1363,6 +1479,15 @@ impl Workspace {
                 Target::Tab(id) if matches!(item, Item::EarlierAt(_)) => {
                     self.pick_earlier(id, item, menu.earlier_fork, window, cx);
                 }
+                Target::Tab(id) | Target::Prompts(id) if matches!(item, Item::PromptAt(_)) => {
+                    if let Item::PromptAt(at) = item {
+                        self.send_saved_prompt(id, at, window, cx);
+                    }
+                }
+                Target::Tab(_) | Target::Prompts(_) if item == Item::PromptsManage => {
+                    self.manage_prompts(window, cx);
+                }
+                Target::Prompts(_) => {}
                 Target::Tab(id) => self.run_item(id, item, window, cx),
                 Target::Tabs(ids) => self.run_picked_item(ids, item, window, cx),
                 Target::Folder(id) => self.run_folder_item(id, item, window, cx),
@@ -1422,6 +1547,21 @@ impl Workspace {
         {
             menu.open_sub(Item::EarlierMenu, &self.kennel);
         }
+        self.open_overlay(Overlay::Menu(menu), window, cx);
+    }
+
+    // The demo step `prompts-menu`: the active tab's menu with its saved
+    // prompts open, for screenshots.
+    #[cfg(debug_assertions)]
+    pub(super) fn demo_prompts_menu(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let mut menu = Menu::new(id, point(px(180.), px(120.)));
+        menu.prompts = self.prefs.prompts.clone();
+        menu.open_sub(Item::PromptsMenu, &self.kennel);
         self.open_overlay(Overlay::Menu(menu), window, cx);
     }
 
@@ -1798,9 +1938,11 @@ impl Workspace {
                 self.kennel.tab().map(|t| t.id) == Some(*id) && self.key_targets() == [*id]
             }
             Target::Tabs(_) => true,
-            Target::Folder(_) | Target::File(..) => false,
+            Target::Folder(_) | Target::File(..) | Target::Prompts(_) => false,
         };
-        let main = lines(&entries, menu.selected, false, keys, &self.kennel);
+        let mut main = lines(&entries, menu.selected, false, keys, &self.kennel);
+        let numbered = matches!(menu.target, Target::Prompts(_));
+        prompt_lines(&mut main, &menu.prompts, numbered);
         let sub = menu
             .sub_open
             .then(|| {
@@ -1820,6 +1962,7 @@ impl Workspace {
                 if let (Item::AccountMenu, Target::Tab(id)) = (menu.sub_of, &menu.target) {
                     self.account_lines(*id, &mut sub_lines);
                 }
+                prompt_lines(&mut sub_lines, &menu.prompts, false);
                 Some((at, sub_lines))
             })
             .flatten();
@@ -1868,8 +2011,18 @@ impl Workspace {
             .track_focus(&self.overlay_focus)
             .tab_group()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            // Typing a line's first letter goes to it; enter then acts.
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+            // Typing a line's first letter goes to it; enter then acts. In
+            // the saved prompts' list a digit types the prompt at once.
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if !e.keystroke.modifiers.modified()
+                    && let Some(Overlay::Menu(menu)) = &mut this.overlay
+                    && let Some((tab, at)) = menu.digit(&e.keystroke.key)
+                {
+                    cx.stop_propagation();
+                    this.close_overlay(window, cx);
+                    this.send_saved_prompt(tab, at, window, cx);
+                    return;
+                }
                 let mut chars = e.keystroke.key.chars();
                 let (Some(letter), None) = (chars.next(), chars.next()) else {
                     return;
@@ -2432,6 +2585,91 @@ mod tests {
         assert_eq!(label(&menu, &kennel), "Copy folder path");
         assert!(!menu.jump('q', &kennel, &branches));
         assert_eq!(label(&menu, &kennel), "Copy folder path");
+    }
+
+    #[test]
+    fn the_saved_prompts_list_numbers_its_lines_and_says_which_send() {
+        use crate::prompts::SavedPrompt;
+        let missing = "/nonexistent/kennel-state".into();
+        let (kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let list = vec![
+            SavedPrompt::new("run the tests\nand fix them", false),
+            SavedPrompt::new("/compact", true),
+        ];
+        let mut menu = Menu::prompts(7, list.clone(), None, point(px(0.), px(0.)));
+        // Enter types the first one.
+        assert_eq!(menu.selected, Some(0));
+        let entries = menu.entries(&kennel, &Branches::default());
+        let mut drawn = lines(&entries, menu.selected, false, false, &kennel);
+        super::prompt_lines(&mut drawn, &menu.prompts, true);
+        let said: Vec<(String, String, String)> = drawn
+            .iter()
+            .filter(|l| l.item.is_some())
+            .map(|l| (l.label.clone(), l.detail.clone(), l.keys.clone()))
+            .collect();
+        let line = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+        assert_eq!(
+            said,
+            vec![
+                line("run the tests and fix them", "", "1"),
+                line("/compact", "+ enter", "2"),
+                line("Edit saved prompts…", "", ""),
+            ]
+        );
+        // A digit picks by place; past the list, or 0, picks nothing.
+        assert_eq!(menu.digit("2"), Some((7, 1)));
+        assert_eq!(menu.digit("3"), None);
+        assert_eq!(menu.digit("0"), None);
+        assert_eq!(menu.digit("x"), None);
+        // A letter walks them by their own words.
+        assert!(menu.jump('/', &kennel, &Branches::default()));
+        assert_eq!(menu.selected, Some(1));
+        assert!(menu.jump('e', &kennel, &Branches::default()));
+        assert_eq!(menu.selected, Some(3));
+        // In a tab's menu the digits are the tabs'.
+        let mut tab_menu = Menu::new(7, point(px(0.), px(0.)));
+        tab_menu.prompts = list;
+        assert_eq!(tab_menu.digit("1"), None);
+        // With none saved, it says so and offers the settings.
+        let empty = Menu::prompts(7, Vec::new(), None, point(px(0.), px(0.)));
+        let entries = empty.entries(&kennel, &Branches::default());
+        assert_eq!(
+            entries,
+            vec![
+                Some((Item::PromptsNone, false)),
+                None,
+                Some((Item::PromptsManage, true))
+            ]
+        );
+        assert_eq!(empty.selected, Some(2));
+    }
+
+    #[test]
+    fn a_tab_that_isnt_running_offers_no_saved_prompts() {
+        let missing = "/nonexistent/kennel-state".into();
+        let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let shell = TabSpec {
+            name: None,
+            cwd: "/".into(),
+            provider: Provider::Shell,
+            session: None,
+            folder: None,
+            above: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+            not_run: None,
+            workspace: None,
+            pane: None,
+            account: None,
+            chosen_account: None,
+        };
+        kennel.insert(shell, None);
+        let entries = tab_entries(&kennel, 0, &Branches::default());
+        assert!(!entries.contains(&Some((Item::PromptsMenu, true))));
     }
 
     #[test]

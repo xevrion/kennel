@@ -58,7 +58,8 @@ users already. In it:
   A claude or codex tab put on an account of its own keeps that account's folder
   (`chosen_account`).
 - `screens/`: the last screen of each sleeping tab, its text and colors, so you can see what it
-  was doing.
+  was doing, on its card and when you peek at it. Peeking at a running tab copies its screen
+  in memory only while the card is up, and keeps nothing once it closes.
 - `closed.json`: the last 20 tabs you closed, so `ctrl+shift+t` can bring them back, with what
   `tabs.json` keeps of each. A new session closed while it still waited for undo's first copy
   keeps the task you typed for it there too, so reopening it starts it with that task.
@@ -75,7 +76,8 @@ users already. In it:
   tabs waiting on you (`badge`), whether the mini window is up and where it was (`mini`,
   `mini_x`, `mini_y`, and `mini_display`, the id of the display it was on), and
   how far you got in getting started and which tips you've seen, and the terminal's font
-  family, line height, cursor, blink and scrollback length from Settings › Terminal. To
+  family, line height, cursor, blink and scrollback length from Settings › Terminal, and
+  your saved prompts (`prompts`), each with its text and whether enter goes after it. To
   offer the fonts there, kennel lists the font families installed on this computer as it
   starts and keeps their names in memory only.
 - `sets.json`: the project sets you saved from a folder's menu. Each keeps the folder it was
@@ -256,6 +258,15 @@ belong to Claude and Codex.
   on what HEAD holds (Git LFS, say, whose smudge may download files), so such files go whole
   into the last commit; making the commits stages them as `git add` does, which runs their
   clean filter.
+- **What is left uncommitted in your agent tabs' folders**, for the count on their rows,
+  with Settings › Tabs › "Show uncommitted changes on rows" on: in the folder of each claude
+  or codex tab that is in a Git checkout, kennel runs `git diff --numstat HEAD` and
+  `git ls-files --others --exclude-standard` (with Git's optional locks off, so it never
+  holds up your own Git), and reads each new file Git doesn't track yet, up to 1 MB, to
+  count its lines. A symbolic link is never followed, so nothing outside the folder is read
+  through one. Only when a turn ends, a tab comes into sight, the window comes back to
+  the front or the folder's branch changes; never on a timer. The paths and counts stay in
+  memory only, and `desktop.json` keeps only whether the setting is on.
 - **The same, for `kennel-desktop log` and `kennel-desktop lsp`.** `log` reads the edits,
   prompts and commands your sessions and the agents they started recorded in a project (and
   `tabs.json` for the second accounts of workspaces and folders, as `why` does) and prints
@@ -374,11 +385,22 @@ belong to Claude and Codex.
   its command line program in `/Applications` or `~/Applications`, asked once a run and each
   time Settings › Editor opens. The answers stay in memory only, and kennel never lists what
   else is installed. The editor's command you pick is saved in `desktop.json`.
+- **The command a shell tab runs**, to name a tab you haven't named: the command line of the
+  program that has the tab's terminal (on Windows, the newest program the shell started in
+  the tab), read from the system a moment after the tab prints something and at most once
+  a second while it keeps printing. Only the name it gives ("cargo test") is kept, in
+  memory, until the command ends or the tab stops; it is never stored.
 - **The files a codex tab's programs hold open, on Linux and macOS**: the paths only, read
   from the system for the tab's own processes, every 2 seconds for up to 30 seconds while a
   new codex tab looks for its session, and for a codex tab that has one, at most once every
   2 seconds while codex says it is working, to find the rollout its codex writes. Everything
   but that rollout's path is dropped at once; nothing is stored but the session id it names.
+
+- **The TCP ports a tab's programs listen on**: the port numbers only, read from the system
+  for the tab's own processes, with the memory figures while the window is on screen and
+  only for a tab whose programs changed in the last 30 seconds or whose agent is working, to
+  show ":3000" on its row. They stay in memory only. kennel never connects to them; a click
+  on one asks your browser to open `http://localhost:` and the port.
 
 kennel never writes to `~/.claude`, `~/.codex` or any other tool's files, never installs
 hooks or plugins, and never reads your Claude or Codex login.

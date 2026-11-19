@@ -486,6 +486,7 @@ impl Workspace {
                             this.if_shown(cx, |this, window, cx| this.focus_active(window, cx));
                         }
                         let text = restored_text(&done, &name);
+                        this.changes_under(&undo_folder, cx);
                         let act = (!done.touched.is_empty())
                             .then(|| Act::Unrestore(Box::new((undo_folder, name.clone(), done))));
                         this.notice(Note::Done, text, act, cx);
@@ -620,6 +621,7 @@ impl Workspace {
     ) {
         let state = self.kennel.state_dir().to_path_buf();
         let options = self.prefs.undo_options();
+        let undone_in = folder.clone();
         let label = Label {
             why: Why::BeforeUndo,
             ..Label::default()
@@ -634,7 +636,10 @@ impl Workspace {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| match undone {
-                Ok(_) => this.done(format!("Undid the restore in {name}"), cx),
+                Ok(_) => {
+                    this.done(format!("Undid the restore in {name}"), cx);
+                    this.changes_under(&undone_in, cx);
+                }
                 Err(err) => this.toast(format!("Couldn't undo the restore: {err}"), true, cx),
             });
         })

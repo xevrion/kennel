@@ -11,10 +11,10 @@ use gpui_kit::*;
 use super::fx::{self, Laid, Rect, SlideKey};
 use super::style::px;
 use super::style::{
-    H_BUTTON, H_BUTTON_MD, H_ICON_BUTTON, H_INPUT, H_KEYCAP, H_SEARCH, H_SECTION, H_SEGMENT,
-    H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_XS, R_LG, R_MD, R_SEGMENT, R_SM, R_XS, S2, S4, S6,
-    S8, S10, S12, S16, SWITCH_H, SWITCH_KNOB, SWITCH_PRESS, SWITCH_W, Type, TypeExt, W_EMPTY_LINE,
-    design, hairline,
+    H_BUTTON, H_BUTTON_MD, H_FIELD_TOGGLE, H_ICON_BUTTON, H_INPUT, H_KEYCAP, H_SEARCH, H_SECTION,
+    H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_XS, R_LG, R_MD, R_SEGMENT, R_SM, R_XS,
+    S2, S4, S6, S8, S10, S12, S16, SWITCH_H, SWITCH_KNOB, SWITCH_PRESS, SWITCH_W, Type, TypeExt,
+    W_EMPTY_LINE, design, hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::theme::{self, Elevation, Tokens};
@@ -675,6 +675,39 @@ pub fn icon_button_tinted(
         )
 }
 
+// A small button inside a field that turns a way of reading it on and off,
+// as find's "Aa" for matching case. `glyph` is its face, in mono; `label`
+// is what a screen reader and its tooltip call it. Lit in the accent while
+// on, quiet while off until the pointer comes.
+pub fn field_toggle(
+    id: impl Into<ElementId>,
+    glyph: &'static str,
+    label: &str,
+    on: bool,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
+    let toggled = if on { Toggled::True } else { Toggled::False };
+    ringed(div().id(id), Role::Button, label.to_string(), t)
+        .aria_toggled(toggled)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(H_FIELD_TOGGLE))
+        .rounded(px(R_XS))
+        .typ(Type::MonoSmall)
+        .cursor_pointer()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .when(on, |el| el.bg(t.accent_soft).text_color(t.accent_text))
+        .when(!on, |el| {
+            el.text_color(t.text_muted)
+                .hover(move |s| s.bg(hover).text_color(lit))
+        })
+        .active(move |s| s.bg(pressed))
+        .child(glyph)
+}
+
 // A window button kennel draws where the compositor leaves them to it: a
 // 24 px circle with a faint fill even at rest, as the desktop's own are on
 // GNOME, in the 28 px hit area of an icon button. The keys reach it like
@@ -1240,6 +1273,55 @@ struct Tip {
     keys: Option<SharedString>,
 }
 
+// A tooltip with a line of text over a list in mono, one item a line: the
+// files a row's change count is made of.
+pub fn list_tooltip(
+    text: impl Into<SharedString>,
+    items: Vec<String>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    let items: Vec<SharedString> = items.into_iter().map(SharedString::from).collect();
+    move |_, cx| {
+        let (text, items) = (text.clone(), items.clone());
+        cx.new(|_| ListTip { text, items }).into()
+    }
+}
+
+struct ListTip {
+    text: SharedString,
+    items: Vec<SharedString>,
+}
+
+impl Render for ListTip {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<ListTip>) -> impl IntoElement {
+        let t = theme::tokens(cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(S4))
+            .px(px(S8))
+            .py(px(S6))
+            .rounded(px(R_SM))
+            .bg(t.bg_elevated)
+            .border_1()
+            .border_color(t.border_float)
+            .shadow(t.shadow(Elevation::Popover))
+            .font_family(cx.theme().font_family.clone())
+            .typ(Type::Small)
+            .text_color(t.text_secondary)
+            .child(self.text.clone())
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .typ(Type::Mono)
+                    .text_color(t.text_muted)
+                    .whitespace_nowrap()
+                    .children(self.items.iter().cloned()),
+            )
+    }
+}
+
 // A small floating surface like a menu's, not an inverted block, so a dark
 // theme doesn't flash near-white under the pointer. The edge and the
 // popover shadow keep it apart from the surface under it.
@@ -1263,6 +1345,19 @@ impl Render for Tip {
             .child(self.text.clone())
             .when_some(self.keys.clone(), |el, combo| el.child(keycap(&combo, t)))
     }
+}
+
+// A number as people write it: 4,210.
+pub fn grouped(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 // Shortens text in the middle so both ends stay readable, counting chars;

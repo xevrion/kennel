@@ -12,6 +12,7 @@
 pub mod accounts;
 pub mod agents;
 pub mod calls;
+pub mod changes;
 pub mod closed;
 pub mod commits;
 pub mod edits;

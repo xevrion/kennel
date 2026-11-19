@@ -574,6 +574,9 @@ pub struct Prefs {
     // "Elsewhere" (ui/elsewhere.rs), and whether that group is open.
     pub elsewhere: bool,
     pub elsewhere_open: bool,
+    // Whether a claude or codex tab's row says what is left uncommitted in
+    // its folder, "+120 −30, 4 files" (ui/changes.rs).
+    pub row_changes: bool,
     // When kennel last ran, as unix seconds: written with every save, read
     // at start. None until the first save, so a first run offers nothing.
     pub last_run: Option<u64>,
@@ -630,6 +633,10 @@ pub struct Prefs {
         skip_serializing_if = "kennel::accounts::NewTabs::is_empty"
     )]
     pub default_account: kennel::accounts::NewTabs,
+    // The prompts the tab's menu and its key type into a tab (prompts.rs),
+    // in the order they are listed.
+    #[serde(deserialize_with = "crate::prompts::lenient")]
+    pub prompts: Vec<crate::prompts::SavedPrompt>,
     // Each setting the file had that this kennel read as something else (a
     // step a newer kennel added, or a hand edit) or doesn't know at all, as
     // written, and what it loaded as. Saving puts it back while the setting
@@ -730,6 +737,7 @@ impl Default for Prefs {
             pick_up: true,
             elsewhere: true,
             elsewhere_open: true,
+            row_changes: true,
             last_run: None,
             picked_up_on: None,
             away_brake: None,
@@ -746,6 +754,7 @@ impl Default for Prefs {
             mini_display: None,
             accounts: Vec::new(),
             default_account: kennel::accounts::NewTabs::default(),
+            prompts: crate::prompts::defaults(),
             unread: Vec::new(),
         }
     }
@@ -1117,6 +1126,7 @@ mod tests {
             pick_up: false,
             elsewhere: false,
             elsewhere_open: false,
+            row_changes: false,
             last_run: Some(1_792_108_800),
             picked_up_on: Some(20_744),
             ..Prefs::default()
@@ -1152,6 +1162,8 @@ mod tests {
         // The sessions running elsewhere show, in an open group.
         assert!(load(tmp.path()).0.elsewhere);
         assert!(load(tmp.path()).0.elsewhere_open);
+        // Rows say what an agent left uncommitted.
+        assert!(load(tmp.path()).0.row_changes);
         assert_eq!(load(tmp.path()).0.last_run, None);
         assert_eq!(load(tmp.path()).0.picked_up_on, None);
         // Nor brakes anything while you're away.
@@ -1727,5 +1739,39 @@ mod tests {
         assert_eq!(prefs(1., 3_000).scrollback(), 3_000);
         assert_eq!(prefs(1., 0).scrollback(), 100);
         assert_eq!(prefs(1., u32::MAX).scrollback(), 100_000);
+    }
+    #[test]
+    fn saved_prompts_load_leniently_and_a_list_kennel_read_around_is_kept() {
+        use crate::prompts::{SavedPrompt, defaults};
+        let tmp = tempfile::tempdir().unwrap();
+        // A file from before saved prompts starts with the defaults, and
+        // reads with nothing left over.
+        fs::write(tmp.path().join(FILE), r#"{"sidebar_width": 320}"#).unwrap();
+        let older = load(tmp.path()).0;
+        assert_eq!(older.prompts, defaults());
+        assert!(older.unread.is_empty(), "{:?}", older.unread);
+        let mine = Prefs {
+            prompts: vec![SavedPrompt::new("/compact", true)],
+            ..Prefs::default()
+        };
+        save(tmp.path(), &mine).unwrap();
+        assert_eq!(load(tmp.path()).0, mine);
+        // Deleting every one stays deleted.
+        let none = Prefs {
+            prompts: Vec::new(),
+            ..Prefs::default()
+        };
+        save(tmp.path(), &none).unwrap();
+        assert_eq!(load(tmp.path()).0.prompts, vec![]);
+        // An entry this kennel can't read costs only itself, and saving
+        // the list unchanged writes it back as it was.
+        let written = r#"{"prompts": [{"text": "fix it"}, {"text": 5}], "font_size": 16}"#;
+        fs::write(tmp.path().join(FILE), written).unwrap();
+        let loaded = load(tmp.path()).0;
+        assert_eq!(loaded.prompts, vec![SavedPrompt::new("fix it", false)]);
+        assert_eq!(loaded.font_size, 16.);
+        save(tmp.path(), &loaded).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        assert!(text.contains(r#""text": 5"#), "{text}");
     }
 }

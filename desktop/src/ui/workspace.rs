@@ -12,6 +12,7 @@ use super::attend::Minute;
 use super::brake::Watch;
 use super::branches::Branches;
 use super::cards::Welcome;
+use super::changes::Changes;
 use super::composer::Prompts;
 use super::confirm::ConfirmDialog;
 use super::controls::Slide;
@@ -30,6 +31,7 @@ use super::new_tab::NewTab;
 use super::onboarding::Guide;
 use super::pick_up::PickUp;
 use super::picker::Picker;
+use super::prompts::PromptForm;
 use super::quicklook::QuickLook;
 use super::resume::Resume;
 use super::screens::Screens;
@@ -39,7 +41,7 @@ use super::settings::SettingsPage;
 use super::sidebar::{DragTab, FOOTER, ResizeSidebar, SidebarState};
 use super::snooze::Reminder;
 use super::style::px;
-use super::style::{Type, TypeExt, design};
+use super::style::{Type, TypeExt, design, hairline};
 use super::switcher::Switcher;
 use super::tab_row::Rename;
 use super::tabs::WakeKey;
@@ -84,6 +86,8 @@ pub enum Overlay {
     SetName(SetForm),
     // The text a tab's output is watched for (watch.rs).
     Watch(WatchForm),
+    // A saved prompt, added or changed from the settings (prompts.rs).
+    Prompt(PromptForm),
     // Usage limits and memory, a popover under the sidebar's header.
     Usage,
     // What happened across tabs (alt+i).
@@ -122,6 +126,8 @@ pub struct Workspace {
     pub(super) rename: Option<Rename>,
     pub(super) toasts: Toasts,
     pub(super) sidebar: SidebarState,
+    // A peek at another tab's screen (glance.rs).
+    pub(super) glancing: super::glance::Glancing,
     // Tabs picked with ctrl+click and shift+click, to act on together.
     pub(super) selection: Selection,
     // Holds the keys while there is a selection, so esc and enter go to it
@@ -208,6 +214,9 @@ pub struct Workspace {
     // Tabs using far more memory or CPU than they should (runaway.rs).
     pub(super) runaways: crate::runaway::Runaways,
     pub(super) branches: Branches,
+    pub(super) changes: Changes,
+    // The ports each running tab listens on (ports.rs).
+    pub(super) ports: super::ports::Ports,
     // The sessions running outside kennel, for the sidebar (elsewhere.rs).
     pub(super) elsewhere: Elsewhere,
     pub(super) usage: UsageState,
@@ -447,6 +456,8 @@ impl Workspace {
             tight: Default::default(),
             runaways: crate::runaway::Runaways::default(),
             branches: Branches::default(),
+            changes: Changes::default(),
+            ports: Default::default(),
             elsewhere: Elsewhere::default(),
             usage: UsageState::default(),
             callers: Default::default(),
@@ -466,6 +477,7 @@ impl Workspace {
             attention: Attention::default(),
             awake: Awake::default(),
             screens: Screens::default(),
+            glancing: Default::default(),
             look: None,
             editor_field: None,
             shelf: Shelf::default(),
@@ -626,10 +638,14 @@ impl Workspace {
             this.hold_toasts(!window.is_window_active(), cx);
             if !window.is_window_active() {
                 this.end_peek(cx);
+                this.close_glance(cx);
+                this.glancing.alt_up();
             } else {
                 // Back from an editor, maybe with keys.json changed in it.
                 this.reread_keys(cx);
                 this.pick_up_on_return(window, cx);
+                // Committed in another terminal, say.
+                this.changes_in_sight(cx);
             }
             this.focus_changed(window.is_window_active(), cx);
             // The spinners stop or start again (sync_spin).
@@ -1044,6 +1060,7 @@ impl Workspace {
         self.end_preview(window, cx);
         if let Overlay::Menu(menu) = &mut overlay {
             self.read_earlier(menu, cx);
+            menu.prompts = self.prefs.prompts.clone();
         }
         if matches!(overlay, Overlay::Settings(_)) {
             self.reload_agents(cx);
@@ -1095,6 +1112,7 @@ impl Workspace {
             Overlay::Env(form) => form.input.focus_handle(cx),
             Overlay::SetName(form) => form.input.focus_handle(cx),
             Overlay::Watch(form) => form.input.focus_handle(cx),
+            Overlay::Prompt(form) => form.input.focus_handle(cx),
             Overlay::Settings(page) => page.focus(cx),
             Overlay::Help => self.help_filter.focus_handle(cx),
             Overlay::Confirm(_) | Overlay::Menu(_) | Overlay::Usage => self.overlay_focus.clone(),
@@ -1260,12 +1278,20 @@ impl Render for Workspace {
                 .max_w(window.viewport_size().width - px(16.))
                 .child(stack)
         });
+        // Over the panes, right of a docked sidebar.
+        let glance_left = match drawn {
+            SidebarMode::Docked => px(self.sidebar.width) + hairline(),
+            _ => px(0.),
+        };
+        self.forget_hidden_row(drawn != SidebarMode::Hidden, cx);
+        let glance = self.render_glance(glance_left, window, cx);
         let root = self.watch_lessons(root, window, cx);
         let content = self
             .register_actions(root, cx)
             .children(docked)
             .child(self.render_panes(mode, pane_width, window, cx))
             .children(floating)
+            .children(glance)
             .children(self.render_held_chip(&t))
             .children(toast)
             .children(self.render_popover_exit(window, cx))
@@ -1466,6 +1492,7 @@ impl Workspace {
             .on_action(cx.listener(Self::hand_off_key))
             .on_action(cx.listener(Self::switch_account_key))
             .on_action(cx.listener(Self::look_at_images))
+            .on_action(cx.listener(Self::peek_tab))
             .on_action(cx.listener(Self::up))
             .on_action(cx.listener(Self::down))
             .on_action(cx.listener(Self::page_up))
@@ -1493,6 +1520,7 @@ impl Workspace {
             .on_action(cx.listener(Self::snooze_tab))
             .on_action(cx.listener(Self::note_tab))
             .on_action(cx.listener(Self::watch_tab))
+            .on_action(cx.listener(Self::saved_prompts))
             .on_action(cx.listener(Self::open_library))
             .on_action(cx.listener(Self::who_wrote))
             .on_action(cx.listener(Self::show_timeline))
@@ -1538,7 +1566,15 @@ impl Workspace {
             }))
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| {
                 this.peek_modifiers(e.modifiers, window, cx);
+                this.glance_modifiers(e.modifiers, window, cx);
                 this.modifiers_over_panes(e.modifiers, cx);
+            }))
+            // The peek key, sent on by peek_tab to tell a press from a
+            // repeat; it never reaches the terminal.
+            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if this.step_on_press(e, window, cx) {
+                    cx.stop_propagation();
+                }
             }))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 this.typed = true;
@@ -1552,6 +1588,7 @@ impl Workspace {
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
                 this.saw_input();
                 this.end_peek(cx);
+                this.close_glance(cx);
             }))
             .on_mouse_move(cx.listener(|this, _, _, cx| this.end_peek(cx)))
             .on_scroll_wheel(cx.listener(|this, _, _, cx| this.end_peek(cx)))

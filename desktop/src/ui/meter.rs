@@ -265,10 +265,12 @@ impl Workspace {
         } else if say {
             self.notice(Note::Slept, slept_toast(&slept), Some(Act::Wake(ids)), cx);
         }
-        // Branches change as rarely as memory does, and only matter on screen;
-        // so do the sessions running elsewhere, read less often still.
+        // Branches change as rarely as memory does, and only matter on screen,
+        // as do the ports a tab listens on (ports.rs); so do the sessions
+        // running elsewhere, read less often still.
         if self.meter.visible && !by_hand {
             self.read_branches(cx);
+            self.read_ports(cx);
             self.read_elsewhere(cx);
         }
         let eased = self.ease_tight(tight, cx);
@@ -371,6 +373,7 @@ mod tests {
             bytes: Some(400 * MB),
             cpu: Some(Duration::from_secs(3)),
             busy: Some(false),
+            procs: Some(1),
         };
         Sample {
             own,

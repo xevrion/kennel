@@ -14,6 +14,7 @@ mod brake;
 mod branches;
 mod callers;
 mod cards;
+mod changes;
 #[allow(dead_code)]
 mod color;
 mod commands;
@@ -33,6 +34,7 @@ mod footprint;
 mod forms;
 #[allow(dead_code)]
 mod fx;
+mod glance;
 mod hand_off;
 #[cfg(test)]
 mod headless;
@@ -58,7 +60,9 @@ mod panes;
 mod pick_up;
 mod picker;
 mod pins;
+mod ports;
 mod program_copy;
+mod prompts;
 pub mod quicklook;
 mod race;
 mod receipt;

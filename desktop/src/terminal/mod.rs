@@ -10,12 +10,13 @@ mod layout;
 mod metrics;
 mod mouse;
 mod palette;
+mod running;
 mod still;
 
-pub use still::still;
+pub use still::{still, still_size};
 mod spots;
 
-pub use find::{FIND_CONTEXT, OpenFind};
+pub use find::{FIND_CONTEXT, OpenFind, ToggleFindCase, ToggleFindRegex};
 pub use hints::{Picked, ShowHints};
 pub use input::{PlainClick, link_click, link_held, plain_click};
 pub use metrics::{Look, family, monospace_families, own_family, pick_family, set_family};
@@ -153,6 +154,9 @@ pub enum TerminalEvent {
     Picked(hints::Picked),
     // New output had the text the tab is watched for (ui/watch.rs).
     Printed(Watching),
+    // What a shell tab runs now changed (running.rs): a command's name, or
+    // None back at the prompt.
+    Running(Option<String>),
     // The program asked to put text on the clipboard (OSC 52). Whether it
     // goes there is the settings' call (ui/program_copy.rs).
     Copy(ProgramCopy),
@@ -417,9 +421,10 @@ pub struct TerminalView {
     // What the child was last told about focus, so it hears each change once.
     focus_reported: Cell<bool>,
     // The find bar while it is open, and the query it last had, offered
-    // again when it reopens.
+    // again when it reopens, with whether it matched case or read a regex.
     find: Option<find::FindBar>,
     last_query: String,
+    find_mode: kennel::term::FindMode,
     // The keyboard hints while they are up, and the lookup of a path
     // picked from them.
     hints: Option<hints::Hints>,
@@ -445,6 +450,11 @@ pub struct TerminalView {
     child_wait: Option<Task<()>>,
     // The text new output is watched for, while a watch is set.
     watch: Option<Watch>,
+    // In a shell tab, what runs in it now (running.rs), the read due or
+    // under way, and when the last one ran.
+    running: Option<String>,
+    running_read: Option<Task<()>>,
+    running_last: Option<Instant>,
     _pump: Task<()>,
 }
 
@@ -543,6 +553,7 @@ impl TerminalView {
             focus_reported: Cell::new(false),
             find: None,
             last_query: String::new(),
+            find_mode: Default::default(),
             hints: None,
             hint_lookup: None,
             bar: element::Bar::default(),
@@ -556,6 +567,9 @@ impl TerminalView {
             child_size: ChildSize::new(size),
             child_wait: None,
             watch: None,
+            running: None,
+            running_read: None,
+            running_last: None,
             _pump: pump,
         }
     }
@@ -576,6 +590,34 @@ impl TerminalView {
         if let Some(watching) = watch::read(&mut self.watch, bytes, echo, now) {
             cx.emit(TerminalEvent::Printed(watching));
         }
+    }
+
+    // In a shell tab, reads what runs in it a moment after output, unless
+    // a read is due already (running.rs). Output is the only thing that
+    // starts one, so a quiet tab reads nothing.
+    fn read_running(&mut self, now: Instant, cx: &mut Context<TerminalView>) {
+        if self.agent || self.running_read.is_some() {
+            return;
+        }
+        let Some(pid) = self.pty.pid() else {
+            return;
+        };
+        let wait = running::next_read(now, self.running_last) - now;
+        self.running_read = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let read = cx.background_executor().spawn(async move {
+                platform::process::foreground(pid).and_then(|args| running::name(&args))
+            });
+            let named = read.await;
+            let _ = this.update(cx, |this, cx| {
+                this.running_read = None;
+                this.running_last = Some(Instant::now());
+                if this.running != named {
+                    this.running = named.clone();
+                    cx.emit(TerminalEvent::Running(named));
+                }
+            });
+        }));
     }
 
     // Set for a claude tab: copies leave out the indentation its layout
@@ -982,6 +1024,7 @@ impl TerminalView {
         let bells = self.screen.take_bells();
         // Read before the status hears it, which may move `poked`.
         self.watch_output(bytes, now, cx);
+        self.read_running(now, cx);
         let told = self.status.output(bytes, bells, now);
         self.heard(told, cx);
         if let Some(copy) = self.screen.take_copy() {

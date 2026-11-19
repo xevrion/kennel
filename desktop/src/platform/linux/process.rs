@@ -2,6 +2,7 @@
 //! status line command dies with the bridge, and /proc's way of naming a
 //! binary that was replaced while kennel ran and the folder a process is in.
 
+use std::collections::HashSet;
 use std::env;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
@@ -9,7 +10,7 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{self, Command};
 
-use crate::platform::Running;
+use crate::platform::{Running, ports, tree};
 
 #[cfg(test)]
 pub use crate::platform::unix::make_executable;
@@ -81,6 +82,57 @@ pub fn open_files(pid: u32) -> Option<Vec<PathBuf>> {
     Some(files)
 }
 
+// The command line of what runs in the foreground of the tab's terminal
+// in place of its program (tree::foreground), from /proc/PID/cmdline: just
+// its new name, for a program that renamed itself (npm does). None while
+// the tab's program has the terminal, or where it can't be read.
+pub fn foreground(pid: u32) -> Option<Vec<String>> {
+    let leader = tree::foreground(pid, super::memory::stat, || super::memory::tab_tree(pid))?;
+    let line = fs::read(format!("/proc/{leader}/cmdline")).ok()?;
+    let args: Vec<String> = cmdline_args(&line);
+    (!args.is_empty()).then_some(args)
+}
+
+fn cmdline_args(line: &[u8]) -> Vec<String> {
+    line.split(|&b| b == 0)
+        .filter(|arg| !arg.is_empty())
+        .map(|arg| String::from_utf8_lossy(arg).into_owned())
+        .collect()
+}
+
+// The ports each tab's processes listen on: the sockets their descriptors
+// link to ("socket:[INODE]"), looked up in the TCP tables of the network
+// namespace the tab's program is in (/proc/PID/net, which a tab in a
+// container has its own of). The tables are read only for a tab holding a
+// socket at all.
+pub fn listening(roots: &[u32]) -> Vec<Option<Vec<u16>>> {
+    let trees = super::memory::tab_trees(roots);
+    roots
+        .iter()
+        .zip(trees)
+        .map(|(&root, pids)| {
+            if pids.is_empty() {
+                return None;
+            }
+            let sockets: HashSet<u64> = pids
+                .into_iter()
+                .filter_map(|pid| fs::read_dir(format!("/proc/{pid}/fd")).ok())
+                .flat_map(|fds| fds.flatten().filter_map(|fd| fs::read_link(fd.path()).ok()))
+                .filter_map(|link| ports::linux_socket(link.to_str()?))
+                .collect();
+            if sockets.is_empty() {
+                return Some(Vec::new());
+            }
+            let ports = ["tcp", "tcp6"]
+                .iter()
+                .filter_map(|table| fs::read_to_string(format!("/proc/{root}/net/{table}")).ok())
+                .flat_map(|table| ports::linux_listening(&table, &sockets))
+                .collect();
+            Some(ports)
+        })
+        .collect()
+}
+
 // The user's own processes, from /proc: each one's owner from its folder
 // there, its parent and name from `status`, its command line from
 // `cmdline` (just its new name, for a program that renamed itself).
@@ -104,12 +156,9 @@ pub fn running() -> Option<Vec<Running>> {
             };
             let name = field("Name:")?.to_string();
             let ppid = field("PPid:")?.parse().ok()?;
-            let args = fs::read(format!("/proc/{pid}/cmdline")).ok().map(|line| {
-                line.split(|&b| b == 0)
-                    .filter(|arg| !arg.is_empty())
-                    .map(|arg| String::from_utf8_lossy(arg).into_owned())
-                    .collect()
-            });
+            let args = fs::read(format!("/proc/{pid}/cmdline"))
+                .ok()
+                .map(|line| cmdline_args(&line));
             Some(Running {
                 pid,
                 ppid,
@@ -203,5 +252,23 @@ mod tests {
             "{open:?}"
         );
         assert_eq!(super::open_files(u32::MAX), None);
+    }
+
+    // The port is only the child's: the test's own copy of the listener
+    // is closed before it looks.
+    #[test]
+    fn a_port_a_child_listens_on_is_the_tabs() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut child = std::process::Command::new("sleep")
+            .arg("5")
+            .stdin(std::os::fd::OwnedFd::from(listener))
+            .spawn()
+            .unwrap();
+        let found = super::listening(&[std::process::id(), u32::MAX]);
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(found[0].as_ref().unwrap().contains(&port), "{found:?}");
+        assert_eq!(found[1], None);
     }
 }

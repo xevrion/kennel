@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::process::{self, Command};
 use std::{mem, ptr};
 
-use crate::platform::Running;
+use crate::platform::{Running, ports, tree};
 
 #[cfg(test)]
 pub use crate::platform::unix::make_executable;
@@ -175,6 +175,37 @@ fn files_of(pid: u32) -> Vec<PathBuf> {
     let Ok(pid) = c_int::try_from(pid) else {
         return Vec::new();
     };
+    let fds = fds_of(pid);
+    fds.iter()
+        .filter(|fd| fd.proc_fdtype == libc::PROX_FDTYPE_VNODE as u32)
+        .filter_map(|fd| {
+            // SAFETY: an all-zero VnodeWithPath is valid, and the pointer
+            // and size describe it.
+            let mut info: VnodeWithPath = unsafe { mem::zeroed() };
+            let size = mem::size_of_val(&info) as c_int;
+            let read = unsafe {
+                libc::proc_pidfdinfo(
+                    pid,
+                    fd.proc_fd,
+                    PROC_PIDFDVNODEPATHINFO,
+                    ptr::from_mut(&mut info).cast(),
+                    size,
+                )
+            };
+            if read != size {
+                return None;
+            }
+            let path: Vec<u8> = (info.path.vip_path.as_flattened().iter())
+                .take_while(|&&c| c != 0)
+                .map(|&c| c as u8)
+                .collect();
+            (!path.is_empty()).then(|| PathBuf::from(OsStr::from_bytes(&path)))
+        })
+        .collect()
+}
+
+// A process's descriptors (PROC_PIDLISTFDS), none when it is gone.
+fn fds_of(pid: c_int) -> Vec<libc::proc_fdinfo> {
     // SAFETY: a null buffer asks only for the size the list needs.
     let room = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, ptr::null_mut(), 0) };
     let Ok(room) = usize::try_from(room) else {
@@ -202,18 +233,57 @@ fn files_of(pid: u32) -> Vec<PathBuf> {
         return Vec::new();
     };
     fds.truncate(read / mem::size_of::<libc::proc_fdinfo>());
-    fds.iter()
-        .filter(|fd| fd.proc_fdtype == libc::PROX_FDTYPE_VNODE as u32)
+    fds
+}
+
+// The ports each tab's processes listen on, from libproc: each socket
+// descriptor's socket_fdinfo (PROC_PIDFDSOCKETINFO). Allowed for the
+// user's own processes.
+pub fn listening(roots: &[u32]) -> Vec<Option<Vec<u16>>> {
+    super::memory::tab_trees(roots)
+        .into_iter()
+        .map(|pids| (!pids.is_empty()).then(|| pids.into_iter().flat_map(ports_of).collect()))
+        .collect()
+}
+
+// struct socket_fdinfo from sys/proc_info.h, which libc leaves out, kept
+// to the fields read here: a proc_fileinfo and a socket_info, whose
+// soi_kind says which member of its soi_proto union is filled in, and for
+// SOCKINFO_TCP that union's tcp_sockinfo starts with an in_sockinfo
+// (foreign port, local port, ...) and then the TCP state. The offsets are
+// the header's (a test checks them); the tail is the rest of the union,
+// which its unix socket member makes the largest.
+#[repr(C)]
+struct SocketFdInfo {
+    head: [u64; 32],
+    kind: i32,
+    reserved: u32,
+    foreign_port: i32,
+    local_port: i32,
+    in_rest: [u64; 9],
+    state: i32,
+    tail: [u8; 444],
+}
+
+const PROC_PIDFDSOCKETINFO: c_int = 3;
+
+fn ports_of(pid: u32) -> Vec<u16> {
+    let Ok(pid) = c_int::try_from(pid) else {
+        return Vec::new();
+    };
+    fds_of(pid)
+        .iter()
+        .filter(|fd| fd.proc_fdtype == libc::PROX_FDTYPE_SOCKET as u32)
         .filter_map(|fd| {
-            // SAFETY: an all-zero VnodeWithPath is valid, and the pointer
+            // SAFETY: an all-zero SocketFdInfo is valid, and the pointer
             // and size describe it.
-            let mut info: VnodeWithPath = unsafe { mem::zeroed() };
+            let mut info: SocketFdInfo = unsafe { mem::zeroed() };
             let size = mem::size_of_val(&info) as c_int;
             let read = unsafe {
                 libc::proc_pidfdinfo(
                     pid,
                     fd.proc_fd,
-                    PROC_PIDFDVNODEPATHINFO,
+                    PROC_PIDFDSOCKETINFO,
                     ptr::from_mut(&mut info).cast(),
                     size,
                 )
@@ -221,11 +291,7 @@ fn files_of(pid: u32) -> Vec<PathBuf> {
             if read != size {
                 return None;
             }
-            let path: Vec<u8> = (info.path.vip_path.as_flattened().iter())
-                .take_while(|&&c| c != 0)
-                .map(|&c| c as u8)
-                .collect();
-            (!path.is_empty()).then(|| PathBuf::from(OsStr::from_bytes(&path)))
+            ports::mac_listening(info.kind, info.state, info.local_port)
         })
         .collect()
 }
@@ -255,6 +321,15 @@ pub fn running() -> Option<Vec<Running>> {
         })
         .collect();
     Some(running)
+}
+
+// The command line of what runs in the foreground of the tab's terminal
+// in place of its program (tree::foreground), from KERN_PROCARGS2. None
+// while the tab's program has the terminal, or where it can't be read.
+pub fn foreground(pid: u32) -> Option<Vec<String>> {
+    let leader = tree::foreground(pid, super::memory::stat, || super::memory::tab_tree(pid))?;
+    let mut buf = vec![0u8; arg_max()?];
+    args(leader, &mut buf).filter(|args| !args.is_empty())
 }
 
 fn c_text(chars: &[libc::c_char]) -> Option<String> {
@@ -417,5 +492,33 @@ mod tests {
             "{open:?}"
         );
         assert_eq!(super::open_files(u32::MAX), None);
+    }
+
+    // As sys/proc_info.h lays out struct socket_fdinfo in the SDK.
+    #[test]
+    fn socket_info_has_the_headers_layout() {
+        use super::SocketFdInfo;
+        assert_eq!(std::mem::size_of::<SocketFdInfo>(), 792);
+        assert_eq!(std::mem::offset_of!(SocketFdInfo, kind), 256);
+        assert_eq!(std::mem::offset_of!(SocketFdInfo, local_port), 268);
+        assert_eq!(std::mem::offset_of!(SocketFdInfo, state), 344);
+    }
+
+    // The port is only the child's: the test's own copy of the listener
+    // is closed before it looks.
+    #[test]
+    fn a_port_a_child_listens_on_is_the_tabs() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut child = std::process::Command::new("sleep")
+            .arg("5")
+            .stdin(std::os::fd::OwnedFd::from(listener))
+            .spawn()
+            .unwrap();
+        let found = super::listening(&[std::process::id(), u32::MAX]);
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(found[0].as_ref().unwrap().contains(&port), "{found:?}");
+        assert_eq!(found[1], None);
     }
 }

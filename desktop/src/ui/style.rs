@@ -108,6 +108,8 @@ pub const H_ICON_BUTTON: f32 = 24.;
 pub const H_INPUT: f32 = 32.;
 pub const H_SEARCH: f32 = 48.;
 pub const H_KEYCAP: f32 = 18.;
+// A toggle inside a 28 px field, as find's "Aa": 4 px clear of its edge.
+pub const H_FIELD_TOGGLE: f32 = 20.;
 pub const H_SEGMENTED: f32 = 28.;
 pub const H_SEGMENT: f32 = 24.;
 pub const H_TAB_ROW: f32 = 48.;
@@ -151,6 +153,10 @@ pub const H_MINI_HEADER: f32 = 32.;
 pub const MINI_ROWS: f32 = 5.;
 // The column a mini window row's status mark sits in.
 pub const W_MINI_MARK: f32 = 14.;
+// A peek at a tab (ui/glance.rs): the share of the pane its card may take
+// each way, and the narrowest it gets however small the screen it shows.
+pub const PEEK_SHARE: f32 = 0.72;
+pub const W_PEEK_MIN: f32 = 320.;
 
 // Its height: its one-pixel edge above and below, the header and its
 // hairline, then the rows with the list's padding round them and the gaps
@@ -203,6 +209,8 @@ pub const TOOLTIP_DELAY_STATUS: Duration = Duration::from_millis(200);
 // its way out, and how far above its place a new sidebar row starts.
 pub const RISE_DIALOG: f32 = 6.;
 pub const RISE_TOAST: f32 = 8.;
+// A peek's card, which comes and goes often, travels less than a dialog.
+pub const RISE_PEEK: f32 = 4.;
 pub const DROP_TOAST: f32 = 4.;
 pub const EASE_IN: f32 = 6.;
 // How far above its place a menu or popover starts, dropping into it, and

@@ -1457,8 +1457,6 @@ before it is built.
       tab type that still resumes by exact id.
 - [ ] **Worktree setup** (M): A new worktree gets its .env and dependencies,
       so the agent's first build works.
-- [ ] **Change count on each row** (M): See '+120 -30, 4 files' and a dirty
-      dot next to the branch, so you know what an agent left behind.
 - [x] **Reminder after a long wait** (S): Get a second nudge when a question
       has waited too long. Built with snooze below; the screen check is in the
       launch checklist.
@@ -1477,8 +1475,6 @@ before it is built.
       Still open: a time of your own choosing.
 - [ ] **Mark unread, with a reason** (S): Flag a tab to come back to, and tell
       'waiting on CI' apart from 'stalled'.
-- [ ] **Saved prompts** (S): Reuse 'run the tests and fix them' or '/compact'
-      in any tab with two keys.
 - [x] **Copy the last answer** (M): Copy the agent's latest reply as the
       model wrote it, Markdown and code fences intact, from any claude or
       codex tab, awake or asleep, and from the picker and the library.
@@ -1518,8 +1514,6 @@ before it is built.
       their bundles; editors to pick in settings; "Show in Finder" for a path.
       Left: trying it on a Mac with each editor app (unit tests only so far),
       and Windows' `explorer /select,` and code.cmd on a Windows PC.
-- [ ] **Ports per tab** (M): See ':3000' on the row of the tab whose dev
-      server holds it, and click to open it.
 - [x] **Select several tabs** (M, e96d6a1): Sleep, close, move or mark read many tabs
       at once.
 - [ ] **Undo sidebar actions** (M): Take back a wrong drag, a folder delete or
@@ -1543,8 +1537,6 @@ before it is built.
       sets.json.
 - [ ] **Start command for shell tabs** (M): A shell tab running your dev
       server offers to start it again after a restart.
-- [ ] **Name shell tabs by what runs** (S): Shell tabs show 'bun run dev' or
-      'nvim' instead of 'shell'.
 - [ ] **Keyboard hints** (M): Grab a path, hash or URL from the screen without
       the mouse. Built (`src/hints.rs`, `desktop/src/terminal/hints.rs`, key
       `hints`): finding targets and labels have table tests, and the key
@@ -1561,15 +1553,11 @@ before it is built.
       `ctrl+shift+;` reaches kennel as written or as `ctrl+:` (both are
       bound), since every free `ctrl+shift` letter is taken (the spec asked
       for `ctrl+shift+e`, which the recorders take).
-- [ ] **Find with case, regex and a count** (S): Find shows '3 of 12' and can
-      match case or a regex.
 - [ ] **Kitty keyboard protocol** (M): Programs can tell ctrl+enter, ctrl+i
       and tab, and other key combos apart.
 - [ ] **Import your Ghostty look** (M): Bring your Ghostty theme, font and
       cursor over in one click.
 - [ ] **Leader key** (M): Give alt+u and alt+e back to your shell.
-- [ ] **Peek at a tab** (M): See a background tab's screen without switching
-      to it.
 - [ ] **One-line rows** (S): Fit twice as many tabs in the sidebar.
 - [ ] **'New output below' pill** (S): While you read back, a small pill tells
       you the agent kept going.
@@ -1781,6 +1769,46 @@ Kept from the original PRD, so new ideas stay small:
       and need `stty sane`; kennel could set the pty's termios from its
       side later.
 
+- [x] **Saved prompts** (S), on `feature-saved-prompts` (2026-11-19).
+      Kept in desktop.json (`prompts`, read leniently: an entry kennel
+      can't read costs only itself and is written back as it was).
+      `saved-prompts` (alt+shift+t, shift+cmd+p, ctrl+shift+f5 on Windows,
+      since ctrl+shift+f4 is switch-account's) opens them under the pane's
+      more button; "Type a saved prompt" is a submenu of a running tab's
+      menu. Enter or a click types one, 1 to 9 pick by
+      place. Typed with `type_text` (a paste, bracketed when asked for, no
+      enter) or, for one saved with "Press enter after it",
+      `send_message`. Refused with a toast on a tab asleep, starting or
+      blocked on a question. Settings › Agents adds, edits and deletes
+      them (ui/prompts.rs); tested headless, with the menu's lines and
+      digits and desktop.json's reading in unit tests. Still needs a real
+      screen: the list hanging from the more button and its digits, the
+      submenu, the settings rows and dialog, and a prompt typed into a
+      real claude, codex and shell tab on Linux, macOS and Windows
+      (bracketed paste lands as one message, enter goes only when set).
+      Not done: moving a prompt up or down the list.
+
+- [x] **Name shell tabs by what runs** (2026-11-19, `feature-shell-names`):
+      a shell tab with no name of its own shows the command that has its
+      terminal (`Tab::running`, after your name and a session's title,
+      before the folder's), back to the folder's name at the prompt.
+      `platform::process::foreground`: the terminal's foreground group
+      (tpgid) and its leader's command line from `/proc` on Linux, `e_tpgid`
+      and `KERN_PROCARGS2` on macOS, the newest program the shell started in
+      the tab's job and its PEB on Windows, as plain rules in tree.rs
+      (`foreground`, `windows_foreground`) with table tests. The naming
+      rules (terminal/running.rs: file names, scripts by their own name,
+      whole paths cut, 40 characters at a word) have table tests, and
+      `a_shell_tab_names_the_command_that_has_its_terminal` runs `sleep 30`
+      in a real `sh -i` on a pty and sees it come and go (passed on a Mac).
+      Read only after output, 150 ms later and at most once a second.
+      An unchanged rename field no longer saves the command it showed.
+      Left: a try on a real screen (the row's name changing as commands
+      start and end, nvim, a pipeline, `ctrl+z`, ssh); `scripts/check.sh`
+      on Linux, where the live test also runs; on a Windows PC, PowerShell,
+      cmd and Git Bash tabs, `npm run dev` there (cmd running node), and
+      whether reading the PEB once a second under a chatty dev server costs
+      anything.
 - [x] **A release build without warnings** (2026-11-19). `side_by_side`,
       `focus_place`, `demo_earlier` and `undo::Ticket::detached`, which only
       the KENNEL_DEMO steps and tests call, are compiled only in debug and
@@ -1810,6 +1838,126 @@ Kept from the original PRD, so new ideas stay small:
       of the default folder writes the empty variable (folders::pick_value).
       What needs a real screen is under "Accounts by name on a real screen".
 
+- [x] **Find with case, regex and a count** (S), on `feature-find-regex`
+      (2026-11-19): the find bar's counter says "3 of 12", counted from the
+      newest match since past FIND_LIMIT (1,000) the oldest go uncounted
+      ("1 of 1,000+"), with `grouped` (now in controls.rs) for the commas.
+      "Aa" and ".*" toggles inside the field (`controls::field_toggle`,
+      `H_FIELD_TOGGLE`), keys `find-case` and `find-regex` in keys.rs
+      (alt+c / alt+r, alt+cmd+c / alt+cmd+r, ctrl+m / ctrl+r on Windows),
+      on the key sheet and in their tooltips through `action_tooltip`.
+      `term::find_query_as` takes a `FindMode` and sets case with an inline
+      flag, so a capital (or `\S`) no longer turns case on by itself; a regex
+      that doesn't parse (checked with regex-syntax) is `BadPattern::Invalid`
+      and the counter says "Invalid regex" in muted text; one that parses but
+      the lazy DFA refuses (`\w{50}` passes its size limit) is `TooComplex`,
+      "Regex too complex". The DFA refuses Unicode word boundaries, so
+      unescaped `\b` and `\B` become `(?-u:\b)` and `(?-u:\B)`. Known gaps
+      in alacritty_terminal's search: it never returns an empty match, so
+      `x*` finds only the x's and `^` or `$` alone find nothing, and a `\B`
+      that starts the pattern never matches (`x\BERROR` does; a test pins
+      it). `Screen::find` now walks left from each match's
+      start, so matches never overlap (RegexIter found 42 and then 4 for
+      `\d+`). The mode lives per tab in memory beside the last query;
+      search inside's `open_at` sets it back to plain, ignoring case.
+      KENNEL_DEMO steps `find-case` and `find-regex`. Tests: term.rs
+      (case, regex, bad and too complex patterns, word boundaries, no
+      overlap), find.rs (count and cap,
+      counter width), keys and key sheet lists. Needs a real screen: the
+      toggles' look and hover in every theme, their tooltips, the wider bar
+      (now about 470 px) in a narrow split pane, and on Windows whether
+      ctrl+m reaches the field as itself and not as enter.
+- [x] **Change count on each row** (M), built on `feature-change-count`
+      (2026-11-19): a claude or codex tab's row ends with "+120 −30, 4
+      files" for what its folder has left uncommitted against HEAD
+      (`kennel::changes`: `git diff --numstat HEAD --relative` and
+      `git ls-files --others --exclude-standard`, new files counted whole
+      up to 1 MB, a repository with no commit yet against its index), or a
+      5 px dot (`marks::dirty`) when the line has no room for it and some
+      path. The tooltip (`controls::list_tooltip`) lists up to 12 files.
+      `ui/changes.rs` reads one folder after another off the UI thread,
+      once per folder however many tabs share it, and only when a turn
+      ends or the tab exits, a tab is shown, the window comes to the front,
+      a folder's branch changes (or is seen first, from `read_branches`),
+      and after "Commit by session" or a restore; never on a timer. git
+      gets 2 s per folder, then is killed and the row says "Not counted",
+      with no dot (`Count::Uncounted` isn't dirty). A new symlink counts
+      as 1 line, as git counts it, and is never followed: `lines_in` looks
+      with `symlink_metadata`, leaves out pipes, sockets, devices and
+      folders, and opens with `platform::never_wait` (O_NONBLOCK on Linux
+      and macOS) so a file swapped for a pipe can't block the read and
+      freeze every row's count. The tooltip's lines are built only when
+      it shows.
+      Settings › Tabs › "Show uncommitted changes on rows" (`row_changes`
+      in desktop.json, on by default). Tested with real git in throwaway
+      repos (staged, unstaged, deleted, new, ignored, binary, a subfolder,
+      unicode and spaces in paths, no commit yet, the time limit, a link
+      to a 500-line file outside the repo, a link to a pipe and a pipe
+      in the folder, each under a 20 s guard) and
+      headless in the whole workspace (two agent tabs sharing a read, a
+      shell and a non-git folder showing nothing, a commit clearing it,
+      the setting off and on). Left for a real screen: the count and the
+      dot on rows in a dark and a light theme and at the narrowest
+      sidebar, the tooltip's list, and how long it takes on a big real
+      repository; Linux and Windows builds on their own machines.
+- [x] **Ports per tab** (M, `feature-ports`): ":3000" on the row of the
+      tab whose processes listen on a TCP port, a dev server in a shell tab
+      or one an agent started, and a click opens `http://localhost:3000`
+      through gpui's `open_url`; ":3000 +1" and the tooltip for more, ports
+      from 32768 up left out (`platform/ports.rs`). Read by
+      `process::listening` on every system: Linux the tree's socket inodes
+      in `/proc/PID/net/tcp{,6}`, macOS `PROC_PIDFDSOCKETINFO` (the
+      struct's layout checked against the SDK's header), Windows
+      `GetExtendedTcpTable`'s listeners owned by the tab's job. With the
+      memory readings while the window shows, only for a tab whose tree
+      changed in the last 30 seconds (`Reading::procs`, a hash of its
+      pids) or whose agent is working (`ui/ports.rs`). Parsing, the tree
+      matching and when to read have unit tests; a real listener is found
+      on a Mac. Left: a look on the real screen (a shell tab running
+      `python3 -m http.server 3000`: the mark, its hover, the tooltip, a
+      click opening the browser without picking the row, the row's room on
+      a narrow sidebar); the Linux and Windows readers run on those systems
+      (`a_tab_reads_the_port_its_dev_server_listens_on_on_every_system`),
+      where they have only been built here.
+
+- [x] **Peek at a tab** (M), on `feature-peek` (2026-11-19): `peek-tab`
+      (`alt+shift+v`, `alt+cmd+v`, `ctrl+shift+f8`) held shows the tab
+      left last in a card over the pane, pressed again the one before,
+      from every workspace (`ui/glance.rs`, by `Tab::left`); letting go of
+      the modifiers closes it. `alt` held over a row for 300 ms peeks at
+      that row's tab. The card draws `terminal::still`, shrunk to fit
+      (`still_size`, `fit_font`), of a capture of the live terminal,
+      redone each time it notifies, through an observer that lives as long
+      as the card; a sleeping tab's last screen (`sleeping_screen` in
+      screens.rs); or a waking or held tab's stand-in. Keys go through an
+      interceptor the card owns, so `enter` goes there and never wakes the
+      sleeping card under it, and every other key closes it and goes no
+      further; the peek key passes to its binding (`keys::is`). Presence
+      fade, snapped under reduced motion; nothing is kept or observed once
+      it is gone. Tested headless (`ui/glance.rs` tests: order, letting go,
+      esc, enter, the real key, a closed tab, a click on the card, a held
+      repeat, the hover's wait and a key pressed during it) and
+      `KENNEL_DEMO=peek-tab`, `peek-tab=N`. After review: a key pressed
+      while alt is held (heard by an interceptor that lives only while alt
+      is down) ends the hover's wait until alt is let go, so `alt+j alt+j`
+      with the pointer on a row never opens a card mid-typing; and with a
+      card up the peek key's action lets its key-down on to the workspace
+      (`step_on_press`), where a repeat (`is_held`) leaves the card where
+      it is. Under X11 gpui marks no key as held, so holding the key there
+      still steps at the repeat rate. After the second review: gpui says
+      the pointer left a row only while the row is drawn, so a row hidden
+      under the pointer (sidebar hidden, folder folded, tab closed) kept
+      `hovered` and alt over the pane opened its card; each frame
+      `forget_hidden_row` drops a hovered row that isn't drawn, its wait,
+      and a card it opened (test: a real mouse move onto a row, the
+      sidebar hidden, alt held 400 ms, no card). Still open: a card opened by hovering
+      can't be clicked, since moving the pointer to it leaves the rows and
+      closes it; and while a card is up the whole workspace redraws on
+      each output frame of the tab it shows. Needs a real screen: the hold and release on each
+      system (that a Mac and Windows report the modifiers let go while the
+      key repeats), the live card's redraw cost with a busy agent, the
+      alt hover beside a window manager's alt-drag on Linux, and whether
+      claude or codex use `alt+shift+v`.
 - [x] **Keyboard focus through dialogs and settings** (UI.md C6), built on
       `feature-keyboard-focus` (2026-11-19) from
       `docs/design/keyboard-focus.md`. Every tab binding goes through

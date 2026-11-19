@@ -64,6 +64,7 @@ enum Kind {
     Env,
     SetName,
     Watch,
+    Prompt,
     Usage,
     Inbox,
     Library,
@@ -111,6 +112,7 @@ impl Kind {
             Overlay::Env(_) => Kind::Env,
             Overlay::SetName(_) => Kind::SetName,
             Overlay::Watch(_) => Kind::Watch,
+            Overlay::Prompt(_) => Kind::Prompt,
             Overlay::Usage => Kind::Usage,
             Overlay::Inbox(_) => Kind::Inbox,
             Overlay::Library(_) => Kind::Library,
@@ -137,6 +139,7 @@ impl Kind {
             Kind::Env => "Environment",
             Kind::SetName => "Save as a set",
             Kind::Watch => "Watch for text",
+            Kind::Prompt => "Saved prompt",
             Kind::Usage => "Usage",
             Kind::Inbox => "Inbox",
             Kind::Library => "Library",
@@ -168,6 +171,7 @@ impl Kind {
             | Kind::Env
             | Kind::SetName
             | Kind::Watch
+            | Kind::Prompt
             | Kind::PickUp => Pace::Dialog,
             Kind::Menu | Kind::Usage => Pace::Popover,
         }
@@ -180,7 +184,9 @@ impl Kind {
             Kind::Help => (W_SHEET, 0.1),
             Kind::NewTab => (W_DIALOG, 0.18),
             Kind::Confirm => (W_DIALOG, 0.22),
-            Kind::Agent | Kind::Env | Kind::SetName | Kind::Watch => (W_DIALOG, 0.18),
+            Kind::Agent | Kind::Env | Kind::SetName | Kind::Watch | Kind::Prompt => {
+                (W_DIALOG, 0.18)
+            }
             Kind::Settings | Kind::Menu | Kind::Usage => (W_SHEET, 0.07),
             Kind::Library => (library::WIDTH, library::TOP),
             Kind::PickUp => (W_DIALOG, 0.18),
@@ -360,6 +366,7 @@ impl Workspace {
             Kind::Env => self.render_env_form(window, cx),
             Kind::SetName => self.render_set_form(window, cx),
             Kind::Watch => self.render_watch_form(window, cx),
+            Kind::Prompt => self.render_prompt_form(window, cx),
             Kind::Inbox => self.render_inbox(cx),
             Kind::Library => self.render_library(window, cx),
             Kind::PickUp => self.render_pick_up(cx),
@@ -655,6 +662,7 @@ mod tests {
             Kind::Env,
             Kind::SetName,
             Kind::Watch,
+            Kind::Prompt,
             Kind::PickUp,
         ];
         assert!(dialogs.iter().all(|k| k.pace() == Pace::Dialog));

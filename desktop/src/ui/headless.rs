@@ -51,6 +51,14 @@ impl Headless {
         self.window.draw();
     }
 
+    // Time passes on gpui's test clock, what was waiting for it runs, and
+    // a frame is drawn.
+    pub fn wait(&mut self, time: std::time::Duration) {
+        self._app.advance_clock(time);
+        self._app.run_until_parked();
+        self.window.draw();
+    }
+
     // A key, then a frame, as a person pressing it would get.
     // Down and up, since enter and space press a control as they come up.
     pub fn press(&mut self, key: &str) {
@@ -157,6 +165,7 @@ fn field_name(this: &Workspace, focused: &FocusHandle, cx: &App) -> String {
         Some(Overlay::Library(library)) if is(&library.query) => Some("field:search"),
         Some(Overlay::Switcher(switcher)) if is(&switcher.query) => Some("field:search"),
         Some(Overlay::Help) if is(&this.help_filter) => Some("field:filter"),
+        Some(Overlay::Prompt(form)) if is(&form.input) => Some("field:prompt"),
         Some(Overlay::Settings(page)) if &page.focus(cx) == focused => Some("field:filter"),
         _ => None,
     };

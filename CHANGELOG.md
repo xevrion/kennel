@@ -10,6 +10,10 @@ The first release. Everything below is new.
 
 ### Added
 
+- Shell tabs named by what runs, in testing: a shell tab you haven't named shows the command
+  running in it ("bun run dev", "cargo test", "nvim main.rs") and goes back to its folder's
+  name at the prompt. A name you gave the tab always wins. kennel reads it only after the
+  tab prints something, never while it is quiet.
 - Accounts by name, in testing: Settings › Accounts lists every Claude and Codex account
   kennel knows, with what uses it and its last usage, and adds one by name ("work" uses
   `~/.claude-work`), opening a tab where claude asks you to sign in; kennel types nothing
@@ -34,6 +38,25 @@ The first release. Everything below is new.
   screen, with clicks sent to the program, pastes wrapped, no cursor, box corners for
   letters or odd colors. The program keeps running, nothing is sent to it, and the
   scrollback stays.
+- Change counts on rows, in testing: a claude or codex tab's row ends with what is left
+  uncommitted in its folder, "+120 −30, 4 files" (new files counted whole), or a dot when
+  the sidebar is narrow, and pointing at it lists the files. It is read again when a turn
+  ends, when you switch to the tab or come back to the window, never on a timer, and says
+  "Not counted" rather than wait on a huge repository. A new symbolic link counts as one
+  line, as Git counts it, and is never followed. Settings › Tabs › "Show uncommitted
+  changes on rows" turns it off.
+- Ports per tab, in testing: a tab whose dev server listens on a port shows ":3000" on its
+  row, and a click opens `http://localhost:3000` in your browser. It works for a server in a
+  shell tab and one an agent started, leaves out the ports a system picks for language
+  servers and the like, and reads only while a tab's programs change or its agent works.
+- Peeking at a tab, in testing: hold `alt+shift` and press `v` (`alt+cmd+v` on a Mac,
+  `ctrl+shift+f8` on Windows) to see the tab you were on before in a card over the pane,
+  live, with its name and status, without leaving yours; the last key again (`v`, or `f8`
+  on Windows) goes one tab further back, from any workspace, and letting go closes it;
+  holding that key down doesn't move it on. `alt` held over a tab's row in the sidebar
+  peeks at that tab, unless a key was pressed with that `alt`, and never once the row is
+  gone from under the pointer. `enter` goes there, and so does a click on a card the key
+  opened; a sleeping tab shows its last screen.
 - The mini window, in testing: `alt+shift+m` (`ctrl+cmd+m` on a Mac, `ctrl+shift+f9` on
   Windows), the tray's "Show mini window", View › "Show or hide mini window" on a Mac or
   "Show the mini window" in Settings › Background opens a small window that lists, from every workspace, the tabs
@@ -166,6 +189,14 @@ The first release. Everything below is new.
   lines from a tab and 30 in all at most. `enter` goes to that tab with its find bar open
   on that match; a sleeping tab is searched in the last screen it kept, and a finished tab
   not at all.
+- Find in the terminal, in testing: the counter says "3 of 12", counted from the newest
+  match, and "1 of 1,000+" once a common query has more matches than it counts. Two toggles
+  in the field, "Aa" (`alt+c`, `alt+cmd+c` on a Mac, `ctrl+m` on Windows) and ".*" (`alt+r`,
+  `alt+cmd+r`, `ctrl+r`), match case and read the query as a regex; without "Aa" find ignores
+  case, capitals too. A regex that doesn't compile says "Invalid regex" instead of "No
+  matches", one too big to search says "Regex too complex", `\b` and `\B` are ASCII word
+  boundaries (so `\bERROR\b` works), and "aa" in "aaaa" is two matches, not three that
+  overlap.
 - In the picker and the library, `alt+shift+b` forks a claude session into a new tab
   (`claude --resume <id> --fork-session --session-id <new id>`), asking first when another
   terminal is probably still writing it; until claude has written the fork, waking its tab
@@ -266,6 +297,14 @@ The first release. Everything below is new.
   with "Keep watching after a match" goes on, at most once every 10 seconds. An eye after
   the tab's name says it is watched. Your own typing echoed back never counts. Watches live
   in memory only and end when the tab sleeps or its program exits.
+- Saved prompts: "run the tests and fix what fails", `/compact` or any line you send agents
+  again and again, typed into a tab from "Type a saved prompt" in its menu or with
+  `alt+shift+t` (`shift+cmd+p` on macOS, `ctrl+shift+f5` on Windows), where `1` to `9` pick
+  one at once. A prompt goes in as a paste would, bracketed when the program asked for it,
+  and waits for you to press enter, unless it is saved to press enter after it. Never into a
+  tab that is asleep, starting or waiting on your answer. Settings › Agents adds, changes and
+  deletes them; they are kept in `desktop.json`. In testing: nobody has sent one on a screen
+  yet.
 - kennel notes which claude tabs are working or waiting on you, and at the next start a tab
   whose transcript ends in the middle of a turn says so on its row ("Cut off while running
   cargo test", or "Cut off while asking to run git push" for one that was waiting on you),

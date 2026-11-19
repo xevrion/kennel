@@ -171,6 +171,10 @@ pub struct Tab {
     pub id: u64,
     pub spec: TabSpec,
     pub title: Option<String>,
+    // What a shell tab runs now, while a command has its terminal
+    // (terminal/running.rs): it names a tab you didn't name. Only while it
+    // runs.
+    pub running: Option<String>,
     pub status: Status,
     pub activity: Activity,
     // Where its activity was read when the program doesn't report it (a
@@ -266,6 +270,7 @@ impl Tab {
             id,
             spec,
             title: None,
+            running: None,
             status: Status::Sleeping,
             activity: Activity::Idle,
             source: None,
@@ -361,8 +366,11 @@ impl Tab {
         }
     }
 
+    // Yours first, then its session's title, then what its shell runs now,
+    // then its folder's.
     pub fn name(&self) -> String {
-        match self.spec.name.as_ref().or(self.title.as_ref()) {
+        let name = self.spec.name.as_ref().or(self.title.as_ref());
+        match name.or(self.running.as_ref()) {
             Some(name) => name.clone(),
             None => folder_name(&self.spec.cwd),
         }
@@ -408,6 +416,7 @@ impl Tab {
         self.recheck = None;
         self.pid = None;
         self.title_due = None;
+        self.running = None;
     }
 }
 
@@ -4352,7 +4361,7 @@ impl Kennel {
     }
 
     // Two to four tabs of the workspace on screen in a fresh layout, the
-    // first with the keys: a race's lanes, side by side (ui/race.rs).
+    // first with the keys: a race's lanes side by side (ui/race.rs).
     pub fn side_by_side(&mut self, picked: &[usize]) -> bool {
         let before = self.active;
         let shown = self.world().side_by_side(picked);
@@ -6080,6 +6089,28 @@ mod tests {
         assert_eq!(k.tabs[0].name(), "fix the parser");
         k.rename(id, "mine");
         assert_eq!(k.tabs[0].spec.name.as_deref(), Some("mine"));
+    }
+
+    #[test]
+    fn a_shell_tab_you_did_not_name_goes_by_what_runs_in_it() {
+        let mut k = kennel(&["api"]);
+        let id = k.tabs[0].id;
+        k.rename(id, "");
+        assert_eq!(k.tabs[0].name(), "api");
+        k.tabs[0].running = Some("bun run dev".into());
+        assert_eq!(k.tabs[0].name(), "bun run dev");
+        // Back at the prompt.
+        k.tabs[0].running = None;
+        assert_eq!(k.tabs[0].name(), "api");
+        // A name you gave wins, and stays when the command ends.
+        k.tabs[0].running = Some("cargo test".into());
+        k.rename(id, "server");
+        assert_eq!(k.tabs[0].name(), "server");
+        // Stopping the tab forgets what ran.
+        k.rename(id, "");
+        k.tabs[0].stop();
+        assert_eq!(k.tabs[0].running, None);
+        assert_eq!(k.tabs[0].name(), "api");
     }
 
     #[test]
