@@ -367,6 +367,20 @@ checked 2026-10-20)
 Open as of 2026-11-18, most urgent first. Each moves to "Done" with its
 commit once it lands and is tried on a real screen.
 
+- [ ] **UI consistency pass on a real screen** (S): built on
+      `ux-consistency` (2026-11-19), unit and headless tested only. Look
+      at: a long tab name in undo's sheet and a long race task (cut with
+      "…", tooltip, folder still shown); who wrote this in a narrow window
+      (the file name and `:line` stay); every sheet opening at one top, and
+      the library and who wrote this at 720 px (they were 780 and 760: do
+      enough rows still show?); the race, undo and commit footers, with the
+      main button first on Windows; library and race rows lighting under
+      the pointer; the race's lane agent buttons and "Side by side" with
+      `tab`; the library's gray "Live". Undo's timeline and a race still
+      have a fixed 420 px body rather than filling the sheet's height, and
+      the key sheet isn't fixed-height; make those fill the frame once
+      seen on a screen.
+
 - [ ] **Tab rows can't be dragged** (S, bug): on a Mac in the release build
       of 75bef98, pressing a tab row and moving the mouse only opens the
       row; nothing lifts, so no reordering, no drop on a folder, a
