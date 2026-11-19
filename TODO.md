@@ -390,15 +390,6 @@ commit once it lands and is tried on a real screen.
       `scripts/check-macos.sh clippy` on Linux for this branch. Left for
       after it: a
       `--workspace NAME` flag for `open`, only if people ask for it.
-- [ ] **The launch check's codex lookup off the UI thread** (S): when a
-      codex tab's place gives another account than it last ran on,
-      `launch::moved_from` walks `sessions/` for its rollout under that
-      account and then under every other one kennel knows. On a Mac with a
-      warm cache `codex_find_bench` measured 1 to 4 ms a walk for 2,000
-      rollouts and 61 to 76 ms for 20,000. Only that case walks; a tab on
-      the account it last ran on looks nothing up. Move it to the
-      background, or look in the day folder the id's time names first, if
-      big homes show a stall.
 - [ ] **The four fixes that failed review** (M): three are rebuilt on main
       and landed 2026-11-18: `critique-fix-0` (8 UI bugs, among them a new
       tab silently joining the focused tab's folder and account),
@@ -1724,6 +1715,28 @@ Kept from the original PRD, so new ideas stay small:
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
 ## Done
+
+- [x] **The launch check's codex lookup off the UI thread** (2026-11-19,
+      `polish-codex-lookup`). `sessions::rollout_in` looks first in the
+      three day folders a UUIDv7 id's time names (`rollout_on_its_day`:
+      the UTC day and one either side, as codex files by local day), then
+      walks. Waking a codex tab whose place gives another account than it
+      last ran on asks `launch::moved_from_with`, which leaves any whole
+      walk of a `sessions/` to its caller: `Workspace::find_rollout` runs
+      it with `background_spawn`, keeps the tab asleep meanwhile (no blank
+      start, no failure, a second wake ignored), hands the answer to
+      `Kennel::rollouts` and starts the tab again with its own task; the
+      wake takes the answers, so none goes stale. Tests: the day-folder
+      path (UTC day, a day either side, a misfiled rollout only the walk
+      finds, a v4 id), moved_from_with naming the folder to walk, and a
+      tab waiting asleep through two walks and then failing with the way
+      back. Still synchronous, with only the day-folder speedup: the
+      "Copy resume command" menu item and the account checks while
+      dragging or editing a folder (`session_dir`, `trial`), which walk
+      only for a tab already off its account. Still needs a real screen:
+      wake such a tab on a big `~/.codex` and see the window keep moving.
+      `a_codex_tab_whose_files_can_be_read_never_takes_a_rollout_by_time`
+      fails on this Mac on main too, unrelated.
 
 - [x] **Sound and the count on the app icon** rebuilt on `redo-sound-badge`
       (2026-11-18) after `feature-sound-badge` failed review. The sound goes

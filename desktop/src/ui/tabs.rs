@@ -45,8 +45,20 @@ impl Workspace {
         if self.kennel.tabs.get(index).is_some_and(Tab::holding) {
             return;
         }
+        // Waiting for a walk of codex's sessions/ already (find_rollout),
+        // which starts it once done.
+        let Some(id) = self.kennel.tabs.get(index).map(|t| t.id) else {
+            return;
+        };
+        if self.kennel.rollouts.waiting.contains(&id) {
+            return;
+        }
         // The task is taken either way, so it never reaches another tab.
         let task = self.next_task.take();
+        if let Some(unknown) = self.kennel.rollout_to_find(index, fresh) {
+            self.find_rollout(id, fresh, task, unknown, cx);
+            return;
+        }
         let Some(mut starting) = self.kennel.starting(index, fresh, task) else {
             self.drop_screen(index, cx);
             self.next_editor = None;
@@ -115,6 +127,46 @@ impl Workspace {
             self.focus_active(window, cx);
         }
         cx.notify();
+    }
+
+    // Walks the codex sessions/ folder in `unknown` for the tab's rollout off
+    // the UI thread, which takes tens of milliseconds on a big one, and then
+    // starts the tab as asked, with what it found. The tab stays asleep
+    // meanwhile: it neither starts blank under the wrong account nor fails.
+    // A tab closed or woken some other way meanwhile is left as it is.
+    fn find_rollout(
+        &mut self,
+        id: u64,
+        fresh: bool,
+        task: Option<String>,
+        unknown: launch::Unknown,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.kennel.rollouts.waiting.insert(id);
+        cx.spawn(async move |this, cx| {
+            let looked = unknown.clone();
+            let there = cx
+                .background_spawn(async move {
+                    kennel::sessions::rollout_anywhere(&looked.dir, &looked.id).is_some()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.kennel.rollouts.found(unknown, there);
+                if !this.kennel.rollouts.waiting.remove(&id) {
+                    return;
+                }
+                this.if_shown(cx, move |this, window, cx| {
+                    let Some(index) = this.kennel.index_of(id) else {
+                        return;
+                    };
+                    // Its own task, not one set meanwhile for another tab.
+                    let other = std::mem::replace(&mut this.next_task, task);
+                    this.start(index, fresh, window, cx);
+                    this.next_task = other;
+                });
+            });
+        })
+        .detach();
     }
 
     // Its copy is whole, or you started it anyway: the agent that waited

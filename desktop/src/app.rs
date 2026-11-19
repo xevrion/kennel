@@ -643,6 +643,47 @@ pub struct Kennel {
     // The tabs already said to be off their session's account, so moving
     // another tab doesn't say it of them again (Kennel::newly_off_account).
     off_account: HashSet<u64>,
+    // What walks of codex sessions/ folders found, for tabs waking, and the
+    // tabs waiting on one (Kennel::rollout_to_find).
+    pub rollouts: Rollouts,
+}
+
+// A codex tab whose place gives it another account than it last ran on
+// wakes only once kennel knows where its rollout is (launch::moved_from_with),
+// and finding that out can mean walking every day folder of a sessions/,
+// tens of milliseconds on a big one. Walks run off the UI thread
+// (find_rollout in ui/tabs.rs) and leave their answer here for the wake
+// that asked, which takes it (Kennel::launch), so nothing goes stale.
+#[derive(Default)]
+pub struct Rollouts {
+    known: HashMap<launch::Unknown, bool>,
+    // Tabs whose wake waits on a walk, which waking again doesn't repeat.
+    pub waiting: HashSet<u64>,
+}
+
+impl Rollouts {
+    pub fn found(&mut self, unknown: launch::Unknown, there: bool) {
+        self.known.insert(unknown, there);
+    }
+
+    // Whether `dir` has rollout `id`: what a walk found, or what the day
+    // folders the id names say when they have it (sessions::rollout_on_its_day,
+    // three directory reads). None when only a walk can tell.
+    fn has(&self, dir: &Path, id: &str) -> Option<bool> {
+        let unknown = launch::Unknown {
+            dir: dir.to_path_buf(),
+            id: id.to_string(),
+        };
+        if let Some(&there) = self.known.get(&unknown) {
+            return Some(there);
+        }
+        kennel::sessions::rollout_on_its_day(dir, id).map(|_| true)
+    }
+
+    // A wake took what the walks found for session `id`.
+    fn forget(&mut self, id: &str) {
+        self.known.retain(|unknown, _| unknown.id != id);
+    }
 }
 
 // What the account labels are worked out from: the folders, and what of
@@ -714,6 +755,7 @@ impl Kennel {
             earlier: HashMap::new(),
             labels: RefCell::default(),
             off_account: HashSet::new(),
+            rollouts: Rollouts::default(),
         };
         let now = Instant::now();
         let clock = SystemTime::now();
@@ -794,11 +836,46 @@ impl Kennel {
     // launch::moved_from for a tab where it sits: the account it last ran
     // on, then every other one kennel knows.
     fn moved_from(&self, spec: &TabSpec) -> Option<PathBuf> {
+        let (roots, accounts) = self.accounts_for(spec);
+        launch::moved_from(spec, &roots, &accounts)
+    }
+
+    fn accounts_for(&self, spec: &TabSpec) -> (Roots, Vec<PathBuf>) {
         let roots = self.roots(Place::of(spec)).at(&spec.cwd);
         let accounts: Vec<PathBuf> = (self.accounts().into_iter())
             .filter_map(|r| r.at(&spec.cwd).dir(spec.provider).map(Path::to_path_buf))
             .collect();
-        launch::moved_from(spec, &roots, &accounts)
+        (roots, accounts)
+    }
+
+    // moved_from as waking the tab asks it, with no walk of a codex
+    // sessions/ folder on this thread: what the walks found so far
+    // (Rollouts), or the folder still to walk.
+    fn moved_known(&self, index: usize) -> Result<Option<Moved>, launch::Unknown> {
+        let Some(tab) = self.tabs.get(index) else {
+            return Ok(None);
+        };
+        let spec = &tab.spec;
+        let (roots, accounts) = self.accounts_for(spec);
+        let rollouts = &self.rollouts;
+        let account =
+            launch::moved_from_with(spec, &roots, &accounts, |dir, id| rollouts.has(dir, id))?;
+        Ok(account.map(|account| Moved {
+            back: self.account_place(spec.provider, &spec.cwd, &account, self.space_of(index)),
+            account,
+        }))
+    }
+
+    // The codex sessions/ folder to walk before tab `index` can wake as
+    // `fresh` asks, or None when it can wake now. A fresh start resumes
+    // nothing and looks nothing up.
+    pub fn rollout_to_find(&self, index: usize, fresh: bool) -> Option<launch::Unknown> {
+        let tab = self.tabs.get(index)?;
+        let (fresh, _) = tab.starts_new(fresh, None);
+        if fresh || tab.awake() {
+            return None;
+        }
+        self.moved_known(index).err()
     }
 
     // The account folder a claude or codex tab's session is on: the one it
@@ -2410,7 +2487,15 @@ impl Kennel {
     pub fn launch(&mut self, index: usize, fresh: bool) -> Option<Launch> {
         let home = self.home.clone();
         let vars = self.vars(Place::of(&self.tabs.get(index)?.spec));
-        let moved = (!fresh).then(|| self.moved(index)).flatten();
+        // Where its rollout is isn't known yet: it waits asleep for the walk
+        // (rollout_to_find) rather than start blank or fail.
+        let moved = match fresh {
+            true => None,
+            false => self.moved_known(index).ok()?,
+        };
+        if let Some(id) = self.tabs.get(index).and_then(|t| t.spec.session.clone()) {
+            self.rollouts.forget(&id);
+        }
         let failed = moved.as_ref().map(|m| self.moved_text(index, m));
         let tab = self.tabs.get_mut(index).filter(|t| !t.awake())?;
         let cwd = tab.spec.cwd.clone();

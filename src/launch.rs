@@ -452,37 +452,65 @@ pub fn resume(
 // A fork whose own transcript isn't written yet goes by the session it
 // copies (fork_pending), which has to be under the same account.
 pub fn moved_from(spec: &TabSpec, roots: &Roots, accounts: &[PathBuf]) -> Option<PathBuf> {
-    let id = spec.session.as_deref().filter(|id| is_session_id(id))?;
+    let walk = |dir: &Path, id: &str| Some(crate::sessions::rollout_in(dir, id).is_some());
+    moved_from_with(spec, roots, accounts, walk).unwrap_or(None)
+}
+
+// A codex rollout moved_from_with has to walk a whole sessions/ folder for,
+// which it leaves to its caller: under the codex folder `dir`, by `id`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Unknown {
+    pub dir: PathBuf,
+    pub id: String,
+}
+
+// moved_from, asking `rollout` whether a codex folder has the tab's rollout.
+// It answers None when it doesn't know yet, and so does this, with the
+// folder it needs walked: the desktop app walks it off the UI thread and
+// asks again. Claude transcripts are found by name, with no walk, and are
+// always looked at here.
+pub fn moved_from_with(
+    spec: &TabSpec,
+    roots: &Roots,
+    accounts: &[PathBuf],
+    mut rollout: impl FnMut(&Path, &str) -> Option<bool>,
+) -> Result<Option<PathBuf>, Unknown> {
+    let Some(id) = spec.session.as_deref().filter(|id| is_session_id(id)) else {
+        return Ok(None);
+    };
     if spec.agent.is_some() {
-        return None;
+        return Ok(None);
     }
     let from = (spec.forked_from.as_deref()).filter(|_| spec.provider == Provider::Claude);
-    let here = roots.dir(spec.provider)?;
+    let Some(here) = roots.dir(spec.provider) else {
+        return Ok(None);
+    };
     // Still where it ran: nothing to look for, and no rollouts to walk.
     if spec
         .account
         .as_deref()
         .is_some_and(|account| platform::same_path(account, here))
     {
-        return None;
+        return Ok(None);
     }
-    let has = |dir: &Path| match spec.provider {
-        Provider::Claude => {
-            claude_transcript_in(dir, id).is_some()
-                || from.is_some_and(|from| claude_transcript_in(dir, from).is_some())
-        }
-        Provider::Codex => crate::sessions::rollout_in(dir, id).is_some(),
-        Provider::Shell => false,
+    let mut has = |dir: &Path| match spec.provider {
+        Provider::Claude => Ok(claude_transcript_in(dir, id).is_some()
+            || from.is_some_and(|from| claude_transcript_in(dir, from).is_some())),
+        Provider::Codex => rollout(dir, id).ok_or_else(|| Unknown {
+            dir: dir.to_path_buf(),
+            id: id.to_string(),
+        }),
+        Provider::Shell => Ok(false),
     };
-    if has(here) {
-        return None;
+    if has(here)? {
+        return Ok(None);
     }
-    spec.account
-        .iter()
-        .chain(accounts)
-        .filter(|dir| !platform::same_path(dir, here))
-        .find(|dir| has(dir))
-        .cloned()
+    for dir in (spec.account.iter().chain(accounts)).filter(|dir| !platform::same_path(dir, here)) {
+        if has(dir)? {
+            return Ok(Some(dir.clone()));
+        }
+    }
+    Ok(None)
 }
 
 pub fn claude_transcript(roots: &Roots, id: &str) -> Option<PathBuf> {
@@ -2243,6 +2271,41 @@ mod tests {
             codex: acme_codex.clone(),
         };
         assert_eq!(moved_from(&tab, &acme_roots, &[acme_codex]), None);
+    }
+
+    // The desktop app walks codex's sessions/ off the UI thread: until it
+    // has, moved_from_with names the folder to walk and decides nothing.
+    #[test]
+    fn a_codex_rollout_not_looked_for_yet_is_left_to_the_caller() {
+        let home = TempDir::new().unwrap();
+        let acme = TempDir::new().unwrap().path().join(".codex");
+        let here = Roots::home(home.path());
+        let mut tab = claude_tab(C);
+        tab.provider = Provider::Codex;
+        let accounts = [acme.clone()];
+        let unknown = |dir: &Path| Unknown {
+            dir: dir.to_path_buf(),
+            id: C.to_string(),
+        };
+        let none = |_: &Path, _: &str| None;
+        assert_eq!(
+            moved_from_with(&tab, &here, &accounts, none),
+            Err(unknown(&here.codex))
+        );
+        // Not under its place's account: the next one is asked about.
+        let not_here = |dir: &Path, _: &str| (dir == here.codex).then_some(false);
+        assert_eq!(
+            moved_from_with(&tab, &here, &accounts, not_here),
+            Err(unknown(&acme))
+        );
+        let there = |dir: &Path, _: &str| Some(dir == acme);
+        assert_eq!(
+            moved_from_with(&tab, &here, &accounts, there),
+            Ok(Some(acme.clone()))
+        );
+        // Claude transcripts are found by name and never left to it.
+        let tab = claude_tab(A);
+        assert_eq!(moved_from_with(&tab, &here, &accounts, none), Ok(None));
     }
 
     #[test]

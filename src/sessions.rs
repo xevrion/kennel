@@ -332,12 +332,53 @@ pub fn rollout(roots: &Roots, id: &str) -> Option<PathBuf> {
     rollout_in(&roots.codex, id)
 }
 
-// The same, under one codex folder (CODEX_HOME).
+// The same, under one codex folder (CODEX_HOME): in the folders of the
+// days its id names first (rollout_on_its_day), then anywhere.
 pub fn rollout_in(codex: &Path, id: &str) -> Option<PathBuf> {
+    rollout_on_its_day(codex, id).or_else(|| rollout_anywhere(codex, id))
+}
+
+// The whole walk of sessions/, which takes tens of milliseconds on a big
+// one (codex_find_bench): never on the UI thread for a tab that wakes.
+pub fn rollout_anywhere(codex: &Path, id: &str) -> Option<PathBuf> {
     if !launch::is_session_id(id) {
         return None;
     }
     find_rollout(&codex.join("sessions"), &format!("-{id}.jsonl"))
+}
+
+// A rollout looked for only in the day folders its id's time names. codex
+// files a rollout under sessions/YYYY/MM/DD for the local day it began, and
+// its ids are UUIDv7, whose first 48 bits are that moment in milliseconds
+// since 1970, in UTC. The local day is the UTC day or one either side of it,
+// so three folders hold it, and looking costs three directory reads where
+// the whole walk reads every day codex was used. An id of another version
+// (older codex used random ones) names no time: None.
+pub fn rollout_on_its_day(codex: &Path, id: &str) -> Option<PathBuf> {
+    if !launch::is_session_id(id) {
+        return None;
+    }
+    let suffix = format!("-{id}.jsonl");
+    let sessions = codex.join("sessions");
+    let day = id_day(id)?;
+    (day - 1..=day + 1).find_map(|day| {
+        let (year, month, date) = crate::text::civil_from_days(day);
+        let dir = sessions.join(format!("{year:04}/{month:02}/{date:02}"));
+        entries(&dir).find(|path| {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            name.starts_with("rollout-") && name.ends_with(&suffix)
+        })
+    })
+}
+
+// The UTC day, counted from 1970, a UUIDv7 id was made on.
+fn id_day(id: &str) -> Option<i64> {
+    let hex: String = id.chars().filter(|c| *c != '-').collect();
+    if hex.len() != 32 || hex.as_bytes()[12] != b'7' {
+        return None;
+    }
+    let millis = i64::from_str_radix(&hex[..12], 16).ok()?;
+    Some(millis / 86_400_000)
 }
 
 // Matches on the file name first, so finding one rollout never stats the rest.
@@ -1267,6 +1308,60 @@ mod tests {
         let mut ids: Vec<_> = found.into_iter().map(|s| s.id).collect();
         ids.sort();
         assert_eq!(ids, ["019d-bbbb", "theirs"]);
+    }
+
+    // A UUIDv7 id made at noon UTC on the day given, as codex makes them.
+    fn v7_on(year: i64, month: i64, day: i64) -> String {
+        let millis = (crate::text::days_from_civil(year, month, day) * 86_400 + 43_200) * 1000;
+        format!(
+            "{:08x}-{:04x}-7abc-8def-0123456789ab",
+            millis >> 16,
+            millis & 0xffff
+        )
+    }
+
+    fn file_rollout(codex: &Path, day: &str, id: &str) -> PathBuf {
+        let dir = codex.join("sessions").join(day);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("rollout-2026-01-02T12-00-00-{id}.jsonl"));
+        fs::write(&path, codex_meta(id) + "\n").unwrap();
+        path
+    }
+
+    // The day folders the id's time names are looked in alone, and before
+    // the whole walk: the UTC day and one either side, as codex files a
+    // rollout by the local day.
+    #[test]
+    fn a_rollout_is_found_in_the_day_folder_its_id_names() {
+        let home = tempfile::tempdir().unwrap();
+        let codex = home.path().join(".codex");
+        let id = v7_on(2026, 1, 2);
+        assert_eq!(id_day(&id), Some(crate::text::days_from_civil(2026, 1, 2)));
+        let path = file_rollout(&codex, "2026/01/02", &id);
+        assert_eq!(rollout_on_its_day(&codex, &id), Some(path.clone()));
+        assert_eq!(rollout_in(&codex, &id), Some(path));
+        // Filed on the local day before or after, west or east of UTC.
+        for (day, id) in [
+            ("2026/02/28", v7_on(2026, 3, 1)),
+            ("2026/06/11", v7_on(2026, 6, 10)),
+        ] {
+            let path = file_rollout(&codex, day, &id);
+            assert_eq!(rollout_on_its_day(&codex, &id), Some(path));
+        }
+        // Somewhere its time doesn't name (a clock that was wrong, a copied
+        // folder): only the whole walk finds it.
+        let id = v7_on(2025, 6, 1);
+        let path = file_rollout(&codex, "2024/01/01", &id);
+        assert_eq!(rollout_on_its_day(&codex, &id), None);
+        assert_eq!(rollout_anywhere(&codex, &id), Some(path.clone()));
+        assert_eq!(rollout_in(&codex, &id), Some(path));
+        // An older codex's random id names no day at all.
+        let old = "0aaaaaaa-0000-4000-8000-00000000000a";
+        let path = file_rollout(&codex, "2026/01/02", old);
+        assert_eq!(id_day(old), None);
+        assert_eq!(rollout_on_its_day(&codex, old), None);
+        assert_eq!(rollout_in(&codex, old), Some(path));
+        assert_eq!(rollout_on_its_day(&codex, &v7_on(2026, 5, 5)), None);
     }
 
     #[test]
