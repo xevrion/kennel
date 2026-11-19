@@ -1727,7 +1727,13 @@ Kept from the original PRD, so new ideas stay small:
       card up the peek key's action lets its key-down on to the workspace
       (`step_on_press`), where a repeat (`is_held`) leaves the card where
       it is. Under X11 gpui marks no key as held, so holding the key there
-      still steps at the repeat rate. Still open: a card opened by hovering
+      still steps at the repeat rate. After the second review: gpui says
+      the pointer left a row only while the row is drawn, so a row hidden
+      under the pointer (sidebar hidden, folder folded, tab closed) kept
+      `hovered` and alt over the pane opened its card; each frame
+      `forget_hidden_row` drops a hovered row that isn't drawn, its wait,
+      and a card it opened (test: a real mouse move onto a row, the
+      sidebar hidden, alt held 400 ms, no card). Still open: a card opened by hovering
       can't be clicked, since moving the pointer to it leaves the rows and
       closes it; and while a card is up the whole workspace redraws on
       each output frame of the tab it shows. Needs a real screen: the hold and release on each

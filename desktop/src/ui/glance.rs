@@ -391,6 +391,26 @@ impl Workspace {
         }
     }
 
+    // gpui says the pointer left a row only while the row is still drawn,
+    // so a row that goes with the pointer on it (the sidebar hidden, its
+    // folder folded, the tab closed) never says so, and alt held over the
+    // pane would show its tab. Forgotten here, at each frame, with the wait
+    // and any card it opened.
+    pub(super) fn forget_hidden_row(&mut self, sidebar_drawn: bool, cx: &mut Context<Self>) {
+        let Some(id) = self.glancing.hovered else {
+            return;
+        };
+        let k = &self.kennel;
+        if sidebar_drawn && k.index_of(id).is_some_and(|i| !k.hidden(i)) {
+            return;
+        }
+        self.glancing.hovered = None;
+        self.glancing.wait = None;
+        if (self.glancing.card.as_ref()).is_some_and(|c| c.by == By::Hover) {
+            self.close_glance(cx);
+        }
+    }
+
     fn wait_to_glance(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let waiting = self.glancing.wait.as_ref().is_some_and(|(w, _)| *w == id);
         if waiting
@@ -906,6 +926,54 @@ mod tests {
         modifiers(&mut h, Modifiers::alt());
         h.wait(Duration::from_millis(400));
         assert_eq!(open(&mut h), Some(other));
+    }
+
+    // The middle of tab `id`'s row, where the sidebar drew it.
+    fn row_of(h: &mut Headless, id: u64) -> gpui_kit::Point<gpui_kit::Pixels> {
+        h.read(|this, _, _| {
+            let list = this.sidebar.list.get().expect("the sidebar is drawn");
+            let index = this.kennel.index_of(id).unwrap();
+            let rows = this.rows();
+            let row = (rows.iter())
+                .find(|p| p.row == super::super::sidebar::Row::Tab(index))
+                .expect("the tab has a row");
+            point(
+                list.origin.x + list.size.width / 2.,
+                list.origin.y + row.top + row.height / 2.,
+            )
+        })
+    }
+
+    #[test]
+    fn a_row_hidden_under_the_pointer_shows_nothing_with_alt_held() {
+        let mut h = Headless::new();
+        // The sidebar comes and goes at once, as with reduced motion.
+        h.window.update(|this, _, _| this.motion.software = true);
+        let (api, _) = two_tabs(&mut h);
+        in_front(&mut h);
+        let at = row_of(&mut h, api);
+        h.window.simulate_mouse_move(at);
+        h.window.draw();
+        assert_eq!(h.read(|this, _, _| this.glancing.hovered), Some(api));
+        // The sidebar hidden from the keyboard, the pointer still where the
+        // row was: alt held over the pane shows nothing.
+        h.window.update(|this, _, cx| this.set_sidebar(false, cx));
+        h.wait(Duration::ZERO);
+        modifiers(&mut h, Modifiers::alt());
+        h.wait(Duration::from_millis(400));
+        assert_eq!(open(&mut h), None);
+        modifiers(&mut h, Modifiers::none());
+        // Nor does it when the row goes while alt is held and the card up.
+        h.window.update(|this, _, cx| this.set_sidebar(true, cx));
+        h.wait(Duration::ZERO);
+        let at = row_of(&mut h, api) + point(px(1.), px(0.));
+        h.window.simulate_mouse_move(at);
+        modifiers(&mut h, Modifiers::alt());
+        h.wait(Duration::from_millis(400));
+        assert_eq!(open(&mut h), Some(api));
+        h.window.update(|this, _, cx| this.set_sidebar(false, cx));
+        h.wait(Duration::ZERO);
+        assert_eq!(open(&mut h), None);
     }
 
     #[test]

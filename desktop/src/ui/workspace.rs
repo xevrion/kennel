@@ -1245,6 +1245,7 @@ impl Render for Workspace {
             SidebarMode::Docked => px(self.sidebar.width) + hairline(),
             _ => px(0.),
         };
+        self.forget_hidden_row(drawn != SidebarMode::Hidden, cx);
         let glance = self.render_glance(glance_left, window, cx);
         let root = self.watch_lessons(root, window, cx);
         let content = self
