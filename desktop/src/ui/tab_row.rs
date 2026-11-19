@@ -10,7 +10,7 @@ use gpui_kit::*;
 use kennel::folders::AccountLabel;
 use kennel::git::Head;
 use kennel::paths::tilde;
-use kennel::text::{fit, short_path};
+use kennel::text::{columns, fit, short_path};
 
 use super::controls::{
     TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, accent_bar, action_tooltip, badge, bare_input,
@@ -423,7 +423,7 @@ impl Workspace {
         let account = self.kennel.tab_account(tab).filter(|a| !a.own);
         let account_chars = account
             .as_ref()
-            .map_or(0, |a| a.name.chars().count().min(ACCOUNT_CHARS));
+            .map_or(0, |a| columns(&a.name).min(ACCOUNT_CHARS));
         let account = account.filter(|_| line_chars >= account_chars + BRANCH_EXTRA + MIN_PATH);
         let line_chars = match account {
             Some(_) => line_chars - account_chars - BRANCH_EXTRA,
@@ -455,7 +455,7 @@ impl Workspace {
             let usual = matches!(place.head, Head::Branch(_)) && USUAL.contains(&label);
             (place.worktree.is_some() || !usual).then_some(label)
         });
-        let branch_len = branch.map_or(0, |b| b.chars().count());
+        let branch_len = branch.map_or(0, columns);
         let (branch_chars, path_chars) = split_line(line_chars, branch_len);
         let branch = branch.map(|name| {
             div()
@@ -1015,8 +1015,21 @@ pub(super) fn rename_input(
 
 #[cfg(test)]
 mod tests {
-    use super::{name_clipped, split_line};
+    use super::{ACCOUNT_CHARS, name_clipped, split_line};
     use crate::ui::style::px;
+    use kennel::text::{columns, fit};
+
+    // The row's budget for an account or a branch is in the columns fit
+    // cuts in: a 6 character Japanese account takes 12 and comes back whole.
+    #[test]
+    fn a_cjk_account_or_branch_is_budgeted_in_columns() {
+        let name = "日本語のタブ";
+        let budget = columns(name).min(ACCOUNT_CHARS);
+        assert_eq!(budget, 12);
+        assert_eq!(fit(name, budget), name);
+        let (branch, _) = split_line(40, columns("機能/ログイン"));
+        assert_eq!(fit("機能/ログイン", branch), "機能/ログイン");
+    }
 
     // A row 100 px wide holds about 14 latin letters at 13 px but only 7
     // CJK ones, drawn twice as wide: an 8 character Japanese name is cut

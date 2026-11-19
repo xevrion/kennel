@@ -909,3 +909,6 @@ The first release. Everything below is new.
   dragging its edge while docked stops at that point.
 - An empty list's title quotes at most 32 columns of what you typed, so a pasted error or
   path no longer spills its title out of the palette.
+- Workspace names in the sidebar's strip, the account in the pane's header and the account
+  and branch on a tab's row are measured as wide as they draw, so Chinese, Japanese or
+  Korean names no longer overflow the strip or get cut short with room to spare.

@@ -12,6 +12,12 @@ pub fn takes_no_room(c: char) -> bool {
     c.width() == Some(0)
 }
 
+// The columns `text` takes in a monospace grid: a CJK character or an emoji
+// takes two. The unit `fit` cuts in, so a budget counted with it agrees.
+pub fn columns(text: &str) -> usize {
+    text.width()
+}
+
 pub fn fit(text: &str, width: usize) -> String {
     if text.width() <= width {
         return text.to_string();
@@ -910,6 +916,15 @@ pub fn clean_copy(text: &str, dedent: bool, first: FirstLine) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_characters_take_two_columns_as_fit_counts_them() {
+        assert_eq!(columns("abcdef"), 6);
+        assert_eq!(columns("日本語のタブ"), 12);
+        // A budget counted in columns keeps the whole name.
+        assert_eq!(fit("日本語のタブ", columns("日本語のタブ")), "日本語のタブ");
+        assert_eq!(fit("日本語のタブ", 6), "日本…");
+    }
 
     const WHOLE: FirstLine = FirstLine {
         column: 0,

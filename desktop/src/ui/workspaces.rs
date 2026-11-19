@@ -22,7 +22,7 @@ use super::sets::{Naming, SetForm};
 use super::sidebar::DragTab;
 use super::style::px;
 use super::style::{H_LIST_ROW, H_SEGMENTED, INSET_X, R_SM, S2, S4, S6, S8, S10, S16, Type};
-use super::style::{ICON_SM, TypeExt, design};
+use super::style::{ICON_SM, TypeExt, design, text_width};
 use super::theme::{self, Tokens, UI_12};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{
@@ -286,7 +286,7 @@ fn strip_fits(names: &[(&str, bool)], width: f32) -> bool {
         .iter()
         .map(|&(name, account)| {
             let mark = if account { ICON_SM + S4 } else { 0. };
-            UI_12 * name.chars().count() as f32 + 2. * S10 + DOT + S6 + mark
+            text_width(name, UI_12) + 2. * S10 + DOT + S6 + mark
         })
         .sum::<f32>()
         + S2 * names.len().saturating_sub(1) as f32;
@@ -1322,6 +1322,11 @@ mod tests {
         // The person mark of a workspace on another account takes room too.
         let room = 2. * STRIP_X + 2. * S2 + 2. * (UI_12 * 7. + 2. * S10 + DOT + S6) + S2;
         assert!(strip_fits(&plain(&["Personal", "Company"]), room + UI_12));
+        // CJK names as many characters long draw twice as wide.
+        assert!(!strip_fits(
+            &plain(&["個人の仕事の場所", "会社の仕事場"]),
+            room + UI_12
+        ));
         assert!(!strip_fits(
             &[("Personal", false), ("Company", true)],
             room + UI_12

@@ -5,7 +5,7 @@ use gpui_kit::component::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
-use kennel::text::fit;
+use kennel::text::{columns, fit};
 
 use super::cards::{CARD as CARD_W, WELCOME_HEIGHT, card_height, missing_program};
 use super::controls::{
@@ -826,9 +826,9 @@ fn tab_heading(
         .map_or(px(0.), |m| px(MONO_12) * m.len() as f32 + px(S8));
     // The account stays whole: it says which plan the tab spends.
     let account = account.map(|(name, tip)| (fit(&name, ACCOUNT_CHARS), tip));
-    let account_width = account.as_ref().map_or(px(0.), |(name, _)| {
-        px(MONO_11 * name.chars().count() as f32 + 2. * S6 + S8)
-    });
+    let account_width = account
+        .as_ref()
+        .map_or(px(0.), |(name, _)| px(account_width(name)));
     let name_width = name_width + account_width;
     // In a narrow pane the note gives way too, after the path.
     let note_room = room - name_width - px(S8) - says_width - memory_width - px(S8);
@@ -1048,9 +1048,20 @@ fn name_width(name: &str) -> f32 {
     text_width(name, UI_13).min(NAME_MAX)
 }
 
+// The header's account chip, in design px: its name in the monospace
+// columns `fit` cut it to, its padding and the gap after it.
+fn account_width(name: &str) -> f32 {
+    MONO_11 * columns(name) as f32 + 2. * S6 + S8
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{NAME_MAX, UI_13, name_width};
+    use super::{NAME_MAX, UI_13, account_width, name_width};
+
+    #[test]
+    fn a_cjk_account_takes_the_room_it_is_drawn_in() {
+        assert_eq!(account_width("日本語"), account_width("abcdef"));
+    }
 
     #[test]
     fn a_cjk_tab_name_takes_the_room_it_is_drawn_in() {
