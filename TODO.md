@@ -858,11 +858,14 @@ commit once it lands and is tried on a real screen.
       (confirm, new tab, pick up, environment, add agent), and that in the
       confirm left and shift+tab move the ring onto the left button and
       right and tab onto the right one.
-- [ ] Keyboard focus through dialogs and settings (UI.md C6) isn't built:
-      dialogs and settings have their own `tab` handling (actions.rs binds
-      `tab` in the overlay and the confirm dialog), so moving it onto GPUI
-      tab stops and `focus_visible` rings needs a design for how the two
-      meet, and a real screen to try it on.
+- [ ] Keyboard focus through dialogs and settings (UI.md C6): designed in
+      `docs/design/keyboard-focus.md` (one `tab_key` that says who may take
+      `tab`: a held question, the three fields that complete, then GPUI's
+      tab stops in a `tab_group` per surface). To build, in its order:
+      `tab_key`, tab groups, focus back to the control that opened a nested
+      dialog, the confirm's default answer by its face with the ring only
+      for the keys, names for fields, surfaces and lists. Then a real
+      screen with a keyboard only, and a screen reader, on each system.
 - [ ] Build and check on Linux for Windows (`desktop/packaging/windows/build.sh
       clippy`), then on a Windows 11 PC (not built or seen yet): the
       window's edge in the theme's border color (DWMWA_BORDER_COLOR, from
