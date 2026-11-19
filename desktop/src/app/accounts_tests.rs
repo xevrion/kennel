@@ -1103,3 +1103,91 @@ fn a_workspaces_tab_read_without_its_workspaces_account_fails_rather_than_starts
         "{message}"
     );
 }
+
+// A codex id as codex makes them (UUIDv7): its first 48 bits are when it
+// was made, here noon UTC on 2026-01-02, which names the day folder its
+// rollout is filed in.
+const V7: &str = "019b7e94-3200-7abc-8def-0123456789ab";
+
+fn rollout(codex: &Path, day: &str, id: &str) {
+    let dir = codex.join("sessions").join(day);
+    fs::create_dir_all(&dir).unwrap();
+    let meta = format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"/p"}}}}"#);
+    fs::write(
+        dir.join(format!("rollout-2026-01-02T12-00-00-{id}.jsonl")),
+        meta + "\n",
+    )
+    .unwrap();
+}
+
+fn codex(k: &mut Kennel, cwd: &Path, id: &str, account: Option<PathBuf>) -> usize {
+    let mut s = spec("c", cwd);
+    s.provider = Provider::Codex;
+    s.session = Some(id.into());
+    s.account = account;
+    k.insert(s, None)
+}
+
+#[test]
+fn the_v7_test_id_names_its_day() {
+    let millis = i64::from_str_radix(&V7.replace('-', "")[..12], 16).unwrap();
+    let day = kennel::text::days_from_civil(2026, 1, 2);
+    assert_eq!(millis, (day * 86_400 + 43_200) * 1000);
+}
+
+// Waking a codex tab moved off its account walks whole sessions/ folders,
+// off the UI thread (find_rollout in ui/tabs.rs). Until each walk is in,
+// launch starts nothing and fails nothing: the tab stays asleep, on no
+// account, as it was.
+#[test]
+fn a_codex_tab_waits_asleep_for_the_walk_and_then_fails_with_the_way_back() {
+    let mut w = world();
+    let cwd = w.cwd.clone();
+    let old = w.home.join(".codex-old");
+    // Filed under a day its id doesn't name, so only a walk finds it.
+    rollout(&old, "2024/05/05", V7);
+    w.k.switch_workspace(0);
+    let folder = w.k.new_folder("old");
+    w.k.set_folder_env(&folder, env(&[("CODEX_HOME", "~/.codex-old")]));
+    let index = codex(&mut w.k, &cwd, V7, Some(old.clone()));
+    let id = w.k.tabs[index].id;
+    let here = w.home.join(".codex");
+    let first = w.k.rollout_to_find(index, false).unwrap();
+    assert_eq!(first.dir, here);
+    assert_eq!(first.id, V7);
+    // A fresh start resumes nothing, so it looks nothing up.
+    assert_eq!(w.k.rollout_to_find(index, true), None);
+    for _ in 0..2 {
+        assert!(w.k.launch(index, false).is_none());
+        let tab = w.k.by_id(id).unwrap();
+        assert!(matches!(tab.status, Status::Sleeping));
+        assert!(tab.moved.is_none() && !tab.awake());
+        assert_eq!(tab.spec.account, Some(old.clone()));
+        // What the walk finds, as find_rollout hands it over.
+        let unknown = w.k.rollout_to_find(index, false).unwrap();
+        let there = kennel::sessions::rollout_anywhere(&unknown.dir, &unknown.id).is_some();
+        assert_eq!(there, unknown.dir == old);
+        w.k.rollouts.found(unknown, there);
+    }
+    assert_eq!(w.k.rollout_to_find(index, false), None);
+    assert!(w.k.launch(index, false).is_none());
+    assert!(failed(&w.k, id).unwrap().contains("~/.codex-old"));
+    let moved = w.k.by_id(id).unwrap().moved.clone().unwrap();
+    assert_eq!(moved.account, old);
+    assert_eq!(moved.back.and_then(|b| b.folder), Some(folder));
+    // The wake took what the walks found: the next one walks again.
+    assert!(w.k.rollout_to_find(index, false).is_some());
+}
+
+// A rollout in the day folder its id names is found with no walk: the tab
+// wakes at once.
+#[test]
+fn a_codex_rollout_on_its_day_wakes_the_tab_with_no_walk() {
+    let mut w = world();
+    let cwd = w.cwd.clone();
+    w.k.switch_workspace(0);
+    rollout(&w.home.join(".codex"), "2026/01/02", V7);
+    let index = codex(&mut w.k, &cwd, V7, Some(w.home.join(".codex-old")));
+    assert_eq!(w.k.rollout_to_find(index, false), None);
+    assert_eq!(w.k.launch(index, false).unwrap().args, ["resume", V7]);
+}
