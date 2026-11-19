@@ -515,6 +515,10 @@ pub enum KeepFailed {
     // a file: git would do it without a word, and a failed keep's reset
     // could then delete it. Nothing was kept.
     Overwrites(String),
+    // The uncommitted changes rename a file to this name, changing only its
+    // case, which git apply can't do on a disk that ignores case. Committed,
+    // the rename keeps. The commits picked before were taken back.
+    CaseRenamed(String),
     // The lane merged other work in, and picking its own commits wouldn't
     // bring what the merge did; nothing was kept.
     Merged,
@@ -629,7 +633,11 @@ fn keep_marked(
         files = patch_files(&patch);
         let applied = apply(home, &patch, true).and_then(|()| apply(home, &patch, false));
         if let Err(said) = applied {
-            return Err(put_back(home, before_sha, KeepFailed::Refused(said)));
+            let why = match case_renamed(&patch) {
+                Some(name) => KeepFailed::CaseRenamed(name),
+                None => KeepFailed::Refused(said),
+            };
+            return Err(put_back(home, before_sha, why));
         }
     }
     Ok((picks.len(), files))
@@ -716,19 +724,23 @@ fn listed(out: &[u8]) -> Result<Vec<String>, String> {
 // track (git refuses to write over an untracked file only when it adds it,
 // and over an ignored one never), or, where home has a folder, the first
 // untracked or ignored file in it, which making that path a file would
-// delete.
+// delete. Each is looked up as home's disk spells it, so a lane that only
+// changes a name's case, on a disk that ignores case, meets the file home
+// tracks under the old spelling.
 fn endangered(home: &Path, names: &[String]) -> Result<Option<String>, String> {
+    let mut listings = BTreeMap::new();
     let mut there: Vec<String> = Vec::new();
     for name in names {
-        if fs::symlink_metadata(home.join(name)).is_ok_and(|m| m.is_dir()) {
-            if let Some(file) = untracked_in(home, name)? {
+        let Some(found) = on_disk(home, name, &mut listings) else {
+            continue;
+        };
+        if fs::symlink_metadata(home.join(&found)).is_ok_and(|m| m.is_dir()) {
+            if let Some(file) = untracked_in(home, &found)? {
                 return Ok(Some(file));
             }
             continue;
         }
-        if let Some(found) = on_disk(home, name)
-            && !there.contains(&found)
-        {
+        if !there.contains(&found) {
             there.push(found);
         }
     }
@@ -771,18 +783,96 @@ fn untracked_in(home: &Path, folder: &str) -> Result<Option<String>, String> {
 }
 
 // `name` (a path from the checkout's top, with /) if home has something
-// there, else the first folder on its way that is a file or a link.
-fn on_disk(home: &Path, name: &str) -> Option<String> {
+// there, else the first folder on its way that is a file or a link, spelled
+// as home's disk has it. `listings` keeps the folders read so far.
+fn on_disk(
+    home: &Path,
+    name: &str,
+    listings: &mut BTreeMap<String, Vec<String>>,
+) -> Option<String> {
     let parts: Vec<&str> = name.split('/').collect();
-    for end in 1..parts.len() {
-        let folder = parts[..end].join("/");
-        if fs::symlink_metadata(home.join(&folder)).is_ok_and(|m| !m.is_dir()) {
-            return Some(folder);
+    let mut at = String::new();
+    for (i, part) in parts.iter().enumerate() {
+        let path = joined(&at, part);
+        let meta = fs::symlink_metadata(home.join(&path)).ok()?;
+        let spelled = spelled(home, &at, part, listings);
+        at = joined(&at, &spelled);
+        if i + 1 < parts.len() && !meta.is_dir() {
+            return Some(at);
         }
     }
-    fs::symlink_metadata(home.join(name))
-        .is_ok()
-        .then(|| name.to_string())
+    Some(at)
+}
+
+fn joined(folder: &str, name: &str) -> String {
+    match folder {
+        "" => name.to_string(),
+        _ => format!("{folder}/{name}"),
+    }
+}
+
+// `part`, which home's `folder` has, as the folder's listing spells it.
+// Only a disk that ignores case finds a name the listing spells another
+// way: on one that doesn't, the listing has `part` exactly, and that is
+// always the answer. A name the listing has in no case (one the disk
+// changed in another way) stays as it is.
+fn spelled(
+    home: &Path,
+    folder: &str,
+    part: &str,
+    listings: &mut BTreeMap<String, Vec<String>>,
+) -> String {
+    let listing = listings.entry(folder.to_string()).or_insert_with(|| {
+        fs::read_dir(home.join(folder))
+            .map(|list| {
+                list.flatten()
+                    .filter_map(|e| e.file_name().into_string().ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    });
+    if listing.iter().any(|n| n == part) {
+        return part.to_string();
+    }
+    let lower = part.to_lowercase();
+    let mut alike = listing.iter().filter(|n| n.to_lowercase() == lower);
+    match (alike.next(), alike.next()) {
+        (Some(only), None) => only.clone(),
+        _ => part.to_string(),
+    }
+}
+
+// The name a file is renamed to in `patch` when the patch deletes a file
+// and adds one whose name differs from it only in case. git apply can't
+// do that on a disk that ignores case: the new name is "already there".
+fn case_renamed(patch: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(patch);
+    let mut added: Vec<&str> = Vec::new();
+    let mut deleted: Vec<&str> = Vec::new();
+    let mut file = None;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("diff --git a/") {
+            // "a/NAME b/NAME": the same name twice, as renames are off.
+            let half = (rest.len().saturating_sub(3)) / 2;
+            file = rest
+                .get(..half)
+                .filter(|name| rest.get(half..) == Some(&format!(" b/{name}")[..]));
+        } else if let Some(name) = file {
+            if line.starts_with("new file mode ") {
+                added.push(name);
+            } else if line.starts_with("deleted file mode ") {
+                deleted.push(name);
+            }
+        }
+    }
+    added
+        .into_iter()
+        .find(|new| {
+            deleted
+                .iter()
+                .any(|old| old != new && old.to_lowercase() == new.to_lowercase())
+        })
+        .map(str::to_string)
 }
 
 // Whether the lane merged anything in since the base that home doesn't
@@ -842,7 +932,7 @@ fn stopped_on(home: &Path) -> Option<String> {
 // paths it touches, deletes too. Read through an index of kennel's own, so
 // the lane's index and files stay as they are.
 fn uncommitted_patch(lane: &Path) -> Result<(Vec<u8>, Vec<u8>), String> {
-    let scratch = tempfile_path(lane)?;
+    let (scratch, git_dir) = tempfile_path(lane)?;
     let index = scratch.join("index");
     let with_index = |args: &[&str]| -> Result<Vec<u8>, String> {
         let mut git = git::git(lane);
@@ -850,7 +940,14 @@ fn uncommitted_patch(lane: &Path) -> Result<(Vec<u8>, Vec<u8>), String> {
         output(git)
     };
     let result = (|| {
-        with_index(&["read-tree", "HEAD"])?;
+        // From a copy of the lane's own index, so a rename the lane staged
+        // that changes only a name's case stays one: on a disk that ignores
+        // case, `add -A` from HEAD's files would find the old name still
+        // there and drop it.
+        let own = git_dir.join("index");
+        if fs::copy(&own, &index).is_err() {
+            with_index(&["read-tree", "HEAD"])?;
+        }
         with_index(&["add", "-A", "--", "."])?;
         let patch = with_index(&["diff", "--cached", "--binary", "--no-renames", "HEAD"])?;
         let names = with_index(&[
@@ -867,14 +964,15 @@ fn uncommitted_patch(lane: &Path) -> Result<(Vec<u8>, Vec<u8>), String> {
     result
 }
 
-// A folder of kennel's own inside the lane's git folder, for the index.
-fn tempfile_path(lane: &Path) -> Result<PathBuf, String> {
+// A folder of kennel's own inside the lane's git folder, for the index,
+// and that git folder.
+fn tempfile_path(lane: &Path) -> Result<(PathBuf, PathBuf), String> {
     let checkout = Checkout::find(lane).ok_or("That lane isn't a Git checkout any more")?;
     let dir = checkout
         .git_dir
         .join(format!("kennel-race-{}", uuid::Uuid::new_v4().simple()));
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir)
+    Ok((dir, checkout.git_dir))
 }
 
 // How many files a patch touches.

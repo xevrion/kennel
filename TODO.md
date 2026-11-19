@@ -1762,7 +1762,11 @@ Kept from the original PRD, so new ideas stay small:
       change a file home has stopped tracking and now ignores, uncommitted
       changes that would edit or delete such a file refused with the picked
       commit taken back, a lane that turns a folder into a file refused
-      while home has ignored or untracked files in it, committed or not, a lane whose folder git
+      while home has ignored or untracked files in it, committed or not, a
+      rename that changes only case (kept when committed; uncommitted,
+      refused in its own words on a disk that ignores case and kept on one
+      that doesn't; run on this Mac's disk and on a case-sensitive APFS
+      image through `KENNEL_CASE_BLIND`), a lane whose folder git
       can't make leaving no branch, tidy never removing work, a sh
       stand-in agent that edits, commits and exits, and a property test of
       random lanes and keeps, 200 cases run once); desktop/src/race.rs

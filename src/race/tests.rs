@@ -41,7 +41,15 @@ impl Repo {
     // A clone with a few files committed on main, and its own identity so
     // commits and cherry-picks never need the user's. None without git.
     fn new() -> Option<Repo> {
-        let tmp = tempfile::tempdir().unwrap();
+        Repo::new_in(None)
+    }
+
+    // The same, in a folder of `top` when there is one.
+    fn new_in(top: Option<&Path>) -> Option<Repo> {
+        let tmp = match top {
+            Some(top) => tempfile::tempdir_in(top).unwrap(),
+            None => tempfile::tempdir().unwrap(),
+        };
         // The real path: git reports one, and a Mac's temporary folder is
         // under a link.
         let root = crate::platform::canonical(tmp.path());
@@ -705,6 +713,143 @@ fn a_keep_never_deletes_untracked_files_in_a_folder_the_lane_makes_a_file() {
     let kept = keep(&repo.home, "r", &base, &committed, ALL).unwrap();
     assert_eq!(kept.commits, 1);
     assert_eq!(fs::read(repo.home.join("foo")).unwrap(), b"now a file\n");
+}
+
+// Whether `dir`'s disk finds a file by a name in another case, as a Mac's
+// and a Windows PC's do.
+fn ignores_case(dir: &Path) -> bool {
+    let probe = dir.join("case-probe");
+    fs::write(&probe, "").unwrap();
+    let blind = fs::symlink_metadata(dir.join("CASE-PROBE")).is_ok();
+    fs::remove_file(&probe).unwrap();
+    blind
+}
+
+// The names in `dir` as its disk spells them.
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+// A home that tracks Readme.md and Docs/a, and a lane off it.
+fn case_repo(top: Option<&Path>) -> Option<(Repo, String, Lane)> {
+    let repo = Repo::new_in(top)?;
+    fs::create_dir(repo.home.join("Docs")).unwrap();
+    fs::write(repo.home.join("Docs/a"), "doc\n").unwrap();
+    fs::write(repo.home.join("Readme.md"), "read me\n").unwrap();
+    repo.commit(&repo.home, "docs");
+    let base = head_commit(&repo.home).unwrap();
+    let lane = repo.lane("case");
+    make(&repo.home, &base, &pairs(std::slice::from_ref(&lane))).unwrap();
+    Some((repo, base, lane))
+}
+
+// A lane that renames a file or a folder only in its case. On a disk that
+// ignores case, home's Readme.md is found by the name README.md too, and
+// must count as the tracked file it is, not as one of yours git would write
+// over. Runs on the disk the temporary folder is on, and in
+// KENNEL_CASE_BLIND's folder when that is set (see AGENTS.md), so Linux
+// can test the other kind of disk too.
+#[test]
+fn a_rename_that_changes_only_case_keeps_or_says_why_not() {
+    let top = std::env::var_os("KENNEL_CASE_BLIND").map(PathBuf::from);
+    let top = top.as_deref();
+
+    // Committed: the cherry-pick renames both, whatever the disk.
+    let Some((repo, base, lane)) = case_repo(top) else {
+        return;
+    };
+    let blind = ignores_case(&repo.home);
+    git_ok(&lane.path, &["mv", "Readme.md", "README.md"]);
+    git_ok(&lane.path, &["mv", "Docs", "tmp"]);
+    git_ok(&lane.path, &["mv", "tmp", "docs"]);
+    repo.commit(&lane.path, "case only");
+    let kept = keep(&repo.home, "r", &base, &lane, ALL).unwrap();
+    assert_eq!(kept.commits, 1);
+    let tracked = sh_git(&repo.home, &["ls-files"]).unwrap();
+    assert!(tracked.contains("README.md\n") && tracked.contains("docs/a\n"));
+    assert!(!tracked.contains("Readme.md") && !tracked.contains("Docs/"));
+    let names = names_in(&repo.home);
+    assert!(names.contains(&"README.md".to_string()), "{names:?}");
+    assert!(names.contains(&"docs".to_string()), "{names:?}");
+    assert_eq!(sh_git(&repo.home, &["status", "--porcelain"]).unwrap(), "");
+
+    // Uncommitted: git apply can't rename only the case on a disk that
+    // ignores it, so the keep says so and nothing changes; elsewhere it
+    // keeps. Either way the rename is never dropped without a word.
+    let Some((repo, base, lane)) = case_repo(top) else {
+        return;
+    };
+    fs::write(lane.path.join("new.txt"), "picked\n").unwrap();
+    repo.commit(&lane.path, "picked");
+    git_ok(&lane.path, &["mv", "Readme.md", "README.md"]);
+    let before = picture(&repo.home);
+    match keep(&repo.home, "r", &base, &lane, ALL) {
+        Err(KeepFailed::CaseRenamed(file)) if blind => {
+            assert_eq!(file, "README.md");
+            assert_eq!(picture(&repo.home), before);
+            let mark = Race::before_ref("r");
+            assert!(sh_git(&repo.home, &["rev-parse", "--verify", "-q", &mark]).is_none());
+        }
+        Ok(kept) if !blind => {
+            assert_eq!((kept.commits, kept.files), (1, 2));
+            let names = names_in(&repo.home);
+            assert!(names.contains(&"README.md".to_string()), "{names:?}");
+            assert!(!names.contains(&"Readme.md".to_string()), "{names:?}");
+        }
+        other => panic!("blind {blind}: {other:?}"),
+    }
+    // The lane's own index and files are as they were.
+    let staged = sh_git(&lane.path, &["status", "--porcelain"]).unwrap();
+    assert!(staged.contains("README.md"), "{staged}");
+
+    // A file of yours home doesn't track still counts, by its own name:
+    // on a disk that ignores case the lane's NOTES.md would be written
+    // over your notes.md.
+    let Some((repo, base, lane)) = case_repo(top) else {
+        return;
+    };
+    fs::write(lane.path.join("NOTES.md"), "lane\n").unwrap();
+    repo.commit(&lane.path, "notes");
+    fs::write(repo.home.join("notes.md"), "MY PRECIOUS\n").unwrap();
+    let before = picture(&repo.home);
+    match keep(&repo.home, "r", &base, &lane, ALL) {
+        Err(KeepFailed::Overwrites(file)) if blind => {
+            assert_eq!(file, "notes.md");
+            assert_eq!(picture(&repo.home), before);
+        }
+        Ok(kept) if !blind => assert_eq!(kept.commits, 1),
+        other => panic!("blind {blind}: {other:?}"),
+    }
+    assert_eq!(
+        fs::read(repo.home.join("notes.md")).unwrap(),
+        b"MY PRECIOUS\n"
+    );
+}
+
+#[test]
+fn a_case_only_rename_is_found_in_a_patch() {
+    let patch = b"diff --git a/Readme.md b/Readme.md\n\
+deleted file mode 100644\n\
+index 1111111..0000000\n\
+diff --git a/README.md b/README.md\n\
+new file mode 100644\n\
+index 0000000..1111111\n\
+diff --git a/b.txt b/b.txt\n\
+deleted file mode 100644\n\
+diff --git a/c.txt b/c.txt\n\
+new file mode 100644\n";
+    assert_eq!(case_renamed(patch).as_deref(), Some("README.md"));
+    let plain = b"diff --git a/b.txt b/b.txt\n\
+deleted file mode 100644\n\
+diff --git a/c.txt b/c.txt\n\
+new file mode 100644\n";
+    assert_eq!(case_renamed(plain), None);
 }
 
 #[test]

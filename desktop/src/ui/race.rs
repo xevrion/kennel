@@ -418,6 +418,9 @@ pub fn keep_failed_words(failed: &KeepFailed, at: &str, branch: &str) -> String 
         KeepFailed::Overwrites(file) => format!(
             "Keeping it would write over or delete {file}, which your checkout has without tracking it. Move yours away first. {UNCHANGED}"
         ),
+        KeepFailed::CaseRenamed(file) => format!(
+            "Its uncommitted changes rename a file to {file}, changing only its case, which Git can't carry over on this disk. Commit that in {branch} and keep again. {UNCHANGED}"
+        ),
         KeepFailed::Merged => format!(
             "It merged other work in, which picking its commits can't bring. Merge {branch} yourself. {UNCHANGED}"
         ),
@@ -2497,6 +2500,19 @@ mod tests {
         let over = keep_failed_words(&KeepFailed::Overwrites(".env".into()), "~/api", "race/x");
         assert!(over.contains(".env") && over.ends_with("Nothing in your checkout changed."));
         assert!(keep_failed_words(&KeepFailed::AlreadyKept, "~/api", "race/x").contains("kept"));
+        let case = keep_failed_words(
+            &KeepFailed::CaseRenamed("README.md".into()),
+            "~/api",
+            "race/x",
+        );
+        assert!(
+            case.contains("README.md") && case.contains("race/x"),
+            "{case}"
+        );
+        assert!(
+            case.ends_with(unchanged) && !case.contains("without tracking"),
+            "{case}"
+        );
         // Git wouldn't take kennel's commits back: never "nothing changed".
         let stuck = KeepFailed::NotPutBack {
             why: Box::new(KeepFailed::Refused("a.txt: patch does not apply".into())),
