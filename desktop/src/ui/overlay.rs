@@ -12,8 +12,8 @@ use super::fx::Presence;
 use super::library;
 use super::style::px;
 use super::style::{
-    H_SEARCH, H_SHEET, INSET_X, QUICK, QUICK_FROM, RISE_DIALOG, S6, S8, S10, S16, Type, TypeExt,
-    W_DIALOG, W_PALETTE, W_SHEET,
+    H_FOOTER, H_SEARCH, H_SHEET, INSET_X, QUICK, QUICK_FROM, RISE_DIALOG, S6, S8, S10, S16, Type,
+    TypeExt, W_DIALOG, W_PALETTE, W_SHEET,
 };
 use super::theme::{self, Tokens};
 use super::timeline;
@@ -49,7 +49,6 @@ pub(super) const MARK_GAP: f32 = S10;
 // = 6 + 12 + 14 + 10.
 pub(super) const SEARCH_X: f32 = S16;
 const SEARCH_ICON: f32 = 16.;
-const FOOTER: f32 = 36.;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -527,30 +526,35 @@ pub(super) fn palette_footer(
     t: &Tokens,
 ) -> Div {
     let count: SharedString = count.into();
+    let tally = div()
+        .flex()
+        .items_baseline()
+        .whitespace_nowrap()
+        .typ(Type::Small)
+        .text_color(t.text_muted)
+        .children(digit_runs(&count).into_iter().map(|(run, digits)| {
+            div()
+                .flex_none()
+                .when(digits, |el| el.typ(Type::Mono))
+                .child(run)
+        }));
+    palette_footer_with(tally, hints, t)
+}
+
+// The same with a tally made of parts, like the inbox's.
+pub(super) fn palette_footer_with(
+    tally: Div,
+    hints: impl IntoIterator<Item = AnyElement>,
+    t: &Tokens,
+) -> Div {
     div().flex_none().child(divider(false, t)).child(
         div()
             .flex()
             .items_center()
             .gap(px(S16))
-            .h(px(FOOTER))
+            .h(px(H_FOOTER))
             .px(px(ROW_X))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_baseline()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .children(digit_runs(&count).into_iter().map(|(run, digits)| {
-                        div()
-                            .flex_none()
-                            .when(digits, |el| el.typ(Type::Mono))
-                            .child(run)
-                    })),
-            )
+            .child(tally.flex_1().min_w_0().overflow_hidden())
             .children(hints),
     )
 }

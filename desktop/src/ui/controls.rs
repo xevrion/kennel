@@ -11,10 +11,10 @@ use gpui_kit::*;
 use super::fx::{self, Laid, Rect, SlideKey};
 use super::style::px;
 use super::style::{
-    H_BUTTON, H_BUTTON_MD, H_ICON_BUTTON, H_INPUT, H_KEYCAP, H_SEARCH, H_SECTION, H_SEGMENT,
-    H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_XS, R_LG, R_MD, R_SEGMENT, R_SM, R_XS, S2, S4, S6,
-    S8, S10, S12, S16, SWITCH_H, SWITCH_KNOB, SWITCH_PRESS, SWITCH_W, Type, TypeExt, W_EMPTY_LINE,
-    design, hairline,
+    H_BUTTON, H_BUTTON_MD, H_FOOTER_ACTIONS, H_ICON_BUTTON, H_INPUT, H_KEYCAP, H_SEARCH, H_SECTION,
+    H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_XS, R_LG, R_MD, R_SEGMENT, R_SM, R_XS,
+    S2, S4, S6, S8, S10, S12, S16, SWITCH_H, SWITCH_KNOB, SWITCH_PRESS, SWITCH_W, Type, TypeExt,
+    W_EMPTY_LINE, design, hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::theme::{self, Elevation, Tokens};
@@ -640,6 +640,41 @@ fn sheet_title(title: impl Into<SharedString>, t: &Tokens) -> Div {
         .typ(Type::Title)
         .text_color(t.text_primary)
         .child(title)
+}
+
+// The bottom of a sheet with buttons: a line or hints on the left that
+// take the room, and the buttons on the right, passed with the main one
+// last. Where the system puts the main button first
+// (platform::window::PRIMARY_FIRST) they are drawn the other way round, as
+// in a dialog, and `tab` follows them as drawn.
+pub fn sheet_footer(lead: impl IntoElement, buttons: Vec<AnyElement>) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S16))
+        .h(px(H_FOOTER_ACTIONS))
+        .px(px(S16))
+        .child(div().flex_1().min_w_0().child(lead))
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(S8))
+                .children(button_order(
+                    buttons,
+                    crate::platform::window::PRIMARY_FIRST,
+                )),
+        )
+}
+
+// Buttons given with the main one last, in the order they are drawn.
+fn button_order<T>(mut buttons: Vec<T>, primary_first: bool) -> Vec<T> {
+    if primary_first {
+        buttons.reverse();
+    }
+    buttons
 }
 
 // "You are here", shared by every list: a 3 x 16 bar, centered on the row.
@@ -1400,8 +1435,15 @@ pub fn step_button(
 
 #[cfg(test)]
 mod tests {
-    use super::{key_joiner, middle, split_keys, start, title_cut};
+    use super::{button_order, key_joiner, middle, split_keys, start, title_cut};
     use crate::ui::style::px;
+
+    #[test]
+    fn a_sheet_footers_main_button_goes_where_the_system_puts_it() {
+        assert_eq!(button_order(vec!["Back", "Keep"], false), ["Back", "Keep"]);
+        assert_eq!(button_order(vec!["Back", "Keep"], true), ["Keep", "Back"]);
+        assert_eq!(button_order(vec!["Copy"], true), ["Copy"]);
+    }
 
     #[test]
     fn a_long_sheet_title_is_cut_and_a_short_one_is_not() {

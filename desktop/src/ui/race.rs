@@ -20,15 +20,15 @@ use kennel::{facts, receipt, turn};
 
 use super::controls::{
     Kind, Size, button_sized, checkbox, divider, empty_state, hint, icon, key_button, ringed,
-    sheet_header_named, start,
+    sheet_footer, sheet_header_named, start,
 };
 use super::marks;
 use super::new_tab::NewTab;
 use super::overlay::modal_width;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_MENU_ITEM, H_ROW, ICON_LG, ICON_SM, R_SM, R_XS, S2, S4, S6, S8, S12, S16, Type,
-    TypeExt, W_SHEET,
+    H_BUTTON_MD, H_FOOTER_ACTIONS, H_MENU_ITEM, H_ROW, ICON_LG, ICON_SM, R_SM, R_XS, S2, S4, S6,
+    S8, S12, S16, Type, TypeExt, W_SHEET,
 };
 use super::theme::{self, Tokens, mono};
 use super::toasts::{Act, Note};
@@ -41,7 +41,6 @@ pub const TOP: f32 = 0.08;
 const ICON: &str = assets::GIT_BRANCH;
 const BODY_H: f32 = 420.;
 const LIST_W: f32 = 320.;
-const FOOTER: f32 = 52.;
 // The most of a diff the pane draws, in lines.
 const DIFF_LINES: usize = 2000;
 
@@ -1004,16 +1003,12 @@ impl Workspace {
             .child(hint("up+down", "Move", t))
             .child(hint("enter", "Files", t))
             .when(record.kept.is_none(), |el| el.child(hint("k", "Keep", t)));
-        let footer = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(S12))
-            .h(px(FOOTER))
-            .px(px(S16))
-            .child(div().flex_1().min_w_0().child(hints))
-            .children(tidy)
-            .child(copy);
+        let buttons = tidy
+            .map(IntoElement::into_any_element)
+            .into_iter()
+            .chain([copy.into_any_element()])
+            .collect();
+        let footer = sheet_footer(hints, buttons);
         div()
             .flex()
             .flex_col()
@@ -1128,22 +1123,13 @@ impl Workspace {
                 }
             },
         ));
-        let footer = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(S12))
-            .h(px(FOOTER))
-            .px(px(S16))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child(changes_line(&facts.changes)),
-            )
-            .child(back);
+        let footer = sheet_footer(
+            div()
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child(changes_line(&facts.changes)),
+            vec![back.into_any_element()],
+        );
         div()
             .flex()
             .flex_col()
@@ -1282,16 +1268,10 @@ impl Workspace {
                 }
             }),
         );
-        let footer = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_end()
-            .gap(px(S8))
-            .h(px(FOOTER))
-            .px(px(S16))
-            .child(back)
-            .child(keep);
+        let footer = sheet_footer(
+            div(),
+            vec![back.into_any_element(), keep.into_any_element()],
+        );
         div()
             .flex()
             .flex_col()
@@ -1394,17 +1374,10 @@ impl Workspace {
                 .text_color(t.text_secondary)
                 .child(line.clone())
         });
-        let footer = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_end()
-            .gap(px(S8))
-            .h(px(FOOTER))
-            .px(px(S16))
-            .child(div().flex_1().child(hint("space", "Tick", t)))
-            .child(back)
-            .child(go);
+        let footer = sheet_footer(
+            hint("space", "Tick", t),
+            vec![back.into_any_element(), go.into_any_element()],
+        );
         let promise = "Their tabs close and their transcripts stay. Git refuses a worktree with changes, and kennel never forces it";
         div()
             .flex()
@@ -2311,7 +2284,7 @@ fn centered(content: impl IntoElement) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .h(px(BODY_H + FOOTER))
+        .h(px(BODY_H + H_FOOTER_ACTIONS))
         .child(content)
 }
 

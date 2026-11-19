@@ -121,6 +121,10 @@ pub const H_SECTION: f32 = 28.;
 pub const H_ROW: f32 = 32.;
 pub const H_PANE_HEADER: f32 = 40.;
 pub const H_TOAST: f32 = 44.;
+// The bottom of a palette or list sheet with its key hints, and the taller
+// one of a sheet whose footer holds buttons.
+pub const H_FOOTER: f32 = 36.;
+pub const H_FOOTER_ACTIONS: f32 = 52.;
 // The most a question shows of quoted text, a tab's task, before it scrolls.
 pub const H_QUOTED: f32 = 160.;
 // One day's bar in the library's usage view: its track's height and

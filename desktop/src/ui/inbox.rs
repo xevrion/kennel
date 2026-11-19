@@ -9,11 +9,11 @@ use super::controls::{
     icon_button_tinted, ringed, section_label, sheet_header, tooltip,
 };
 use super::marks::{self, Shape};
-use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty};
+use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty, palette_footer_with};
 use super::sidebar::DEFAULT_WIDTH;
 use super::style::px;
 use super::style::{H_ICON_BUTTON, H_LIST_ROW, H_SECTION, INSET_X, R_SM, S2, S4, S8};
-use super::style::{ICON, ICON_SM, S6, S16, Type, TypeExt};
+use super::style::{ICON, ICON_SM, S6, Type, TypeExt};
 use super::theme::{self, MONO_11, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{MarkAllRead, ShowInbox};
@@ -27,7 +27,6 @@ const MAX_ROWS: f32 = 10.;
 // The age column at a row's right end, wide enough for "1h 5m".
 const AGE: f32 = 48.;
 // The palettes' footer height (overlay.rs).
-const FOOTER: f32 = 36.;
 // The sidebar's header fits the new count, up to "99+", from its default
 // width on; narrower, a dot on the icon says there is news.
 const COUNT_FROM: f32 = DEFAULT_WIDTH;
@@ -291,7 +290,7 @@ impl Workspace {
             .min_h_0()
             .child(header)
             .child(body)
-            .child(footer(tally, hints, &t))
+            .child(palette_footer_with(tally, hints, &t))
             .into_any_element()
     }
 
@@ -545,21 +544,6 @@ fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
         row = row.child(part);
     }
     row
-}
-
-// overlay.rs's palette_footer with a tally made of parts instead of one
-// string. Folds back into it once that takes an element (ux-spec PA3).
-fn footer(tally: Div, hints: impl IntoIterator<Item = AnyElement>, t: &Tokens) -> Div {
-    div().flex_none().child(divider(false, t)).child(
-        div()
-            .flex()
-            .items_center()
-            .gap(px(S16))
-            .h(px(FOOTER))
-            .px(px(ROW_X))
-            .child(tally.flex_1().min_w_0().overflow_hidden())
-            .children(hints),
-    )
 }
 
 // The same vocabulary as the sidebar: the waiting ring, the exit crosses,

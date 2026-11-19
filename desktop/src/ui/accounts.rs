@@ -15,15 +15,14 @@ use kennel::text::fit;
 
 use super::controls::{accent_bar, divider, hint, icon, sheet_header};
 use super::forms::{EnvFor, EnvForm};
-use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X};
+use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_footer_with};
 use super::style::px;
-use super::style::{H_LIST_ROW, ICON_SM, INSET_X, R_SM, S8, S16, Type, TypeExt};
+use super::style::{H_LIST_ROW, ICON_SM, INSET_X, R_SM, S8, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::app::{AccountChange, Confirm, Keep, KeepIn, Kennel, Pick, Shift};
 
 const ROW: f32 = H_LIST_ROW;
-const FOOTER: f32 = 36.;
 
 // The account list: kennel's own, every other account kennel knows, the
 // one in use marked, and "Another account…" last.
@@ -760,25 +759,14 @@ impl Workspace {
                         .children(rows),
                 ),
             )
-            .child(
-                div().flex_none().child(divider(false, &t)).child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(S16))
-                        .h(px(FOOTER))
-                        .px(px(ROW_X))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .typ(Type::Small)
-                                .text_color(t.text_muted)
-                                .child("New tabs here run on the one you pick"),
-                        )
-                        .children(hints),
-                ),
-            )
+            .child(palette_footer_with(
+                div()
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child("New tabs here run on the one you pick"),
+                hints,
+                &t,
+            ))
             .into_any_element()
     }
 

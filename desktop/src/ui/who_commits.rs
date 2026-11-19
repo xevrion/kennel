@@ -16,15 +16,13 @@ use kennel::commits::{self, Plan, Problem, Tangle};
 use kennel::edits::Progress;
 use kennel::paths::tilde;
 
-use super::controls::{Kind, checkbox, divider, empty_state, key_button, ringed};
+use super::controls::{Kind, checkbox, divider, empty_state, key_button, ringed, sheet_footer};
 use super::marks;
 use super::style::px;
 use super::style::{ICON_SM, R_SM, R_XS, S2, S4, S6, S8, S12, S16, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::{Overlay, Workspace};
 use crate::commits as cli;
-
-const FOOTER: f32 = 52.;
 
 pub struct Commits {
     folder: PathBuf,
@@ -261,16 +259,11 @@ impl Workspace {
                     .child("Nothing is pushed, and your files stay as they are"),
             },
         };
-        let footer = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(S8))
-            .h(px(FOOTER))
-            .px(px(S16))
-            .child(div().flex_1().min_w_0().child(note))
-            .child(back)
-            .children(action);
+        let buttons = [back.into_any_element()]
+            .into_iter()
+            .chain(action.map(IntoElement::into_any_element))
+            .collect();
+        let footer = sheet_footer(note, buttons);
         div()
             .flex()
             .flex_col()

@@ -879,3 +879,6 @@ The first release. Everything below is new.
 - Who wrote this and the library shorten a long path from its start, as the picker and the
   pane header do, so a file's name and line number and a session's last folder stay in view,
   with the whole path in a tooltip.
+- On Windows, the race, undo and commit sheets put their main button first in the footer,
+  as every dialog does there. The footers of all three now share one height, padding and
+  spacing between buttons.

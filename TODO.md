@@ -845,7 +845,9 @@ commit once it lands and is tried on a real screen.
       restore point's ring with no line showing through it at rest, under
       the pointer and while pressed, and the signed counts in green and red
       in every theme. On Windows, that a dialog's main button comes first
-      (confirm, new tab, pick up, environment, add agent), and that in the
+      (confirm, new tab, pick up, environment, add agent, and the sheet
+      footers: a race's keep and remove, undo's restore and its preview,
+      the commits from who wrote this), and that in the
       confirm left and shift+tab move the ring onto the left button and
       right and tab onto the right one.
 - [ ] Build and check on Linux for Windows (`desktop/packaging/windows/build.sh
