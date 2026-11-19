@@ -375,6 +375,28 @@ commit once it lands and is tried on a real screen.
 - [ ] **The key sheet on a real screen** (S): its right column ran off the
       sheet with its keys cut off; 75bef98 lets both columns shrink. Look at
       it again in a window as wide as the sheet's limit and in a narrow one.
+- [ ] **Accounts by name on a real screen** (S): built on
+      `feature-accounts-ux` from docs/design/accounts-ux.md, unit tested on a
+      Mac only. Look, dark and light, at Settings › Accounts (rows, "New
+      tabs", the buttons, "Found on this computer", the add and rename form),
+      the welcome's "kennel found 2 more Claude accounts" card, the account
+      submenu from the pane badge, the row's account, the tab menu and
+      `switch-account`, the new tab dialog's account "Change", "Run new tabs
+      on work?", the low-account toasts, and the switcher's "Add account…"
+      row. Check with a real claude that a brief held for an unsigned account
+      is typed once the agent is ready after `/login`, and with a real codex
+      that it starts on the empty `CODEX_HOME` kennel makes. KENNEL_DEMO:
+      `accounts`, `account-add=NAME`, `account-add-form=NAME`,
+      `account-default=NAME`, `account-pick=NAME`, `account-menu`,
+      `accounts-found`. Owner's call still open: whether making that one
+      empty codex folder is fine, and the keys `alt+shift+l`,
+      `ctrl+shift+f4`, `alt+cmd+l`. Not built from the design: an account
+      list in place of "Change" stepping in the new tab dialog, the found
+      card's name fields (names are edited in Settings), "Use for a
+      workspace…" for any workspace (the row's button does the one on
+      screen), a pane line for signing in (a toast says it), the offer in the
+      inbox entry, the folder environment dialog's "Account name" editing an
+      added account's entry, and race lanes on added accounts.
 - [ ] **Workspace accounts on a real screen** (S): built in 2152f37 and unit
       tested only. Look, in a dark and a light theme, at the switcher's
       row ("3 tabs · work" with the person mark) and its account button,
@@ -1468,8 +1490,8 @@ before it is built.
       environment dialog (`folders::account_label`). Unit tests for the
       names and old `tabs.json` files, on a Mac. Left: a look at the row,
       header and dialog on the real screen, dark and light, on every system.
-- [ ] **Pick the account per tab** (M): Start one tab on your work account
-      without moving it to another folder.
+- [x] **Pick the account per tab** (M): folded into "Accounts by name"
+      under Done (`chosen_account`, docs/design/accounts-ux.md).
 - [ ] **Branch a worktree from any ref** (S): Start a worktree from
       origin/main or any branch, not only what the folder has checked out.
 - [ ] **Worktree cleanup view** (M): See every worktree with its size, state
@@ -1709,6 +1731,19 @@ Kept from the original PRD, so new ideas stay small:
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
 ## Done
+
+- [x] **Accounts by name** (2026-11-19, `feature-accounts-ux`): accounts
+      and `default_account` in desktop.json (kennel::accounts, lenient, kept
+      as written by `unread`), a tab's own `chosen_account` in tabs.json
+      (folders::Place carries it, so every reader of a tab's account sees it),
+      names from added accounts and the prefix rule, Settings › Accounts with
+      finding folders by name, adding (codex's one empty folder), renaming,
+      removing, new tabs' account with its question, the account submenu and
+      `switch-account`, "Continue in…" onto added accounts in the session's
+      folder, the brief held until an unsigned account is ready, the offers
+      at 80%, at a limit stop and on the brake's toast, the new tab dialog's
+      "Change", and the first run's card. What needs a real screen is under
+      "Accounts by name on a real screen".
 
 - [x] **Keyboard focus through dialogs and settings** (UI.md C6), built on
       `feature-keyboard-focus` (2026-11-19) from

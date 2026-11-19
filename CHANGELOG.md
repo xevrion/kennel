@@ -10,6 +10,20 @@ The first release. Everything below is new.
 
 ### Added
 
+- Accounts by name, in testing: Settings › Accounts lists every Claude and Codex account
+  kennel knows, with what uses it and its last usage, and adds one by name ("work" uses
+  `~/.claude-work`), opening a tab where claude asks you to sign in; kennel types nothing
+  and never reads the login. It finds `~/.claude-*` and `~/.codex-*` folders that have held
+  sessions by their names alone, and a first run offers them once. "Use for new tabs" picks
+  the account tabs run on when nothing else sets one, asking first as a workspace's account
+  does. A tab can run on an account of its own from the new tab dialog's "Change" or its
+  account menu (its badge, its row's account, "Account" in its menu, `alt+shift+l`,
+  `ctrl+shift+f4` on Windows, `alt+cmd+l` on a Mac), which also continues its session on
+  another account or opens a new tab there. The notice at 80% of a window, a tab stopped at
+  its limit and the brake offer to continue on another account with both windows under 50%;
+  nothing switches by itself. A kennel from before this forgets a tab's own account when it
+  saves; such a tab then stops at launch with where its session is instead of starting
+  empty.
 - The mini window, in testing: `alt+shift+m` (`ctrl+cmd+m` on a Mac, `ctrl+shift+f9` on
   Windows), the tray's "Show mini window", View › "Show or hide mini window" on a Mac or
   "Show the mini window" in Settings › Background opens a small window that lists, from every workspace, the tabs
