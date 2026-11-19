@@ -3,10 +3,18 @@
 
 use gpui_kit::*;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows_sys::Win32::Foundation::HWND;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
     DwmSetWindowAttribute,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CallWindowProcW, GWL_EXSTYLE, GWL_STYLE, GWLP_WNDPROC, GetWindowLongPtrW, MA_NOACTIVATE,
+    PostMessageW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WM_APP, WM_MOUSEACTIVATE, WNDPROC, WS_CAPTION,
+    WS_EX_NOACTIVATE, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
 
 use crate::platform::TitleBar;
@@ -26,6 +34,108 @@ pub fn window_options(place: crate::placement::Place) -> WindowOptions {
             ..Default::default()
         }),
         ..Default::default()
+    }
+}
+
+// The mini window (ui/mini.rs): a pop-up, which GPUI makes a topmost tool
+// window, above other apps' windows and without a taskbar button, shown
+// without taking the keys. No title bar options: with them GPUI leaves the
+// caption Windows gives a pop-up of its style, a bare one above kennel's
+// header that the window's height doesn't count; `set_window_title` names
+// it instead. `keep_up` sees that clicks don't take the keys either.
+pub fn mini_options(place: crate::placement::Place) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(place.bounds),
+        display_id: place.display,
+        titlebar: None,
+        focus: false,
+        kind: WindowKind::PopUp,
+        is_resizable: false,
+        is_minimizable: false,
+        ..Default::default()
+    }
+}
+
+// Topmost already, but GPUI answers every click on a window that isn't
+// active with "activate", so a drag of the header or a press of its x would
+// pull the keys from the app you are typing in. So the mini window's
+// messages pass through `mini_procedure` first, which answers "don't", and
+// it gets WS_EX_NOACTIVATE, which keeps a drag by the header from
+// activating it too. Its style also loses the caption Windows gives a
+// window of GPUI's pop-up style (0, an overlapped one), so its client area
+// is all of it. The frame is redrawn from the message loop, since doing it
+// now would resize the window inside GPUI's open_window.
+pub fn keep_up(window: &Window) {
+    let Some(hwnd) = handle(window) else {
+        return;
+    };
+    // SAFETY: the handle is this live window's, on the thread that owns it.
+    // GWLP_WNDPROC is read before it is replaced, and every GPUI window
+    // has the same procedure, so the one kept is right for any of them.
+    unsafe {
+        let procedure: Procedure = mini_procedure;
+        let ours = procedure as usize as isize;
+        let previous = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
+        if previous != ours {
+            PREVIOUS.store(previous as usize, Ordering::Relaxed);
+            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ours);
+        }
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+        SetWindowLongPtrW(hwnd, GWL_STYLE, mini_style(style) as isize);
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex_style | WS_EX_NOACTIVATE) as isize);
+        PostMessageW(hwnd, REFRAME, 0, 0);
+    }
+}
+
+// Only a Mac has a Dock click to answer.
+pub fn reopen_always() {}
+
+type Procedure = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
+
+// GPUI's window procedure, which the mini window's hands the rest to.
+static PREVIOUS: AtomicUsize = AtomicUsize::new(0);
+
+// kennel's own message to the mini window: redraw your frame. WM_APP's
+// range is the app's; GPUI's own are WM_USER ones.
+const REFRAME: u32 = WM_APP + 0x6b6e;
+
+// The window's style without a caption, its menu or a sizing edge: a
+// pop-up, drawn only by kennel.
+fn mini_style(style: u32) -> u32 {
+    (style & !(WS_CAPTION | WS_SYSMENU | WS_THICKFRAME)) | WS_POPUP
+}
+
+// What the mini window answers before GPUI sees a message, if anything: a
+// click activates nothing, but still reaches GPUI as a click.
+fn mini_answer(msg: u32) -> Option<LRESULT> {
+    (msg == WM_MOUSEACTIVATE).then_some(MA_NOACTIVATE as LRESULT)
+}
+
+unsafe extern "system" fn mini_procedure(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if let Some(answer) = mini_answer(msg) {
+        return answer;
+    }
+    // SAFETY: called by Windows for this live window on its own thread.
+    // PREVIOUS was stored before this procedure was set, and is a WNDPROC.
+    unsafe {
+        if msg == REFRAME {
+            let flags = SWP_FRAMECHANGED
+                | SWP_NOMOVE
+                | SWP_NOSIZE
+                | SWP_NOZORDER
+                | SWP_NOOWNERZORDER
+                | SWP_NOACTIVATE;
+            SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, flags);
+            return 0;
+        }
+        let previous: WNDPROC = std::mem::transmute(PREVIOUS.load(Ordering::Relaxed));
+        CallWindowProcW(previous, hwnd, msg, wparam, lparam)
     }
 }
 
@@ -125,4 +235,34 @@ pub(super) fn handle(window: &Window) -> Option<HWND> {
         return None;
     };
     Some(handle.hwnd.get() as HWND)
+}
+
+#[cfg(test)]
+mod tests {
+    // Not super::*: that brings in GPUI's own test attribute.
+    use super::{
+        LRESULT, MA_NOACTIVATE, REFRAME, WM_APP, WM_MOUSEACTIVATE, WS_CAPTION, WS_POPUP,
+        WS_SYSMENU, mini_answer, mini_style,
+    };
+
+    // A click on the mini window reaches GPUI but takes no keys.
+    #[test]
+    fn a_click_activates_nothing_and_everything_else_goes_to_gpui() {
+        assert_eq!(
+            mini_answer(WM_MOUSEACTIVATE),
+            Some(MA_NOACTIVATE as LRESULT)
+        );
+        assert_eq!(mini_answer(REFRAME), None);
+    }
+
+    // GPUI's pop-up style, 0, gets a caption from Windows; the mini window's
+    // has none, and keeps whatever else it had.
+    #[test]
+    fn the_style_loses_its_caption() {
+        let visible = 0x1000_0000;
+        let style = mini_style(WS_CAPTION | WS_SYSMENU | visible);
+        assert_eq!(style, WS_POPUP | visible);
+        assert_eq!(style & WS_CAPTION, 0);
+        assert!((WM_APP..0xC000).contains(&REFRAME));
+    }
 }

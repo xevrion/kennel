@@ -95,6 +95,9 @@ pub struct TrayModel {
     // Whether any tab is idle in the background, so "sleep idle tabs" may
     // have something to do.
     pub sleepable: bool,
+    // Whether the mini window (ui/mini.rs) is up, so the item says what
+    // picking it does.
+    pub mini: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -116,6 +119,8 @@ pub enum TrayCommand {
     // The window, with the plan usage popover open.
     Usage,
     SleepIdle,
+    // Show or hide the mini window.
+    Mini,
     Quit,
     // Not picked by anyone: whether something on the bus hosts the icon,
     // said when that changes, so kennel can name other ways to quit.
@@ -134,6 +139,7 @@ impl TrayCommand {
             TrayCommand::NewTab => "new-tab".into(),
             TrayCommand::Usage => "usage".into(),
             TrayCommand::SleepIdle => "sleep-idle".into(),
+            TrayCommand::Mini => "mini".into(),
             TrayCommand::Quit => "quit".into(),
             // Never on a menu.
             TrayCommand::Hosted(_) => String::new(),
@@ -147,6 +153,7 @@ impl TrayCommand {
             "new-tab" => TrayCommand::NewTab,
             "usage" => TrayCommand::Usage,
             "sleep-idle" => TrayCommand::SleepIdle,
+            "mini" => TrayCommand::Mini,
             "quit" => TrayCommand::Quit,
             _ => TrayCommand::ShowTab(id.strip_prefix("tab-")?.parse().ok()?),
         })
@@ -215,6 +222,12 @@ impl TrayModel {
         entries.push(Entry::Separator);
         entries.push(item("New tab…", Some(TrayCommand::NewTab)));
         entries.push(item("Plan usage", Some(TrayCommand::Usage)));
+        let mini = if self.mini {
+            "Hide mini window"
+        } else {
+            "Show mini window"
+        };
+        entries.push(item(mini, Some(TrayCommand::Mini)));
         let sleep = self.sleepable.then_some(TrayCommand::SleepIdle);
         entries.push(item("Sleep idle tabs", sleep));
         entries.push(Entry::Separator);
@@ -304,6 +317,7 @@ mod tests {
                 "--",
                 "New tab…",
                 "Plan usage",
+                "Show mini window",
                 "(Sleep idle tabs)",
                 "--",
                 "Quit kennel"
@@ -311,6 +325,15 @@ mod tests {
         );
         assert!(!model.wants_you());
         assert_eq!(model.tooltip(), "No tabs awake");
+        // With the mini window up, the same item takes it down.
+        let up = TrayModel {
+            mini: true,
+            ..TrayModel::default()
+        };
+        assert!(up.entries().contains(&Entry::Item(
+            "Hide mini window".into(),
+            Some(TrayCommand::Mini)
+        )));
     }
 
     #[test]
@@ -320,6 +343,7 @@ mod tests {
             finished: rows(&[7, 8]),
             awake: 4,
             sleepable: true,
+            mini: false,
         };
         assert_eq!(
             labels(&model),
@@ -334,6 +358,7 @@ mod tests {
                 "--",
                 "New tab…",
                 "Plan usage",
+                "Show mini window",
                 "Sleep idle tabs",
                 "--",
                 "Quit kennel…"
@@ -355,6 +380,7 @@ mod tests {
             finished: rows(&[5, 6, 7]),
             awake: 7,
             sleepable: false,
+            mini: false,
         };
         // Four waiting rows leave room for one finished one.
         assert_eq!(
@@ -407,6 +433,7 @@ mod tests {
             TrayCommand::NewTab,
             TrayCommand::Usage,
             TrayCommand::SleepIdle,
+            TrayCommand::Mini,
             TrayCommand::Quit,
         ];
         for command in commands {
@@ -424,6 +451,7 @@ mod tests {
             finished: rows(&[3]),
             awake: 3,
             sleepable: true,
+            mini: true,
         };
         let mut ids: Vec<String> = model
             .entries()

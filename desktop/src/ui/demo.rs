@@ -1192,6 +1192,11 @@ impl Workspace {
             }
             // inbox opens it as alt+i does; inbox-read marks everything read
             // (r), inbox-go goes to the selected event's tab (enter).
+            // mini shows or hides the mini window, as its key does.
+            "mini" => {
+                let this = cx.entity();
+                cx.defer(move |cx| Workspace::toggle_mini(&this, cx));
+            }
             "inbox" => self.open_inbox(window, cx),
             "inbox-read" => self.mark_all_read(&crate::actions::MarkAllRead, window, cx),
             "inbox-go" => {

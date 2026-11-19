@@ -450,9 +450,8 @@ commit once it lands and is tried on a real screen.
       codex on a screen, with the setting and the toast (`critique-fix-3`).
       The Linux `open_files` build is in the "Codex tabs that can't tell"
       item below. Also `scripts/check.sh --all` on Linux for these commits.
-- [ ] **Not built yet**: a mini window (a small always-on-top list of tabs
-      and what they wait on). Race the agents is built (see Done) and needs
-      a real screen.
+- [ ] **Not built yet**: nothing from this list. Race the agents is built
+      (see Done) and needs a real screen; so does the mini window.
 
 - [ ] **The tripwire, the rest** (M): built on a branch (src/risk.rs,
       desktop/src/tripwire.rs, ui/tripwire.rs): a copy as soon as a working
@@ -1800,6 +1799,42 @@ Kept from the original PRD, so new ideas stay small:
       kennel only looks for a tab's rollout in the last few days' folders,
       so they began failing three days later. They now write into today's
       folder. Not a bug in kennel itself.
+- [x] **The mini window** built on `feature-mini-window` (2026-11-18,
+      docs/design/mini-window.md): a second window (`ui/mini.rs`) listing,
+      from every workspace, the tabs waiting on you, working and finished
+      unseen; a click opens kennel on that tab. Toggled by the
+      `mini-window` key, the tray, View on a Mac and Settings › Background;
+      `mini`, `mini_x`, `mini_y`, `mini_display` in desktop.json; resized
+      with the interface size (`Workspace::fit_mini`). Unit tested (the
+      rows, their order and words, the place, prefs, tray, keys, the
+      settings switch) and drawn in GPUI's headless test windows only.
+      Still needs a real screen. On a Mac: it stays up while another app is
+      in front (`keep_up` sets the panel's `hidesOnDeactivate` to NO), over
+      a full screen app and on every Space, a click or a drag on the mini
+      window leaves the keys where they were (`keep_up` sets
+      `becomesKeyOnlyIfNeeded` to YES), with hover and tooltips while
+      kennel isn't in front, a click on a row brings kennel
+      forward on that tab with the keys in it, the header drags it, it comes back where it
+      was, and a click on kennel in the Dock with the main window closed
+      and the mini window up opens the main window
+      (`platform::window::reopen_always`). On Windows: topmost, no taskbar
+      button, no title bar of Windows' own above its header and five rows
+      without a scroll, no focus taken when it opens, when a row's or the
+      x's click lands or when the header drags it (`keep_up`: MA_NOACTIVATE
+      and WS_EX_NOACTIVATE), the window following the drag as it goes and
+      not only once the mouse is up, hover and tooltips while kennel isn't
+      in front. On Linux: GNOME
+      and KDE "Always on top" from the header's right click, the sway and
+      niri rules in the README, X11 with several monitors, the keys going
+      back to the main window on X11 when its key, the settings switch or
+      the start opens it, what Wayland compositors do with that request
+      (GPUI expects them to refuse it), and its key
+      hiding it when the tray opened it and it has the keys. Everywhere: the
+      spinner holds still under reduced motion, the theme follows with the
+      main window closed, closing the main window with nothing running
+      quits with it, a display unplugged brings it back at the main one's
+      top right, and a change of interface size resizes it in place.
+
 - [x] **Sound and the count on the app icon** rebuilt on `redo-sound-badge`
       (2026-11-18) after `feature-sound-badge` failed review. The sound goes
       through `send_news` (`notify::say`), so the settings, the snooze, the

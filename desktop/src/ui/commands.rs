@@ -245,6 +245,7 @@ impl Workspace {
         style::set_scale(self.prefs.interface_scale());
         theme::push_sizes(cx);
         self.restyle_terminals(cx);
+        self.fit_mini(cx);
         self.save_prefs();
         self.toast(format!("Interface size {size}%"), false, cx);
         cx.refresh_windows();

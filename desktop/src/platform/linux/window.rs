@@ -25,6 +25,36 @@ pub fn window_options(place: crate::placement::Place) -> WindowOptions {
     }
 }
 
+// The mini window (ui/mini.rs): an ordinary window. GPUI's pop-up on X11
+// is override-redirect, which no window manager can move, and Wayland lets
+// no app keep itself on top, so staying above is left to the desktop: its
+// title is what a window rule matches, and GNOME and KDE have "Always on
+// top" in the window menu its header opens. It draws its own header, the
+// same on X11 and Wayland, where a compositor without client decorations
+// adds its frame anyway.
+pub fn mini_options(place: crate::placement::Place) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(place.bounds),
+        display_id: place.display,
+        titlebar: Some(TitlebarOptions {
+            title: Some(crate::ui::mini::TITLE.into()),
+            ..Default::default()
+        }),
+        focus: false,
+        app_id: Some("kennel".into()),
+        window_decorations: Some(WindowDecorations::Client),
+        is_resizable: false,
+        is_minimizable: false,
+        ..Default::default()
+    }
+}
+
+// Nothing to do: the desktop keeps it where it puts it.
+pub fn keep_up(_: &Window) {}
+
+// Only a Mac has a Dock click to answer.
+pub fn reopen_always() {}
+
 // No system buttons inside kennel's header: the compositor's frame has
 // them, or kennel draws its own in the header (ui/pane.rs).
 pub fn title_inset(_: &Window) -> Pixels {

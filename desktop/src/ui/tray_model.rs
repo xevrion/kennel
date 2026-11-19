@@ -12,10 +12,14 @@ use crate::tray::{NAME_WIDTH, Row, Tray, TrayCommand, TrayModel};
 // hears nothing while the tabs stay as they are.
 pub fn start(workspace: &Entity<Workspace>, cx: &mut App) {
     let (commands, heard) = async_channel::unbounded();
-    let mut shown = model(&workspace.read(cx).kennel);
+    let of = |workspace: &Workspace| TrayModel {
+        mini: workspace.mini.is_some(),
+        ..model(&workspace.kennel)
+    };
+    let mut shown = of(workspace.read(cx));
     let tray = Tray::start(shown.clone(), commands, cx);
     cx.observe(workspace, move |workspace, cx| {
-        let model = model(&workspace.read(cx).kennel);
+        let model = of(workspace.read(cx));
         if model != shown {
             shown = model.clone();
             tray.show(model);
@@ -53,6 +57,7 @@ pub fn model(kennel: &Kennel) -> TrayModel {
         finished: finished.iter().map(row).collect(),
         awake: kennel.running_count(),
         sleepable,
+        mini: false,
     }
 }
 
@@ -62,10 +67,7 @@ fn run(workspace: &Entity<Workspace>, command: TrayCommand, cx: &mut App) {
     match command {
         TrayCommand::Show => Workspace::reveal(workspace, cx, |_, _, _| {}),
         TrayCommand::ShowTab(id) => Workspace::reveal(workspace, cx, move |this, window, cx| {
-            this.close_open_overlay(window, cx);
-            if let Some(index) = this.kennel.index_of(id) {
-                this.show(index, window, cx);
-            }
+            this.open_from_outside(id, window, cx);
         }),
         TrayCommand::NeedsYou => Workspace::reveal(workspace, cx, |this, window, cx| {
             this.close_open_overlay(window, cx);
@@ -82,6 +84,8 @@ fn run(workspace: &Entity<Workspace>, command: TrayCommand, cx: &mut App) {
             }
         }),
         TrayCommand::SleepIdle => workspace.update(cx, |this, cx| this.sleep_idle_now(cx)),
+        // Never brings the main window up: the point is to work elsewhere.
+        TrayCommand::Mini => Workspace::toggle_mini(workspace, cx),
         // Nothing to stop, nothing to ask: as alt+q does.
         TrayCommand::Quit if workspace.read(cx).kennel.running_count() == 0 => cx.quit(),
         TrayCommand::Quit => Workspace::reveal(workspace, cx, |this, window, cx| {
@@ -94,7 +98,23 @@ fn run(workspace: &Entity<Workspace>, command: TrayCommand, cx: &mut App) {
 impl Workspace {
     // Picked in the tray, a tab or the new tab dialog comes first, as with
     // `kennel-desktop open`.
-    fn close_open_overlay(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+    // A tab picked from outside the window (the tray, the mini window): the
+    // keys go to it even when it is the tab already shown, which `show`
+    // leaves as it is.
+    pub(super) fn open_from_outside(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.close_open_overlay(window, cx);
+        if let Some(index) = self.kennel.index_of(id) {
+            self.show_quietly(index, cx);
+            self.focus_active(window, cx);
+        }
+    }
+
+    pub(super) fn close_open_overlay(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         if self.overlay.is_some() {
             self.close_overlay(window, cx);
         }

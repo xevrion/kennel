@@ -620,8 +620,9 @@ fn run(
     if profile::on() {
         app = app.with_windowing(WindowingRequest::Headless);
     }
-    // A click on kennel in the Dock while its window is closed opens it
-    // again, as `kennel-desktop` from a terminal does. Only the Mac asks.
+    // A click on kennel in the Dock opens its window again when it is
+    // closed, as `kennel-desktop` from a terminal does, and brings it
+    // forward when it isn't. Only the Mac asks.
     let reopens: Rc<RefCell<Option<WeakEntity<Workspace>>>> = Rc::default();
     app.on_reopen({
         let reopens = reopens.clone();
@@ -632,6 +633,8 @@ fn run(
             }
         }
     });
+    // Also while the mini window is up, which AppKit counts as visible.
+    platform::window::reopen_always();
     profile::step("gpui's application");
     app.run(move |cx| {
         profile::step("gpui's launch");
@@ -705,6 +708,8 @@ fn run(
         }
         if let Some(workspace) = &workspace {
             ui::badge::start(workspace, cx);
+            // After the main window, which keeps the keys.
+            Workspace::open_mini_at_start(workspace, cx);
             *reopens.borrow_mut() = Some(workspace.downgrade());
             when_windowless(workspace, cx);
             // Finding its transcript can walk all of ~/.codex/sessions, so
@@ -762,11 +767,17 @@ fn run(
         }
         // This keeps the workspace alive with no window open, and quits
         // once the last window closes with nothing left running.
+        // The mini window alone keeps nothing running: it goes too.
         cx.on_window_closed(move |cx, _| {
             let keeps_running = workspace
                 .as_ref()
                 .is_some_and(|w| w.read(cx).keeps_running());
-            if cx.windows().is_empty() && !keeps_running {
+            let only_mini = cx.windows().iter().all(|w| {
+                workspace
+                    .as_ref()
+                    .is_some_and(|ws| ws.read(cx).is_mini(w.window_id()))
+            });
+            if only_mini && !keeps_running {
                 cx.quit();
             }
         })
@@ -780,12 +791,19 @@ fn run(
 // Quit and settings from the Mac's menu bar while the window is closed,
 // when no window is there to take them: quit as `kennel-desktop quit` does,
 // asking in the window while tabs run, and settings in the window brought
-// back. With the window open, its own handlers run instead.
+// back. With the window open, its own handlers run instead. The mini window
+// has no handler in any window, so its key and menu item always end here.
 fn when_windowless(workspace: &Entity<Workspace>, cx: &mut App) {
     let weak = workspace.downgrade();
     cx.on_action(move |_: &actions::Quit, cx| {
         if let Some(workspace) = weak.upgrade() {
             Workspace::asked_to_quit(&workspace, Quit::new(false), cx);
+        }
+    });
+    let weak = workspace.downgrade();
+    cx.on_action(move |_: &actions::ToggleMini, cx| {
+        if let Some(workspace) = weak.upgrade() {
+            Workspace::toggle_mini(&workspace, cx);
         }
     });
     let weak = workspace.downgrade();

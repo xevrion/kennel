@@ -68,7 +68,8 @@ users already. In it:
   you're away, the share of the 5-hour window you keep for yourself, whether the loop
   stop is on, after how many minutes a waiting tab reminds you (`remind_after_min`),
   whether finishing and waiting tabs play a sound (`sound`) and the app icon counts the
-  tabs waiting on you (`badge`), and
+  tabs waiting on you (`badge`), whether the mini window is up and where it was (`mini`,
+  `mini_x`, `mini_y`, and `mini_display`, the id of the display it was on), and
   how far you got in getting started and which tips you've seen, and the terminal's font
   family, line height, cursor, blink and scrollback length from Settings › Terminal. To
   offer the fonts there, kennel lists the font families installed on this computer as it

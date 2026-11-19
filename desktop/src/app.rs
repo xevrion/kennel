@@ -7243,7 +7243,7 @@ mod tests {
     fn held_rollout(codex: &Path, id: &str, cwd: &Path, stamp: &str) -> PathBuf {
         let day = today(codex);
         fs::create_dir_all(&day).unwrap();
-        let path = day.join(format!("rollout-2026-11-16T10-00-00-{id}.jsonl"));
+        let path = day.join(format!("rollout-2999-01-01T00-00-00-{id}.jsonl"));
         let meta = serde_json::json!({
             "type": "session_meta",
             "payload": { "id": id, "timestamp": stamp, "cwd": cwd },

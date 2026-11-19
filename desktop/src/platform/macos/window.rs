@@ -2,12 +2,16 @@
 //! menus every Mac app has. A Dock click on kennel while its window is
 //! closed brings it back (main.rs, through `on_reopen`).
 
+use std::ffi::CStr;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use gpui_kit::*;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::objc;
 use crate::actions::{
-    CloseTab, Help, NewFolder, NewTab, Quit, ReopenTab, Settings, ToggleSidebar, ZoomIn, ZoomOut,
-    ZoomReset,
+    CloseTab, Help, NewFolder, NewTab, Quit, ReopenTab, Settings, ToggleMini, ToggleSidebar,
+    ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::platform::TitleBar;
 use crate::terminal::{ClearScreen, CopySelection, OpenFind, Paste, SelectAll};
@@ -50,6 +54,109 @@ pub fn window_options(place: crate::placement::Place) -> WindowOptions {
         }),
         ..Default::default()
     }
+}
+
+// The mini window (ui/mini.rs): a pop-up, which GPUI makes a panel that
+// never brings kennel to the front, above other apps' windows, on every
+// Space and over full screen apps. No title bar and no lights: its own
+// header drags it (`app_owns_titlebar_drag`, so AppKit doesn't hold a
+// click there to see whether it is a double one).
+pub fn mini_options(place: crate::placement::Place) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(place.bounds),
+        display_id: place.display,
+        titlebar: None,
+        focus: false,
+        kind: WindowKind::PopUp,
+        app_owns_titlebar_drag: true,
+        is_resizable: false,
+        is_minimizable: false,
+        ..Default::default()
+    }
+}
+
+// The mini window's panel, made to stay up and leave the keys alone.
+pub fn keep_up(window: &Window) {
+    // Spelled out: GPUI's Window has an inherent `window_handle` of its own.
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return;
+    };
+    // SAFETY: the view is the window's live content view, asked on the main
+    // thread; `window` returns its NSWindow, a panel for a pop-up (nil
+    // answers nil).
+    unsafe {
+        let panel = objc::ask(handle.ns_view.as_ptr(), c"window");
+        settle(panel);
+    }
+}
+
+// An NSPanel hides whenever its app is not in front, unless told not to,
+// which would take the mini window away just as you switch to another app.
+// And GPUI's panel can become the key window, so a click, a drag on its
+// header or its x would take the keys from the app you are typing in,
+// without kennel coming forward, and lose them: the mini window handles
+// none. With becomesKeyOnlyIfNeeded, a panel becomes key only for a view
+// that asks (needsPanelToBecomeKey), and GPUI's doesn't, so it never does;
+// a click on a row brings kennel forward itself (`cx.activate`).
+//
+// SAFETY: `panel` is an NSPanel or nil, on the main thread. Both setters
+// take one BOOL and return nothing.
+unsafe fn settle(panel: objc::Id) {
+    unsafe {
+        objc::tell_flag(panel, c"setHidesOnDeactivate:", false);
+        objc::tell_flag(panel, c"setBecomesKeyOnlyIfNeeded:", true);
+    }
+}
+
+// A click on kennel in the Dock brings the main window back (main.rs,
+// through `on_reopen`), but GPUI calls that only when AppKit says no window
+// is visible, and the mini window's panel stays visible: with it up and the
+// main window closed, the click would do nothing. So GPUI's answer to the
+// Dock is always given "none visible", and `on_reopen` opens the main
+// window when it is closed and brings it forward when it isn't.
+pub fn reopen_always() {
+    reopen_always_for(c"GPUIApplicationDelegate");
+}
+
+fn reopen_always_for(class: &CStr) {
+    let ours: Reopen = reopen;
+    // SAFETY: from main, on the main thread, before the app runs. `reopen`
+    // has the signature GPUI gives the method (an object, a selector, the
+    // NSApplication and a BOOL), with the BOOL AppKit reads back.
+    let gpui = unsafe {
+        objc::replace_method(
+            class,
+            c"applicationShouldHandleReopen:hasVisibleWindows:",
+            std::mem::transmute::<Reopen, unsafe extern "C" fn()>(ours),
+        )
+    };
+    if let Some(gpui) = gpui {
+        GPUI_REOPEN.store(gpui as usize, Ordering::Relaxed);
+    }
+}
+
+type Reopen = extern "C" fn(objc::Id, objc::Id, objc::Id, bool) -> bool;
+type GpuiReopen = unsafe extern "C" fn(objc::Id, objc::Id, objc::Id, bool);
+
+// GPUI's own method, which `reopen` hands every Dock click to.
+static GPUI_REOPEN: AtomicUsize = AtomicUsize::new(0);
+
+extern "C" fn reopen(this: objc::Id, selector: objc::Id, app: objc::Id, _: bool) -> bool {
+    let gpui = GPUI_REOPEN.load(Ordering::Relaxed);
+    if gpui != 0 {
+        // SAFETY: stored by `reopen_always_for` from the method this one
+        // replaced, whose signature GpuiReopen is.
+        unsafe {
+            let gpui = std::mem::transmute::<usize, GpuiReopen>(gpui);
+            gpui(this, selector, app, false);
+        }
+    }
+    // YES: AppKit does its own part too, such as bringing a minimized
+    // window back.
+    true
 }
 
 // The room the lights take at the header's left: their left edge, three
@@ -150,6 +257,7 @@ pub fn app_menus(cx: &mut App) {
         ]),
         Menu::new("View").items([
             MenuItem::action("Show or hide sidebar", ToggleSidebar),
+            MenuItem::action("Show or hide mini window", ToggleMini),
             MenuItem::separator(),
             MenuItem::action("Bigger text", ZoomIn),
             MenuItem::action("Smaller text", ZoomOut),
@@ -198,5 +306,139 @@ fn show_about_panel() {
     // allowed) and returns nothing; actions run on the main thread.
     unsafe {
         objc::tell(app, c"orderFrontStandardAboutPanel:", std::ptr::null_mut());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::{c_char, c_void};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    // Not super::*: that brings in GPUI's own test attribute.
+    use super::{GpuiReopen, objc, reopen_always_for, settle};
+
+    #[link(name = "objc", kind = "dylib")]
+    unsafe extern "C" {
+        fn objc_allocateClassPair(
+            superclass: objc::Id,
+            name: *const c_char,
+            extra: usize,
+        ) -> objc::Id;
+        fn objc_registerClassPair(class: objc::Id);
+        fn class_addMethod(
+            class: objc::Id,
+            selector: objc::Id,
+            implementation: unsafe extern "C" fn(),
+            types: *const c_char,
+        ) -> bool;
+        fn sel_registerName(name: *const c_char) -> objc::Id;
+        fn objc_msgSend();
+    }
+
+    // What the stand-in for GPUI's method was told: 0 nothing yet, 1 "none
+    // visible", 2 "some visible".
+    static SEEN: AtomicUsize = AtomicUsize::new(0);
+
+    extern "C" fn stand_in(_: objc::Id, _: objc::Id, _: objc::Id, visible: bool) {
+        SEEN.store(1 + usize::from(visible), Ordering::Relaxed);
+    }
+
+    // A class with GPUI's method, the replacement put in once, and a Dock
+    // click with the mini panel visible: GPUI still hears "none visible",
+    // which is what makes it call on_reopen.
+    #[test]
+    fn a_dock_click_reaches_gpui_as_if_no_window_were_up() {
+        let selector = c"applicationShouldHandleReopen:hasVisibleWindows:";
+        // SAFETY: a new class of the runtime's, given one method of the
+        // signature its type string says, and sent that method.
+        let answer = unsafe {
+            let class = objc_allocateClassPair(
+                objc::class(c"NSObject"),
+                c"KennelReopenStandIn".as_ptr(),
+                0,
+            );
+            assert!(!class.is_null());
+            let gpui: GpuiReopen = stand_in;
+            assert!(class_addMethod(
+                class,
+                sel_registerName(selector.as_ptr()),
+                std::mem::transmute::<GpuiReopen, unsafe extern "C" fn()>(gpui),
+                c"v@:@c".as_ptr(),
+            ));
+            objc_registerClassPair(class);
+            reopen_always_for(c"KennelReopenStandIn");
+            // Twice changes nothing: GPUI's method is still the one called.
+            reopen_always_for(c"KennelReopenStandIn");
+            let delegate = objc::ask(class, c"new");
+            type Send = unsafe extern "C" fn(objc::Id, objc::Id, objc::Id, bool) -> bool;
+            let send = std::mem::transmute::<unsafe extern "C" fn(), Send>(objc_msgSend);
+            send(
+                delegate,
+                sel_registerName(selector.as_ptr()),
+                std::ptr::null_mut::<c_void>(),
+                true,
+            )
+        };
+        assert!(answer);
+        assert_eq!(SEEN.load(Ordering::Relaxed), 1);
+    }
+
+    // What the stand-in panel was told, as 0 not yet, 1 NO, 2 YES.
+    static HIDES: AtomicUsize = AtomicUsize::new(0);
+    static KEY_ONLY_IF_NEEDED: AtomicUsize = AtomicUsize::new(0);
+
+    extern "C" fn hides(_: objc::Id, _: objc::Id, flag: i8) {
+        HIDES.store(1 + usize::from(flag != 0), Ordering::Relaxed);
+    }
+
+    extern "C" fn key_only_if_needed(_: objc::Id, _: objc::Id, flag: i8) {
+        KEY_ONLY_IF_NEEDED.store(1 + usize::from(flag != 0), Ordering::Relaxed);
+    }
+
+    // The mini window's panel stays up when kennel isn't in front and
+    // never becomes the key window, so a click or a drag on it leaves the
+    // keys where they were. A stand-in records what it is told, since a
+    // real panel is made only on the main thread; AppKit's own NSPanel
+    // answers both selectors, so neither is misspelled.
+    #[test]
+    fn the_mini_panel_stays_up_and_never_takes_the_keys() {
+        type Setter = extern "C" fn(objc::Id, objc::Id, i8);
+        type Responds = unsafe extern "C" fn(objc::Id, objc::Id, objc::Id) -> bool;
+        let selectors = [c"setHidesOnDeactivate:", c"setBecomesKeyOnlyIfNeeded:"];
+        // SAFETY: a new class of the runtime's, given two methods of the
+        // signature their type string says; instancesRespondToSelector:
+        // takes a selector and returns a BOOL.
+        unsafe {
+            let class =
+                objc_allocateClassPair(objc::class(c"NSObject"), c"KennelPanelStandIn".as_ptr(), 0);
+            assert!(!class.is_null());
+            let setters: [Setter; 2] = [hides, key_only_if_needed];
+            for (selector, setter) in selectors.iter().zip(setters) {
+                assert!(class_addMethod(
+                    class,
+                    sel_registerName(selector.as_ptr()),
+                    std::mem::transmute::<Setter, unsafe extern "C" fn()>(setter),
+                    c"v@:c".as_ptr(),
+                ));
+            }
+            objc_registerClassPair(class);
+            settle(objc::ask(class, c"new"));
+
+            let panel = objc::class(c"NSPanel");
+            assert!(!panel.is_null());
+            let responds = std::mem::transmute::<unsafe extern "C" fn(), Responds>(objc_msgSend);
+            for selector in selectors {
+                assert!(
+                    responds(
+                        panel,
+                        sel_registerName(c"instancesRespondToSelector:".as_ptr()),
+                        sel_registerName(selector.as_ptr()),
+                    ),
+                    "{selector:?}"
+                );
+            }
+        }
+        assert_eq!(HIDES.load(Ordering::Relaxed), 1);
+        assert_eq!(KEY_ONLY_IF_NEEDED.load(Ordering::Relaxed), 2);
     }
 }

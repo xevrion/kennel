@@ -183,6 +183,8 @@ pub struct Workspace {
     // the tray is on in settings and something on the bus hosts it. Without
     // one, what says how to quit names the key and the sidebar instead.
     pub(super) tray: bool,
+    // The mini window while it is up (mini.rs).
+    pub(super) mini: Option<WindowHandle<super::mini::Mini>>,
     // Whether a second launch reaches this kennel through the doorbell,
     // which brings the window back. False where nothing listens yet.
     listens: bool,
@@ -273,7 +275,7 @@ pub struct Workspace {
     // The window showing this workspace. None while kennel runs with its
     // window closed; the workspace, its tabs and their terminals live on
     // and the next window shows them again.
-    window: Option<WindowHandle<Workspace>>,
+    pub(super) window: Option<WindowHandle<Workspace>>,
     title: String,
     // Where the window is, its display and whether it is maximized or full
     // screen, kept for the next start (placement.rs).
@@ -420,6 +422,7 @@ impl Workspace {
             in_pane: None,
             panes: Default::default(),
             tray: false,
+            mini: None,
             listens,
             meter: Meter::default(),
             tight: Default::default(),
@@ -634,6 +637,9 @@ impl Workspace {
     }
 
     fn window_closed(&mut self, id: WindowId, cx: &mut Context<Workspace>) {
+        if self.mini_closed(id, cx) {
+            return;
+        }
         if self.window.is_none_or(|w| w.window_id() != id) {
             return;
         }
@@ -881,7 +887,7 @@ impl Workspace {
     // A move or resize is saved once the window has held still for a
     // second, so a kennel that is killed still opens where it was. Quitting
     // saves it too (on_app_quit in new).
-    fn save_place_soon(&mut self, cx: &mut Context<Workspace>) {
+    pub(super) fn save_place_soon(&mut self, cx: &mut Context<Workspace>) {
         self.placing = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(1)).await;
             let _ = this.update(cx, |this, _| this.save_prefs());
