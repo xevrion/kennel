@@ -153,8 +153,10 @@ pub const W_SHEET: f32 = 960.;
 pub const H_SHEET: f32 = 720.;
 pub const TOP_SHEET: f32 = 0.07;
 pub const SHEET_VIEWPORT: f32 = 0.86;
-// How wide an empty state's line runs before it wraps.
+// How wide an empty state's line runs before it wraps, and the line of a
+// notice that fills the window (another kennel has the tabs).
 pub const W_EMPTY_LINE: f32 = 320.;
+pub const W_NOTICE_LINE: f32 = 420.;
 // The mini window (ui/mini.rs): its width, its header, and room for this
 // many tab rows before its list scrolls.
 pub const W_MINI: f32 = 300.;
