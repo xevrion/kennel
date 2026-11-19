@@ -75,7 +75,7 @@ const KEY_FOOTER: [&str; 2] = ["settings-key-first", "settings-key-second"];
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 21] = [
+pub(super) const SWITCHES: [&str; 22] = [
     "cursor-blink",
     "sidebar",
     "asleep",
@@ -97,6 +97,7 @@ pub(super) const SWITCHES: [&str; 21] = [
     "loop-stop",
     "plain-click",
     "elsewhere",
+    "changes",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -196,6 +197,7 @@ enum Setting {
     OptionAsMeta,
     PickUp,
     Elsewhere,
+    RowChanges,
     Undo,
     UndoCap,
     UndoExclude,
@@ -380,6 +382,13 @@ const ENTRIES: &[Entry] = &[
         label: "Show sessions running elsewhere",
         description: "Claude and Codex sessions open in another terminal, at the foot of the sidebar",
         keywords: "elsewhere outside other terminal editor live sessions sidebar",
+    },
+    Entry {
+        setting: Setting::RowChanges,
+        section: Section::Tabs,
+        label: "Show uncommitted changes on rows",
+        description: "What a Claude or Codex tab's folder has left uncommitted, from Git",
+        keywords: "changes uncommitted diff git dirty lines files added removed row sidebar",
     },
     Entry {
         setting: Setting::KeepScreens,
@@ -1266,6 +1275,7 @@ impl Workspace {
             "tips" => self.prefs.onboarding.tips = !self.prefs.onboarding.tips,
             "pick-up" => self.prefs.pick_up = !self.prefs.pick_up,
             "elsewhere" => return self.set_elsewhere(!self.prefs.elsewhere, cx),
+            "changes" => return self.set_row_changes(!self.prefs.row_changes, cx),
             "auto-continue" => {
                 self.prefs.auto_continue = !self.prefs.auto_continue;
                 if self.prefs.auto_continue {
@@ -2241,6 +2251,10 @@ impl Workspace {
             Setting::Elsewhere => {
                 let on = self.prefs.elsewhere;
                 knob(self, "elsewhere", on)
+            }
+            Setting::RowChanges => {
+                let on = self.prefs.row_changes;
+                knob(self, "changes", on)
             }
             Setting::Editor => self.editor_control(window, t, cx),
             Setting::Undo => {

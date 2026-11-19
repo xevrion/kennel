@@ -1457,8 +1457,6 @@ before it is built.
       tab type that still resumes by exact id.
 - [ ] **Worktree setup** (M): A new worktree gets its .env and dependencies,
       so the agent's first build works.
-- [ ] **Change count on each row** (M): See '+120 -30, 4 files' and a dirty
-      dot next to the branch, so you know what an agent left behind.
 - [x] **Reminder after a long wait** (S): Get a second nudge when a question
       has waited too long. Built with snooze below; the screen check is in the
       launch checklist.
@@ -1873,6 +1871,39 @@ Kept from the original PRD, so new ideas stay small:
       toggles' look and hover in every theme, their tooltips, the wider bar
       (now about 470 px) in a narrow split pane, and on Windows whether
       ctrl+m reaches the field as itself and not as enter.
+- [x] **Change count on each row** (M), built on `feature-change-count`
+      (2026-11-19): a claude or codex tab's row ends with "+120 −30, 4
+      files" for what its folder has left uncommitted against HEAD
+      (`kennel::changes`: `git diff --numstat HEAD --relative` and
+      `git ls-files --others --exclude-standard`, new files counted whole
+      up to 1 MB, a repository with no commit yet against its index), or a
+      5 px dot (`marks::dirty`) when the line has no room for it and some
+      path. The tooltip (`controls::list_tooltip`) lists up to 12 files.
+      `ui/changes.rs` reads one folder after another off the UI thread,
+      once per folder however many tabs share it, and only when a turn
+      ends or the tab exits, a tab is shown, the window comes to the front,
+      a folder's branch changes (or is seen first, from `read_branches`),
+      and after "Commit by session" or a restore; never on a timer. git
+      gets 2 s per folder, then is killed and the row says "Not counted",
+      with no dot (`Count::Uncounted` isn't dirty). A new symlink counts
+      as 1 line, as git counts it, and is never followed: `lines_in` looks
+      with `symlink_metadata`, leaves out pipes, sockets, devices and
+      folders, and opens with `platform::never_wait` (O_NONBLOCK on Linux
+      and macOS) so a file swapped for a pipe can't block the read and
+      freeze every row's count. The tooltip's lines are built only when
+      it shows.
+      Settings › Tabs › "Show uncommitted changes on rows" (`row_changes`
+      in desktop.json, on by default). Tested with real git in throwaway
+      repos (staged, unstaged, deleted, new, ignored, binary, a subfolder,
+      unicode and spaces in paths, no commit yet, the time limit, a link
+      to a 500-line file outside the repo, a link to a pipe and a pipe
+      in the folder, each under a 20 s guard) and
+      headless in the whole workspace (two agent tabs sharing a read, a
+      shell and a non-git folder showing nothing, a commit clearing it,
+      the setting off and on). Left for a real screen: the count and the
+      dot on rows in a dark and a light theme and at the narrowest
+      sidebar, the tooltip's list, and how long it takes on a big real
+      repository; Linux and Windows builds on their own machines.
 - [x] **Keyboard focus through dialogs and settings** (UI.md C6), built on
       `feature-keyboard-focus` (2026-11-19) from
       `docs/design/keyboard-focus.md`. Every tab binding goes through

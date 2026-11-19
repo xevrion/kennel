@@ -424,7 +424,37 @@ impl Workspace {
             .row_snooze(tab, muted)
             .or_else(|| self.row_timer(tab, muted, &t))
             .map_or((None, px(0.)), |(timer, room)| (Some(timer), room));
-        let line_chars = ((row_room - memory_room - timer_room) / px(MONO_12)).floor() as usize;
+        // What the agent left uncommitted (changes.rs), after the memory:
+        // the count while the line keeps some path beside it, else a dot.
+        // "Not counted" gets no dot, since nothing says the folder is dirty.
+        let changes = self.changes.of(tab).and_then(|count| {
+            let label = count.label()?;
+            let free = row_room - memory_room - timer_room - room_of(&label);
+            let fits = (free / px(MONO_12)).floor() >= (MIN_PATH + BRANCH_EXTRA) as f32;
+            if !fits && !count.dirty() {
+                return None;
+            }
+            let room = match fits {
+                true => room_of(&label),
+                false => px(marks::DIRTY + S8),
+            };
+            let mark = div()
+                .id(("row-changes", id))
+                .flex()
+                .flex_none()
+                .items_center()
+                .ml(px(S8))
+                .tooltip(super::changes::tooltip(count.clone()))
+                .tooltip_show_delay(TOOLTIP_DELAY);
+            let mark = match fits {
+                true => mark.child(label),
+                false => mark.child(marks::dirty(muted)),
+            };
+            Some((mark, room))
+        });
+        let (changes, changes_room) = changes.map_or((None, px(0.)), |(m, r)| (Some(m), r));
+        let line_chars =
+            ((row_room - memory_room - timer_room - changes_room) / px(MONO_12)).floor() as usize;
         // A tab on another account than kennel's own says which first, so
         // two tabs in one project on two accounts read apart. It goes on a
         // sidebar too narrow to leave the branch or path some room.
@@ -636,6 +666,7 @@ impl Workspace {
                             .children(note),
                     )
                     .children(memory.map(|m| div().flex_none().ml(px(S8)).child(m)))
+                    .children(changes)
                     .children(runaway)
                     .children(prompt.map(|m| div().flex_none().ml(px(S8)).child(m)))
                     .children(share.map(|(m, braked)| {

@@ -327,6 +327,10 @@ impl Workspace {
                     self.resume_heard(id, before.0, *activity, cx);
                     self.continue_heard(id, *activity, cx);
                     self.copies_heard(id, before.0, after, cx);
+                    // A turn that ended may have left files changed.
+                    if before.0 == Activity::Working && *activity != Activity::Working {
+                        self.tab_changes(id, cx);
+                    }
                 }
                 self.watch_usage(cx);
             }
@@ -363,6 +367,7 @@ impl Workspace {
                 self.kennel.exited(id, *code, last_lines.clone());
                 self.run_ended(id);
                 self.race_heard(id, cx);
+                self.tab_changes(id, cx);
                 self.attend(id, What::Exited(*code), cx);
                 // Only the active tab's exit moves focus (to its card). Any
                 // other tab's would pull focus out of the find bar, and the
@@ -586,6 +591,7 @@ impl Workspace {
         }
         self.attention.seen_tab(self.kennel.tabs[index].id);
         self.shown.seen(self.kennel.tabs[index].id);
+        self.tab_changes(self.kennel.tabs[index].id, cx);
         // Opening it ended a snooze until you did (Kennel::focus).
         self.sync_nudges(cx);
         // Tab switches move focus without the window losing it, so the

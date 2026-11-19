@@ -38,6 +38,13 @@ The first release. Everything below is new.
   screen, with clicks sent to the program, pastes wrapped, no cursor, box corners for
   letters or odd colors. The program keeps running, nothing is sent to it, and the
   scrollback stays.
+- Change counts on rows, in testing: a claude or codex tab's row ends with what is left
+  uncommitted in its folder, "+120 −30, 4 files" (new files counted whole), or a dot when
+  the sidebar is narrow, and pointing at it lists the files. It is read again when a turn
+  ends, when you switch to the tab or come back to the window, never on a timer, and says
+  "Not counted" rather than wait on a huge repository. A new symbolic link counts as one
+  line, as Git counts it, and is never followed. Settings › Tabs › "Show uncommitted
+  changes on rows" turns it off.
 - The mini window, in testing: `alt+shift+m` (`ctrl+cmd+m` on a Mac, `ctrl+shift+f9` on
   Windows), the tray's "Show mini window", View › "Show or hide mini window" on a Mac or
   "Show the mini window" in Settings › Background opens a small window that lists, from every workspace, the tabs

@@ -107,6 +107,8 @@ pub fn hide_console(command: &mut Command) {
 
 // A user's own folders under their profile are closed to other users by
 // their ACLs already, and the files made in them inherit that.
+pub fn never_wait(_: &mut OpenOptions) {}
+
 pub fn private(_: &mut DirBuilder, _: &mut OpenOptions) {}
 
 pub fn make_private(_: &Path) -> io::Result<()> {

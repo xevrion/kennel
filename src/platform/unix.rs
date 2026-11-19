@@ -64,6 +64,10 @@ pub fn run_then_shell(
     super::sh_then_shell(shell, shell_args, words, found)
 }
 
+pub fn never_wait(file: &mut OpenOptions) {
+    file.custom_flags(libc::O_NONBLOCK);
+}
+
 pub fn private(folder: &mut DirBuilder, file: &mut OpenOptions) {
     folder.mode(0o700);
     file.mode(0o600);
