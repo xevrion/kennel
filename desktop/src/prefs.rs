@@ -915,6 +915,8 @@ fn same(a: &Value, b: &Value) -> bool {
     }
 }
 
+// Written at once, for tests; kennel itself saves with save_soon.
+#[cfg(test)]
 pub fn save(dir: &Path, prefs: &Prefs) -> io::Result<()> {
     state::make_dir(dir)?;
     state::write_whole(&dir.join(FILE), &encode(prefs)?)
