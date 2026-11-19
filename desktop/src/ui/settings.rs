@@ -12,8 +12,8 @@ use kennel::sets;
 
 use super::controls::{
     Kind, Named, Size, Slide, TOOLTIP_DELAY, accent_bar, bare_input, button_sized, chip,
-    empty_state, focus_ring, hint, icon, icon_button, input_frame, ringed, row, segment, segmented,
-    sheet_header, step_button, switch, tooltip,
+    empty_state, focus_ring, hint, icon, icon_button, input_frame, quoted, ringed, row, segment,
+    segmented, sheet_header, step_button, switch, tooltip,
 };
 use super::forms::prose;
 use super::fx::SlideKey;
@@ -1546,7 +1546,7 @@ impl Workspace {
                 .pt(px(EMPTY_TOP))
                 .child(empty_state(
                     "icons/search.svg",
-                    format!("No setting matches “{query}”"),
+                    format!("No setting matches {}", quoted(&query)),
                     "Try a word like theme, sleep or agents",
                     &t,
                 ))

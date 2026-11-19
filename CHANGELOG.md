@@ -907,3 +907,5 @@ The first release. Everything below is new.
 - The sidebar docks beside the terminal only while that leaves the terminal at least 480 px
   wide; in a window too narrow for both it hides or floats as it does under 720 px, and
   dragging its edge while docked stops at that point.
+- An empty list's title quotes at most 32 columns of what you typed, so a pasted error or
+  path no longer spills its title out of the palette.

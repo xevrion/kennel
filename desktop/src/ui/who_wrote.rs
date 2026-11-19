@@ -20,7 +20,7 @@ use kennel::text::{age, fit, mask_secrets};
 
 use super::controls::{
     Kind, Named, Size, TOOLTIP_DELAY, Tone, badge, button_sized, divider, empty_state, hint, icon,
-    icon_button, keycap, middle, progress, ringed, tooltip,
+    icon_button, keycap, middle, progress, quoted, ringed, tooltip,
 };
 use super::marks;
 use super::overlay::{
@@ -1009,7 +1009,7 @@ impl Workspace {
                     "Paste a path:line, or drop a file here".into(),
                 ),
                 (Some(_), Some(_)) => (
-                    format!("No file matches “{}”", query.trim()),
+                    format!("No file matches {}", quoted(&query)),
                     "Paste a path:line, or drop a file here".into(),
                 ),
             };

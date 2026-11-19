@@ -25,8 +25,8 @@ use kennel::text::{age, days_from_civil};
 
 use super::controls::{
     Kind, Named, Slide, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge,
-    badge_button, divider, empty_state, hint, icon, key_button, ringed, segment, segmented, start,
-    tooltip,
+    badge_button, divider, empty_state, hint, icon, key_button, quoted, ringed, segment, segmented,
+    start, tooltip,
 };
 use super::filters::{FileLookup, Owner};
 use super::fx::SlideKey;
@@ -1997,13 +1997,13 @@ impl Workspace {
             } else if library.inside {
                 (
                     inside_icon,
-                    format!("Nothing said matches “{said}”"),
+                    format!("Nothing said matches {}", quoted(&said)),
                     picker::searched(library.end),
                 )
             } else if library.file.is_some() {
                 (
                     IconName::Search.path(),
-                    format!("No session matches “{query}”"),
+                    format!("No session matches {}", quoted(&query)),
                     "file: reads the sessions that worked in or around its folder".into(),
                 )
             } else if !query.is_empty() {
@@ -2016,7 +2016,7 @@ impl Workspace {
                 // say it inside.
                 (
                     IconName::Search.path(),
-                    format!("No title or folder has “{query}”"),
+                    format!("No title or folder has {}", quoted(&query)),
                     line.into(),
                 )
             } else if narrowed {

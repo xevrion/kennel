@@ -24,7 +24,8 @@ use kennel::text::age;
 
 use super::controls::{
     Kind, Named, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge,
-    badge_button, button_sized, divider, empty_state, hint, ringed, section_label, start, tooltip,
+    badge_button, button_sized, divider, empty_state, hint, quoted, ringed, section_label, start,
+    tooltip,
 };
 use super::filters::{FileLookup, Owner};
 use super::marks::{self, Shape};
@@ -1308,17 +1309,17 @@ impl Workspace {
             let count = self.sessions.as_ref().map_or(0, Vec::len);
             busy(format!("Searching {count} sessions…"))
         } else if inside {
-            let title = format!("Nothing said or printed matches “{}”", said.trim());
+            let title = format!("Nothing said or printed matches {}", quoted(&said));
             let line = searched(end);
             empty_state(inside_icon, title, line, t).into_any_element()
         } else if query.is_empty() {
             empty_state("icons/inbox.svg", NO_SESSIONS, no_sessions_line(), t).into_any_element()
         } else if file.is_some() {
-            let title = format!("No session matches “{query}”");
+            let title = format!("No session matches {}", quoted(&query));
             let line = "file: reads the sessions that worked in or around its folder";
             empty_state(IconName::Search.path(), title, line, t).into_any_element()
         } else {
-            let title = format!("No session mentions “{query}”");
+            let title = format!("No session mentions {}", quoted(&query));
             let line = "tab searches inside every session";
             empty_state(IconName::Search.path(), title, line, t).into_any_element()
         }
