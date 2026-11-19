@@ -355,6 +355,12 @@ belong to Claude and Codex.
   2 seconds while codex says it is working, to find the rollout its codex writes. Everything
   but that rollout's path is dropped at once; nothing is stored but the session id it names.
 
+- **The TCP ports a tab's programs listen on**: the port numbers only, read from the system
+  for the tab's own processes, with the memory figures while the window is on screen and
+  only for a tab whose programs changed in the last 30 seconds or whose agent is working, to
+  show ":3000" on its row. They stay in memory only. kennel never connects to them; a click
+  on one asks your browser to open `http://localhost:` and the port.
+
 kennel never writes to `~/.claude`, `~/.codex` or any other tool's files, never installs
 hooks or plugins, and never reads your Claude or Codex login.
 

@@ -1474,8 +1474,6 @@ before it is built.
       their bundles; editors to pick in settings; "Show in Finder" for a path.
       Left: trying it on a Mac with each editor app (unit tests only so far),
       and Windows' `explorer /select,` and code.cmd on a Windows PC.
-- [ ] **Ports per tab** (M): See ':3000' on the row of the tab whose dev
-      server holds it, and click to open it.
 - [x] **Select several tabs** (M, e96d6a1): Sleep, close, move or mark read many tabs
       at once.
 - [ ] **Undo sidebar actions** (M): Take back a wrong drag, a folder delete or
@@ -1704,6 +1702,26 @@ Kept from the original PRD, so new ideas stay small:
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
 ## Done
+
+- [x] **Ports per tab** (M, `feature-ports`): ":3000" on the row of the
+      tab whose processes listen on a TCP port, a dev server in a shell tab
+      or one an agent started, and a click opens `http://localhost:3000`
+      through gpui's `open_url`; ":3000 +1" and the tooltip for more, ports
+      from 32768 up left out (`platform/ports.rs`). Read by
+      `process::listening` on every system: Linux the tree's socket inodes
+      in `/proc/PID/net/tcp{,6}`, macOS `PROC_PIDFDSOCKETINFO` (the
+      struct's layout checked against the SDK's header), Windows
+      `GetExtendedTcpTable`'s listeners owned by the tab's job. With the
+      memory readings while the window shows, only for a tab whose tree
+      changed in the last 30 seconds (`Reading::procs`, a hash of its
+      pids) or whose agent is working (`ui/ports.rs`). Parsing, the tree
+      matching and when to read have unit tests; a real listener is found
+      on a Mac. Left: a look on the real screen (a shell tab running
+      `python3 -m http.server 3000`: the mark, its hover, the tooltip, a
+      click opening the browser without picking the row, the row's room on
+      a narrow sidebar); the Linux and Windows readers run on those systems
+      (`a_tab_reads_the_port_its_dev_server_listens_on_on_every_system`),
+      where they have only been built here.
 
 - [x] **Keyboard focus through dialogs and settings** (UI.md C6), built on
       `feature-keyboard-focus` (2026-11-19) from

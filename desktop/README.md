@@ -552,6 +552,8 @@ A copy that fails (a full disk, say) says so once in a toast; the agent starts o
 
 A tab whose folder is in a git checkout shows its branch on the second line of its row, before the path, and the path gives way when the sidebar is narrow. A detached checkout shows the commit's short sha. kennel reads the branch from the files git keeps (`.git/HEAD`, and for a worktree the folder its `.git` file points to) without running git, every few seconds while the window shows and when you switch tabs, so a `git switch` in a terminal shows up shortly after.
 
+A tab whose programs listen on a TCP port, a dev server in a shell tab or one an agent started, shows the port on its row's second line (":3000", or ":3000 +1" when it listens on more; hover for the others). Click it to open `http://localhost:3000` in your browser; kennel itself never connects to it. Ports from 32768 up, which a system hands to a program asking for any free one (a language server, a debugger, an MCP server), are left out. kennel reads them with the memory figures while the window is on screen, only for a tab whose programs changed in the last 30 seconds or whose agent is working, so a tab at rest is never read again: on Linux the sockets in the tab's `/proc/PID/fd` looked up in its `/proc/PID/net/tcp` and `tcp6`; on macOS each socket's details from libproc; on Windows the system's table of TCP listeners and the process owning each, kept to the tab's job object.
+
 ### Commit by who did it
 
 ```sh
