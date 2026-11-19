@@ -34,13 +34,13 @@ use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row, word_marks,
 };
 use super::picker;
-use super::style::TypeExt;
 use super::style::px;
 use super::style::{
     H_DAY_BAR, H_HIT_ROW, H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8, S10, S12,
     S16, S24, Type, W_DAY_BAR, W_SHEET,
 };
-use super::theme::{self, MONO_12, Tokens};
+use super::style::{TypeExt, text_width};
+use super::theme::{self, MONO_11, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{ByDay, NextAgent, NextSpan, ThisFolder};
 use crate::clock::{MONTHS, clock};
@@ -2071,7 +2071,8 @@ impl Workspace {
                 let i = match line {
                     Line::Heading { title, path, count } => {
                         return Some(
-                            heading(title, path.as_deref(), *count, &t).into_any_element(),
+                            heading(title, path.as_deref(), *count, list_width, &t)
+                                .into_any_element(),
                         );
                     }
                     Line::Spent {
@@ -2233,14 +2234,13 @@ impl Workspace {
             .child(marks::provider(s.provider, t.text_muted).size(px(ICON_SM)))
             .child(agent)
             .child("·")
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .typ(Type::Mono)
-                    .child(tilde(&s.cwd, home)),
-            )
-            .when(gone, |el| el.child(badge("Folder gone", Tone::Neutral, t)));
+            .child(shortened_path(
+                "library-detail-folder",
+                &tilde(&s.cwd, home),
+                meta_path_chars(width, agent, gone),
+                t,
+            ))
+            .when(gone, |el| el.child(badge(FOLDER_GONE, Tone::Neutral, t)));
         let label = self.enter_label(s);
         // A session whose folder is gone can't start there: no button
         // offers to, and the pane says why.
@@ -2717,6 +2717,43 @@ impl Workspace {
     }
 }
 
+const FOLDER_GONE: &str = "Folder gone";
+
+// How many characters of the folder fit in the detail pane's line under
+// the title, after the agent's mark and name and a "Folder gone" badge.
+fn meta_path_chars(width: Pixels, agent: &str, gone: bool) -> usize {
+    let badge = match gone {
+        true => MONO_11 * FOLDER_GONE.len() as f32 + 2. * S6 + S6,
+        false => 0.,
+    };
+    let room = width
+        - px(2. * S24)
+        - px(ICON_SM + S6)
+        - px(text_width(agent, 6.5) + S6)
+        - px(text_width("·", 6.5) + S6)
+        - px(badge);
+    (room / px(MONO_12)).floor().max(0.) as usize
+}
+
+// A path in `chars` characters, losing its start first as everywhere else
+// so the last folder stays in view, and whole in a tooltip when cut.
+fn shortened_path(id: &'static str, path: &str, chars: usize, t: &Tokens) -> Stateful<Div> {
+    let shown = start(path, chars);
+    let cut = shown != path;
+    let path = path.to_string();
+    div()
+        .id(id)
+        .min_w_0()
+        .truncate()
+        .typ(Type::Mono)
+        .text_color(t.text_muted)
+        .child(shown)
+        .when(cut, |el| {
+            el.tooltip(tooltip(path, None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+        })
+}
+
 // The older sessions a project holds past its newest few; enter or a click
 // lists them all.
 fn more_row(count: usize, name: &str, selected: bool, t: &Tokens) -> Div {
@@ -2766,17 +2803,27 @@ fn more_detail(folder: &Path, count: usize, home: &Path, width: Pixels, t: &Toke
         .child(
             div()
                 .mt(px(S4))
-                .typ(Type::Mono)
+                .flex()
                 .text_color(t.text_muted)
-                .truncate()
-                .child(tilde(folder, home)),
+                .child(shortened_path(
+                    "library-more-folder",
+                    &tilde(folder, home),
+                    (((width - px(2. * S24)) / px(MONO_12)).floor().max(0.)) as usize,
+                    t,
+                )),
         )
         .child(note(&format!("{older} here. enter lists every one"), t).mt(px(S16)))
 }
 
 // A group's heading: a folder's name with its path, or a day, and how many
 // sessions it holds.
-fn heading(title: &str, path: Option<&str>, count: usize, t: &Tokens) -> Div {
+fn heading(title: &str, path: Option<&str>, count: usize, list_width: Pixels, t: &Tokens) -> Div {
+    let count = count.to_string();
+    let room = list_width
+        - px(2. * (LIST_PAD + INSET_X))
+        - px(text_width(title, 7.) + S8)
+        - px(MONO_11 * count.chars().count() as f32 + S8);
+    let chars = (room / px(MONO_11)).floor().max(0.) as usize;
     div()
         .flex()
         .items_end()
@@ -2800,7 +2847,7 @@ fn heading(title: &str, path: Option<&str>, count: usize, t: &Tokens) -> Div {
                 .typ(Type::MonoSmall)
                 .font_weight(FontWeight::NORMAL)
                 .text_color(t.text_muted)
-                .children(path.map(String::from)),
+                .children(path.map(|p| start(p, chars))),
         )
         .child(
             div()
@@ -2808,7 +2855,7 @@ fn heading(title: &str, path: Option<&str>, count: usize, t: &Tokens) -> Div {
                 .typ(Type::MonoSmall)
                 .font_weight(FontWeight::NORMAL)
                 .text_color(t.text_muted)
-                .child(count.to_string()),
+                .child(count),
         )
 }
 
@@ -3036,7 +3083,7 @@ impl Row<'_> {
                     .flex_none()
                     .typ(Type::Small)
                     .text_color(t.text_muted)
-                    .child("Folder gone"),
+                    .child(FOLDER_GONE),
             ),
             (None, false, false) => None,
         };
@@ -3140,9 +3187,10 @@ impl Row<'_> {
 mod tests {
     use super::{
         Known, Line, ROW_READ_CAP, SHELVED, Shelf, Spent, View, Want, arrange, arrange_usage,
-        count_sessions, day_title, length, listed_count, project_of, short_file, stamp, stepped,
-        whole_title, within, worked,
+        count_sessions, day_title, length, listed_count, meta_path_chars, project_of, short_file,
+        stamp, stepped, whole_title, within, worked,
     };
+    use crate::ui::style::px;
     use kennel::share::{Account, History, Used};
     use std::path::PathBuf;
 
@@ -3195,6 +3243,16 @@ mod tests {
     // Every folder its own project.
     fn same(cwd: &Path) -> &Path {
         cwd
+    }
+
+    #[test]
+    fn the_detail_folder_is_budgeted_from_the_room_it_has() {
+        let wide = meta_path_chars(px(420.), "claude", false);
+        let narrow = meta_path_chars(px(300.), "claude", false);
+        assert!(wide > narrow && narrow > 0);
+        // The "Folder gone" badge takes its share of the line.
+        assert!(meta_path_chars(px(420.), "claude", true) < wide);
+        assert_eq!(meta_path_chars(px(40.), "claude", true), 0);
     }
 
     #[test]

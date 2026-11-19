@@ -876,3 +876,6 @@ The first release. Everything below is new.
 - The undo and race sheets cut a long tab name or task off with "…" at the top instead of
   running it past the sheet's edge, keep room for the folder beside it, and show the whole
   title in a tooltip when it is cut.
+- Who wrote this and the library shorten a long path from its start, as the picker and the
+  pane header do, so a file's name and line number and a session's last folder stay in view,
+  with the whole path in a tooltip.
