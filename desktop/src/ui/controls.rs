@@ -1200,11 +1200,18 @@ pub fn grabbing(window: &mut Window, cx: &mut App) {
     }
 }
 
+// The group a row that ticks a checkbox joins (check_row), so the box
+// lights under the pointer anywhere on the row and deepens as it is pressed.
+pub const CHECK: &str = "check";
+
 // A box to tick, filled with the accent once ticked. The row it sits in
-// takes the click, so its label can be clicked too.
-pub fn checkbox(on: bool, t: &Tokens) -> Div {
+// takes the click, so its label can be clicked too; in the CHECK group it
+// answers the pointer.
+pub fn checkbox(on: bool, t: &Tokens) -> Stateful<Div> {
     let check = icon("icons/check.svg", ICON_XS, t.accent_fg);
+    let (lit, pressed, accent_hover) = (t.text_muted, t.pressed, t.accent_hover);
     div()
+        .id("checkbox")
         .flex()
         .flex_none()
         .items_center()
@@ -1212,8 +1219,40 @@ pub fn checkbox(on: bool, t: &Tokens) -> Div {
         .size(px(14.))
         .rounded(px(R_XS))
         .border_1()
-        .when(on, |el| el.bg(t.accent).border_color(t.accent).child(check))
-        .when(!on, |el| el.bg(t.bg_inset).border_color(t.border_strong))
+        .when(on, |el| {
+            el.bg(t.accent)
+                .border_color(t.accent)
+                .group_hover(CHECK, move |s| {
+                    s.bg(accent_hover).border_color(accent_hover)
+                })
+                .child(check)
+        })
+        .when(!on, |el| {
+            el.bg(t.bg_inset)
+                .border_color(t.border_strong)
+                .group_hover(CHECK, move |s| s.border_color(lit))
+                .group_active(CHECK, move |s| s.bg(pressed).border_color(lit))
+        })
+}
+
+// A checkbox with its label: a row that takes the click and the keys, and
+// while it can be ticked, lights its box under the pointer.
+pub fn check_row(
+    el: Stateful<Div>,
+    label: impl Into<SharedString>,
+    on: bool,
+    enabled: bool,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let ticked = if on { Toggled::True } else { Toggled::False };
+    ringed(el, Role::CheckBox, label, t)
+        .aria_toggled(ticked)
+        .rounded(px(R_XS))
+        .flex()
+        .items_center()
+        .gap(px(S8))
+        .when(enabled, |el| el.group(CHECK).cursor_pointer())
+        .child(checkbox(on, t))
 }
 
 pub fn tooltip(

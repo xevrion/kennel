@@ -19,14 +19,14 @@ use kennel::text::fit;
 use kennel::{facts, receipt, turn};
 
 use super::controls::{
-    Kind, Size, button_sized, checkbox, divider, empty_state, hint, icon, key_button, ringed,
-    sheet_header, start,
+    CHECK, Kind, Size, button_sized, check_row, checkbox, divider, empty_state, hint, icon,
+    key_button, ringed, sheet_header, start,
 };
 use super::marks;
 use super::new_tab::NewTab;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_MENU_ITEM, H_ROW, ICON_LG, ICON_SM, R_SM, R_XS, S2, S4, S6, S8, S12, S16, Type,
+    H_BUTTON_MD, H_MENU_ITEM, H_ROW, ICON_LG, ICON_SM, R_SM, S2, S4, S6, S8, S12, S16, Type,
     TypeExt, W_SHEET,
 };
 use super::theme::{self, Tokens, mono};
@@ -1189,17 +1189,9 @@ impl Workspace {
         let question = keep_question(&who, &home_at, head);
         let mut lines: Vec<AnyElement> = Vec::new();
         let tick_row = |id: &'static str, on: bool, words: String, cx: &mut Context<Self>| {
-            let ticked = if on { Toggled::True } else { Toggled::False };
-            ringed(div().id(id), Role::CheckBox, words.clone(), t)
-                .aria_toggled(ticked)
-                .rounded(px(R_XS))
-                .flex()
-                .items_center()
-                .gap(px(S8))
-                .cursor_pointer()
+            check_row(div().id(id), words.clone(), on, true, t)
                 .typ(Type::Body)
                 .text_color(t.text_primary)
-                .child(checkbox(on, t))
                 .child(words)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(Overlay::Race(view)) = &mut this.overlay
@@ -1342,7 +1334,10 @@ impl Workspace {
                 .px(px(S8))
                 .rounded(px(R_SM))
                 .when(i == form.selected, |el| el.bg(t.selected))
-                .when(tickable, |el| el.cursor_pointer())
+                .when(tickable, |el| el.group(CHECK).cursor_pointer())
+                .when(tickable && i != form.selected, |el| {
+                    el.hover(|s| s.bg(t.hover)).active(|s| s.bg(t.pressed))
+                })
                 .child(checkbox(row.ticked, t).when(!tickable, |el| el.opacity(0.4)))
                 .child(
                     div()

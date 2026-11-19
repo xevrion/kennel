@@ -608,7 +608,8 @@ The first release. Everything below is new.
   stretches its knob while you press it, then the knob travels when you let go, its track
   taking the accent as it goes, and segments,
   inbox, timeline and "who wrote this" rows, session cards, toast actions and their close
-  button, the search scope badges and the new tab dialog's worktree row all show a press. A
+  button, the search scope badges and the new tab dialog's worktree row all show a press, and
+  a checkbox's border lights while the pointer is anywhere on its row. A
   button that can't be used now, like "Nothing to clear", no longer changes under the pointer,
   and the tooltips in the library and "who wrote this" wait as long as every other one before
   they show.
