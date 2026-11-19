@@ -20,6 +20,10 @@ use super::theme;
 use super::workspace::{Overlay, Workspace};
 use crate::platform;
 
+// What the session search fields say while empty: one filter word as an
+// example, so the rest can be found in All keys and the chips.
+pub(super) const TITLES: &str = "Search by title or folder, or filter like agent:codex";
+
 // A `file:` being read, or read: which sessions edited the file. Dropping
 // it stops the read (edits::Progress).
 pub(super) struct FileLookup {

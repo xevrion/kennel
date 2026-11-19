@@ -26,7 +26,7 @@ use super::controls::{
     Kind, Named, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge,
     badge_button, button_sized, divider, empty_state, hint, ringed, section_label, start, tooltip,
 };
-use super::filters::{FileLookup, Owner};
+use super::filters::{FileLookup, Owner, TITLES};
 use super::marks::{self, Shape};
 use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, ROW_X, emphasized, palette_empty, palette_footer, palette_list,
@@ -73,7 +73,6 @@ const DEBOUNCE: Duration = Duration::from_millis(120);
 // tab and this many in all, so a chatty dev server can't fill the list.
 const PER_TAB: usize = 3;
 const IN_TABS: usize = 30;
-const TITLES: &str = "Search by title or folder, or agent: in: acct: since: live cut file:";
 const INSIDE: &str = "Search what was said and what your tabs printed";
 
 // One row of the picker. The headings only show when there are closed tabs

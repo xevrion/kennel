@@ -28,7 +28,7 @@ use super::controls::{
     badge_button, divider, empty_state, hint, icon, key_button, ringed, segment, segmented, start,
     tooltip,
 };
-use super::filters::{FileLookup, Owner};
+use super::filters::{FileLookup, Owner, TITLES};
 use super::fx::SlideKey;
 use super::marks::{self, Shape};
 use super::overlay::{
@@ -97,7 +97,6 @@ const COMMANDS_SHOWN: usize = 6;
 const SAID_LINES: usize = 3;
 const FINAL_LINES: usize = 6;
 const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const TITLES: &str = "Search by title or folder, or agent: in: acct: since: live cut file:";
 const INSIDE: &str = "Search what you and the agents said";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

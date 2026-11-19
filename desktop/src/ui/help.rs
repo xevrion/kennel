@@ -140,7 +140,7 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 36] = [
+const TABS: [Line; 39] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     Line::new(
         "New tab in a Git worktree",
@@ -181,8 +181,23 @@ const TABS: [Line; 36] = [
         TEXT,
     ),
     Line::new(
-        "Picker and library: narrow the list with words",
-        Keys::Fixed(&["agent: in: acct: since: live cut file:"]),
+        "Filter sessions by agent, by where they ran",
+        Keys::Fixed(&["agent:codex", "in:api"]),
+        TEXT,
+    ),
+    Line::new(
+        "Filter sessions by account, by how recent",
+        Keys::Fixed(&["acct:work", "since:2d"]),
+        TEXT,
+    ),
+    Line::new(
+        "Filter sessions written in the last 2 minutes, cut off mid-turn",
+        Keys::Fixed(&["live", "cut"]),
+        TEXT,
+    ),
+    Line::new(
+        "Filter sessions that edited a file",
+        Keys::Fixed(&["file:src/x.rs"]),
         TEXT,
     ),
     Line::new(
@@ -201,12 +216,12 @@ const TABS: [Line; 36] = [
         TEXT,
     ),
     Line::new(
-        "Picker and library: fork a claude session into a tab",
+        "Selected session: fork a claude one into a tab",
         Keys::Main(&["session-fork"]),
         TEXT,
     ),
     Line::new(
-        "Picker and library: copy the session id, its file's path",
+        "Selected session: copy its id, its file's path",
         Keys::Main(&["session-copy-id", "session-copy-path"]),
         TEXT,
     ),
@@ -1061,7 +1076,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 64);
+        assert_eq!(found("  ").len(), 67);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
     }
@@ -1075,7 +1090,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 66] = [
+        let before: [(&str, &[&str]); 69] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             (
@@ -1093,9 +1108,18 @@ mod tests {
             ("Open a session", &["alt+g"]),
             ("There, search inside the sessions and tabs", &["tab"]),
             (
-                "Picker and library: narrow the list with words",
-                &["agent: in: acct: since: live cut file:"],
+                "Filter sessions by agent, by where they ran",
+                &["agent:codex", "in:api"],
             ),
+            (
+                "Filter sessions by account, by how recent",
+                &["acct:work", "since:2d"],
+            ),
+            (
+                "Filter sessions written in the last 2 minutes, cut off mid-turn",
+                &["live", "cut"],
+            ),
+            ("Filter sessions that edited a file", &["file:src/x.rs"]),
             (
                 "Every session, by project, by day or what it used",
                 &["alt+shift+g"],
@@ -1105,11 +1129,11 @@ mod tests {
                 &["alt+f", "alt+c", "alt+d", "alt+p"],
             ),
             (
-                "Picker and library: fork a claude session into a tab",
+                "Selected session: fork a claude one into a tab",
                 &["alt+shift+b"],
             ),
             (
-                "Picker and library: copy the session id, its file's path",
+                "Selected session: copy its id, its file's path",
                 &["alt+shift+c", "alt+shift+p"],
             ),
             ("Who wrote a line, and ask that agent why", &["alt+shift+y"]),
