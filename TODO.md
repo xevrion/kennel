@@ -1558,8 +1558,6 @@ before it is built.
 - [ ] **Import your Ghostty look** (M): Bring your Ghostty theme, font and
       cursor over in one click.
 - [ ] **Leader key** (M): Give alt+u and alt+e back to your shell.
-- [ ] **Peek at a tab** (M): See a background tab's screen without switching
-      to it.
 - [ ] **One-line rows** (S): Fit twice as many tabs in the sidebar.
 - [ ] **'New output below' pill** (S): While you read back, a small pill tells
       you the agent kept going.
@@ -1922,6 +1920,44 @@ Kept from the original PRD, so new ideas stay small:
       (`a_tab_reads_the_port_its_dev_server_listens_on_on_every_system`),
       where they have only been built here.
 
+- [x] **Peek at a tab** (M), on `feature-peek` (2026-11-19): `peek-tab`
+      (`alt+shift+v`, `alt+cmd+v`, `ctrl+shift+f8`) held shows the tab
+      left last in a card over the pane, pressed again the one before,
+      from every workspace (`ui/glance.rs`, by `Tab::left`); letting go of
+      the modifiers closes it. `alt` held over a row for 300 ms peeks at
+      that row's tab. The card draws `terminal::still`, shrunk to fit
+      (`still_size`, `fit_font`), of a capture of the live terminal,
+      redone each time it notifies, through an observer that lives as long
+      as the card; a sleeping tab's last screen (`sleeping_screen` in
+      screens.rs); or a waking or held tab's stand-in. Keys go through an
+      interceptor the card owns, so `enter` goes there and never wakes the
+      sleeping card under it, and every other key closes it and goes no
+      further; the peek key passes to its binding (`keys::is`). Presence
+      fade, snapped under reduced motion; nothing is kept or observed once
+      it is gone. Tested headless (`ui/glance.rs` tests: order, letting go,
+      esc, enter, the real key, a closed tab, a click on the card, a held
+      repeat, the hover's wait and a key pressed during it) and
+      `KENNEL_DEMO=peek-tab`, `peek-tab=N`. After review: a key pressed
+      while alt is held (heard by an interceptor that lives only while alt
+      is down) ends the hover's wait until alt is let go, so `alt+j alt+j`
+      with the pointer on a row never opens a card mid-typing; and with a
+      card up the peek key's action lets its key-down on to the workspace
+      (`step_on_press`), where a repeat (`is_held`) leaves the card where
+      it is. Under X11 gpui marks no key as held, so holding the key there
+      still steps at the repeat rate. After the second review: gpui says
+      the pointer left a row only while the row is drawn, so a row hidden
+      under the pointer (sidebar hidden, folder folded, tab closed) kept
+      `hovered` and alt over the pane opened its card; each frame
+      `forget_hidden_row` drops a hovered row that isn't drawn, its wait,
+      and a card it opened (test: a real mouse move onto a row, the
+      sidebar hidden, alt held 400 ms, no card). Still open: a card opened by hovering
+      can't be clicked, since moving the pointer to it leaves the rows and
+      closes it; and while a card is up the whole workspace redraws on
+      each output frame of the tab it shows. Needs a real screen: the hold and release on each
+      system (that a Mac and Windows report the modifiers let go while the
+      key repeats), the live card's redraw cost with a busy agent, the
+      alt hover beside a window manager's alt-drag on Linux, and whether
+      claude or codex use `alt+shift+v`.
 - [x] **Keyboard focus through dialogs and settings** (UI.md C6), built on
       `feature-keyboard-focus` (2026-11-19) from
       `docs/design/keyboard-focus.md`. Every tab binding goes through

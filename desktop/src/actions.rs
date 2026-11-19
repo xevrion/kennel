@@ -99,6 +99,7 @@ gpui_kit::actions!(
         SavedPrompts,
         OpenInEditor,
         ToggleMini,
+        PeekTab,
     ]
 );
 

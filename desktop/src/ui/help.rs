@@ -140,7 +140,7 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 38] = [
+const TABS: [Line; 39] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     Line::new(
         "New tab in a Git worktree",
@@ -268,6 +268,11 @@ const TABS: [Line; 38] = [
     Line::on_tab(
         "Next and previous tab",
         Keys::Main(&["next-tab", "prev-tab"]),
+        RUNS,
+    ),
+    Line::on_tab(
+        "Peek at the tab you were on before, until you let go",
+        Keys::Main(&["peek-tab"]),
         RUNS,
     ),
     Line::on_tab(
@@ -1080,7 +1085,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 68);
+        assert_eq!(found("  ").len(), 69);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
         assert_eq!(found("stuck"), ["Reset a terminal a program left stuck"]);
@@ -1095,7 +1100,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 70] = [
+        let before: [(&str, &[&str]); 71] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             (
@@ -1159,6 +1164,10 @@ mod tests {
                 &["alt+shift+t"],
             ),
             ("Next and previous tab", &["alt+j", "alt+k"]),
+            (
+                "Peek at the tab you were on before, until you let go",
+                &["alt+shift+v"],
+            ),
             ("Move the tab down and up", &["alt+shift+j", "alt+shift+k"]),
             ("Jump to a tab", &["ctrl+1–9"]),
             ("Hold to see each tab's number", &["ctrl"]),

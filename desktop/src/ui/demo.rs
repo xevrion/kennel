@@ -638,6 +638,18 @@ impl Workspace {
             }
             // peek shows the tab numbers as if ctrl were held.
             "peek" => self.sidebar.peek = true,
+            // peek-tab presses the peek key, as if its modifiers stayed
+            // held; peek-tab=N peeks at the tab at place N, as alt over its
+            // row would.
+            "peek-tab" if arg.is_empty() => self.peek_tab(&crate::actions::PeekTab, window, cx),
+            "peek-tab" => {
+                if let Some(id) = (arg.parse::<usize>().ok())
+                    .and_then(|i| self.kennel.tabs.get(i))
+                    .map(|t| t.id)
+                {
+                    self.open_glance(id, super::glance::By::Hover, window, cx);
+                }
+            }
             // needs-you goes where alt+u goes.
             "needs-you" => self.needs_you(&crate::actions::NeedsYou, window, cx),
             // snooze presses the snooze key on the active tab; snooze=N:30,

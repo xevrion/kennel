@@ -285,15 +285,7 @@ impl Workspace {
         index: usize,
         cx: &mut Context<Workspace>,
     ) -> Option<AnyElement> {
-        let tab = self.kennel.tabs.get(index)?;
-        if !matches!(tab.status, Status::Sleeping) || !self.prefs.keep_screens {
-            return None;
-        }
-        let name = tab.spec.screen.clone()?;
-        let Some(screen) = self.screens.get(&name) else {
-            self.read_screen(name, cx);
-            return None;
-        };
+        let screen = self.sleeping_screen(index, cx)?;
         Some(
             div()
                 .absolute()
@@ -302,6 +294,26 @@ impl Workspace {
                 .child(terminal::still(screen, self.term_look()))
                 .into_any_element(),
         )
+    }
+
+    // The last screen of the sleeping tab at `index`, when screens are
+    // kept. Read from disk the first time it is asked for, and drawn once
+    // that is done.
+    pub(super) fn sleeping_screen(
+        &mut self,
+        index: usize,
+        cx: &mut Context<Workspace>,
+    ) -> Option<Rc<Screen>> {
+        let tab = self.kennel.tabs.get(index)?;
+        if !matches!(tab.status, Status::Sleeping) || !self.prefs.keep_screens {
+            return None;
+        }
+        let name = tab.spec.screen.clone()?;
+        let screen = self.screens.get(&name);
+        if screen.is_none() {
+            self.read_screen(name, cx);
+        }
+        screen
     }
 
     // The screen to hold over a tab about to wake: the one it went to sleep
@@ -384,6 +396,11 @@ impl Workspace {
 
     pub(super) fn take_waiting_screen(&mut self, id: u64) -> Option<Rc<Screen>> {
         self.screens.waiting.remove(&id)
+    }
+
+    // The last screen a tab shows while undo's copy holds its program back.
+    pub(super) fn waiting_screen(&self, id: u64) -> Option<&Rc<Screen>> {
+        self.screens.waiting.get(&id)
     }
 
     // The last screen a waking tab shows while its program has not drawn.

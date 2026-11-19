@@ -49,6 +49,14 @@ The first release. Everything below is new.
   row, and a click opens `http://localhost:3000` in your browser. It works for a server in a
   shell tab and one an agent started, leaves out the ports a system picks for language
   servers and the like, and reads only while a tab's programs change or its agent works.
+- Peeking at a tab, in testing: hold `alt+shift` and press `v` (`alt+cmd+v` on a Mac,
+  `ctrl+shift+f8` on Windows) to see the tab you were on before in a card over the pane,
+  live, with its name and status, without leaving yours; the last key again (`v`, or `f8`
+  on Windows) goes one tab further back, from any workspace, and letting go closes it;
+  holding that key down doesn't move it on. `alt` held over a tab's row in the sidebar
+  peeks at that tab, unless a key was pressed with that `alt`, and never once the row is
+  gone from under the pointer. `enter` goes there, and so does a click on a card the key
+  opened; a sleeping tab shows its last screen.
 - The mini window, in testing: `alt+shift+m` (`ctrl+cmd+m` on a Mac, `ctrl+shift+f9` on
   Windows), the tray's "Show mini window", View › "Show or hide mini window" on a Mac or
   "Show the mini window" in Settings › Background opens a small window that lists, from every workspace, the tabs

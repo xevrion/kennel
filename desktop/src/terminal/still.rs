@@ -29,6 +29,16 @@ pub fn still(screen: Rc<Screen>, look: Look) -> StillElement {
     }
 }
 
+// The size `screen` takes drawn in `look`'s font, its padding included.
+pub fn still_size(screen: &Screen, look: Look, window: &Window) -> Size<Pixels> {
+    let metrics = Metrics::measure(window, &TermFont::new(look.size, look.line_height));
+    let (cols, rows) = screen.size();
+    size(
+        metrics.cell_w * f32::from(cols) + px(PAD_X * 2.),
+        metrics.line_h * f32::from(rows) + px(PAD_Y * 2.),
+    )
+}
+
 impl IntoElement for StillElement {
     type Element = StillElement;
 

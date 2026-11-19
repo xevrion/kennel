@@ -34,6 +34,7 @@ mod footprint;
 mod forms;
 #[allow(dead_code)]
 mod fx;
+mod glance;
 mod hand_off;
 #[cfg(test)]
 mod headless;

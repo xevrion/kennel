@@ -41,7 +41,7 @@ use super::settings::SettingsPage;
 use super::sidebar::{DragTab, FOOTER, ResizeSidebar, SidebarState};
 use super::snooze::Reminder;
 use super::style::px;
-use super::style::{Type, TypeExt, design};
+use super::style::{Type, TypeExt, design, hairline};
 use super::switcher::Switcher;
 use super::tab_row::Rename;
 use super::tabs::WakeKey;
@@ -126,6 +126,8 @@ pub struct Workspace {
     pub(super) rename: Option<Rename>,
     pub(super) toasts: Toasts,
     pub(super) sidebar: SidebarState,
+    // A peek at another tab's screen (glance.rs).
+    pub(super) glancing: super::glance::Glancing,
     // Tabs picked with ctrl+click and shift+click, to act on together.
     pub(super) selection: Selection,
     // Holds the keys while there is a selection, so esc and enter go to it
@@ -475,6 +477,7 @@ impl Workspace {
             attention: Attention::default(),
             awake: Awake::default(),
             screens: Screens::default(),
+            glancing: Default::default(),
             look: None,
             editor_field: None,
             shelf: Shelf::default(),
@@ -635,6 +638,8 @@ impl Workspace {
             this.hold_toasts(!window.is_window_active(), cx);
             if !window.is_window_active() {
                 this.end_peek(cx);
+                this.close_glance(cx);
+                this.glancing.alt_up();
             } else {
                 // Back from an editor, maybe with keys.json changed in it.
                 this.reread_keys(cx);
@@ -1273,12 +1278,20 @@ impl Render for Workspace {
                 .max_w(window.viewport_size().width - px(16.))
                 .child(stack)
         });
+        // Over the panes, right of a docked sidebar.
+        let glance_left = match drawn {
+            SidebarMode::Docked => px(self.sidebar.width) + hairline(),
+            _ => px(0.),
+        };
+        self.forget_hidden_row(drawn != SidebarMode::Hidden, cx);
+        let glance = self.render_glance(glance_left, window, cx);
         let root = self.watch_lessons(root, window, cx);
         let content = self
             .register_actions(root, cx)
             .children(docked)
             .child(self.render_panes(mode, pane_width, window, cx))
             .children(floating)
+            .children(glance)
             .children(self.render_held_chip(&t))
             .children(toast)
             .children(self.render_popover_exit(window, cx))
@@ -1479,6 +1492,7 @@ impl Workspace {
             .on_action(cx.listener(Self::hand_off_key))
             .on_action(cx.listener(Self::switch_account_key))
             .on_action(cx.listener(Self::look_at_images))
+            .on_action(cx.listener(Self::peek_tab))
             .on_action(cx.listener(Self::up))
             .on_action(cx.listener(Self::down))
             .on_action(cx.listener(Self::page_up))
@@ -1552,7 +1566,15 @@ impl Workspace {
             }))
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| {
                 this.peek_modifiers(e.modifiers, window, cx);
+                this.glance_modifiers(e.modifiers, window, cx);
                 this.modifiers_over_panes(e.modifiers, cx);
+            }))
+            // The peek key, sent on by peek_tab to tell a press from a
+            // repeat; it never reaches the terminal.
+            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if this.step_on_press(e, window, cx) {
+                    cx.stop_propagation();
+                }
             }))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 this.typed = true;
@@ -1566,6 +1588,7 @@ impl Workspace {
             .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
                 this.saw_input();
                 this.end_peek(cx);
+                this.close_glance(cx);
             }))
             .on_mouse_move(cx.listener(|this, _, _, cx| this.end_peek(cx)))
             .on_scroll_wheel(cx.listener(|this, _, _, cx| this.end_peek(cx)))
