@@ -419,11 +419,6 @@ commit once it lands and is tried on a real screen.
       counts only kennel's own keys on Linux and Windows (`power::idle`
       returns None there: GNOME's idle monitor and `GetLastInputInfo` are
       the way, each to be built and tried on one).
-- [ ] **A doorbell test that fails under load** (S):
-      `doorbell::tests::only_so_many_callers_are_answered_at_once` failed
-      once on 2026-11-18 while other builds ran, then passed four times.
-      Make it wait on a sync point instead of time, like the other
-      doorbell tests.
 - [ ] **Linux and Windows build and run everything from 2026-11-15 and 16**
       (S): `scripts/check.sh --all` on Linux and a build on a Windows PC.
       Type-checked from a Mac on 2026-11-19 with `scripts/check-cross.sh`
@@ -2014,6 +2009,17 @@ Kept from the original PRD, so new ideas stay small:
       silent caller is still being heard, in place of `elapsed < WAIT / 2`.
       20 runs in a row passed on a Mac with a release build running beside
       them (load average about 30).
+- [x] **The doorbell tests' callers wait as long as the doorbell does**
+      (`polish-doorbell-test`): `only_so_many_callers_are_answered_at_once`
+      failed under load because its caller still gave up after the real
+      2 second WAIT while 16 answers were being written. The tests' `ring`,
+      `tabs`, `events` and `read_line` now wait LONG (`Calling`, the
+      caller's side of `Hearing`), so only a kennel that really said
+      nothing fails one; what each checks is unchanged, and the refusal
+      comes as soon as the 17th caller is heard, a sync point, not a time.
+      30 runs in a row passed on a Mac with a release build beside them,
+      then 120 more with four copies at once (load average up to 68).
+      Nothing here needs a real screen.
 
 - [x] Two tabs side by side, and more: split view of up to four tabs,
       dragging tabs and panes into it with a preview, and workspaces of
