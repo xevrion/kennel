@@ -435,6 +435,32 @@ impl Render for Mini {
     }
 }
 
+// A new window takes the keys on Linux, and they belong to the tab you were
+// in: opened from the main window, they go back to it. From the tray, with
+// another app in front, there is nowhere of kennel's to send them, and the
+// mini window's own key hides it again.
+//
+// Deferred: the key's handler runs while the window it was pressed in is
+// still busy with that key press, and until it is done GPUI can't say
+// whether that window has the keys (`is_active` is None then).
+fn open_keeping_keys(
+    main: Option<AnyWindowHandle>,
+    cx: &mut App,
+    open: impl FnOnce(&mut App) + 'static,
+) {
+    cx.defer(move |cx| {
+        let active = |main: AnyWindowHandle, cx: &mut App| {
+            main.update(cx, |_, window, _| window.is_window_active())
+                .unwrap_or(false)
+        };
+        let had_keys = main.filter(|main| active(*main, cx));
+        open(cx);
+        if let Some(main) = had_keys {
+            let _ = main.update(cx, |_, window, _| window.activate_window());
+        }
+    });
+}
+
 // The window's size at the interface size: its width, and room for its
 // header and MINI_ROWS rows.
 pub fn mini_size() -> Size<Pixels> {
@@ -447,26 +473,23 @@ impl Workspace {
         if this.read(cx).mini.is_some() {
             Self::close_mini(this, cx);
         } else {
-            Self::open_mini_keeping_keys(this, cx);
+            let main = this.read(cx).window.map(|main| main.into());
+            let this = this.clone();
+            open_keeping_keys(main, cx, move |cx| Self::open_mini(&this, cx));
         }
     }
 
-    // After the main window, if it was up when kennel left off.
+    // After the main window, if it was up when kennel left off. A new
+    // window takes the keys on Linux, and at start they belong to the main
+    // window, which no system has told kennel is active yet (X11 and
+    // Wayland windows start inactive), so they go back to it whatever it
+    // says.
     pub fn open_mini_at_start(this: &Entity<Workspace>, cx: &mut App) {
-        if this.read(cx).prefs.mini {
-            Self::open_mini_keeping_keys(this, cx);
+        if !this.read(cx).prefs.mini {
+            return;
         }
-    }
-
-    // A new window takes the keys on Linux, and they belong to the tab you
-    // were in: opened from the main window, they go back to it. From the
-    // tray, with another app in front, there is nowhere of kennel's to send
-    // them, and the mini window's own key hides it again.
-    fn open_mini_keeping_keys(this: &Entity<Workspace>, cx: &mut App) {
-        let main = this.read(cx).window;
-        let had_keys = main.is_some_and(|main| main.is_active(cx) == Some(true));
         Self::open_mini(this, cx);
-        if let Some(main) = main.filter(|_| had_keys) {
+        if let Some(main) = this.read(cx).window {
             let _ = main.update(cx, |_, window, _| window.activate_window());
         }
     }
@@ -630,14 +653,17 @@ mod tests {
     use std::rc::Rc;
     use std::time::{Duration, SystemTime};
 
-    use gpui_kit::{Bounds, MouseButton, TestApp, WindowBounds, WindowOptions, point, px};
+    use gpui_kit::{
+        AnyWindowHandle, AppContext, Bounds, Context, FocusHandle, InteractiveElement, IntoElement,
+        MouseButton, Render, Styled, TestApp, Window, WindowBounds, WindowOptions, div, point, px,
+    };
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
     use kennel::term::Activity;
 
     // Not super::*: that brings in GPUI's own test attribute.
-    use super::{Kennel, Kind, Mini, Model, Row, mini_size, model};
-    use crate::actions::ToggleMini;
+    use super::{Kennel, Kind, Mini, Model, Row, mini_size, model, open_keeping_keys};
+    use crate::actions::{CONTEXT, ToggleMini};
     use crate::attention::Until;
     use crate::turns::Asked;
     use crate::ui::style::{H_MINI_HEADER, H_TAB_ROW, S4};
@@ -870,20 +896,13 @@ mod tests {
     fn its_key_works_while_it_has_the_keys() {
         let mut app = TestApp::new();
         let heard = Rc::new(RefCell::new(0));
-        let keystroke = app.update(|cx| {
+        app.update(|cx| {
             cx.set_global(theme::derived("kennel").clone());
             crate::keys::bind(cx);
             let heard = heard.clone();
             cx.on_action(move |_: &ToggleMini, _| *heard.borrow_mut() += 1);
-            let keymap = cx.key_bindings();
-            let keymap = keymap.borrow();
-            let binding = keymap.bindings_for_action(&ToggleMini).next().cloned();
-            let binding = binding.expect("the mini window's key is bound");
-            (binding.keystrokes().iter())
-                .map(|k| k.inner().unparse())
-                .collect::<Vec<_>>()
-                .join(" ")
         });
+        let keystroke = the_key(&mut app);
         let mut window = app.open_window(|window, cx| {
             let pick = Rc::new(|_, _: &mut gpui_kit::App| {});
             let close = Rc::new(|_: &mut gpui_kit::App| {});
@@ -894,5 +913,110 @@ mod tests {
         window.draw();
         window.simulate_keystrokes(&keystroke);
         assert_eq!(*heard.borrow(), 1, "{keystroke} did nothing");
+    }
+
+    // Stands in for kennel's main window: its key context, holding the keys.
+    struct Main(FocusHandle);
+
+    impl Render for Main {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().key_context(CONTEXT).track_focus(&self.0).size_full()
+        }
+    }
+
+    struct Other;
+
+    impl Render for Other {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    fn the_key(app: &mut TestApp) -> String {
+        app.update(|cx| {
+            let keymap = cx.key_bindings();
+            let keymap = keymap.borrow();
+            let binding = keymap.bindings_for_action(&ToggleMini).next().cloned();
+            let binding = binding.expect("the mini window's key is bound");
+            (binding.keystrokes().iter())
+                .map(|k| k.inner().unparse())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+    }
+
+    // The key pressed in the main window, which has the keys: the new
+    // window takes them, as a Linux window manager gives them to it, and
+    // they come back. GPUI runs the key's handler while the main window is
+    // still busy with the key press, when it can't say whether that window
+    // has the keys, so this fails unless the check waits until it can.
+    #[test]
+    fn its_key_from_the_main_window_leaves_the_keys_there() {
+        let mut app = TestApp::new();
+        app.update(|cx| {
+            cx.set_global(theme::derived("kennel").clone());
+            crate::keys::bind(cx);
+        });
+        let keystroke = the_key(&mut app);
+        let mut main = app.open_window(|window, cx| {
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            Main(focus)
+        });
+        let handle: AnyWindowHandle = main.handle().into();
+        let opened = Rc::new(RefCell::new(0));
+        app.update(|cx| {
+            let opened = opened.clone();
+            cx.on_action(move |_: &ToggleMini, cx| {
+                let opened = opened.clone();
+                open_keeping_keys(Some(handle), cx, move |cx| {
+                    *opened.borrow_mut() += 1;
+                    let options = WindowOptions::default();
+                    let other = cx.open_window(options, |_, cx| cx.new(|_| Other));
+                    let other = other.expect("a second window opens");
+                    let _ = other.update(cx, |_, window, _| window.activate_window());
+                });
+            });
+            let _ = handle.update(cx, |_, window, _| window.activate_window());
+        });
+        app.run_until_parked();
+        assert_eq!(
+            app.update(|cx| handle.update(cx, |_, w, _| w.is_window_active()).ok()),
+            Some(true)
+        );
+        main.draw();
+        main.simulate_keystrokes(&keystroke);
+        app.run_until_parked();
+        assert_eq!(*opened.borrow(), 1, "{keystroke} opened nothing");
+        let active = app.update(|cx| handle.update(cx, |_, w, _| w.is_window_active()).ok());
+        assert_eq!(active, Some(true), "the keys stayed in the new window");
+    }
+
+    // From the tray, with another app in front: nothing of kennel's had the
+    // keys, so nothing takes them back from the new window.
+    #[test]
+    fn opened_while_the_main_window_is_behind_it_leaves_the_keys_alone() {
+        let mut app = TestApp::new();
+        let main = app.open_window(|_, cx| Main(cx.focus_handle()));
+        let handle: AnyWindowHandle = main.handle().into();
+        let other = app.update(|cx| {
+            let other = Rc::new(RefCell::new(None));
+            let slot = other.clone();
+            open_keeping_keys(Some(handle), cx, move |cx| {
+                let options = WindowOptions::default();
+                let window = cx.open_window(options, |_, cx| cx.new(|_| Other));
+                let window = window.expect("a second window opens");
+                let _ = window.update(cx, |_, window, _| window.activate_window());
+                *slot.borrow_mut() = Some(window);
+            });
+            other
+        });
+        app.run_until_parked();
+        let other: AnyWindowHandle = other.borrow().expect("it opened").into();
+        let active = |window: AnyWindowHandle, app: &mut TestApp| {
+            app.update(|cx| window.update(cx, |_, w, _| w.is_window_active()).ok())
+        };
+        assert_eq!(active(handle, &mut app), Some(false));
+        assert_eq!(active(other, &mut app), Some(true));
     }
 }

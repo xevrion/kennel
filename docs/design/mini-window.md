@@ -93,10 +93,18 @@ lacks:
   and a right click on that header opens the desktop's window menu, where
   GNOME and KDE keep "Always on top". It takes the keys when it opens, as
   any new window does there, and never again: it does not come and go by
-  itself. Opened from the main window (its key, the settings switch, or at
-  start), kennel gives the keys back to the main window. Opened from the
-  tray while another app is in front, it keeps them, so it has a key
-  context of its own (`Mini`) where the same key hides it again.
+  itself. Opened from the main window (its key or the settings switch, when
+  that window had the keys), kennel asks for the keys back for the main
+  window, and at start it always does, since no X11 or Wayland window is
+  active yet then. The check waits until GPUI is done with the key press:
+  while the main window is handling it, `is_active` can't look at that
+  window and says None (`open_keeping_keys`). X11 grants the request.
+  GPUI's Wayland `activate` sends an activation token it says is likely
+  rejected (KWin and Mutter may only mark kennel's window as asking for
+  attention), so on Wayland the keys probably stay with the mini window.
+  Opened from the tray while another app is in front, it keeps them too.
+  So it has a key context of its own (`Mini`) where the same key hides it
+  again.
 
 ## Toggling it
 
@@ -160,6 +168,12 @@ second, as for the main window.
 - A headless GPUI window draws the view, and a click on a row picks its tab.
 - Its key, as keys.rs binds it, reaches the app while the mini window has
   the keys.
+- Its key pressed in a stand-in main window that has the keys: a second
+  window that takes them, as a Linux window manager would give them, hands
+  them back; this fails when the check runs inside the key's handler.
+  Opened while the main window is behind, nothing takes them back. Opening
+  at start has no test of its own: it needs a whole workspace, and it asks
+  for the keys back without any check.
 - The settings switch is under Background, found by "always on top", and
   names its key.
 - On a Mac, `keep_up`'s panel settings: a stand-in panel is told

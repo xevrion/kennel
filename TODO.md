@@ -1751,7 +1751,9 @@ Kept from the original PRD, so new ideas stay small:
       in front. On Linux: GNOME
       and KDE "Always on top" from the header's right click, the sway and
       niri rules in the README, X11 with several monitors, the keys going
-      back to the main window when its key opens it there, and its key
+      back to the main window on X11 when its key, the settings switch or
+      the start opens it, what Wayland compositors do with that request
+      (GPUI expects them to refuse it), and its key
       hiding it when the tray opened it and it has the keys. Everywhere: the
       spinner holds still under reduced motion, the theme follows with the
       main window closed, closing the main window with nothing running
