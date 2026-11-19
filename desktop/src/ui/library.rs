@@ -25,8 +25,8 @@ use kennel::text::{age, days_from_civil};
 
 use super::controls::{
     Kind, Slide, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge, badge_button,
-    divider, empty_state, hint, hint_button_bled, icon, key_button, ringed, segment, segmented,
-    start, tooltip,
+    chip_sm, divider, empty_state, ghost_sm, hint, hint_button_bled, icon, key_button, ringed,
+    segment, segmented, start, tooltip,
 };
 use super::filters::{FileLookup, Owner};
 use super::fx::SlideKey;
@@ -1834,23 +1834,8 @@ impl Workspace {
                 || tilde(folder, &self.kennel.home),
                 |n| n.to_string_lossy().into_owned(),
             );
-            let (hover, pressed) = (t.hover, t.pressed);
             let label = format!("{name}, show every project");
-            ringed(div().id("library-folder"), Role::Button, label, t)
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(S4))
-                .h(px(24.))
-                .px(px(S8))
-                .rounded(px(R_SM))
-                .border_1()
-                .border_color(t.border)
-                .typ(Type::Small)
-                .text_color(t.text_secondary)
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
+            chip_sm("library-folder", label, t)
                 .child(icon(IconName::Folder.path(), ICON_SM, t.text_muted))
                 .child(name)
                 .child(icon("icons/close.svg", ICON_SM, t.text_muted))
@@ -2356,26 +2341,19 @@ impl Workspace {
             let target = list.iter().find(|o| Some(&o.id) == id.as_ref())?;
             let title = self.kennel.label(target).to_string();
             let id = target.id.clone();
-            let (hover, pressed) = (t.hover, t.pressed);
             let label = format!("{words} {title}");
+            // Its fill hangs past the column so its words line up with it.
             Some(
-                ringed(
-                    div().id(SharedString::from(format!("library-{words}"))),
+                ghost_sm(
+                    SharedString::from(format!("library-{words}")),
                     Role::Link,
                     label,
                     t,
                 )
-                .flex()
-                .items_center()
+                .flex_shrink(1.)
+                .min_w_0()
                 .gap(px(S6))
-                .h(px(22.))
-                .px(px(S4))
-                .mx(px(-S4))
-                .rounded(px(R_SM))
-                .typ(Type::Small)
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
+                .mx(px(-S6))
                 .child(div().flex_none().text_color(t.text_muted).child(words))
                 .child(
                     div()

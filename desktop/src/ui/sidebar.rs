@@ -9,8 +9,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    TOOLTIP_DELAY, action_tooltip, icon, icon_button, icon_button_tinted, keycap, last_key_tooltip,
-    ringed,
+    TOOLTIP_DELAY, action_tooltip, ghost_sm, icon, icon_button, icon_button_tinted, keycap,
+    last_key_tooltip, ringed,
 };
 use super::elsewhere;
 use super::marks::{self, Shape};
@@ -940,24 +940,12 @@ impl Workspace {
             .when(fit.count && total > 0 && self.selection.is_empty(), |el| {
                 // How many tabs cost memory right now; a click shows what
                 // they cost, the usage limits and a way to sleep idle tabs.
-                let (hover, pressed) = (t.hover, t.pressed);
                 let words = format!("{awake} of {total} tabs awake · usage");
                 el.child(
-                    ringed(div().id("awake-count"), Role::Button, words.clone(), t)
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .gap(px(S4))
-                        .h(px(24.))
+                    ghost_sm("awake-count", Role::Button, words.clone(), t)
                         // The text sits 8 px after the wordmark.
                         .ml(px(S2))
-                        .px(px(S6))
-                        .rounded(px(R_SM))
-                        .typ(Type::Small)
                         .text_color(t.text_muted)
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(hover))
-                        .active(move |s| s.bg(pressed))
                         .tooltip(action_tooltip(words, "show-usage"))
                         .tooltip_show_delay(TOOLTIP_DELAY)
                         .on_click(cx.listener(|this, _, window, cx| {

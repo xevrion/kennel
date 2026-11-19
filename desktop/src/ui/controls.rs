@@ -1397,6 +1397,48 @@ pub fn chip_lit(id: impl Into<ElementId>, label: String, t: &Tokens) -> Stateful
     chip_in(id, label, None, true, t)
 }
 
+// A small quiet button whose content varies (a count, a keycap and a word,
+// a link's words and title): 24 px tall, in the small type, lit under the
+// pointer and when pressed. Callers add the children, the margins and what
+// a click does. `label` is what a screen reader calls it.
+pub fn ghost_sm(
+    id: impl Into<ElementId>,
+    role: Role,
+    label: impl Into<SharedString>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (hover, pressed) = (t.hover, t.pressed);
+    ringed(div().id(id), role, label, t)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S4))
+        .h(px(H_ICON_BUTTON))
+        .px(px(S6))
+        .rounded(px(R_SM))
+        .typ(Type::Small)
+        .text_color(t.text_secondary)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
+}
+
+// A chip at ghost_sm's size, for one that sits in a row of small controls,
+// like the library's folder filter. Its edge firms under the pointer as a
+// chip's does.
+pub fn chip_sm(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (hover, strong) = (t.hover, t.border_strong);
+    ghost_sm(id, Role::Button, label, t)
+        .px(px(S8))
+        .border_1()
+        .border_color(t.border)
+        .hover(move |s| s.bg(hover).border_color(strong))
+}
+
 fn chip_in(
     id: impl Into<ElementId>,
     label: String,

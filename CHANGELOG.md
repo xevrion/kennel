@@ -889,3 +889,6 @@ The first release. Everything below is new.
 - The library's sessions and a race's lanes, files and worktrees to remove light up under
   the pointer as the picker's and undo's rows do, and a race's selected row has the bar
   beside it that every other list draws.
+- The small buttons in the sidebar's header, the recent sessions card and the library share
+  one size and fill: the library's "Continued from" and "Continued in" links are as tall as
+  the others, and its folder chip's edge firms under the pointer as every chip's does.
