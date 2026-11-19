@@ -560,6 +560,18 @@ impl TerminalView {
         }
     }
 
+    // A modifier went down or up with the pointer resting on the pane. The
+    // window hears it (Workspace passes it on to the tabs in sight), since
+    // the pane under the pointer needn't have the keys. Pressing the link
+    // key underlines what a click would open, and letting go takes away
+    // what only that key found, without the pointer having to move.
+    pub fn modifiers_changed(&mut self, mods: Modifiers, cx: &mut Context<TerminalView>) {
+        if let Some(pointer) = pointer_with(self.pointer, mods) {
+            self.pointer = Some(pointer);
+            self.hover_after_output(cx);
+        }
+    }
+
     pub(super) fn open_target(&mut self, target: Target, cx: &mut Context<TerminalView>) {
         self.card = None;
         match target {
@@ -847,6 +859,17 @@ pub(super) fn link_spot(url: &str, system: platform::System) -> Option<Spot> {
     })
 }
 
+// Where the pointer rests, with the modifiers held now, when they differ
+// from the ones it was last looked at with; nothing when the pointer is off
+// the pane or nothing changed, so there is nothing to look at again.
+fn pointer_with(
+    pointer: Option<(Point<Pixels>, Modifiers)>,
+    mods: Modifiers,
+) -> Option<(Point<Pixels>, Modifiers)> {
+    let (position, before) = pointer?;
+    (before != mods).then_some((position, mods))
+}
+
 // A link link_spot found no file in opens as a URL, unless it is a
 // file:// one that names no path, which opens nothing
 // (file_links::is_file_url).
@@ -997,10 +1020,37 @@ mod tests {
     // Not super::*: gpui's own test attribute would come with it.
     use super::{
         CLICK_WAIT, Click, Images, Job, Lookups, Path, Place, Spot, Target, card_says, card_text,
-        image_spots, link_spot, on_own_thread, plain_opens, resolve_file, url_target,
+        image_spots, link_spot, on_own_thread, plain_opens, pointer_with, resolve_file, url_target,
     };
     use crate::platform::System;
+    use crate::terminal::input::link_held;
+    use gpui_kit::{Modifiers, point, px};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn the_link_key_alone_looks_again_under_a_resting_pointer_both_ways() {
+        let at = point(px(40.), px(12.));
+        let none = Modifiers::default();
+        for system in [System::Linux, System::Windows, System::Mac] {
+            let key = if system == System::Mac {
+                Modifiers {
+                    platform: true,
+                    ..Modifiers::default()
+                }
+            } else {
+                Modifiers::control()
+            };
+            assert!(link_held(key, system) && !link_held(none, system));
+            // Pressed: the cell under the pointer is looked at with the key
+            // held, so a bare path gets its underline and card.
+            assert_eq!(pointer_with(Some((at, none)), key), Some((at, key)));
+            // Released: looked at again without it, so they go.
+            assert_eq!(pointer_with(Some((at, key)), none), Some((at, none)));
+        }
+        // The same keys again, or a pointer off the pane: nothing to do.
+        assert_eq!(pointer_with(Some((at, none)), none), None);
+        assert_eq!(pointer_with(None, Modifiers::control()), None);
+    }
 
     #[test]
     fn a_plain_click_in_a_shell_program_that_uses_the_mouse_opens_only_marked_links() {

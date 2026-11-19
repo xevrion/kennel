@@ -759,6 +759,9 @@ The first release. Everything below is new.
   program that uses the mouse, like vim or tmux, still gets plain clicks on links in its
   text, and only the links it marks itself open on one. Settings › "Open links with a plain
   click" turns it off.
+- Pressing `⌘` (`ctrl` elsewhere) alone with the pointer resting on a tab underlines what a
+  click would open there, plain file names too, and shows its card, without moving the
+  mouse; letting go takes away what only that key found.
 - What a program in a tab copies (OSC 52), as vim's `"+y`, tmux and codex do, also over
   ssh, lands on your clipboard, up to 1 MB at a time, with a toast saying how much and from
   which tab. Programs can never read the clipboard. Settings › Tabs › "Let programs copy to
