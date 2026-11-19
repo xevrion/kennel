@@ -424,9 +424,21 @@ commit once it lands and is tried on a real screen.
       once on 2026-11-18 while other builds ran, then passed four times.
       Make it wait on a sync point instead of time, like the other
       doorbell tests.
-- [ ] **Linux and Windows compile everything from 2026-11-15 and 16** (S):
-      `scripts/check.sh --all` on Linux; a lot of platform code went in from
-      a Mac and has only been type-checked for macOS.
+- [ ] **A codex test that fails on a Mac** (S):
+      `app::tests::a_codex_tab_whose_files_can_be_read_never_takes_a_rollout_by_time`
+      fails every run on main on a Mac (2026-11-19): the last
+      `work_and_look(.., |_| None)` returns false, so a tab whose files
+      can't be read doesn't take the rollout by time there.
+- [ ] **Linux and Windows build and run everything from 2026-11-15 and 16**
+      (S): `scripts/check.sh --all` on Linux and a build on a Windows PC.
+      Type-checked from a Mac on 2026-11-19 with `scripts/check-cross.sh`
+      (stand-in pkg-config, stdio.h and llvm-rc): `cargo check` and
+      `cargo clippy -D warnings` over the workspace and all targets pass for
+      x86_64-unknown-linux-gnu and x86_64-pc-windows-msvc on Rust 1.95.0
+      and 1.99.1; the one error was stable clippy's `chunks_exact` lint in
+      `tray/sni.rs`. Still unverified: linking against the real system
+      libraries, the Windows resource file (`build.rs`, gpui's manifest),
+      running the tests on Linux and Windows, and the app itself on each.
 - [ ] **Try the review fixes of 2026-11-18 on a real PC** (M): landed on
       `land-review-fixes` from a Mac, where the Windows and Linux code was
       only type-checked. Still to try: on a Windows PC, an agent installed
