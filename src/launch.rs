@@ -3,6 +3,7 @@ use std::env;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use portable_pty::CommandBuilder;
@@ -467,8 +468,8 @@ pub struct Unknown {
 // moved_from, asking `rollout` whether a codex folder has the tab's rollout.
 // It answers None when it doesn't know yet, and so does this, with the
 // folder it needs walked: the desktop app walks it off the UI thread and
-// asks again. Claude transcripts are found by name, with no walk, and are
-// always looked at here.
+// asks again. Claude transcripts are always looked at here: a walk of the
+// project folders the first time, one stat after (claude_transcript_in).
 pub fn moved_from_with(
     spec: &TabSpec,
     roots: &Roots,
@@ -517,16 +518,47 @@ pub fn claude_transcript(roots: &Roots, id: &str) -> Option<PathBuf> {
     claude_transcript_in(&roots.claude, id)
 }
 
+// Finding a transcript means looking in every project folder until one
+// has it, and a single wake asks for the same few several times on the
+// window's thread (fork_pending, resume, claude_writes, moved_from). Claude
+// never moves a transcript to another project, so where each was found is
+// kept and asked first, one stat instead of the walk; one that has gone
+// from there is walked for again. Only finds are kept: a session that has
+// no transcript yet may write one at any moment.
+static FOUND: Mutex<Vec<(PathBuf, String, PathBuf)>> = Mutex::new(Vec::new());
+// Enough for every session one person wakes in a run; past it the oldest go.
+const FOUND_KEPT: usize = 512;
+
 fn claude_transcript_in(claude: &Path, id: &str) -> Option<PathBuf> {
     if !is_session_id(id) {
         return None;
     }
+    let kept = (found_lock().iter())
+        .find(|(root, kept, _)| kept == id && root == claude)
+        .map(|(_, _, path)| path.clone());
+    if let Some(path) = kept.filter(|path| path.is_file()) {
+        return Some(path);
+    }
+    // Not held while walking, so a walk elsewhere never holds up this one.
     let name = format!("{id}.jsonl");
-    fs::read_dir(claude.join("projects"))
+    let path = fs::read_dir(claude.join("projects"))
         .ok()?
         .flatten()
         .map(|entry| entry.path().join(&name))
-        .find(|path| path.is_file())
+        .find(|path| path.is_file());
+    let mut found = found_lock();
+    found.retain(|(root, kept, _)| kept != id || root != claude);
+    if let Some(path) = &path {
+        if found.len() >= FOUND_KEPT {
+            found.remove(0);
+        }
+        found.push((claude.to_path_buf(), id.to_string(), path.clone()));
+    }
+    path
+}
+
+fn found_lock() -> MutexGuard<'static, Vec<(PathBuf, String, PathBuf)>> {
+    FOUND.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub fn claude_latest(roots: &Roots, id: &str) -> String {
@@ -1174,6 +1206,39 @@ mod tests {
             ["session", "--resume", "--name", &format!("kennel-{id}")]
         );
         assert_eq!(kept, Some(id));
+    }
+
+    // Where a transcript was found is asked first next time, and a kept
+    // place that no longer has it is never the answer.
+    #[test]
+    fn a_found_transcript_is_found_again_wherever_it_goes() {
+        let home = TempDir::new().unwrap();
+        assert_eq!(claude_transcript(home.path(), A), None);
+        write_claude(home.path(), A, &[user(A)]);
+        let first = home.path().join(".claude/projects/-home-me-proj");
+        assert_eq!(
+            claude_transcript(home.path(), A),
+            Some(first.join(format!("{A}.jsonl")))
+        );
+        assert!(claude_transcript(home.path(), A).is_some());
+        let other = home.path().join(".claude/projects/-home-me-other");
+        fs::create_dir_all(&other).unwrap();
+        fs::rename(
+            first.join(format!("{A}.jsonl")),
+            other.join(format!("{A}.jsonl")),
+        )
+        .unwrap();
+        assert_eq!(
+            claude_transcript(home.path(), A),
+            Some(other.join(format!("{A}.jsonl")))
+        );
+        fs::remove_file(other.join(format!("{A}.jsonl"))).unwrap();
+        assert_eq!(claude_transcript(home.path(), A), None);
+        // Another account's folder is its own question.
+        let elsewhere = TempDir::new().unwrap();
+        write_claude(home.path(), A, &[user(A)]);
+        assert!(claude_transcript(home.path(), A).is_some());
+        assert_eq!(claude_transcript(elsewhere.path(), A), None);
     }
 
     fn write_claude(home: &Path, id: &str, lines: &[String]) {

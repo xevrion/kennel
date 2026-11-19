@@ -898,3 +898,6 @@ The first release. Everything below is new.
 - Switching tabs no longer waits for the disk: `tabs.json` is written by a thread of its own,
   as `desktop.json` already was, and quitting waits for it so nothing saved is lost. A write
   that fails still says "Could not save tabs".
+- Waking a claude tab looks through `~/.claude/projects` for its transcript once, not
+  several times: where each transcript was found is remembered while kennel runs and
+  checked first, and one that has gone from there is looked for again.
