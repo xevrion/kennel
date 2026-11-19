@@ -894,7 +894,7 @@ impl Workspace {
             crate::app::Status::Running(_) | crate::app::Status::Holding { .. } => {
                 self.asks.insert(tab.id, (session.to_string(), text));
             }
-            _ => self.toast("Wake the tab first (enter)".into(), false, cx),
+            _ => self.toast(super::composer::wake_first(), false, cx),
         }
     }
 

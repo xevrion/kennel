@@ -53,6 +53,12 @@ fn takes_messages(tab: &Tab) -> bool {
     launch::takes_task(&tab.spec)
 }
 
+// What a toast says when a sleeping tab is asked for something only an
+// awake one can do, with the key that wakes it while there is one.
+pub(super) fn wake_first() -> String {
+    keys::fill("Wake the tab first[ ({wake-tab})]")
+}
+
 impl Workspace {
     // alt+a: opens the composer on the active tab, or closes it again.
     pub(super) fn queue_message(
@@ -85,7 +91,7 @@ impl Workspace {
             return;
         }
         if !tab.running() {
-            self.toast("Wake the tab first (enter)".into(), false, cx);
+            self.toast(wake_first(), false, cx);
             return;
         }
         self.open_composer(id, window, cx);
@@ -499,4 +505,19 @@ pub(super) fn mark_chip(id: &'static str, text: String, lit: bool, t: &Tokens) -
     };
     // A segment tall, so it sits inside the header's 24 px controls.
     chip.flex_none().h(px(H_SEGMENT))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wake_first;
+    use crate::keys;
+
+    #[test]
+    fn wake_first_names_the_wake_key_while_it_has_one() {
+        assert_eq!(wake_first(), "Wake the tab first (enter)");
+        keys::set_for_test("wake-tab", &["alt+n"]);
+        assert_eq!(wake_first(), "Wake the tab first (alt+n)");
+        keys::set_for_test("wake-tab", &[]);
+        assert_eq!(wake_first(), "Wake the tab first");
+    }
 }
