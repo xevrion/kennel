@@ -1541,8 +1541,6 @@ before it is built.
       sets.json.
 - [ ] **Start command for shell tabs** (M): A shell tab running your dev
       server offers to start it again after a restart.
-- [ ] **Name shell tabs by what runs** (S): Shell tabs show 'bun run dev' or
-      'nvim' instead of 'shell'.
 - [ ] **Keyboard hints** (M): Grab a path, hash or URL from the screen without
       the mouse. Built (`src/hints.rs`, `desktop/src/terminal/hints.rs`, key
       `hints`): finding targets and labels have table tests, and the key
@@ -1781,8 +1779,9 @@ Kept from the original PRD, so new ideas stay small:
       Kept in desktop.json (`prompts`, read leniently: an entry kennel
       can't read costs only itself and is written back as it was).
       `saved-prompts` (alt+shift+t, shift+cmd+p, ctrl+shift+f5 on Windows,
-      since ctrl+shift+f4 is switch-account's) opens them under the pane's more button; "Type a saved prompt" is a submenu of
-      a running tab's menu. Enter or a click types one, 1 to 9 pick by
+      since ctrl+shift+f4 is switch-account's) opens them under the pane's
+      more button; "Type a saved prompt" is a submenu of a running tab's
+      menu. Enter or a click types one, 1 to 9 pick by
       place. Typed with `type_text` (a paste, bracketed when asked for, no
       enter) or, for one saved with "Press enter after it",
       `send_message`. Refused with a toast on a tab asleep, starting or
@@ -1795,6 +1794,27 @@ Kept from the original PRD, so new ideas stay small:
       (bracketed paste lands as one message, enter goes only when set).
       Not done: moving a prompt up or down the list.
 
+- [x] **Name shell tabs by what runs** (2026-11-19, `feature-shell-names`):
+      a shell tab with no name of its own shows the command that has its
+      terminal (`Tab::running`, after your name and a session's title,
+      before the folder's), back to the folder's name at the prompt.
+      `platform::process::foreground`: the terminal's foreground group
+      (tpgid) and its leader's command line from `/proc` on Linux, `e_tpgid`
+      and `KERN_PROCARGS2` on macOS, the newest program the shell started in
+      the tab's job and its PEB on Windows, as plain rules in tree.rs
+      (`foreground`, `windows_foreground`) with table tests. The naming
+      rules (terminal/running.rs: file names, scripts by their own name,
+      whole paths cut, 40 characters at a word) have table tests, and
+      `a_shell_tab_names_the_command_that_has_its_terminal` runs `sleep 30`
+      in a real `sh -i` on a pty and sees it come and go (passed on a Mac).
+      Read only after output, 150 ms later and at most once a second.
+      An unchanged rename field no longer saves the command it showed.
+      Left: a try on a real screen (the row's name changing as commands
+      start and end, nvim, a pipeline, `ctrl+z`, ssh); `scripts/check.sh`
+      on Linux, where the live test also runs; on a Windows PC, PowerShell,
+      cmd and Git Bash tabs, `npm run dev` there (cmd running node), and
+      whether reading the PEB once a second under a chatty dev server costs
+      anything.
 - [x] **A release build without warnings** (2026-11-19). `side_by_side`,
       `focus_place`, `demo_earlier` and `undo::Ticket::detached`, which only
       the KENNEL_DEMO steps and tests call, are compiled only in debug and

@@ -10,6 +10,10 @@ The first release. Everything below is new.
 
 ### Added
 
+- Shell tabs named by what runs, in testing: a shell tab you haven't named shows the command
+  running in it ("bun run dev", "cargo test", "nvim main.rs") and goes back to its folder's
+  name at the prompt. A name you gave the tab always wins. kennel reads it only after the
+  tab prints something, never while it is quiet.
 - Accounts by name, in testing: Settings › Accounts lists every Claude and Codex account
   kennel knows, with what uses it and its last usage, and adds one by name ("work" uses
   `~/.claude-work`), opening a tab where claude asks you to sign in; kennel types nothing

@@ -375,6 +375,11 @@ belong to Claude and Codex.
   its command line program in `/Applications` or `~/Applications`, asked once a run and each
   time Settings › Editor opens. The answers stay in memory only, and kennel never lists what
   else is installed. The editor's command you pick is saved in `desktop.json`.
+- **The command a shell tab runs**, to name a tab you haven't named: the command line of the
+  program that has the tab's terminal (on Windows, the newest program the shell started in
+  the tab), read from the system a moment after the tab prints something and at most once
+  a second while it keeps printing. Only the name it gives ("cargo test") is kept, in
+  memory, until the command ends or the tab stops; it is never stored.
 - **The files a codex tab's programs hold open, on Linux and macOS**: the paths only, read
   from the system for the tab's own processes, every 2 seconds for up to 30 seconds while a
   new codex tab looks for its session, and for a codex tab that has one, at most once every

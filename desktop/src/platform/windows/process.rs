@@ -397,6 +397,20 @@ pub fn running() -> Option<Vec<Running>> {
     Some(running)
 }
 
+// The command line of the program a shell tab runs now
+// (tree::windows_foreground), from the tab's job and a Toolhelp snapshot,
+// and that program's PEB. None while the shell is at its prompt, for a tab
+// with no job, or where it can't be read.
+pub fn foreground(pid: u32) -> Option<Vec<String>> {
+    let (job, _) = tree_of(pid)?;
+    let members = job.pids()?;
+    let rows = super::memory::snapshot();
+    let program = tree::windows_foreground(pid, &members, &rows, super::memory::created)?;
+    let wide = parameter_text(program, PARAMETERS_COMMAND_LINE)?;
+    let args = crate::platform::windows_args(&String::from_utf16_lossy(&wide));
+    (!args.is_empty()).then_some(args)
+}
+
 // A UNICODE_STRING `at` bytes into a process's ProcessParameters, as
 // UTF-16.
 fn parameter_text(pid: u32, at: usize) -> Option<Vec<u16>> {

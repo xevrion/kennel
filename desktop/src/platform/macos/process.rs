@@ -10,6 +10,7 @@ use std::process::{self, Command};
 use std::{mem, ptr};
 
 use crate::platform::Running;
+use crate::platform::tree;
 
 #[cfg(test)]
 pub use crate::platform::unix::make_executable;
@@ -255,6 +256,15 @@ pub fn running() -> Option<Vec<Running>> {
         })
         .collect();
     Some(running)
+}
+
+// The command line of what runs in the foreground of the tab's terminal
+// in place of its program (tree::foreground), from KERN_PROCARGS2. None
+// while the tab's program has the terminal, or where it can't be read.
+pub fn foreground(pid: u32) -> Option<Vec<String>> {
+    let leader = tree::foreground(pid, super::memory::stat, || super::memory::tab_tree(pid))?;
+    let mut buf = vec![0u8; arg_max()?];
+    args(leader, &mut buf).filter(|args| !args.is_empty())
 }
 
 fn c_text(chars: &[libc::c_char]) -> Option<String> {

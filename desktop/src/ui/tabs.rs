@@ -402,6 +402,11 @@ impl Workspace {
                 });
             }
             TerminalEvent::Printed(watching) => self.watch_matched(id, watching.clone(), cx),
+            TerminalEvent::Running(running) => {
+                if let Some(tab) = self.kennel.by_id_mut(id) {
+                    tab.running = running.clone();
+                }
+            }
             TerminalEvent::Copy(copy) => self.program_copied(id, copy, cx),
             TerminalEvent::ImageRefused => {
                 // kennel can't tell whether the program reads images itself,
