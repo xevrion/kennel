@@ -1057,6 +1057,8 @@ fn shadowed<E: Styled>(fill: Hsla, t: &Tokens) -> impl Fn(E) -> E {
 
 // One segment. The chosen one reads in the primary text over the thumb;
 // the others show a fill under the pointer and a stronger one when pressed.
+// Every segment keeps one weight: a bolder chosen one would be wider, and
+// picking would move the segments beside it under the gliding thumb.
 pub fn segment(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -1082,10 +1084,7 @@ pub fn segment(
         .rounded(px(R_SM))
         .typ(Type::Small)
         .cursor_pointer()
-        .when(chosen, |el| {
-            el.text_color(t.text_primary)
-                .font_weight(FontWeight::MEDIUM)
-        })
+        .when(chosen, |el| el.text_color(t.text_primary))
         .when(!chosen, |el| {
             el.text_color(t.text_muted)
                 .hover(move |s| s.bg(hover).text_color(lit))

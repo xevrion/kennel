@@ -599,8 +599,8 @@ The first release. Everything below is new.
   and the usage popover drop a few pixels into place, and the tab menu's submenu slides out
   of it. Nothing moves once they are open, and with reduced motion they come and go at once.
 - A segmented choice (theme mode, new tabs run, the library's views and agents, the new tab
-  dialog's run choice) slides its raised thumb to what you pick, and snaps there with reduce
-  motion on.
+  dialog's run choice) slides its raised thumb to what you pick, the choices beside it
+  staying where they are, and snaps there with reduce motion on.
 - More of what you click answers a press: a switch changes shade under the pointer and
   stretches its knob while you press it, then the knob travels when you let go, its track
   taking the accent as it goes, and segments,
