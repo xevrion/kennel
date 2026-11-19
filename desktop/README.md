@@ -412,7 +412,7 @@ On Windows no key kennel starts with holds `alt`. Programs running in the backgr
 
 A terminal tab on Windows copies and pastes the way the system's own terminals do. With text selected, `ctrl+c` or a right click copies it and clears the selection; with nothing selected, `ctrl+c` goes to the program as always (so it still stops claude's turn) and a right click pastes. `ctrl+v` pastes as well; claude on Windows pastes images with `alt+v`, which still reaches it. Take `ctrl+v` out of `paste` in keys.json to send it to the program instead. A program that uses the mouse gets the right click, unless you hold shift.
 
-On a Mac kennel's keys are `cmd` keys, which a terminal never passes to the program in it, and Option is left to type characters. kennel stays off the keys the Mac already has a use for: `cmd+z` (undo), `cmd+k` (clear), `cmd+h` and `cmd+m` (hide and minimize) and `ctrl` with an arrow (Mission Control).
+On a Mac kennel's keys are `cmd` keys, which a terminal never passes to the program in it, and Option is left to type characters. kennel stays off the keys the Mac already has a use for: `cmd+z` (undo), `cmd+k` (clear), `cmd+h` and `cmd+m` (hide and minimize) and `ctrl` with an arrow (Mission Control). keys.json and Settings › Keys refuse `cmd+h`, `option+cmd+h` and `cmd+m`, as they refuse `cmd+tab`, so hide and minimize keep working.
 
 The actions, with their keys:
 

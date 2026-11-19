@@ -34,6 +34,8 @@ The first release. Everything below is new.
   under a form, a question or a restore the Mac's menu bar shows those commands grey. The
   close tab key (`cmd+w` on a Mac) closes the sheet in front and leaves the tab open, and on
   a Mac `cmd+.` cancels a dialog, a question or a menu as `esc` does.
+- On a Mac, keys.json and Settings › Keys refuse `cmd+h`, `option+cmd+h` and `cmd+m` for
+  another action, which would have stopped them hiding kennel and minimizing the window.
 - Fields, dialogs, menus and list rows carry a name and a role for screen readers: a field
   by what goes in it rather than its placeholder, a dialog by its title, a question as an
   alert, and the selected row of a list as you move through it.
