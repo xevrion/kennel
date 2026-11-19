@@ -796,13 +796,13 @@ The first release. Everything below is new.
   in dark themes. Menus show each line's key as plain gray text at its right end, without a
   box, in the line's own color while it is lit. An empty list's title is a little bolder, and
   its line wraps at a readable width; a palette's empty state has room for three lines.
-- Settings, the keys sheet, the inbox and undo's timeline start with the same 48 px header: an
+- Settings, All keys, the inbox and undo's timeline start with the same 48 px header: an
   icon, then the title in one size. The settings title is smaller than before, and the keys
   sheet has an icon.
 - On Windows, a dialog's main button comes first in its footer, before Cancel, as in
   Windows' own dialogs, and left and right in a confirm still move to the button on that
   side. On macOS and Linux it stays last.
-- The keys sheet's lines are as tall as a menu's, and the new tab dialog's "Recent" heading
+- All keys' lines are as tall as a menu's, and the new tab dialog's "Recent" heading
   as tall as every other list heading.
 - On a sleeping or exited tab's card, the line under the name starts right under it instead
   of 2 px short.

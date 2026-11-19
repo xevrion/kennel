@@ -371,12 +371,10 @@ impl SidebarState {
     // never finds a gap. None, for all of it, until the list is laid out
     // and while it fits.
     fn built_window(&self) -> Option<(Pixels, Pixels)> {
-        let height = self.scroll.bounds().size.height;
-        if height <= px(0.) || self.scroll.max_offset().y <= px(0.) {
+        if self.scroll.max_offset().y <= px(0.) {
             return None;
         }
-        let top = -self.scroll.offset().y;
-        Some((top - height, top + height + height))
+        self.view(1.)
     }
 
     // Scrolls just enough to bring `row` a cue's height inside the visible
@@ -1108,7 +1106,9 @@ impl Workspace {
                         || dragged.is_some_and(|d| d.tabs.contains(&id))
                 }
             };
-            if !kept && window.is_some_and(|window| !in_window(drawn, placed.height, window)) {
+            if !kept
+                && window.is_some_and(|window| !overlaps((drawn, drawn + placed.height), window))
+            {
                 continue;
             }
             let cut = self.motion.rows.clip(&key, FOLDER_ROW).map_or(0., |clip| {
@@ -1625,17 +1625,12 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
         }))
 }
 
-// Whether a row drawn from `top`, `height` tall, reaches into `window`.
-fn in_window(top: Pixels, height: Pixels, (from, to): (Pixels, Pixels)) -> bool {
-    top + height > from && top < to
-}
-
 #[cfg(test)]
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
         DEFAULT_WIDTH, HEADER_BUTTON, HeaderFit, HeaderRoom, LIGHTS_SHRINK, MAX_WIDTH, MIN_WIDTH,
-        S6, count_room, header_fit, in_window, overlaps, px, start_room, word_room,
+        S6, count_room, header_fit, overlaps, px, start_room, word_room,
     };
 
     #[test]
@@ -1653,19 +1648,6 @@ mod tests {
     }
     use crate::prefs::INTERFACE_SIZES;
     use crate::ui::inbox::inbox_button_width;
-
-    // A row is built when any of it reaches into the window, and not when
-    // it ends at its top or starts at its bottom.
-    #[test]
-    fn rows_are_built_only_where_they_reach_the_window() {
-        let window = (px(100.), px(300.));
-        assert!(in_window(px(150.), px(40.), window));
-        assert!(in_window(px(80.), px(40.), window));
-        assert!(in_window(px(290.), px(40.), window));
-        assert!(!in_window(px(60.), px(40.), window));
-        assert!(!in_window(px(300.), px(40.), window));
-        assert!(!in_window(px(-500.), px(40.), window));
-    }
 
     // The Mac's lights take 80 window pixels, so more design pixels the
     // smaller the interface is.
