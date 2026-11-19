@@ -410,11 +410,16 @@ commit once it lands and is tried on a real screen.
       counts only kennel's own keys on Linux and Windows (`power::idle`
       returns None there: GNOME's idle monitor and `GetLastInputInfo` are
       the way, each to be built and tried on one).
-- [ ] **Two state tests that fail under heavy load** (S):
-      `state::tests::lock_is_exclusive` (2026-11-19, load average 74) and
+- [ ] **Tests that fail under heavy load** (S): each failed once on
+      2026-11-19 while many builds ran (load average 70 to 80), then passed
+      on reruns: `state::tests::lock_is_exclusive` and
       `state::tests::looking_at_the_lock_never_keeps_a_starting_kennel_out`
-      each failed once while many builds ran, then passed on reruns. Find
-      what they time and make them wait on the lock itself.
+      (make them wait on the lock itself), and in
+      `terminal::child_size::tests`,
+      `telling_the_program_every_frame_is_a_storm_the_counter_sees` and
+      `a_tab_shown_again_inside_the_gap_tells_its_program_at_once`, which
+      time real SIGWINCHes through a pty (wait for each signal to be heard
+      instead of sleeping, or mark them as needing a quiet machine).
 - [ ] **The UX audit of 2026-11-19** (L): 70 findings, each checked
       against the code, across native feel, motion, states, consistency,
       copy and speed (15 high: the Mac Edit menu has no Undo, Redo or Cut
