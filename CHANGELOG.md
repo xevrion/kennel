@@ -604,6 +604,9 @@ The first release. Everything below is new.
   text color, and the dot for a turn you haven't seen is in the working color. A running tab's
   dot is gray instead of green, and a live session in the picker says "Live" in gray. Buttons,
   switches, checkboxes, focus rings and selections still use the theme's accent.
+- Gruvbox Light's accent is Gruvbox's dark blue in place of its orange, so buttons, the bar
+  beside the open row, selections and the working spinner stand out on its cream background
+  and no longer look like the amber of a tab waiting on you.
 - The working spinner is twelve spokes that fade behind the leading one and step round like
   the system's own, in place of an arc that seemed to stutter. It redraws as often as before.
 - Text that wraps, like a setting's description, a toast's second sentence and the line under

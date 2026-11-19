@@ -956,9 +956,6 @@ commit once it lands and is tried on a real screen.
       `terminal/child_size.rs`, so that hidden tabs hear nothing during a
       drag is untested. Not tried on Windows, where ConPTY redraws
       at the size it was told while kennel's grid may already be another.
-- [ ] Leftovers from the revamp review: gruvbox light's accent reads weak.
-      (Done: the key sheet has a scrollbar; the picker footer's count was
-      already in mono.)
 
 - [ ] Check on the real screen: a notification click and a second launch
       bring the window up. On niri this relies on
@@ -1760,6 +1757,15 @@ Kept from the original PRD, so new ideas stay small:
       screen: cmd down and up over `src/main.rs` (no line) and over a URL
       in a shell, in a pane without the keys, and inside vim with the mouse
       on.
+- [x] **Gruvbox light's accent reads weak** (2026-11-19, the last leftover
+      from the revamp review): its accent is Gruvbox's faded blue `#076678`
+      in place of the orange `#af3a03`, which sat beside the amber of
+      waiting, so it had handed the marker, the unseen pip and the spinner
+      to other colors. The blue is 5.2:1 or more on the sidebar, pane and
+      popovers and keeps all three; `gruvbox_lights_accent_reads_clearly`
+      checks it, and the site's theme strip copies it. Still needs a look
+      on the real screen: the sidebar, a filled button, the terminal's
+      selection (now tinted blue) and the timeline in Gruvbox Light.
 - [x] **A codex test that aged out** (2026-11-19): two app tests wrote
       their codex rollouts into a fixed `sessions/2026/11/16` folder, and
       kennel only looks for a tab's rollout in the last few days' folders,
