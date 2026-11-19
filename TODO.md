@@ -1758,6 +1758,26 @@ Kept from the original PRD, so new ideas stay small:
 
 ## Done
 
+- [x] **The UX audit's speed findings** (2026-11-19, `ux-speed`), all 12.
+      tabs.json goes through a writer thread shared with desktop.json
+      (`writes.rs`: newest text per file, `writes::now` for the quit path
+      and tests, `flush` on quit, a failed write still toasts). Where a
+      claude transcript was found is kept and asked first (one stat; gone
+      from there, walked for again). Reopening a codex tab asks only the
+      day folders (`Rollouts::has`) and leaves a walk to the wake. Off the
+      UI thread: the race view's lane transcripts, tab completion in the
+      new tab dialog (and `complete_dir` filters by name before a stat), the
+      editor setting's PATH search (once per opening, `open_file::found`).
+      Drawn only in sight: the race diff (`uniform_list`, read into lines
+      once), the timeline's moments, the sidebar's rows (the active tab, a
+      rename, a drag and the drop folder always). Asked once, not per frame:
+      the tab menu's folder and the library's changed files. A waiting
+      label redraws when it would read differently (`next_label_change`),
+      working tabs still each minute for `sync_awake`. "Commit by session"
+      lists 8 files a commit and "N more files". Still to look at on a
+      screen: the race diff's sideways scroll and scrollbar, the timeline's
+      padding and rail, and the sidebar while scrolling fast.
+
 - [x] **A release build without warnings** (2026-11-19). `side_by_side`,
       `focus_place`, `demo_earlier` and `undo::Ticket::detached`, which only
       the KENNEL_DEMO steps and tests call, are compiled only in debug and
