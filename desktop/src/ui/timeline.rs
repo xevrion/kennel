@@ -21,8 +21,9 @@ use kennel::term::Activity;
 
 use super::controls::{
     Kind, Size, TOOLTIP_DELAY, Tone, badge, button_sized, checkbox, divider, empty_state,
-    key_button, ringed, section_label, sheet_header, start, tooltip,
+    key_button, ringed, section_label, sheet_header_named, start, tooltip,
 };
+use super::overlay::modal_width;
 use super::style::px;
 use super::style::{INSET_X, R_MD, R_SM, R_XS, S2, S6, S8, S12, S16, Type};
 use super::style::{TypeExt, W_SHEET, hairline, stroke};
@@ -667,7 +668,11 @@ impl Workspace {
         }
     }
 
-    pub(super) fn render_timeline(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_timeline(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         let home = self.kennel.home.clone();
         let undo_on = self.prefs.undo;
@@ -675,19 +680,25 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let folder = tilde(&timeline.folder, &home);
-        let header = sheet_header(ICON, format!("Undo changes in {}", timeline.name), &t)
-            .pr(px(S16))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_right()
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .typ(Type::Mono)
-                    .text_color(t.text_muted)
-                    .child(start(&folder, 48)),
-            );
+        let header = sheet_header_named(
+            "timeline-title",
+            ICON,
+            format!("Undo changes in {}", timeline.name),
+            modal_width(WIDTH, window),
+            &t,
+        )
+        .pr(px(S16))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_right()
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .typ(Type::Mono)
+                .text_color(t.text_muted)
+                .child(start(&folder, 48)),
+        );
         let body = match &timeline.load {
             Load::Reading => centered(
                 div()

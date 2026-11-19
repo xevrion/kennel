@@ -364,9 +364,9 @@ impl Workspace {
             Kind::Library => self.render_library(window, cx),
             Kind::PickUp => self.render_pick_up(cx),
             Kind::Who => self.render_who(window, cx),
-            Kind::Timeline => self.render_timeline(cx),
+            Kind::Timeline => self.render_timeline(window, cx),
             Kind::Spaces => self.render_spaces(cx),
-            Kind::Race => self.render_race(cx),
+            Kind::Race => self.render_race(window, cx),
             Kind::Accounts => self.render_accounts(cx),
             Kind::Menu | Kind::Usage => Empty.into_any_element(),
         }

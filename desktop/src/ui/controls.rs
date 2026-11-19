@@ -589,11 +589,54 @@ pub fn sheet_header_noted(
         )
 }
 
+// A sheet_header whose title carries a name someone chose (a tab's, a
+// race's task), which can be any length. It ends in "…" where the row runs
+// out, and shows whole in a tooltip when the sheet, `width` wide, is too
+// narrow for it.
+pub fn sheet_header_named(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    width: Pixels,
+    t: &Tokens,
+) -> Div {
+    let title: SharedString = title.into();
+    let cut = title_cut(&title, width);
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S10))
+        .h(px(H_SEARCH))
+        .pl(px(S16))
+        .child(icon(path, ICON_LG, t.text_muted))
+        .child(sheet_title(title.clone(), t).id(id).when(cut, |el| {
+            el.tooltip(tooltip(title, None))
+                .tooltip_show_delay(TOOLTIP_DELAY)
+        }))
+}
+
+// The share of a sheet's top row a title may take, so what goes on its
+// right (the folder) keeps some room.
+const TITLE_SHARE: f32 = 0.6;
+
+// About the average advance of Type::Title's semibold 15 px.
+const TITLE_AVG: f32 = 8.5;
+
+// Whether a sheet `width` wide cuts `title` off, estimated before layout.
+fn title_cut(title: &str, width: Pixels) -> bool {
+    let room = width * TITLE_SHARE - px(S16 + ICON_LG + S10);
+    px(super::style::text_width(title, TITLE_AVG)) > room
+}
+
+// A title shrinks only when its row is out of room, and then is cut with
+// "…" rather than running past the sheet's edge.
 fn sheet_title(title: impl Into<SharedString>, t: &Tokens) -> Div {
     let title: SharedString = title.into();
     div()
-        .flex_none()
-        .whitespace_nowrap()
+        .min_w_0()
+        .max_w(relative(TITLE_SHARE))
+        .truncate()
         .typ(Type::Title)
         .text_color(t.text_primary)
         .child(title)
@@ -1357,7 +1400,22 @@ pub fn step_button(
 
 #[cfg(test)]
 mod tests {
-    use super::{key_joiner, middle, split_keys, start};
+    use super::{key_joiner, middle, split_keys, start, title_cut};
+    use crate::ui::style::px;
+
+    #[test]
+    fn a_long_sheet_title_is_cut_and_a_short_one_is_not() {
+        let sheet = px(960.);
+        assert!(!title_cut("Undo changes in api", sheet));
+        assert!(title_cut(
+            &format!("Undo changes in {}", "a very long session title ".repeat(4)),
+            sheet
+        ));
+        // The same title fits a full sheet and not one in a narrow window.
+        let title = "Race: rewrite the parser so errors carry spans";
+        assert!(!title_cut(title, sheet));
+        assert!(title_cut(title, px(480.)));
+    }
 
     #[test]
     fn keys_written_out_keep_their_pluses_and_mac_glyphs_stay_together() {

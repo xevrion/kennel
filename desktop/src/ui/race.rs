@@ -20,10 +20,11 @@ use kennel::{facts, receipt, turn};
 
 use super::controls::{
     Kind, Size, button_sized, checkbox, divider, empty_state, hint, icon, key_button, ringed,
-    sheet_header, start,
+    sheet_header_named, start,
 };
 use super::marks;
 use super::new_tab::NewTab;
+use super::overlay::modal_width;
 use super::style::px;
 use super::style::{
     H_BUTTON_MD, H_MENU_ITEM, H_ROW, ICON_LG, ICON_SM, R_SM, R_XS, S2, S4, S6, S8, S12, S16, Type,
@@ -913,7 +914,11 @@ impl Workspace {
             .map(|s| (s.provider, s.path.clone()))
     }
 
-    pub(super) fn render_race(&mut self, cx: &mut Context<Workspace>) -> AnyElement {
+    pub(super) fn render_race(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         let home = self.kennel.home.clone();
         let Some(Overlay::Race(view)) = &self.overlay else {
@@ -923,19 +928,25 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let title = fit(record.task.lines().next().unwrap_or("race"), 60);
-        let header = sheet_header(ICON, format!("Race: {title}"), &t)
-            .pr(px(S16))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_right()
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .typ(Type::Mono)
-                    .text_color(t.text_muted)
-                    .child(start(&tilde(&record.home, &home), 48)),
-            );
+        let header = sheet_header_named(
+            "race-title",
+            ICON,
+            format!("Race: {title}"),
+            modal_width(WIDTH, window),
+            &t,
+        )
+        .pr(px(S16))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_right()
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .typ(Type::Mono)
+                .text_color(t.text_muted)
+                .child(start(&tilde(&record.home, &home), 48)),
+        );
         let body = match &view.mode {
             Mode::Lanes => self.race_lanes(view, record, &t, cx),
             Mode::Files {

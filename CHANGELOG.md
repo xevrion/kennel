@@ -873,3 +873,6 @@ The first release. Everything below is new.
   as before.
 - Programs in a tab no longer get the activation token kennel was launched with
   (`XDG_ACTIVATION_TOKEN`, `DESKTOP_STARTUP_ID`), which was spent on kennel's own window.
+- The undo and race sheets cut a long tab name or task off with "…" at the top instead of
+  running it past the sheet's edge, keep room for the folder beside it, and show the whole
+  title in a tooltip when it is cut.
