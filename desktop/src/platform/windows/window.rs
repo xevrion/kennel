@@ -158,6 +158,12 @@ pub fn margins(_: &Window) -> Edges<Pixels> {
 // clicks included, and maximizes or restores by itself.
 pub fn double_click_title(_: &Window) {}
 
+// Settings › Accessibility › Visual effects › "Always show scrollbars"
+// (Windows 10's "Automatically hide scroll bars", off) keeps them up.
+pub fn scrollbars_always(cx: &App) -> bool {
+    !cx.should_auto_hide_scrollbars()
+}
+
 // Windows apps have no menu bar of the app's own.
 pub fn app_menus(_: &mut App) {}
 

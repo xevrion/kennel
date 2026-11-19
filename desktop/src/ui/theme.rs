@@ -1,5 +1,6 @@
 use std::sync::OnceLock;
 
+use gpui_kit::component::scroll::ScrollbarMode;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::*;
 use kennel::term::{Colors, Rgb};
@@ -342,7 +343,9 @@ fn push(t: &Tokens, cx: &mut App) {
         ThemeMode::Light
     };
     Theme::change(mode, None, cx);
+    let scrollbars = scrollbar_mode(crate::platform::window::scrollbars_always(cx));
     Theme::update(cx, |theme| {
+        theme.scrollbar_mode = scrollbars;
         theme.background = t.bg_pane;
         theme.sidebar = t.bg_chrome;
         theme.sidebar_border = t.divider;
@@ -377,6 +380,31 @@ fn push(t: &Tokens, cx: &mut App) {
         theme.mono_font_family = mono();
     });
     push_sizes(cx);
+}
+
+// Scroll bars that stay up where the system says to keep them, else the
+// overlay kind that shows while a list scrolls and fades.
+fn scrollbar_mode(always: bool) -> ScrollbarMode {
+    if always {
+        ScrollbarMode::Always
+    } else {
+        ScrollbarMode::Scrolling
+    }
+}
+
+// The system's scroll bar setting again, as the window comes back to the
+// front, since nothing says when it changes. Only a change refreshes.
+pub fn sync_scrollbars(cx: &mut App) {
+    let mode = scrollbar_mode(crate::platform::window::scrollbars_always(cx));
+    if Theme::global(cx).scrollbar_mode != mode {
+        Theme::set_scrollbar_mode(mode, cx);
+    }
+}
+
+// Whether scroll bars stay up, for the terminal's own.
+pub fn scrollbars_always(cx: &App) -> bool {
+    cx.try_global::<Theme>()
+        .is_some_and(|theme| theme.scrollbar_mode == ScrollbarMode::Always)
 }
 
 // gpui-component's monospace family: again whenever the terminal's font
@@ -662,6 +690,14 @@ mod tests {
         AccentChoice, Hsla, PALETTES, Prefs, THEME_DARK, THEME_LIGHT, ThemeChoice,
         WindowAppearance, derive, derived, light, palettes, resolve,
     };
+
+    // Up where the system keeps scroll bars up, else gone once a list stops.
+    #[test]
+    fn scroll_bars_stay_up_only_where_the_system_says() {
+        use gpui_kit::component::scroll::ScrollbarMode;
+        assert_eq!(super::scrollbar_mode(true), ScrollbarMode::Always);
+        assert_eq!(super::scrollbar_mode(false), ScrollbarMode::Scrolling);
+    }
 
     fn rgb_of(c: Hsla) -> [i32; 3] {
         let c = c.to_rgb();

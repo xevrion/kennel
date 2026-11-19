@@ -615,8 +615,10 @@ impl Workspace {
             if !window.is_window_active() {
                 this.end_peek(cx);
             } else {
-                // Back from an editor, maybe with keys.json changed in it.
+                // Back from an editor, maybe with keys.json changed in it,
+                // or from System Settings with the scroll bars changed.
                 this.reread_keys(cx);
+                theme::sync_scrollbars(cx);
                 this.pick_up_on_return(window, cx);
             }
             this.focus_changed(window.is_window_active(), cx);

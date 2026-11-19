@@ -185,6 +185,12 @@ pub fn margins(_: &Window) -> Edges<Pixels> {
     Edges::default()
 }
 
+// System Settings › Appearance › "Show scroll bars": "Always", or
+// "Automatically" with a mouse plugged in, keeps them up.
+pub fn scrollbars_always(cx: &App) -> bool {
+    !cx.should_auto_hide_scrollbars()
+}
+
 // A double click on the header does what the user picked for title bars
 // in System Settings: zoom, minimize or nothing.
 pub fn double_click_title(window: &Window) {

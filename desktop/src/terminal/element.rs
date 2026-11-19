@@ -21,7 +21,7 @@ const BADGE_HEIGHT: f32 = H_KEYCAP;
 
 // The overlay scrollbar: a 6 px thumb 2 px in from the right edge, shown
 // while the view scrolls and a moment after, or while the pointer is within
-// the right 12 px. It floats over the grid and never takes a column from it,
+// the right 12 px, or all the time where the system keeps scroll bars up. It floats over the grid and never takes a column from it,
 // and its thumb can be dragged.
 const BAR_WIDTH: f32 = 6.;
 const BAR_INSET: f32 = S2;
@@ -493,6 +493,12 @@ fn badge(
     })
 }
 
+// Whether the thumb shows: never without scrollback, and otherwise while
+// something asks for it, or always where the system keeps scroll bars up.
+fn bar_shows(history: usize, asked: bool, always: bool) -> bool {
+    history > 0 && (asked || always)
+}
+
 impl TerminalView {
     // Where the scrollbar's thumb goes this frame, if it shows. A move of
     // the view shows it for BAR_LINGER and asks for the one redraw that
@@ -519,7 +525,8 @@ impl TerminalView {
         let scrolling = self.bar.until.is_some_and(|until| Instant::now() < until);
         let held = self.bar.grab.is_some();
         self.bar.thumb = None;
-        if history == 0 || !(scrolling || self.bar.near || held) {
+        let always = theme::scrollbars_always(cx);
+        if !bar_shows(history, scrolling || self.bar.near || held, always) {
             return None;
         }
         self.bar.track = Bounds::new(
@@ -602,5 +609,18 @@ impl TerminalView {
             self.bar.on_thumb = on_thumb;
             cx.notify();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::bar_shows;
+
+    #[test]
+    fn the_thumb_stays_where_the_system_keeps_scroll_bars_up() {
+        assert!(!bar_shows(0, true, true));
+        assert!(!bar_shows(10, false, false));
+        assert!(bar_shows(10, true, false));
+        assert!(bar_shows(10, false, true));
     }
 }

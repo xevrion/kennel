@@ -36,6 +36,9 @@ The first release. Everything below is new.
   a Mac `cmd+.` cancels a dialog, a question or a menu as `esc` does.
 - On a Mac, keys.json and Settings › Keys refuse `cmd+h`, `option+cmd+h` and `cmd+m` for
   another action, which would have stopped them hiding kennel and minimizing the window.
+- Scroll bars stay up on a Mac set to show them always and on Windows with "Always show
+  scrollbars" on, the terminal's too, and follow a change to that setting when kennel's
+  window comes back to the front.
 - Fields, dialogs, menus and list rows carry a name and a role for screen readers: a field
   by what goes in it rather than its placeholder, a dialog by its title, a question as an
   alert, and the selected row of a list as you move through it.
