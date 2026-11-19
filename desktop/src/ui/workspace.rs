@@ -240,6 +240,9 @@ pub struct Workspace {
     pub(super) screens: Screens,
     // An image from a tab's output, shown over everything but dialogs.
     pub(super) look: Option<QuickLook>,
+    // A quick look fading out after it closed: drawn, but it takes no keys
+    // and no clicks, and nothing reads it as open.
+    pub(super) look_leaving: Option<QuickLook>,
     // The settings field for the editor command, while the sheet shows it.
     pub(super) editor_field: Option<EditorField>,
     // What the session library read from transcripts, kept between openings.
@@ -458,6 +461,7 @@ impl Workspace {
             awake: Awake::default(),
             screens: Screens::default(),
             look: None,
+            look_leaving: None,
             editor_field: None,
             shelf: Shelf::default(),
             who_cache: Arc::default(),
@@ -668,6 +672,7 @@ impl Workspace {
         self.leaving = None;
         self.popover_out = None;
         self.fx.window_closed();
+        self.look_leaving = None;
         if self.look.take().is_some() {
             crate::images::release_full(cx);
         }
@@ -1294,6 +1299,7 @@ impl Workspace {
         let shown = mode != SidebarMode::Hidden;
         let dt = self.motion.tick();
         self.fx.step(dt, Instant::now(), calm);
+        self.tick_look(dt);
         // After the step, so a workspace that just came on screen is drawn
         // from the start of its slide.
         self.watch_space(calm);
@@ -1318,6 +1324,7 @@ impl Workspace {
         self.elsewhere.drawn(drawn != SidebarMode::Hidden);
         if self.motion.moving()
             || self.fx.moving()
+            || self.look_moving()
             || self.screens.moving()
             || self.onboarding.moving()
         {

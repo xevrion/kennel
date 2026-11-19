@@ -7,8 +7,6 @@
 // Clicks on files at a line (src/foo.rs:42) come here too and go to your
 // editor.
 
-use std::time::Instant;
-
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::prelude::FluentBuilder;
@@ -71,8 +69,8 @@ pub struct QuickLook {
     items: Vec<Target>,
     at: usize,
     focus: FocusHandle,
+    // Stepped with the workspace's other motion (Workspace::animate).
     presence: Presence,
-    frame: Instant,
     // The image a click opened it on; None for alt+shift+i.
     clicked: Option<Target>,
     // The disk saying which of the tab's other images are there (look_at).
@@ -484,12 +482,13 @@ impl Workspace {
             at,
             focus: cx.focus_handle(),
             presence,
-            frame: Instant::now(),
             clicked,
             _found: None,
             _saved: None,
         };
         window.focus(&look.focus, cx);
+        // One fading out goes at once, as a dialog's does for the next.
+        self.look_leaving = None;
         self.look = Some(look);
         self.load_look(cx);
         cx.notify();
@@ -524,8 +523,7 @@ impl Workspace {
                     _ => true,
                 });
                 if look.items.is_empty() {
-                    this.look = None;
-                    images::release_full(cx);
+                    this.let_look_go(cx);
                     this.toast("No images in this tab's output yet".into(), false, cx);
                     this.if_shown(cx, |this, window, cx| this.focus_active(window, cx));
                     return;
@@ -563,11 +561,43 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if self.look.take().is_some() {
-            images::release_full(cx);
+        if self.look.is_some() {
+            self.let_look_go(cx);
             self.focus_active(window, cx);
             cx.notify();
         }
+    }
+
+    // Closes the quick look the way dialogs close: it fades out, with no
+    // keys or clicks, and its full size image goes once it is gone.
+    fn let_look_go(&mut self, cx: &mut Context<Workspace>) {
+        let Some(mut look) = self.look.take() else {
+            return;
+        };
+        look.presence.hide(self.calm(cx));
+        if look.presence.visible() {
+            self.look_leaving = Some(look);
+        } else {
+            images::release_full(cx);
+        }
+    }
+
+    // On the shared clock, so KENNEL_SLOW slows it and a slow frame moves
+    // it as far as everything else.
+    pub(super) fn tick_look(&mut self, dt: f32) {
+        for look in [&mut self.look, &mut self.look_leaving]
+            .into_iter()
+            .flatten()
+        {
+            look.presence.step(dt);
+        }
+    }
+
+    pub(super) fn look_moving(&self) -> bool {
+        [&self.look, &self.look_leaving]
+            .into_iter()
+            .flatten()
+            .any(|look| look.presence.moving())
     }
 
     fn step_look(&mut self, by: isize, cx: &mut Context<Workspace>) {
@@ -591,14 +621,22 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Option<AnyElement> {
-        let look = self.look.as_mut()?;
-        let now = Instant::now();
-        look.presence
-            .step(now.duration_since(look.frame).as_secs_f32().min(0.05));
-        look.frame = now;
-        if look.presence.moving() {
-            window.request_animation_frame();
+        if self
+            .look_leaving
+            .as_ref()
+            .is_some_and(|look| !look.presence.visible())
+        {
+            self.look_leaving = None;
+            // A quick look opened meanwhile keeps its image.
+            if self.look.is_none() {
+                images::release_full(cx);
+            }
         }
+        let (look, live) = match (&self.look, &self.look_leaving) {
+            (Some(look), _) => (look, true),
+            (None, Some(look)) => (look, false),
+            (None, None) => return None,
+        };
         let t = theme::tokens(cx).clone();
         let target = look.current().clone();
         let source = look.links.source(&target);
@@ -675,16 +713,19 @@ impl Workspace {
             .when(is_file, |el| {
                 el.child(
                     key_button("look-open", "Open in viewer", "enter", Kind::Ghost, &t)
-                        .on_click(cx.listener(|this, _, _, cx| this.open_in_viewer(cx))),
+                        .when(live, |el| {
+                            el.on_click(cx.listener(|this, _, _, cx| this.open_in_viewer(cx)))
+                        }),
                 )
             })
             .child(
-                icon_button("look-close", IconName::Close.path(), "Close", &t)
-                    .tooltip(tooltip("Close", Some("esc")))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.close_look(&CloseLook, window, cx)),
-                    ),
+                icon_button("look-close", IconName::Close.path(), "Close", &t).when(live, |el| {
+                    el.tooltip(tooltip("Close", Some("esc")))
+                        .tooltip_show_delay(TOOLTIP_DELAY)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.close_look(&CloseLook, window, cx)
+                        }))
+                }),
             );
         // Stepping is only offered when there is somewhere to step to.
         let step = (count > 1).then(|| {
@@ -714,19 +755,29 @@ impl Workspace {
             .child(divider(false, &t))
             .child(body)
             .child(footer);
+        if presence.moving() {
+            window.request_animation_frame();
+        }
+        let scrim = div()
+            .id("quicklook-scrim")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(t.bg_scrim)
+            .when(presence.moving(), |el| el.opacity(presence.opacity()))
+            .child(div().mt(px(presence.offset())).child(surface));
+        // On its way out it takes no keys and no clicks, which go to what
+        // is under it.
+        if !live {
+            return Some(scrim.into_any_element());
+        }
         Some(
-            div()
-                .id("quicklook-scrim")
+            scrim
                 .key_context(LOOK_CONTEXT)
                 .track_focus(&focus)
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(t.bg_scrim)
                 .occlude()
-                .when(presence.moving(), |el| el.opacity(presence.opacity()))
                 .on_action(cx.listener(Self::close_look))
                 .on_action(cx.listener(|this, _: &PrevImage, _, cx| this.step_look(-1, cx)))
                 .on_action(cx.listener(|this, _: &NextImage, _, cx| this.step_look(1, cx)))
@@ -735,7 +786,6 @@ impl Workspace {
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| this.close_look(&CloseLook, window, cx)),
                 )
-                .child(div().mt(px(presence.offset())).child(surface))
                 .into_any_element(),
         )
     }
@@ -796,7 +846,42 @@ fn command_line(words: &[String], quoting: Quoting) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Quoting, command_line};
+    use super::super::headless::Headless;
+    use super::{LinkContext, Quoting, Target, command_line};
+
+    fn open(h: &mut Headless) {
+        h.window.update(|this, window, cx| {
+            let links = LinkContext {
+                cwd: "/".into(),
+                home: "/".into(),
+                claude: None,
+            };
+            let items = vec![Target::Image("/no/such.png".into())];
+            this.show_look(links, items, 0, None, window, cx);
+        });
+        h.window.draw();
+    }
+
+    fn close(h: &mut Headless) {
+        h.window
+            .update(|this, window, cx| this.close_look(&super::CloseLook, window, cx));
+        h.window.draw();
+    }
+
+    // Closed, it fades out as dialogs do, open to nothing; with reduced
+    // motion it goes at once. A new one drops one still fading.
+    #[test]
+    fn quick_look_fades_out_without_the_keys() {
+        let mut h = Headless::new();
+        open(&mut h);
+        close(&mut h);
+        assert!(h.read(|this, _, _| this.look.is_none() && this.look_leaving.is_some()));
+        open(&mut h);
+        assert!(h.read(|this, _, _| this.look.is_some() && this.look_leaving.is_none()));
+        h.window.update(|_, _, cx| cx.set_reduce_motion(true));
+        close(&mut h);
+        assert!(h.read(|this, _, _| this.look.is_none() && this.look_leaving.is_none()));
+    }
 
     fn words(w: &[&str]) -> Vec<String> {
         w.iter().map(|s| s.to_string()).collect()

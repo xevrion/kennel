@@ -597,7 +597,7 @@ The first release. Everything below is new.
 - With reduced motion on, or when kennel draws without a GPU, every spinner holds still and
   nothing redraws the window to turn it.
 - The palettes (sessions, the quick switcher, keys, the inbox, the library, "Who wrote this?"
-  and undo's timeline), the find bar and the new tab dialog's folder and "More agents" lists
+  and undo's timeline), quick look, the find bar and the new tab dialog's folder and "More agents" lists
   fade in and out instead of popping, already mostly there in the frame the key lands. Menus
   and the usage popover drop a few pixels into place, and the tab menu's submenu slides out
   of it. Nothing moves once they are open, and with reduced motion they come and go at once.
