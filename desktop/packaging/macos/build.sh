@@ -43,6 +43,18 @@ if ! command -v cargo >/dev/null 2>&1; then
     fi
 fi
 
+# The Rust desktop/rust-toolchain.toml pins, first on the PATH. A cargo
+# and rustc that are not rustup's proxies (links straight into another
+# toolchain, say) ignore the pin, and a newer Rust can fail to strip the
+# binary, its rust-objcopy aborting.
+if command -v rustup >/dev/null 2>&1; then
+    channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' "$desktop/rust-toolchain.toml")
+    if ! rustup which --toolchain "$channel" cargo >/dev/null 2>&1; then
+        rustup toolchain install --profile minimal "$channel"
+    fi
+    PATH=$(dirname "$(rustup which --toolchain "$channel" cargo)"):$PATH
+fi
+
 echo "building kennel (the first build takes a few minutes)..."
 target=${CARGO_TARGET_DIR:-$repo/target}
 if [ -n "$release" ]; then

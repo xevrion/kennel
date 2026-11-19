@@ -1730,6 +1730,18 @@ Kept from the original PRD, so new ideas stay small:
 
 ## Done
 
+- [x] **A release build without warnings** (2026-11-19). `side_by_side`,
+      `focus_place`, `demo_earlier` and `undo::Ticket::detached`, which only
+      the KENNEL_DEMO steps and tests call, are compiled only in debug and
+      test builds, so `cargo check --profile desktop` warns about nothing.
+      `packaging/macos/build.sh` puts the toolchain `rust-toolchain.toml`
+      pins first on the PATH: on a Mac whose cargo and rustc link straight
+      into stable (1.99.1), the pin was ignored and 1.99's `rust-objcopy`
+      aborts (it loads `@rpath/libLLVM.dylib` from a folder it isn't in),
+      so every build script and the app itself came out unstripped
+      (32.5 MB, not 25.4 MB). That is Rust's bug, not ours; the release
+      workflow goes through rustup's proxies and was never hit by it.
+
 - [x] **Keyboard focus through dialogs and settings** (UI.md C6), built on
       `feature-keyboard-focus` (2026-11-19) from
       `docs/design/keyboard-focus.md`. Every tab binding goes through

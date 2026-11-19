@@ -1274,6 +1274,7 @@ impl Workspace {
 
     // The demo step `earlier`: the active tab's menu with "Earlier
     // sessions" open, for screenshots.
+    #[cfg(debug_assertions)]
     pub(super) fn demo_earlier(
         &mut self,
         id: u64,
