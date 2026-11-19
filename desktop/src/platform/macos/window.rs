@@ -5,6 +5,7 @@
 use std::ffi::CStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use gpui_kit::component::input;
 use gpui_kit::*;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -14,7 +15,7 @@ use crate::actions::{
     ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::platform::TitleBar;
-use crate::terminal::{ClearScreen, CopySelection, OpenFind, Paste, SelectAll};
+use crate::terminal::{ClearScreen, OpenFind};
 
 gpui_kit::actions!(
     app_menu,
@@ -200,8 +201,13 @@ pub fn double_click_title(window: &Window) {
 // AppKit looks for them: it adds "Start Dictation" and "Emoji & Symbols" to
 // the first, whose keys do nothing without it, lists the open windows in
 // the second (GPUI makes it the windows menu by that name) and puts its
-// menu search in the third. Copy, paste and find are the terminal's, so
-// they work where its keys do.
+// menu search in the third.
+//
+// Undo, redo and cut are a text field's, so they are there while one has
+// the keys and grey elsewhere. Copy, paste and select all are the field's
+// too, and the terminal takes the same three (terminal/mod.rs), so they
+// work in either; they show the field's keys, which are the terminal's
+// unless keys.json moves those. Find and clear are the terminal's.
 pub fn app_menus(cx: &mut App) {
     cx.on_action(|_: &About, cx| {
         cx.activate(true);
@@ -248,9 +254,13 @@ pub fn app_menus(cx: &mut App) {
             MenuItem::action("Close tab", CloseTab),
         ]),
         Menu::new("Edit").items([
-            MenuItem::action("Copy", CopySelection),
-            MenuItem::action("Paste", Paste),
-            MenuItem::action("Select all", SelectAll),
+            MenuItem::os_action("Undo", input::Undo, OsAction::Undo),
+            MenuItem::os_action("Redo", input::Redo, OsAction::Redo),
+            MenuItem::separator(),
+            MenuItem::os_action("Cut", input::Cut, OsAction::Cut),
+            MenuItem::os_action("Copy", input::Copy, OsAction::Copy),
+            MenuItem::os_action("Paste", input::Paste, OsAction::Paste),
+            MenuItem::os_action("Select all", input::SelectAll, OsAction::SelectAll),
             MenuItem::separator(),
             MenuItem::action("Find", OpenFind),
             MenuItem::action("Clear to start", ClearScreen),

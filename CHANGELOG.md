@@ -639,7 +639,8 @@ The first release. Everything below is new.
   them and moves the window too.
 - On a Mac the menu bar has File, View and Help menus too, and find in Edit and bring all to
   front in Window. Each item runs what its key does and shows that key, the one keys.json
-  gives it if you changed it.
+  gives it if you changed it. Edit has undo, redo and cut for a text field, and its copy,
+  paste and select all work in a text field as well as in a terminal.
 - A terminal tab on a Mac takes the keys its Terminal and text fields have: `cmd+k` clears the
   screen and the scrollback, keeping a shell's prompt line at the top, `cmd+a` selects all
   the terminal's text, `cmd+backspace` deletes back to the start of the line, `cmd+left` and

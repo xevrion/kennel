@@ -925,8 +925,11 @@ commit once it lands and is tried on a real screen.
 - [ ] Check the Mac's menu bar on a real Mac (not seen yet): File, Edit,
       View, Window and Help each show the item's key from keys.json (and
       follow a change to it after kennel reads keys.json again), grey out
-      where the key would do nothing (find and copy outside a terminal,
-      everything with the window closed), and do what the key does. Whether
+      where the key would do nothing (find outside a terminal, undo, redo
+      and cut outside a text field, copy, paste and select all outside
+      both, everything with the window closed), and do what the key does;
+      that Edit › Copy, Paste and Select all work in a text field and in a
+      terminal, and Undo, Redo and Cut in a text field. Whether
       AppKit adds its own "Enter Full Screen" to View, as it may for a menu
       by that name (if it doesn't, View needs its own "Enter full screen"),
       and whether Help gets the system's search field. The items are in
