@@ -1032,6 +1032,16 @@ impl Kennel {
                 .map(|s| s.name.clone())
         };
         let Some(back) = &moved.back else {
+            // The tab can pick that account for itself (resume_on_own).
+            let picks = (self.tabs.get(index)).is_some_and(|t| {
+                self.pick_for(&t.spec, Some(moved.account.clone()))
+                    .is_some()
+            });
+            if picks {
+                return format!(
+                    "This session is in {at}, and no workspace or folder points there now. Resume it on that account, or start a new session."
+                );
+            }
             let provider = (self.tabs.get(index)).map_or(Provider::Claude, |t| t.spec.provider);
             let key = folders::account_key(provider).unwrap_or("CLAUDE_CONFIG_DIR");
             // The value kennel itself would write for that account: empty
@@ -1132,8 +1142,9 @@ impl Kennel {
     }
 
     // Where a session can go on ("Continue in..."): the places that set an
-    // account (account_places), then each account added by name, which a
-    // tab reaches by picking it.
+    // account (account_places), then each account added by name, then every
+    // other account the account menu lists (accounts_of), kennel's own
+    // among them, which a tab reaches by picking it.
     pub fn hand_off_accounts(&self) -> Vec<kennel::handoff::Account> {
         let mut out = self.account_places();
         for added in &self.book.added {
@@ -1145,6 +1156,29 @@ impl Kennel {
                 codex: added.dir(Provider::Codex, &self.home),
                 added: true,
             });
+        }
+        for provider in [Provider::Claude, Provider::Codex] {
+            for other in self.accounts_of(provider) {
+                let listed = out.iter().any(|a| {
+                    let dir = match provider {
+                        Provider::Claude => a.claude.as_deref(),
+                        _ => a.codex.as_deref(),
+                    };
+                    dir.is_some_and(|d| kennel::platform::same_path(d, &other.dir))
+                });
+                if listed {
+                    continue;
+                }
+                let dir = Some(other.dir);
+                out.push(kennel::handoff::Account {
+                    folder: None,
+                    workspace: None,
+                    name: kennel::text::fit(&other.name, 24),
+                    claude: dir.clone().filter(|_| provider == Provider::Claude),
+                    codex: dir.filter(|_| provider == Provider::Codex),
+                    added: true,
+                });
+            }
         }
         out
     }
@@ -2281,6 +2315,16 @@ impl Kennel {
         }
         spec.workspace = spaces::id_for(&self.spaces, space);
         spec.pane = None;
+        // A session on an account no workspace or folder here gives (one
+        // added by name, or one its place gave before it changed) opens on
+        // that account by the tab's own pick, so it resumes there instead
+        // of stopping at launch (Kennel::moved).
+        if spec.chosen_account.is_none()
+            && spec.session.is_some()
+            && let Some(dir) = spec.account.clone().filter(|d| d.is_absolute())
+        {
+            spec.chosen_account = self.pick_for(&spec, Some(dir));
+        }
         if let Some(Group::Loose(above)) = self.tab().map(|_| self.group_at(self.active))
             && spec.folder.is_none()
             && !spec.pinned
@@ -2462,10 +2506,23 @@ impl Kennel {
             chosen: Place::of(&tab).chosen,
         };
         let at = self.roots(place).at(&tab.cwd);
+        // The account it last ran on is looked at too, which nothing may
+        // point to any more.
+        let last = (tab.account.clone()).map(|dir| match tab.provider {
+            Provider::Codex => Roots {
+                codex: dir,
+                ..at.clone()
+            },
+            _ => Roots {
+                claude: dir,
+                ..at.clone()
+            },
+        });
         if let (true, Some(id)) = (agent, tab.session.clone())
             && !has_session(&at, tab.provider, &id)
             && let Some(dir) = (self.accounts().into_iter())
                 .map(|r| r.at(&tab.cwd))
+                .chain(last)
                 .find(|r| has_session(r, tab.provider, &id))
                 .and_then(|r| r.dir(tab.provider).map(Path::to_path_buf))
         {
@@ -2474,6 +2531,10 @@ impl Kennel {
                 .and_then(|id| self.spaces.iter().position(|s| s.id == id))
                 .unwrap_or(space);
             tab.folder = opening.folder;
+            // Where no place gives that account, insert has the tab pick
+            // it, in place of a pick that doesn't have the session.
+            tab.account = Some(dir);
+            tab.chosen_account = None;
         }
         tab.workspace = self.spaces.get(space).map(|s| s.id.clone());
         self.world().switch(space);

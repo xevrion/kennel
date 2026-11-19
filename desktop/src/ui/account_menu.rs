@@ -14,6 +14,7 @@ use std::path::Path;
 
 use super::menu::Menu;
 use super::style::px;
+use super::style::{H_PANE_HEADER, S24};
 use super::toasts::Act;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::SwitchAccount;
@@ -33,10 +34,16 @@ pub enum Source {
 
 // Where a claude or codex tab's account comes from now.
 pub fn source(kennel: &Kennel, tab: &Tab) -> Source {
-    let spec = &tab.spec;
-    if Place::of(spec).chosen.is_some() {
+    if Place::of(&tab.spec).chosen.is_some() {
         return Source::Own;
     }
+    place_source(kennel, tab)
+}
+
+// Where it would come from without the tab's own pick: its folder or its
+// workspace.
+pub fn place_source(kennel: &Kennel, tab: &Tab) -> Source {
+    let spec = &tab.spec;
     let key = folders::account_key(spec.provider);
     let folder = (spec.folder.as_deref())
         .and_then(|id| kennel.folder_index(id))
@@ -96,10 +103,14 @@ pub fn follow_words(kennel: &Kennel, id: u64) -> (String, String) {
         || "its account".to_string(),
         |l| format!("the {} account", l.name),
     );
+    let place = match tab.map(|t| place_source(kennel, t)) {
+        Some(Source::Space(_)) => "workspace",
+        _ => "folder",
+    };
     (
-        format!("Put “{name}” back on its folder's account?"),
+        format!("Put “{name}” back on its {place}'s account?"),
         format!(
-            "Its session is on {on}. On its folder's account it would not find it, so kennel \
+            "Its session is on {on}. On its {place}'s account it would not find it, so kennel \
              won't start it until it is back. The session stays on disk."
         ),
     )
@@ -198,7 +209,8 @@ impl Workspace {
         let Some(id) = self.kennel.tab().map(|t| t.id) else {
             return;
         };
-        let at = point(window.viewport_size().width / 2., px(64.));
+        // Just under the pane's header, where its badge is.
+        let at = point(window.viewport_size().width / 2., px(H_PANE_HEADER + S24));
         self.open_account_menu(id, at, window, cx);
     }
 
@@ -307,5 +319,48 @@ impl Workspace {
             Source::Space(s) => super::forms::EnvFor::Space(s),
         };
         self.open_accounts(target, window, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not super::*: gpui's own test attribute would come with it.
+    use super::follow_words;
+    use crate::app::Kennel;
+    use std::collections::BTreeMap;
+
+    // The question before a tab follows its place again names the place
+    // its account would come from: its folder, or its workspace.
+    #[test]
+    fn following_again_says_whose_account_it_would_be() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().to_path_buf();
+        let missing = "/nonexistent/kennel-state".into();
+        let (mut k, _) = Kennel::load(missing, home.clone(), "/".into());
+        let tab = |k: &mut Kennel, folder: Option<&str>| {
+            let mut spec: kennel::state::TabSpec = serde_json::from_value(serde_json::json!({
+                "cwd": home, "provider": "claude", "session": "s",
+                "chosen_account": home.join(".claude-mine"),
+            }))
+            .unwrap();
+            spec.folder = folder.map(str::to_string);
+            let index = k.insert(spec, None);
+            k.tabs[index].id
+        };
+        let loose = tab(&mut k, None);
+        let (title, body) = follow_words(&k, loose);
+        assert!(
+            title.ends_with("back on its workspace's account?"),
+            "{title}"
+        );
+        assert!(body.contains("On its workspace's account"), "{body}");
+        let api = k.new_folder("api");
+        let env: BTreeMap<String, String> =
+            [("CLAUDE_CONFIG_DIR".to_string(), "~/.claude-api".to_string())].into();
+        k.set_folder_env(&api, env);
+        let inside = tab(&mut k, Some(&api));
+        let (title, body) = follow_words(&k, inside);
+        assert!(title.ends_with("back on its folder's account?"), "{title}");
+        assert!(body.contains("On its folder's account"), "{body}");
     }
 }

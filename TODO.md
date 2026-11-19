@@ -379,7 +379,8 @@ commit once it lands and is tried on a real screen.
       `feature-accounts-ux` from docs/design/accounts-ux.md, unit tested on a
       Mac only. Look, dark and light, at Settings › Accounts (rows, "New
       tabs", the buttons, "Found on this computer", the add and rename form),
-      the welcome's "kennel found 2 more Claude accounts" card, the account
+      the welcome's "kennel found 2 more Claude accounts" card, a stopped
+      tab's card with "Resume on X" beside "Move back", the account
       submenu from the pane badge, the row's account, the tab menu and
       `switch-account`, the new tab dialog's account "Change", "Run new tabs
       on work?", the low-account toasts, and the switcher's "Add account…"
@@ -1742,8 +1743,13 @@ Kept from the original PRD, so new ideas stay small:
       `switch-account`, "Continue in…" onto added accounts in the session's
       folder, the brief held until an unsigned account is ready, the offers
       at 80%, at a limit stop and on the brake's toast, the new tab dialog's
-      "Change", and the first run's card. What needs a real screen is under
-      "Accounts by name on a real screen".
+      "Change", and the first run's card. After review: sessions on an
+      account no place gives open with the tab picking it (Kennel::insert,
+      reopen), a tab stopped off its account resumes there from its card or
+      account menu ("Resume on X"), "Continue on X" always opens with X
+      chosen (Places::want, every account in hand_off_accounts), and a pick
+      of the default folder writes the empty variable (folders::pick_value).
+      What needs a real screen is under "Accounts by name on a real screen".
 
 - [x] **Keyboard focus through dialogs and settings** (UI.md C6), built on
       `feature-keyboard-focus` (2026-11-19) from

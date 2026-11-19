@@ -580,10 +580,26 @@ pub fn env_at(
     {
         let value = expand_home(&dir.to_string_lossy(), home);
         out.retain(|(k, _)| k != key);
-        out.push((key.to_string(), value.to_string_lossy().into_owned()));
+        out.push((key.to_string(), pick_value(provider, &value, home)));
         out.sort();
     }
     out
+}
+
+// What a tab's pick of `dir` sets its agent's variable to: empty for the
+// default folder (~/.claude, ~/.codex) while kennel's own environment
+// sets none, since claude keys its login to the variable's text and the
+// folder written out would be another login. An empty value reaches the
+// tab unset (launch::Roots).
+fn pick_value(provider: Provider, dir: &Path, home: &Path) -> String {
+    let default = Roots::home(home).dir(provider) == Some(dir);
+    let set = (account_key(provider))
+        .and_then(|key| std::env::var(key).ok())
+        .is_some_and(|v| !v.is_empty());
+    match default && !set {
+        true => String::new(),
+        false => dir.to_string_lossy().into_owned(),
+    }
 }
 
 // Every claude and codex account kennel's tabs use: kennel's own, then the
@@ -1970,6 +1986,15 @@ mod tests {
         let env = env_at(&none, &[], &[], Place::of(&codex), home);
         assert_eq!(Roots::new(home, &env).codex, p("/srv/codex-x"));
         assert_eq!(Roots::new(home, &env).claude, p("/home/me/.claude"));
+        // Picking the default folder, with kennel's own environment
+        // setting none, writes the empty value, not ~/.claude written out,
+        // which claude would take for another login.
+        if std::env::var("CLAUDE_CONFIG_DIR").is_err() {
+            let mine = claude_tab(Some("api"), Some("~/.claude"));
+            let env = env_at(&new_tabs, &folders, &spaces, Place::of(&mine), home);
+            assert!(env.contains(&("CLAUDE_CONFIG_DIR".into(), String::new())));
+            assert_eq!(Roots::new(home, &env).claude, p("/home/me/.claude"));
+        }
         // A shell or a custom agent never has a pick.
         let mut shell = claude_tab(None, Some("/srv/x"));
         shell.provider = Provider::Shell;

@@ -21,9 +21,13 @@ The first release. Everything below is new.
   `ctrl+shift+f4` on Windows, `alt+cmd+l` on a Mac), which also continues its session on
   another account or opens a new tab there. The notice at 80% of a window, a tab stopped at
   its limit and the brake offer to continue on another account with both windows under 50%;
-  nothing switches by itself. A kennel from before this forgets a tab's own account when it
-  saves; such a tab then stops at launch with where its session is instead of starting
-  empty.
+  nothing switches by itself. A session opened on an account no workspace or folder points
+  to (one added by name, say), from the picker, the library, `why --open`, a fork,
+  "Earlier sessions", a restart's pick-up or a reopened tab, runs on that account and
+  resumes. A kennel from before this forgets a tab's own account when it saves; such a tab
+  then stops at launch with where its session is instead of starting empty, and "Resume on
+  work" on its card or in its account menu puts it back on that account. Picking the
+  default account starts the tab with `CLAUDE_CONFIG_DIR` unset, so claude keeps its login.
 - The mini window, in testing: `alt+shift+m` (`ctrl+cmd+m` on a Mac, `ctrl+shift+f9` on
   Windows), the tray's "Show mini window", View › "Show or hide mini window" on a Mac or
   "Show the mini window" in Settings › Background opens a small window that lists, from every workspace, the tabs

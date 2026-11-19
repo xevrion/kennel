@@ -129,12 +129,14 @@ enum Item {
     SpaceTo(usize),
     SpaceNew,
     // The tab's account (ui/account_menu.rs), which opens as a submenu:
-    // the account it is on, then going on with its session on each other
+    // the account it is on, then for a tab stopped off its session's
+    // account resuming there, then going on with its session on each other
     // account of its agent (by place in Kennel::others_for), or for a tab
     // that never ran starting there, a new tab on each, changing the
     // account its folder or workspace gives, and following that again.
     AccountMenu,
     AccountOn(u64),
+    ResumeOn(u64),
     ContinueOn(u64, usize),
     RunOn(u64, usize),
     NewTabOn(u64, usize),
@@ -269,6 +271,10 @@ impl Item {
             },
             Item::ContinueOn(id, i) => format!("Continue on {}", other_name(kennel, id, i)),
             Item::RunOn(id, i) => format!("Run on {}", other_name(kennel, id, i)),
+            Item::ResumeOn(id) => match kennel.resume_account(id) {
+                Some(other) => format!("Resume on {}", fit(&other.name, 24)),
+                None => "Resume on its account".into(),
+            },
             Item::NewTabOn(id, i) => format!("New tab on {}", other_name(kennel, id, i)),
             Item::AccountPlace(id) => {
                 let source = (kennel.by_id(id)).map(|t| super::account_menu::source(kennel, t));
@@ -389,7 +395,7 @@ impl Item {
             Item::SpaceNew => "icons/plus.svg",
             Item::AccountMenu | Item::AccountOn(_) | Item::AccountPlace(_) => assets::USER,
             Item::ContinueOn(..) => "icons/arrow-right.svg",
-            Item::RunOn(..) => "icons/play.svg",
+            Item::RunOn(..) | Item::ResumeOn(_) => "icons/play.svg",
             Item::NewTabOn(..) => "icons/plus.svg",
             Item::FollowPlace(_) => "icons/folder.svg",
         }
@@ -431,8 +437,20 @@ fn account_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     let id = tab.id;
     let others = kennel.others_for(tab);
     let mut entries: Vec<Entry> = vec![Some((Item::AccountOn(id), false)), None];
+    // A tab stopped off its session's account resumes there, so a new
+    // session from a brief isn't offered for that one.
+    let resume = kennel.resume_account(id).map(|o| o.dir);
+    if resume.is_some() {
+        entries.push(Some((Item::ResumeOn(id), true)));
+    }
     let continues = super::account_menu::continues(tab);
-    for i in 0..others.len() {
+    for (i, other) in others.iter().enumerate() {
+        if resume
+            .as_deref()
+            .is_some_and(|d| kennel::platform::same_path(d, &other.dir))
+        {
+            continue;
+        }
         let item = match continues {
             true => Item::ContinueOn(id, i),
             false => Item::RunOn(id, i),
@@ -1558,6 +1576,7 @@ impl Workspace {
                     }
                 }
             }
+            Item::ResumeOn(_) => self.resume_on_own(id, window, cx),
             Item::AccountPlace(_) => self.account_of_place(id, window, cx),
             Item::FollowPlace(_) => self.follow_place(id, window, cx),
             _ => {}
@@ -1580,6 +1599,7 @@ impl Workspace {
                 Some(Item::ContinueOn(_, i) | Item::RunOn(_, i)) => {
                     others.get(i).map(|o| o.dir.clone())
                 }
+                Some(Item::ResumeOn(_)) => self.kennel.resume_account(id).map(|o| o.dir),
                 _ => None,
             };
             let room = dir.and_then(|d| self.account_room(provider, &d));
@@ -2240,8 +2260,8 @@ mod tests {
 
     use super::{
         Branches, Entry, Item, Kennel, MENU_MAX, MENU_WIDTH, Menu, SUB_CLEAR, SUB_MAX, SUB_MIN,
-        clear_of, in_triangle, lines, menu_top, next_usable, quote, resume_vars, sub_side, sub_top,
-        tab_entries,
+        account_entries, clear_of, in_triangle, lines, menu_top, next_usable, quote, resume_vars,
+        sub_side, sub_top, tab_entries,
     };
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
@@ -2491,6 +2511,66 @@ mod tests {
                 false,
                 "Only claude and codex tabs"
             ))
+        );
+    }
+
+    // A tab stopped off its session's account, which no place gives: its
+    // account menu resumes it there, and doesn't offer to continue there
+    // from a brief as well.
+    #[test]
+    fn a_tab_stopped_off_its_account_resumes_there_from_its_menu() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().to_path_buf();
+        let missing = "/nonexistent/kennel-state".into();
+        let (mut kennel, _) = Kennel::load(missing, home.clone(), "/".into());
+        kennel
+            .add_account(kennel::accounts::Added {
+                name: "work".into(),
+                claude: Some("~/.claude-work".into()),
+                codex: None,
+            })
+            .unwrap();
+        let id = "0b5c8f9e-1111-4222-8333-444455556666";
+        let project = home.join(".claude-work/projects/-p");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join(format!("{id}.jsonl")), "{}\n").unwrap();
+        // A tab whose pick an older kennel dropped.
+        let spec = TabSpec {
+            chosen_account: None,
+            name: None,
+            cwd: home.clone(),
+            provider: Provider::Claude,
+            session: Some(id.into()),
+            folder: None,
+            above: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+            not_run: None,
+            workspace: None,
+            pane: None,
+            account: None,
+        };
+        let index = kennel.insert(spec, None);
+        kennel.tabs[index].spec.account = Some(home.join(".claude-work"));
+        assert!(kennel.launch(index, false).is_none());
+        let labels: Vec<String> =
+            lines(&account_entries(&kennel, index), None, true, false, &kennel)
+                .into_iter()
+                .filter(|l| l.item.is_some())
+                .map(|l| l.label)
+                .collect();
+        assert!(labels.contains(&"Resume on work".to_string()), "{labels:?}");
+        assert!(
+            !labels.iter().any(|l| l.starts_with("Continue on")),
+            "{labels:?}"
+        );
+        assert!(
+            labels.contains(&"New tab on work".to_string()),
+            "{labels:?}"
         );
     }
 

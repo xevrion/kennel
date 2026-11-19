@@ -464,18 +464,20 @@ mod tests {
         mk(".claude-fake");
         fs::write(h.join(".claude-fake/projects"), "").unwrap();
         mk("elsewhere/.claude-real/projects");
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(h.join("elsewhere/.claude-real"), h.join(".claude-linked"))
-                .unwrap();
-            std::os::unix::fs::symlink(h.join("gone"), h.join(".claude-dangling")).unwrap();
-        }
+        // Windows makes links only in developer mode or for an
+        // administrator, so a link that can't be made is left out.
+        let linked = crate::platform::symlink_dir(
+            &h.join("elsewhere/.claude-real"),
+            &h.join(".claude-linked"),
+        )
+        .is_ok();
+        let _ = crate::platform::symlink_dir(&h.join("gone"), &h.join(".claude-dangling"));
         let found = discover(h);
         let names: Vec<&str> = found.iter().map(|f| f.name.as_str()).collect();
-        #[cfg(unix)]
-        assert_eq!(names, ["acme", "linked", "work"]);
-        #[cfg(not(unix))]
-        assert_eq!(names, ["acme", "work"]);
+        match linked {
+            true => assert_eq!(names, ["acme", "linked", "work"]),
+            false => assert_eq!(names, ["acme", "work"]),
+        }
         let work = found.iter().find(|f| f.name == "work").unwrap();
         assert_eq!(
             work.claude.as_deref(),

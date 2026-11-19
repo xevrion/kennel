@@ -1568,7 +1568,7 @@ mod tests {
         assert!(earlier.contains("self.start_earlier_looked(index, session.modified, window, cx)"));
         assert!(!earlier.contains("self.start("));
         // Workspace::open_earlier in menu.rs, and Kennel's in tabs.rs and
-        // app.rs's own tests, nowhere else.
+        // the tests of app.rs and app/accounts_tests.rs, nowhere else.
         let earlier_call = [".open_earlier", "("].concat();
         let menu = fs::read_to_string(ui.join("menu.rs")).unwrap();
         let pick = body(&menu, "fn pick_earlier(");
@@ -1579,7 +1579,7 @@ mod tests {
             let name = path.strip_prefix(&src).unwrap().to_string_lossy();
             let text = fs::read_to_string(path).unwrap();
             let allowed = match name.as_ref() {
-                "ui/menu.rs" | "ui/tabs.rs" => 1,
+                "ui/menu.rs" | "ui/tabs.rs" | "app/accounts_tests.rs" => 1,
                 "app.rs" => 3,
                 _ => 0,
             };

@@ -146,6 +146,37 @@ impl Kennel {
         true
     }
 
+    // For a tab stopped because its session is on another account than its
+    // place gives it (Tab::moved): that account, when the tab can pick it
+    // for itself and resume there.
+    pub fn resume_account(&self, id: u64) -> Option<Other> {
+        let tab = self.by_id(id)?;
+        let dir = tab.moved.as_ref()?.account.clone();
+        self.pick_for(&tab.spec, Some(dir.clone()))?;
+        let provider = tab.spec.provider;
+        let name = (self.labels().label(provider, &dir, None)).map(|l| l.name);
+        let name = name.unwrap_or_else(|| kennel::paths::tilde(&dir, &self.home));
+        Some(Other {
+            provider,
+            dir,
+            name,
+        })
+    }
+
+    // Puts such a tab on its session's account (resume_account), so it
+    // wakes into its session. Returns whether it is on it now.
+    pub fn resume_on_own(&mut self, id: u64) -> bool {
+        let Some(other) = self.resume_account(id) else {
+            return false;
+        };
+        self.pick_account(id, Some(other.dir));
+        let Some(tab) = self.by_id_mut(id) else {
+            return false;
+        };
+        tab.moved = None;
+        true
+    }
+
     // Every account of `provider` kennel knows, named as its rows say,
     // with the one new tabs run on first among the others' order.
     pub fn accounts_of(&self, provider: Provider) -> Vec<Other> {
@@ -318,7 +349,7 @@ impl Kennel {
 
     // Adds an account by name. Nothing is made on disk here: claude makes
     // its folder on its first run (and codex's empty one is made by the
-    // dialog, ui/account_add.rs).
+    // dialog, Workspace::add_account_named in ui/account_setting.rs).
     pub fn add_account(&mut self, added: Added) -> Result<(), String> {
         if let Some(clash) = self.account_clash(&added) {
             return Err(clash);
@@ -712,5 +743,54 @@ mod tests {
         assert_eq!(k.tabs[index].spec.chosen_account, None);
         let moved = k.moved(index).expect("stopped at launch");
         assert_eq!(moved.account, work_dir);
+        // Its card and account menu put it back on work, where it resumes.
+        assert!(k.launch(index, false).is_none());
+        assert_eq!(k.tabs[index].moved.as_ref().unwrap().back, None);
+        let resume = k.resume_account(id).unwrap();
+        assert_eq!((resume.name.as_str(), &resume.dir), ("work", &work_dir));
+        assert!(k.resume_on_own(id));
+        assert_eq!(k.tabs[index].spec.chosen_account, Some(work_dir.clone()));
+        assert_eq!(k.resume_account(id), None);
+        k.tabs[index].status = Status::Sleeping;
+        assert_eq!(k.launch(index, false).unwrap().args, ["--resume", ID]);
+    }
+
+    // "Continue on X" from the account menu or an offer lists every account
+    // it may ask for, kennel's own among them, so the dialog has it to pick.
+    #[test]
+    fn every_account_the_menu_offers_is_somewhere_to_continue() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().to_path_buf();
+        let mut k = kennel_at(&home);
+        k.add_account(work()).unwrap();
+        k.book.new_tabs.claude = Some("~/.claude-work".into());
+        let id = claude_tab(&mut k, &home, Some(ID));
+        let tab = k.by_id(id).unwrap();
+        let others = k.others_for(tab);
+        let dirs: Vec<&Path> = others.iter().map(|o| o.dir.as_path()).collect();
+        assert_eq!(dirs, [home.join(".claude")]);
+        let accounts = k.hand_off_accounts();
+        let roots = k.tab_roots(tab);
+        assert_eq!(roots.claude, home.join(".claude-work"));
+        let targets = kennel::handoff::targets(Provider::Claude, &roots, None, &accounts);
+        for other in &others {
+            let target = targets
+                .iter()
+                .find(|t| t.provider == Provider::Claude && t.pick.as_ref() == Some(&other.dir))
+                .unwrap_or_else(|| panic!("no place for {other:?} in {targets:?}"));
+            // Named as the menu's "Continue on" line names it.
+            assert_eq!(target.label, format!("claude in {}", other.name));
+        }
+        // The tab's own account is never one, and each is listed once.
+        assert!(
+            !targets
+                .iter()
+                .any(|t| t.pick == Some(home.join(".claude-work")))
+        );
+        let claude = targets
+            .iter()
+            .filter(|t| t.provider == Provider::Claude)
+            .count();
+        assert_eq!(claude, 1);
     }
 }

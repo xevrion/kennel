@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
@@ -9,6 +9,7 @@ use kennel::folders::Place;
 use kennel::git::{self, Head};
 use kennel::handoff::{self, Target};
 use kennel::launch::{self, Hold, Roots};
+use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::sessions::Session;
 use kennel::text::fit;
@@ -89,6 +90,33 @@ impl Places {
             Some(t) if *program == Program::Builtin(t.provider) => t.workspace.clone(),
             _ => None,
         }
+    }
+
+    // Chooses the account asked for, `provider` on the folder `dir` named
+    // `name`, adding it as the new tab's own pick when no place lists it,
+    // so "Continue on X" never opens on another account or agent.
+    // `dir_of` is the account folder a target's tab would run on.
+    pub fn want(
+        &mut self,
+        provider: Provider,
+        dir: &Path,
+        name: &str,
+        dir_of: impl Fn(&Target) -> Option<PathBuf>,
+    ) {
+        let found = self.targets.iter().position(|t| {
+            t.provider == provider
+                && dir_of(t).is_some_and(|d| kennel::platform::same_path(&d, dir))
+        });
+        self.chosen = found.unwrap_or_else(|| {
+            self.targets.push(Target {
+                provider,
+                folder: self.own.clone(),
+                workspace: None,
+                label: format!("{} in {}", provider.label(), fit(name, 24)),
+                pick: Some(dir.to_path_buf()),
+            });
+            self.targets.len() - 1
+        });
     }
 
     // Once it is known which places' agent is on the PATH of the folder it
@@ -238,19 +266,19 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         let read = source.clone();
-        let targets = self.hand_off_targets(&source);
-        let chosen = want
-            .and_then(|(provider, dir)| {
-                targets.iter().position(|t| {
-                    t.provider == provider && self.target_dir(t, &source).as_ref() == Some(&dir)
-                })
-            })
-            .unwrap_or(0);
         let mut places = Places {
-            targets,
-            chosen,
+            targets: self.hand_off_targets(&source),
+            chosen: 0,
             own: source.folder.clone(),
         };
+        // The account asked for, which must stay the one chosen.
+        let wanted = want.map(|(provider, dir)| {
+            let name = (self.kennel.accounts_of(provider).into_iter())
+                .find(|o| kennel::platform::same_path(&o.dir, &dir))
+                .map_or_else(|| tilde(&dir, &self.kennel.home), |o| o.name);
+            places.want(provider, &dir, &name, |t| self.target_dir(t, &source));
+            places.target().cloned()
+        });
         let looks = self.hand_off_looks(&places.targets);
         let opened = self.opened;
         cx.spawn_in(window, async move |this, cx| {
@@ -291,6 +319,13 @@ impl Workspace {
                 if places.retarget(&there).is_none() {
                     let text = "Nowhere to continue: the other agent isn't installed and no folder sets another account";
                     this.toast(text.into(), false, cx);
+                    return;
+                }
+                if let Some(Some(wanted)) = &wanted
+                    && places.target() != Some(wanted)
+                {
+                    let text = format!("{} isn't on the PATH there", wanted.provider.label());
+                    this.toast(text, false, cx);
                     return;
                 }
                 this.open_hand_off(source, brief, places, window, cx);
@@ -732,5 +767,52 @@ mod tests {
         assert_eq!(p.target(), None);
         let mut p = places(Some("work"), "/h/.claude-work");
         assert_eq!(p.retarget(&[]), None);
+    }
+
+    // "Continue on X" picks X, a place's or one the new tab picks for
+    // itself, never the first place, which is the other agent.
+    #[test]
+    fn the_account_asked_for_is_the_one_chosen() {
+        let dir_of = |t: &kennel::handoff::Target| -> Option<PathBuf> {
+            if let Some(pick) = &t.pick {
+                return Some(pick.clone());
+            }
+            Some(PathBuf::from(match (t.provider, t.folder.as_deref()) {
+                (Provider::Codex, _) => "/h/.codex",
+                (_, Some("work")) => "/h/.claude-work",
+                (_, Some("personal")) => "/h/.claude-personal",
+                _ => "/h/.claude",
+            }))
+        };
+        let mut p = places(Some("work"), "/h/.claude-work");
+        let listed = p.targets.len();
+        p.want(
+            Provider::Claude,
+            "/h/.claude-personal".as_ref(),
+            "personal",
+            dir_of,
+        );
+        assert_eq!(chosen(&p), (Provider::Claude, Some("personal".into())));
+        assert_eq!(p.targets.len(), listed);
+        // Kennel's own, which no place lists here: added as a pick of its
+        // own, in the session's folder.
+        p.want(Provider::Claude, "/h/.claude".as_ref(), "default", dir_of);
+        assert_eq!(p.targets.len(), listed + 1);
+        let t = p.target().unwrap();
+        assert_eq!(t.provider, Provider::Claude);
+        assert_eq!(t.pick.as_deref(), Some("/h/.claude".as_ref()));
+        assert_eq!(t.label, "claude in default");
+        assert_eq!(p.folder_for(&CLAUDE), Some("work".into()));
+        assert_eq!(p.pick_for(&CLAUDE), Some(PathBuf::from("/h/.claude")));
+        // Asked again, it is found, not added twice.
+        p.want(Provider::Claude, "/h/.claude".as_ref(), "default", dir_of);
+        assert_eq!(p.targets.len(), listed + 1);
+        // With every agent there it stays chosen.
+        let there = vec![true; p.targets.len()];
+        assert_eq!(p.retarget(&there), Some(Provider::Claude));
+        assert_eq!(
+            p.target().unwrap().pick.as_deref(),
+            Some("/h/.claude".as_ref())
+        );
     }
 }
