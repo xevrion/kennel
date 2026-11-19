@@ -19,7 +19,9 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::term::Activity;
 
-use super::controls::{TOOLTIP_DELAY, divider, icon_button, row as list_row, tooltip};
+use super::controls::{
+    TOOLTIP_DELAY, action_tooltip, divider, icon_button, row as list_row, tooltip,
+};
 use super::marks::{self, Shape};
 use super::motion;
 use super::style::px;
@@ -257,7 +259,7 @@ impl Mini {
             .child(drag)
             .child(
                 icon_button("mini-close", IconName::Close.path(), label, t)
-                    .tooltip(tooltip(label, Some("mini-window")))
+                    .tooltip(action_tooltip(label, "mini-window"))
                     .tooltip_show_delay(TOOLTIP_DELAY)
                     .on_click(cx.listener(move |_, _, window, cx| {
                         close(cx);
@@ -612,7 +614,7 @@ impl Workspace {
                     cx.notify();
                 });
             }
-            Err(err) => eprintln!("kennel-desktop: could not open the mini window: {err}"),
+            Err(err) => eprintln!("kennel-desktop: couldn't open the mini window: {err}"),
         }
     }
 

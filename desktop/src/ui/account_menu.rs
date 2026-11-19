@@ -13,9 +13,10 @@ use kennel::text::fit;
 use std::path::Path;
 
 use super::menu::Menu;
+use super::settings::Section;
 use super::style::px;
 use super::style::{H_PANE_HEADER, S24};
-use super::toasts::Act;
+use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::SwitchAccount;
 use crate::app::{Confirm, Kennel, Other, Tab};
@@ -226,13 +227,17 @@ impl Workspace {
             return;
         };
         if !has_menu(&self.kennel, tab) {
-            let text = match tab.spec.agent.is_none()
+            // The one that points to settings opens it, as every such toast does.
+            let (text, act) = match tab.spec.agent.is_none()
                 && folders::account_key(tab.spec.provider).is_some()
             {
-                true => "There is one account for this agent. Settings › Accounts adds another",
-                false => "Only a Claude or Codex tab runs on an account",
+                true => (
+                    "There is one account for this agent. Settings › Accounts adds another",
+                    Some(Act::Settings(Section::Accounts)),
+                ),
+                false => ("Only a Claude or Codex tab runs on an account", None),
             };
-            self.toast(text.into(), false, cx);
+            self.notice(Note::Info, text.into(), act, cx);
             return;
         }
         let menu = Menu::account(id, at, &self.kennel);

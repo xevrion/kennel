@@ -315,7 +315,7 @@ impl Workspace {
         {
             let at = tilde(&dir, &self.kennel.home);
             return Ok(Some(format!(
-                "Added {}. Could not make {at} for codex: {e}. Run mkdir {at}",
+                "Added {}. Couldn't make {at} for codex: {e}. Run mkdir {at}",
                 fit(&added.name, 24)
             )));
         }
