@@ -281,6 +281,12 @@ pub use imp::clipboard;
 //   theme's light or dark and, where it can, its colors. Called again when
 //   the window comes to the front or goes behind, since the bar's text
 //   quiets then.
+// - `DOCK_MENU`: whether kennel fills the menu its icon has in the Dock
+//   with the tray's items (ui/dock_menu.rs). The Mac only: Windows puts
+//   GPUI's dock menu in the taskbar's jump list, where each item starts a
+//   new kennel-desktop, and Linux has none.
+// - `scroll_bars(cx)`: when scroll bars show, as the system's own lists
+//   have them.
 // - `PRIMARY_FIRST`: whether a dialog's main button comes before the others
 //   in its footer, as on Windows, or last, as on macOS and GNOME.
 // - `title_inset(window)`: the room at the header's left that the system's

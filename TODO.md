@@ -922,6 +922,20 @@ commit once it lands and is tried on a real screen.
       tall, so lights placed at y 13 sit about 4 px low. The fix is
       likely a light position that follows the size (`window_options`
       sets it once, so a change of size would have to move them too).
+- [ ] Check the Dock icon's menu on a real Mac (built, not seen yet,
+      ui/dock_menu.rs): a right click lists the tabs waiting on you and
+      the ones that finished, a pick brings the window up on that tab
+      (opening it again when closed), new tab, plan usage and the mini
+      window work, the headings and "Sleep idle tabs" with nothing to
+      sleep are grey, and the list follows a tab that starts or stops
+      waiting.
+- [ ] Windows' jump list (the taskbar icon's right click): GPUI fills it
+      from the same dock menu, each item a new `kennel-desktop
+      --dock-action N`, which main.rs refuses today. Accept the flag, hand
+      it to the running kennel through the doorbell
+      (`cx.perform_dock_menu_action`), open one when none runs, keep the
+      list to static items (new tab, the mini window) since a list of tabs
+      would go stale, then set `DOCK_MENU` on Windows. Needs a Windows PC.
 - [ ] Check the Mac's menu bar on a real Mac (not seen yet): File, Edit,
       View, Window and Help each show the item's key from keys.json (and
       follow a change to it after kennel reads keys.json again), grey out

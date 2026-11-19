@@ -34,6 +34,8 @@ gpui_kit::actions!(
 
 // A Mac dialog's default button is the last one, at the right.
 pub const PRIMARY_FIRST: bool = false;
+// The Dock icon's menu (ui/dock_menu.rs).
+pub const DOCK_MENU: bool = true;
 // The traffic lights' left edge, and their top in a 40 px header: AppKit's
 // buttons are 14 px frames (12 px lights), and GPUI centers them in a bar
 // twice this top plus their height, so 13 puts them in the middle of the

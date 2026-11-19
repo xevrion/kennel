@@ -8,6 +8,8 @@ use crate::platform::ScrollBars;
 
 // GNOME's and KDE's dialogs end with their main button.
 pub const PRIMARY_FIRST: bool = false;
+// No dock with a menu of the app's own.
+pub const DOCK_MENU: bool = false;
 
 // Where a window opens: where placement.rs says, maximized or full screen
 // again if it was. On X11 that is the place it had; a Wayland compositor

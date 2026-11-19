@@ -41,6 +41,9 @@ The first release. Everything below is new.
   window comes back to the front.
 - A tab's or folder's menu, and the pane header's `...` menu, pick the line you drag to and
   let go on, as the system's own menus do; the `...` button opens its menu as you press it.
+- On a Mac, a right click on kennel's icon in the Dock lists the tabs waiting on you and the
+  ones that finished, and has a new tab, plan usage and the mini window, as the menu bar
+  item's menu does.
 - A key for full screen: `alt+shift+enter` (`ctrl+cmd+f` on a Mac, `shift+f11` on Windows),
   `full-screen` in keys.json.
 - Fields, dialogs, menus and list rows carry a name and a role for screen readers: a field

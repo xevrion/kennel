@@ -21,6 +21,10 @@ use crate::platform::{ScrollBars, TitleBar};
 
 // A Windows dialog's main button comes first, before Cancel.
 pub const PRIMARY_FIRST: bool = true;
+// GPUI's dock menu is the taskbar's jump list here, each item a new
+// `kennel-desktop --dock-action N` that the running kennel would have to
+// be handed through the doorbell; not built yet.
+pub const DOCK_MENU: bool = false;
 
 // Where a window opens: where placement.rs says, on that display, and
 // maximized or full screen again if it was.

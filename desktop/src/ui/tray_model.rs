@@ -63,7 +63,7 @@ pub fn model(kennel: &Kennel) -> TrayModel {
 
 // Everything but sleeping brings the window up first, opening it again if
 // it was closed; whether it comes to the front is the compositor's call.
-fn run(workspace: &Entity<Workspace>, command: TrayCommand, cx: &mut App) {
+pub(super) fn run(workspace: &Entity<Workspace>, command: TrayCommand, cx: &mut App) {
     match command {
         TrayCommand::Show => Workspace::reveal(workspace, cx, |_, _, _| {}),
         TrayCommand::ShowTab(id) => Workspace::reveal(workspace, cx, move |this, window, cx| {
