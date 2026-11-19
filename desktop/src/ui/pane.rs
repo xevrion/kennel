@@ -61,6 +61,15 @@ const PATH_PAD: f32 = S4;
 const ACCOUNT_CHARS: usize = 20;
 
 impl Workspace {
+    // The more button's menu, under the button where it was drawn, else
+    // beside the pointer.
+    fn more_menu(&self, id: u64, focused: bool, at: Point<Pixels>) -> Menu {
+        match self.more_button.get().filter(|_| focused) {
+            Some(button) => Menu::under(id, button),
+            None => Menu::new(id, at + point(px(-200.), px(16.))),
+        }
+    }
+
     // `width` fixes the pane's width while the sidebar slides; otherwise it
     // takes what the sidebar leaves.
     pub(super) fn render_pane(
@@ -485,7 +494,7 @@ impl Workspace {
                 el.window_control_area(WindowControlArea::Drag)
                     .on_mouse_down(MouseButton::Left, |e, window, _| {
                         if e.click_count == 2 {
-                            crate::platform::window::double_click_title(window);
+                            crate::platform::window::double_click_title(window, e.position);
                         } else {
                             window.start_window_move();
                         }
@@ -590,11 +599,23 @@ impl Workspace {
         let more = icon_button("pane-more", IconName::Ellipsis.path(), "More", t)
             .tooltip(tooltip("More", None))
             .tooltip_show_delay(TOOLTIP_DELAY)
+            // On the press, as a native pull-down opens, so a drag to a line
+            // and a release there picks it (Menu::pressed). Keys and touch
+            // still open it with a click.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    let menu = this.more_menu(id, focused, e.position);
+                    let menu = menu.pressed(e.button, e.position);
+                    this.open_overlay(Overlay::Menu(menu), window, cx);
+                }),
+            )
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                let menu = match this.more_button.get().filter(|_| focused) {
-                    Some(button) => Menu::under(id, button),
-                    None => Menu::new(id, e.position() + point(px(-200.), px(16.))),
-                };
+                if matches!(e, ClickEvent::Mouse(_)) {
+                    return;
+                }
+                let menu = this.more_menu(id, focused, e.position());
                 this.open_overlay(Overlay::Menu(menu), window, cx);
             }));
         let editor = icon_button("pane-editor", assets::CODE, "Open in editor", t)

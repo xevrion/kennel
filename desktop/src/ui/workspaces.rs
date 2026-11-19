@@ -303,8 +303,11 @@ impl Workspace {
     ) {
         match &self.overlay {
             Some(Overlay::Spaces(_)) => self.close_overlay(window, cx),
-            None => self.open_workspaces(window, cx),
-            Some(_) => {}
+            _ => {
+                if self.make_way(window, cx) {
+                    self.open_workspaces(window, cx);
+                }
+            }
         }
     }
 
@@ -335,12 +338,14 @@ impl Workspace {
     // on to the program in the tab.
     fn step_workspace(&mut self, step: isize, window: &mut Window, cx: &mut Context<Workspace>) {
         let n = self.kennel.spaces.len() as isize;
-        if !self.idle() || n < 2 {
+        if n < 2 {
             cx.propagate();
             return;
         }
-        let to = (self.kennel.space as isize + step).rem_euclid(n) as usize;
-        self.go_to_space(to, window, cx);
+        if self.make_way(window, cx) {
+            let to = (self.kennel.space as isize + step).rem_euclid(n) as usize;
+            self.go_to_space(to, window, cx);
+        }
     }
 
     // The keys go to the other workspace's focused pane in this frame, and
@@ -1289,6 +1294,12 @@ mod tests {
         assert!(!folder.contains("folder_instead"));
         let drop = body("fn drop_on_space(");
         assert!(drop.contains("self.move_tabs_to_space(&drag.tabs, space, window, cx);"));
+        // Window › Next workspace closes a sheet that gives way instead of
+        // doing nothing, and with one workspace the key goes on.
+        let step = body("fn step_workspace(");
+        assert!(step.contains("if n < 2 {\n            cx.propagate();"));
+        assert!(step.contains("if self.make_way(window, cx) {"));
+        assert!(!step.contains("self.idle()"));
     }
 
     #[test]

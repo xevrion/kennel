@@ -1538,7 +1538,7 @@ fn drag_area(id: &'static str) -> Stateful<Div> {
         .window_control_area(WindowControlArea::Drag)
         .on_mouse_down(MouseButton::Left, |e, window, _| {
             if e.click_count == 2 {
-                crate::platform::window::double_click_title(window);
+                crate::platform::window::double_click_title(window, e.position);
             } else {
                 window.start_window_move();
             }

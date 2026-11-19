@@ -203,7 +203,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if self.overlay.is_some() {
+        if !self.make_way(window, cx) {
             return;
         }
         let Some(id) = self.kennel.tab().map(|t| t.id) else {

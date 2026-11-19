@@ -118,7 +118,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.idle() {
+        if !self.make_way(window, cx) {
             return;
         }
         let Some(tab) = self.kennel.tab() else {

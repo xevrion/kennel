@@ -961,13 +961,52 @@ commit once it lands and is tried on a real screen.
       tall, so lights placed at y 13 sit about 4 px low. The fix is
       likely a light position that follows the size (`window_options`
       sets it once, so a change of size would have to move them too).
+- [ ] Try GNOME's title bar double click setting on a GNOME Wayland
+      session (built, cross-checked, not run): with
+      `gsettings set org.gnome.desktop.wm.preferences
+      action-double-click-titlebar` set to `minimize`, `menu` and `none`,
+      a double click on the sidebar's and the pane's header minimizes,
+      opens the window menu at the pointer and does nothing; on KDE or
+      without a portal it still maximizes. Read once at start
+      (platform/linux/window.rs); a change waits for the next start
+      unless kennel listens for SettingChanged.
+- [ ] Check the Dock icon's menu on a real Mac (built, not seen yet,
+      ui/dock_menu.rs): a right click lists the tabs waiting on you and
+      the ones that finished, a pick brings the window up on that tab
+      (opening it again when closed), new tab, plan usage and the mini
+      window work, the headings and "Sleep idle tabs" with nothing to
+      sleep are grey, and the list follows a tab that starts or stops
+      waiting.
+- [ ] Windows' jump list (the taskbar icon's right click): GPUI fills it
+      from the same dock menu, each item a new `kennel-desktop
+      --dock-action N`, which main.rs refuses today. Accept the flag, hand
+      it to the running kennel through the doorbell
+      (`cx.perform_dock_menu_action`), open one when none runs, keep the
+      list to static items (new tab, the mini window) since a list of tabs
+      would go stale, then set `DOCK_MENU` on Windows. Needs a Windows PC.
+- [ ] Check on a real Mac and Windows PC (built and unit tested, not
+      seen): with a form or a question open, File › New tab, Help › All
+      keys and the other commands that would leave it are grey (Settings…
+      stays lit, since it works with the window closed, and brings the form
+      forward); with the key sheet, settings, the inbox or the library in
+      front they close it and run; `cmd+w` closes that sheet and `cmd+.`
+      cancels a dialog. Scroll bars stay up with "Show scroll bars: Always"
+      (and "Always show scrollbars" on Windows) and follow a change once
+      kennel comes back to the front. A right press on a tab, a drag to
+      "Rename" and a release there renames it, on every system, and the
+      pane's `...` opens on the press.
 - [ ] Check the Mac's menu bar on a real Mac (not seen yet): File, Edit,
       View, Window and Help each show the item's key from keys.json (and
       follow a change to it after kennel reads keys.json again), grey out
-      where the key would do nothing (find and copy outside a terminal,
-      everything with the window closed), and do what the key does. Whether
+      where the key would do nothing (find outside a terminal, undo, redo
+      and cut outside a text field, copy, paste and select all outside
+      both, everything with the window closed), and do what the key does;
+      that Edit › Copy, Paste and Select all work in a text field and in a
+      terminal, and Undo, Redo and Cut in a text field. Whether
       AppKit adds its own "Enter Full Screen" to View, as it may for a menu
-      by that name (if it doesn't, View needs its own "Enter full screen"),
+      by that name (if it doesn't, View needs its own "Enter full screen",
+      on the `full-screen` key's ToggleFullScreen; `ctrl+cmd+f` already
+      fills the screen without it),
       and whether Help gets the system's search field. The items are in
       sentence case, unlike most Mac apps: the owner's call. Edit's "Select
       all" and "Clear to start" are built (keys.rs `select-all`,

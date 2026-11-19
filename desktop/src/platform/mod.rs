@@ -20,6 +20,7 @@
 //! | alert: a short sound, unless the system says not to disturb, and the count waiting on you on the app's icon | canberra-gtk-play's "complete", not while the notification server's Inhibited or GNOME's show-banners says so; the launcher entry signal on the session bus | `NSBeep` (a Focus can't be asked); the Dock tile's badge | `MessageBeep`, not in quiet time, a presentation or full screen (`SHQueryUserNotificationState`); the taskbar button flashing, with no number |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
 //! | window: how the window opens, its menus, its title bar's colors, its frame, dialog button order, the mini window | server-side decorations, else kennel's own frame and buttons (client_frame.rs), `app_id` kennel, main button last; the mini window an ordinary one the desktop stacks | the traffic lights in kennel's header, the app menu, main button last; the mini window a non-activating pop-up panel on every Space | the native title bar and the window's edge, tinted to the theme through DWM, main button first; the mini window a topmost tool window that clicks don't activate |
+//! | window: when scroll bars show (`scroll_bars`) | while the pointer is over a list, as GNOME's overlay ones (not read) | as System Settings › Appearance says | as Settings › Accessibility › Visual effects says |
 //! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
 //! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
 //! | env: the environment tabs start with | kennel's own | the login shell's, when opened from Finder or the Dock | kennel's own |
@@ -294,13 +295,22 @@ pub use imp::clipboard;
 //   theme's light or dark and, where it can, its colors. Called again when
 //   the window comes to the front or goes behind, since the bar's text
 //   quiets then.
+// - `DOCK_MENU`: whether kennel fills the menu its icon has in the Dock
+//   with the tray's items (ui/dock_menu.rs). The Mac only: Windows puts
+//   GPUI's dock menu in the taskbar's jump list, where each item starts a
+//   new kennel-desktop, and Linux has none.
+// - `scroll_bars(cx)`: when scroll bars show, as the system's own lists
+//   have them.
 // - `PRIMARY_FIRST`: whether a dialog's main button comes before the others
 //   in its footer, as on Windows, or last, as on macOS and GNOME.
 // - `title_inset(window)`: the room at the header's left that the system's
 //   own window buttons take, in window pixels (the Mac's traffic lights,
 //   which sit in kennel's header). Zero where they are elsewhere.
-// - `double_click_title(window)`: what a double click on the header's
-//   empty part does, as one on the system's title bar would.
+// - `double_click_title(window, position)`: what a double click on the
+//   header's empty part does, as one on the system's title bar would.
+// - `read_title_clicks(cx)`: reads, off the main thread, the desktop's
+//   setting for that where GPUI doesn't (GNOME's, through the settings
+//   portal). Nothing elsewhere.
 // - `frame(window, FrameLook, content)`: the window's content inside the
 //   frame kennel draws where the compositor asks it to (client_frame.rs),
 //   or as it is where the system draws one.
@@ -402,6 +412,68 @@ pub fn show_folder(system: System) -> Option<&'static str> {
         System::Mac => Some("Show in Finder"),
         System::Windows => Some("Open in File Explorer"),
         System::Linux => None,
+    }
+}
+
+// What a double click on kennel's own title bar does, from GNOME's
+// org.gnome.desktop.wm.preferences action-double-click-titlebar where the
+// desktop says (Linux), else a zoom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // Only Linux reads the setting.
+pub enum TitleClick {
+    Zoom,
+    Minimize,
+    // The compositor's window menu, at the pointer.
+    Menu,
+    Nothing,
+}
+
+// GNOME's names for it. Lowering and shading a window are beyond what a
+// window can ask its compositor, so those do nothing, like "none" and a
+// name kennel doesn't know; GPUI maximizes both ways at once.
+#[allow(dead_code)] // Only Linux reads the setting.
+pub fn title_click(setting: Option<&str>) -> TitleClick {
+    match setting {
+        None => TitleClick::Zoom,
+        Some("toggle-maximize" | "toggle-maximize-horizontally" | "toggle-maximize-vertically") => {
+            TitleClick::Zoom
+        }
+        Some("minimize") => TitleClick::Minimize,
+        Some("menu") => TitleClick::Menu,
+        Some(_) => TitleClick::Nothing,
+    }
+}
+
+// When scroll bars show, as the system's own lists do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // Each system names only its own.
+pub enum ScrollBars {
+    Always,
+    // While a list scrolls, fading after.
+    Scrolling,
+    // While the pointer is over a list.
+    Hover,
+}
+
+impl ScrollBars {
+    // The Mac's and Windows' one setting: hide them when idle, or don't.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    pub fn from_auto_hide(auto_hide: bool) -> ScrollBars {
+        if auto_hide {
+            ScrollBars::Scrolling
+        } else {
+            ScrollBars::Always
+        }
+    }
+}
+
+// The keys besides esc that cancel a dialog, a question or a menu: the
+// Mac's cmd+. as every Mac dialog takes it. Spelled as keys.json spells
+// keys.
+pub fn cancel_keys(system: System) -> &'static [&'static str] {
+    match system {
+        System::Mac => &["cmd+."],
+        System::Linux | System::Windows => &[],
     }
 }
 
@@ -1613,6 +1685,34 @@ mod tests {
         assert_eq!(show_folder(System::Mac), Some("Show in Finder"));
         assert_eq!(show_folder(System::Windows), Some("Open in File Explorer"));
         assert_eq!(show_folder(System::Linux), None);
+    }
+
+    #[test]
+    fn a_title_bar_double_click_does_what_gnome_is_set_to() {
+        assert_eq!(title_click(None), TitleClick::Zoom);
+        assert_eq!(title_click(Some("toggle-maximize")), TitleClick::Zoom);
+        assert_eq!(
+            title_click(Some("toggle-maximize-vertically")),
+            TitleClick::Zoom
+        );
+        assert_eq!(title_click(Some("minimize")), TitleClick::Minimize);
+        assert_eq!(title_click(Some("menu")), TitleClick::Menu);
+        assert_eq!(title_click(Some("none")), TitleClick::Nothing);
+        assert_eq!(title_click(Some("lower")), TitleClick::Nothing);
+        assert_eq!(title_click(Some("toggle-shade")), TitleClick::Nothing);
+    }
+
+    #[test]
+    fn scroll_bars_hidden_when_idle_show_while_scrolling() {
+        assert_eq!(ScrollBars::from_auto_hide(true), ScrollBars::Scrolling);
+        assert_eq!(ScrollBars::from_auto_hide(false), ScrollBars::Always);
+    }
+
+    #[test]
+    fn only_the_mac_has_a_second_cancel_key() {
+        assert_eq!(cancel_keys(System::Mac), &["cmd+."]);
+        assert!(cancel_keys(System::Linux).is_empty());
+        assert!(cancel_keys(System::Windows).is_empty());
     }
 
     #[test]

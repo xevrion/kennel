@@ -916,6 +916,19 @@ pub struct Menu {
     pub(super) prompts: Vec<SavedPrompt>,
     // Whether the tab's folder is there (tab_entries).
     there: OnceCell<bool>,
+    // The press that opened it, until its button goes up: let go over a
+    // line after dragging there, and the line acts, as in a native menu.
+    opened_by: Option<(MouseButton, Point<Pixels>)>,
+}
+
+// How far the pointer has to move from the press that opened a menu before
+// letting go acts on the line under it. Less is a click that leaves the
+// menu open, as a press and release on the spot does in a native menu.
+const DRAG_SLOP: f32 = 4.;
+
+fn dragged(from: Point<Pixels>, to: Point<Pixels>) -> bool {
+    let (dx, dy) = (f32::from(to.x - from.x), f32::from(to.y - from.y));
+    dx.hypot(dy) > DRAG_SLOP
 }
 
 // Where the open submenu was drawn, noted after layout (draw_menu).
@@ -1013,6 +1026,15 @@ impl Menu {
             _earlier: Task::ready(()),
             prompts: Vec::new(),
             there: OnceCell::new(),
+            opened_by: None,
+        }
+    }
+
+    // Opened by a press of `button` at `at`, which a release can finish.
+    pub fn pressed(self, button: MouseButton, at: Point<Pixels>) -> Menu {
+        Menu {
+            opened_by: Some((button, at)),
+            ..self
         }
     }
 
@@ -2056,6 +2078,10 @@ impl Workspace {
                 this.close_overlay(window, cx);
                 cx.stop_propagation();
             }))
+            // The opening press let go anywhere but on a line that acts:
+            // from now on only a click does.
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::opening_press_over))
+            .on_mouse_up(MouseButton::Right, cx.listener(Self::opening_press_over))
             .child(deferred(
                 anchored()
                     .anchor(look.anchor)
@@ -2373,17 +2399,62 @@ fn draw_line(
             }
         }))
         .on_click(cx.listener(move |this, _, window, cx| {
-            if let Some(Overlay::Menu(mut menu)) = this.overlay.take() {
-                if sub {
-                    menu.sub_selected = Some(index);
-                } else {
-                    menu.selected = Some(index);
-                    menu.sub_open = false;
-                }
-                this.activate_menu(menu, window, cx);
-            }
+            this.menu_line_chosen(sub, index, window, cx);
         }))
+        // Pressed on the row that opened the menu and let go here: GPUI
+        // calls that no click, since the press was elsewhere. A line that
+        // opens a submenu only opens it, as natively.
+        .when(!item.opens_sub(), |el| {
+            el.on_mouse_up(MouseButton::Left, cx.listener(released(sub, index)))
+                .on_mouse_up(MouseButton::Right, cx.listener(released(sub, index)))
+        })
         .into_any_element()
+}
+
+// A button let go over line `index`: it acts when that button's press
+// opened the menu and the pointer was dragged here.
+fn released(
+    sub: bool,
+    index: usize,
+) -> impl Fn(&mut Workspace, &MouseUpEvent, &mut Window, &mut Context<Workspace>) + 'static {
+    move |this, e, window, cx| {
+        let Some(Overlay::Menu(menu)) = &mut this.overlay else {
+            return;
+        };
+        let Some((button, from)) = menu.opened_by.take() else {
+            return;
+        };
+        if button == e.button && dragged(from, e.position) {
+            cx.stop_propagation();
+            this.menu_line_chosen(sub, index, window, cx);
+        }
+    }
+}
+
+impl Workspace {
+    fn opening_press_over(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
+        if let Some(Overlay::Menu(menu)) = &mut self.overlay {
+            menu.opened_by = None;
+        }
+    }
+
+    fn menu_line_chosen(
+        &mut self,
+        sub: bool,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Some(Overlay::Menu(mut menu)) = self.overlay.take() {
+            if sub {
+                menu.sub_selected = Some(index);
+            } else {
+                menu.selected = Some(index);
+                menu.sub_open = false;
+            }
+            self.activate_menu(menu, window, cx);
+        }
+    }
 }
 
 // The pointer stopped on line `index` while crossing it toward the submenu:
@@ -2449,11 +2520,22 @@ mod tests {
 
     use super::{
         Branches, Entry, Item, Kennel, MENU_MAX, MENU_WIDTH, Menu, SUB_CLEAR, SUB_MAX, SUB_MIN,
-        account_entries, clear_of, in_triangle, lines, menu_top, next_usable, quote, resume_vars,
-        sub_side, sub_top, tab_entries,
+        account_entries, clear_of, dragged, in_triangle, lines, menu_top, next_usable, quote,
+        resume_vars, sub_side, sub_top, tab_entries,
     };
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
+
+    // A release on the spot is a click that leaves the menu open; one after
+    // a drag to a line picks it.
+    #[test]
+    fn letting_go_picks_a_line_only_after_a_drag() {
+        let from = point(px(100.), px(100.));
+        assert!(!dragged(from, from));
+        assert!(!dragged(from, point(px(103.), px(102.))));
+        assert!(dragged(from, point(px(100.), px(130.))));
+        assert!(dragged(from, point(px(95.), px(97.))));
+    }
 
     #[test]
     fn a_submenu_always_fits_in_the_window() {

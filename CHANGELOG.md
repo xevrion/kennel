@@ -76,6 +76,26 @@ The first release. Everything below is new.
 - A question's answer that `enter` gives is drawn as the strong button, and moves with
   `tab` and the arrow keys; its focus ring shows only once you use the keyboard, like every
   other control's.
+- A command from a key or the Mac's menu bar, like a new tab, settings or the key sheet,
+  closes a sheet or popover that only shows things and runs, where it did nothing before;
+  under a form, a question or a restore the Mac's menu bar shows those commands grey. The
+  close tab key (`cmd+w` on a Mac) closes the sheet in front and leaves the tab open, and on
+  a Mac `cmd+.` cancels a dialog, a question or a menu as `esc` does.
+- On a Mac, keys.json and Settings › Keys refuse `cmd+h`, `option+cmd+h` and `cmd+m` for
+  another action, which would have stopped them hiding kennel and minimizing the window.
+- Scroll bars stay up on a Mac set to show them always and on Windows with "Always show
+  scrollbars" on, the terminal's too, and follow a change to that setting when kennel's
+  window comes back to the front.
+- A tab's or folder's menu, and the pane header's `...` menu, pick the line you drag to and
+  let go on, as the system's own menus do; the `...` button opens its menu as you press it.
+- On a Mac, a right click on kennel's icon in the Dock lists the tabs waiting on you and the
+  ones that finished, and has a new tab, plan usage and the mini window, as the menu bar
+  item's menu does.
+- On GNOME a double click on kennel's own title bar does what "Double-click" in the desktop's
+  window settings says (maximize, minimize, the window menu or nothing), instead of always
+  maximizing.
+- A key for full screen: `alt+shift+enter` (`ctrl+cmd+f` on a Mac, `shift+f11` on Windows),
+  `full-screen` in keys.json.
 - Fields, dialogs, menus and list rows carry a name and a role for screen readers: a field
   by what goes in it rather than its placeholder, a dialog by its title, a question as an
   alert, and the selected row of a list as you move through it.
@@ -705,8 +725,11 @@ The first release. Everything below is new.
   system's light or dark above it. With the sidebar hidden, the pane's header makes room for
   them and moves the window too.
 - On a Mac the menu bar has File, View and Help menus too, and find in Edit and bring all to
-  front in Window. Each item runs what its key does and shows that key, the one keys.json
-  gives it if you changed it.
+  front in Window. File lists open session, the library and close window; View quick
+  switch, the inbox, the timeline, split and zoom pane and the interface size; Window the
+  next and previous tab and workspace. Each item runs what its key does and shows that key,
+  the one keys.json gives it if you changed it, and goes grey where it has nothing to act on. Edit has undo, redo and cut for a text field, and its copy,
+  paste and select all work in a text field as well as in a terminal.
 - A terminal tab on a Mac takes the keys its Terminal and text fields have: `cmd+k` clears the
   screen and the scrollback, keeping a shell's prompt line at the top, `cmd+a` selects all
   the terminal's text, `cmd+backspace` deletes back to the start of the line, `cmd+left` and

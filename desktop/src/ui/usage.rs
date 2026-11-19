@@ -177,8 +177,11 @@ impl Workspace {
     ) {
         match self.overlay {
             Some(Overlay::Usage) => self.close_overlay(window, cx),
-            None => self.open_usage(window, cx),
-            Some(_) => {}
+            _ => {
+                if self.make_way(window, cx) {
+                    self.open_usage(window, cx);
+                }
+            }
         }
     }
 

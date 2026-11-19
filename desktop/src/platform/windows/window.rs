@@ -17,10 +17,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_NOACTIVATE, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
 
-use crate::platform::TitleBar;
+use crate::platform::{ScrollBars, TitleBar};
 
 // A Windows dialog's main button comes first, before Cancel.
 pub const PRIMARY_FIRST: bool = true;
+// GPUI's dock menu is the taskbar's jump list here, each item a new
+// `kennel-desktop --dock-action N` that the running kennel would have to
+// be handed through the doorbell; not built yet.
+pub const DOCK_MENU: bool = false;
 
 // Where a window opens: where placement.rs says, on that display, and
 // maximized or full screen again if it was.
@@ -156,7 +160,16 @@ pub fn margins(_: &Window) -> Edges<Pixels> {
 
 // Windows takes a press in a drag area as one on the caption, double
 // clicks included, and maximizes or restores by itself.
-pub fn double_click_title(_: &Window) {}
+pub fn double_click_title(_: &Window, _: Point<Pixels>) {}
+
+// Windows does what it does with a double click on its caption itself.
+pub fn read_title_clicks(_: &App) {}
+
+// Settings › Accessibility › Visual effects › "Always show scrollbars"
+// (Windows 10's "Automatically hide scroll bars", off) keeps them up.
+pub fn scroll_bars(cx: &App) -> ScrollBars {
+    ScrollBars::from_auto_hide(cx.should_auto_hide_scrollbars())
+}
 
 // Windows apps have no menu bar of the app's own.
 pub fn app_menus(_: &mut App) {}

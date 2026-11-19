@@ -1,5 +1,6 @@
 use std::sync::OnceLock;
 
+use gpui_kit::component::scroll::ScrollbarMode;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::*;
 use kennel::term::{Colors, Rgb};
@@ -10,6 +11,7 @@ use super::color::{
 use super::palettes::{self, PALETTES, Palette};
 use super::style::px;
 use crate::assets::Installed;
+use crate::platform::ScrollBars;
 use crate::prefs::{AccentChoice, Prefs, THEME_DARK, THEME_LIGHT, ThemeChoice};
 
 // The color roles from the design spec. Views use these and nothing else;
@@ -342,7 +344,9 @@ fn push(t: &Tokens, cx: &mut App) {
         ThemeMode::Light
     };
     Theme::change(mode, None, cx);
+    let scrollbars = scrollbar_mode(crate::platform::window::scroll_bars(cx));
     Theme::update(cx, |theme| {
+        theme.scrollbar_mode = scrollbars;
         theme.background = t.bg_pane;
         theme.sidebar = t.bg_chrome;
         theme.sidebar_border = t.divider;
@@ -377,6 +381,30 @@ fn push(t: &Tokens, cx: &mut App) {
         theme.mono_font_family = mono();
     });
     push_sizes(cx);
+}
+
+// Scroll bars as the system's own lists have them.
+fn scrollbar_mode(bars: ScrollBars) -> ScrollbarMode {
+    match bars {
+        ScrollBars::Always => ScrollbarMode::Always,
+        ScrollBars::Scrolling => ScrollbarMode::Scrolling,
+        ScrollBars::Hover => ScrollbarMode::Hover,
+    }
+}
+
+// The system's scroll bar setting again, as the window comes back to the
+// front, since nothing says when it changes. Only a change refreshes.
+pub fn sync_scrollbars(cx: &mut App) {
+    let mode = scrollbar_mode(crate::platform::window::scroll_bars(cx));
+    if Theme::global(cx).scrollbar_mode != mode {
+        Theme::set_scrollbar_mode(mode, cx);
+    }
+}
+
+// Whether scroll bars stay up, for the terminal's own.
+pub fn scrollbars_always(cx: &App) -> bool {
+    cx.try_global::<Theme>()
+        .is_some_and(|theme| theme.scrollbar_mode == ScrollbarMode::Always)
 }
 
 // gpui-component's monospace family: again whenever the terminal's font
@@ -662,6 +690,16 @@ mod tests {
         AccentChoice, Hsla, PALETTES, Prefs, THEME_DARK, THEME_LIGHT, ThemeChoice,
         WindowAppearance, derive, derived, light, palettes, resolve,
     };
+
+    #[test]
+    fn scroll_bars_show_when_the_system_says() {
+        use crate::platform::ScrollBars;
+        use gpui_kit::component::scroll::ScrollbarMode;
+        let mode = super::scrollbar_mode;
+        assert_eq!(mode(ScrollBars::Always), ScrollbarMode::Always);
+        assert_eq!(mode(ScrollBars::Scrolling), ScrollbarMode::Scrolling);
+        assert_eq!(mode(ScrollBars::Hover), ScrollbarMode::Hover);
+    }
 
     fn rgb_of(c: Hsla) -> [i32; 3] {
         let c = c.to_rgb();

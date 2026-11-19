@@ -25,6 +25,7 @@ pub mod controls;
 mod copies;
 #[cfg(debug_assertions)]
 pub mod demo;
+pub mod dock_menu;
 mod editor_setting;
 mod elsewhere;
 mod filters;

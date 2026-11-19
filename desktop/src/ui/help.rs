@@ -37,6 +37,9 @@ enum Keys {
     Numbers,
     // Keys nobody changes: tab in the picker, enter in the find bar.
     Fixed(&'static [&'static str]),
+    // What closes a dialog, a menu or a sheet: esc, and the system's own
+    // second key where it has one (the Mac's cmd+.).
+    Cancel,
 }
 
 impl Keys {
@@ -64,6 +67,7 @@ impl Keys {
             },
             Keys::Numbers => keys::tab_numbers(),
             Keys::Fixed(keys) => keys.iter().map(|key| key.to_string()).collect(),
+            Keys::Cancel => cancel_keys(keys::system()),
         }
     }
 
@@ -72,9 +76,19 @@ impl Keys {
         match self {
             Keys::Main(ids) => ids.first().copied(),
             Keys::Every(id) | Keys::Then(id, _) => Some(id),
-            Keys::Numbers | Keys::Fixed(_) => None,
+            Keys::Numbers | Keys::Fixed(_) | Keys::Cancel => None,
         }
     }
+}
+
+// esc, then the system's own, labeled as the system labels keys.
+fn cancel_keys(system: crate::platform::System) -> Vec<String> {
+    let more = crate::platform::cancel_keys(system);
+    std::iter::once("escape")
+        .chain(more.iter().copied())
+        .filter_map(|text| keys::Key::parse(text, system).ok())
+        .map(|key| key.label(system))
+        .collect()
 }
 
 // One line of the sheet: what it does, its keys, and whether a click on it
@@ -353,12 +367,13 @@ const PANES: [Line; 7] = [
     ),
 ];
 
-const VIEW: [Line; 20] = [
+const VIEW: [Line; 21] = [
     Line::new(
         "Show or hide the sidebar",
         Keys::Main(&["toggle-sidebar"]),
         RUNS,
     ),
+    Line::new("Full screen", Keys::Main(&["full-screen"]), RUNS),
     Line::new(
         "Show or hide the mini window",
         Keys::Main(&["mini-window"]),
@@ -442,7 +457,7 @@ const VIEW: [Line; 20] = [
     ),
 ];
 
-const APP: [Line; 4] = [
+const APP: [Line; 5] = [
     Line::new("Settings", Keys::Main(&["settings"]), RUNS),
     Line::new("This list", Keys::Main(&["help"]), TEXT),
     // From there tab goes on through the buttons, and esc comes back.
@@ -451,6 +466,7 @@ const APP: [Line; 4] = [
         Keys::Main(&["focus-controls"]),
         TEXT,
     ),
+    Line::new("Close a dialog, menu or sheet", Keys::Cancel, TEXT),
     Line::new("Quit", Keys::Every("quit"), TEXT),
 ];
 
@@ -1041,6 +1057,13 @@ mod tests {
     use crate::platform::System;
 
     #[test]
+    fn the_sheet_gives_the_macs_cmd_period_beside_esc() {
+        assert_eq!(super::cancel_keys(System::Mac), ["⎋", "⌘."]);
+        assert_eq!(super::cancel_keys(System::Linux), ["esc"]);
+        assert_eq!(super::cancel_keys(System::Windows), ["esc"]);
+    }
+
+    #[test]
     fn the_sheet_says_how_ctrl_c_and_a_right_click_copy_on_windows() {
         let tip = super::console_tip(System::Windows).unwrap();
         assert!(tip.contains("ctrl+c") && tip.contains("right-click pastes"));
@@ -1085,7 +1108,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 69);
+        assert_eq!(found("  ").len(), 71);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
         assert_eq!(found("stuck"), ["Reset a terminal a program left stuck"]);
@@ -1100,7 +1123,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 71] = [
+        let before: [(&str, &[&str]); 73] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             (
@@ -1211,6 +1234,7 @@ mod tests {
                 &["1-9", "n", "r", "a", "delete"],
             ),
             ("Show or hide the sidebar", &["alt+s"]),
+            ("Full screen", &["alt+shift+enter"]),
             ("Show or hide the mini window", &["alt+shift+m"]),
             ("Look at the tab's images", &["alt+shift+i"]),
             ("Hide or show sleeping tabs", &["alt+shift+h"]),
@@ -1242,6 +1266,7 @@ mod tests {
             ("Settings", &["ctrl+,"]),
             ("This list", &["alt+/"]),
             ("To the buttons, then tab between them", &["ctrl+f6"]),
+            ("Close a dialog, menu or sheet", &["esc"]),
             ("Quit", &["alt+q", "ctrl+shift+q"]),
         ];
         let before: Vec<(&str, Vec<String>)> = before
@@ -1261,7 +1286,7 @@ mod tests {
                 Keys::Main(ids) => ids.to_vec(),
                 Keys::Every(id) => vec![id],
                 Keys::Then(a, b) => vec![a, b],
-                Keys::Numbers | Keys::Fixed(_) => Vec::new(),
+                Keys::Numbers | Keys::Fixed(_) | Keys::Cancel => Vec::new(),
             })
             .collect();
         for entry in crate::keys::ENTRIES {

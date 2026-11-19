@@ -660,6 +660,7 @@ fn run(
         profile::step("keys bound");
         // After the keys, so the menus show them.
         platform::window::app_menus(cx);
+        platform::window::read_title_clicks(cx);
         profile::step("menus");
         if profile::on() {
             profile::report();
@@ -710,6 +711,8 @@ fn run(
         }
         if let Some(workspace) = &workspace {
             ui::badge::start(workspace, cx);
+            // With the tray or without it: the Dock is always there.
+            ui::dock_menu::start(workspace, cx);
             // After the main window, which keeps the keys.
             Workspace::open_mini_at_start(workspace, cx);
             *reopens.borrow_mut() = Some(workspace.downgrade());

@@ -461,6 +461,12 @@ fn reserved(key: &Key, spelling: &str, system: System) -> Option<&'static str> {
                 Some("is Mission Control's")
             } else if ["shift+cmd+3", "shift+cmd+4", "shift+cmd+5"].contains(&spelling) {
                 Some("takes a screenshot on the Mac")
+            } else if ["cmd+h", "alt+cmd+h"].contains(&spelling) {
+                // Bound for the whole app (platform/macos/window.rs), which
+                // a key of kennel's own would quietly win over.
+                Some("hides kennel or the other apps on the Mac")
+            } else if spelling == "cmd+m" {
+                Some("minimizes the window on the Mac")
             } else {
                 None
             }
@@ -788,6 +794,16 @@ mod tests {
         assert_eq!(problems.len(), 3, "{problems:?}");
     }
 
+    // Hide and minimize stay the Mac's: keys.json can't take them away.
+    #[test]
+    fn on_a_mac_hide_and_minimize_keep_their_keys() {
+        let mac = System::Mac;
+        let (keys, problems) = read(r#"{"keys": {"toggle-sidebar": ["cmd+m"]}}"#, mac);
+        assert_eq!(errors(&problems).len(), 1, "{problems:?}");
+        assert!(problems[0].text.contains("minimizes the window"));
+        assert_eq!(keys_of(&keys, "toggle-sidebar", mac), ["⌘B"]);
+    }
+
     #[test]
     fn each_system_refuses_its_own_keys() {
         let refused = |system, key: &str| {
@@ -798,6 +814,10 @@ mod tests {
         assert!(refused(System::Mac, "ctrl+left"));
         assert!(refused(System::Mac, "cmd+shift+4"));
         assert!(!refused(System::Mac, "cmd+shift+y"));
+        assert!(refused(System::Mac, "cmd+h"));
+        assert!(refused(System::Mac, "option+cmd+h"));
+        assert!(refused(System::Mac, "cmd+m"));
+        assert!(!refused(System::Linux, "super+m"));
         assert!(refused(System::Windows, "ctrl+alt+t"));
         assert!(refused(System::Windows, "win+t"));
         assert!(refused(System::Windows, "alt+f4"));

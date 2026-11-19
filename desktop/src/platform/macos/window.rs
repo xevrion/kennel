@@ -5,16 +5,19 @@
 use std::ffi::CStr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use gpui_kit::component::input;
 use gpui_kit::*;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::objc;
 use crate::actions::{
-    CloseTab, Help, NewFolder, NewTab, Quit, ReopenTab, Settings, ToggleMini, ToggleSidebar,
-    ZoomIn, ZoomOut, ZoomReset,
+    CloseTab, CloseWindow, Help, InterfaceBigger, InterfaceReset, InterfaceSmaller, NewFolder,
+    NewTab, NextTab, NextWorkspace, OpenLibrary, OpenSession, PrevTab, PrevWorkspace, QuickSwitch,
+    Quit, ReopenTab, Settings, ShowInbox, ShowTimeline, SplitPane, ToggleMini, ToggleSidebar,
+    ZoomIn, ZoomOut, ZoomPane, ZoomReset,
 };
-use crate::platform::TitleBar;
-use crate::terminal::{ClearScreen, CopySelection, OpenFind, Paste, ResetTerminal, SelectAll};
+use crate::platform::{ScrollBars, TitleBar};
+use crate::terminal::{ClearScreen, OpenFind, ResetTerminal};
 
 gpui_kit::actions!(
     app_menu,
@@ -31,6 +34,8 @@ gpui_kit::actions!(
 
 // A Mac dialog's default button is the last one, at the right.
 pub const PRIMARY_FIRST: bool = false;
+// The Dock icon's menu (ui/dock_menu.rs).
+pub const DOCK_MENU: bool = true;
 // The traffic lights' left edge, and their top in a 40 px header: AppKit's
 // buttons are 14 px frames (12 px lights), and GPUI centers them in a bar
 // twice this top plus their height, so 13 puts them in the middle of the
@@ -182,11 +187,20 @@ pub fn margins(_: &Window) -> Edges<Pixels> {
     Edges::default()
 }
 
+// System Settings › Appearance › "Show scroll bars": "Always", or
+// "Automatically" with a mouse plugged in, keeps them up.
+pub fn scroll_bars(cx: &App) -> ScrollBars {
+    ScrollBars::from_auto_hide(cx.should_auto_hide_scrollbars())
+}
+
 // A double click on the header does what the user picked for title bars
 // in System Settings: zoom, minimize or nothing.
-pub fn double_click_title(window: &Window) {
+pub fn double_click_title(window: &Window, _: Point<Pixels>) {
     window.titlebar_double_click();
 }
+
+// GPUI reads the Mac's setting itself (titlebar_double_click).
+pub fn read_title_clicks(_: &App) {}
 
 // The kennel menu: about, settings, the system's services, hide and quit.
 // Settings and quit run kennel's own actions, so they show the keys
@@ -200,8 +214,13 @@ pub fn double_click_title(window: &Window) {
 // AppKit looks for them: it adds "Start Dictation" and "Emoji & Symbols" to
 // the first, whose keys do nothing without it, lists the open windows in
 // the second (GPUI makes it the windows menu by that name) and puts its
-// menu search in the third. Copy, paste and find are the terminal's, so
-// they work where its keys do.
+// menu search in the third.
+//
+// Undo, redo and cut are a text field's, so they are there while one has
+// the keys and grey elsewhere. Copy, paste and select all are the field's
+// too, and the terminal takes the same three (terminal/mod.rs), so they
+// work in either; they show the field's keys, which are the terminal's
+// unless keys.json moves those. Find and clear are the terminal's.
 pub fn app_menus(cx: &mut App) {
     cx.on_action(|_: &About, cx| {
         cx.activate(true);
@@ -243,14 +262,22 @@ pub fn app_menus(cx: &mut App) {
         Menu::new("File").items([
             MenuItem::action("New tab", NewTab),
             MenuItem::action("New folder", NewFolder),
+            MenuItem::action("Open session…", OpenSession),
+            MenuItem::action("Library…", OpenLibrary),
+            MenuItem::separator(),
             MenuItem::action("Reopen closed tab", ReopenTab),
             MenuItem::separator(),
             MenuItem::action("Close tab", CloseTab),
+            MenuItem::action("Close window", CloseWindow),
         ]),
         Menu::new("Edit").items([
-            MenuItem::action("Copy", CopySelection),
-            MenuItem::action("Paste", Paste),
-            MenuItem::action("Select all", SelectAll),
+            MenuItem::os_action("Undo", input::Undo, OsAction::Undo),
+            MenuItem::os_action("Redo", input::Redo, OsAction::Redo),
+            MenuItem::separator(),
+            MenuItem::os_action("Cut", input::Cut, OsAction::Cut),
+            MenuItem::os_action("Copy", input::Copy, OsAction::Copy),
+            MenuItem::os_action("Paste", input::Paste, OsAction::Paste),
+            MenuItem::os_action("Select all", input::SelectAll, OsAction::SelectAll),
             MenuItem::separator(),
             MenuItem::action("Find", OpenFind),
             MenuItem::action("Clear to start", ClearScreen),
@@ -260,11 +287,27 @@ pub fn app_menus(cx: &mut App) {
             MenuItem::action("Show or hide sidebar", ToggleSidebar),
             MenuItem::action("Show or hide mini window", ToggleMini),
             MenuItem::separator(),
+            MenuItem::action("Quick switch…", QuickSwitch),
+            MenuItem::action("Inbox", ShowInbox),
+            MenuItem::action("Timeline", ShowTimeline),
+            MenuItem::separator(),
+            MenuItem::action("Split pane", SplitPane),
+            MenuItem::action("Zoom pane", ZoomPane),
+            MenuItem::separator(),
             MenuItem::action("Bigger text", ZoomIn),
             MenuItem::action("Smaller text", ZoomOut),
             MenuItem::action("Actual size", ZoomReset),
+            MenuItem::separator(),
+            MenuItem::action("Bigger interface", InterfaceBigger),
+            MenuItem::action("Smaller interface", InterfaceSmaller),
+            MenuItem::action("Actual interface size", InterfaceReset),
         ]),
         Menu::new("Window").items([
+            MenuItem::action("Show next tab", NextTab),
+            MenuItem::action("Show previous tab", PrevTab),
+            MenuItem::action("Next workspace", NextWorkspace),
+            MenuItem::action("Previous workspace", PrevWorkspace),
+            MenuItem::separator(),
             MenuItem::action("Minimize", Minimize),
             MenuItem::action("Zoom", ZoomWindow),
             MenuItem::separator(),

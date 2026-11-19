@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::term::search::RegexSearch;
 use async_channel::Receiver;
+use gpui_kit::component::input as field;
 use gpui_kit::*;
 use kennel::keys;
 use kennel::launch::Launch;
@@ -1469,6 +1470,18 @@ impl Render for TerminalView {
             .on_action(cx.listener(TerminalView::copy))
             .on_action(cx.listener(TerminalView::paste))
             .on_action(cx.listener(TerminalView::select_all))
+            // The Mac's Edit menu runs a text field's copy, paste and
+            // select all (platform/macos/window.rs), which are the
+            // terminal's own here.
+            .on_action(cx.listener(|this, _: &field::Copy, window, cx| {
+                this.copy(&CopySelection, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &field::Paste, window, cx| this.paste(&Paste, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &field::SelectAll, window, cx| {
+                this.select_all(&SelectAll, window, cx)
+            }))
             .on_action(cx.listener(TerminalView::clear_screen))
             .on_action(cx.listener(TerminalView::reset_key))
             .on_action(cx.listener(TerminalView::line_start))

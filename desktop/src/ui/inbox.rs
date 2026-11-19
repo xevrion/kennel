@@ -47,7 +47,7 @@ pub struct Inbox {
 }
 
 impl Inbox {
-    fn new() -> Inbox {
+    pub(super) fn new() -> Inbox {
         Inbox {
             selected: None,
             at: 0,
@@ -139,8 +139,11 @@ impl Workspace {
     ) {
         match &self.overlay {
             Some(Overlay::Inbox(_)) => self.close_overlay(window, cx),
-            None => self.open_inbox(window, cx),
-            Some(_) => {}
+            _ => {
+                if self.make_way(window, cx) {
+                    self.open_inbox(window, cx);
+                }
+            }
         }
     }
 
