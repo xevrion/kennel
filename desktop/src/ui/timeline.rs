@@ -39,6 +39,9 @@ pub const WIDTH: f32 = W_SHEET;
 pub const TOP: f32 = 0.08;
 pub const ICON: &str = "icons/undo-2.svg";
 // The column of copies, and how tall both columns are.
+// The box that also takes away files the copy didn't have, named the same
+// in the tooltip that points to it.
+const ALSO_REMOVE: &str = "Also remove files that are new since";
 const LIST_W: f32 = 300.;
 const BODY_H: f32 = 420.;
 const MOMENT_ROW: f32 = 62.;
@@ -904,8 +907,7 @@ impl Workspace {
             } else {
                 Toggled::False
             };
-            let words = "Also remove files that are new since";
-            ringed(div().id("timeline-remove"), Role::CheckBox, words, t)
+            ringed(div().id("timeline-remove"), Role::CheckBox, ALSO_REMOVE, t)
                 .aria_toggled(ticked)
                 .rounded(px(R_XS))
                 .flex()
@@ -915,7 +917,7 @@ impl Workspace {
                 .typ(Type::Small)
                 .text_color(t.text_secondary)
                 .child(checkbox(remove, t))
-                .child("Also remove files that are new since")
+                .child(ALSO_REMOVE)
                 .on_click(cx.listener(|this, _, _, cx| {
                     if let Some(Overlay::Timeline(timeline)) = &mut this.overlay {
                         timeline.remove = !timeline.remove;
@@ -1449,10 +1451,7 @@ fn file_row(
         .when(pickable, |el| el.child(checkbox(on, t)))
         .when(!pickable, |el| {
             el.child(div().flex_none().size(px(14.)))
-                .tooltip(tooltip(
-                    "Kept as it is. Tick \"also remove files that are new since\" to remove it",
-                    None,
-                ))
+                .tooltip(tooltip(kept_tip(), None))
                 .tooltip_show_delay(TOOLTIP_DELAY)
         })
         .child(
@@ -1508,9 +1507,17 @@ fn plan_row(text: &str, chars: usize, t: &Tokens) -> Div {
         .child(start(text, chars))
 }
 
+// A new file a restore leaves alone, while the box above stays unticked.
+fn kept_tip() -> String {
+    format!("Kept as it is. Tick “{ALSO_REMOVE}” to remove it")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Count, Line, Moment, Since, bytes, counts, not_kept, since_count, since_line};
+    use super::{
+        ALSO_REMOVE, Count, Line, Moment, Since, bytes, counts, kept_tip, not_kept, since_count,
+        since_line,
+    };
     use kennel::snapshots::{Diff, Label, Left, Skipped, Snapshot};
 
     fn moment(diff: Diff, skipped: Vec<Skipped>) -> Moment {
@@ -1597,5 +1604,10 @@ mod tests {
         assert_eq!(bytes(128), "128 bytes");
         assert_eq!(bytes(4096), "4 KB");
         assert_eq!(bytes(5 * 1024 * 1024), "5 MB");
+    }
+
+    #[test]
+    fn the_kept_tooltip_quotes_the_box_as_it_reads() {
+        assert!(kept_tip().contains(&format!("“{ALSO_REMOVE}”")));
     }
 }
