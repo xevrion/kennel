@@ -10,6 +10,9 @@ The first release. Everything below is new.
 
 ### Added
 
+- All keys (`alt+/`, `cmd+/` on a Mac, `f1` on Windows) lists everything kennel does from the
+  keyboard, and goes by that one name in the sidebar, the menu bar, getting started and
+  Settings › Keys.
 - The mini window, in testing: `alt+shift+m` (`ctrl+cmd+m` on a Mac, `ctrl+shift+f9` on
   Windows), the tray's "Show mini window", View › "Show or hide mini window" on a Mac or
   "Show the mini window" in Settings › Background opens a small window that lists, from every workspace, the tabs

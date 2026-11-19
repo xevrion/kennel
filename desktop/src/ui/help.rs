@@ -420,7 +420,7 @@ const VIEW: [Line; 18] = [
 
 const APP: [Line; 4] = [
     Line::new("Settings", Keys::Main(&["settings"]), RUNS),
-    Line::new("This list", Keys::Main(&["help"]), TEXT),
+    Line::new("All keys", Keys::Main(&["help"]), TEXT),
     // From there tab goes on through the buttons, and esc comes back.
     Line::new(
         "To the buttons, then tab between them",
@@ -618,12 +618,12 @@ impl Workspace {
         let header = if wide {
             sheet_header_noted(
                 ICON_KEYS,
-                "Keys",
+                "All keys",
                 "Everything kennel does from the keyboard",
                 &t,
             )
         } else {
-            sheet_header(ICON_KEYS, "Keys", &t).child(div().flex_1())
+            sheet_header(ICON_KEYS, "All keys", &t).child(div().flex_1())
         };
         let title = header.mx(px(-S12)).pr(px(S16)).child(field).child(
             div()
@@ -1201,7 +1201,7 @@ mod tests {
             ("With a label's keys, copy instead of open", &["shift"]),
             ("Before a label, ask who wrote that file", &["w"]),
             ("Settings", &["ctrl+,"]),
-            ("This list", &["alt+/"]),
+            ("All keys", &["alt+/"]),
             ("To the buttons, then tab between them", &["ctrl+f6"]),
             ("Quit", &["alt+q", "ctrl+shift+q"]),
         ];

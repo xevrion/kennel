@@ -473,7 +473,7 @@ pub const ENTRIES: &[Entry] = &[
     },
     Entry {
         id: "help",
-        name: "Every key, the key sheet",
+        name: "All keys",
         binds: &[(CONTEXT, &Help)],
     },
     Entry {
