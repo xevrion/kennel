@@ -1,9 +1,10 @@
 # Keyboard focus in dialogs, sheets and settings
 
-Status: a design. Most of the parts exist (the keyboard pass, e15e065d, and
-the confirm's own keys, 7e4d1fa0). What this settles is how the keys that
-dialogs bind for themselves and GPUI's tab stops fit together, which TODO.md
-left open under UI.md C6. The build steps are at the end.
+Status: built on `feature-keyboard-focus` (TODO.md, Done, says what was
+tested and what still needs a real screen). Most of the parts existed
+before (the keyboard pass, e15e065d, and the confirm's own keys, 7e4d1fa0).
+What this settles is how the keys that dialogs bind for themselves and
+GPUI's tab stops fit together, which TODO.md left open under UI.md C6.
 
 ## What there is today
 

@@ -858,14 +858,6 @@ commit once it lands and is tried on a real screen.
       (confirm, new tab, pick up, environment, add agent), and that in the
       confirm left and shift+tab move the ring onto the left button and
       right and tab onto the right one.
-- [ ] Keyboard focus through dialogs and settings (UI.md C6): designed in
-      `docs/design/keyboard-focus.md` (one `tab_key` that says who may take
-      `tab`: a held question, the three fields that complete, then GPUI's
-      tab stops in a `tab_group` per surface). To build, in its order:
-      `tab_key`, tab groups, focus back to the control that opened a nested
-      dialog, the confirm's default answer by its face with the ring only
-      for the keys, names for fields, surfaces and lists. Then a real
-      screen with a keyboard only, and a screen reader, on each system.
 - [ ] Build and check on Linux for Windows (`desktop/packaging/windows/build.sh
       clippy`), then on a Windows 11 PC (not built or seen yet): the
       window's edge in the theme's border color (DWMWA_BORDER_COLOR, from
@@ -1735,6 +1727,34 @@ Kept from the original PRD, so new ideas stay small:
 
 ## Done
 
+- [x] **Keyboard focus through dialogs and settings** (UI.md C6), built on
+      `feature-keyboard-focus` (2026-11-19) from
+      `docs/design/keyboard-focus.md`. Every tab binding goes through
+      `tab_key` (`ui/keyboard.rs`), and `TabClaim` is the one list of who
+      takes `tab` first: a held question, then the folder field and the
+      picker's and library's search fields. The new tab dialog's branch,
+      task and brief fields are stops that hand `tab` on. The modal surface
+      and the popovers are `tab_group`s; settings scrolls to the block that
+      holds the keys (`SettingsBlock` key contexts). A dialog opened from
+      another remembers the opener by its place in the tab order
+      (`Opener`, `return_to_opener`). The confirm draws the answer `enter`
+      gives as the strong button and the ring only for the keyboard
+      (`Faces`). Fields take an `aria_label` in `bare_input`, dialogs
+      `Dialog`/`AlertDialog` with their title, the menu `Menu`, list rows
+      `ListBoxOption` with the selected one as active descendant. Tested
+      headless with the whole workspace in a gpui `TestApp` window
+      (`ui/headless.rs`, `ui/focus_tests.rs`): tab and shift+tab round
+      settings, new tab, picker, library, workspaces and the agent form,
+      each claim, the held question, esc, the keys coming back on close
+      and to the opener, the ring after a key and not after the mouse, and
+      `KENNEL_DEMO=settings,press=tab*2` / `new-tab,press=shift-tab` for
+      screenshots of the ring. Not tested: the names, since gpui's test
+      window builds no accessibility tree (`a11y_init` does nothing
+      there); settings rows have no `Group` name yet, and the lists no
+      `ListBox` container. Needs a real screen: the whole pass with a
+      keyboard only on Linux, macOS and Windows, the confirm's faces in
+      light and dark themes and with Windows' main-button-first footer,
+      and VoiceOver, Orca and Narrator on the dialogs and settings.
 - [x] **A codex test that aged out** (2026-11-19): two app tests wrote
       their codex rollouts into a fixed `sessions/2026/11/16` folder, and
       kennel only looks for a tab's rollout in the last few days' folders,
