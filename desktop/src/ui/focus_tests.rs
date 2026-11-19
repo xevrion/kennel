@@ -264,6 +264,62 @@ fn the_agent_form_gives_the_keys_back_to_the_button_that_opened_it() {
 }
 
 #[test]
+fn saving_the_agent_form_gives_the_keys_back_to_the_button_that_opened_it() {
+    let mut h = Headless::new();
+    h.steps("settings");
+    h.tab_to("control:Your own…");
+    let before = h.read(|this, _, _| this.kennel.agents.len());
+    h.press("enter");
+    h.steps("agent-field=0:bot,agent-field=1:bot_--fast");
+    h.press("enter");
+    let settings = h.read(|this, _, _| matches!(this.overlay, Some(Overlay::Settings(_))));
+    assert!(settings);
+    // The new agent's row brings a remove button ahead of the presets, so
+    // counting stops from the filter would land one short, on a preset.
+    h.window.draw();
+    assert_eq!(h.focused(), "control:Your own…");
+    // And enter there opens the form again, adding nothing.
+    h.press("enter");
+    let form = h.read(|this, _, _| matches!(this.overlay, Some(Overlay::Agent(_))));
+    assert!(form);
+    assert_eq!(h.read(|this, _, _| this.kennel.agents.len()), before + 1);
+}
+
+#[test]
+fn renaming_a_set_from_settings_gives_the_keys_back_to_its_rename_button() {
+    let mut h = Headless::new();
+    h.window.update(|this, _, _| {
+        let set = |name: &str| kennel::sets::Set {
+            name: name.into(),
+            ..Default::default()
+        };
+        let file = kennel::sets::SetFile {
+            sets: vec![set("api"), set("web")],
+            ..Default::default()
+        };
+        kennel::sets::save(this.kennel.state_dir(), &file).unwrap();
+        assert!(this.kennel.reload_sets().is_none());
+    });
+    h.steps("settings-at=tabs");
+    h.tab_to("control:Rename api");
+    h.press("enter");
+    let form = h.read(|this, _, _| matches!(this.overlay, Some(Overlay::SetName(_))));
+    assert!(form);
+    h.window.update(|this, window, cx| {
+        if let Some(Overlay::SetName(form)) = &this.overlay {
+            form.set("docs", window, cx);
+        }
+    });
+    h.press("enter");
+    let settings = h.read(|this, _, _| matches!(this.overlay, Some(Overlay::Settings(_))));
+    assert!(settings);
+    // The button it was opened from is named after the set, and that
+    // changed: the keys find it by its new name.
+    h.window.draw();
+    assert_eq!(h.focused(), "control:Rename docs");
+}
+
+#[test]
 fn closing_a_dialog_gives_the_keys_back() {
     for steps in [
         "settings",

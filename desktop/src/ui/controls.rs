@@ -118,16 +118,19 @@ pub fn keyable(
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
-// The control's key context. Tests also find in it the name a screen
-// reader would read, to tell which control has the keys (ui/headless.rs).
+// The control's key context, with the name a screen reader would read:
+// a dialog that comes back finds the control it was left on by that name
+// (keyboard.rs, return_to_opener), and tests tell by it which control has
+// the keys (ui/headless.rs).
 fn control_context(label: &str) -> KeyContext {
     let mut context = KeyContext::default();
     context.add(CONTROL);
-    if cfg!(test) {
-        context.set("name", label.to_string());
-    }
+    context.set(CONTROL_NAME, label.to_string());
     context
 }
+
+// What a control's key context calls its name.
+pub const CONTROL_NAME: &str = "name";
 
 // keyable with only the ring.
 pub fn ringed(

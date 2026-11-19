@@ -36,17 +36,22 @@ pub(super) enum TabClaim {
 }
 
 // The control a dialog was opened from, inside another dialog: which kind
-// of dialog, and how many tabs from that dialog's home the control is. Its
-// own focus handle goes with it while the second dialog is up, since the
-// first isn't drawn then, so it is found again by its place in the order.
+// of dialog, the control's name and how many tabs from that dialog's home
+// it is. Its own focus handle goes with it while the second dialog is up,
+// since the first isn't drawn then, so it is found again by its name, and
+// by its place in the order only when no control has that name any more.
+// The place alone isn't enough: saving the agent form adds a row, with a
+// button, ahead of "Your own…".
 pub(super) struct Opener {
     surface: Discriminant<Overlay>,
+    name: Option<String>,
     steps: usize,
 }
 
-// That dialog is back: once it has been drawn, the keys go `steps` tabs on
-// from its home.
+// That dialog is back: once it has been drawn, the keys go to the control
+// named `name`, or else `steps` tabs on from its home.
 pub(super) struct Returning {
+    name: Option<String>,
     steps: usize,
     drawn: bool,
 }
@@ -232,11 +237,15 @@ impl Workspace {
 
     // `next` is opening. Over another kind of dialog, it remembers the
     // control there that had the keys; back to the dialog it was opened
-    // from, the keys go to that control again (return_to_opener).
+    // from, the keys go to that control again (return_to_opener). Every
+    // switch between two kinds is noted, nested or not: one that never
+    // comes back leaves a note nothing reads, and the next switch or
+    // closing the last dialog drops it.
     pub(super) fn note_opener(&mut self, next: &Overlay, window: &mut Window, cx: &mut App) {
         let next = discriminant(next);
         if let Some(opener) = self.opened_from.take_if(|opener| opener.surface == next) {
             self.returning = Some(Returning {
+                name: opener.name,
                 steps: opener.steps,
                 drawn: false,
             });
@@ -248,8 +257,21 @@ impl Workspace {
         };
         let surface = discriminant(open);
         if surface != next {
+            let name = focused_name(window);
             let steps = self.steps_from_home(window, cx);
-            self.opened_from = Some(Opener { surface, steps });
+            self.opened_from = Some(Opener {
+                surface,
+                name,
+                steps,
+            });
+        }
+    }
+
+    // The dialog coming back renamed the control it was opened from
+    // ("Rename api" is "Rename web" once saved): the keys go to `name`.
+    pub(super) fn return_to_control(&mut self, name: String) {
+        if let Some(returning) = &mut self.returning {
+            returning.name = Some(name);
         }
     }
 
@@ -295,15 +317,39 @@ impl Workspace {
             window.request_animation_frame();
             return;
         }
-        let steps = returning.steps;
-        self.returning = None;
+        let Some(returning) = self.returning.take() else {
+            return;
+        };
         let Some(open) = &self.overlay else {
             return;
         };
         let home = self.overlay_home(open, cx);
         window.focus(&home, cx);
-        for _ in 0..steps {
+        // Once round from the home: the control by that name, else the
+        // one at the place it had.
+        let mut at_place = (returning.steps == 0).then(|| home.clone());
+        let mut named = None;
+        for step in 1..MOST_STOPS {
             self.tab_within(true, window, cx);
+            let Some(now) = window.focused(cx) else {
+                break;
+            };
+            if now == home {
+                break;
+            }
+            if step == returning.steps {
+                at_place = Some(now.clone());
+            }
+            if returning.name.is_some() && focused_name(window) == returning.name {
+                named = Some(now);
+                break;
+            }
+            if returning.name.is_none() && at_place.is_some() {
+                break;
+            }
+        }
+        if let Some(target) = named.or(at_place) {
+            window.focus(&target, cx);
         }
         if let Some(Overlay::Settings(page)) = &self.overlay {
             page.reveal_focused(window);
@@ -351,6 +397,21 @@ impl Workspace {
             None => self.focus_active(window, cx),
         }
     }
+}
+
+// The name of the control that has the keys, as a screen reader reads it;
+// None in a field or on nothing.
+fn focused_name(window: &Window) -> Option<String> {
+    window
+        .context_stack()
+        .into_iter()
+        .rev()
+        .find(|context| context.contains(crate::actions::CONTROL))
+        .and_then(|control| {
+            control
+                .get(super::controls::CONTROL_NAME)
+                .map(|n| n.to_string())
+        })
 }
 
 #[cfg(test)]

@@ -1736,8 +1736,11 @@ Kept from the original PRD, so new ideas stay small:
       task and brief fields are stops that hand `tab` on. The modal surface
       and the popovers are `tab_group`s; settings scrolls to the block that
       holds the keys (`SettingsBlock` key contexts). A dialog opened from
-      another remembers the opener by its place in the tab order
-      (`Opener`, `return_to_opener`). The confirm draws the answer `enter`
+      another remembers the opener by its name, and by its place in the
+      tab order only when no control has that name any more (`Opener`,
+      `return_to_opener`), since saving the agent form adds a row ahead of
+      "Your own…"; renaming a set names the new rename button
+      (`return_to_control`). The confirm draws the answer `enter`
       gives as the strong button and the ring only for the keyboard
       (`Faces`). Fields take an `aria_label` in `bare_input`, dialogs
       `Dialog`/`AlertDialog` with their title, the menu `Menu`, list rows
@@ -1746,7 +1749,8 @@ Kept from the original PRD, so new ideas stay small:
       (`ui/headless.rs`, `ui/focus_tests.rs`): tab and shift+tab round
       settings, new tab, picker, library, workspaces and the agent form,
       each claim, the held question, esc, the keys coming back on close
-      and to the opener, the ring after a key and not after the mouse, and
+      and to the opener (after esc, saving the agent form and renaming a
+      set), the ring after a key and not after the mouse, and
       `KENNEL_DEMO=settings,press=tab*2` / `new-tab,press=shift-tab` for
       screenshots of the ring. Not tested: the names, since gpui's test
       window builds no accessibility tree (`a11y_init` does nothing

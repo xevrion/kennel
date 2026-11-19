@@ -14,7 +14,7 @@ The first release. Everything below is new.
   continuing a session elsewhere) goes on to the next control instead of back to the folder
   field, and `shift+tab` reaches both fields. In settings, the page scrolls to the control
   `tab` lands on. A dialog opened from another one, like "Your own…" in Settings › Agents,
-  gives the keys back to the button that opened it when it closes.
+  gives the keys back to the button that opened it when it closes or is saved.
 - A question's answer that `enter` gives is drawn as the strong button, and moves with
   `tab` and the arrow keys; its focus ring shows only once you use the keyboard, like every
   other control's.
