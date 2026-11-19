@@ -401,8 +401,6 @@ pub fn show_folder(system: System) -> Option<&'static str> {
     }
 }
 
-// What the menu line that shows a file in its folder says. Linux's file
-// managers differ by desktop, so there it says what it does.
 // What a double click on kennel's own title bar does, from GNOME's
 // org.gnome.desktop.wm.preferences action-double-click-titlebar where the
 // desktop says (Linux), else a zoom.
@@ -465,6 +463,8 @@ pub fn cancel_keys(system: System) -> &'static [&'static str] {
     }
 }
 
+// What the menu line that shows a file in its folder says. Linux's file
+// managers differ by desktop, so there it says what it does.
 pub fn show_file(system: System) -> &'static str {
     match system {
         System::Mac => "Show in Finder",

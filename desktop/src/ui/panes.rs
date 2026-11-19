@@ -1013,11 +1013,18 @@ impl Workspace {
         self.focus_pane(Side::Down, window, cx);
     }
 
-    pub(super) fn zoom_pane(&mut self, _: &ZoomPane, _: &mut Window, cx: &mut Context<Workspace>) {
-        if self.idle() && self.kennel.places() > 1 {
-            self.toggle_zoom(cx);
-        } else {
+    // With one pane there is nothing to zoom and the key goes on; otherwise
+    // a sheet in front gives way first, as for the menu bar's other lines.
+    pub(super) fn zoom_pane(
+        &mut self,
+        _: &ZoomPane,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.kennel.places() < 2 {
             cx.propagate();
+        } else if self.make_way(window, cx) {
+            self.toggle_zoom(cx);
         }
     }
 }
@@ -1204,7 +1211,7 @@ mod tests {
             ),
             (
                 "pub(super) fn zoom_pane(",
-                "} else {\n            cx.propagate();",
+                "if self.kennel.places() < 2 {\n            cx.propagate();",
             ),
         ] {
             assert!(
@@ -1212,6 +1219,11 @@ mod tests {
                 "{name} no longer passes the key on"
             );
         }
+        // View › Zoom pane closes a sheet that gives way instead of doing
+        // nothing under it.
+        let zoom = body(code, "pub(super) fn zoom_pane(");
+        assert!(zoom.contains("} else if self.make_way(window, cx) {"));
+        assert!(!zoom.contains("self.idle()"));
         // The preview draws what letting go does: both ask Kennel with the
         // same tabs and aim, and the release is caught wherever it lands.
         assert!(

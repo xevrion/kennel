@@ -21,8 +21,9 @@ const BADGE_HEIGHT: f32 = H_KEYCAP;
 
 // The overlay scrollbar: a 6 px thumb 2 px in from the right edge, shown
 // while the view scrolls and a moment after, or while the pointer is within
-// the right 12 px, or all the time where the system keeps scroll bars up. It floats over the grid and never takes a column from it,
-// and its thumb can be dragged.
+// the right 12 px, or all the time where the system keeps scroll bars up.
+// It floats over the grid and never takes a column from it, and its thumb
+// can be dragged.
 const BAR_WIDTH: f32 = 6.;
 const BAR_INSET: f32 = S2;
 const BAR_ZONE: f32 = S12;
