@@ -22,7 +22,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, HANDLE, NO_ERROR};
+use windows_sys::Win32::NetworkManagement::IpHelper::{
+    GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
+};
+use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -35,7 +39,7 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE, PROCESS_VM_READ,
 };
 
-use crate::platform::{Running, tree};
+use crate::platform::{Running, ports, tree};
 
 // A handle kennel opened, closed when dropped.
 pub(super) struct Handle(HANDLE);
@@ -367,6 +371,72 @@ pub fn cwd(pid: u32) -> Option<PathBuf> {
 // session by time alone (launch::discover_codex).
 pub fn open_files(_: u32) -> Option<Vec<PathBuf>> {
     None
+}
+
+// The ports each tab's processes listen on: Windows' table of TCP
+// listeners with the process owning each (GetExtendedTcpTable), IPv4 and
+// IPv6, kept to the processes in the tab's job.
+pub fn listening(roots: &[u32]) -> Vec<Option<Vec<u16>>> {
+    let members = super::memory::tab_members(roots);
+    if members.iter().all(Option::is_none) {
+        return vec![None; roots.len()];
+    }
+    let rows: Vec<(u32, u32)> = [
+        listeners::<MIB_TCPROW_OWNER_PID>(AF_INET, |row| (row.dwOwningPid, row.dwLocalPort)),
+        listeners::<MIB_TCP6ROW_OWNER_PID>(AF_INET6, |row| (row.dwOwningPid, row.dwLocalPort)),
+    ]
+    .concat();
+    members
+        .into_iter()
+        .map(|members| members.map(|members| ports::windows_listening(&rows, &members)))
+        .collect()
+}
+
+// One family's listeners as (owning pid, dwLocalPort). The table is a
+// count and then that many rows of `Row`; it can grow between asking for
+// its size and reading it, so a few tries.
+fn listeners<Row: Copy>(family: u16, of: impl Fn(&Row) -> (u32, u32)) -> Vec<(u32, u32)> {
+    let mut size: u32 = 0;
+    for _ in 0..4 {
+        // u64s, so the rows are aligned however the table lays them out.
+        let mut buffer = vec![0u64; (size as usize).div_ceil(8).max(1)];
+        let mut room = (buffer.len() * 8) as u32;
+        // SAFETY: the buffer is `room` bytes long, and `room` outlives the
+        // call.
+        let done = unsafe {
+            GetExtendedTcpTable(
+                buffer.as_mut_ptr().cast::<c_void>(),
+                &mut room,
+                0,
+                u32::from(family),
+                TCP_TABLE_OWNER_PID_LISTENER,
+                0,
+            )
+        };
+        if done == ERROR_INSUFFICIENT_BUFFER {
+            // A little more, for listeners opened since.
+            size = room + 16 * mem::size_of::<Row>() as u32;
+            continue;
+        }
+        if done != NO_ERROR {
+            return Vec::new();
+        }
+        let bytes = buffer.len() * 8;
+        let count = buffer[0] as u32 as usize;
+        // dwNumEntries, then the rows from the first one's alignment.
+        let start = mem::align_of::<Row>().max(mem::size_of::<u32>());
+        let fits = (bytes.saturating_sub(start)) / mem::size_of::<Row>();
+        // SAFETY: the rows start `start` bytes in, within the buffer, which
+        // the call filled with `count` of them; no more than fit are read.
+        let rows = unsafe {
+            std::slice::from_raw_parts(
+                buffer.as_ptr().cast::<u8>().add(start).cast::<Row>(),
+                count.min(fits),
+            )
+        };
+        return rows.iter().map(&of).collect();
+    }
+    Vec::new()
 }
 
 // The processes running now, from a Toolhelp snapshot. Only one that may

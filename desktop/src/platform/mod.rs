@@ -13,7 +13,7 @@
 //! | concern | Linux | macOS | Windows |
 //! |---|---|---|---|
 //! | ipc: the doorbell a second launch rings, and who rang | a unix socket in the state folder, answering only its user (`SO_PEERCRED`); the caller's parents, KENNEL variables and cgroup from `/proc` | the same, in the per-user temporary folder (confstr, never `$TMPDIR`) when the folder's path is too long for one (`getpeereid`); the caller (`LOCAL_PEERPID`), its parents from libproc, KENNEL variables from `KERN_PROCARGS2`, the process responsible for it | a named pipe for this user and state folder, closed to other machines and users; the caller (`GetNamedPipeClientProcessId`), its parents from Toolhelp, the tab job holding it |
-//! | process: groups, stopping them, the status line command, a process's folder, a tab's tree, the user's processes, the files a tab holds open, what a shell tab runs | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup, `/proc/PID/fd`, the terminal's foreground group (tpgid) and its leader's `cmdline` | the same, dying with the parent through a watcher, libproc, the hangup, libproc and `KERN_PROCARGS2`, `PROC_PIDLISTFDS`, `e_tpgid` and `KERN_PROCARGS2` | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it, Toolhelp and the PEB, not read yet, the newest program the shell started in the tab's job and its PEB |
+//! | process: groups, stopping them, the status line command, a process's folder, a tab's tree, the user's processes, the files a tab holds open, what a shell tab runs, the ports it listens on | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup, `/proc/PID/fd`, the terminal's foreground group (tpgid) and its leader's `cmdline`, the tree's socket inodes in `/proc/PID/net/tcp` and `tcp6` | the same, dying with the parent through a watcher, libproc, the hangup, libproc and `KERN_PROCARGS2`, `PROC_PIDLISTFDS`, `e_tpgid` and `KERN_PROCARGS2`, `PROC_PIDFDSOCKETINFO` | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it, Toolhelp and the PEB, not read yet, the newest program the shell started in the tab's job and its PEB, `GetExtendedTcpTable`'s listeners owned by the tab's job |
 //! | console: what runs outside a terminal, and the command line's output | nothing to do | nothing to do | the parent's console for `open`, `quit` and `--help`; claude reaches the status line by name on PATH; npm's codex.cmd gives way to its codex.exe |
 //! | memory: what a tab's programs use and their CPU time, whether it is busy, kennel's own CPU time, whether the machine is short of memory | `/proc`, PSS, `getrusage`, `/proc/pressure/memory` and `MemAvailable`, read with each sample | libproc, the physical footprint, `getrusage`, the kernel's memory pressure level and libdispatch's memory pressure source | the tab's job object and Toolhelp, the private working set, `GetProcessTimes`, `GlobalMemoryStatusEx`, read with each sample |
 //! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from kennel.app only | gpui's toasts, under kennel's AppUserModelID |
@@ -41,6 +41,10 @@ mod unix;
 // Process trees, the busy rules and which PATH a tab's program is found on,
 // as plain logic every system's memory and process files share.
 mod tree;
+// Which TCP ports a tab's processes listen on, from what each system reads
+// its own way, as plain logic for the tests on Linux to cover.
+mod ports;
+pub use ports::shown as shown_ports;
 // Notifications through gpui, which macOS and Windows use. Built on Linux
 // too, for its tests.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
@@ -163,6 +167,11 @@ pub use imp::console;
 //   as `pid` hold open, so a codex tab learns the rollout its own codex
 //   writes (launch::codex_held). None where they can't be read, and the
 //   tab goes by time alone (launch::discover_codex).
+// - `listening(roots) -> Vec<Option<Vec<u16>>>`: for each tab whose program
+//   runs as one of `roots`, the TCP ports the processes in its tree listen
+//   on, in any order and maybe twice (`shown_ports` makes them a row's), or
+//   None where the tree can't be read. It reads the tab's processes and
+//   the system's socket table, so it runs off the UI thread (ui/ports.rs).
 // - `program_path(program, env)`: the full path a tab's program is started
 //   by, where the PTY's own search of PATH could pick the wrong file; None
 //   leaves the search to it. `env` is the tab's own variables.
@@ -911,6 +920,9 @@ pub struct Reading {
     // Whether sleeping the tab would kill something still at work: a job
     // its shell runs or has stopped, or a command its agent started.
     pub busy: Option<bool>,
+    // Which processes the tree held, as a hash (tree::fingerprint), so a
+    // program started or ended since the last reading shows (ui/ports.rs).
+    pub procs: Option<u64>,
 }
 
 #[derive(Debug, Default)]

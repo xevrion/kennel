@@ -80,6 +80,21 @@ pub fn total<T: std::ops::Add<Output = T>>(
         .reduce(|a, b| a + b)
 }
 
+// Which processes a tree holds, as one number that changes when a process
+// starts or ends in it, whatever order they were found in. None for a
+// tree with nothing in it.
+pub fn fingerprint(pids: &[u32]) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    if pids.is_empty() {
+        return None;
+    }
+    let mut sorted = pids.to_vec();
+    sorted.sort_unstable();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    sorted.hash(&mut hasher);
+    Some(hasher.finish())
+}
+
 // Whether sleeping the tab rooted at `root` would kill work in progress.
 // `tree` is what tree() found under it. No terminal at all (tpgid -1)
 // says nothing either way.
@@ -375,6 +390,16 @@ mod tests {
 
     fn names(rows: &[(u32, &str)]) -> HashMap<u32, String> {
         rows.iter().map(|&(pid, n)| (pid, n.to_string())).collect()
+    }
+
+    #[test]
+    fn a_trees_fingerprint_changes_with_its_processes_and_not_their_order() {
+        let dev = fingerprint(&[10, 11, 12]);
+        assert!(dev.is_some());
+        assert_eq!(fingerprint(&[12, 10, 11]), dev);
+        assert_ne!(fingerprint(&[10, 11]), dev);
+        assert_ne!(fingerprint(&[10, 11, 13]), dev);
+        assert_eq!(fingerprint(&[]), None);
     }
 
     #[test]

@@ -45,6 +45,10 @@ The first release. Everything below is new.
   "Not counted" rather than wait on a huge repository. A new symbolic link counts as one
   line, as Git counts it, and is never followed. Settings › Tabs › "Show uncommitted
   changes on rows" turns it off.
+- Ports per tab, in testing: a tab whose dev server listens on a port shows ":3000" on its
+  row, and a click opens `http://localhost:3000` in your browser. It works for a server in a
+  shell tab and one an agent started, leaves out the ports a system picks for language
+  servers and the like, and reads only while a tab's programs change or its agent works.
 - The mini window, in testing: `alt+shift+m` (`ctrl+cmd+m` on a Mac, `ctrl+shift+f9` on
   Windows), the tray's "Show mini window", View › "Show or hide mini window" on a Mac or
   "Show the mini window" in Settings › Background opens a small window that lists, from every workspace, the tabs

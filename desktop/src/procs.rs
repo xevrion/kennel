@@ -21,6 +21,20 @@ pub fn sample(roots: &[(u64, u32)]) -> Sample {
     memory::sample(roots)
 }
 
+// The ports each root's tab listens on that its row shows, lowest first
+// without the ones the system picked (platform::shown_ports), or None where
+// its processes can't be read. It reads the tabs' processes and the
+// system's socket table, so it runs off the UI thread. `roots` as sample's.
+pub fn ports(roots: &[(u64, u32)]) -> Vec<(u64, u32, Option<Vec<u16>>)> {
+    let pids: Vec<u32> = roots.iter().map(|&(_, pid)| pid).collect();
+    let found = crate::platform::process::listening(&pids);
+    roots
+        .iter()
+        .zip(found)
+        .map(|(&(tab, pid), ports)| (tab, pid, ports.map(crate::platform::shown_ports)))
+        .collect()
+}
+
 // How long kennel took to start: from main, which calls `started`, to the
 // first frame of its window on screen, after which `drawn` is called as the
 // next frame starts (main.rs). Set once; a window opened again later never
@@ -220,6 +234,24 @@ mod tests {
         }
         let used = cpu(sample(&[(1, me)])) - before;
         assert!(used >= Duration::from_millis(150), "{used:?}");
+    }
+
+    // A dev server standing in for one a tab starts: a child listening on a
+    // port of its own, which this process stands in for the tab's program
+    // of. Port 0 would be one the system picks, which a row leaves out.
+    #[test]
+    fn a_tab_reads_the_port_its_dev_server_listens_on_on_every_system() {
+        let listener = (3100..3200)
+            .find_map(|port| std::net::TcpListener::bind(("127.0.0.1", port)).ok())
+            .expect("a free port between 3100 and 3199");
+        let port = listener.local_addr().unwrap().port();
+        let found = ports(&[(1, std::process::id()), (2, u32::MAX)]);
+        drop(listener);
+        assert_eq!(found[0].0, 1);
+        assert!(found[0].2.as_ref().unwrap().contains(&port), "{found:?}");
+        assert_eq!(found[1].2, None);
+        let after = ports(&[(1, std::process::id())]);
+        assert!(!after[0].2.as_ref().unwrap().contains(&port), "{after:?}");
     }
 
     #[test]

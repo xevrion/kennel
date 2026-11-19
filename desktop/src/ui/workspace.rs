@@ -213,6 +213,8 @@ pub struct Workspace {
     pub(super) runaways: crate::runaway::Runaways,
     pub(super) branches: Branches,
     pub(super) changes: Changes,
+    // The ports each running tab listens on (ports.rs).
+    pub(super) ports: super::ports::Ports,
     // The sessions running outside kennel, for the sidebar (elsewhere.rs).
     pub(super) elsewhere: Elsewhere,
     pub(super) usage: UsageState,
@@ -453,6 +455,7 @@ impl Workspace {
             runaways: crate::runaway::Runaways::default(),
             branches: Branches::default(),
             changes: Changes::default(),
+            ports: Default::default(),
             elsewhere: Elsewhere::default(),
             usage: UsageState::default(),
             callers: Default::default(),

@@ -59,6 +59,7 @@ mod panes;
 mod pick_up;
 mod picker;
 mod pins;
+mod ports;
 mod program_copy;
 mod prompts;
 pub mod quicklook;
