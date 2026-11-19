@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use gpui_kit::*;
@@ -6,6 +6,7 @@ use kennel::git::{self, Checkout, Head};
 use kennel::paths::folder_name;
 use kennel::text::fit;
 
+use super::toasts::Note;
 use super::workspace::Workspace;
 use crate::app::Tab;
 
@@ -36,11 +37,18 @@ pub struct Branches {
     reading: Option<Task<()>>,
     // Asked for again while a read was going: the tabs may have changed.
     again: bool,
+    // Worktrees git is deleting now: nothing starts in them, and the menu
+    // doesn't offer to remove them again.
+    removing: HashSet<PathBuf>,
 }
 
 impl Branches {
     pub fn of(&self, tab: &Tab) -> Option<&Place> {
         self.by_dir.get(&tab.spec.cwd)
+    }
+
+    pub fn removing(&self, dir: &Path) -> bool {
+        self.removing.iter().any(|top| dir.starts_with(top))
     }
 }
 
@@ -79,17 +87,26 @@ impl Workspace {
             self.toast("Sleep the tabs in that worktree first".into(), true, cx);
             return;
         }
+        if !self.branches.removing.insert(top.clone()) {
+            return;
+        }
         let name = folder_name(&top);
         let home = format!("{}/", self.kennel.home.display());
+        // A big checkout takes seconds to delete; the toast says it is under
+        // way, then says how it went in its place.
+        let serial = self.busy(format!("Removing worktree {}…", fit(&name, 24)), cx);
         cx.spawn(async move |this, cx| {
+            let gone = top.clone();
             let removed = cx
-                .background_spawn(async move { git::remove_worktree(&main, &top) })
+                .background_spawn(async move { git::remove_worktree(&main, &gone) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                match removed {
-                    Ok(()) => this.done(format!("Removed worktree {}", fit(&name, 24)), cx),
-                    Err(message) => this.toast(message.replace(&home, "~/"), true, cx),
-                }
+                this.branches.removing.remove(&top);
+                let (note, text) = match removed {
+                    Ok(()) => (Note::Done, format!("Removed worktree {}", fit(&name, 24))),
+                    Err(message) => (Note::Error, message.replace(&home, "~/")),
+                };
+                this.notice_replacing(serial, note, text, cx);
                 this.read_branches(cx);
             });
         })
@@ -128,5 +145,21 @@ impl Workspace {
                 }
             });
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Branches;
+    use std::path::Path;
+
+    #[test]
+    fn a_worktree_being_removed_covers_the_folders_in_it() {
+        let mut branches = Branches::default();
+        branches.removing.insert("/w/feature".into());
+        assert!(branches.removing(Path::new("/w/feature")));
+        assert!(branches.removing(Path::new("/w/feature/src")));
+        assert!(!branches.removing(Path::new("/w/feature-two")));
+        assert!(!branches.removing(Path::new("/w/main")));
     }
 }

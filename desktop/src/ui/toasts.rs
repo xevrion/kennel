@@ -54,6 +54,10 @@ pub enum Note {
     // A tab uses far more than it should (runaway.rs); stays as long as an
     // error, since its offer is the reason for it.
     Warn,
+    // Work under way that you just asked for, like removing a worktree: a
+    // spinner in the icon's place, and it stays until the work is done and
+    // says how it went in its place (notice_replacing).
+    Busy,
 }
 
 // The one thing a toast offers to do.
@@ -132,7 +136,7 @@ impl Toast {
     // it, as nothing else offers it again (ui/turns.rs): no timer and no
     // newer toast sends it away.
     fn stays(&self) -> bool {
-        matches!(self.act, Some(Act::Continue(_)))
+        stays(self.note, self.act.as_ref())
     }
 
     // A toast with an action (an Undo may be the only way back) or an error
@@ -145,6 +149,12 @@ impl Toast {
     fn goes_on_its_own(&self) -> bool {
         times_out(self.hovered, self.focused, self.leaving, self.stays())
     }
+}
+
+// The offer to continue cut-off turns, and work under way, which says how
+// it went in its place once done.
+fn stays(note: Note, act: Option<&Act>) -> bool {
+    matches!(act, Some(Act::Continue(_))) || note == Note::Busy
 }
 
 // Whether a toast's timer may send it away: not under the pointer, not
@@ -245,6 +255,38 @@ impl Workspace {
         self.notice(Note::Done, text, None, cx);
     }
 
+    // Says what it starts doing at once, and returns the toast's serial
+    // for notice_replacing to say how it went.
+    pub(super) fn busy(&mut self, text: String, cx: &mut Context<Workspace>) -> u64 {
+        self.post(Note::Busy, text, None, cx)
+    }
+
+    // The toast `serial` says something new in its place, with its timer
+    // starting now; one closed meanwhile is a new toast.
+    pub(super) fn notice_replacing(
+        &mut self,
+        serial: u64,
+        note: Note,
+        text: String,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(toast) = (self.toasts.list.iter_mut()).find(|t| t.serial == serial && !t.leaving)
+        else {
+            self.notice(note, text, None, cx);
+            return;
+        };
+        toast.text = text;
+        toast.note = note;
+        toast.act = None;
+        toast._dismiss = dismiss_later(serial, note, cx);
+        cx.notify();
+    }
+
+    // A spinner shows in a toast (sync_spin).
+    pub(super) fn toast_spins(&self) -> bool {
+        (self.toasts.list.iter()).any(|t| t.note == Note::Busy && !t.leaving)
+    }
+
     pub(super) fn notice(
         &mut self,
         note: Note,
@@ -252,6 +294,18 @@ impl Workspace {
         act: Option<Act>,
         cx: &mut Context<Workspace>,
     ) {
+        self.post(note, text, act, cx);
+    }
+
+    // Returns the serial of the toast that says it: a new one, or the
+    // newest it merged into.
+    fn post(
+        &mut self,
+        note: Note,
+        text: String,
+        act: Option<Act>,
+        cx: &mut Context<Workspace>,
+    ) -> u64 {
         if let Some(last) = self.toasts.list.iter_mut().rev().find(|t| !t.leaving)
             && merges(
                 (&last.text, last.note, last.act.as_ref()),
@@ -263,7 +317,7 @@ impl Workspace {
             last.act = act;
             last._dismiss = dismiss_later(last.serial, note, cx);
             cx.notify();
-            return;
+            return last.serial;
         }
         self.toasts.serial += 1;
         let serial = self.toasts.serial;
@@ -297,10 +351,11 @@ impl Workspace {
                 holds: t.holds(),
             })
             .collect();
-        if let Some(serial) = pushed_out(&showing) {
-            self.dismiss_toast(serial, cx);
+        if let Some(out) = pushed_out(&showing) {
+            self.dismiss_toast(out, cx);
         }
         cx.notify();
+        serial
     }
 
     fn dismiss_toast(&mut self, serial: u64, cx: &mut Context<Workspace>) {
@@ -569,7 +624,7 @@ fn render_toast(
     let serial = toast.serial;
     let (path, color) = match toast.note {
         Note::Done => ("icons/check.svg", t.ok),
-        Note::Info => ("icons/info.svg", t.text_muted),
+        Note::Info | Note::Busy => ("icons/info.svg", t.text_muted),
         Note::Error => ("icons/circle-alert.svg", t.danger),
         Note::Slept => ("icons/moon.svg", t.text_muted),
         Note::Away => ("icons/inbox.svg", t.text_muted),
@@ -700,7 +755,10 @@ fn render_toast(
                 .flex()
                 .items_center()
                 .h(px(18.))
-                .child(icon(path, ICON_LG, color)),
+                .map(|el| match toast.note {
+                    Note::Busy => el.child(super::marks::spinner(color).size(px(ICON_LG))),
+                    _ => el.child(icon(path, ICON_LG, color)),
+                }),
         )
         .child(
             div()
@@ -765,6 +823,9 @@ fn split(text: &str, error: bool) -> (&str, Option<&str>) {
 // or coming back (hold_toasts) starts the clock again.
 // A toast that stays (Toast::stays) never goes on its own.
 fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<()> {
+    if note == Note::Busy {
+        return Task::ready(());
+    }
     let wait = if matches!(note, Note::Error | Note::Away | Note::Warn) {
         SHOW_ERROR_FOR
     } else {
@@ -788,7 +849,28 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
 
 #[cfg(test)]
 mod tests {
-    use super::{Act, Note, Showing, keys_moved, merges, pushed_out, split, times_out};
+    use super::{Act, Note, Showing, keys_moved, merges, pushed_out, split, stays, times_out};
+
+    // "Removing worktree…" is there until the removal is done: no timer
+    // sends it away and newer toasts don't push it out.
+    #[test]
+    fn work_under_way_stays_until_it_is_done() {
+        assert!(stays(Note::Busy, None));
+        assert!(!stays(Note::Done, None));
+        assert!(!times_out(false, false, false, stays(Note::Busy, None)));
+        let busy = Showing {
+            serial: 1,
+            stays: stays(Note::Busy, None),
+            holds: false,
+        };
+        let word = |serial| Showing {
+            serial,
+            stays: false,
+            holds: false,
+        };
+        assert_eq!(pushed_out(&[busy, word(2), word(3), word(4)]), Some(2));
+        assert_eq!(pushed_out(&[busy, word(2), word(3)]), None);
+    }
 
     // What note_toast_focus does with each frame's look at the keys: the
     // toast holds them until they leave, and only then does its clock

@@ -472,14 +472,16 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches) -> Vec<Entry>
     // in it.
     let place = branches.of(tab);
     if place.is_some_and(|p| !p.submodule) {
-        entries.push(Some((Item::NewWorktreeTab, true)));
+        let removing = branches.removing(&tab.spec.cwd);
+        entries.push(Some((Item::NewWorktreeTab, !removing)));
     }
     entries.push(None);
     if let Some(worktree) = place.and_then(|p| p.worktree.as_ref()) {
-        let busy = kennel
-            .tabs
-            .iter()
-            .any(|t| t.awake() && t.spec.cwd.starts_with(&worktree.top));
+        let busy = branches.removing(&worktree.top)
+            || kennel
+                .tabs
+                .iter()
+                .any(|t| t.awake() && t.spec.cwd.starts_with(&worktree.top));
         entries.push(Some((Item::RemoveWorktree, !busy)));
     }
     entries.push(Some((Item::Close, true)));

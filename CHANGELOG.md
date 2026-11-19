@@ -353,7 +353,8 @@ The first release. Everything below is new.
   tries. Turning either off lets go of the tabs it stopped. Both are tested on hand-written
   transcripts, not yet on a running agent.
 - Folders with their own environment, git branches on every row, and new tabs in a fresh git
-  worktree.
+  worktree. Removing a worktree from a tab's menu shows "Removing worktree…" with a spinner
+  until git is done, then how it went in the same toast.
 - Folders go anywhere in the sidebar: drag one between tabs in no folder, above or below another
   folder, first or last, and drop it on another folder's header to put it inside. Folding one
   hides the folders in it too, its count includes them, and an inner folder starts from the

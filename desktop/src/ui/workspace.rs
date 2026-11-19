@@ -1360,6 +1360,7 @@ impl Workspace {
         // Every tab you can see, in each pane of a split that is drawn.
         let on_screen = self.kennel.tabs_in_sight();
         picker_busy
+            || self.toast_spins()
             || on_screen.iter().any(|t| spins(t))
             // The "Starting" badge over a waking tab's last screen.
             || on_screen.iter().any(|t| self.held_screen(t.id).is_some())

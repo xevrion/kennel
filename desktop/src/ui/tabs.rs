@@ -50,6 +50,11 @@ impl Workspace {
         let Some(id) = self.kennel.tabs.get(index).map(|t| t.id) else {
             return;
         };
+        // Nothing starts in a folder git is deleting.
+        if (self.kennel.tabs.get(index)).is_some_and(|t| self.branches.removing(&t.spec.cwd)) {
+            self.toast("That worktree is being removed".into(), true, cx);
+            return;
+        }
         if self.kennel.rollouts.waiting.contains(&id) {
             return;
         }
