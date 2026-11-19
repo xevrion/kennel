@@ -1070,7 +1070,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 65);
+        assert_eq!(found("  ").len(), 66);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
         assert_eq!(found("stuck"), ["Reset a terminal a program left stuck"]);
@@ -1085,7 +1085,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 67] = [
+        let before: [(&str, &[&str]); 68] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             (
