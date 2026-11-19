@@ -94,6 +94,8 @@ pub enum Renaming {
 pub struct Rename {
     pub target: Renaming,
     pub input: Entity<InputState>,
+    // What the field started with.
+    started: String,
     _blur: Subscription,
 }
 
@@ -113,6 +115,7 @@ impl Workspace {
         let Some(name) = name else {
             return;
         };
+        let started = name.clone();
         let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
         input.update(cx, |input, cx| {
             input.focus(window, cx);
@@ -126,6 +129,7 @@ impl Workspace {
         self.rename = Some(Rename {
             target,
             input,
+            started,
             _blur: blur,
         });
         cx.notify();
@@ -137,6 +141,10 @@ impl Workspace {
         };
         let text = rename.input.read(cx).value();
         match &rename.target {
+            // Left as it started, the field renames nothing: a shell tab's
+            // name may have been the command that ran then (Tab::running),
+            // which has ended since.
+            Renaming::Tab(_) if text.trim() == rename.started.trim() => {}
             Renaming::Tab(id) => self.kennel.rename(*id, &text),
             Renaming::Folder(id) => self.kennel.rename_folder(id, &text),
             Renaming::Note(id) => self.kennel.set_note(*id, &text),

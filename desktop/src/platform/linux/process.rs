@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::process::{self, Command};
 
 use crate::platform::Running;
+use crate::platform::tree;
 
 #[cfg(test)]
 pub use crate::platform::unix::make_executable;
@@ -81,6 +82,24 @@ pub fn open_files(pid: u32) -> Option<Vec<PathBuf>> {
     Some(files)
 }
 
+// The command line of what runs in the foreground of the tab's terminal
+// in place of its program (tree::foreground), from /proc/PID/cmdline: just
+// its new name, for a program that renamed itself (npm does). None while
+// the tab's program has the terminal, or where it can't be read.
+pub fn foreground(pid: u32) -> Option<Vec<String>> {
+    let leader = tree::foreground(pid, super::memory::stat, || super::memory::tab_tree(pid))?;
+    let line = fs::read(format!("/proc/{leader}/cmdline")).ok()?;
+    let args: Vec<String> = cmdline_args(&line);
+    (!args.is_empty()).then_some(args)
+}
+
+fn cmdline_args(line: &[u8]) -> Vec<String> {
+    line.split(|&b| b == 0)
+        .filter(|arg| !arg.is_empty())
+        .map(|arg| String::from_utf8_lossy(arg).into_owned())
+        .collect()
+}
+
 // The user's own processes, from /proc: each one's owner from its folder
 // there, its parent and name from `status`, its command line from
 // `cmdline` (just its new name, for a program that renamed itself).
@@ -104,12 +123,9 @@ pub fn running() -> Option<Vec<Running>> {
             };
             let name = field("Name:")?.to_string();
             let ppid = field("PPid:")?.parse().ok()?;
-            let args = fs::read(format!("/proc/{pid}/cmdline")).ok().map(|line| {
-                line.split(|&b| b == 0)
-                    .filter(|arg| !arg.is_empty())
-                    .map(|arg| String::from_utf8_lossy(arg).into_owned())
-                    .collect()
-            });
+            let args = fs::read(format!("/proc/{pid}/cmdline"))
+                .ok()
+                .map(|line| cmdline_args(&line));
             Some(Running {
                 pid,
                 ppid,

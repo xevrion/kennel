@@ -188,7 +188,7 @@ pub(super) fn bsd_info(pid: u32) -> Option<libc::proc_bsdinfo> {
     (read == size).then_some(info)
 }
 
-fn stat(pid: u32) -> Option<Stat> {
+pub(super) fn stat(pid: u32) -> Option<Stat> {
     let info = bsd_info(pid)?;
     // proc_bsdinfo has no session, which tells a daemon from the tab's own.
     // SAFETY: getsid only reads its argument.

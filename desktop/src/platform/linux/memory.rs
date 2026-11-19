@@ -69,6 +69,11 @@ pub(super) fn tab_tree(pid: u32) -> Vec<u32> {
     }
 }
 
+// One process's /proc/PID/stat, None once it is gone.
+pub(super) fn stat(pid: u32) -> Option<Stat> {
+    parse_stat(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+}
+
 fn processes() -> HashMap<u32, Stat> {
     let Ok(dir) = fs::read_dir("/proc") else {
         return HashMap::new();

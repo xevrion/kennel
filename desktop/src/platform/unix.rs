@@ -308,6 +308,47 @@ mod tests {
         assert_eq!(code.recv_timeout(Duration::from_secs(10)), Ok(7));
     }
 
+    // An interactive sh in a terminal of its own runs `sleep 30`, which gets
+    // the terminal while it runs, and gives it back at ctrl+c.
+    #[test]
+    fn a_shell_tab_names_the_command_that_has_its_terminal() {
+        use std::io::{Read, Write};
+        let home = tempfile::tempdir().unwrap();
+        let pty = native_pty_system().openpty(PtySize::default()).unwrap();
+        let mut command = CommandBuilder::new("sh");
+        command.arg("-i");
+        command.env("HOME", home.path());
+        command.env("ENV", "");
+        command.env_remove("BASH_ENV");
+        let mut child = pty.slave.spawn_command(command).unwrap();
+        let pid = child.process_id().unwrap();
+        let mut reader = pty.master.try_clone_reader().unwrap();
+        thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while reader.read(&mut buf).is_ok_and(|n| n > 0) {}
+        });
+        let mut writer = pty.master.take_writer().unwrap();
+        let foreground = super::super::process::foreground;
+        let until = |want: &dyn Fn(&Option<Vec<String>>) -> bool| {
+            let end = Instant::now() + Duration::from_secs(10);
+            loop {
+                let read = foreground(pid);
+                if want(&read) || Instant::now() > end {
+                    return read;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+        };
+        assert_eq!(until(&|read| read.is_none()), None);
+        writer.write_all(b"sleep 30\n").unwrap();
+        let running = until(&|read| read.is_some());
+        assert_eq!(running, Some(vec!["sleep".to_string(), "30".to_string()]));
+        writer.write_all(b"\x03").unwrap();
+        assert_eq!(until(&|read| read.is_none()), None);
+        writer.write_all(b"exit\n").unwrap();
+        let _ = child.wait();
+    }
+
     #[test]
     fn a_socket_is_private_only_in_a_folder_closed_to_others() {
         use std::os::unix::fs::PermissionsExt;
