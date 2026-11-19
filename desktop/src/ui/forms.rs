@@ -18,7 +18,7 @@ use crate::{keys, platform};
 // Adding your own agent from the settings page: tab moves between the
 // fields, enter adds it, esc goes back to the settings.
 pub struct AgentForm {
-    // Name, command, resume command, mark.
+    // Name, command, resume command, icon (Agent::mark).
     pub fields: [Entity<InputState>; 4],
     error: Option<String>,
 }
@@ -28,9 +28,15 @@ const FIELDS: [(&str, &str); 4] = [
     ("Name", "my-agent"),
     ("Command", "my-agent --flag"),
     ("Resume command", "my-agent --continue"),
-    ("Mark", "bot, cpu, star, terminal, globe, or a character"),
+    (
+        "Icon",
+        "bot, cpu, star, terminal, globe, or up to two characters",
+    ),
 ];
 const REQUIRED: usize = 2;
+// What the resume command is for, said to the person filling it in.
+const AGENT_NOTE: &str = "Waking a tab runs the resume command in its folder, so give one that \
+     continues the latest session there. Left empty, waking starts the agent afresh.";
 // Saving an account name on a folder whose variables send neither agent
 // anywhere else.
 const ACCOUNT_NEEDS_VARIABLE: &str =
@@ -310,30 +316,26 @@ impl Workspace {
         for (i, field) in fields.enumerate() {
             column = column.child(field.when(i > 0, |el| el.mt(px(S16))));
         }
-        let body = dialog_body(
-            "Add your own agent",
-            Some("kennel can't learn its session ids, so the resume command should pick up the latest session in the folder."),
-            &t,
-        )
-        .child(column)
-        .children(form.error.clone().map(|err| field_error(err, &t)))
-        .child(
-            dialog_footer()
-                .child(
-                    key_button("agent-cancel", "Back", "esc", Kind::Ghost, &t).on_click(
-                        cx.listener(|this, _, window, cx| this.open_settings(window, cx)),
+        let body = dialog_body("Add your own agent", Some(AGENT_NOTE), &t)
+            .child(column)
+            .children(form.error.clone().map(|err| field_error(err, &t)))
+            .child(
+                dialog_footer()
+                    .child(
+                        key_button("agent-cancel", "Back", "esc", Kind::Ghost, &t).on_click(
+                            cx.listener(|this, _, window, cx| this.open_settings(window, cx)),
+                        ),
+                    )
+                    .child(
+                        key_button("agent-add", "Add agent", "enter", Kind::Primary, &t).on_click(
+                            cx.listener(|this, _, window, cx| {
+                                if let Some(Overlay::Agent(form)) = this.overlay.take() {
+                                    this.submit_agent(form, window, cx);
+                                }
+                            }),
+                        ),
                     ),
-                )
-                .child(
-                    key_button("agent-add", "Add agent", "enter", Kind::Primary, &t).on_click(
-                        cx.listener(|this, _, window, cx| {
-                            if let Some(Overlay::Agent(form)) = this.overlay.take() {
-                                this.submit_agent(form, window, cx);
-                            }
-                        }),
-                    ),
-                ),
-        );
+            );
         body.into_any_element()
     }
 

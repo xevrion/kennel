@@ -242,7 +242,7 @@ pub fn check(agent: Agent, others: &[Agent]) -> Result<Agent, &'static str> {
         && !ICONS.contains(&mark.as_str())
         && mark.chars().count() > 2
     {
-        return Err("The mark is bot, cpu, star, terminal, globe or up to two characters");
+        return Err("The icon is bot, cpu, star, terminal, globe or up to two characters");
     }
     if command_with_id.is_some() != resume_with_id.is_some() {
         return Err("Starting and resuming by id go together: give both or neither");
@@ -542,7 +542,11 @@ mod tests {
         let marked = |mark| check(Agent::new("oc", "x", None, Some(mark)), &[]);
         assert!(marked("cpu").is_ok());
         assert!(marked("π").is_ok());
-        assert!(marked("abc").is_err());
+        // The form calls it an icon, and so does what it says back.
+        assert_eq!(
+            marked("abc"),
+            Err("The icon is bot, cpu, star, terminal, globe or up to two characters")
+        );
     }
 
     #[test]
