@@ -4352,8 +4352,7 @@ impl Kennel {
     }
 
     // Two to four tabs of the workspace on screen in a fresh layout, the
-    // first with the keys. Only the KENNEL_DEMO steps and tests ask for it.
-    #[cfg(any(test, debug_assertions))]
+    // first with the keys: a race's lanes, side by side (ui/race.rs).
     pub fn side_by_side(&mut self, picked: &[usize]) -> bool {
         let before = self.active;
         let shown = self.world().side_by_side(picked);
