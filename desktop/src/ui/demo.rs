@@ -282,6 +282,22 @@ impl Workspace {
                     self.kennel.toggle_folder(&id);
                 }
             }
+            // unfold=N folds folder N at once and unfolds it a moment later,
+            // as a click would, so with KENNEL_SLOW and wait= a screenshot
+            // catches its tabs coming out from under the header.
+            "unfold" => {
+                if let Some(id) = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|i| self.kennel.folders.get(i))
+                    .map(|f| f.id.clone())
+                {
+                    if !self.kennel.folder(&id).is_some_and(|f| f.collapsed) {
+                        self.kennel.toggle_folder(&id);
+                    }
+                    self.demo_steps(&format!("wait=0.5,collapse={arg}"), window, cx);
+                }
+            }
             "delete-folder" => {
                 if let Some(id) = arg
                     .parse::<usize>()

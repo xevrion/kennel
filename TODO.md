@@ -1000,8 +1000,6 @@ commit once it lands and is tried on a real screen.
       answered, from the tab or from the inbox, notifies. The past-the-cap counts
       ("3 of the newest 1145 sessions said it") are tested only on generated sessions.
       Linux and Windows still need `scripts/check.sh --all` for these changes.
-- [ ] Unfolding a folder: its tabs start stacked under the header for a
-      moment. Clip them below the header if it bothers.
 - [x] **Drag a folder anywhere in the sidebar** (M, bug, 37df588): dropping a folder
       between tabs that aren't in a folder doesn't work properly; today folders
       only reorder among themselves (`folder_drop`, `move_folder`), and loose
@@ -1732,6 +1730,15 @@ Kept from the original PRD, so new ideas stay small:
 
 ## Done
 
+- [x] **Unfolding a folder clips its tabs below the header**: they started
+      stacked under the header for a moment, showing through it. Each row coming
+      out from under a header now remembers that header and is cut off at its
+      drawn bottom until it rests (`Flip::clip`, `motion::cut`), so it slides out
+      of it, nested folders and a header that glides included. Calm and reduced
+      motion snap, as before. Unit tests in `ui/motion.rs`; `KENNEL_DEMO=unfold=N`
+      folds folder N and unfolds it half a second later for a mid-motion
+      screenshot with `KENNEL_SLOW`. Still needs a look on the real screen, at
+      normal speed and slowed, with a nested folder.
 - [x] **A codex test that aged out** (2026-11-19): two app tests wrote
       their codex rollouts into a fixed `sessions/2026/11/16` folder, and
       kennel only looks for a tab's rollout in the last few days' folders,
