@@ -785,6 +785,21 @@ const HEARING: Hearing = Hearing {
     tabs_wait: TABS_WAIT,
 };
 
+// How long a caller waits on the running kennel. Tests stretch these too,
+// so a loaded machine can't make a kennel that did answer look silent.
+#[derive(Clone, Copy)]
+struct Calling {
+    // To take the request, and to answer most of them.
+    wait: Duration,
+    // To answer what the window side decides (see QUIT_ANSWER_WAIT).
+    answer_wait: Duration,
+}
+
+const CALLING: Calling = Calling {
+    wait: WAIT,
+    answer_wait: QUIT_ANSWER_WAIT,
+};
+
 // Only the instance holding the lock listens, so whatever is already there
 // is dead. None when it cannot listen: the app still runs, and a second
 // launch falls back to the "already running" window.
@@ -1004,10 +1019,14 @@ fn send_events(mut stream: Stream, board: &Board) {
 // The running kennel's tabs, from `tabs`. Err says why there are none:
 // nobody listening, a kennel that refused, or one that said nothing.
 pub fn tabs(dir: &Path) -> Result<Vec<api::Tab>, Answer> {
+    tabs_calling(dir, CALLING)
+}
+
+fn tabs_calling(dir: &Path, calling: Calling) -> Result<Vec<api::Tab>, Answer> {
     let mut stream = ipc::connect(&ipc::address(dir)).ok_or(Answer::Nobody)?;
-    let _ = stream.set_write_timeout(Some(WAIT));
+    let _ = stream.set_write_timeout(Some(calling.wait));
     stream.write_all(TABS).map_err(|_| Answer::Silent)?;
-    let line = read_line_up_to(&stream, WAIT, LONGEST_TABS);
+    let line = read_line_up_to(&stream, calling.wait, LONGEST_TABS);
     if let Some(json) = line.strip_prefix(ANSWER_TABS) {
         return serde_json::from_slice(json).map_err(|_| Answer::Silent);
     }
@@ -1017,10 +1036,14 @@ pub fn tabs(dir: &Path) -> Result<Vec<api::Tab>, Answer> {
 // The lines `events` comes in, once kennel has said yes. One reader reads
 // the yes and what follows, since the first event can arrive with it.
 pub fn events(dir: &Path) -> Result<BufReader<Stream>, Answer> {
+    events_calling(dir, CALLING)
+}
+
+fn events_calling(dir: &Path, calling: Calling) -> Result<BufReader<Stream>, Answer> {
     let mut stream = ipc::connect(&ipc::address(dir)).ok_or(Answer::Nobody)?;
-    let _ = stream.set_write_timeout(Some(WAIT));
+    let _ = stream.set_write_timeout(Some(calling.wait));
     stream.write_all(EVENTS).map_err(|_| Answer::Silent)?;
-    let _ = stream.set_read_timeout(Some(WAIT));
+    let _ = stream.set_read_timeout(Some(calling.wait));
     let mut reader = BufReader::new(stream);
     let mut line = Vec::new();
     let _ = (&mut reader).take(LONGEST).read_until(b'\n', &mut line);
@@ -1057,19 +1080,22 @@ pub fn report(socket: &Path, token: &str, report: &Report) {
 
 // Asks the running kennel, if there is one, and says what it answered.
 pub fn ring(dir: &Path, what: &Ring) -> Answer {
+    ring_calling(dir, what, CALLING)
+}
+
+fn ring_calling(dir: &Path, what: &Ring, calling: Calling) -> Answer {
     let Some(mut stream) = ipc::connect(&ipc::address(dir)) else {
         return Answer::Nobody;
     };
-    let _ = stream.set_write_timeout(Some(WAIT));
+    let _ = stream.set_write_timeout(Some(calling.wait));
     if stream.write_all(&encode(what)).is_err() {
         return Answer::Silent;
     }
-    let line = match what {
-        Ring::Quit(_) | Ring::Open(_) | Ring::Session(_) => {
-            read_line_within(&stream, QUIT_ANSWER_WAIT)
-        }
-        _ => read_line(&stream),
+    let wait = match what {
+        Ring::Quit(_) | Ring::Open(_) | Ring::Session(_) => calling.answer_wait,
+        _ => calling.wait,
     };
+    let line = read_line_within(&stream, wait);
     if line == ANSWER {
         return Answer::Done;
     }
@@ -1306,11 +1332,6 @@ fn parse_session(fields: &[u8]) -> Result<Resume, String> {
     })
 }
 
-// One line, or nothing if the other side is silent for WAIT.
-fn read_line(stream: &Stream) -> Vec<u8> {
-    read_line_within(stream, WAIT)
-}
-
 // One line, or nothing if the other side is silent for `wait`.
 fn read_line_within(stream: &Stream, wait: Duration) -> Vec<u8> {
     read_line_up_to(stream, wait, LONGEST)
@@ -1352,6 +1373,30 @@ mod tests {
     // A doorbell that hears everyone as you.
     fn heard(dir: &Path) -> Option<Doorbell> {
         listen_as(dir, YOU)
+    }
+
+    // The callers here wait LONG for their answer too, so one a loaded
+    // machine was slow to answer is not taken for a kennel that said
+    // nothing. These stand in for the real ones in every test below.
+    const PATIENT: Calling = Calling {
+        wait: LONG,
+        answer_wait: LONG,
+    };
+
+    fn ring(dir: &Path, what: &Ring) -> Answer {
+        ring_calling(dir, what, PATIENT)
+    }
+
+    fn tabs(dir: &Path) -> Result<Vec<api::Tab>, Answer> {
+        tabs_calling(dir, PATIENT)
+    }
+
+    fn events(dir: &Path) -> Result<BufReader<Stream>, Answer> {
+        events_calling(dir, PATIENT)
+    }
+
+    fn read_line(stream: &Stream) -> Vec<u8> {
+        read_line_within(stream, LONG)
     }
 
     fn open(dir: &Path) -> Open {
@@ -1984,7 +2029,7 @@ mod tests {
         assert_eq!(bell.board.listeners(), 0);
         // What was sent before is still there to read, and then the end.
         let mut rest = Vec::new();
-        let _ = slow.get_ref().set_read_timeout(Some(EVENT_WAIT * 4));
+        let _ = slow.get_ref().set_read_timeout(Some(LONG));
         let mut slow = slow;
         assert!(
             slow.read_to_end(&mut rest).is_ok(),
@@ -2143,7 +2188,9 @@ mod tests {
                 slow
             })
             .collect();
-        // Heard in the order they came, and none of them lets go for LONG.
+        // Taken in the order they came, each turn handed out before the
+        // next caller is, and none of them lets go for LONG: the next caller
+        // is turned away however long the machine takes to say so.
         assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Refused(BUSY.into()));
         drop(slow);
         assert!(until(|| tabs(tmp.path()) == Ok(all.clone())));
