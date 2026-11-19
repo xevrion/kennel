@@ -170,6 +170,7 @@ pub struct Ticket {
 impl Ticket {
     // A place in no queue, for the KENNEL_DEMO step that shows the
     // waiting pane without a copy (ui/demo.rs), and for tests.
+    #[cfg(any(test, debug_assertions))]
     pub fn detached() -> Ticket {
         Ticket {
             tab: 0,

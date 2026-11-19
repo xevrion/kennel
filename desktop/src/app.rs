@@ -4180,7 +4180,8 @@ impl Kennel {
     }
 
     // Two to four tabs of the workspace on screen in a fresh layout, the
-    // first with the keys.
+    // first with the keys. Only the KENNEL_DEMO steps and tests ask for it.
+    #[cfg(any(test, debug_assertions))]
     pub fn side_by_side(&mut self, picked: &[usize]) -> bool {
         let before = self.active;
         let shown = self.world().side_by_side(picked);
@@ -4261,7 +4262,9 @@ impl Kennel {
         spaces::neighbor(self.columns(), self.focused_place(), side)
     }
 
-    // The keys go to the tab in that pane.
+    // The keys go to the tab in that pane. Only the KENNEL_DEMO steps and
+    // tests ask for it.
+    #[cfg(any(test, debug_assertions))]
     pub fn focus_place(&mut self, place: usize) -> bool {
         match self.shown().and_then(|l| l.shown.get(place).copied()) {
             Some(index) => self.focus(index),
