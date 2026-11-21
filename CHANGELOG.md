@@ -700,12 +700,14 @@ The first release. Everything below is new.
   beside it staying where they are, and snaps there with reduce motion on.
 - Buttons, fields, segments, chips and badges are pills, and buttons come in four heights
   (20, 24, 28 and 32 px): 28 in dialogs, popovers and forms, 24 in the sidebar, the pane's
-  header and chips, 32 on the pane's cards. Their labels are 12 px medium. A secondary button
+  header and chips, 32 on the pane's cards. Their labels are medium weight, 12 px, and 13 px
+  on the cards. A secondary button
   is raised off the surface by a ring of light instead of a drawn border, a quiet button's
   label lifts to the full text color under the pointer, and a danger button stays soft under
   the pointer, a step deeper, instead of turning solid. Icon buttons are round, with a 12 px
   icon that lights with their face. The arrow stays the arrow over buttons, icon buttons,
-  switches, segments, chips, badges and checkboxes, as over the system's own, and pressing one
+  switches, chips, badges, checkboxes and the segmented choices in Settings and the library,
+  as over the system's own, and pressing one
   draws no flash of its own: what it does shows. A button or switch that can't be used now,
   like "Nothing to clear" or "Clearing…" while undo's copies are deleted, is drawn at half
   strength and doesn't change under the pointer, and the tooltips in the library and "who

@@ -14,8 +14,8 @@ use super::style::{
     H_ACCENT_BAR, H_BADGE, H_CTRL_LG, H_CTRL_MD, H_CTRL_SM, H_CTRL_XS, H_FIELD_TOGGLE,
     H_FOOTER_ACTIONS, H_ICON_BUTTON, H_INPUT, H_INPUT_INNER, H_KEYCAP, H_SEARCH, H_SECTION,
     H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_SM, ICON_XS, R_AREA, R_BAR, R_CHECK,
-    R_KEYCAP, R_LG, R_POPOVER, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12, S16, SWITCH_H,
-    SWITCH_KNOB, SWITCH_W, Type, TypeExt, W_ACCENT_BAR, W_EMPTY_LINE, design, hairline,
+    R_KEYCAP, R_LG, R_PILL, R_POPOVER, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12, S16,
+    SWITCH_H, SWITCH_KNOB, SWITCH_W, Type, TypeExt, W_ACCENT_BAR, W_EMPTY_LINE, design, hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::theme::{self, Elevation, Tokens};
@@ -844,7 +844,7 @@ pub fn accent_bar(row_height: f32, t: &Tokens) -> Div {
 
 // The keyboard focus ring drawn over an element with corners of `radius`
 // (R_PILL round a button): 2 px hugging its edge, with no gap, as ring()
-// draws it.
+// draws it round an unfilled face. Round a filled button, button_ring.
 pub fn focus_ring(radius: f32, t: &Tokens) -> Div {
     focus_ring_at(radius, S2, t.focus_ring)
 }
@@ -862,6 +862,29 @@ pub fn focus_ring_at(radius: f32, gap: f32, color: Hsla) -> Div {
         .rounded(px(radius + gap))
         .border_2()
         .border_color(color)
+}
+
+// The keys' ring for a button that is drawn separately from it, as confirm's
+// answers and the key changer's reset are: the same ring keyable() gives a
+// button, so a filled face (Primary, or Danger made solid by `focused`) gets
+// a 1 px line in its label's color between it and the ring, which would
+// otherwise run into a fill of the same accent.
+pub fn button_ring(kind: Kind, focused: bool, t: &Tokens) -> Div {
+    let solid = kind == Kind::Danger && focused;
+    let face = face(kind, solid, t);
+    if kind != Kind::Primary && !solid {
+        return focus_ring(R_PILL, t);
+    }
+    // An absolute child sits inside its parent's border, so the line hugs
+    // the face and the ring sits 1 px out from it, as ring()'s shadows do.
+    focus_ring_at(R_PILL, S2 + 1., t.focus_ring).child(
+        div()
+            .absolute()
+            .inset_0()
+            .rounded_full()
+            .border_1()
+            .border_color(face.text),
+    )
 }
 
 // A round button with only an icon: a small step's 24 px face and 12 px

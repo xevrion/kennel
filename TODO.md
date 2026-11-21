@@ -856,7 +856,9 @@ commit once it lands and is tried on a real screen.
       focus ring (no glow; `focus_glow` is gone, the tab rename field moved
       to `field_shadow`), `area_frame` for multi-line ones. The focus ring
       is 2 px with no gap (a 1 px line in the text color first round a
-      filled accent control); icon buttons draw it inside their 28 hit area
+      filled accent control, `button_ring` for the confirm answers and the
+      key changer's reset, which draw it as a child); the accent swatch
+      keeps its 4 px gap; icon buttons draw it inside their 28 hit area
       round the 24 round face. Segments, the stepper and the run choice
       sit in `track_well` on `track` with a `knob` + `Elevation::Inset`
       thumb; `SLIDE` is now `KNOB` (0.16). Switch 28x16, knob 12 with the
@@ -865,13 +867,15 @@ commit once it lands and is tried on a real screen.
       `Type::Label`; chips 24 pills, raised. Popovers radius 8. Look at:
       `settings` (every page: segments, switches, stepper, chips, fields,
       buttons), `new-tab` (run choice, race and worktree switch tooltips),
-      `quit` / a confirm (Md buttons, the solid strong answer, the ring),
+      `quit` / a confirm (Md buttons, the solid strong answer, the ring
+      with its line on both answers), the accent swatches' ring,
       the sleeping tab card (large buttons), the sidebar and pane header
       icon buttons (12 px icons in round faces), a tooltip's caps on a Mac
       (`⇧` `⌘` `T`), and kennel black and a light theme for the field
       edge. Left for other packages: `.cursor_pointer()` and `.active(`
       outside controls.rs (rows, menu lines and hand-rolled controls in
-      about 25 files: race's lane picker, the workspaces switcher, usage,
+      about 25 files: the new tab dialog's run choice cells, which still
+      draw a keycap in "More agents", race's lane picker, the workspaces switcher, usage,
       who wrote this and the rest), `controls::row`, footer `hint()`s,
       and the wells still on `bg_inset` (glance, quick look, cards' log,
       pick up, confirm's quote, spots, workspaces, race).

@@ -2384,7 +2384,9 @@ impl Workspace {
         // The chosen swatch's ring; under the pointer, the others show it
         // faintly, so a click's result shows before it, and pressed, whole.
         let ring = |group: &'static str, on: bool| {
-            let ring = focus_ring(SWATCH / 2., t).id("ring");
+            // Its old 4 px gap: hugging the swatch, the accent ring would run into
+            // the chosen swatch's own accent fill.
+            let ring = focus_ring_at(SWATCH / 2., S4, t.focus_ring).id("ring");
             if on {
                 ring
             } else {

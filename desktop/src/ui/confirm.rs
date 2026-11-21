@@ -6,11 +6,11 @@ use kennel::paths::{folder_name, tilde};
 use kennel::sessions::LIVE;
 use kennel::text::fit;
 
-use super::controls::{Kind, Size, focus_ring, key_button_off, key_button_with, tooltip};
+use super::controls::{Kind, Size, button_ring, key_button_off, key_button_with, tooltip};
 use super::forms::{dialog_body, dialog_footer, prose};
 use super::marks::Shape;
 use super::style::px;
-use super::style::{H_QUOTED, R_PILL, R_SM, S6, S8, Type, TypeExt};
+use super::style::{H_QUOTED, R_SM, S6, S8, Type, TypeExt};
 use super::theme;
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Kennel, Tab};
@@ -540,7 +540,7 @@ impl Workspace {
         let no = key_button_with("confirm-no", copy.no, "n", faces.no, Size::Md, false, &t)
             .tab_stop(false)
             .when(faces.ring == Some(false), |el| {
-                el.child(focus_ring(R_PILL, &t))
+                el.child(button_ring(faces.no, false, &t))
             })
             .on_click(cx.listener(|this, _, window, cx| this.choose(false, window, cx)));
         // Held, yes is drawn off, saying why, and one frame is asked for
@@ -577,7 +577,7 @@ impl Workspace {
         let yes = yes
             .tab_stop(false)
             .when(faces.ring == Some(true), |el| {
-                el.child(focus_ring(R_PILL, &t))
+                el.child(button_ring(Kind::Danger, faces.yes_strong, &t))
             })
             .on_click(cx.listener(|this, _, window, cx| this.choose(true, window, cx)));
         // Every line as written, blank ones too, scrolled when long, with
