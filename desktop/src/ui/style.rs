@@ -354,6 +354,13 @@ pub fn set_sans(family: SharedString) {
     let _ = SANS.set(family);
 }
 
+// That family, for text shaped by hand outside an element's style, like
+// the terminal's scroll badge. None before theme::init, where gpui's own
+// default stands in.
+pub fn sans() -> Option<SharedString> {
+    SANS.get().cloned()
+}
+
 pub trait TypeExt: Styled + Sized {
     // Family, size, line height and weight for a role; not color.
     fn typ(self, role: Type) -> Self {

@@ -511,7 +511,7 @@ impl TerminalView {
                     .w(px(COUNTER))
                     .pr(px(S8))
                     .text_right()
-                    .typ(Type::Mono)
+                    .typ(Type::Caption)
                     .text_color(count_color)
                     .child(count),
             )
@@ -682,8 +682,11 @@ mod tests {
         FIND_LIMIT, Hit, Line, Match, Point, SHAKE, SHAKE_PX, bad_label, count, hits, moved_since,
         nearest, pushed, shake_offset, step,
     };
+    use crate::ui::style::small_width;
     use alacritty_terminal::index::Column;
-    use kennel::term::{Colors, FindMode, Rgb, SCROLLBACK, Screen, find_query_as, search_query};
+    use kennel::term::{
+        BadPattern, Colors, FindMode, Rgb, SCROLLBACK, Screen, find_query_as, search_query,
+    };
 
     // Prints a dev server's errors after `before` lines of requests, picks
     // the oldest error as search inside would, prints four more requests,
@@ -834,8 +837,15 @@ mod tests {
         assert_eq!(FIND_LIMIT, 1_000);
         assert_eq!(count(Some(FIND_LIMIT - 1), FIND_LIMIT), "1 of 1,000+");
         assert_eq!(count(Some(0), FIND_LIMIT), "1,000 of 1,000+");
-        // The longest count fits the counter's width, in 12 px mono.
-        assert!(count(Some(0), FIND_LIMIT).chars().count() as f32 * 7.3 + 8. <= super::COUNTER);
+        // The longest count fits the counter's width, in the 11 px caption.
+        assert!(small_width(&count(Some(0), FIND_LIMIT)) + 8. <= super::COUNTER);
+        // And so does what it says when the query can't be searched for.
+        for regex in [false, true] {
+            let mode = FindMode { case: false, regex };
+            for bad in [BadPattern::Invalid, BadPattern::TooComplex] {
+                assert!(small_width(bad_label(bad, mode)) + 8. <= super::COUNTER);
+            }
+        }
     }
 
     #[test]

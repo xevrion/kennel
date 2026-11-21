@@ -2179,7 +2179,7 @@ fn set_section(offer: &SetOffer, t: &Tokens, cx: &mut Context<Workspace>) -> Div
         .child(
             div()
                 .flex_none()
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_muted)
                 .child(offer.tabs.clone()),
         )

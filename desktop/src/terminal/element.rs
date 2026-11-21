@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
@@ -10,6 +11,7 @@ use super::blocks;
 use super::find::Hit;
 use super::layout::{self, BgRect, BlockCell, CursorLayout, Segment};
 use super::metrics::{Geometry, PAD_X, PAD_Y};
+use crate::ui::style;
 use crate::ui::style::px;
 use crate::ui::style::{H_KEYCAP, R_PANE, S2, S6, S12, Type, hairline};
 use crate::ui::theme;
@@ -470,12 +472,18 @@ fn badge(
     } else {
         format!("{scrolled} lines up")
     };
-    let (font_size, _, weight) = Type::MonoSmall.metrics();
+    // In the interface's caption, figures of one width, like every other
+    // count kennel shows; the grid's font stands in only before startup
+    // picked the sans.
+    let (font_size, _, weight) = Type::Caption.metrics();
     let run = TextRun {
         len: label.len(),
         font: Font {
+            family: style::sans().unwrap_or_else(|| font.family.clone()),
+            features: FontFeatures(Arc::new(vec![("tnum".into(), 1)])),
+            fallbacks: None,
             weight,
-            ..font.clone()
+            style: FontStyle::Normal,
         },
         color: tokens.text_secondary,
         background_color: None,
