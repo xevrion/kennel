@@ -161,7 +161,7 @@ enum Item {
 const INLINE_FOLDERS: usize = 3;
 // The narrowest a menu is drawn, and a submenu, which holds shorter lines
 // (folder names, durations, accounts).
-const MENU_WIDTH: f32 = 224.;
+pub(super) const MENU_WIDTH: f32 = 224.;
 const SUB_WIDTH: f32 = 176.;
 // The widest they grow to fit their lines, which cut off past it: an
 // earlier session's title and age would otherwise run the submenu off the

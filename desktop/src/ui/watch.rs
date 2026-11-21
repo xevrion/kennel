@@ -7,18 +7,18 @@
 // whose program ends stops being watched.
 
 use gpui_kit::component::input::InputState;
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::text::fit;
 use kennel::watch::Watching;
 
 use super::controls::{
-    Kind, bare_input, button, icon, input_frame, key_button, switch_row, tooltip, tooltip_delay,
+    Kind, bare_input, button, icon, input_frame_failed, key_button, switch_row, tooltip,
+    tooltip_delay,
 };
-use super::forms::{dialog_body, dialog_footer, field_error, prose};
+use super::forms::{dialog_body, dialog_footer, field_error};
 use super::style::px;
-use super::style::{H_INPUT_INNER, ICON_SM, S8, S20, Type};
-use super::theme::{self, mono};
+use super::style::{H_INPUT_INNER, ICON_SM, S8, S16, Type};
+use super::theme;
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::WatchTab;
@@ -33,6 +33,9 @@ pub(super) const EYE_OFF: &str = "icons/eye-off.svg";
 pub(super) const WATCH_MARK: f32 = ICON_SM;
 
 const KEEP_LABEL: &str = "Keep watching after a match";
+const DESCRIPTION: &str = "kennel tells you when new output has this text. Case doesn't \
+                           matter, and * stands for anything on the same line. What you type \
+                           into the tab doesn't count.";
 
 pub struct WatchForm {
     pub tab: u64,
@@ -199,18 +202,14 @@ impl Workspace {
             .map_or(String::new(), |tab| fit(&tab.name(), 30));
         let focused = form.input.focus_handle(cx).is_focused(window);
         let failed = form.error.is_some();
-        let field = input_frame(&t, focused && !failed)
-            .when(failed, |el| el.border_color(t.danger))
-            .font_family(mono())
-            .child(bare_input(
-                &form.input,
-                "Text to watch for",
-                Type::Body,
-                H_INPUT_INNER,
-            ));
-        let description = "kennel tells you when new output has this text. Case doesn't \
-                           matter, and * stands for anything on the same line. What you type \
-                           into the tab doesn't count.";
+        // What it prints is words to find in it, so they are in the
+        // interface's type, as the toast and the eye's tooltip say them.
+        let field = input_frame_failed(&t, focused, failed).child(bare_input(
+            &form.input,
+            "Text to watch for",
+            Type::Body,
+            H_INPUT_INNER,
+        ));
         // A switch row like the new tab dialog's, its fill past the
         // column's edges while the label lines up with the field.
         let toggle = switch_row(
@@ -230,6 +229,8 @@ impl Workspace {
                 cx.notify();
             }
         }));
+        // Stopping is no answer to the question the dialog asks, so it
+        // keeps to the left, away from the two that are.
         let stop = form.watched.then(|| {
             let id = form.tab;
             button("watch-stop", "Stop watching", Kind::Ghost, &t).on_click(cx.listener(
@@ -240,30 +241,39 @@ impl Workspace {
             ))
         });
         let yes = if form.watched { "Save" } else { "Watch" };
-        dialog_body(format!("Notify me when {name} prints…"), None, &t)
-            .child(prose(description, Type::Small, t.text_secondary, &t))
-            .child(div().mt(px(S20)).child(field))
-            .children(form.error.clone().map(|err| field_error(err, &t)))
-            .child(toggle)
+        let answers = dialog_footer()
+            .mt_0()
             .child(
-                dialog_footer()
-                    .children(stop)
-                    .child(
-                        key_button("watch-cancel", "Cancel", "esc", Kind::Ghost, &t).on_click(
-                            cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
-                        ),
-                    )
-                    .child(
-                        key_button("watch-save", yes, "enter", Kind::Primary, &t).on_click(
-                            cx.listener(|this, _, window, cx| {
-                                if let Some(Overlay::Watch(form)) = this.overlay.take() {
-                                    this.submit_watch(form, window, cx);
-                                }
-                            }),
-                        ),
-                    ),
+                key_button("watch-cancel", "Cancel", "esc", Kind::Ghost, &t)
+                    .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
             )
-            .into_any_element()
+            .child(
+                key_button("watch-save", yes, "enter", Kind::Primary, &t).on_click(cx.listener(
+                    |this, _, window, cx| {
+                        if let Some(Overlay::Watch(form)) = this.overlay.take() {
+                            this.submit_watch(form, window, cx);
+                        }
+                    },
+                )),
+            );
+        let footer = div()
+            .mt(px(S16))
+            .flex()
+            .items_center()
+            .gap(px(S8))
+            .children(stop)
+            .child(div().flex_1())
+            .child(answers);
+        dialog_body(
+            format!("Notify me when {name} prints…"),
+            Some(DESCRIPTION),
+            &t,
+        )
+        .child(div().mt(px(S16)).child(field))
+        .children(form.error.clone().map(|err| field_error(err, &t)))
+        .child(toggle)
+        .child(footer)
+        .into_any_element()
     }
 }
 

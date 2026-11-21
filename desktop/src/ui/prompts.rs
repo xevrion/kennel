@@ -12,14 +12,14 @@ use kennel::term::Activity;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Named, Size, bare_input, button_sized, icon_button, input_frame, key_button, switch_row,
-    tooltip, tooltip_delay,
+    Kind, Named, Size, bare_input, button_sized, icon_button, input_frame_failed, key_button,
+    switch_row, tooltip, tooltip_delay,
 };
-use super::forms::{dialog_body, dialog_footer, field_error, prose};
-use super::menu::Menu;
+use super::forms::{dialog_body, dialog_footer, field_error};
+use super::menu::{MENU_WIDTH, Menu};
 use super::settings::Section;
 use super::style::px;
-use super::style::{H_INPUT_INNER, H_SETTING_ROW, S8, S10, S20, Type, TypeExt};
+use super::style::{H_INPUT_INNER, H_PANE_HEADER, H_SETTING_ROW, S2, S8, S16, S24, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::SavedPrompts;
@@ -32,6 +32,8 @@ pub(super) const ICON: &str = "icons/message-square-text.svg";
 pub(super) const SENDS: &str = "+ enter";
 const SEND_LABEL: &str = "Press enter after it";
 pub(super) const ADD_LABEL: &str = "Add a prompt…";
+const DESCRIPTION: &str = "kennel types it into the tab as a paste would go. enter is yours \
+                           to press, unless it is set to go after it.";
 // The longest a prompt is in a toast or a button's name, in characters.
 const SAID_CHARS: usize = 40;
 const NAME_CHARS: usize = 24;
@@ -129,7 +131,9 @@ impl Workspace {
             return;
         }
         let at = window.viewport_size();
-        let fallback = point(at.width / 2. - px(110.), px(64.));
+        // Centered under the pane's header when the more button isn't
+        // drawn to hang it from.
+        let fallback = point(at.width / 2. - px(MENU_WIDTH / 2.), px(H_PANE_HEADER + S24));
         let menu = Menu::prompts(
             tab.id,
             self.prefs.prompts.clone(),
@@ -245,13 +249,23 @@ impl Workspace {
             .into_any_element()
     }
 
-    // Each saved prompt on one line, "+ enter" by one that is sent, with a
-    // button to change it and one to delete it.
+    // Each saved prompt on one line of the settings card, "+ enter" by one
+    // that is sent, with a button to change it and one to delete it, 2 px
+    // apart as icon buttons are in a header. With none saved, one line says
+    // so where the first would be.
     pub(super) fn prompt_rows(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
-        if self.prefs.prompts.is_empty() {
-            let none = div()
+        let line = || {
+            div()
+                .flex()
                 .flex_none()
-                .pb(px(S10))
+                .items_center()
+                .gap(px(S8))
+                .min_h(px(H_SETTING_ROW))
+                .border_t_1()
+                .border_color(t.divider)
+        };
+        if self.prefs.prompts.is_empty() {
+            let none = line()
                 .typ(Type::Small)
                 .text_color(t.text_muted)
                 .child("No saved prompts");
@@ -274,23 +288,15 @@ impl Workspace {
                     .tooltip(tooltip(delete, None))
                     .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, _, cx| this.delete_prompt(i, cx)));
-                div()
+                line()
                     .id(("prompt-row", i))
                     .named_group(said(&prompt.text))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(S10))
-                    .min_h(px(H_SETTING_ROW))
-                    .py(px(S10))
-                    .border_t_1()
-                    .border_color(t.divider)
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .typ(Type::Small)
+                            .typ(Type::Body)
                             .text_color(t.text_primary)
                             .child(one_line(&prompt.text)),
                     )
@@ -303,8 +309,17 @@ impl Workspace {
                                 .child(SENDS),
                         )
                     })
-                    .child(edit)
-                    .child(delete)
+                    // The hit areas' own margin keeps the trash's face in
+                    // line with the card's other controls.
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .mr(px(-S2))
+                            .child(edit)
+                            .child(delete),
+                    )
                     .into_any_element()
             })
             .collect()
@@ -327,11 +342,12 @@ impl Workspace {
         };
         let focused = form.input.focus_handle(cx).is_focused(window);
         let failed = form.error.is_some();
-        let field = input_frame(&t, focused && !failed)
-            .when(failed, |el| el.border_color(t.danger))
-            .child(bare_input(&form.input, "Prompt", Type::Body, H_INPUT_INNER));
-        let description = "kennel types it into the tab as a paste would go. Enter is yours \
-                           to press, unless it is set to go after it.";
+        let field = input_frame_failed(&t, focused, failed).child(bare_input(
+            &form.input,
+            "Prompt",
+            Type::Body,
+            H_INPUT_INNER,
+        ));
         // A switch row like the new tab dialog's, its fill past the
         // column's edges while the label lines up with the field.
         let toggle = switch_row(
@@ -355,9 +371,8 @@ impl Workspace {
             Some(_) => "Edit saved prompt",
             None => "Add a saved prompt",
         };
-        dialog_body(title, None, &t)
-            .child(prose(description, Type::Small, t.text_secondary, &t))
-            .child(div().mt(px(S20)).child(field))
+        dialog_body(title, Some(DESCRIPTION), &t)
+            .child(div().mt(px(S16)).child(field))
             .children(form.error.clone().map(|err| field_error(err, &t)))
             .child(toggle)
             .child(
@@ -501,6 +516,21 @@ mod tests {
         h.steps("send-prompt=1");
         let toasts = h.read(|this, _, _| this.toasts.texts().len());
         assert_eq!(toasts, 1);
+    }
+
+    // Enter on a blank prompt keeps the dialog up with why under the field,
+    // drawn with the field's red ring, and the list as it was.
+    #[test]
+    fn a_blank_prompt_says_why_and_the_dialog_stays() {
+        let mut h = Headless::new();
+        h.steps("prompt-bad");
+        let error = h.read(|this, _, _| match &this.overlay {
+            Some(Overlay::Prompt(form)) => form.error.clone(),
+            _ => None,
+        });
+        assert!(error.is_some_and(|e| !e.is_empty()));
+        h.window.draw();
+        assert_eq!(prompts(&mut h), defaults());
     }
 
     #[test]

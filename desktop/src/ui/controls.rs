@@ -292,6 +292,19 @@ pub fn input_frame(t: &Tokens, focused: bool) -> Div {
         .text_color(t.text_primary)
 }
 
+// An input_frame round a value that won't do: a one-pixel ring in the
+// danger color takes the focus ring's place, in any window, since it says
+// what is wrong rather than where the keys are. The error line under the
+// field says why; nothing round the field moves.
+pub fn input_frame_failed(t: &Tokens, focused: bool, failed: bool) -> Div {
+    if !failed {
+        return input_frame(t, focused);
+    }
+    let mut layers = t.shadow(Elevation::Raised);
+    layers.push(spread(t.danger, 1., false));
+    input_frame(t, false).shadow(layers)
+}
+
 // An input_frame for text over more than one line (the composer, a brief):
 // as tall as its text, with corners a pill would cut off.
 pub fn area_frame(t: &Tokens, focused: bool) -> Div {

@@ -772,6 +772,11 @@ The first release. Everything below is new.
 - All keys no longer spells out `enter` and `esc` in its header, its lines are 28 px like a
   palette's rows, the mouse's lines read like the keys' lines, and the path to keys.json is in
   mono.
+- The saved prompt and watch dialogs set their explanation under the title like every other
+  dialog, a field that won't do gets a red ring in place of its red border, and "Stop
+  watching" keeps to the left, apart from "Cancel" and "Save". The text a watch waits for is
+  typed in the interface font. In Settings › Agents a saved prompt's edit and delete buttons
+  sit side by side at the end of its line, and "No saved prompts" has a line of its own.
 - The window dims the same behind every dialog, palette and sheet, behind the sidebar when it
   opens over a narrow window and behind quick look: more in dark themes, less in light ones.
   Menus, popovers, dialogs, the palettes, tooltips, toasts and a dragged tab have no drawn
