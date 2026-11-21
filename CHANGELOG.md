@@ -701,8 +701,8 @@ The first release. Everything below is new.
 - More of what you click answers a press: a switch changes shade under the pointer and
   stretches its knob while you press it, then the knob travels when you let go, its track
   taking the accent as it goes, and segments,
-  inbox, timeline and "who wrote this" rows, session cards, toast actions and their close
-  button, the search scope badges and the new tab dialog's worktree row all show a press, and
+  inbox, timeline and "who wrote this" rows, session cards, toast actions, the search scope
+  badges and the new tab dialog's worktree row all show a press, and
   a checkbox's border lights while the pointer is anywhere on its row. A button that can't be
   used now, like "Nothing to clear" or "Clearing…" while undo's copies are deleted, no longer
   changes under the pointer, and the tooltips in the library and "who wrote this" wait as
@@ -710,10 +710,32 @@ The first release. Everything below is new.
 - Icons keep one size for each kind of place: 14 px in buttons, rows and fields, 12 px for
   chevrons and beside small text, 16 px leading a header or a toast, and 24 px over an empty
   list, with more room before its title. A menu's submenu arrow is 12 px like every chevron.
-- Dialogs, palettes and sheets come in three widths: 480 px for dialogs, 640 px for the
+- Dialogs, palettes and sheets come in three widths: 448 px for dialogs (384 px for a question
+  with two answers, which sits a little higher), 640 px for the
   palettes and the inbox, and 960 px for help, settings, the library, undo's timeline and
   "Who wrote this?". Status rings and the ring on a row you jumped to are a whole number of
   screen pixels thick, so they look the same all the way round at any scale.
+- A menu's highlighted line is a solid fill in the theme's accent, or red on a line that closes
+  or deletes, with its words, icon, key and arrow in the color drawn on that fill, as the
+  system's own menus are. Its lines are 24 px tall on a Mac and 28 px elsewhere, in 12 px text
+  with 4 px corners, and a menu is 224 px wide at least (176 px for a submenu), growing up to
+  480 px for a long line. The pointer stays an arrow over a menu, and a line shows no press.
+- Dialogs, the palettes and settings no longer spell out keys in their footers: a button's key
+  shows in its tooltip, a menu shows each line's, and All keys lists every one, now with the
+  inbox's `s` and `r`, a race's `enter` and `k`, and `left` and `right` between images. A
+  palette's foot keeps its count and the actions it has no other place for, like what `tab`
+  flips the search to and the library, which are plain buttons with their key in the tooltip.
+  The quick switcher's "Needs you" count keeps `alt+u` in its tooltip.
+- Dialogs have 16 px round what they hold, a little less under their buttons. The palettes'
+  and sheets' top row is 44 px, and the palettes and the workspaces and accounts lists hang a
+  tenth of the way down the window. The workspaces list's foot says how many there are.
+- Settings lie on the sidebar's color, with each run of settings in a section on a raised card
+  with 8 px corners, a line between its rows inset from both sides. A row is 44 px at least,
+  with 24 px between its words and its control. The section list says where you are with its
+  fill alone, without the bar beside it.
+- A toast has 12 px corners and padding, and its close button sits inside its top right
+  corner, level with its first line, keeping its place while it is hidden, so showing it under
+  the pointer moves nothing.
 - The window dims the same behind every dialog, palette and sheet, behind the sidebar when it
   opens over a narrow window and behind quick look: more in dark themes, less in light ones.
   Menus, popovers, dialogs, the palettes, tooltips, toasts and a dragged tab have no drawn
@@ -801,10 +823,13 @@ The first release. Everything below is new.
   hovering a toast with an action shows its whole text. Mistakes in keys.json fit the two:
   every warning in one, then the first error, counting any others.
 - Tooltips are a small raised surface with an edge, like a menu, instead of a near-white block
-  in dark themes. Menus show each line's key as plain gray text at its right end, without a
-  box, in the line's own color while it is lit. An empty list's title is a little bolder, and
+  in dark themes, their words in the text color, starting below the pointer's arrow instead of
+  under it. They wait 800 ms before they show, then open at once on the next control you point
+  at while one is up or for 400 ms after it went, so running the pointer along a row of buttons
+  reads each in turn. Menus show each line's key as plain gray text at its right end, without
+  a box, in the line's own color while it is lit. An empty list's title is a little bolder, and
   its line wraps at a readable width; a palette's empty state has room for three lines.
-- Settings, All keys, the inbox and undo's timeline start with the same 48 px header: an
+- Settings, All keys, the inbox and undo's timeline start with the same 44 px header: an
   icon, then the title in one size. The settings title is smaller than before, and the keys
   sheet has an icon.
 - On Windows, a dialog's main button comes first in its footer, before Cancel, as in

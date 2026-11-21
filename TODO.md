@@ -839,6 +839,37 @@ commit once it lands and is tried on a real screen.
       callers, then drop the two aliases. The reference script that
       `tokens_match_the_reference_script` names needs the new planes in
       its text floors too.
+- [ ] **Native look, menus, dialogs, palettes, settings, toasts, tooltips
+      (ui-wp4)**: check on a real screen (unit tested only; no screenshot
+      was taken on this branch). Menus: a highlighted line is a solid
+      `accent` fill with `accent_fg` on everything (`danger` and
+      `danger_fg` on close and delete lines), lines `platform::window::
+      MENU_LINE` tall (24 on a Mac, 28 elsewhere), 12 px text, radius 4,
+      widths 224 / 176 growing to 480, no hand cursor, no pressed fill.
+      Dialogs: `W_DIALOG` 448, confirm `W_CONFIRM` 384, 16 px padding (12
+      under the buttons), footer 16 below the body. Palettes: `H_SEARCH`
+      44 (also every sheet header), `TOP_PALETTE` 0.10, footers keep the
+      count and `quiet_action`s only (picker's scope and library, the
+      library's scope); the keys that were only in footers went to All
+      keys (inbox `s`/`r`, race `enter`/`k`, images `left`/`right`).
+      Settings: pages on `bg_chrome`, runs of rows on `raised` cards
+      (radius 8, `edge` sides, dividers inset 12), rows 44 with a 24 gap,
+      no accent bar in the nav, foot actions as ghost buttons with the key
+      in the tooltip. Toasts: radius 12, padding 12, an 18 px close button
+      in a reserved top right slot. Tooltips: 800 ms, then 0 while one is
+      up or for 400 ms after (`controls::tooltip_delay`; one window redraw
+      when the warm spell ends), the box 18 px below the pointer's tip.
+      Look at `menu` and its arrow keys, `quit`, `new-tab`, `picker`,
+      `library`, `spaces`, `inbox`, `settings` (dark, light, kennel black),
+      `toast=...` with the pointer over it, and a row of sidebar buttons
+      for the warm tooltips. Judge: 24 px menu lines on a Mac against the
+      system's own; whether the 18 px drop clears the arrow on Windows and
+      GNOME cursors; the settings cards on kennel black (raised is 5% off
+      black) and on a white light theme. Not done here: group labels in
+      menus (no menu has groups that need one); anchoring a tooltip to its
+      control's bounds, which gpui-pre 0.3.9 can't (it places tooltips at
+      the pointer); instant menus and dialogs and focus rings (WP6); the
+      pane cards', composer's and peek's key hints (other packages).
 - [ ] Check the UI revamp on the real screen: motion feel on a real GPU,
       the real esc key in dialogs, toast hover, theme switching while a busy
       tab redraws.
