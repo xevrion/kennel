@@ -757,6 +757,15 @@ The first release. Everything below is new.
   with 8 px corners, a line between its rows inset from both sides. A row is 44 px at least,
   with 24 px between its words and its control. The section list marks where you are by
   lifting that row, with no bar beside it.
+- Settings › Accounts lines its accounts' buttons up down the card: a row with no "Use for
+  new tabs" (the account new tabs run on, which says so in a badge) or no remove button keeps
+  their places empty. "Open a tab" is a raised button, and so is "Add account…", at the end
+  of the card beside what it adds. Account folders found on this computer are rows of their
+  own, each with "Add", and "Add all" when there is more than one. The form to add or rename
+  an account picks Claude, Codex or Both with a segmented choice, and its main button waits
+  at half strength until the name can be an account's (a new one, when renaming); enter on a
+  name that won't do edges the field in red and says why under it. The welcome's card of
+  accounts found is raised off the pane like the welcome's other cards, with no border.
 - The account list of a workspace or folder marks the account in use with a check at the end
   of its row instead of bolder words and "In use", sets each account's folders in mono, and
   keeps "Add account…" and "Another account…" below a line, each with an icon, the second
