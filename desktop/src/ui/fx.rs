@@ -28,6 +28,17 @@ const STILL_ALPHA: f32 = 0.25;
 // How far the "new output" pill rises into place.
 const NEW_OUTPUT_RISE: f32 = 4.;
 
+// How long ago `at` was on the motion's clock: KENNEL_SLOW stretches the
+// halo and the jump ring as it does the springs.
+fn since(now: Instant, at: Instant) -> Duration {
+    now.saturating_duration_since(at).div_f32(slow())
+}
+
+fn slow() -> f32 {
+    static SLOW: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *SLOW.get_or_init(|| super::motion::slowed().unwrap_or(1.))
+}
+
 // Something that appears and goes: fades in while rising `rise` px into
 // place, fades out while sinking `drop` px. A negative rise comes down into
 // place from above, as a menu does. Interrupting either way turns it around
@@ -456,10 +467,10 @@ impl Fx {
             }
         }
         let halo = self.halo_for();
-        self.pulses.retain(|_, at| now.duration_since(*at) < halo);
+        self.pulses.retain(|_, at| since(now, *at) < halo);
         self.locate = self
             .locate
-            .filter(|(_, at)| !calm && now.duration_since(*at) < LOCATE);
+            .filter(|(_, at)| !calm && since(now, *at) < LOCATE);
         self.new_output.step(dt);
         for spring in self.ring.iter_mut().flatten() {
             spring.step_px(dt);
@@ -568,14 +579,17 @@ impl Fx {
         if !self.calm {
             return None;
         }
-        self.pulses.values().min().map(|at| *at + STILL_HALO)
+        self.pulses
+            .values()
+            .min()
+            .map(|at| *at + STILL_HALO.mul_f32(slow()))
     }
 
     // The halo's alpha on a tab's glyph now, None once it is over: two sine
     // beats, or a still halo under calm.
     pub fn halo(&self, tab: TabId, now: Instant) -> Option<f32> {
         let at = self.pulses.get(&tab)?;
-        let t = now.duration_since(*at);
+        let t = since(now, *at);
         if t >= self.halo_for() {
             return None;
         }
@@ -589,7 +603,7 @@ impl Fx {
     // The ring on the row the switcher jumped to: 1 fading to 0, eased out.
     pub fn located(&self, tab: TabId, now: Instant) -> Option<f32> {
         let (id, at) = self.locate?;
-        let t = now.duration_since(at).as_secs_f32() / LOCATE.as_secs_f32();
+        let t = since(now, at).as_secs_f32() / LOCATE.as_secs_f32();
         (id == tab && t < 1.).then(|| (1. - t).powi(3))
     }
 }
@@ -1029,6 +1043,55 @@ mod tests {
             let went = played(&mut fx, of, name);
             assert!(went < 0.3, "{name} {went}");
             assert!(!of(&mut fx).visible());
+        }
+    }
+
+    // Every spring outside the motion modules' tests takes its response
+    // from style.rs by name, so the app keeps one set of timings; and the
+    // surfaces that open in one frame (menus, popovers, dialogs, palettes,
+    // tooltips) hold no spring or presence at all.
+    #[test]
+    fn motion_takes_its_timings_from_style_and_menus_have_none() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut paths = Vec::new();
+        for dir in ["ui", "terminal"] {
+            for entry in std::fs::read_dir(src.join(dir)).unwrap() {
+                paths.push(entry.unwrap().path());
+            }
+        }
+        for path in paths {
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            if name == "spring.rs" || !name.ends_with(".rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let code = text.split("#[cfg(test)]").next().unwrap();
+            for call in ["Spring::new(", "set_response("] {
+                for (at, _) in code.match_indices(call) {
+                    let args = &code[at + call.len()..];
+                    let args = &args[..args.find(')').unwrap()];
+                    let response = args.split(',').rev().nth(1).unwrap_or(args).trim();
+                    // A name (OPEN, super::style::OPEN, a choice of two),
+                    // never a number written out.
+                    assert!(
+                        !response.contains(|c: char| c.is_ascii_digit()),
+                        "{name}: {call}{args}) names no timing from style.rs"
+                    );
+                }
+            }
+            if [
+                "menu.rs",
+                "overlay.rs",
+                "controls.rs",
+                "confirm.rs",
+                "picker.rs",
+            ]
+            .contains(&name.as_str())
+            {
+                for word in ["Spring", "Presence"] {
+                    assert!(!code.contains(word), "{name} moves with a {word}");
+                }
+            }
         }
     }
 }

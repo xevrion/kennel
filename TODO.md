@@ -1128,6 +1128,25 @@ commit once it lands and is tried on a real screen.
       switch's press stretch is the controls package's (ui-wp2), which
       already drops it. Judge whether a close that cuts at once reads as
       abrupt anywhere (the plan allows one 0.1 s fade at most).
+- [ ] **Motion pass (ui-motion2)**: check on a real screen (unit tested
+      only; no window was opened). Folding a folder slides its tabs and
+      inner folders back up under its header, clipped below it and fading,
+      while the rows below close up (`Flip::fold_away`,
+      `Workspace::render_folding_away`); unfolding mid-fold turns them back
+      from where they are. A drag's drop line glides from gap to gap at
+      `SLIDE` and shows up in place (`Motion::aim_line`). KENNEL_SLOW now
+      stretches the waiting halo and the switcher's jump ring as well, and
+      every spring names its timing from style.rs (`TICK` moved there; a
+      test in fx.rs checks it and that menus, overlays, controls, confirm
+      and the picker hold no spring). Look at, with `KENNEL_SLOW=10` and
+      without, in kennel's own theme and a light one: folding a folder of
+      several tabs and one holding an inner folder, near the list's top
+      and scrolled; folding then unfolding at once; a long drag of a tab
+      down a long list (the line should never trail the pointer) and into
+      a folder's tabs (the line's indent glides); whether a click on a row
+      while it slides away is noticed. Left as it was: the Elsewhere
+      group's rows still just ease in and go when it folds, since its
+      header is not one of the rows its glide knows.
 - [ ] **Native look, settings makeover (uis-settings)**: check on a real
       screen (unit and headless tested only; no window was opened). The
       section nav has an icon per section (`Section::icon`), rests in

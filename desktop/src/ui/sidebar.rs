@@ -600,7 +600,41 @@ impl Workspace {
                 }
             }
         }
+        // A folder that just folded takes its rows back under its header,
+        // the outermost one that folded, as they came out.
+        let closed: Vec<usize> = (0..k.folders.len())
+            .filter(|&f| k.folders[f].collapsed && !self.motion.shut.contains(&k.folders[f].id))
+            .collect();
+        if response.is_some() && !closed.is_empty() {
+            let header = |key: &Dragged| {
+                let (f, own) = match key {
+                    Dragged::Tab(id) => {
+                        let tab = &k.tabs[k.index_of(*id)?];
+                        let folder = tab.spec.folder.as_deref().filter(|_| !tab.spec.pinned)?;
+                        (k.folder_index(folder)?, true)
+                    }
+                    Dragged::Folder(id) => (k.folder_index(id)?, false),
+                };
+                folders::ancestry(&k.folders, f)
+                    .into_iter()
+                    .skip(usize::from(!own))
+                    .rev()
+                    .filter(|a| closed.contains(a))
+                    .find(|a| headers.contains(a))
+                    .map(|a| Dragged::Folder(k.folders[a].id.clone()))
+            };
+            self.motion.rows.fold_away(header);
+        }
         self.motion.rows.finish();
+        // The drop line of a drag, gliding from gap to gap.
+        let line = match self.drop_target(&rows).filter(|drop| self.drop_moves(drop)) {
+            Some(Drop::Tab { line, indent, .. } | Drop::Folder { line, indent, .. }) => {
+                Some((design(line), indent))
+            }
+            Some(Drop::Pinned { line, .. }) => Some((design(line), 0.)),
+            _ => None,
+        };
+        self.motion.aim_line(line, calm);
         self.motion
             .forget_folders(|id| id == elsewhere::CHEVRON || k.folder(id).is_some());
         self.motion.shut = k
@@ -1090,6 +1124,56 @@ impl Workspace {
             )
     }
 
+    // The rows of a folder that just folded, sliding up under its header
+    // (Flip::fold_away), clipped below it as they go. Under every row, so
+    // the rows closing up below pass over them.
+    fn render_folding_away(
+        &self,
+        window: Option<(Pixels, Pixels)>,
+        cx: &mut Context<Workspace>,
+    ) -> Vec<Div> {
+        let mut out = Vec::new();
+        for (key, top) in self.motion.rows.leaving() {
+            let (row, height) = match &key {
+                Dragged::Tab(id) => match self.kennel.index_of(*id) {
+                    Some(i) => (Row::Tab(i), self.row_height()),
+                    None => continue,
+                },
+                Dragged::Folder(id) => match self.kennel.folder_index(id) {
+                    Some(f) => (Row::Folder(f), FOLDER_ROW),
+                    None => continue,
+                },
+            };
+            let (offset, opacity) = self.motion.rows.at(&key);
+            let drawn = top + offset;
+            let cut = self
+                .motion
+                .rows
+                .clip(&key, FOLDER_ROW)
+                .map_or(0., |clip| motion::cut(drawn, height, clip));
+            let span = (px(drawn), px(drawn + height));
+            if cut >= height || window.is_some_and(|window| !overlaps(span, window)) {
+                continue;
+            }
+            let element = match row {
+                Row::Folder(f) => self.render_folder(f, false, cx),
+                Row::Tab(i) => self.render_row(i, cx),
+            };
+            out.push(
+                div()
+                    .absolute()
+                    .left(px(LIST_LEFT))
+                    .right(px(LIST_RIGHT))
+                    .top(px(drawn + cut))
+                    .h(px(height - cut))
+                    .overflow_hidden()
+                    .opacity(opacity)
+                    .child(div().flex().flex_col().mt(px(-cut)).child(element)),
+            );
+        }
+        out
+    }
+
     fn render_list(&self, cx: &mut Context<Workspace>) -> Stateful<Div> {
         let t = theme::tokens(cx).clone();
         let rows = self.rows();
@@ -1177,6 +1261,7 @@ impl Workspace {
                 Row::Tab(_) => tabs.push(row),
             }
         }
+        let going = self.render_folding_away(window, cx);
         let mut height = rows.last().map_or(px(LIST_PAD), Placed::bottom) + px(LIST_PAD);
         // Under the last row as it is drawn, so it moves along while the
         // rows glide.
@@ -1206,6 +1291,7 @@ impl Workspace {
             .relative()
             .w_full()
             .h(height)
+            .children(going)
             .children(tabs)
             .children(active)
             .children(headers)
