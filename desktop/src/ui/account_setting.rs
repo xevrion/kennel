@@ -820,7 +820,7 @@ impl Workspace {
                             div()
                                 .typ(Type::Body)
                                 .text_color(t.text_primary)
-                                .child("Another account"),
+                                .child("Add an account"),
                         )
                         .child(div().typ(Type::Prose).text_color(t.text_muted).child(
                             "A second Claude plan or Codex login, by name. You sign in inside its tab",
@@ -836,19 +836,30 @@ impl Workspace {
             .filter(|(was, _)| *was == text)
             .map(|(_, e)| e.clone());
         let added = crate::app::Kennel::account_folders(&text, form.claude, form.codex);
-        let line = match &form.renaming {
-            Some(row) => format!("A new name for {}", fit(&row.name, 24)),
-            None => added
+        // A name another account goes by already is said under the field
+        // before enter, so the button waiting on it never needs a guess.
+        let clash = match &form.renaming {
+            Some(row) => (text.trim() != row.name)
+                .then(|| self.kennel.rename_clash(row, &text))
+                .flatten()
+                .filter(|_| !text.trim().is_empty()),
+            None => added.as_ref().and_then(|a| self.kennel.account_clash(a)),
+        };
+        let line = match (&form.renaming, &clash) {
+            (_, Some(clash)) => clash.clone(),
+            (Some(row), None) => format!("A new name for {}", fit(&row.name, 24)),
+            (None, None) => added
                 .as_ref()
                 .map(folder_line)
                 .unwrap_or_else(|| "Type a name, like work or acme".into()),
         };
-        // Enter on a name that can't be one says why; the button waits
-        // for one that can.
-        let ready = match &form.renaming {
-            Some(row) => !text.trim().is_empty() && text.trim() != row.name,
-            None => added.is_some(),
-        };
+        // Enter on a name that can't be one says why in red; the button
+        // waits for one that can.
+        let ready = clash.is_none()
+            && match &form.renaming {
+                Some(row) => !text.trim().is_empty() && text.trim() != row.name,
+                None => added.is_some(),
+            };
         let title = if renaming {
             "Rename account"
         } else {

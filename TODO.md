@@ -931,7 +931,8 @@ commit once it lands and is tried on a real screen.
       and "Add account…" are Secondary, found folders are rows with "Add"
       and "Add all"; the form's agents are a `segmented` choice
       (`SlideKey::AccountAgents`), its submit is `button_off` until the
-      name works, an error edges the field in `danger`. The account list
+      name works (`account_clash` when adding, `rename_clash` when
+      renaming, said under the field as you type), an error edges the field in `danger`. The account list
       is `controls::row`s with a check in a reserved slot for the one in
       use, paths in mono, and the two "…" rows below a hairline. The tab's
       account submenu's "On X" line has a check and reads in
