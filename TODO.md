@@ -859,9 +859,13 @@ commit once it lands and is tried on a real screen.
       SF Pro Medium draws, so they never cut late); check it holds for
       Segoe UI and the Linux sans. Left to the packages that own them: the
       tab row's second line still mono apart from its memory figure and
-      timer (ui-wp3), icon sizes per button size (ui-wp2), and the width
-      estimates in tab_row.rs and pane.rs still at UI_13 for names now
-      12 px (they cut a little early, never late).
+      timer (ui-wp3), and icon sizes per button size (ui-wp2). Tab names
+      in rows and the pane header are measured at `UI_12` (6.5 px a
+      letter) for the full-name tooltip and the path's room. Outside
+      `ui/`, the find bar's count, the image preview's size and the
+      terminal's "lines up" badge are in the caption too (the badge
+      shaped by hand with `style::sans` and tabular figures): check the
+      badge sits centered in its pill.
 - [ ] **Native look, menus, dialogs, palettes, settings, toasts, tooltips
       (ui-wp4)**: check on a real screen (unit tested only; no screenshot
       was taken on this branch). Menus: a highlighted line is a solid
