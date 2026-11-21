@@ -20,7 +20,7 @@ use gpui_kit::*;
 use kennel::term::Activity;
 
 use super::controls::{
-    TOOLTIP_DELAY, action_tooltip, divider, icon_button, row as list_row, tooltip,
+    action_tooltip, divider, icon_button, row as list_row, tooltip, tooltip_delay,
 };
 use super::marks::{self, Shape};
 use super::motion;
@@ -261,7 +261,7 @@ impl Mini {
             .child(
                 icon_button("mini-close", IconName::Close.path(), label, t)
                     .tooltip(action_tooltip(label, "mini-window"))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |_, _, window, cx| {
                         close(cx);
                         window.remove_window();
@@ -323,7 +323,7 @@ impl Mini {
             .when(row.kind == Kind::Waiting, |el| el.bg(wash))
             .gap(px(S8))
             .tooltip(tooltip(tip, None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(move |_, _, _, cx| pick(id, cx)))
             .child(
                 div()

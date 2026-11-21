@@ -638,7 +638,7 @@ impl Workspace {
         });
         dialog_body(copy.title, None, &t)
             .child(presses)
-            .child(prose(&copy.body, Type::Small, t.text_secondary, &t).mt(px(S6)))
+            .child(prose(&copy.body, Type::Prose, t.text_secondary, &t).mt(px(S6)))
             .children(quoted)
             .children(caption)
             .child(dialog_footer().child(no).child(yes))

@@ -9,7 +9,7 @@ use super::controls::{
     Kind, bare_input, dialog_description, dialog_title, input_frame, key_button, keycap, start,
 };
 use super::style::px;
-use super::style::{H_INPUT_INNER, S2, S4, S6, S8, S16, S20, S24, Type, TypeExt};
+use super::style::{H_INPUT_INNER, S2, S4, S6, S8, S12, S16, Type, TypeExt};
 use super::theme::{self, Tokens, mono};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::ENV;
@@ -313,7 +313,7 @@ impl Workspace {
                 )
             };
         let fields = form.fields.iter().zip(FIELDS).enumerate().map(field);
-        let mut column = div().mt(px(S20)).flex().flex_col();
+        let mut column = div().mt(px(S16)).flex().flex_col();
         for (i, field) in fields.enumerate() {
             column = column.child(field.when(i > 0, |el| el.mt(px(S16))));
         }
@@ -406,7 +406,7 @@ impl Workspace {
             .key_context(ENV)
             .child(
                 dialog_body(format!("Environment for {name}"), Some(about), &t)
-                    .child(div().mt(px(S20)).child(field))
+                    .child(div().mt(px(S16)).child(field))
                     .children(form.error.clone().map(|err| field_error(err, &t)))
                     .child(account)
                     .child(
@@ -439,8 +439,9 @@ impl Workspace {
     }
 }
 
-// The anatomy every dialog shares: 20 px around, the title, an optional
-// line under it, then the body and a footer the caller adds.
+// The anatomy every dialog shares: 16 px around (12 under the footer's
+// buttons), the title, an optional line under it, then the body and a
+// footer the caller adds.
 pub(super) fn dialog_body(
     title: impl Into<SharedString>,
     description: Option<&'static str>,
@@ -449,7 +450,9 @@ pub(super) fn dialog_body(
     div()
         .flex()
         .flex_col()
-        .p(px(S20))
+        .px(px(S16))
+        .pt(px(S16))
+        .pb(px(S12))
         .child(dialog_title(title))
         .children(description.map(|text| dialog_description(text, t)))
 }
@@ -474,11 +477,12 @@ pub(super) fn field_error(text: impl Into<SharedString>, t: &Tokens) -> Div {
         .child(text)
 }
 
-// The buttons, bottom right. Callers add them with the main one last; where
-// the system puts it first (platform::window::PRIMARY_FIRST), the row runs
-// the other way, still packed to the right.
+// The buttons, bottom right, with no keys beside them: a button's key is in
+// its tooltip. Callers add them with the main one last; where the system
+// puts it first (platform::window::PRIMARY_FIRST), the row runs the other
+// way, still packed to the right.
 pub(super) fn dialog_footer() -> Div {
-    let row = div().mt(px(S24)).flex().gap(px(S8));
+    let row = div().mt(px(S16)).flex().gap(px(S8));
     if platform::window::PRIMARY_FIRST {
         row.flex_row_reverse().justify_start()
     } else {

@@ -11,7 +11,7 @@ use kennel::provider::Provider;
 
 use super::brake::{ALERT, FIVE, FULL, Shares, WEEKLY, forecast_note};
 use super::controls::{
-    TOOLTIP_DELAY, Tone, action_tooltip, icon, keycap, popover_surface, progress, ringed, tooltip,
+    Tone, action_tooltip, icon, keycap, popover_surface, progress, ringed, tooltip, tooltip_delay,
 };
 use super::menu::Leaving;
 use super::style::px;
@@ -575,7 +575,7 @@ impl Workspace {
                     .hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(pressed))
                     .tooltip(tooltip("Which project and session used the most", None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.show_usage_history(window, cx);
                     }))
@@ -669,7 +669,7 @@ impl Workspace {
                     .hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(pressed))
                     .tooltip(action_tooltip("Go to a tab", "quick-switch"))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.close_overlay(window, cx);
                         this.open_switcher(window, cx);
@@ -775,7 +775,7 @@ impl Workspace {
                 .hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(pressed))
                 .tooltip(action_tooltip(tip.join(". "), "show-usage"))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(|this, _, window, cx| {
                     if this.overlay.is_none() {
                         this.open_usage(window, cx);

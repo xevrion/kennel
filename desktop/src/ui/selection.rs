@@ -5,7 +5,7 @@
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{TOOLTIP_DELAY, ghost_sm, tooltip};
+use super::controls::{ghost_sm, tooltip, tooltip_delay};
 use super::sidebar::Row;
 use super::style::px;
 use super::style::{S2, Type, TypeExt};
@@ -180,7 +180,7 @@ impl Workspace {
             // Where the awake count sits, 8 px after the wordmark.
             .ml(px(S2))
             .tooltip(tooltip("Clear the selection", Some("esc")))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.clear_selection(cx) {
                     this.focus_active(window, cx);

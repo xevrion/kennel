@@ -17,7 +17,7 @@ use kennel::state::TabSpec;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, TOOLTIP_DELAY, divider, icon_button, key_button, keycap, modal_surface, tooltip,
+    Kind, divider, icon_button, key_button, modal_surface, tooltip, tooltip_delay,
 };
 use super::fx::Presence;
 use super::overlay::palette_footer;
@@ -725,30 +725,13 @@ impl Workspace {
             .child(
                 icon_button("look-close", IconName::Close.path(), "Close", &t).when(live, |el| {
                     el.tooltip(tooltip("Close", Some("esc")))
-                        .tooltip_show_delay(TOOLTIP_DELAY)
+                        .tooltip_show_delay(tooltip_delay())
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.close_look(&CloseLook, window, cx)
                         }))
                 }),
             );
-        // Stepping is only offered when there is somewhere to step to.
-        let step = (count > 1).then(|| {
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(S6))
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .child(keycap("left", &t))
-                .child(keycap("right", &t))
-                .child("Step")
-                .into_any_element()
-        });
-        let hints = step
-            .into_iter()
-            .chain([super::controls::hint("esc", "Close", &t).into_any_element()]);
-        let footer = palette_footer(format!("{} of {count}", at + 1), hints, &t);
+        let footer = palette_footer(format!("{} of {count}", at + 1), None, &t);
         let surface = modal_surface(&t)
             .id("quicklook")
             .flex_none()

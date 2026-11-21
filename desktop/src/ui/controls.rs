@@ -7,6 +7,8 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{ActiveTheme, IconName};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 use super::fx::{self, Laid, Rect, SlideKey};
 use super::style::px;
@@ -18,6 +20,7 @@ use super::style::{
     hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
+use super::style::{TOOLTIP_DROP, TOOLTIP_WARM};
 use super::theme::{self, Elevation, Tokens};
 use crate::actions::CONTROL;
 use crate::keys;
@@ -355,43 +358,32 @@ pub fn hint(combo: &str, label: &'static str, t: &Tokens) -> Div {
         .child(label)
 }
 
-// A key hint that is also a button: it lights under the pointer and when
-// pressed like a ghost button. `hint` is the hint as drawn, so a footer can
-// set it on a taller row (settings' nav) or hang its fill past it
-// (`bleed`).
-pub fn hint_button(
-    id: impl Into<ElementId>,
-    hint: Div,
-    label: impl Into<SharedString>,
-    t: &Tokens,
-) -> Stateful<Div> {
-    let (hover, pressed) = (t.hover, t.pressed);
-    ringed(hint.id(id), Role::Button, label, t)
-        .rounded(px(R_SM))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
-}
-
-// A hint_button in a palette's footer, its fill reaching past the hint
-// without moving it from where the other hints sit.
-pub fn hint_button_bled(
-    id: impl Into<ElementId>,
-    hint: Div,
-    label: impl Into<SharedString>,
-    t: &Tokens,
-) -> Stateful<Div> {
-    hint_button(id, hint, label, t)
-        .py(px(S2))
-        .my(px(-S2))
-        .px(px(S4))
-        .mx(px(-S4))
-}
-
 // The hint for a keys.rs action, with the key it has now; None when
 // keys.json left it without one, so no hint names a key that does nothing.
 pub fn action_hint(id: &str, label: &'static str, t: &Tokens) -> Option<Div> {
     keys::first(id).map(|key| hint(&key, label, t))
+}
+
+// A quiet action in a palette's or sheet's foot: its words only, lit under
+// the pointer, with its key (`combo`, None for an action with none) in its
+// tooltip rather than drawn beside it.
+pub fn quiet_action(
+    id: impl Into<ElementId>,
+    label: &'static str,
+    combo: Option<String>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let keys = combo.map(SharedString::from);
+    ghost_sm(id, Role::Button, label, t)
+        .child(label)
+        .tooltip(move |window, cx| {
+            let tip = Tip {
+                text: label.into(),
+                keys: keys.clone(),
+            };
+            tip_view(tip, window, cx)
+        })
+        .tooltip_show_delay(tooltip_delay())
 }
 
 pub fn button(id: impl Into<ElementId>, label: &str, kind: Kind, t: &Tokens) -> Stateful<Div> {
@@ -600,7 +592,7 @@ pub fn dialog_description(text: impl Into<SharedString>, t: &Tokens) -> Div {
 }
 
 // The top of every sheet and palette that isn't a search: its icon and
-// title, 48 px tall like a palette's search row, so they all start the same
+// title, 44 px tall like a palette's search row, so they all start the same
 // way. Add what goes on the right (a path, a filter, hints) as a further
 // child.
 pub fn sheet_header(
@@ -678,7 +670,7 @@ pub fn sheet_header_named(
         .child(icon(path, ICON_LG, t.text_muted))
         .child(sheet_title(title.clone(), t).id(id).when(cut, |el| {
             el.tooltip(tooltip(title, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         }))
 }
 
@@ -1518,10 +1510,25 @@ pub fn tooltip(
     keys: Option<&'static str>,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
-    move |_, cx| {
+    move |window, cx| {
         let text = text.clone();
         let keys = keys.map(SharedString::from);
-        cx.new(|_| Tip { text, keys }).into()
+        tip_view(Tip { text, keys }, window, cx)
+    }
+}
+
+// A tooltip with a key worked out when it was drawn.
+pub fn tooltip_keyed(
+    text: impl Into<SharedString>,
+    combo: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let (text, keys) = (text.into(), combo.into());
+    move |window, cx| {
+        let tip = Tip {
+            text: text.clone(),
+            keys: Some(keys.clone()),
+        };
+        tip_view(tip, window, cx)
     }
 }
 
@@ -1549,11 +1556,71 @@ fn looked_up_tooltip(
     look_up: fn(&str) -> Option<String>,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
-    move |_, cx| {
+    move |window, cx| {
         let text = text.clone();
         let keys = look_up(id).map(SharedString::from);
-        cx.new(|_| Tip { text, keys }).into()
+        tip_view(Tip { text, keys }, window, cx)
     }
+}
+
+// How long the pointer rests on a control before its tooltip shows: none
+// while another tooltip is up or for TOOLTIP_WARM after the last one went,
+// else TOOLTIP_DELAY. gpui reads it when the control is drawn, and every
+// tooltip that opens or closes draws the window again, so it is current.
+pub fn tooltip_delay() -> Duration {
+    if TIPS.with(|tips| tips.get().warm(Instant::now())) {
+        Duration::ZERO
+    } else {
+        TOOLTIP_DELAY
+    }
+}
+
+// How many tooltips are up, and when the last one went.
+#[derive(Clone, Copy, Default, Debug)]
+struct Tips {
+    open: usize,
+    closed: Option<Instant>,
+}
+
+impl Tips {
+    fn warm(self, now: Instant) -> bool {
+        self.open > 0
+            || self
+                .closed
+                .is_some_and(|at| now.saturating_duration_since(at) < TOOLTIP_WARM)
+    }
+}
+
+thread_local! {
+    static TIPS: Cell<Tips> = Cell::new(Tips::default());
+}
+
+// A tooltip's view, counted while it is up. When it goes, the window is
+// drawn once more as the warm spell ends, so the controls drawn during it
+// stop opening theirs at once; nothing else waits on a clock.
+fn tip_view<V: Render>(tip: V, window: &mut Window, cx: &mut App) -> AnyView {
+    let view = cx.new(|_| tip);
+    TIPS.with(|tips| {
+        let mut now = tips.get();
+        now.open += 1;
+        tips.set(now);
+    });
+    let handle = window.window_handle();
+    cx.observe_release(&view, move |_, cx| {
+        TIPS.with(|tips| {
+            let mut now = tips.get();
+            now.open = now.open.saturating_sub(1);
+            now.closed = Some(Instant::now());
+            tips.set(now);
+        });
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(TOOLTIP_WARM).await;
+            handle.update(cx, |_, window, _| window.refresh()).ok();
+        })
+        .detach();
+    })
+    .detach();
+    view.into()
 }
 
 struct Tip {
@@ -1569,9 +1636,9 @@ pub fn list_tooltip(
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
     let items: Vec<SharedString> = items.into_iter().map(SharedString::from).collect();
-    move |_, cx| {
+    move |window, cx| {
         let (text, items) = (text.clone(), items.clone());
-        cx.new(|_| ListTip { text, items }).into()
+        tip_view(ListTip { text, items }, window, cx)
     }
 }
 
@@ -1580,54 +1647,64 @@ struct ListTip {
     items: Vec<SharedString>,
 }
 
-impl Render for ListTip {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<ListTip>) -> impl IntoElement {
-        let t = theme::tokens(cx);
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(S4))
-            .px(px(S8))
-            .py(px(S6))
-            .rounded(px(R_SM))
-            .bg(t.overlay)
-            .shadow(t.shadow(Elevation::Popover))
-            .font_family(cx.theme().font_family.clone())
-            .typ(Type::Small)
-            .text_color(t.text_secondary)
-            .child(self.text.clone())
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .typ(Type::Mono)
-                    .text_color(t.text_muted)
-                    .whitespace_nowrap()
-                    .children(self.items.iter().cloned()),
-            )
-    }
+// gpui hangs a tooltip from the pointer's tip; the box starts TOOLTIP_DROP
+// below it, clear of the arrow. Where it would run off the window's foot,
+// gpui puts it above the pointer instead, and the room is then above the
+// box, where it covers nothing.
+fn tip_place(tip: Div) -> Div {
+    div().pt(px(TOOLTIP_DROP)).child(tip)
 }
 
 // A small floating surface like a menu's, not an inverted block, so a dark
 // theme doesn't flash near-white under the pointer. The popover shadow's
-// edge ring keeps it apart from the surface under it.
+// edge ring keeps it apart from the surface under it. Its text is the full
+// text color, as a menu's lines are.
+fn tip_surface(t: &Tokens, cx: &App) -> Div {
+    div()
+        .px(px(S8))
+        .py(px(S4))
+        .rounded(px(R_SM))
+        .bg(t.overlay)
+        .shadow(t.shadow(Elevation::Popover))
+        .font_family(cx.theme().font_family.clone())
+        .typ(Type::Small)
+        .text_color(t.text_primary)
+}
+
+impl Render for ListTip {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<ListTip>) -> impl IntoElement {
+        let t = theme::tokens(cx);
+        tip_place(
+            tip_surface(t, cx)
+                .flex()
+                .flex_col()
+                .gap(px(S4))
+                .py(px(S6))
+                .child(self.text.clone())
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .typ(Type::Mono)
+                        .text_color(t.text_muted)
+                        .whitespace_nowrap()
+                        .children(self.items.iter().cloned()),
+                ),
+        )
+    }
+}
+
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Tip>) -> impl IntoElement {
         let t = theme::tokens(cx);
-        div()
-            .flex()
-            .items_center()
-            .gap(px(S8))
-            .px(px(S8))
-            .py(px(S4))
-            .rounded(px(R_SM))
-            .bg(t.overlay)
-            .shadow(t.shadow(Elevation::Popover))
-            .font_family(cx.theme().font_family.clone())
-            .typ(Type::Small)
-            .text_color(t.text_secondary)
-            .child(self.text.clone())
-            .when_some(self.keys.clone(), |el, combo| el.child(keycap(&combo, t)))
+        tip_place(
+            tip_surface(t, cx)
+                .flex()
+                .items_center()
+                .gap(px(S8))
+                .child(self.text.clone())
+                .when_some(self.keys.clone(), |el, combo| el.child(keycap(&combo, t))),
+        )
     }
 }
 
@@ -1803,9 +1880,11 @@ pub fn step_button(
 
 #[cfg(test)]
 mod tests {
-    use super::{Named, button_order, key_joiner, middle, split_keys, start, title_cut};
+    use super::{Named, Tips, button_order, key_joiner, middle, split_keys, start, title_cut};
+    use crate::ui::style::TOOLTIP_WARM;
     use crate::ui::style::px;
     use gpui_kit::{Element, InteractiveElement, Role, accesskit, div};
+    use std::time::{Duration, Instant};
 
     // What an element would hand the accessibility tree: its role and the
     // node gpui fills in. The tree itself can't be read in a test, since
@@ -1898,5 +1977,25 @@ mod tests {
         assert_eq!(split_keys("⇧⌘ down"), ["⇧⌘", "down"]);
         assert_eq!(split_keys("⌘1–9"), ["⌘", "1–9"]);
         assert_eq!(split_keys("↩"), ["↩"]);
+    }
+
+    #[test]
+    fn tooltips_open_at_once_only_while_one_is_up_or_just_went() {
+        let now = Instant::now();
+        assert!(!Tips::default().warm(now), "the first waits");
+        let up = Tips {
+            open: 1,
+            closed: None,
+        };
+        assert!(up.warm(now), "the next one, from a tooltip that is up");
+        let just = Tips {
+            open: 0,
+            closed: Some(now),
+        };
+        assert!(just.warm(now + TOOLTIP_WARM - Duration::from_millis(1)));
+        assert!(
+            !just.warm(now + TOOLTIP_WARM),
+            "cold again once the spell ends"
+        );
     }
 }

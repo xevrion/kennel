@@ -8,7 +8,7 @@ use kennel::term::Activity;
 use kennel::text::fit;
 
 use super::composer::mark_chip;
-use super::controls::{TOOLTIP_DELAY, tooltip};
+use super::controls::{tooltip, tooltip_delay};
 use super::theme::Tokens;
 use super::workspace::Workspace;
 use crate::app::Tab;
@@ -308,7 +308,7 @@ impl Workspace {
         Some(
             mark_chip("continue-mark", text, armed, t)
                 .tooltip(tooltip(tip, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, _, _, cx| this.arm_continue(id, !armed, cx))),
         )
     }

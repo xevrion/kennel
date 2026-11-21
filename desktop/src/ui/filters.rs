@@ -12,7 +12,7 @@ use gpui_kit::*;
 use kennel::edits::Progress;
 use kennel::filter::{self, Chip, Edited, Facts, Filter};
 
-use super::controls::{TOOLTIP_DELAY, Tone, drop_badge, tooltip};
+use super::controls::{Tone, drop_badge, tooltip, tooltip_delay};
 use super::overlay::SEARCH_X;
 use super::style::px;
 use super::style::{S4, S8};
@@ -251,13 +251,13 @@ impl Workspace {
                         "kennel can't read this, so it filters nothing",
                         None,
                     ))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                 } else if from_space {
                     el.tooltip(tooltip(
                         "From the workspace. Click to see every account",
                         None,
                     ))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                 } else {
                     el
                 }

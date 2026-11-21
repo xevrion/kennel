@@ -17,9 +17,9 @@ use kennel::sessions::Session;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, Slide, TOOLTIP_DELAY, bare_input, button_sized, divider, hint, icon, icon_button,
-    input_frame, key_button, keycap, keycap_disabled, popover_surface, ringed, section_label, slid,
-    switch_row, tooltip,
+    Kind, Size, Slide, bare_input, button_sized, divider, hint, icon, icon_button, input_frame,
+    key_button, keycap, keycap_disabled, popover_surface, ringed, section_label, slid, switch_row,
+    tooltip, tooltip_delay,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, field_label};
 use super::fx::{Presence, SlideKey};
@@ -1525,7 +1525,7 @@ impl Workspace {
         let browse = icon_button("browse", IconName::FolderOpen.path(), "Choose a folder", &t)
             .mr(px(-S6))
             .tooltip(tooltip("Choose a folder", None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)));
         let field = input_frame(&t, focused && error.is_none())
             .when(error.is_some(), |el| el.border_color(t.danger))
@@ -1918,7 +1918,7 @@ fn program_thumb(
         .child(div().min_w_0().truncate().child(label))
         .when(!there, |el| {
             el.tooltip(tooltip(missing, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         })
         .when(there && !chosen, |el| {
             el.cursor_pointer()
@@ -1990,7 +1990,7 @@ fn more_button(
         }))
         .when(!usable, |el| {
             el.tooltip(tooltip("No other agent CLI is on your PATH", None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         })
         .when(usable, |el| {
             ringed(el, Role::Button, "More agents", t)
@@ -2194,7 +2194,7 @@ fn set_section(offer: &SetOffer, t: &Tokens, cx: &mut Context<Workspace>) -> Div
     let clear = icon_button("set-clear", IconName::Close.path(), what, t)
         .mr(px(-S6))
         .tooltip(tooltip(what, None))
-        .tooltip_show_delay(TOOLTIP_DELAY)
+        .tooltip_show_delay(tooltip_delay())
         .on_click(cx.listener(|this, _, _, cx| {
             if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
                 dialog.clear_set();
@@ -2281,7 +2281,7 @@ fn race_toggle(dialog: &NewTab, knob: f32, t: &Tokens, cx: &mut Context<Workspac
             _ => "A race needs a folder in a Git repository",
         };
         row.tooltip(tooltip(why, None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
     };
     div().child(row)
 }
@@ -2342,7 +2342,7 @@ fn worktree_section(
         };
         toggle.when_some(why, |el, why| {
             el.tooltip(tooltip(why, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         })
     };
     let section = div().flex().flex_col().mt(px(S8)).child(toggle);

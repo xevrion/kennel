@@ -20,8 +20,8 @@ use kennel::term::{BadPattern, FIND_LIMIT, FindMode, Found, Match, Screen, find_
 
 use super::TerminalView;
 use crate::ui::controls::{
-    TOOLTIP_DELAY, action_tooltip, bare_input, field_toggle, grouped, icon, icon_button,
-    input_frame, popover_surface, tooltip,
+    action_tooltip, bare_input, field_toggle, grouped, icon, icon_button, input_frame,
+    popover_surface, tooltip, tooltip_delay,
 };
 use crate::ui::motion::{self, Fade};
 use crate::ui::style::px;
@@ -462,7 +462,7 @@ impl TerminalView {
         let toggle = |id: &'static str, glyph, label: &'static str, key: &'static str, on| {
             field_toggle(id, glyph, label, on, &t)
                 .tooltip(action_tooltip(label, key))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         };
         let case = toggle("find-case", "Aa", "Match case", "find-case", mode.case)
             .on_click(cx.listener(|this, _, _, cx| this.flip_find_mode(|m| m.case = !m.case, cx)));
@@ -484,7 +484,7 @@ impl TerminalView {
             }
             icon_button(id, path, label, &t)
                 .tooltip(tooltip(label, Some(keys)))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, _, _, cx| this.step_find(older, cx)))
         };
         let older = step(
@@ -503,7 +503,7 @@ impl TerminalView {
         );
         let close = icon_button("find-close", IconName::Close.path(), "Close find", &t)
             .tooltip(tooltip("Close", Some("esc")))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| this.close_find(&CloseFind, window, cx)));
         let bar = popover_surface(&t)
             .id("find")

@@ -9,7 +9,7 @@ use kennel::state::{self, MidTurn};
 use kennel::term::Activity;
 use kennel::turn::{self, Call, Ending};
 
-use super::controls::{TOOLTIP_DELAY, tooltip};
+use super::controls::{tooltip, tooltip_delay};
 use super::style::{Type, TypeExt};
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
@@ -168,7 +168,7 @@ impl Workspace {
                 .typ(Type::Small)
                 .text_color(color)
                 .tooltip(tooltip(tip, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .child(text)
                 .into_any_element(),
         )

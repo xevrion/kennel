@@ -9,8 +9,8 @@ use kennel::text::{columns, fit};
 
 use super::cards::{CARD as CARD_W, WELCOME_HEIGHT, card_height, missing_program};
 use super::controls::{
-    Kind, TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, caption_button, icon,
-    icon_button, key_button, popover_surface, ringed, start, tooltip,
+    Kind, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, caption_button, icon, icon_button,
+    key_button, popover_surface, ringed, start, tooltip, tooltip_delay,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
@@ -398,7 +398,7 @@ impl Workspace {
                         t,
                     )
                     .tooltip(action_tooltip("Show sidebar", "toggle-sidebar"))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(true, cx))),
                 )
@@ -454,7 +454,7 @@ impl Workspace {
                         .cursor_grab()
                         .on_drag(DragPane(id), |_, _, _, cx| cx.new(|_| Ghost))
                         .tooltip(tooltip(tip, None))
-                        .tooltip_show_delay(TOOLTIP_DELAY)
+                        .tooltip_show_delay(tooltip_delay())
                         .child(super::panes::layout_map(
                             self.kennel.columns(),
                             at,
@@ -579,7 +579,7 @@ impl Workspace {
                     "Close pane, the tab keeps running",
                     "close-pane",
                 ))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.close_pane_of(id, window, cx)),
                 )
@@ -600,7 +600,7 @@ impl Workspace {
         };
         let more = icon_button("pane-more", IconName::Ellipsis.path(), "More", t)
             .tooltip(tooltip("More", None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             // On the press, as a native pull-down opens, so a drag to a line
             // and a release there picks it (Menu::pressed). Keys and touch
             // still open it with a click.
@@ -622,7 +622,7 @@ impl Workspace {
             }));
         let editor = icon_button("pane-editor", assets::CODE, "Open in editor", t)
             .tooltip(action_tooltip("Open in editor", "open-in-editor"))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(
                 cx.listener(move |this, _, window, cx| this.open_folder_in_editor(id, window, cx)),
             );
@@ -634,7 +634,7 @@ impl Workspace {
             .flex_none()
             .gap(px(S4))
             .child(editor)
-            .child(toggle.tooltip_show_delay(TOOLTIP_DELAY))
+            .child(toggle.tooltip_show_delay(tooltip_delay()))
             .child(more)
             .children(close)
             .on_children_prepainted(move |children, _, _| {
@@ -888,7 +888,7 @@ fn tab_heading(
             t.text_secondary
         })
         .tooltip(action_tooltip("Double-click to rename", "rename-tab"))
-        .tooltip_show_delay(TOOLTIP_DELAY)
+        .tooltip_show_delay(tooltip_delay())
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
@@ -931,7 +931,7 @@ fn tab_heading(
             },
             None,
         ))
-        .tooltip_show_delay(TOOLTIP_DELAY)
+        .tooltip_show_delay(tooltip_delay())
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _, _, cx| this.copy_path(id, cx)))
@@ -969,7 +969,7 @@ fn tab_heading(
                 .id("pane-account")
                 .cursor_pointer()
                 .tooltip(tooltip(tip, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {

@@ -9,8 +9,8 @@ use kennel::term::Activity;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, action_tooltip, button_sized, chip, chip_lit, hint, input_frame,
-    popover_surface,
+    Kind, Size, action_tooltip, button_sized, chip, chip_lit, hint, input_frame, popover_surface,
+    tooltip_delay,
 };
 use super::style::px;
 use super::style::{H_BUTTON_MD, H_SEGMENT, S2, S8, S10, S12, S16, Type, TypeExt};
@@ -479,7 +479,7 @@ impl Workspace {
         Some(
             mark_chip("queued-mark", "Queued".into(), false, t)
                 .tooltip(action_tooltip(tip, "queue-message"))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_composer(id, window, cx);
                 })),

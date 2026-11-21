@@ -20,8 +20,8 @@ use kennel::snapshots::{
 use kennel::term::Activity;
 
 use super::controls::{
-    CHECK, Kind, Size, TOOLTIP_DELAY, Tone, badge, button_sized, check_row, checkbox, divider,
-    empty_state, key_button, section_label, sheet_footer, sheet_header_named, start, tooltip,
+    CHECK, Kind, Size, Tone, badge, button_sized, check_row, checkbox, divider, empty_state,
+    key_button, section_label, sheet_footer, sheet_header_named, start, tooltip, tooltip_delay,
 };
 use super::overlay::modal_width;
 use super::style::px;
@@ -1470,7 +1470,7 @@ fn file_row(
         .when(!pickable, |el| {
             el.child(div().flex_none().size(px(14.)))
                 .tooltip(tooltip(kept_tip(), None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         })
         .child(
             div()

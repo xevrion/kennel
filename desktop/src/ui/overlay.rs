@@ -12,7 +12,7 @@ use super::fx::Presence;
 use super::style::px;
 use super::style::{
     H_FOOTER, H_SEARCH, H_SHEET, INSET_X, QUICK, QUICK_FROM, RISE_DIALOG, S6, S8, S10, S16,
-    SHEET_VIEWPORT, TOP_SHEET, Type, TypeExt, W_DIALOG, W_PALETTE, W_SHEET,
+    SHEET_VIEWPORT, TOP_PALETTE, TOP_SHEET, Type, TypeExt, W_CONFIRM, W_DIALOG, W_PALETTE, W_SHEET,
 };
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -175,10 +175,10 @@ impl Kind {
 
     fn frame(self) -> Frame {
         let (width, top) = match self {
-            Kind::Picker | Kind::Switcher | Kind::Inbox => (W_PALETTE, 0.12),
-            Kind::Spaces | Kind::Accounts => (W_DIALOG, 0.12),
+            Kind::Picker | Kind::Switcher | Kind::Inbox => (W_PALETTE, TOP_PALETTE),
+            Kind::Spaces | Kind::Accounts => (W_DIALOG, TOP_PALETTE),
             Kind::NewTab => (W_DIALOG, 0.18),
-            Kind::Confirm => (W_DIALOG, 0.22),
+            Kind::Confirm => (W_CONFIRM, 0.22),
             Kind::Agent | Kind::Env | Kind::SetName | Kind::Watch | Kind::Prompt => {
                 (W_DIALOG, 0.18)
             }
@@ -537,11 +537,13 @@ pub(super) fn palette_empty(content: impl IntoElement, t: &Tokens) -> Div {
     )
 }
 
-// The palette's foot: how many rows there are on the left, and the keys
-// that work on them on the right, so the palette teaches itself.
+// The palette's foot: how many rows there are on the left, and on the right
+// the few actions that have no other place (each a quiet_action, its key in
+// its tooltip). The keys that work on the rows are on the key sheet and in
+// the rows' menus, not spelled out here.
 pub(super) fn palette_footer(
     count: impl Into<SharedString>,
-    hints: impl IntoIterator<Item = AnyElement>,
+    actions: impl IntoIterator<Item = AnyElement>,
     t: &Tokens,
 ) -> Div {
     let count: SharedString = count.into();
@@ -557,24 +559,24 @@ pub(super) fn palette_footer(
                 .when(digits, |el| el.typ(Type::Mono))
                 .child(run)
         }));
-    palette_footer_with(tally, hints, t)
+    palette_footer_with(tally, actions, t)
 }
 
 // The same with a tally made of parts, like the inbox's.
 pub(super) fn palette_footer_with(
     tally: Div,
-    hints: impl IntoIterator<Item = AnyElement>,
+    actions: impl IntoIterator<Item = AnyElement>,
     t: &Tokens,
 ) -> Div {
     div().flex_none().child(divider(false, t)).child(
         div()
             .flex()
             .items_center()
-            .gap(px(S16))
+            .gap(px(S8))
             .h(px(H_FOOTER))
             .px(px(ROW_X))
             .child(tally.flex_1().min_w_0().overflow_hidden())
-            .children(hints),
+            .children(actions),
     )
 }
 
