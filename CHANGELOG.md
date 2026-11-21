@@ -731,6 +731,8 @@ The first release. Everything below is new.
   width, so they still hold still as they change, and keycaps and badges are in it too; mono
   is kept for paths, branches, ids, commands and code. A saved prompt, and the lines of a
   session shown in the picker and the library, read in the interface font.
+- Icons are drawn with thinner lines, 1.5 px on their 24 px grid instead of 2, so they sit
+  beside 12 px text as the system's own symbols do.
 - Fewer status marks share the waiting color. In themes whose accent is the waiting color,
   like kennel's own, the bar beside the open row and the ring on a row you jumped to are in the
   text color, and the dot for a turn you haven't seen is in the working color. A running tab's
