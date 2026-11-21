@@ -817,6 +817,28 @@ commit once it lands and is tried on a real screen.
       pasted image from the session file (read-only); an images strip per tab.
       Inline images inside Claude's own chat need the CLI to send them.
 
+- [ ] **Native look, planes and edge rings (ui-wp1)**: check on a real
+      screen (headless and unit tested only). New tokens in `theme.rs`:
+      `raised`, `field`, `overlay`, `knob` (the planes, 5/6/8/20% of the
+      text color in the dark, near white in the light), `track`, `edge`,
+      `selected_focused`, and `accent_hover` now a 12% step toward the
+      text color. Every `Tokens::shadow` stack starts with a one-pixel edge
+      ring (inside in the dark, outside in the light) and has at most four
+      layers; `Elevation::Inset` is new and the white rim is gone. Menus,
+      dialogs, the palettes, tooltips, toasts, the dragged tab, cards and
+      the pane preview lost their CSS border, and one scrim (0.40 dark,
+      0.16 light) replaced the quick one. Look at, in kennel's theme,
+      kennel black, nord and a light theme: `menu`, `picker`, `settings`,
+      `quit`, `help`, `toast=...`, a tooltip, a tab drag, the narrow
+      window's floating sidebar and the terminal's scroll badge. Judge
+      whether the edge shows on kennel black (overlay is only 8% off black)
+      and whether the light popover's outer ring reads on a white pane.
+      Still to move to the new planes (other packages): input wells
+      (`bg_inset` to `field`), the segment thumb (`knob` with
+      `Elevation::Inset`), settings cards and the remaining `bg_elevated`
+      callers, then drop the two aliases. The reference script that
+      `tokens_match_the_reference_script` names needs the new planes in
+      its text floors too.
 - [ ] Check the UI revamp on the real screen: motion feel on a real GPU,
       the real esc key in dialogs, toast hover, theme switching while a busy
       tab redraws.
@@ -835,10 +857,10 @@ commit once it lands and is tried on a real screen.
       seen yet), in kennel's own theme, a light theme and a high-contrast
       one, at interface sizes 1.0 and 1.5, on a Mac, a Windows PC at 100,
       125 and 150% and GNOME. `KENNEL_DEMO` steps that show each:
-      `quit` and `settings` (the dialog scrim, now 32% in the dark, which
+      `quit` and `settings` (the dialog scrim, now 40% dark and 16% light, which
       also lies under the sidebar floating over a narrow window and under
       quick look, `look`), `picker`, `help`, `inbox`, `library`, `who` and
-      `timeline` (the lighter quick scrim and the three widths: 480, 640,
+      `timeline` (the same scrim, no lighter one now, and the three widths: 480, 640,
       960), `menu` (softer
       popover shadow, plain-width separator, 12 px submenu arrow),
       `finished` (the unseen dot in lamplight on kennel's theme), `locate`
@@ -846,7 +868,7 @@ commit once it lands and is tried on a real screen.
       and `blocked` (gray running dots beside the amber ring), `sleep` and
       `fresh` (the asleep ring and the getting started list's circles), and
       `toast=...` (12 px padding, the second sentence's line height).
-      Things to judge: whether the 0.32 / 0.18 scrims and the shorter dark
+      Things to judge: whether the 0.40 / 0.16 scrims and the edge-ring
       shadows still lift a dialog off the window; on a 1x screen (a
       Windows PC at 100%), where `stroke(1.5)` rounds to a whole 2 px,
       whether the 10 px waiting ring, the 8 px asleep ring (`marks.rs`),

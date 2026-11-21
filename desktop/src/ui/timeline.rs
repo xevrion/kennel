@@ -1297,13 +1297,13 @@ fn rail_mark(restore_point: bool, selected: bool, t: &Tokens) -> Stateful<Div> {
     }
     // The ring is filled with the row's own color, hover and press too, made
     // opaque over the sheet's surface so the rail doesn't show through it.
-    let over = |fill: Hsla| t.bg_elevated.blend(fill);
+    let over = |fill: Hsla| t.overlay.blend(fill);
     // The picked row doesn't answer the pointer (moment_row).
     let (fill, hover, pressed) = if selected {
         let fill = over(t.selected);
         (fill, fill, fill)
     } else {
-        (t.bg_elevated, over(t.hover), over(t.pressed))
+        (t.overlay, over(t.hover), over(t.pressed))
     };
     mark.bg(fill)
         .group_hover(MOMENT, move |s| s.bg(hover))

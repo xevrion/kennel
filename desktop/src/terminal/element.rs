@@ -489,8 +489,8 @@ fn badge(
             origin: point(origin.x + px(S6), origin.y),
             shaped,
         },
-        bg: tokens.bg_elevated,
-        border: tokens.border_float,
+        bg: tokens.overlay,
+        border: tokens.edge,
     })
 }
 

@@ -213,7 +213,7 @@ impl Workspace {
         if !pill.visible() {
             return None;
         }
-        let (hover, pressed) = (t.bg_elevated.blend(t.hover), t.bg_elevated.blend(t.pressed));
+        let (hover, pressed) = (t.overlay.blend(t.hover), t.overlay.blend(t.pressed));
         Some(
             ringed(
                 popover_surface(t).id("new-output"),

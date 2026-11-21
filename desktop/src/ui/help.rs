@@ -791,7 +791,7 @@ impl Workspace {
                 ))
                 .into_any_element()
         };
-        let surface = t.bg_elevated;
+        let surface = t.overlay;
         // Side by side the sheet keeps 20 px under it, the fade's 16 and
         // these 4; stacked, the list runs to the surface's edge.
         div()

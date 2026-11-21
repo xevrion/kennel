@@ -714,10 +714,12 @@ The first release. Everything below is new.
   palettes and the inbox, and 960 px for help, settings, the library, undo's timeline and
   "Who wrote this?". Status rings and the ring on a row you jumped to are a whole number of
   screen pixels thick, so they look the same all the way round at any scale.
-- The window dims less behind a dialog in dark themes, and behind the sidebar when it opens
-  over a narrow window and behind quick look, and only a little behind the palettes, help, the
-  inbox, the library, "Who wrote this?" and undo's timeline, so you still see your tabs. Menus,
-  popovers and dialogs cast shorter, softer shadows in dark themes.
+- The window dims the same behind every dialog, palette and sheet, behind the sidebar when it
+  opens over a narrow window and behind quick look: more in dark themes, less in light ones.
+  Menus, popovers, dialogs, the palettes, tooltips, toasts and a dragged tab have no drawn
+  border any more: a one-pixel ring of light round their edge and short layered shadows lift
+  them off the window, as they do on cards and the pane preview while you drag a tab, in every
+  theme.
 - Fewer status marks share the waiting color. In themes whose accent is the waiting color,
   like kennel's own, the bar beside the open row and the ring on a row you jumped to are in the
   text color, and the dot for a turn you haven't seen is in the working color. A running tab's

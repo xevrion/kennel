@@ -1299,7 +1299,7 @@ fn sub_side(x: f32, by_right: bool, width: f32, clear: (f32, f32)) -> (bool, f32
 }
 
 // How tall a list of lines is, and the surface around it with the padding
-// and border popover_surface draws.
+// popover_surface draws (its edge is a shadow, which takes no room).
 fn lines_height(lines: &[Line]) -> f32 {
     lines
         .iter()
@@ -1314,7 +1314,7 @@ fn lines_height(lines: &[Line]) -> f32 {
 }
 
 fn surface_height(lines: &[Line]) -> f32 {
-    lines_height(lines) + 2. * S4 + 2.
+    lines_height(lines) + 2. * S4
 }
 
 // Where the menu's top ends up in a window `window` px tall: it hangs from

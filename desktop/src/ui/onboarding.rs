@@ -1693,9 +1693,7 @@ impl Workspace {
                     .flex_col()
                     .p(px(PAD))
                     .rounded(px(R_MD))
-                    .bg(t.bg_elevated)
-                    .border_1()
-                    .border_color(t.border)
+                    .bg(t.raised)
                     .shadow(t.shadow(Elevation::Raised))
                     .child(header)
                     .child(rows),
@@ -1818,9 +1816,7 @@ impl Workspace {
                     .py(px(TIP_PAD_Y))
                     .px(px(TIP_PAD_X))
                     .rounded(px(R_MD))
-                    .bg(t.bg_elevated)
-                    .border_1()
-                    .border_color(t.border)
+                    .bg(t.raised)
                     .shadow(t.shadow(Elevation::Raised))
                     .child(
                         div()

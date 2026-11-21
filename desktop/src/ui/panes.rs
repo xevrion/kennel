@@ -405,10 +405,13 @@ impl Workspace {
     // the accent, as a pane with files held over it is.
     fn render_card_of(&self, id: u64, r: fx::Rect, lit: bool, t: &Tokens) -> Option<Div> {
         let tab = self.kennel.by_id(id)?;
-        let (fill, edge, width) = match lit {
-            true => (t.bg_elevated.blend(t.accent_soft), t.accent, 2.),
-            false => (t.bg_elevated, t.border_float, 1.),
+        // The ring is a border only when lit; at rest the raised shadow's
+        // edge outlines the card.
+        let fill = match lit {
+            true => t.raised.blend(t.accent_soft),
+            false => t.raised,
         };
+        let accent = t.accent;
         Some(
             div()
                 .absolute()
@@ -424,8 +427,7 @@ impl Workspace {
                 .overflow_hidden()
                 .rounded(px(R_MD))
                 .bg(fill)
-                .border(stroke(width))
-                .border_color(edge)
+                .when(lit, |el| el.border(stroke(2.)).border_color(accent))
                 .shadow(t.shadow(Elevation::Raised))
                 .child(marks::status(Shape::of(tab), t))
                 .child(

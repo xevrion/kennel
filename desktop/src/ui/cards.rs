@@ -232,9 +232,7 @@ impl Workspace {
             .w(width)
             .p(px(S24))
             .rounded(px(R_LG))
-            .bg(t.bg_elevated)
-            .border_1()
-            .border_color(t.border)
+            .bg(t.raised)
             .shadow(t.shadow(Elevation::Raised))
             .child(
                 div()
@@ -768,9 +766,7 @@ impl Workspace {
                 .p(px(S6))
                 .gap(px(S2))
                 .rounded(px(R_LG))
-                .bg(t.bg_elevated)
-                .border_1()
-                .border_color(t.border)
+                .bg(t.raised)
                 .shadow(t.shadow(Elevation::Raised))
                 // The count's last digit lines up with the ages below.
                 .child(

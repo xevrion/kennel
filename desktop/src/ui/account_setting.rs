@@ -913,7 +913,7 @@ impl Workspace {
                 .gap(px(S8))
                 .p(px(S12))
                 .rounded(px(R_LG))
-                .bg(t.bg_elevated)
+                .bg(t.overlay)
                 .border_1()
                 .border_color(t.border)
                 .child(

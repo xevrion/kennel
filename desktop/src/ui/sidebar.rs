@@ -912,7 +912,7 @@ impl Workspace {
                     .top_0()
                     .left(out)
                     .bottom_0()
-                    .shadow(t.shadow(Elevation::Popover))
+                    .shadow(t.outer_shadow(Elevation::Popover))
             })
             .when(!floating, |el| el.ml(out))
             .child(panel)

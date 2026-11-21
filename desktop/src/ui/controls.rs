@@ -982,9 +982,7 @@ pub fn popover_surface(t: &Tokens) -> Div {
         .flex_col()
         .p(px(S4))
         .rounded(px(R_MD))
-        .bg(t.bg_elevated)
-        .border_1()
-        .border_color(t.border_float)
+        .bg(t.overlay)
         .shadow(t.shadow(Elevation::Popover))
         .overflow_hidden()
 }
@@ -996,9 +994,7 @@ pub fn modal_surface(t: &Tokens) -> Div {
         .flex()
         .flex_col()
         .rounded(px(R_LG))
-        .bg(t.bg_elevated)
-        .border_1()
-        .border_color(t.border_float)
+        .bg(t.overlay)
         .shadow(t.shadow(Elevation::Modal))
         .overflow_hidden()
 }
@@ -1441,9 +1437,9 @@ pub fn switch(
                 .h(px(SWITCH_KNOB))
                 .w(px(SWITCH_KNOB))
                 .rounded_full()
-                .bg(t.knob)
+                .bg(t.switch_knob)
                 .shadow(vec![BoxShadow {
-                    color: t.knob_shadow,
+                    color: t.switch_knob_shadow,
                     offset: point(px(0.), px(1.)),
                     blur_radius: px(2.),
                     spread_radius: px(0.),
@@ -1594,9 +1590,7 @@ impl Render for ListTip {
             .px(px(S8))
             .py(px(S6))
             .rounded(px(R_SM))
-            .bg(t.bg_elevated)
-            .border_1()
-            .border_color(t.border_float)
+            .bg(t.overlay)
             .shadow(t.shadow(Elevation::Popover))
             .font_family(cx.theme().font_family.clone())
             .typ(Type::Small)
@@ -1615,8 +1609,8 @@ impl Render for ListTip {
 }
 
 // A small floating surface like a menu's, not an inverted block, so a dark
-// theme doesn't flash near-white under the pointer. The edge and the
-// popover shadow keep it apart from the surface under it.
+// theme doesn't flash near-white under the pointer. The popover shadow's
+// edge ring keeps it apart from the surface under it.
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Tip>) -> impl IntoElement {
         let t = theme::tokens(cx);
@@ -1627,9 +1621,7 @@ impl Render for Tip {
             .px(px(S8))
             .py(px(S4))
             .rounded(px(R_SM))
-            .bg(t.bg_elevated)
-            .border_1()
-            .border_color(t.border_float)
+            .bg(t.overlay)
             .shadow(t.shadow(Elevation::Popover))
             .font_family(cx.theme().font_family.clone())
             .typ(Type::Small)

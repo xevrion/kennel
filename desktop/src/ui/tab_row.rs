@@ -256,7 +256,7 @@ impl Workspace {
             what, tabs, grab, ..
         } = drag;
         let t = theme::tokens(cx).clone();
-        let elevated = t.bg_elevated;
+        let overlay = t.overlay;
         let top = *y - *grab;
         let into = matches!(drop, Some(Drop::IntoFolder(_)));
         let body = match what {
@@ -272,30 +272,28 @@ impl Workspace {
                 Some(index) => self
                     .row_body(index, true, cx)
                     .left(px(LIST_LEFT))
-                    .pl(px(ROW_X - 1.))
-                    .pr(px(PAD_RIGHT - 1.)),
+                    .pl(px(ROW_X))
+                    .pr(px(PAD_RIGHT)),
                 None => return Vec::new(),
             },
             Dragged::Folder(id) => match self.kennel.folder_index(id) {
                 Some(index) => self
                     .folder_body(index, false, true, cx)
                     .left(px(LIST_LEFT))
-                    .pl(px(ROW_X - 1.))
-                    .pr(px(S6 - 1.)),
+                    .pl(px(ROW_X))
+                    .pr(px(S6)),
                 None => return Vec::new(),
             },
         };
-        // Lifted onto a popover's surface. The 1 px outline comes out of
-        // the padding, so the content stays where it was in the list.
+        // Lifted onto a popover's surface. Its edge is a shadow, which
+        // takes no room, so the content stays where it was in the list.
         let lifted = body
             .absolute()
             .right(px(LIST_RIGHT))
             .top(top)
-            .bg(t.bg_elevated)
-            .border_1()
-            .border_color(t.border_float)
+            .bg(t.overlay)
             .shadow(t.shadow(Elevation::Popover))
-            .hover(move |s| s.bg(elevated))
+            .hover(move |s| s.bg(overlay))
             // Several tabs move: how many sits on the card's corner.
             .when(tabs.len() > 1 && !into, |el| {
                 el.child(
