@@ -727,7 +727,7 @@ impl Workspace {
         if age > FRESH || (limits.stale && age >= 60) {
             tip.push(format!("As of {}", usage::ago(limits.as_of, now)));
         }
-        let (hover, pressed) = (t.hover, t.pressed);
+        let hover = t.hover;
         Some(
             ringed(div().id("usage-meter"), Role::Button, tip.join(". "), t)
                 .flex()
@@ -739,9 +739,7 @@ impl Workspace {
                 .mt(px(S4))
                 .px(px(S8))
                 .rounded(px(R_SM))
-                .cursor_pointer()
                 .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
                 .tooltip(action_tooltip(tip.join(". "), "show-usage"))
                 .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(|this, _, window, cx| {

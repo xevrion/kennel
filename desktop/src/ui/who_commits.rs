@@ -578,16 +578,14 @@ fn more_files(
         Listing::Commit(i) => ElementId::NamedInteger("commit-more".into(), i as u64),
         Listing::LeftOut => ElementId::Name("left-out-more".into()),
     };
-    let (hover, pressed) = (t.hover, t.pressed);
+    let hover = t.hover;
     ringed(div().id(id), Role::Button, format!("Show {words}"), t)
         .px(px(S4))
         .mx(px(-S4))
         .rounded(px(R_XS))
-        .cursor_pointer()
         .typ(Type::Small)
         .text_color(t.text_muted)
         .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
         .child(words)
         .on_click(cx.listener(move |this, _, _, cx| {
             if let Some(Overlay::Who(view)) = &mut this.overlay

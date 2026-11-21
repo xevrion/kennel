@@ -1709,7 +1709,7 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Stateful<Div> {
-        let (hover, pressed) = (t.hover, t.pressed);
+        let hover = t.hover;
         let turn = -std::f32::consts::FRAC_PI_2 * self.onboarding.fold.value;
         let hide = icon_button(
             "corner-hide",
@@ -1732,9 +1732,7 @@ impl Workspace {
             // area.
             .pr(px(S6))
             .rounded(px(R_SM))
-            .cursor_pointer()
             .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
             .on_click(cx.listener(|this, _, _, cx| this.fold_getting_started(cx)))
             .child(
                 div()
@@ -1865,7 +1863,7 @@ impl Workspace {
         if self.prefs.onboarding.list == ListState::Showing {
             return None;
         }
-        let (hover, pressed) = (t.hover, t.pressed);
+        let hover = t.hover;
         Some(
             ringed(
                 div().id("replay-getting-started"),
@@ -1885,9 +1883,7 @@ impl Workspace {
             .rounded(px(R_SM))
             .typ(Type::Small)
             .text_color(t.text_primary)
-            .cursor_pointer()
             .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
             .on_click(cx.listener(|this, _, window, cx| {
                 this.show_getting_started(cx);
                 this.close_overlay(window, cx);

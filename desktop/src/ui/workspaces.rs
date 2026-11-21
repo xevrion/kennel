@@ -915,7 +915,7 @@ impl Workspace {
                 unseen: a.unseen + c.unseen,
                 ..a
             });
-        let (hover, pressed) = (t.hover, t.pressed);
+        let hover = t.hover;
         let label = format!("Workspace {name}. Every workspace");
         super::controls::ringed(div().id("space-button"), Role::Button, label, t)
             .flex()
@@ -929,9 +929,7 @@ impl Workspace {
             .border_1()
             .border_color(t.divider)
             .bg(t.bg_inset)
-            .cursor_pointer()
             .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
             .tooltip(action_tooltip("Every workspace", "workspaces"))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {

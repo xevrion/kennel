@@ -251,9 +251,10 @@ pub const KNOB: f32 = 0.16;
 // A segmented control's thumb gliding to a new choice: short, as the switch
 // knob's, so it is there before the pointer leaves.
 pub const SLIDE: f32 = KNOB;
-// Hover and press fills change in the frame the pointer arrives or presses,
-// on every control alike: gpui draws them with no transition, and a fade on
-// each would ask for frames whenever the pointer moved. What the pointer
+// Hover fills change in the frame the pointer arrives, on every control
+// alike, and a press draws nothing of its own: gpui draws them with no
+// transition, and a fade on each would ask for frames whenever the pointer
+// moved. What the pointer
 // does wait for is a tooltip: most of them, then the status glyphs, which
 // people hover to read.
 pub const TOOLTIP_DELAY: Duration = Duration::from_millis(800);

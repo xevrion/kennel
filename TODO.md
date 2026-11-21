@@ -872,13 +872,27 @@ commit once it lands and is tried on a real screen.
       the sleeping tab card (large buttons), the sidebar and pane header
       icon buttons (12 px icons in round faces), a tooltip's caps on a Mac
       (`⇧` `⌘` `T`), and kennel black and a light theme for the field
-      edge. Left for other packages: `.cursor_pointer()` and `.active(`
-      outside controls.rs (rows, menu lines and hand-rolled controls in
-      about 25 files: the new tab dialog's run choice cells, which still
-      draw a keycap in "More agents", race's lane picker, the workspaces switcher, usage,
-      who wrote this and the rest), `controls::row`, footer `hint()`s,
-      and the wells still on `bg_inset` (glance, quick look, cards' log,
-      pick up, confirm's quote, spots, workspaces, race).
+      edge. After the review: the hand-drawn controls lost their hand
+      pointer and pressed fill too (the run choice cells and "More agents",
+      whose key moved to its tooltip, the pane's path, account badge and
+      new output pill, the accent swatches and theme cards, the usage
+      meter, the workspace and inbox buttons, race's lane chips, getting
+      started's header and replay, "N more files", the peek card); the
+      find bar's field keeps its edge and focus ring (it had dropped both)
+      with a 12 px search icon, and its quiet arrows draw 12 px like the
+      live ones; `button_ring`'s line has a unit test. Left for the rows
+      package (ui-wp3, which has them): the pointer and press of the rows
+      and lists (`controls::row`, the sidebar's and tab rows, the
+      palettes', library's, timeline's, who wrote this's, accounts',
+      elsewhere's, help's and the new tab dialog's lists). Still open:
+      footer and field `hint()`s (the peek card, the composer, the hand
+      off brief, the key palette, the new tab dialog's folder field, the
+      sleeping tab card's actions), and the wells still on `bg_inset`
+      (glance, quick look, cards' log, pick up, confirm's quote, spots,
+      workspaces, race). The plan's Ghost "active = knob + Inset" state
+      isn't built, since nothing calls for it yet. Owner's call: Danger
+      stays solid for the confirm dialog's strong answer, where the plan
+      said never solid.
 - [ ] **Native look, menus, dialogs, palettes, settings, toasts, tooltips
       (ui-wp4)**: check on a real screen (unit tested only; no screenshot
       was taken on this branch). Menus: a highlighted line is a solid
@@ -1061,7 +1075,7 @@ commit once it lands and is tried on a real screen.
       popover shadow (`tip`, or hovering a header button), in place of the inverted
       block, and their keycaps readable on it; menu keys as plain gray text
       at the line's end (`menu`), including a Mac's glyphs and arrow keys,
-      and a disabled line's in the disabled gray; the 48 px header with its
+      and a disabled line's in the disabled gray; the 44 px header with its
       icon in `settings`, `help`, `inbox` and `timeline`, that the settings
       header's icon lines up with the search icon and the nav's labels and
       the search field still sits well under it, and that the keys sheet's

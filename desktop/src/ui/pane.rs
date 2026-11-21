@@ -219,7 +219,7 @@ impl Workspace {
         if !pill.visible() {
             return None;
         }
-        let (hover, pressed) = (t.overlay.blend(t.hover), t.overlay.blend(t.pressed));
+        let hover = t.overlay.blend(t.hover);
         Some(
             ringed(
                 popover_surface(t).id("new-output"),
@@ -239,9 +239,7 @@ impl Workspace {
             .opacity(pill.opacity())
             .typ(Type::Small)
             .text_color(t.text_secondary)
-            .cursor_pointer()
             .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
             .when(pill.shown(), |el| {
                 el.occlude().on_click(cx.listener(|this, _, window, cx| {
                     if let Some(view) = this.kennel.tab().and_then(Tab::view).cloned() {
@@ -909,7 +907,7 @@ fn tab_heading(
     // moves; the words sit over it. Only `~` is narrower than the check,
     // and grows by a few px to fit it.
     let word = px(text_width(&shown, UI_12)) >= px(COPIED_W);
-    let (hover, pressed) = (t.hover, t.pressed);
+    let hover = t.hover;
     let copy = ringed(div().id("pane-path"), Role::Button, "Copy path", t)
         .relative()
         .min_w_0()
@@ -924,9 +922,7 @@ fn tab_heading(
         } else {
             t.text_muted
         })
-        .cursor_pointer()
         .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
         .tooltip(tooltip(
             if shortened {
                 format!("Copy {path}")
@@ -966,7 +962,6 @@ fn tab_heading(
             // A click opens the account menu (ui/account_menu.rs).
             badge(name, Tone::Neutral, t)
                 .id("pane-account")
-                .cursor_pointer()
                 .tooltip(tooltip(tip, None))
                 .tooltip_show_delay(tooltip_delay())
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

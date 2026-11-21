@@ -1985,7 +1985,7 @@ impl Workspace {
                 // A click, enter or space steps to the next agent, and a
                 // shift-click back to the one before. It opens no menu,
                 // so its icon is a stepper's, not a dropdown's.
-                let (hover, pressed) = (t.hover, t.pressed);
+                let hover = t.hover;
                 let pick = ringed(
                     div().id(("race-lane", i)),
                     Role::Button,
@@ -2001,9 +2001,7 @@ impl Workspace {
                 .bg(t.bg_inset)
                 .border_1()
                 .border_color(t.border_strong)
-                .cursor_pointer()
                 .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
                 .child(marks::provider(choice.provider, t.text_secondary).size(px(ICON_SM)))
                 .child(
                     div()

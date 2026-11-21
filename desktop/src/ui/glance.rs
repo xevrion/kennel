@@ -597,7 +597,6 @@ impl Workspace {
             .min_w(px(W_PEEK_MIN).min(area.width - px(2. * S16)))
             .max_w(area.width - px(2. * S16))
             .occlude()
-            .cursor_pointer()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {

@@ -453,7 +453,6 @@ impl Workspace {
             .flex()
             .flex_none()
             .p(px(S2))
-            .cursor_pointer()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .tooltip(action_tooltip(what, "inbox"))
             .tooltip_show_delay(tooltip_delay())

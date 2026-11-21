@@ -706,17 +706,20 @@ The first release. Everything below is new.
   label lifts to the full text color under the pointer, and a danger button stays soft under
   the pointer, a step deeper, instead of turning solid. Icon buttons are round, with a 12 px
   icon that lights with their face. The arrow stays the arrow over buttons, icon buttons,
-  switches, chips, badges, checkboxes and the segmented choices in Settings and the library,
-  as over the system's own, and pressing one
+  switches, chips, badges, checkboxes and segmented choices, as over the system's own, and
+  over the ones drawn by hand too: the new tab dialog's run choice and "More agents", the
+  pane's path and account badge, the new output pill, the accent swatches and theme cards,
+  the usage meter, the workspace and inbox buttons in the sidebar, a race's lane chips,
+  getting started's header and its way back, "N more files" and the peek card. Pressing one
   draws no flash of its own: what it does shows. A button or switch that can't be used now,
   like "Nothing to clear" or "Clearing…" while undo's copies are deleted, is drawn at half
   strength and doesn't change under the pointer, and the tooltips in the library and "who
   wrote this" wait as long as every other one before they show.
 - A button's key is in its tooltip, not drawn inside it: "Cancel", "Save", "Open a session"
   and the rest name the key that presses them when you point at them, and so do the new tab
-  dialog's race and worktree switches. Menus still end their lines with their keys, and
-  tooltips and All keys draw them as small caps with no border, one per key (`⇧`, `⌘`, `T`),
-  in the interface's own type.
+  dialog's race and worktree switches and its "More agents" row. Menus still end their lines
+  with their keys, and tooltips and All keys draw them as small caps with no border, one per
+  key (`⇧`, `⌘`, `T`), in the interface's own type.
 - Fields are 28 px pills on a plane of their own, set off by the same ring of light; a field
   with the keys gets a one-pixel ring in the focus color, with no glow and nothing round it
   moving. The keyboard's ring round buttons and switches hugs them, 2 px with no gap, and

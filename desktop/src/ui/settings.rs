@@ -2455,7 +2455,7 @@ impl Workspace {
         let palette = theme::resolve(&self.prefs, window.appearance());
         let chosen = self.prefs.accent;
         // The chosen swatch's ring; under the pointer, the others show it
-        // faintly, so a click's result shows before it, and pressed, whole.
+        // faintly, so a click's result shows before it.
         let ring = |group: &'static str, on: bool| {
             // Its old 4 px gap: hugging the swatch, the accent ring would run into
             // the chosen swatch's own accent fill.
@@ -2463,9 +2463,7 @@ impl Workspace {
             if on {
                 ring
             } else {
-                ring.opacity(0.)
-                    .group_hover(group, |s| s.opacity(0.5))
-                    .group_active(group, |s| s.opacity(1.))
+                ring.opacity(0.).group_hover(group, |s| s.opacity(0.5))
             }
         };
         let edge = |el: Div| {
@@ -2487,7 +2485,6 @@ impl Workspace {
             .group("accent-theme")
             .relative()
             .size(px(SWATCH))
-            .cursor_pointer()
             .when(split, |el| {
                 el.child(dot(own_accent(false))).child(
                     div()
@@ -2519,7 +2516,6 @@ impl Workspace {
                 .group(group)
                 .relative()
                 .size(px(SWATCH))
-                .cursor_pointer()
                 .child(edge(div().size_full().rounded_full().bg(color)))
                 .child(ring(group, chosen == Some(choice)))
                 .tooltip(tooltip(choice.label(), None))
@@ -3150,7 +3146,7 @@ fn theme_card(
     note: String,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (strong, hover, pressed) = (t.border_strong, t.hover, t.pressed);
+    let (strong, hover) = (t.border_strong, t.hover);
     div()
         .id(SharedString::from(p.id))
         .relative()
@@ -3162,9 +3158,7 @@ fn theme_card(
         .rounded(px(R_MD))
         .border_1()
         .border_color(t.border)
-        .cursor_pointer()
         .hover(move |s| s.border_color(strong).bg(hover))
-        .active(move |s| s.bg(pressed))
         // The window drawn once and reused (ThemePreview), under an edge in
         // plain black or white, so a theme as light or as dark as the sheet
         // still has one.

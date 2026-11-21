@@ -17,9 +17,9 @@ use kennel::sessions::Session;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, Slide, bare_input, button_sized, divider, hint, icon, icon_button, input_frame,
-    key_button, keycap, keycap_disabled, popover_surface, ringed, section_label, slid, switch_row,
-    tooltip, tooltip_delay,
+    Kind, Size, Slide, action_tooltip, bare_input, button_sized, divider, hint, icon, icon_button,
+    input_frame, key_button, popover_surface, ringed, section_label, slid, switch_row, tooltip,
+    tooltip_delay,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, field_label};
 use super::fx::SlideKey;
@@ -1849,7 +1849,7 @@ fn program_thumb(
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
-    let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
+    let (hover, lit) = (t.hover, t.text_primary);
     let color = match (there, chosen) {
         (false, _) => t.text_disabled,
         (true, true) => t.text_primary,
@@ -1880,9 +1880,7 @@ fn program_thumb(
                 .tooltip_show_delay(tooltip_delay())
         })
         .when(there && !chosen, |el| {
-            el.cursor_pointer()
-                .hover(move |s| s.bg(hover).text_color(lit))
-                .active(move |s| s.bg(pressed).text_color(lit))
+            el.hover(move |s| s.bg(hover).text_color(lit))
         })
         .when(there, |el| {
             let toggled = if chosen {
@@ -1903,8 +1901,8 @@ fn program_thumb(
 }
 
 // "More agents (12)" under the run choice, a quiet row like a menu's, with
-// its key. Without other agents it stays, disabled, so the dialog keeps its
-// height.
+// its key in its tooltip. Without other agents it stays, disabled, so the
+// dialog keeps its height.
 fn more_button(
     dialog: &NewTab,
     offered: &[Agent],
@@ -1919,13 +1917,12 @@ fn more_button(
     } else {
         t.text_disabled
     };
-    let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
+    let (hover, lit) = (t.hover, t.text_primary);
     let chevron = if open {
         IconName::ChevronUp
     } else {
         IconName::ChevronDown
     };
-    let key = keys::first("more-agents");
     div()
         .id("more-agents")
         .flex()
@@ -1938,25 +1935,18 @@ fn more_button(
         .typ(Type::Body)
         .text_color(color)
         .when(open, |el| el.bg(t.selected).text_color(t.text_primary))
-        .child(icon(chevron.path(), 14., color))
+        .child(icon(chevron.path(), ICON, color))
         .child(div().flex_1().child(format!("More agents ({count})")))
-        .children(key.map(|key| {
-            if usable {
-                keycap(&key, t)
-            } else {
-                keycap_disabled(&key, t)
-            }
-        }))
         .when(!usable, |el| {
             el.tooltip(tooltip("No other agent CLI is on your PATH", None))
                 .tooltip_show_delay(tooltip_delay())
         })
         .when(usable, |el| {
             ringed(el, Role::Button, "More agents", t)
+                .tooltip(action_tooltip("More agents", "more-agents"))
+                .tooltip_show_delay(tooltip_delay())
                 .aria_expanded(open)
-                .cursor_pointer()
                 .hover(move |s| s.bg(hover).text_color(lit))
-                .active(move |s| s.bg(pressed))
                 .on_click(cx.listener(|this, _, window, cx| {
                     if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
                         dialog.toggle_more(window, cx);
