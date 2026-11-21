@@ -1215,6 +1215,28 @@ impl Workspace {
                     self.key_list_key(key, cx);
                 }
             },
+            // font-list opens the terminal font's list in settings, on the
+            // font in use, as a press on its button does; font-list=down,
+            // up, enter or esc are those keys on it.
+            "font-list" => match arg {
+                "" => {
+                    let now = self.font_in_use();
+                    self.open_popup(now, cx);
+                }
+                "down" => {
+                    self.popup_step(1, cx);
+                }
+                "up" => {
+                    self.popup_step(-1, cx);
+                }
+                "enter" => {
+                    self.settings_enter(window, cx);
+                }
+                "esc" => {
+                    self.settings_escape(window, cx);
+                }
+                _ => {}
+            },
             "key-press" => {
                 if let Ok(keystroke) = Keystroke::parse(arg) {
                     self.key_pressed(&keystroke, cx);

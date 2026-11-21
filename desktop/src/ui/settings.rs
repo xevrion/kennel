@@ -12,8 +12,8 @@ use kennel::sets;
 
 use super::controls::{
     Kind, Named, Size, Slide, button_sized, chip, empty_state, filter_field, focus_ring,
-    focus_ring_at, icon, icon_button, quiet_action, quoted, row, segment, segmented, sheet_header,
-    step_button, switch, tooltip, tooltip_delay, track_well,
+    focus_ring_at, icon, icon_button, popup_button, popup_line, popup_list, quiet_action, quoted,
+    row, segment, segmented, sheet_header, step_button, switch, tooltip, tooltip_delay, track_well,
 };
 use super::forms::prose;
 use super::fx::SlideKey;
@@ -23,8 +23,9 @@ use super::overlay::sheet_height;
 use super::palettes::{self, PALETTES, Palette};
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_MENU_ITEM, H_SEGMENTED, H_SETTING_ROW, ICON, ICON_LG, ICON_SM, ICON_XS, INSET_X,
-    R_CARD, R_LG, R_MD, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET, design,
+    H_BUTTON_MD, H_CTRL_MD, H_MENU_ITEM, H_SEGMENTED, H_SETTING_ROW, ICON, ICON_LG, ICON_SM,
+    ICON_XS, INSET_X, R_CARD, R_LG, R_MD, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt,
+    W_POPUP, W_SHEET, design,
 };
 use super::swatch::mini_window;
 use super::theme::{self, Elevation, Tokens};
@@ -688,6 +689,12 @@ pub struct SettingsPage {
     pub(super) copied: Option<Task<()>>,
     // Adding or renaming an account (account_setting.rs).
     pub(super) account_form: Option<super::account_setting::AccountForm>,
+    // The terminal font's list while it is open, with the line the pointer
+    // or the arrow keys are on; whether the frame being drawn has its
+    // button, and where the list is scrolled.
+    pub(super) popup: Option<usize>,
+    popup_drawn: bool,
+    popup_scroll: ScrollHandle,
     _changes: Subscription,
     _blur: Subscription,
     _landing: [Subscription; 2],
@@ -745,6 +752,9 @@ impl SettingsPage {
             repeat: None,
             copied: None,
             account_form: None,
+            popup: None,
+            popup_drawn: false,
+            popup_scroll: ScrollHandle::new(),
             _changes: changes,
             _blur: blur,
             _landing: landing,
@@ -1160,7 +1170,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> bool {
-        if self.key_list_escape(cx) {
+        if self.close_popup(cx) || self.key_list_escape(cx) {
             return true;
         }
         let in_use = theme::resolve(&self.prefs, window.appearance());
@@ -1197,6 +1207,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> bool {
+        if self.popup_enter(cx) {
+            return true;
+        }
         let Some(Overlay::Settings(page)) = &self.overlay else {
             return false;
         };
@@ -1226,6 +1239,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        self.close_popup(cx);
         let Some(Overlay::Settings(page)) = &mut self.overlay else {
             return;
         };
@@ -1253,6 +1267,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> bool {
+        if self.popup_step(1, cx) {
+            return true;
+        }
         match &self.overlay {
             Some(Overlay::Settings(page)) if !page.gallery.is_focused(window) => {
                 self.enter_cards(window, cx);
@@ -1556,9 +1573,11 @@ impl Workspace {
         // The pane's width inside its padding, for how many cards fit a row.
         let inner = design(width) - NAV - 1. - 2. - 2. * S24;
         let columns = (((inner + S12) / (CARD + S12)).floor() as usize).max(1);
-        let Some(Overlay::Settings(page)) = &self.overlay else {
+        let Some(Overlay::Settings(page)) = &mut self.overlay else {
             return div().into_any_element();
         };
+        // The font's button says it was drawn as the blocks are built.
+        page.popup_drawn = false;
         let query = page.query(cx);
         let filter_focused = page.filter.focus_handle(cx).is_focused(window);
         let gallery_focused = page.gallery.is_focused(window);
@@ -1592,6 +1611,11 @@ impl Workspace {
                 window.request_animation_frame();
             }
         }
+        // A list whose button the filter took away goes with it.
+        if !page.popup_drawn {
+            page.popup = None;
+        }
+        let popup_open = page.popup.is_some();
         let current = page.current();
         let present: Vec<Section> = page.starts.iter().map(|(s, _)| *s).collect();
         let scroll = page.scroll.clone();
@@ -1728,6 +1752,18 @@ impl Workspace {
                             if e.keystroke.modifiers.modified() {
                                 return;
                             }
+                            // The font's list, while it is open, has the
+                            // arrows before the cards and the keys do. Up
+                            // comes here; down is the Down action's
+                            // (settings_down).
+                            let step = match key {
+                                "up" => -1,
+                                "down" => 1,
+                                _ => 0,
+                            };
+                            if step != 0 && this.popup_step(step, cx) {
+                                return cx.stop_propagation();
+                            }
                             if this.key_list_key(key, cx) {
                                 return cx.stop_propagation();
                             }
@@ -1759,7 +1795,22 @@ impl Workspace {
         // raised from it, as a desktop's own settings are laid out. The
         // sheet clips square, so this fill rounds itself to the sheet's
         // corners.
+        // While the font's list is open, a press anywhere else on the sheet
+        // only closes it, and the wheel moves nothing under it, as with a
+        // menu. The list is drawn later, above this.
+        let catcher = popup_open.then(|| {
+            div()
+                .id("popup-catcher")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .on_any_mouse_down(cx.listener(|this, _, _, cx| {
+                    this.close_popup(cx);
+                    cx.stop_propagation();
+                }))
+        });
         div()
+            .relative()
             .flex()
             .w(width)
             .h(height)
@@ -1767,6 +1818,7 @@ impl Workspace {
             .rounded(px(CORNER))
             .child(nav)
             .child(body)
+            .children(catcher)
             .into_any_element()
     }
 
@@ -2044,7 +2096,7 @@ impl Workspace {
             Setting::Accent => self.accent_control(window, t, cx),
             Setting::InterfaceSize => self.interface_control(t, cx),
             Setting::FontSize => self.font_control(t, cx),
-            Setting::FontFamily => self.font_family_control(window, t, cx),
+            Setting::FontFamily => self.font_family_control(t, cx),
             Setting::LineHeight => {
                 let now = self.prefs.line_height();
                 let chosen = LINE_HEIGHTS.iter().position(|h| *h == now);
@@ -2677,47 +2729,182 @@ impl Workspace {
     }
 
     // Default, which is kennel's own pick, then each monospace family
-    // installed, wrapping onto more rows as there are more. One you chose
-    // that no longer is installed reads as default, and stays in the file
-    // for when it is again.
-    fn font_family_control(
-        &mut self,
-        window: &mut Window,
-        t: &Tokens,
-        cx: &mut Context<Workspace>,
-    ) -> AnyElement {
+    // installed, and which of them is in use. One you chose that no longer
+    // is installed reads as default, and stays in the file for when it is
+    // again.
+    fn font_choices(&self) -> (Vec<String>, usize) {
         let wanted = self.prefs.font_family.trim().to_string();
         let families = terminal::monospace_families(&wanted);
         let now = families
             .iter()
             .position(|f| *f == wanted)
             .map_or(0, |i| i + 1);
-        let slide = self.slide(SlideKey::FontFamily, Some(now), window, cx);
-        let choices = std::iter::once(String::new()).chain(families);
-        segmented(
-            choices.enumerate().map(|(i, family)| {
-                let label = if family.is_empty() {
-                    "Default".to_string()
-                } else {
-                    family.clone()
-                };
-                segment(("font-family", i), label, None, i == now, t).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.prefs.font_family = family.clone();
-                        terminal::set_family(&family);
-                        this.terminal_changed(cx);
-                        // Paths and keys in the interface are set in it
-                        // too, and the components' own monospace text.
-                        theme::push_mono(cx);
-                        cx.refresh_windows();
-                    },
-                ))
-            }),
-            &slide,
+        let choices = std::iter::once(String::new()).chain(families).collect();
+        (choices, now)
+    }
+
+    // A pop-up button with the font in use, since a computer can have more
+    // monospace fonts than a row of segments holds. Its list opens on the
+    // press, on the font in use; the pointer or the arrow keys light a
+    // line, and a click or enter uses it.
+    fn font_family_control(&mut self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+        let (choices, now) = self.font_choices();
+        let Some(Overlay::Settings(page)) = &mut self.overlay else {
+            return div().into_any_element();
+        };
+        let lit = page.popup;
+        page.popup_drawn = true;
+        let scroll = page.popup_scroll.clone();
+        let button = popup_button(
+            "font-family",
+            "Font",
+            family_label(&choices[now]),
+            lit.is_some(),
+            W_POPUP,
             t,
         )
-        .max_w(px(PROGRAMS))
-        .into_any_element()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| this.press_popup(now, window, cx)),
+        )
+        // Space or enter on the button, which press on letting go: they
+        // open the list, and with it open use the lit line, as on a menu.
+        .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+            if e.is_keyboard() && !this.popup_enter(cx) {
+                this.open_popup(now, cx);
+            }
+        }));
+        let list = lit.map(|lit| {
+            let lines = choices.iter().enumerate().map(|(i, family)| {
+                popup_line(
+                    ("font-family-line", i),
+                    family_label(family),
+                    i == now,
+                    i == lit,
+                    t,
+                )
+                .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                    if let Some(Overlay::Settings(page)) = &mut this.overlay
+                        && page.popup.is_some_and(|at| at != i)
+                    {
+                        page.popup = Some(i);
+                        cx.notify();
+                    }
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| this.popup_pick(i, cx)))
+            });
+            // Under the button, its right edge on the button's, and moved
+            // up to stay in the window near its foot.
+            div().absolute().top(px(H_CTRL_MD + S4)).right_0().child(
+                deferred(
+                    anchored()
+                        .anchor(Anchor::TopRight)
+                        .snap_to_window_with_margin(px(S8))
+                        .child(
+                            popup_list("font-family-list", "Font", W_POPUP, &scroll, t)
+                                .children(lines),
+                        ),
+                )
+                .with_priority(1),
+            )
+        });
+        div()
+            .relative()
+            .flex_none()
+            .child(button)
+            .children(list)
+            .into_any_element()
+    }
+
+    // Where the font in use is in its list, for the demo steps.
+    #[cfg(debug_assertions)]
+    pub(super) fn font_in_use(&self) -> usize {
+        self.font_choices().1
+    }
+
+    // A press on the font's button: its list opens, and the pane takes the
+    // keys from wherever they were (a field would take the arrows for its
+    // caret), with the theme cards and the list of keys letting go of them.
+    pub(super) fn press_popup(
+        &mut self,
+        at: usize,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if let Some(Overlay::Settings(page)) = &mut self.overlay {
+            page.cursor = None;
+            page.keys.leave();
+            let pane = page.gallery.clone();
+            window.focus(&pane, cx);
+        }
+        self.open_popup(at, cx);
+    }
+
+    // The font's list, open with line `at` lit.
+    pub(super) fn open_popup(&mut self, at: usize, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Settings(page)) = &mut self.overlay {
+            page.popup = Some(at);
+            page.popup_scroll.scroll_to_item(at);
+            cx.notify();
+        }
+    }
+
+    // Closes the list, and whether it was open.
+    pub(super) fn close_popup(&mut self, cx: &mut Context<Workspace>) -> bool {
+        match &mut self.overlay {
+            Some(Overlay::Settings(page)) if page.popup.is_some() => {
+                page.popup = None;
+                cx.notify();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    // Up or down in the open list, and whether it was open to take them.
+    pub(super) fn popup_step(&mut self, by: isize, cx: &mut Context<Workspace>) -> bool {
+        let last = self.font_choices().0.len().saturating_sub(1);
+        let Some(Overlay::Settings(page)) = &mut self.overlay else {
+            return false;
+        };
+        let Some(at) = page.popup else {
+            return false;
+        };
+        let next = (at as isize + by).clamp(0, last as isize) as usize;
+        page.popup = Some(next);
+        page.popup_scroll.scroll_to_item(next);
+        cx.notify();
+        true
+    }
+
+    // The lit line's font, in use and saved, and the list closed.
+    pub(super) fn popup_pick(&mut self, at: usize, cx: &mut Context<Workspace>) {
+        self.close_popup(cx);
+        let Some(family) = self.font_choices().0.get(at).cloned() else {
+            return;
+        };
+        self.prefs.font_family = family.clone();
+        terminal::set_family(&family);
+        self.terminal_changed(cx);
+        // Paths and keys in the interface are set in it too, and the
+        // components' own monospace text.
+        theme::push_mono(cx);
+        cx.refresh_windows();
+    }
+
+    // Enter while the list is open, and whether it was.
+    fn popup_enter(&mut self, cx: &mut Context<Workspace>) -> bool {
+        let lit = match &self.overlay {
+            Some(Overlay::Settings(page)) => page.popup,
+            _ => None,
+        };
+        match lit {
+            Some(at) => {
+                self.popup_pick(at, cx);
+                true
+            }
+            None => false,
+        }
     }
 
     // Minus, the value and plus in one well like a segmented control,
@@ -3042,6 +3229,15 @@ fn plain_click_description() -> String {
         "A click opens links, files at a line and images, in an agent's tab even while it uses the mouse. Off, only {} does",
         crate::terminal::link_click(platform::SYSTEM)
     )
+}
+
+// A font as its pop-up button and list name it: none is kennel's own.
+fn family_label(family: &str) -> String {
+    if family.is_empty() {
+        "Default".to_string()
+    } else {
+        family.to_string()
+    }
 }
 
 fn font_family_description() -> String {

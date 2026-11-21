@@ -397,3 +397,77 @@ fn the_demo_steps_draw_a_ring_in_a_dialog_and_in_settings() {
         assert!(h.ring_would_show(), "{steps}");
     }
 }
+
+fn font_list(h: &mut Headless) -> Option<usize> {
+    h.read(|this, _, _| match &this.overlay {
+        Some(Overlay::Settings(page)) => page.popup,
+        _ => None,
+    })
+}
+
+// The terminal font's pop-up button opens its list with space, on the font
+// in use; esc closes the list and leaves the sheet open, enter uses the lit
+// line and closes it, and tab closes it on its way to the next control.
+#[test]
+fn the_font_list_opens_on_its_button_and_esc_enter_and_tab_close_it() {
+    let mut h = Headless::new();
+    h.steps("settings");
+    h.tab_to("control:Font");
+    assert_eq!(font_list(&mut h), None);
+    h.press("space");
+    assert_eq!(font_list(&mut h), Some(0));
+    // Default is the first line, so up stays there.
+    h.press("up");
+    assert_eq!(font_list(&mut h), Some(0));
+    h.press("escape");
+    assert_eq!(font_list(&mut h), None);
+    assert!(is_open(&mut h));
+    assert_eq!(h.focused(), "control:Font");
+    h.press("space");
+    h.press("enter");
+    assert_eq!(font_list(&mut h), None);
+    assert!(is_open(&mut h));
+    h.press("space");
+    assert!(font_list(&mut h).is_some());
+    h.press("tab");
+    assert_eq!(font_list(&mut h), None);
+    assert_ne!(h.focused(), "control:Font");
+}
+
+// Pressed with the pointer, the font's button gives the keys to the pane:
+// down and up stay on its list instead of reaching the theme cards or the
+// filter's caret, and esc closes only the list.
+#[test]
+fn the_font_list_pressed_by_the_pointer_keeps_the_arrows() {
+    let mut h = Headless::new();
+    h.steps("settings");
+    assert_eq!(h.focused(), "field:filter");
+    h.window
+        .update(|this, window, cx| this.press_popup(0, window, cx));
+    h.window.draw();
+    assert_eq!(font_list(&mut h), Some(0));
+    assert_ne!(h.focused(), "field:filter");
+    h.press("down");
+    h.press("up");
+    let cards = h.read(|this, _, _| match &this.overlay {
+        Some(Overlay::Settings(page)) => page.cursor,
+        _ => Some("closed"),
+    });
+    assert_eq!(cards, None);
+    assert_eq!(font_list(&mut h), Some(0));
+    h.press("escape");
+    assert_eq!(font_list(&mut h), None);
+    assert!(is_open(&mut h));
+}
+
+// A filter that leaves the font's row out takes its open list with it, so
+// nothing is left to catch a press on the sheet.
+#[test]
+fn the_font_list_goes_when_the_filter_hides_its_button() {
+    let mut h = Headless::new();
+    h.steps("settings,font-list");
+    assert_eq!(font_list(&mut h), Some(0));
+    h.steps("settings-filter=sleep");
+    h.window.draw();
+    assert_eq!(font_list(&mut h), None);
+}

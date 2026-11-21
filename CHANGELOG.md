@@ -766,6 +766,11 @@ The first release. Everything below is new.
   accent badge. Theme cards, and the welcome's card for accounts found on a first run, are
   raised the same way instead of drawn with a border. The version is in the interface's
   figures, and the editor field's note about an unclosed quote is in the warning color.
+- Settings › Terminal's font is a pop-up button showing the font in use, since a computer can
+  have more monospace fonts than a row of choices holds. Its list opens as you press it, with
+  a check by the font in use, and scrolls once it is long; the pointer or `up` and `down`
+  light a line in the accent, as in a menu, and a click, `enter` or `space` uses it. `esc`,
+  `tab` or a press anywhere else on the sheet closes it.
 - A toast has 12 px corners and padding, and its close button sits inside its top right
   corner, level with its first line, keeping its place while it is hidden, so showing it under
   the pointer moves nothing.

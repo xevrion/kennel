@@ -176,8 +176,12 @@ pub const SWITCH_H: f32 = 16.;
 pub const SWITCH_KNOB: f32 = 12.;
 // Where a row's text starts, everywhere a row meets an edge.
 pub const INSET_X: f32 = 12.;
-// A settings row's field (the editor's command, what undo leaves out).
+// A settings row's field (the editor's command, what undo leaves out) and
+// the pop-up button and its list for a choice of many (the terminal font).
 pub const W_SETTING_FIELD: f32 = 300.;
+pub const W_POPUP: f32 = 200.;
+// How tall a pop-up button's list grows before it scrolls.
+pub const H_POPUP_LIST: f32 = 320.;
 // Overlay widths, three in all: dialogs (confirm, an agent, environment,
 // pick up, new tab); the palettes (picker, switcher, inbox); and the sheets
 // (help, settings, timeline, race, who wrote this, the library). Every sheet

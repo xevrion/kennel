@@ -14,10 +14,10 @@ use super::fx::{self, Laid, Rect, SlideKey};
 use super::style::px;
 use super::style::{
     H_BADGE, H_CTRL_LG, H_CTRL_MD, H_CTRL_SM, H_CTRL_XS, H_FIELD_TOGGLE, H_FOOTER_ACTIONS,
-    H_ICON_BUTTON, H_INPUT, H_INPUT_INNER, H_KEYCAP, H_SEARCH, H_SECTION, H_SEGMENT, H_SEGMENTED,
-    ICON, ICON_EMPTY, ICON_LG, ICON_SM, ICON_XS, R_AREA, R_BAR, R_CHECK, R_KEYCAP, R_LG, R_PILL,
-    R_POPOVER, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12, S16, SWITCH_H, SWITCH_KNOB,
-    SWITCH_W, Type, TypeExt, W_EMPTY_LINE, design, hairline,
+    H_ICON_BUTTON, H_INPUT, H_INPUT_INNER, H_KEYCAP, H_MENU_LINE, H_POPUP_LIST, H_SEARCH,
+    H_SECTION, H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_SM, ICON_XS, R_AREA, R_BAR,
+    R_CHECK, R_KEYCAP, R_LG, R_PILL, R_POPOVER, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12,
+    S16, SWITCH_H, SWITCH_KNOB, SWITCH_W, Type, TypeExt, W_EMPTY_LINE, design, hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::style::{TOOLTIP_DROP, TOOLTIP_WARM};
@@ -2017,6 +2017,109 @@ fn chip_in(
     .hover(move |s| s.bg(hover))
     .children(mark)
     .child(label)
+}
+
+// A pop-up button, for a choice among more than a segmented control holds
+// (the terminal's font): the choice it holds, cut off at its end, and the
+// up and down arrows that say a list opens from it, on the raised plane
+// like a secondary button, `width` wide. `label` names it for screen
+// readers; `open` says whether its list is showing. The caller opens the
+// list on the press, as the system's own pop-up buttons do.
+pub fn popup_button(
+    id: impl Into<ElementId>,
+    label: &str,
+    value: impl Into<SharedString>,
+    open: bool,
+    width: f32,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let value: SharedString = value.into();
+    let step = Size::Md.ladder();
+    let hover = t.raised.blend(t.hover);
+    let (shadow, with_keys) = raised_shadow(t);
+    keyable(div().id(id), Role::ComboBox, label.to_string(), move |s| {
+        s.shadow(with_keys)
+    })
+    .aria_expanded(open)
+    .flex()
+    .flex_none()
+    .items_center()
+    .gap(px(step.gap))
+    .w(px(width))
+    .h(px(step.height))
+    .pl(px(S12))
+    .pr(px(S8))
+    .rounded_full()
+    .bg(if open { hover } else { t.raised })
+    .shadow(shadow)
+    .typ(Type::Body)
+    .text_color(t.text_primary)
+    .hover(move |s| s.bg(hover))
+    .child(div().flex_1().min_w_0().truncate().child(value))
+    .child(icon("icons/chevrons-up-down.svg", ICON_SM, t.text_muted))
+}
+
+// The list a pop-up button opens: a popover `width` wide that scrolls once
+// it is H_POPUP_LIST tall. `label` names it for screen readers. The caller
+// adds the lines (popup_line) and places it.
+pub fn popup_list(
+    id: impl Into<ElementId>,
+    label: &str,
+    width: f32,
+    scroll: &ScrollHandle,
+    t: &Tokens,
+) -> Stateful<Div> {
+    popover_surface(t)
+        .id(id)
+        .list_box(label.to_string())
+        .w(px(width))
+        .max_h(px(H_POPUP_LIST))
+        .overflow_y_scroll()
+        .track_scroll(scroll)
+        .occlude()
+}
+
+// One line of a pop-up button's list, a menu line tall: a check in its
+// slot by the choice held, and lit, the solid accent fill a menu's
+// highlighted line has, with everything on it in the color drawn there.
+pub fn popup_line(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    chosen: bool,
+    lit: bool,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let label: SharedString = label.into();
+    let text = if lit { t.accent_fg } else { t.text_primary };
+    div()
+        .id(id)
+        .option(lit)
+        .aria_toggled(if chosen {
+            Toggled::True
+        } else {
+            Toggled::False
+        })
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S6))
+        .h(px(H_MENU_LINE))
+        .px(px(S8))
+        .rounded(px(R_XS))
+        .typ(Type::Small)
+        .text_color(text)
+        .when(lit, |el| el.bg(t.accent))
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .justify_center()
+                .w(px(ICON_SM))
+                .when(chosen, |el| {
+                    el.child(icon("icons/check.svg", ICON_SM, text))
+                }),
+        )
+        .child(div().flex_1().min_w_0().truncate().child(label))
 }
 
 // One step of a stepper, a segment tall, inside a track_well like a

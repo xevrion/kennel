@@ -83,7 +83,12 @@ take `tab`:
    list of keys, and every list in a dialog (sessions, folders, menu items,
    workspaces, accounts, timeline copies, inbox rows) are one stop each or
    none. The arrows move inside them; `tab` goes on to the next control.
-   Rows are never stops, so `tab` never walks a list.
+   Rows are never stops, so `tab` never walks a list. The terminal font's
+   pop-up button in settings is one stop; while its list is open the
+   arrows walk the list, `enter` or `space` uses the lit line, and `esc`
+   or `tab` closes it, `tab` going on to the next control. Pressed with
+   the pointer, the button gives the keys to the settings pane, so a field
+   that had them doesn't take the arrows for its caret.
 
 The confirm is a surface with two controls whose focus it keeps itself
 (below), so in it `tab` and `right` go to the answer drawn last and
@@ -278,6 +283,10 @@ Headless, with gpui's `TestApp` (as `confirm.rs` does), no real screen:
   button; close the agent form, the keys are on the Settings control that
   opened it; close one that switched tabs, the keys are on the new tab's
   terminal.
+- **Pop-up**: the terminal font's button opens its list with `space`;
+  `esc` closes only the list, `enter` uses the lit line, `tab` closes it
+  and moves on; opened by the pointer, `up` and `down` stay on the list;
+  a filter that hides the button closes the list with it.
 - **Ring**: a control focused after a click has no ring style; after a key
   it has, and loses it while another window has the keys, keeping its
   place. The confirm's strong face is on the answer `enter` gives, in both
