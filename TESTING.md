@@ -122,8 +122,9 @@ fresh.
 17. Drag a file from Explorer or Finder onto a tab: its path is pasted, in quotes.
 18. Settings: change the theme. The whole window follows it (on Windows the title bar too).
     The first theme, "kennel", is the default: graphite with amber for the tab waiting on you.
-    The sidebar's text is kennel's own font (Funnel Sans): does it look sharp, with bold names
-    for the open tab?
+    The interface is in the system's own font (SF Pro on a Mac, Segoe UI on Windows), with
+    only the "kennel" in the sidebar's header in kennel's own (Funnel Sans): does it look
+    sharp at 12 px, with medium names for the open tab, and do the icons' thinner lines read?
 
 **New since the first round**
 19. The words: menus, settings, dialogs and notifications are in sentence case ("New tab…",

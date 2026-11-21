@@ -41,8 +41,8 @@ use super::style::{
     BUSY_DELAY, H_DAY_BAR, H_HIT_ROW, H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8,
     S10, S12, S16, S24, Type, W_DAY_BAR, W_SHEET,
 };
-use super::style::{TypeExt, text_width};
-use super::theme::{self, MONO_11, MONO_12, Tokens};
+use super::style::{TypeExt, small_width, text_width};
+use super::theme::{self, MONO_11, MONO_12, Tokens, UI_12};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{ByDay, NextAgent, NextSpan, ThisFolder};
 use crate::clock::{MONTHS, clock};
@@ -2708,7 +2708,7 @@ impl Workspace {
 // the title, after the agent's mark and name and a "Folder gone" badge.
 fn meta_path_chars(width: Pixels, agent: &str, gone: bool) -> usize {
     let badge = match gone {
-        true => MONO_11 * FOLDER_GONE.len() as f32 + 2. * S6 + S6,
+        true => small_width(FOLDER_GONE) + 2. * S6 + S6,
         false => 0.,
     };
     let room = width
@@ -2813,8 +2813,8 @@ fn heading(title: &str, path: Option<&str>, count: usize, list_width: Pixels, t:
     let count = count.to_string();
     let room = list_width
         - px(2. * (LIST_PAD + INSET_X))
-        - px(text_width(title, 7.) + S8)
-        - px(MONO_11 * count.chars().count() as f32 + S8);
+        - px(text_width(title, UI_12) + S8)
+        - px(small_width(&count) + S8);
     let chars = (room / px(MONO_11)).floor().max(0.) as usize;
     div()
         .flex()
@@ -2844,7 +2844,7 @@ fn heading(title: &str, path: Option<&str>, count: usize, list_width: Pixels, t:
         .child(
             div()
                 .flex_none()
-                .typ(Type::MonoSmall)
+                .typ(Type::Caption)
                 .font_weight(FontWeight::NORMAL)
                 .text_color(t.text_muted)
                 .child(count),
@@ -2914,7 +2914,7 @@ fn spent_heading(title: &str, path: Option<&str>, share: f64, days: &[f64], t: &
                 .flex_none()
                 .justify_end()
                 .w(px(SHARE))
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_primary)
                 .child(spend::percent(share)),
         )
@@ -2985,7 +2985,7 @@ fn section(title: &'static str, count: Option<usize>, t: &Tokens) -> Div {
         .child(title)
         .children(count.filter(|n| *n > 0).map(|n| {
             div()
-                .typ(Type::MonoSmall)
+                .typ(Type::Caption)
                 .font_weight(FontWeight::NORMAL)
                 .child(n.to_string())
         }))
@@ -3018,7 +3018,7 @@ fn counted(what: &str, times: usize, t: &Tokens) -> Div {
         .children((times > 1).then(|| {
             div()
                 .flex_none()
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_muted)
                 .child(format!("{times}×"))
         }))
@@ -3087,7 +3087,7 @@ impl Row<'_> {
                 .w(px(width))
                 .whitespace_nowrap()
                 .overflow_hidden()
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_muted)
                 .child(text)
         };
@@ -3124,7 +3124,7 @@ impl Row<'_> {
                 .w_full()
                 .pl(px(MARK + MARK_GAP))
                 .truncate()
-                .typ(Type::Mono)
+                .typ(Type::Small)
                 .text_color(t.text_secondary)
                 .child(
                     StyledText::new(hit.snippet.clone())

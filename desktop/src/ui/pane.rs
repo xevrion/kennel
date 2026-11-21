@@ -5,7 +5,7 @@ use gpui_kit::component::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
-use kennel::text::{columns, fit};
+use kennel::text::fit;
 
 use super::cards::{CARD as CARD_W, WELCOME_HEIGHT, card_height, missing_program};
 use super::chrome::{across, moves_window};
@@ -21,12 +21,12 @@ use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
     H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, ISLAND_GAP,
-    MEMORY_WORTH_SHOWING, R_PANE, R_XS, S2, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, stroke,
-    text_width,
+    MEMORY_WORTH_SHOWING, R_PANE, R_XS, S2, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt,
+    small_width, stroke, text_width,
 };
 use super::tab_row::{Renaming, account_tip};
 use super::tabs::{HeldKey, held_key, offers_start_now};
-use super::theme::{self, MONO_11, Tokens, UI_12};
+use super::theme::{self, Tokens, UI_12};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{CARD, WakeTab};
 use crate::app::{Run, Status, Tab};
@@ -845,9 +845,7 @@ fn tab_heading(
         Says::Dot => px(10. + S8 + S4),
         Says::Word(word, _) => px(10. + S6 + text_width(word, 6.5) + S8 + S4),
     };
-    let memory_width = memory
-        .as_ref()
-        .map_or(px(0.), |m| px(text_width(m, UI_12) + S8));
+    let memory_width = memory.as_ref().map_or(px(0.), |m| px(small_width(m) + S8));
     // The account stays whole: it says which plan the tab spends.
     let account = account.map(|(name, tip)| (fit(&name, ACCOUNT_CHARS), tip));
     let account_width = account
@@ -1003,7 +1001,7 @@ fn tab_heading(
         .children(memory.map(|memory| {
             div()
                 .flex_none()
-                .typ(Type::Small)
+                .typ(Type::Caption)
                 .text_color(t.text_muted)
                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                 .child(memory)
@@ -1065,10 +1063,10 @@ fn name_width(name: &str) -> f32 {
     text_width(name, UI_12).min(NAME_MAX)
 }
 
-// The header's account chip, in design px: its name in the monospace
-// columns `fit` cut it to, its padding and the gap after it.
+// The header's account chip, in design px: the name `fit` cut it to, in
+// the badge's 11 px sans, its padding and the gap after it.
 fn account_width(name: &str) -> f32 {
-    MONO_11 * columns(name) as f32 + 2. * S6 + S8
+    small_width(name) + 2. * S6 + S8
 }
 
 #[cfg(test)]
@@ -1077,7 +1075,9 @@ mod tests {
 
     #[test]
     fn a_cjk_account_takes_the_room_it_is_drawn_in() {
-        assert_eq!(account_width("日本語"), account_width("abcdef"));
+        // A CJK character is about a square, as wide as the widest letter.
+        assert_eq!(account_width("日本語"), account_width("MWm"));
+        assert!(account_width("日本語") > account_width("abcde"));
     }
 
     #[test]

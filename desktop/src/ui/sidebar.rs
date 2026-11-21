@@ -22,7 +22,7 @@ use super::style::{
     Type, TypeExt, design, hairline,
 };
 use super::tab_row::Renaming;
-use super::theme::{self, Elevation, MONO_12, Tokens, UI_12};
+use super::theme::{self, Elevation, Tokens, UI_12};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{LIST, Quit};
 use crate::app::{AccountChange, Confirm, Tab};
@@ -117,13 +117,13 @@ fn start_room(lights: f32, buttons: usize) -> f32 {
     lights.max(0.) + buttons
 }
 
-// The count's pill with `digits` digits in the mono type, 2 px after what
-// is before it; none when there is no count.
+// The count's pill with `digits` digits, in the interface font's figures of
+// one width, 2 px after what is before it; none when there is no count.
 fn count_room(digits: usize) -> f32 {
     if digits == 0 {
         return 0.;
     }
-    S2 + 2. * S6 + MONO_12 * digits as f32
+    S2 + 2. * S6 + theme::FIGURE_11 * digits as f32
 }
 
 // "awake" or "selected" after the count's digits.
@@ -997,7 +997,7 @@ impl Workspace {
             .when(wordmark_shown, |el| {
                 el.child(
                     drag_area("sidebar-wordmark", cx)
-                        .typ(Type::BodyStrong)
+                        .typ(Type::Wordmark)
                         .text_color(wordmark)
                         .child("kennel"),
                 )
@@ -1022,14 +1022,14 @@ impl Workspace {
                                 this.open_usage(window, cx);
                             }
                         }))
-                        // The mono digits and the word share a baseline,
-                        // though their faces sit differently in the line.
+                        // The digits, one width each so the word holds still
+                        // as the count changes, and the word on one baseline.
                         .child(
                             div()
                                 .flex()
                                 .items_baseline()
                                 .gap(px(S4))
-                                .child(div().typ(Type::Mono).child(awake.to_string()))
+                                .child(div().tabular_nums().child(awake.to_string()))
                                 .when(fit.word, |el| el.child("awake")),
                         ),
                 )

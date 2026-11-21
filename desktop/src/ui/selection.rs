@@ -8,7 +8,7 @@ use gpui_kit::*;
 use super::controls::{ghost_sm, tooltip, tooltip_delay};
 use super::sidebar::Row;
 use super::style::px;
-use super::style::{S2, Type, TypeExt};
+use super::style::{S2, TypeExt};
 use super::theme::Tokens;
 use super::workspace::Workspace;
 use crate::platform::System;
@@ -186,7 +186,7 @@ impl Workspace {
                     this.focus_active(window, cx);
                 }
             }))
-            .child(div().typ(Type::Mono).child(count.to_string()))
+            .child(div().tabular_nums().child(count.to_string()))
             .when(words, |el| el.child("selected"))
     }
 

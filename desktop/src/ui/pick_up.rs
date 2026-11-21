@@ -334,7 +334,7 @@ impl Workspace {
                         .flex_none()
                         .w(px(AGE))
                         .text_right()
-                        .typ(Type::Mono)
+                        .typ(Type::Caption)
                         .text_color(t.text_muted)
                         .child(age(s.modified, now)),
                 )

@@ -2,8 +2,8 @@
 // and motion. Views take them from here instead of writing their own, so the
 // whole app keeps one rhythm.
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use gpui_kit::*;
@@ -296,10 +296,14 @@ pub const AGENT_STARTING_GRACE: Duration = Duration::from_secs(10);
 pub const SPIN_STEP: Duration = Duration::from_millis(75);
 
 // The type roles. Weight and size carry hierarchy before color does, and the
-// color is left to the caller.
+// color is left to the caller. The interface is set at 12 px, as native
+// desktop apps are, in the system's own font (theme::ui_font); 13 px is kept
+// for titles and what you type into a palette. Mono is for machine text only
+// (paths, branches, ids, commands): ages, counts and sizes are sans digits
+// of one width (Caption).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Type {
-    // The welcome line and the settings title.
+    // The welcome line and the settings title: the rare headline.
     Display,
     // Dialog and card titles.
     Title,
@@ -307,7 +311,7 @@ pub enum Type {
     Heading,
     // Names, menu items, labels, dialog text.
     Body,
-    // The active row, a large button's label.
+    // The active row, a name that wants weight.
     BodyStrong,
     // Button, segment and chip labels.
     Control,
@@ -318,35 +322,47 @@ pub enum Type {
     Prose,
     // What you type in a palette's search row.
     Search,
-    // Section labels, never uppercase.
+    // Section labels, never uppercase; keycaps and badges.
     Label,
-    // Paths, ages, memory, counts, commands.
+    // Ages, counts, memory, sizes: digits that keep one width as they change.
+    Caption,
+    // Paths, branches, ids, commands.
     Mono,
-    // Keycaps, badges, sizes on rows.
+    // The same, smaller, beside Caption.
     MonoSmall,
+    // The word kennel in the sidebar's header, in the brand's face.
+    Wordmark,
 }
 
 impl Type {
     // Size, line height and weight.
     pub fn metrics(self) -> (f32, f32, FontWeight) {
         match self {
-            Type::Display => (20., 26., FontWeight::SEMIBOLD),
-            Type::Title => (15., 20., FontWeight::SEMIBOLD),
-            Type::Heading => (13., 18., FontWeight::SEMIBOLD),
-            Type::Body => (13., 18., FontWeight::NORMAL),
-            Type::BodyStrong => (13., 18., FontWeight::MEDIUM),
+            Type::Display => (15., 20., FontWeight::SEMIBOLD),
+            Type::Title => (13., 18., FontWeight::MEDIUM),
+            Type::Heading => (13., 18., FontWeight::MEDIUM),
+            Type::Body => (12., 16., FontWeight::NORMAL),
+            Type::BodyStrong => (12., 16., FontWeight::MEDIUM),
             Type::Control => (12., 16., FontWeight::MEDIUM),
             Type::Small => (12., 16., FontWeight::NORMAL),
-            Type::Prose => (12., 18., FontWeight::NORMAL),
-            Type::Search => (15., 20., FontWeight::NORMAL),
+            Type::Prose => (12., 20., FontWeight::NORMAL),
+            Type::Search => (13., 18., FontWeight::NORMAL),
             Type::Label => (11., 14., FontWeight::MEDIUM),
+            Type::Caption => (11., 14., FontWeight::NORMAL),
             Type::Mono => (12., 16., FontWeight::NORMAL),
             Type::MonoSmall => (11., 14., FontWeight::MEDIUM),
+            Type::Wordmark => (13., 18., FontWeight::MEDIUM),
         }
     }
 
     pub fn mono(self) -> bool {
         matches!(self, Type::Mono | Type::MonoSmall)
+    }
+
+    // Digits all one width, so a count or an age that changes doesn't make
+    // what follows it shift.
+    pub fn tabular(self) -> bool {
+        matches!(self, Type::Caption)
     }
 }
 
@@ -357,23 +373,42 @@ pub fn set_sans(family: SharedString) {
     let _ = SANS.set(family);
 }
 
+// That family, for text shaped by hand outside an element's style, like
+// the terminal's scroll badge. None before theme::init, where gpui's own
+// default stands in.
+pub fn sans() -> Option<SharedString> {
+    SANS.get().cloned()
+}
+
 pub trait TypeExt: Styled + Sized {
     // Family, size, line height and weight for a role; not color.
     fn typ(self, role: Type) -> Self {
         let (size, line, weight) = role.metrics();
         let family = if role.mono() {
             Some(mono())
+        } else if role == Type::Wordmark {
+            Some(crate::assets::WORDMARK_FAMILY.into())
         } else {
             SANS.get().cloned()
         };
-        let el = self
+        let mut el = self
             .text_size(px(size))
             .line_height(px(line))
             .font_weight(weight);
+        if role.tabular() {
+            el = el.tabular_nums();
+        }
         match family {
             Some(family) => el.font_family(family),
             None => el,
         }
+    }
+
+    // Digits of one width in whatever role the text has, for a count set
+    // among words ("3 of 5 tabs awake"), where Caption's smaller size would
+    // stand out.
+    fn tabular_nums(self) -> Self {
+        self.font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
     }
 }
 
@@ -411,9 +446,27 @@ pub fn text_width(text: &str, avg: f32) -> f32 {
     avg * text.chars().map(advance).sum::<usize>() as f32
 }
 
+// About how wide `text` is drawn in the sans at 11 px (Label, Caption),
+// before layout. Capitals and figures are wider than the average a name of
+// lowercase letters gives, so each kind of character counts at its own
+// width, and a badge or count sized with it is not cut short.
+pub fn small_width(text: &str) -> f32 {
+    use super::theme::{CAPS_11, FIGURE_11, UI_11, WIDEST_11};
+    text.chars()
+        .map(|c| match c {
+            // CJK and emoji are about a square.
+            c if advance(c) > 1 => WIDEST_11,
+            'M' | 'W' | 'm' | 'w' | '%' => WIDEST_11,
+            c if c.is_ascii_digit() || c == '+' || c == '~' => FIGURE_11,
+            c if c.is_uppercase() => CAPS_11,
+            _ => UI_11,
+        })
+        .sum()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{FontWeight, Type, stroke_at, text_width};
+    use super::{FontWeight, Type, small_width, stroke_at, text_width};
 
     #[test]
     fn wide_scripts_and_emoji_count_twice_in_an_estimated_width() {
@@ -425,6 +478,21 @@ mod tests {
         assert_eq!(text_width("ＡＢ", 7.), 28.);
         // Punctuation and arrows above Latin are narrow.
         assert_eq!(text_width("a…b—c “d” →", 7.), 77.);
+    }
+
+    #[test]
+    fn capitals_and_figures_count_wider_at_11_px() {
+        // What SF Pro Medium draws at 11 px: "Folder gone" 63.9, "99+"
+        // 21.5 and "~42%" 32.2.
+        assert!(small_width("Folder gone") >= 63.9);
+        assert!(small_width("99+") >= 21.5);
+        assert!(small_width("~42%") >= 32.2);
+        assert!(small_width("WORK") >= 34.2);
+        assert!(small_width("412 MB") >= 41.8);
+        assert!(small_width("1h 20m") >= 41.2);
+        assert!(small_width("MMMM") > small_width("mono"));
+        assert!(small_width("WORK") > small_width("work"));
+        assert_eq!(small_width("日本"), small_width("MW"));
     }
 
     #[test]
@@ -486,8 +554,10 @@ mod tests {
             Type::Prose,
             Type::Search,
             Type::Label,
+            Type::Caption,
             Type::Mono,
             Type::MonoSmall,
+            Type::Wordmark,
         ];
         for role in all {
             let (size, line, weight) = role.metrics();

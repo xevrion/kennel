@@ -896,6 +896,33 @@ commit once it lands and is tried on a real screen.
       since nothing calls for it yet. `icon_button_sized` has no caller
       outside controls.rs now. Owner's call: Danger stays solid for the
       confirm dialog's strong answer, where the plan said never solid.
+- [ ] **Native type and icons (ui-wp7)**: check on a real screen (unit
+      tested only). The interface is in the system font
+      (`platform::fonts::ui_families`: gpui's `.SystemUIFont` on macOS and
+      Windows, the desktop's sans on Linux from `XDG_CURRENT_DESKTOP`, used
+      only with a medium face of its own) and Funnel Sans is only the
+      wordmark (`Type::Wordmark`, Medium only; Regular, SemiBold and Bold
+      are gone). `Type`: Body, BodyStrong, Small 12/16; new Control 12/16
+      Medium (buttons, segments) and Caption 11/14 with tabular figures
+      (ages, counts, sizes); Title and Heading 13/18 Medium; Display 15/20;
+      Prose 12/20; Search 13/18; keycaps and badges Label (11 Medium sans).
+      gpui-kit's Lucide icons load with a 1.5 stroke (`assets::thin`), and
+      kennel's own Lucide copies are 1.5 too. Look at: SF Pro at 12 on a
+      Mac at 1x and 2x, Segoe UI on Windows, GNOME and KDE; whether the
+      1.5 strokes are too faint at 12 px on a 1x screen; that tabular
+      figures hold the awake count and the palette tallies still. Badges,
+      counts and the 11 px figures are sized before layout by
+      `style::small_width` (capitals, M and W, and figures counted at what
+      SF Pro Medium draws, so they never cut late); check it holds for
+      Segoe UI and the Linux sans. Left to the packages that own them: the
+      tab row's second line still mono apart from its memory figure and
+      timer (ui-wp3), and icon sizes per button size (ui-wp2). Tab names
+      in rows and the pane header are measured at `UI_12` (6.5 px a
+      letter) for the full-name tooltip and the path's room. Outside
+      `ui/`, the find bar's count, the image preview's size and the
+      terminal's "lines up" badge are in the caption too (the badge
+      shaped by hand with `style::sans` and tabular figures): check the
+      badge sits centered in its pill.
 - [ ] **Native look, menus, dialogs, palettes, settings, toasts, tooltips
       (ui-wp4)**: check on a real screen (unit tested only; no screenshot
       was taken on this branch). Menus: a highlighted line is a solid
@@ -977,8 +1004,9 @@ commit once it lands and is tried on a real screen.
       Judge the island's edge in kennel black, where chrome and pane are
       only a step apart, and whether the floating sidebar over a narrow
       window should also sit on the chrome instead of over the island.
-      The pane header's name is 12 px medium, its path and memory in the
-      sans at 12 (their room estimated at `UI_12` a character), and its
+      The pane header's name is 12 px medium, its path in the sans at
+      12 (its room estimated at `UI_12` a character), its memory in the
+      11 px caption with figures of one width, and its
       buttons 2 px apart: check that a long path shortens before it
       reaches the status, and that the faces' spacing reads as one group
       once the controls package's square 24 px icon buttons land (the

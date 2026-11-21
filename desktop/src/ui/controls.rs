@@ -68,7 +68,8 @@ impl Size {
             Size::Xs => (H_CTRL_XS, S6, S4, Type::Label, ICON_SM),
             Size::Sm => (H_CTRL_SM, S8, S4, Type::Control, ICON_SM),
             Size::Md => (H_CTRL_MD, S10, S6, Type::Control, ICON),
-            Size::Lg => (H_CTRL_LG, S12, S8, Type::BodyStrong, ICON_LG),
+            // Heading is the 13 px medium face; BodyStrong is 12 now.
+            Size::Lg => (H_CTRL_LG, S12, S8, Type::Heading, ICON_LG),
         };
         Ladder {
             height,
@@ -791,8 +792,8 @@ pub fn sheet_header_named(
 // right (the folder) keeps some room.
 const TITLE_SHARE: f32 = 0.6;
 
-// About the average advance of Type::Title's semibold 15 px.
-const TITLE_AVG: f32 = 8.5;
+// About the average advance of Type::Title's medium 13 px.
+const TITLE_AVG: f32 = 7.2;
 
 // Whether a sheet `width` wide cuts `title` off, estimated before layout.
 fn title_cut(title: &str, width: Pixels) -> bool {
@@ -2170,7 +2171,7 @@ mod tests {
                 (20., 6., 4., Type::Label, ICON_SM),
                 (24., 8., 4., Type::Control, ICON_SM),
                 (28., 10., 6., Type::Control, ICON),
-                (32., 12., 8., Type::BodyStrong, ICON_LG),
+                (32., 12., 8., Type::Heading, ICON_LG),
             ]
         );
         // The label sizes the steps name: 11, 12, 12 and 13.

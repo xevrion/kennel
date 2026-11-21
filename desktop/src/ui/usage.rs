@@ -627,7 +627,7 @@ impl Workspace {
             )
             .child(
                 div()
-                    .typ(Type::Mono)
+                    .typ(Type::Caption)
                     .text_color(t.text_primary)
                     .child(procs::size(agents)),
             )
@@ -821,7 +821,7 @@ fn meter_cell(name: String, used: f64, early: bool, t: &Tokens) -> AnyElement {
                 .child(
                     div()
                         .flex_none()
-                        .typ(Type::MonoSmall)
+                        .typ(Type::Caption)
                         .text_color(figure)
                         .child(format!("{}%", used.round())),
                 ),
@@ -925,7 +925,7 @@ fn bar(limit: &Limit, early: Option<(i64, i64)>, now: i64, t: &Tokens) -> AnyEle
                 .child(
                     div()
                         .flex_none()
-                        .typ(Type::Mono)
+                        .typ(Type::Caption)
                         .text_color(t.text_primary)
                         .child(format!("{}%", used.round())),
                 ),
@@ -938,7 +938,7 @@ fn bar(limit: &Limit, early: Option<(i64, i64)>, now: i64, t: &Tokens) -> AnyEle
         .children(when.map(|when| {
             div()
                 .mt(px(S4))
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_muted)
                 .child(when)
         }))
@@ -958,7 +958,7 @@ fn share_figure(text: String, t: &Tokens) -> Div {
         .flex_none()
         .w(px(40.))
         .text_right()
-        .typ(Type::Mono)
+        .typ(Type::Caption)
         .text_color(t.text_primary)
         .child(text)
 }
@@ -978,7 +978,7 @@ fn figure(name: &str, value: String, t: &Tokens) -> AnyElement {
         )
         .child(
             div()
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_primary)
                 .child(value),
         )

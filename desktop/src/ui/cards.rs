@@ -740,7 +740,7 @@ impl Workspace {
                         .flex_none()
                         .w(px(AGE))
                         .text_right()
-                        .typ(Type::Mono)
+                        .typ(Type::Caption)
                         .text_color(t.text_muted)
                         .child(age(session.modified, now)),
                 )
@@ -766,7 +766,7 @@ impl Workspace {
                         .typ(Type::Small)
                         .text_color(t.text_muted)
                         .child("All")
-                        .child(div().typ(Type::Mono).child(total.to_string())),
+                        .child(div().tabular_nums().child(total.to_string())),
                 )
         });
         // Raised a step off the pane, padded like the palette's list so the

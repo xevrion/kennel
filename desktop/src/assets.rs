@@ -31,7 +31,9 @@ pub const CODE: &str = "kennel/code.svg";
 pub const USER: &str = "kennel/user-round.svg";
 
 // kennel's own marks are drawn on the pixel grid of the size they are shown
-// at, so their strokes stay 1.5 px. Everything else is gpui-kit's lucide set.
+// at, so their strokes stay 1.5 px. The Lucide icons kennel carries are
+// stroked 1.5 on their 24 grid, and everything else is gpui-kit's Lucide set,
+// thinned to match as it loads (thin).
 const OWN: &[(&str, &[u8])] = &[
     (CLAUDE, include_bytes!("../assets/icons/claude.svg")),
     (CODEX, include_bytes!("../assets/icons/codex.svg")),
@@ -70,16 +72,12 @@ const OWN: &[(&str, &[u8])] = &[
 // system's.
 pub const EMOJI_FAMILY: &str = fonts::EMOJI_FAMILY;
 
-// kennel's interface type on every system: Funnel Sans (SIL OFL 1.1, see
-// assets/fonts/FunnelSans-OFL.txt), the brand's text face. One static file
-// per weight the UI draws, since GPUI can't vary a variable font.
-pub const UI_FAMILY: &str = "Funnel Sans";
-const UI_FONTS: &[&[u8]] = &[
-    include_bytes!("../assets/fonts/FunnelSans-Regular.ttf"),
-    include_bytes!("../assets/fonts/FunnelSans-Medium.ttf"),
-    include_bytes!("../assets/fonts/FunnelSans-SemiBold.ttf"),
-    include_bytes!("../assets/fonts/FunnelSans-Bold.ttf"),
-];
+// The wordmark's face: Funnel Sans (SIL OFL 1.1, see
+// assets/fonts/FunnelSans-OFL.txt), the brand's, in the one weight the
+// sidebar's header draws it in. Everything else is set in the system's own
+// interface font (theme::ui_font), so nothing more is carried.
+pub const WORDMARK_FAMILY: &str = "Funnel Sans";
+const WORDMARK_FONT: &[u8] = include_bytes!("../assets/fonts/FunnelSans-Medium.ttf");
 
 // The families installed once kennel's own are in. Listing every font takes
 // about 50 ms on a Mac, so it is done once, on a thread of its own while
@@ -102,9 +100,11 @@ impl Installed {
 // The fonts kennel carries, then a start on listing what is installed now
 // that they are.
 pub fn load_fonts(cx: &mut gpui_kit::App) -> Installed {
-    let ui = UI_FONTS.iter().map(|f| Cow::Borrowed(*f)).collect();
-    if let Err(err) = cx.text_system().add_fonts(ui) {
-        eprintln!("kennel-desktop: couldn't load the interface font: {err}");
+    if let Err(err) = cx
+        .text_system()
+        .add_fonts(vec![Cow::Borrowed(WORDMARK_FONT)])
+    {
+        eprintln!("kennel-desktop: couldn't load the wordmark's font: {err}");
     }
     if !fonts::BUNDLED.is_empty() {
         let bundled = fonts::BUNDLED.iter().map(|f| Cow::Borrowed(*f)).collect();
@@ -136,11 +136,27 @@ pub fn pick_terminal_family(wanted: &str, installed: &mut Installed) {
 
 pub struct Assets;
 
+// Lucide draws its icons with a 2 px stroke on a 24 px grid, which at the
+// 12 and 14 px kennel shows them is heavier than the system's own symbols
+// beside 12 px text. The same 1.5 as kennel's own, so every icon is one
+// weight; an icon drawn in fills has no stroke to change.
+const LUCIDE_STROKE: &str = r#"stroke-width="2""#;
+const STROKE: &str = r#"stroke-width="1.5""#;
+
+fn thin(svg: Cow<'static, [u8]>) -> Cow<'static, [u8]> {
+    match std::str::from_utf8(&svg) {
+        Ok(text) if text.contains(LUCIDE_STROKE) => {
+            Cow::Owned(text.replace(LUCIDE_STROKE, STROKE).into_bytes())
+        }
+        _ => svg,
+    }
+}
+
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         match OWN.iter().find(|(own, _)| *own == path) {
             Some((_, bytes)) => Ok(Some(Cow::Borrowed(bytes))),
-            None => gpui_kit::assets::Assets.load(path),
+            None => Ok(gpui_kit::assets::Assets.load(path)?.map(thin)),
         }
     }
 
@@ -153,5 +169,34 @@ impl AssetSource for Assets {
                 .map(SharedString::from),
         );
         Ok(paths)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_is_stroked_one_and_a_half() {
+        // gpui-kit's, as they load.
+        for path in [
+            "icons/search.svg",
+            "icons/check.svg",
+            "icons/chevron-down.svg",
+        ] {
+            let svg = Assets.load(path).unwrap().unwrap();
+            let text = std::str::from_utf8(&svg).unwrap();
+            assert!(text.contains(STROKE), "{path}");
+            assert!(!text.contains(LUCIDE_STROKE), "{path}");
+        }
+        // kennel's own, as they are written. The spinner's spokes are drawn
+        // for the 10 px it is shown at, a whole pixel there.
+        for (path, bytes) in OWN.iter().filter(|(path, _)| *path != SPINNER) {
+            let text = std::str::from_utf8(bytes).unwrap();
+            assert!(!text.contains(LUCIDE_STROKE), "{path}");
+        }
+        // A file with no Lucide stroke is passed on as it is.
+        let fill = Cow::Borrowed(&b"<svg fill=\"#000\"/>"[..]);
+        assert!(matches!(thin(fill), Cow::Borrowed(_)));
     }
 }

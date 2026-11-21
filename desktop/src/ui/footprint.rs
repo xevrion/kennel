@@ -461,7 +461,7 @@ fn figure(mark: Option<Div>, label: String, value: String, t: &Tokens) -> AnyEle
         .child(
             div()
                 .flex_none()
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_secondary)
                 .child(value),
         )

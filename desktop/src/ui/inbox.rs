@@ -13,8 +13,8 @@ use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty, palette_foo
 use super::sidebar::DEFAULT_WIDTH;
 use super::style::px;
 use super::style::{H_ICON_BUTTON, H_LIST_ROW, H_SECTION, INSET_X, R_SM, S2, S4, S8};
-use super::style::{ICON_SM, S6, Type, TypeExt};
-use super::theme::{self, MONO_11, Tokens};
+use super::style::{ICON_SM, S6, Type, TypeExt, small_width};
+use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{MarkAllRead, ShowInbox};
 use crate::attention::{Event, What, ago};
@@ -375,7 +375,7 @@ impl Workspace {
                     .flex_none()
                     .justify_end()
                     .w(px(AGE))
-                    .typ(Type::Mono)
+                    .typ(Type::Caption)
                     .text_color(t.text_muted)
                     .tooltip(tooltip(at, None))
                     .tooltip_show_delay(tooltip_delay())
@@ -474,7 +474,7 @@ impl Workspace {
                         icon(INBOX_ICON, ICON_SM, t.accent_text)
                             .group_hover("sidebar-inbox", move |s| s.text_color(lit)),
                     )
-                    .child(div().typ(Type::MonoSmall).child(count)),
+                    .child(div().typ(Type::Caption).child(count)),
             )
             .into_any_element()
     }
@@ -492,8 +492,7 @@ pub(super) fn inbox_button_width(unread: usize, sidebar_width: f32) -> f32 {
     if unread == 0 || sidebar_width < COUNT_FROM {
         return H_ICON_BUTTON + S4;
     }
-    let digits = unread_label(unread).len() as f32;
-    2. * S2 + COUNT_INSET + ICON_SM + S4 + MONO_11 * digits + S8
+    2. * S2 + COUNT_INSET + ICON_SM + S4 + small_width(&unread_label(unread)) + S8
 }
 
 // The icon's inset from the left of the face with a count, the same as in
@@ -509,7 +508,7 @@ pub(super) fn empty_line() -> String {
     )
 }
 
-// "3 new · 12 earlier", with the digits in mono like the picker's count
+// "3 new · 12 earlier", with the digits one width like the picker's count
 // (ux-spec PA3); the footer is the only place the inbox says how many.
 fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
     let count = |n: usize, word: &'static str| {
@@ -517,7 +516,7 @@ fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
             .flex()
             .items_baseline()
             .gap(px(S4))
-            .child(div().typ(Type::Mono).child(n.to_string()))
+            .child(div().tabular_nums().child(n.to_string()))
             .child(word)
             .into_any_element()
     };
@@ -572,9 +571,9 @@ mod tests {
     fn the_inbox_button_is_wider_only_while_it_shows_a_number() {
         assert_eq!(inbox_button_width(0, COUNT_FROM), 28.);
         assert_eq!(inbox_button_width(5, COUNT_FROM - 1.), 28.);
-        // 2 + 6 + 12 + 4 + the digits + 8 + 2.
-        assert!((inbox_button_width(5, COUNT_FROM) - 40.6).abs() < 0.01);
-        assert!((inbox_button_width(140, COUNT_FROM) - 53.8).abs() < 0.01);
+        // 2 + 6 + 12 + 4 + the figures (7.2 each, 99+ past 99) + 8 + 2.
+        assert!((inbox_button_width(5, COUNT_FROM) - 41.2).abs() < 0.01);
+        assert!((inbox_button_width(140, COUNT_FROM) - 55.6).abs() < 0.01);
     }
 
     fn event(serial: u64) -> Event {

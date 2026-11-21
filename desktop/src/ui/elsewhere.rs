@@ -34,9 +34,9 @@ use super::marks;
 use super::motion::{CLOSE, Enter, OPEN};
 use super::sidebar::{FOLDER_ROW, LIST_LEFT, LIST_RIGHT, ROW, ROW_GAP, ROW_X};
 use super::style::px;
-use super::style::{R_SM, S6, S8, Type, TypeExt};
+use super::style::{R_SM, S6, S8, Type, TypeExt, small_width};
 use super::tab_row::{LINE_2, PAD_RIGHT};
-use super::theme::{MONO_11, MONO_12, Tokens};
+use super::theme::{MONO_12, Tokens};
 use super::usage::UsageState;
 use super::workspace::{Overlay, Workspace};
 use crate::app::Confirm;
@@ -985,7 +985,7 @@ impl Workspace {
         };
         let (offset, opacity) = self.motion.elsewhere.at(&s.id);
         let (text, muted) = (t.asleep_text, t.asleep_muted);
-        let word_room = word.map_or(0., |w| MONO_11 * w.len() as f32 + S8);
+        let word_room = word.map_or(0., |w| small_width(w) + S8);
         let room = self.sidebar.width - LIST_LEFT - LIST_RIGHT - (ROW_X + PAD_RIGHT + LINE_2);
         let path_chars = ((room - word_room) / MONO_12).floor().max(4.) as usize;
         let (hover, pressed) = (t.bg_chrome.blend(t.hover), t.bg_chrome.blend(t.pressed));
@@ -1046,7 +1046,7 @@ impl Workspace {
                         path_chars,
                     )))
                     .children(
-                        word.map(|w| div().flex_none().ml(px(S8)).typ(Type::MonoSmall).child(w)),
+                        word.map(|w| div().flex_none().ml(px(S8)).typ(Type::Caption).child(w)),
                     ),
             )
     }
