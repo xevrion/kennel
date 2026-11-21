@@ -492,7 +492,7 @@ impl Workspace {
                 match done {
                     Ok(done) => {
                         if open {
-                            this.dismiss(cx);
+                            this.dismiss();
                             this.if_shown(cx, |this, window, cx| this.focus_active(window, cx));
                         }
                         let text = restored_text(&done, &name);

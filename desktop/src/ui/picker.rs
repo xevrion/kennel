@@ -889,11 +889,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn render_picker(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) -> AnyElement {
+    pub(super) fn render_picker(&mut self, cx: &mut Context<Workspace>) -> AnyElement {
         let t = theme::tokens(cx).clone();
         self.want_preview(cx);
         let typed = match &self.overlay {
@@ -901,7 +897,7 @@ impl Workspace {
             _ => return Empty.into_any_element(),
         };
         let words = self.known().filter(&typed);
-        let chips = self.filter_chips(&words, Owner::Picker, window, cx);
+        let chips = self.filter_chips(&words, Owner::Picker, cx);
         let Some(Overlay::Picker(picker)) = &self.overlay else {
             return Empty.into_any_element();
         };

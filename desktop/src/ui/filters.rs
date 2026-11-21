@@ -202,24 +202,16 @@ impl Workspace {
     }
 
     // The chips under the search field, one for each filter word at work
-    // and a warning one for each kennel can't read. The row fades in when
-    // the first appears.
+    // and a warning one for each kennel can't read.
     pub(super) fn filter_chips(
         &mut self,
         filter: &Filter,
         owner: Owner,
-        window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Option<Div> {
         let chips = filter.chips();
-        let calm = self.calm(cx);
         if chips.is_empty() {
-            self.fx.chips.hide(true);
             return None;
-        }
-        if !self.fx.chips.shown() {
-            self.fx.chips.show(calm);
-            window.request_animation_frame();
         }
         let t = theme::tokens(cx).clone();
         // The `acct:` the workspace typed says where it came from.
@@ -231,7 +223,6 @@ impl Workspace {
             .gap(px(S4))
             .px(px(SEARCH_X))
             .pb(px(S8))
-            .opacity(self.fx.chips.opacity())
             .children(chips.into_iter().enumerate().map(|(i, c)| {
                 let (tone, label) = if c.bad {
                     (

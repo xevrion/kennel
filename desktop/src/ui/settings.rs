@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
@@ -658,10 +658,8 @@ pub struct SettingsPage {
     starts: Vec<(Section, usize)>,
     card_rows: Vec<(&'static str, usize)>,
     columns: usize,
-    // Every theme's window in small, in PALETTES' order, and when the sheet
-    // opened, since they are only cached once its fade is over.
+    // Every theme's window in small, in PALETTES' order.
     previews: Vec<Entity<ThemePreview>>,
-    opened_at: Instant,
     // A font size stepper held down, stepping on a timer until let go.
     repeat: Option<Task<()>>,
     // While set, the footprint's button says "Copied" (footprint.rs).
@@ -722,7 +720,6 @@ impl SettingsPage {
                 .iter()
                 .map(|p| cx.new(|_| ThemePreview(p)))
                 .collect(),
-            opened_at: Instant::now(),
             repeat: None,
             copied: None,
             account_form: None,
@@ -742,14 +739,10 @@ impl SettingsPage {
 
     fn preview(&self, p: &Palette) -> AnyElement {
         let index = PALETTES.iter().position(|q| q.id == p.id).unwrap_or(0);
-        let preview = self.previews[index].clone();
-        if self.opened_at.elapsed() > FADED_IN {
-            preview
-                .cached(StyleRefinement::default().size_full())
-                .into_any_element()
-        } else {
-            preview.into_any_element()
-        }
+        self.previews[index]
+            .clone()
+            .cached(StyleRefinement::default().size_full())
+            .into_any_element()
     }
 
     // A control below or above the pane's edge scrolls into view, by the
@@ -853,13 +846,7 @@ fn focused_block(window: &Window) -> Option<usize> {
 // them are most of the sheet, and none of them changes while a busy tab's
 // spinner redraws the window around them. Each draws its own palette, never
 // the active theme, so nothing ever needs to tell one to draw again.
-//
-// A cached view keeps the opacity it was painted at, so none is cached until
-// the sheet's fade in (overlay.rs) is over: one cached mid-fade would stay
-// faint.
 struct ThemePreview(&'static Palette);
-
-const FADED_IN: Duration = Duration::from_millis(250);
 
 impl Render for ThemePreview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {

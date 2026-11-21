@@ -686,8 +686,8 @@ impl Workspace {
                     this.kennel.race_made(&id);
                     let waiting =
                         this.opened == opened && matches!(this.overlay, Some(Overlay::NewTab(_)));
-                    if waiting && let Some(dialog) = this.overlay.take() {
-                        this.leave(dialog, cx);
+                    if waiting {
+                        this.dismiss();
                     }
                     this.start_lanes(&id, &task, None, side, window, cx);
                 }

@@ -207,8 +207,8 @@ impl Workspace {
         match done {
             Ok(message) => {
                 let back = form.opened_in_settings();
-                // Back in its place, so it fades out like any dialog, or
-                // the settings take over its scrim.
+                // Back in its place, so it closes as esc would close it, or
+                // the settings take its place.
                 self.overlay = Some(Overlay::SetName(form));
                 if back {
                     self.open_settings_at(Section::Tabs, window, cx);
@@ -332,8 +332,8 @@ impl Workspace {
             (Ok(dir), true) => {
                 let dialog = self.overlay.take();
                 self.open_set(name, dir, window, cx);
-                if let Some(dialog) = dialog {
-                    self.leave(dialog, cx);
+                if dialog.is_some() {
+                    self.dismiss();
                 }
             }
             // The dialog was closed meanwhile: the worktree is there, and

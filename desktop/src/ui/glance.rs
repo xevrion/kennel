@@ -31,12 +31,9 @@ use kennel::still;
 use kennel::term::Screen;
 
 use super::controls::{action_hint, hint, modal_surface};
-use super::fx::Presence;
 use super::marks::{self, Shape};
 use super::style::px;
-use super::style::{
-    H_PANE_HEADER, H_SECTION, PEEK_SHARE, RISE_PEEK, S8, S12, S16, Type, TypeExt, W_PEEK_MIN,
-};
+use super::style::{H_PANE_HEADER, H_SECTION, PEEK_SHARE, S8, S12, S16, Type, TypeExt, W_PEEK_MIN};
 use super::theme;
 use super::workspace::Workspace;
 use crate::actions::PeekTab;
@@ -65,8 +62,9 @@ pub(super) enum By {
 pub(super) struct Glance {
     pub(super) tab: u64,
     pub(super) by: By,
-    presence: Presence,
-    frame: Instant,
+    // Up, or closed and dropped at the next frame. It comes and goes at
+    // once, as a menu does.
+    shown: bool,
     // The live tab's screen as it was last captured, and whether its
     // terminal has drawn since.
     screen: Option<Rc<Screen>>,
@@ -97,7 +95,7 @@ impl Glancing {
     // Whether a card is up and not on its way out.
     pub(super) fn showing(&self) -> Option<u64> {
         let card = self.card.as_ref()?;
-        card.presence.shown().then_some(card.tab)
+        card.shown.then_some(card.tab)
     }
 
     // Alt let go, or perhaps let go where this window couldn't see it.
@@ -216,13 +214,11 @@ impl Workspace {
         if self.kennel.tab().is_some_and(|t| t.id == id) || self.kennel.by_id(id).is_none() {
             return;
         }
-        let calm = self.calm(cx);
         if self.glancing.card.is_none() {
             self.glancing.card = Some(Glance {
                 tab: id,
                 by,
-                presence: Presence::new(RISE_PEEK, 0.),
-                frame: Instant::now(),
+                shown: false,
                 screen: None,
                 stale: true,
                 watching: None,
@@ -239,23 +235,17 @@ impl Workspace {
             card.watching = None;
         }
         card.by = by;
-        if !card.presence.shown() {
-            card.frame = Instant::now();
-        }
-        card.presence.show(calm);
+        card.shown = true;
         cx.notify();
     }
 
-    // The card fades where it is; its screen and its terminal's
-    // subscription go at once.
+    // The card goes, with its screen and its terminal's subscription.
     pub(super) fn close_glance(&mut self, cx: &mut Context<Self>) {
         self.glancing.wait = None;
-        let calm = self.calm(cx);
         if let Some(card) = self.glancing.card.as_mut()
-            && card.presence.shown()
+            && card.shown
         {
-            card.presence.hide(calm);
-            card.frame = Instant::now();
+            card.shown = false;
             card.watching = None;
             cx.notify();
         }
@@ -334,7 +324,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if let Some(card) = &self.glancing.card
-            && card.presence.shown()
+            && card.shown
             && lets_go(card.by, modifiers)
         {
             self.close_glance(cx);
@@ -463,7 +453,7 @@ impl Workspace {
         let Some(card) = self.glancing.card.as_mut() else {
             return;
         };
-        if !card.presence.shown()
+        if !card.shown
             || card
                 .watching
                 .as_ref()
@@ -489,22 +479,15 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let card = self.glancing.card.as_mut()?;
-        let now = Instant::now();
-        card.presence
-            .step(now.duration_since(card.frame).as_secs_f32().min(0.05));
-        card.frame = now;
         let id = card.tab;
-        let gone = !card.presence.shown() && !card.presence.moving();
-        // Gone to, closed, or faded out: nothing is left to draw or keep.
+        let gone = !card.shown;
+        // Gone to or closed: nothing is left to draw or keep.
         let here = self.kennel.tab().is_some_and(|t| t.id == id);
         if gone || here || self.kennel.by_id(id).is_none() || self.overlay.is_some() {
             self.glancing.card = None;
             return None;
         }
-        if card.presence.moving() {
-            window.request_animation_frame();
-        }
-        let (presence, by) = (card.presence, card.by);
+        let by = card.by;
         let screen = self.glance_screen(cx);
         let t = theme::tokens(cx).clone();
         let tab = self.kennel.by_id(id)?;
@@ -635,8 +618,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(presence.moving(), |el| el.opacity(presence.opacity()))
-                .child(div().mt(px(presence.offset())).child(surface))
+                .child(surface)
                 .into_any_element(),
         )
     }

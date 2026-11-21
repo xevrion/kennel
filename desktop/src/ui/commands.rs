@@ -954,7 +954,7 @@ impl Workspace {
             self.overlay = Some(Overlay::Confirm(dialog));
             return;
         }
-        // Back in its place for a moment, so it fades out like any dialog.
+        // Back in its place for a moment, so it closes as esc would close it.
         let kind = dialog.kind.clone();
         self.overlay = Some(Overlay::Confirm(dialog));
         self.close_overlay(window, cx);

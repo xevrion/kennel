@@ -24,7 +24,7 @@ use super::inbox::Inbox;
 use super::keyboard::{Opener, Returning};
 use super::library::{Library, Shelf};
 use super::marks::Shape;
-use super::menu::{Leaving, Menu};
+use super::menu::Menu;
 use super::meter::Meter;
 use super::motion::Motion;
 use super::new_tab::NewTab;
@@ -123,8 +123,6 @@ pub enum SidebarMode {
 pub struct Workspace {
     pub(super) kennel: Kennel,
     pub(super) overlay: Option<Overlay>,
-    // A dialog closed but still fading out; see overlay.rs.
-    pub(super) leaving: Option<Overlay>,
     pub(super) rename: Option<Rename>,
     pub(super) toasts: Toasts,
     pub(super) sidebar: SidebarState,
@@ -138,8 +136,6 @@ pub struct Workspace {
     pub(super) motion: Motion,
     // Everything else that moves: overlays, toasts, knobs, halos.
     pub(super) fx: Fx,
-    // The menu or usage popover last shown, kept to fade out once closed.
-    pub(super) popover_out: Option<Leaving>,
     pub(super) sessions: Option<Vec<Session>>,
     pub(super) scanning: bool,
     // The window with no tabs.
@@ -259,9 +255,6 @@ pub struct Workspace {
     pub(super) screens: Screens,
     // An image from a tab's output, shown over everything but dialogs.
     pub(super) look: Option<QuickLook>,
-    // A quick look fading out after it closed: drawn, but it takes no keys
-    // and no clicks, and nothing reads it as open.
-    pub(super) look_leaving: Option<QuickLook>,
     // The settings field for the editor command, while the sheet shows it.
     pub(super) editor_field: Option<EditorField>,
     // What the session library read from transcripts, kept between openings.
@@ -425,7 +418,6 @@ impl Workspace {
         let mut workspace = Workspace {
             kennel,
             overlay: None,
-            leaving: None,
             rename: None,
             toasts: Toasts::default(),
             sidebar: SidebarState::new(prefs.sidebar_width, prefs.sidebar),
@@ -433,7 +425,6 @@ impl Workspace {
             list_focus: cx.focus_handle(),
             motion: Motion::new(window.gpu_specs().is_some_and(|g| g.is_software_emulated)),
             fx: Fx::new(),
-            popover_out: None,
             sessions: None,
             scanning: false,
             welcome,
@@ -489,7 +480,6 @@ impl Workspace {
             screens: Screens::default(),
             glancing: Default::default(),
             look: None,
-            look_leaving: None,
             editor_field: None,
             shelf: Shelf::default(),
             who_cache: Arc::default(),
@@ -705,10 +695,6 @@ impl Workspace {
         self.commit_rename(cx);
         self.drop_composer(cx);
         self.overlay = None;
-        self.leaving = None;
-        self.popover_out = None;
-        self.fx.window_closed();
-        self.look_leaving = None;
         if self.look.take().is_some() {
             crate::images::release_full(cx);
         }
@@ -1112,7 +1098,6 @@ impl Workspace {
         }
         // Tab comes back round to it after the dialog's buttons.
         let focus = self.overlay_home(&overlay, cx).tab_stop(true);
-        self.present(&overlay, cx);
         self.onboarding_saw(&overlay, cx);
         self.overlay = Some(overlay);
         window.focus(&focus, cx);
@@ -1158,7 +1143,7 @@ impl Workspace {
         self.opened_from = None;
         self.returning = None;
         self.end_preview(window, cx);
-        self.dismiss(cx);
+        self.dismiss();
         self.new_tab_folder = None;
         self.new_tab_space = None;
         self.new_tab_account = None;
@@ -1339,7 +1324,6 @@ impl Render for Workspace {
             .children(glance)
             .children(self.render_held_chip(&t))
             .children(toast)
-            .children(self.render_popover_exit(window, cx))
             .children(self.render_quicklook(window, cx))
             .children(self.render_overlay(window, cx));
         // Where the compositor leaves the frame to kennel, a dialog's edge
@@ -1374,7 +1358,6 @@ impl Workspace {
         let shown = mode != SidebarMode::Hidden;
         let dt = self.motion.tick();
         self.fx.step(dt, Instant::now(), calm);
-        self.tick_look(dt);
         // After the step, so a workspace that just came on screen is drawn
         // from the start of its slide.
         self.watch_space(calm);
@@ -1399,7 +1382,6 @@ impl Workspace {
         self.elsewhere.drawn(drawn != SidebarMode::Hidden);
         if self.motion.moving()
             || self.fx.moving()
-            || self.look_moving()
             || self.screens.moving()
             || self.onboarding.moving()
         {

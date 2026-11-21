@@ -217,9 +217,13 @@ pub const ICON_EMPTY: f32 = 24.;
 // A tab's memory is worth a place on its row from this much on.
 pub const MEMORY_WORTH_SHOWING: u64 = 300 * 1024 * 1024;
 
-// Motion. Spring responses in seconds, critically damped: the sidebar, row
-// glides and chevrons opening and closing; a new row or line fading in;
-// dialogs and toasts fading and rising in; every fade out; the switch knob.
+// Motion is for news and for what moves under your hand. Menus, popovers,
+// dialogs, palettes, sheets, the find bar and tooltips have none: they open
+// and close in one frame, as a desktop's own do, and so do hover and
+// selection. What does move, in spring responses in seconds, critically
+// damped: the sidebar, row glides and chevrons opening and closing; a new
+// row or line fading in; toasts fading and rising in; every fade out; the
+// switch knob's short slide.
 pub const OPEN: f32 = 0.26;
 pub const CLOSE: f32 = 0.2;
 pub const FADE: f32 = 0.14;
@@ -227,12 +231,6 @@ pub const ENTER: f32 = 0.2;
 pub const RISE: f32 = 0.24;
 pub const EXIT: f32 = 0.1;
 pub const KNOB: f32 = 0.16;
-// What a key or a click opens a hundred times a day (the palettes, menus,
-// the find bar, the new tab dialog's lists) comes in quicker than a dialog,
-// and starts already this visible, so it is there in the frame the key
-// lands and only finishes arriving after.
-pub const QUICK: f32 = 0.16;
-pub const QUICK_FROM: f32 = 0.6;
 // A segmented control's thumb gliding to a new choice.
 pub const SLIDE: f32 = 0.22;
 // Hover and press fills change in the frame the pointer arrives or presses,
@@ -252,18 +250,11 @@ pub const TOOLTIP_DROP: f32 = 18.;
 // sooner never shows one.
 pub const BUSY_DELAY: Duration = Duration::from_millis(200);
 pub const TOOLTIP_DELAY_STATUS: Duration = Duration::from_millis(200);
-// How far a dialog or toast starts below its place, how far a toast sinks on
-// its way out, and how far above its place a new sidebar row starts.
-pub const RISE_DIALOG: f32 = 6.;
+// How far a toast starts below its place, how far it sinks on its way out,
+// and how far above its place a new sidebar row starts.
 pub const RISE_TOAST: f32 = 8.;
-// A peek's card, which comes and goes often, travels less than a dialog.
-pub const RISE_PEEK: f32 = 4.;
 pub const DROP_TOAST: f32 = 4.;
 pub const EASE_IN: f32 = 6.;
-// How far above its place a menu or popover starts, dropping into it, and
-// how far toward the menu a submenu starts, sliding out of it.
-pub const DROP_MENU: f32 = 3.;
-pub const SLIDE_SUBMENU: f32 = 4.;
 // Switching workspaces: the sidebar's list and the panes of the one coming
 // in start this far to its side, toward where it sits in the strip, and
 // this visible, and glide into place.

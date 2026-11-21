@@ -106,7 +106,7 @@ impl Workspace {
             Ok(watching) => {
                 let said = watching_said(&watching);
                 let set = self.set_watch(form.tab, Some(watching), cx);
-                // Back in its place, so it fades out like any dialog.
+                // Back in its place, so it closes as esc would close it.
                 self.overlay = Some(Overlay::Watch(form));
                 self.close_overlay(window, cx);
                 if set {

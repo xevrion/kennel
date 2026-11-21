@@ -1805,7 +1805,7 @@ impl Workspace {
             || library.reading_file().is_some();
         let query = library.query(cx);
         let words = self.known().filter(&query);
-        let chips = self.filter_chips(&words, Owner::Library, window, cx);
+        let chips = self.filter_chips(&words, Owner::Library, cx);
         let Some(Overlay::Library(library)) = &self.overlay else {
             return Empty.into_any_element();
         };

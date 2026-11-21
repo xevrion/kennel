@@ -263,7 +263,7 @@ impl Workspace {
             }
             Ok(env) => {
                 let target = form.target.clone();
-                // Back in its place, so it fades out like any dialog. A
+                // Back in its place, so it closes as esc would close it. A
                 // question about the tabs' accounts may follow, and "Keep
                 // it" there brings the dialog back as you left it.
                 self.overlay = Some(Overlay::Env(form));

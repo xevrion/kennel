@@ -8,11 +8,10 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{Named, bare_input, divider, icon, modal_surface};
-use super::fx::Presence;
 use super::style::px;
 use super::style::{
-    H_FOOTER, H_SEARCH, H_SHEET, INSET_X, QUICK, QUICK_FROM, RISE_DIALOG, S6, S8, S10, S16,
-    SHEET_VIEWPORT, TOP_PALETTE, TOP_SHEET, Type, TypeExt, W_CONFIRM, W_DIALOG, W_PALETTE, W_SHEET,
+    H_FOOTER, H_SEARCH, H_SHEET, INSET_X, S6, S8, S10, S16, SHEET_VIEWPORT, TOP_PALETTE, TOP_SHEET,
+    Type, TypeExt, W_CONFIRM, W_DIALOG, W_PALETTE, W_SHEET,
 };
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -70,20 +69,6 @@ enum Kind {
     Spaces,
     Race,
     Accounts,
-}
-
-// How an overlay comes and goes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Pace {
-    // Opened by a key, a hundred times a day: mostly there in the frame the
-    // key lands and fully there a moment later, with the scrim. They fade
-    // in place and leave as quickly as dialogs do.
-    Quick,
-    // Dialogs fade in while rising into place and fade out where they are,
-    // the scrim with them.
-    Dialog,
-    // The menu and the usage popover draw their own way in and out.
-    Popover,
 }
 
 // Where and how wide each modal sits; tops are fractions of the window
@@ -148,29 +133,10 @@ impl Kind {
         }
     }
 
-    fn pace(self) -> Pace {
-        match self {
-            Kind::Picker
-            | Kind::Switcher
-            | Kind::Help
-            | Kind::Inbox
-            | Kind::Library
-            | Kind::Who
-            | Kind::Timeline
-            | Kind::Spaces
-            | Kind::Race
-            | Kind::Accounts => Pace::Quick,
-            Kind::NewTab
-            | Kind::Confirm
-            | Kind::Settings
-            | Kind::Agent
-            | Kind::Env
-            | Kind::SetName
-            | Kind::Watch
-            | Kind::Prompt
-            | Kind::PickUp => Pace::Dialog,
-            Kind::Menu | Kind::Usage => Pace::Popover,
-        }
+    // The menu and the usage popover: no scrim, no dialog frame, and the
+    // keys stay with the popover's own focus.
+    fn popover(self) -> bool {
+        matches!(self, Kind::Menu | Kind::Usage)
     }
 
     fn frame(self) -> Frame {
@@ -231,50 +197,11 @@ pub(super) fn switcher_width(window: &Window) -> Pixels {
 }
 
 impl Workspace {
-    // `next` is about to open in place of what is open now. Over a scrim
-    // already up nothing moves; a dialog on its own rises in, and a palette
-    // fades in where it is; the one still fading out goes at once, though a
-    // palette opened again over its own fade carries on from how visible
-    // that fade had left it.
-    pub(super) fn present(&mut self, next: &Overlay, cx: &App) {
-        let calm = self.calm(cx);
-        let over_modal = match &self.overlay {
-            Some(open) => Kind::of(open).pace() != Pace::Popover,
-            // Taken out by whatever is opening `next`, its scrim still up.
-            None => self.fx.overlay.shown() && self.fx.overlay.opacity() > 0.,
-        };
-        self.leaving = None;
-        self.fx.forget_lists();
-        let fresh = match Kind::of(next).pace() {
-            Pace::Popover => return,
-            _ if over_modal => {
-                self.fx.overlay.show(true);
-                return;
-            }
-            Pace::Dialog => Presence::new(RISE_DIALOG, 0.),
-            Pace::Quick => {
-                let from = QUICK_FROM.max(self.fx.overlay.opacity());
-                Presence::new(0., 0.).paced(QUICK, from)
-            }
-        };
-        self.fx.overlay = fresh;
-        self.fx.overlay.show(calm);
-    }
-
-    // The open overlay closes. A dialog or palette stays drawn while it
-    // fades, taking no clicks and no keys; a menu or popover fades its own
-    // way (render_popover_exit).
-    pub(super) fn dismiss(&mut self, cx: &App) {
-        let calm = self.calm(cx);
-        match self.overlay.take() {
-            Some(open) if Kind::of(&open).pace() != Pace::Popover => {
-                self.fx.overlay.hide(calm);
-                if self.fx.overlay.visible() {
-                    self.leaving = Some(open);
-                }
-            }
-            _ => self.fx.overlay.hide(true),
-        }
+    // The open overlay closes. Dialogs, palettes, sheets and menus come
+    // and go in one frame, with their scrim, as a desktop's own do: nothing
+    // rises or fades.
+    pub(super) fn dismiss(&mut self) {
+        self.overlay = None;
     }
 
     // What a modal's surface tracks: overlay_focus for those that have the
@@ -306,24 +233,15 @@ impl Workspace {
     // modal's surface, or a popover's own focus, which it tracks itself.
     pub(super) fn overlay_root(&self) -> Option<FocusHandle> {
         let kind = Kind::of(self.overlay.as_ref()?);
-        Some(match kind.pace() {
-            Pace::Popover => self.overlay_focus.clone(),
-            _ => self.modal_root(kind),
+        Some(match kind.popover() {
+            true => self.overlay_focus.clone(),
+            false => self.modal_root(kind),
         })
     }
 
-    // The overlay a palette's list lays out rows for: the open one, or the
-    // one fading out, which render_leaving has put back in `leaving` by the
-    // time the list asks.
+    // The overlay a palette's list lays out rows for.
     pub(super) fn listed_overlay(&self) -> Option<&Overlay> {
-        self.overlay.as_ref().or(self.leaving.as_ref())
-    }
-
-    // A dialog taken out to act on goes the way esc would take it: back in
-    // its place for a moment, then dismissed, so it fades.
-    pub(super) fn leave(&mut self, closing: Overlay, cx: &App) {
-        self.overlay = Some(closing);
-        self.dismiss(cx);
+        self.overlay.as_ref()
     }
 
     pub(super) fn render_overlay(
@@ -331,35 +249,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Option<AnyElement> {
-        let Some(open) = self.overlay.as_ref() else {
-            return self.render_leaving(window, cx);
-        };
+        let open = self.overlay.as_ref()?;
         let kind = Kind::of(open);
         let content = match kind {
             // Popovers: no scrim, no dialog frame.
-            Kind::Usage => return Some(self.render_usage(window, cx)),
+            Kind::Usage => return Some(self.render_usage(cx)),
             Kind::Menu => return Some(self.render_menu(window, cx)),
             _ => self.overlay_content(kind, window, cx),
         };
-        Some(self.modal(kind, content, true, window, cx))
-    }
-
-    // The dialog that closed, until its fade is over. It is drawn by the
-    // same code as when it was open, which finds it in `overlay`.
-    fn render_leaving(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) -> Option<AnyElement> {
-        if !self.fx.overlay.visible() {
-            self.leaving = None;
-        }
-        let leaving = self.leaving.take()?;
-        let kind = Kind::of(&leaving);
-        self.overlay = Some(leaving);
-        let content = self.overlay_content(kind, window, cx);
-        self.leaving = self.overlay.take();
-        Some(self.modal(kind, content, false, window, cx))
+        Some(self.modal(kind, content, window, cx))
     }
 
     fn overlay_content(
@@ -370,7 +268,7 @@ impl Workspace {
     ) -> AnyElement {
         match kind {
             Kind::NewTab => self.render_new_tab(window, cx),
-            Kind::Picker => self.render_picker(window, cx),
+            Kind::Picker => self.render_picker(cx),
             Kind::Switcher => self.render_switcher(cx),
             Kind::Confirm => self.render_confirm(window, cx),
             Kind::Help => self.render_help(window, cx),
@@ -392,13 +290,11 @@ impl Workspace {
         }
     }
 
-    // The scrim and the surface on it. `live` is false for a dialog on its
-    // way out: clicks go through it to the window and keys pass it by.
+    // The scrim and the surface on it.
     fn modal(
         &self,
         kind: Kind,
         content: AnyElement,
-        live: bool,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
@@ -419,11 +315,10 @@ impl Workspace {
         };
         let top = top_in(frame.top, size.height);
         let room = size.height - top - px(BOTTOM);
-        let presence = &self.fx.overlay;
         let root = self.modal_root(kind);
         // A dialog to a screen reader, named by its title; a question it
         // has to answer is an alert.
-        let (role, name) = match self.overlay.as_ref().or(self.leaving.as_ref()) {
+        let (role, name) = match self.overlay.as_ref() {
             Some(Overlay::Confirm(dialog)) => (Role::AlertDialog, dialog.title(&self.kennel)),
             _ => (Role::Dialog, kind.name().to_string()),
         };
@@ -431,22 +326,17 @@ impl Workspace {
             .id("dialog")
             .role(role)
             .aria_label(name)
-            .when(live, |el| {
-                // Its stops together, in the order they are drawn, which is
-                // reading order (keyboard.rs, tab_within).
-                el.key_context(context.as_str())
-                    .track_focus(&root)
-                    .tab_group()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            })
+            // Its stops together, in the order they are drawn, which is
+            // reading order (keyboard.rs, tab_within).
+            .key_context(context.as_str())
+            .track_focus(&root)
+            .tab_group()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .flex_none()
             .w(modal_width(frame.width, window))
             .max_h(room)
             .when(frame.sheet, |el| el.h(sheet_height(size)))
-            .child(content)
-            // On its way out its own controls take no hover and no clicks,
-            // so a second click cannot act on a dialog that has closed.
-            .when(!live, |el| el.child(div().absolute().inset_0().occlude()));
+            .child(content);
         div()
             .id("scrim")
             .absolute()
@@ -454,15 +344,13 @@ impl Workspace {
             .flex()
             .flex_col()
             .items_center()
-            .pt(top + px(presence.offset()))
+            .pt(top)
             .bg(t.bg_scrim)
-            .when(presence.moving(), |el| el.opacity(presence.opacity()))
-            .when(live, |el| {
-                el.occlude().on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
-                )
-            })
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
+            )
             .child(dialog)
             .into_any_element()
     }
@@ -655,9 +543,7 @@ pub(super) fn join(mut marks: Vec<Range<usize>>) -> Vec<Range<usize>> {
 mod tests {
     use super::super::style::{H_KEYCAP, ICON_EMPTY, S2, S12, Type, W_EMPTY_LINE};
     use super::super::style::{H_SHEET, TOP_SHEET, W_SHEET, px};
-    use super::{
-        BOTTOM, EMPTY_HEIGHT, Kind, Pace, digit_runs, join, sheet_height, top_in, word_marks,
-    };
+    use super::{BOTTOM, EMPTY_HEIGHT, Kind, digit_runs, join, sheet_height, top_in, word_marks};
     use gpui_kit::size;
 
     #[test]
@@ -691,8 +577,8 @@ mod tests {
     }
 
     #[test]
-    fn palettes_fade_in_quickly_and_dialogs_rise() {
-        let palettes = [
+    fn only_the_menu_and_the_usage_popover_go_without_a_scrim() {
+        let modals = [
             Kind::Picker,
             Kind::Switcher,
             Kind::Help,
@@ -700,9 +586,6 @@ mod tests {
             Kind::Library,
             Kind::Who,
             Kind::Timeline,
-        ];
-        assert!(palettes.iter().all(|k| k.pace() == Pace::Quick));
-        let dialogs = [
             Kind::NewTab,
             Kind::Confirm,
             Kind::Settings,
@@ -713,12 +596,8 @@ mod tests {
             Kind::Prompt,
             Kind::PickUp,
         ];
-        assert!(dialogs.iter().all(|k| k.pace() == Pace::Dialog));
-        assert!(
-            [Kind::Menu, Kind::Usage]
-                .iter()
-                .all(|k| k.pace() == Pace::Popover)
-        );
+        assert!(!modals.iter().any(|k| k.popover()));
+        assert!([Kind::Menu, Kind::Usage].iter().all(|k| k.popover()));
     }
 
     // A palette's empty state is controls::empty_state's icon, Heading title

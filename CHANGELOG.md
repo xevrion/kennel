@@ -690,11 +690,11 @@ The first release. Everything below is new.
   up the moment you come back.
 - With reduced motion on, or when kennel draws without a GPU, every spinner holds still and
   nothing redraws the window to turn it.
-- The palettes (sessions, the quick switcher, keys, the inbox, the library, "Who wrote this?"
-  and undo's timeline), quick look, the find bar and the new tab dialog's folder and "More agents" lists
-  fade in and out instead of popping, already mostly there in the frame the key lands. Menus
-  and the usage popover drop a few pixels into place, and the tab menu's submenu slides out
-  of it. Nothing moves once they are open, and with reduced motion they come and go at once.
+- Menus and their submenus, the usage popover, dialogs, the palettes (sessions, the quick
+  switcher, keys, the inbox, the library, "Who wrote this?" and undo's timeline), settings,
+  quick look, the find bar, the keyboard hints, the peek card and the new tab dialog's folder
+  and "More agents" lists open and close in the same frame, as the system's own do, with no
+  fade, rise or slide. Toasts still rise in, and the sidebar, folders and rows still glide.
 - A segmented choice (theme mode, new tabs run, the library's views and agents, the new tab
   dialog's run choice) slides its raised thumb to what you pick, the choices beside it
   staying where they are, and snaps there with reduce motion on.

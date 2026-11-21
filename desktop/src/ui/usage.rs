@@ -13,7 +13,6 @@ use super::brake::{ALERT, FIVE, FULL, Shares, WEEKLY, forecast_note};
 use super::controls::{
     Tone, action_tooltip, icon, keycap, popover_surface, progress, ringed, tooltip, tooltip_delay,
 };
-use super::menu::Leaving;
 use super::style::px;
 use super::style::{H_MENU_ITEM, R_SM, S2, S4, S6, S8, S12, S16, Type, TypeExt};
 use super::theme::{self, Tokens};
@@ -297,23 +296,14 @@ impl Workspace {
         }
     }
 
-    // Mostly there in its first frame, dropping the last few px into place
-    // like a menu; it fades on the way out (render_popover_exit).
-    pub(super) fn render_usage(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) -> AnyElement {
+    // There in the frame it opens and gone in the frame it closes, like a
+    // menu.
+    pub(super) fn render_usage(&mut self, cx: &mut Context<Workspace>) -> AnyElement {
         let t = theme::tokens(cx).clone();
         if !matches!(self.overlay, Some(Overlay::Usage)) {
             return Empty.into_any_element();
         }
-        let calm = self.calm(cx);
-        if self.fx.popover.turn(true, calm) {
-            window.request_animation_frame();
-        }
-        self.popover_out = Some(Leaving::Usage);
-        let popover = self.usage_popover(&t, true, cx);
+        let popover = self.usage_popover(&t, cx);
         div()
             .id("usage-catcher")
             .absolute()
@@ -329,14 +319,8 @@ impl Workspace {
             .into_any_element()
     }
 
-    // The popover in its place. `live` is the open one, which takes focus
-    // and clicks; otherwise it is fading out.
-    pub(super) fn usage_popover(
-        &self,
-        t: &Tokens,
-        live: bool,
-        cx: &mut Context<Workspace>,
-    ) -> AnyElement {
+    // The popover in its place, with the focus and the clicks.
+    fn usage_popover(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
         let now = usage::now();
         let home = self.kennel.home.clone();
 
@@ -396,37 +380,26 @@ impl Workspace {
                 t,
             ));
         }
-        sections.extend(self.tabs_section(t, live, cx));
-        sections.push(self.history_link(t, live, cx));
-        sections.push(self.memory_section(t, live, cx));
+        sections.extend(self.tabs_section(t, cx));
+        sections.push(self.history_link(t, cx));
+        sections.push(self.memory_section(t, cx));
 
         let popover = popover_surface(t)
             .w(px(WIDTH))
             .p(px(S16))
             .gap(px(S16))
             .children(sections);
-        // Fading out, it is drawn faded from outside (render_popover_exit),
-        // still where it was when it closed.
-        let presence = self.fx.popover;
-        let fading = live && presence.moving();
-        let offset = presence.offset();
-        let popover = if live {
-            popover
-                .when(fading, |el| el.opacity(presence.opacity()))
-                .id("usage")
-                .key_context(OVERLAY)
-                .track_focus(&self.overlay_focus)
-                .tab_group()
-                .occlude()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .into_any_element()
-        } else {
-            popover.into_any_element()
-        };
+        let popover = popover
+            .id("usage")
+            .key_context(OVERLAY)
+            .track_focus(&self.overlay_focus)
+            .tab_group()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         // Top left, just under the header, whether it was the awake count
         // or alt+l that opened it.
         anchored()
-            .position(point(px(AT.0), px(AT.1 + offset)))
+            .position(point(px(AT.0), px(AT.1)))
             .snap_to_window_with_margin(px(8.))
             .child(popover)
             .into_any_element()
@@ -435,12 +408,7 @@ impl Workspace {
     // Which tab took how much of its account's windows, most first, with
     // its brake. Only tabs that took something, or have a brake, are
     // listed; a click goes to the tab.
-    fn tabs_section(
-        &self,
-        t: &Tokens,
-        live: bool,
-        cx: &mut Context<Workspace>,
-    ) -> Option<AnyElement> {
+    fn tabs_section(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
         let mut tabs: Vec<(&Tab, Shares)> = self
             .kennel
             .tabs
@@ -510,7 +478,7 @@ impl Workspace {
                             .child(icon("icons/pause.svg", 11., t.text_muted))
                             .child(brake)
                     }))
-                    .when(live, |el| {
+                    .map(|el| {
                         ringed(el, Role::Button, format!("Go to {}", tab.name()), t)
                             .cursor_pointer()
                             .hover(move |s| s.bg(hover))
@@ -552,7 +520,7 @@ impl Workspace {
     // The way to the library's usage view: which project and session used
     // what over the last days, every session on the machine and not only
     // the tabs.
-    fn history_link(&self, t: &Tokens, live: bool, cx: &mut Context<Workspace>) -> AnyElement {
+    fn history_link(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
         let (hover, pressed) = (t.hover, t.pressed);
         let label = format!("Last {} days…", self.shelf.usage_days());
         div()
@@ -569,7 +537,7 @@ impl Workspace {
             .text_color(t.text_secondary)
             .child(label.clone())
             .child(icon("icons/chevron-right.svg", 12., t.text_muted))
-            .when(live, |el| {
+            .map(|el| {
                 ringed(el, Role::Button, label, t)
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
@@ -585,7 +553,7 @@ impl Workspace {
 
     // kennel's own memory and its tabs', with the row that sleeps idle
     // tabs, which clicking the awake count used to do.
-    fn memory_section(&self, t: &Tokens, live: bool, cx: &mut Context<Workspace>) -> AnyElement {
+    fn memory_section(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
         let kennel = self.meter_own().map(procs::size);
         let agents: u64 = self
             .kennel
@@ -618,7 +586,7 @@ impl Workspace {
             .text_color(t.text_primary)
             .child(div().flex_1().child("Sleep idle tabs"))
             .child(keycap(&keys::key("sleep-idle"), t))
-            .when(live, |el| {
+            .map(|el| {
                 ringed(el, Role::Button, "Sleep idle tabs", t)
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
@@ -663,7 +631,7 @@ impl Workspace {
                     .text_color(t.text_primary)
                     .child(procs::size(agents)),
             )
-            .when(live, |el| {
+            .map(|el| {
                 ringed(el, Role::Button, "Go to a tab", t)
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
