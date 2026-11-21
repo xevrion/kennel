@@ -757,6 +757,11 @@ The first release. Everything below is new.
   with 8 px corners, a line between its rows inset from both sides. A row is 44 px at least,
   with 24 px between its words and its control. The section list marks where you are by
   lifting that row, with no bar beside it.
+- The account list of a workspace or folder marks the account in use with a check at the end
+  of its row instead of bolder words and "In use", sets each account's folders in mono, and
+  keeps "Add account…" and "Another account…" below a line, each with an icon, the second
+  saying it is set by variables. In a tab's account menu the line naming the account it is on
+  has a check and reads in full, no longer greyed out like a line that can't be used.
 - A race lane in the new tab dialog picks its agent with a raised pill carrying the agent's
   mark and name, instead of a bordered box, and a lane past the first two goes with a round button
   beside its branch, which keeps its place on the first two. In the compare view a lane's state

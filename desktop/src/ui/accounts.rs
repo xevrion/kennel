@@ -13,11 +13,11 @@ use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::text::fit;
 
-use super::controls::{divider, icon, lift, sheet_header};
+use super::controls::{Named, divider, icon, row, sheet_header};
 use super::forms::{EnvFor, EnvForm};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_footer_with};
 use super::style::px;
-use super::style::{H_LIST_ROW, ICON_SM, INSET_X, R_SM, S8, Type, TypeExt};
+use super::style::{H_LIST_ROW, ICON_SM, INSET_X, S2, S4, S6, S8, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::app::{AccountChange, Confirm, Keep, KeepIn, Kennel, Pick, Shift};
@@ -738,24 +738,41 @@ impl Workspace {
         let Some(Overlay::Accounts(list)) = &self.overlay else {
             return Empty.into_any_element();
         };
-        let title = format!(
-            "Account for {}",
-            fit(&target_name(&self.kennel, &list.target), 30)
-        );
+        let name = fit(&target_name(&self.kennel, &list.target), 30);
+        let title = format!("Account for {name}");
         let selected = list.selected;
         let mut rows: Vec<AnyElement> = (list.rows.iter().enumerate())
             .map(|(i, (pick, name))| {
-                let dirs = AccountList::dirs(pick, &self.kennel);
-                let current = *pick == list.current;
-                self.account_row(i, name.clone(), dirs, current, i == selected, &t, cx)
+                let line = Line {
+                    mark: crate::assets::USER,
+                    name: name.clone(),
+                    detail: AccountList::dirs(pick, &self.kennel),
+                    path: true,
+                    current: *pick == list.current,
+                };
+                self.account_row(i, line, i == selected, &t, cx)
             })
             .collect();
+        // The two ways to an account the list doesn't have, set apart
+        // from the accounts by a line.
+        rows.push(
+            div()
+                .flex_none()
+                .py(px(S4))
+                .px(px(S6))
+                .child(divider(false, &t))
+                .into_any_element(),
+        );
         let add = list.rows.len();
         rows.push(self.account_row(
             add,
-            "Add account…".into(),
-            "By name, signed in inside a tab".into(),
-            false,
+            Line {
+                mark: "icons/plus.svg",
+                name: "Add account…".into(),
+                detail: "By name, signed in inside a tab".into(),
+                path: false,
+                current: false,
+            },
             selected == add,
             &t,
             cx,
@@ -763,13 +780,21 @@ impl Workspace {
         let other = add + 1;
         rows.push(self.account_row(
             other,
-            "Another account…".into(),
-            String::new(),
-            false,
+            Line {
+                mark: "icons/settings-2.svg",
+                name: "Another account…".into(),
+                detail: "By its variables, like CLAUDE_CONFIG_DIR".into(),
+                path: false,
+                current: false,
+            },
             selected == other,
             &t,
             cx,
         ));
+        let kind = match list.target {
+            EnvFor::Space(_) => "this workspace",
+            EnvFor::Folder(_) => "this folder",
+        };
         div()
             .flex()
             .flex_col()
@@ -779,8 +804,10 @@ impl Workspace {
                 div().flex_none().child(divider(false, &t)).child(
                     div()
                         .id("accounts-list")
+                        .list_box("Accounts")
                         .flex()
                         .flex_col()
+                        .gap(px(S2))
                         .p(px(LIST_PAD))
                         .max_h(px(ROW * 10.))
                         .overflow_y_scroll()
@@ -789,52 +816,52 @@ impl Workspace {
             )
             .child(palette_footer_with(
                 div()
+                    .truncate()
                     .typ(Type::Small)
                     .text_color(t.text_muted)
-                    .child("New tabs here run on the one you pick"),
+                    .child(format!("New tabs in {kind} run on the one you pick")),
                 None,
                 &t,
             ))
             .into_any_element()
     }
 
-    #[allow(clippy::too_many_arguments)]
+    // One row of the list: its mark, its name, where it keeps sessions or
+    // what it does, and a check on the one in use, in a place every row
+    // keeps so the words never move.
     fn account_row(
         &self,
         i: usize,
-        name: String,
-        dirs: String,
-        current: bool,
+        line: Line,
         selected: bool,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
-        // Lit under the pointer, as every list's rows are, a step past the
-        // selected row's own fill.
-        let hover = match selected {
-            true => t.selected_hover,
-            false => t.hover,
+        let said = match line.current {
+            true => format!("{}, in use", line.name),
+            false => line.name.clone(),
         };
-        div()
-            .id(("account-row", i))
-            .relative()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(MARK_GAP))
+        let detail = div()
+            .min_w_0()
+            .truncate()
+            .text_color(t.text_muted)
+            .map(|el| match line.path {
+                true => el.typ(Type::Mono),
+                false => el.typ(Type::Small),
+            })
+            .child(line.detail);
+        row(("account-row", i), selected, ROW, t)
+            .aria_label(said)
             .w_full()
-            .h(px(ROW))
+            .gap(px(MARK_GAP))
             .px(px(INSET_X))
-            .rounded(px(R_SM))
-            .when(selected, |el| lift(el, t))
-            .hover(move |s| s.bg(hover))
             .child(
                 div()
                     .flex()
                     .flex_none()
                     .justify_center()
                     .w(px(MARK))
-                    .child(icon(crate::assets::USER, ICON_SM, t.text_muted)),
+                    .child(icon(line.mark, ICON_SM, t.text_muted)),
             )
             .child(
                 div()
@@ -845,31 +872,25 @@ impl Workspace {
                     .gap(px(S8))
                     .child(
                         div()
-                            .min_w_0()
+                            .flex_none()
+                            .max_w(relative(0.6))
                             .truncate()
                             .typ(Type::Body)
                             .text_color(t.text_primary)
-                            .when(current, |el| el.font_weight(FontWeight::SEMIBOLD))
-                            .child(name),
+                            .child(line.name),
                     )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .typ(Type::Small)
-                            .text_color(t.text_muted)
-                            .child(dirs),
-                    ),
+                    .child(detail),
             )
-            .when(current, |el| {
-                el.child(
-                    div()
-                        .flex_none()
-                        .typ(Type::Small)
-                        .text_color(t.text_muted)
-                        .child("In use"),
-                )
-            })
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .justify_center()
+                    .w(px(MARK))
+                    .when(line.current, |el| {
+                        el.child(icon("icons/check.svg", ICON_SM, t.accent_text))
+                    }),
+            )
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(Overlay::Accounts(mut list)) = this.overlay.take() {
                     list.selected = i;
@@ -878,6 +899,16 @@ impl Workspace {
             }))
             .into_any_element()
     }
+}
+
+// What a row of the account list shows.
+struct Line {
+    mark: &'static str,
+    name: String,
+    detail: String,
+    // The detail is a path, set in mono.
+    path: bool,
+    current: bool,
 }
 
 #[cfg(test)]
