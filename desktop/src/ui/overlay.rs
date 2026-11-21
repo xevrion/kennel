@@ -8,10 +8,12 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{Named, bare_input, divider, icon, modal_surface};
+use super::marks;
 use super::style::px;
 use super::style::{
-    H_FOOTER, H_SEARCH, H_SHEET, INSET_X, S6, S8, S10, S16, SHEET_VIEWPORT, TOP_PALETTE, TOP_SHEET,
-    Type, TypeExt, W_CONFIRM, W_DIALOG, W_PALETTE, W_SHEET,
+    H_FOOTER, H_SEARCH, H_SHEET, ICON_EMPTY, ICON_LG, ICON_SM, INSET_X, S2, S6, S8, S10, S12, S16,
+    SHEET_VIEWPORT, TOP_PALETTE, TOP_SHEET, Type, TypeExt, W_CONFIRM, W_DIALOG, W_EMPTY_LINE,
+    W_PALETTE, W_SHEET,
 };
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -425,6 +427,73 @@ pub(super) fn palette_empty(content: impl IntoElement, t: &Tokens) -> Div {
     )
 }
 
+// What a palette or a sheet says while it reads what it will list: the
+// empty state's anatomy (controls::empty_state), with a spinner centered
+// in the icon's place, so when the read turns out to have found nothing
+// its title and line land where these were.
+pub(super) fn loading_state(
+    title: impl Into<SharedString>,
+    line: Option<&'static str>,
+    t: &Tokens,
+) -> Div {
+    let title: SharedString = title.into();
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .text_center()
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(ICON_EMPTY))
+                .child(marks::spinner(t.text_muted).size(px(ICON_LG))),
+        )
+        .child(
+            div()
+                .mt(px(S12))
+                .max_w(px(W_EMPTY_LINE))
+                .typ(Type::Heading)
+                .text_color(t.text_primary)
+                .child(title),
+        )
+        .children(line.map(|line| {
+            div()
+                .mt(px(S2))
+                .max_w(px(W_EMPTY_LINE))
+                .typ(Type::Prose)
+                .text_color(t.text_muted)
+                .child(line)
+        }))
+}
+
+// One quiet line of work under way, "Searching 120 sessions…", with its
+// spinner before it once `spins`. The spinner's place is kept, and one as
+// wide after the words, so the words stay centered and don't move when
+// the spinner shows after BUSY_DELAY.
+pub(super) fn busy_line(text: impl Into<SharedString>, spins: bool, t: &Tokens) -> Div {
+    let text: SharedString = text.into();
+    let slot = || {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(ICON_SM))
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(S8))
+        .typ(Type::Small)
+        .text_color(t.text_muted)
+        .child(slot().when(spins, |el| el.child(marks::spinner(t.text_muted))))
+        .child(div().min_w_0().child(text))
+        .child(slot())
+}
+
 // The palette's foot: how many rows there are on the left, and on the right
 // the few actions that have no other place (each a quiet_action, its key in
 // its tooltip). The keys that work on the rows are on the key sheet and in
@@ -600,7 +669,8 @@ mod tests {
         assert!([Kind::Menu, Kind::Usage].iter().all(|k| k.popover()));
     }
 
-    // A palette's empty state is controls::empty_state's icon, Heading title
+    // A palette's empty state is controls::empty_state's icon (or
+    // loading_state's spinner in a box as big), Heading title
     // and Prose line (wrapped at W_EMPTY_LINE), and in the switcher with no
     // tabs a row with a keycap 12 px below. Every one has to fit the fixed
     // space with 12 px above and below. Lines are wrapped here at a generous
@@ -609,7 +679,9 @@ mod tests {
     #[test]
     fn every_empty_state_fits_a_palette() {
         use super::super::controls::quoted;
-        use super::super::picker::{NO_SESSIONS, no_sessions_line, searched};
+        use super::super::picker::{
+            LOOKING, LOOKING_LINE, NO_SESSIONS, no_sessions_line, searched,
+        };
         use super::super::{inbox, switcher};
         use kennel::search::End;
 
@@ -657,6 +729,8 @@ mod tests {
             ),
             ("Nothing yet".into(), inbox::empty_line(), false),
             (NO_SESSIONS.into(), no_sessions_line(), false),
+            // loading_state stands as tall as an empty state.
+            (LOOKING.into(), LOOKING_LINE.into(), false),
             (
                 format!("Nothing said or printed matches {long}"),
                 searched(End::Newest(100_000)),

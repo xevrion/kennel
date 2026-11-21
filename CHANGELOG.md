@@ -755,6 +755,14 @@ The first release. Everything below is new.
 - Dialogs have 16 px round what they hold, a little less under their buttons. The palettes'
   and sheets' top row is 44 px, and the palettes and the workspaces and accounts lists hang a
   tenth of the way down the window. The workspaces list's foot says how many there are.
+- The session picker and the library say they are looking for sessions, and the usage view
+  that it is reading token counts, with the spinner where an empty list's icon is and the
+  words in the same type and place, so nothing moves when the read finds nothing. The
+  picker's "Searching…" line keeps its words still when its spinner shows. The picker's preview has
+  small quiet buttons whose last word ends where the ages do, its "Where it stopped" and the
+  library's section labels are 12 px medium like the headings over every list, the library's
+  files and commands are 24 px lines, its usage bars have round ends, and a project's "N more"
+  line shows a "Show all" button beside the list.
 - Settings lie on the sidebar's color, with each run of settings in a section on a raised card
   with 8 px corners and a short shadow under it, a line between its rows inset from both
   sides. A row is 44 px at least, with 24 px between its words and its control. A section's
