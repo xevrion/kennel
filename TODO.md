@@ -839,6 +839,42 @@ commit once it lands and is tried on a real screen.
       callers, then drop the two aliases. The reference script that
       `tokens_match_the_reference_script` names needs the new planes in
       its text floors too.
+- [ ] **Native look, controls (ui-wp2)**: check on a real screen (unit
+      tested only; no screenshots were taken). `controls::Size` is a
+      four-step ladder (`Size::ladder`: 20/6/4/11, 24/8/4/12, 28/10/6/12,
+      32/12/8/13 px height/pad/gap/text, icons 12/12/14/16), `button()` and
+      `key_button()` default to medium (28, was 32), the pane's cards use
+      large. Buttons are pills in `Type::Control` (12/16 medium), with no
+      pointer and no pressed fill; Secondary is `raised` with the raised
+      stack, Ghost rests in `text_muted` and lifts to primary over `track`,
+      Danger hovers on the new `danger_hover` (20%, never solid; solid only
+      for the confirm dialog's strong answer), disabled is the whole button
+      at 0.5. `key_button*` draw no cap: the key is in the button's tooltip
+      (`switch_row` too). Keycaps are one 16 px cap per key (Mac modifier
+      runs split into one glyph each), hover fill, no border, `Type::Label`.
+      Fields are 28 px pills on `field` with the raised stack and a 1 px
+      focus ring (no glow; `focus_glow` is gone, the tab rename field moved
+      to `field_shadow`), `area_frame` for multi-line ones. The focus ring
+      is 2 px with no gap (a 1 px line in the text color first round a
+      filled accent control); icon buttons draw it inside their 28 hit area
+      round the 24 round face. Segments, the stepper and the run choice
+      sit in `track_well` on `track` with a `knob` + `Elevation::Inset`
+      thumb; `SLIDE` is now `KNOB` (0.16). Switch 28x16, knob 12 with the
+      raised stack, no stretch (`SWITCH_PRESS` and `switch_knob_shadow`
+      are gone). Checkbox 16, radius 3, on `field`. Badges 20 tall, pad 8,
+      `Type::Label`; chips 24 pills, raised. Popovers radius 8. Look at:
+      `settings` (every page: segments, switches, stepper, chips, fields,
+      buttons), `new-tab` (run choice, race and worktree switch tooltips),
+      `quit` / a confirm (Md buttons, the solid strong answer, the ring),
+      the sleeping tab card (large buttons), the sidebar and pane header
+      icon buttons (12 px icons in round faces), a tooltip's caps on a Mac
+      (`⇧` `⌘` `T`), and kennel black and a light theme for the field
+      edge. Left for other packages: `.cursor_pointer()` and `.active(`
+      outside controls.rs (rows, menu lines and hand-rolled controls in
+      about 25 files: race's lane picker, the workspaces switcher, usage,
+      who wrote this and the rest), `controls::row`, footer `hint()`s,
+      and the wells still on `bg_inset` (glance, quick look, cards' log,
+      pick up, confirm's quote, spots, workspaces, race).
 - [ ] Check the UI revamp on the real screen: motion feel on a real GPU,
       the real esc key in dialogs, toast hover, theme switching while a busy
       tab redraws.
