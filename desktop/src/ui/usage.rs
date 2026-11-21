@@ -11,11 +11,11 @@ use kennel::provider::Provider;
 
 use super::brake::{ALERT, FIVE, FULL, Shares, WEEKLY, forecast_note};
 use super::controls::{
-    TOOLTIP_DELAY, Tone, action_tooltip, icon, keycap, popover_surface, progress, ringed, tooltip,
+    Tone, action_tooltip, divider, icon, key_text, popover_surface, progress, ringed, tooltip,
+    tooltip_delay,
 };
-use super::menu::Leaving;
 use super::style::px;
-use super::style::{H_MENU_ITEM, R_SM, S2, S4, S6, S8, S12, S16, Type, TypeExt};
+use super::style::{H_MENU_LINE, ICON_SM, R_SM, R_XS, S2, S4, S6, S8, S12, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{OVERLAY, ShowUsage};
@@ -31,6 +31,9 @@ const CODEX_EVERY: Duration = Duration::from_secs(5 * 60);
 // Live numbers older than this say how old they are, like cached ones do.
 const FRESH: i64 = 5 * 60;
 const WIDTH: f32 = 320.;
+// A share's column in the tabs list ("100%", "Week"), so the figures line
+// up under their headings.
+const W_SHARE: f32 = 40.;
 // Just under the sidebar's header, where the awake count sits.
 const AT: (f32, f32) = (8., 46.);
 
@@ -297,23 +300,14 @@ impl Workspace {
         }
     }
 
-    // Mostly there in its first frame, dropping the last few px into place
-    // like a menu; it fades on the way out (render_popover_exit).
-    pub(super) fn render_usage(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) -> AnyElement {
+    // There in the frame it opens and gone in the frame it closes, like a
+    // menu.
+    pub(super) fn render_usage(&mut self, cx: &mut Context<Workspace>) -> AnyElement {
         let t = theme::tokens(cx).clone();
         if !matches!(self.overlay, Some(Overlay::Usage)) {
             return Empty.into_any_element();
         }
-        let calm = self.calm(cx);
-        if self.fx.popover.turn(true, calm) {
-            window.request_animation_frame();
-        }
-        self.popover_out = Some(Leaving::Usage);
-        let popover = self.usage_popover(&t, true, cx);
+        let popover = self.usage_popover(&t, cx);
         div()
             .id("usage-catcher")
             .absolute()
@@ -329,14 +323,8 @@ impl Workspace {
             .into_any_element()
     }
 
-    // The popover in its place. `live` is the open one, which takes focus
-    // and clicks; otherwise it is fading out.
-    pub(super) fn usage_popover(
-        &self,
-        t: &Tokens,
-        live: bool,
-        cx: &mut Context<Workspace>,
-    ) -> AnyElement {
+    // The popover in its place, with the focus and the clicks.
+    fn usage_popover(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
         let now = usage::now();
         let home = self.kennel.home.clone();
 
@@ -396,38 +384,33 @@ impl Workspace {
                 t,
             ));
         }
-        sections.extend(self.tabs_section(t, live, cx));
-        sections.push(self.history_link(t, live, cx));
-        sections.push(self.memory_section(t, live, cx));
+        sections.extend(self.tabs_section(t, cx));
+        sections.push(self.history_link(t, cx));
+        sections.push(self.memory_section(t, cx));
 
-        let popover = popover_surface(t)
-            .w(px(WIDTH))
-            .p(px(S16))
-            .gap(px(S16))
-            .children(sections);
-        // Fading out, it is drawn faded from outside (render_popover_exit),
-        // still where it was when it closed.
-        let presence = self.fx.popover;
-        let fading = live && presence.moving();
-        let offset = presence.offset();
-        let popover = if live {
-            popover
-                .when(fading, |el| el.opacity(presence.opacity()))
-                .id("usage")
-                .key_context(OVERLAY)
-                .track_focus(&self.overlay_focus)
-                .tab_group()
-                .occlude()
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .into_any_element()
-        } else {
-            popover.into_any_element()
-        };
+        // Laid out like a menu: its blocks 8 px in from the panel's 4 px
+        // padding, with a menu's separator between them, and what can be
+        // clicked as a menu's lines, edge to edge inside the padding.
+        let mut blocks: Vec<AnyElement> = Vec::new();
+        for (i, section) in sections.into_iter().enumerate() {
+            if i > 0 {
+                blocks.push(separator(t));
+            }
+            blocks.push(section);
+        }
+        let popover = popover_surface(t).w(px(WIDTH)).children(blocks);
+        let popover = popover
+            .id("usage")
+            .key_context(OVERLAY)
+            .track_focus(&self.overlay_focus)
+            .tab_group()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         // Top left, just under the header, whether it was the awake count
         // or alt+l that opened it.
         anchored()
-            .position(point(px(AT.0), px(AT.1 + offset)))
-            .snap_to_window_with_margin(px(8.))
+            .position(point(px(AT.0), px(AT.1)))
+            .snap_to_window_with_margin(px(S8))
             .child(popover)
             .into_any_element()
     }
@@ -435,12 +418,7 @@ impl Workspace {
     // Which tab took how much of its account's windows, most first, with
     // its brake. Only tabs that took something, or have a brake, are
     // listed; a click goes to the tab.
-    fn tabs_section(
-        &self,
-        t: &Tokens,
-        live: bool,
-        cx: &mut Context<Workspace>,
-    ) -> Option<AnyElement> {
+    fn tabs_section(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
         let mut tabs: Vec<(&Tab, Shares)> = self
             .kennel
             .tabs
@@ -463,7 +441,7 @@ impl Workspace {
             let five = |s: &Shares| s.five.unwrap_or(0.);
             five(&b.1).total_cmp(&five(&a.1))
         });
-        let (hover, pressed) = (t.hover, t.pressed);
+        let hover = t.hover;
         let mut rows: Vec<AnyElement> = tabs
             .into_iter()
             .map(|(tab, shares)| {
@@ -478,11 +456,11 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .justify_center()
-                    .min_h(px(H_MENU_ITEM))
+                    .min_h(px(H_MENU_LINE))
                     .mx(px(-S8))
                     .px(px(S8))
-                    .py(px(S4))
-                    .rounded(px(R_SM))
+                    .py(px(S2))
+                    .rounded(px(R_XS))
                     .child(
                         div()
                             .flex()
@@ -507,14 +485,12 @@ impl Workspace {
                             .gap(px(S4))
                             .typ(Type::Small)
                             .text_color(t.text_muted)
-                            .child(icon("icons/pause.svg", 11., t.text_muted))
+                            .child(icon("icons/pause.svg", ICON_SM, t.text_muted))
                             .child(brake)
                     }))
-                    .when(live, |el| {
+                    .map(|el| {
                         ringed(el, Role::Button, format!("Go to {}", tab.name()), t)
-                            .cursor_pointer()
                             .hover(move |s| s.bg(hover))
-                            .active(move |s| s.bg(pressed))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.close_overlay(window, cx);
                                 if let Some(index) = this.kennel.index_of(id) {
@@ -539,11 +515,9 @@ impl Workspace {
             .child(share_figure("5h".into(), t).text_color(t.text_muted))
             .child(share_figure("Week".into(), t).text_color(t.text_muted));
         Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(S4))
-                .child(heading)
+            block()
+                .gap(px(S2))
+                .child(heading.mb(px(S4)))
                 .children(rows)
                 .into_any_element(),
         )
@@ -552,30 +526,19 @@ impl Workspace {
     // The way to the library's usage view: which project and session used
     // what over the last days, every session on the machine and not only
     // the tabs.
-    fn history_link(&self, t: &Tokens, live: bool, cx: &mut Context<Workspace>) -> AnyElement {
-        let (hover, pressed) = (t.hover, t.pressed);
+    fn history_link(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+        let hover = t.hover;
         let label = format!("Last {} days…", self.shelf.usage_days());
-        div()
-            .id("usage-history")
-            .flex()
-            .items_center()
+        line("usage-history", t)
             .gap(px(S4))
-            .h(px(H_MENU_ITEM))
-            .mx(px(-S8))
-            .my(px(-S8))
-            .px(px(S8))
-            .rounded(px(R_SM))
-            .typ(Type::Small)
             .text_color(t.text_secondary)
-            .child(label.clone())
-            .child(icon("icons/chevron-right.svg", 12., t.text_muted))
-            .when(live, |el| {
+            .child(div().flex_1().child(label.clone()))
+            .child(icon("icons/chevron-right.svg", ICON_SM, t.text_muted))
+            .map(|el| {
                 ringed(el, Role::Button, label, t)
-                    .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
                     .tooltip(tooltip("Which project and session used the most", None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.show_usage_history(window, cx);
                     }))
@@ -585,7 +548,7 @@ impl Workspace {
 
     // kennel's own memory and its tabs', with the row that sleeps idle
     // tabs, which clicking the awake count used to do.
-    fn memory_section(&self, t: &Tokens, live: bool, cx: &mut Context<Workspace>) -> AnyElement {
+    fn memory_section(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
         let kennel = self.meter_own().map(procs::size);
         let agents: u64 = self
             .kennel
@@ -603,26 +566,18 @@ impl Workspace {
         if running == 0 {
             return section("Memory", None, None, rows, t);
         }
-        let (hover, pressed) = (t.hover, t.pressed);
-        let sleep = div()
-            .id("usage-sleep")
-            .flex()
-            .items_center()
+        let hover = t.hover;
+        // The key that does it from anywhere ends the line, as a menu's
+        // lines end in theirs, in quiet text rather than a cap.
+        let key = keys::first("sleep-idle");
+        let sleep = line("usage-sleep", t)
             .gap(px(S8))
-            .h(px(H_MENU_ITEM))
-            .mx(px(-S8))
-            .mt(px(S4))
-            .px(px(S8))
-            .rounded(px(R_SM))
-            .typ(Type::Body)
             .text_color(t.text_primary)
             .child(div().flex_1().child("Sleep idle tabs"))
-            .child(keycap(&keys::key("sleep-idle"), t))
-            .when(live, |el| {
+            .children(key.map(|key| key_text(&key, t.text_muted)))
+            .map(|el| {
                 ringed(el, Role::Button, "Sleep idle tabs", t)
-                    .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.close_overlay(window, cx);
                         this.sleep_idle_tabs(window, cx);
@@ -634,16 +589,8 @@ impl Workspace {
             1 => "1 running tab".to_string(),
             n => format!("{n} running tabs"),
         };
-        let tabs = div()
-            .id("usage-tabs")
-            .flex()
-            .items_center()
+        let tabs = line("usage-tabs", t)
             .gap(px(S8))
-            .h(px(H_MENU_ITEM))
-            .mx(px(-S8))
-            .my(px(-S6))
-            .px(px(S8))
-            .rounded(px(R_SM))
             // The chevron follows the words, so the figure stays in line
             // with the one above it.
             .child(
@@ -652,30 +599,37 @@ impl Workspace {
                     .flex_1()
                     .items_center()
                     .gap(px(S4))
-                    .typ(Type::Small)
                     .text_color(t.text_secondary)
                     .child(name)
-                    .child(icon("icons/chevron-right.svg", 12., t.text_muted)),
+                    .child(icon("icons/chevron-right.svg", ICON_SM, t.text_muted)),
             )
             .child(
                 div()
-                    .typ(Type::Mono)
+                    .typ(Type::Caption)
                     .text_color(t.text_primary)
                     .child(procs::size(agents)),
             )
-            .when(live, |el| {
+            .map(|el| {
                 ringed(el, Role::Button, "Go to a tab", t)
-                    .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
                     .tooltip(action_tooltip("Go to a tab", "quick-switch"))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.close_overlay(window, cx);
                         this.open_switcher(window, cx);
                     }))
             });
-        rows.extend([tabs.into_any_element(), sleep.into_any_element()]);
+        // The two lines sit together, edge to edge inside the panel's
+        // padding as a menu's do, under the figure for kennel.
+        rows.push(
+            div()
+                .flex()
+                .flex_col()
+                .mx(px(-S8))
+                .child(tabs)
+                .child(sleep)
+                .into_any_element(),
+        );
         section("Memory", None, None, rows, t)
     }
 }
@@ -759,7 +713,9 @@ impl Workspace {
         if age > FRESH || (limits.stale && age >= 60) {
             tip.push(format!("As of {}", usage::ago(limits.as_of, now)));
         }
-        let (hover, pressed) = (t.hover, t.pressed);
+        // Quiet like the sidebar's other buttons: the track's fill under the
+        // pointer, as a ghost button's.
+        let hover = t.track;
         Some(
             ringed(div().id("usage-meter"), Role::Button, tip.join(". "), t)
                 .flex()
@@ -771,11 +727,9 @@ impl Workspace {
                 .mt(px(S4))
                 .px(px(S8))
                 .rounded(px(R_SM))
-                .cursor_pointer()
                 .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
                 .tooltip(action_tooltip(tip.join(". "), "show-usage"))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(|this, _, window, cx| {
                     if this.overlay.is_none() {
                         this.open_usage(window, cx);
@@ -855,13 +809,40 @@ fn meter_cell(name: String, used: f64, early: bool, t: &Tokens) -> AnyElement {
                 .child(
                     div()
                         .flex_none()
-                        .typ(Type::MonoSmall)
+                        .typ(Type::Caption)
                         .text_color(figure)
                         .child(format!("{}%", used.round())),
                 ),
         )
-        .child(progress((used / 100.) as f32, tone, t).h(px(3.)))
+        .child(progress((used / 100.) as f32, tone, t))
         .into_any_element()
+}
+
+// One of the popover's blocks: 8 px in from the panel's padding each way,
+// so its words start 12 px from the edge, where a menu's do.
+fn block() -> Div {
+    div().flex().flex_col().px(px(S8)).py(px(S8))
+}
+
+// A line that does something, as a menu's: as tall as one, its words where
+// a block's start, a fill under the pointer. Inside a block it reaches out
+// to the panel's padding (the caller's mx).
+fn line(id: &'static str, t: &Tokens) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .h(px(H_MENU_LINE))
+        .px(px(S8))
+        .rounded(px(R_XS))
+        .typ(Type::Body)
+        .text_color(t.text_primary)
+}
+
+// A menu's separator between the blocks: a hairline across the panel's
+// padding, 4 px clear above and below.
+fn separator(t: &Tokens) -> AnyElement {
+    divider(false, t).mx(px(-S4)).my(px(S4)).into_any_element()
 }
 
 // A heading, with whose account and which plan beside it, over its rows.
@@ -877,9 +858,7 @@ fn section(
         .flatten()
         .collect::<Vec<_>>()
         .join(", ");
-    div()
-        .flex()
-        .flex_col()
+    block()
         .gap(px(S8))
         .child(
             div()
@@ -959,7 +938,7 @@ fn bar(limit: &Limit, early: Option<(i64, i64)>, now: i64, t: &Tokens) -> AnyEle
                 .child(
                     div()
                         .flex_none()
-                        .typ(Type::Mono)
+                        .typ(Type::Caption)
                         .text_color(t.text_primary)
                         .child(format!("{}%", used.round())),
                 ),
@@ -972,7 +951,7 @@ fn bar(limit: &Limit, early: Option<(i64, i64)>, now: i64, t: &Tokens) -> AnyEle
         .children(when.map(|when| {
             div()
                 .mt(px(S4))
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_muted)
                 .child(when)
         }))
@@ -990,9 +969,9 @@ fn bar(limit: &Limit, early: Option<(i64, i64)>, now: i64, t: &Tokens) -> AnyEle
 fn share_figure(text: String, t: &Tokens) -> Div {
     div()
         .flex_none()
-        .w(px(40.))
+        .w(px(W_SHARE))
         .text_right()
-        .typ(Type::Mono)
+        .typ(Type::Caption)
         .text_color(t.text_primary)
         .child(text)
 }
@@ -1012,7 +991,7 @@ fn figure(name: &str, value: String, t: &Tokens) -> AnyElement {
         )
         .child(
             div()
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_primary)
                 .child(value),
         )

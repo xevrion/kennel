@@ -96,11 +96,30 @@ pub fn own_family() -> String {
 // The settings ask on every redraw, so the list is worked out once.
 pub fn monospace_families(chosen: &str) -> Vec<String> {
     static OFFERED: OnceLock<Vec<String>> = OnceLock::new();
+    #[cfg(test)]
+    if let Some(offered) = TEST_OFFERED.with_borrow(Clone::clone) {
+        return offered;
+    }
     let Some(installed) = INSTALLED.get() else {
         return Vec::new();
     };
     let offered = OFFERED.get_or_init(|| monospace(installed, fonts::MONO));
     with_chosen(offered, chosen, installed)
+}
+
+// What the settings offer in this test's thread instead of the installed
+// families, since a headless window has none and the list's keys need
+// more than Default to step through.
+#[cfg(test)]
+thread_local! {
+    static TEST_OFFERED: std::cell::RefCell<Option<Vec<String>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub fn offer_for_test(families: &[&str]) {
+    let families = families.iter().map(|f| f.to_string()).collect();
+    TEST_OFFERED.with_borrow_mut(|offered| *offered = Some(families));
 }
 
 // `offered` with `chosen` in its place by name, where it is installed.

@@ -19,10 +19,11 @@
 //! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from kennel.app only | gpui's toasts, under kennel's AppUserModelID |
 //! | alert: a short sound, unless the system says not to disturb, and the count waiting on you on the app's icon | canberra-gtk-play's "complete", not while the notification server's Inhibited or GNOME's show-banners says so; the launcher entry signal on the session bus | `NSBeep` (a Focus can't be asked); the Dock tile's badge | `MessageBeep`, not in quiet time, a presentation or full screen (`SHQueryUserNotificationState`); the taskbar button flashing, with no number |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
-//! | window: how the window opens, its menus, its title bar's colors, its frame, dialog button order, the mini window | server-side decorations, else kennel's own frame and buttons (client_frame.rs), `app_id` kennel, main button last; the mini window an ordinary one the desktop stacks | the traffic lights in kennel's header, the app menu, main button last; the mini window a non-activating pop-up panel on every Space | the native title bar and the window's edge, tinted to the theme through DWM, main button first; the mini window a topmost tool window that clicks don't activate |
+//! | window: how the window opens, its menus, its title bar's colors, its frame, dialog button order, a menu line's height, the mini window | server-side decorations, else kennel's own frame and buttons (client_frame.rs), `app_id` kennel, main button last, 28 px menu lines; the mini window an ordinary one the desktop stacks | the traffic lights in kennel's header, the app menu, main button last, 24 px menu lines; the mini window a non-activating pop-up panel on every Space | the native title bar and the window's edge, tinted to the theme through DWM, main button first, 28 px menu lines; the mini window a topmost tool window that clicks don't activate |
 //! | window: when scroll bars show (`scroll_bars`) | while the pointer is over a list, as GNOME's overlay ones (not read) | as System Settings › Appearance says | as Settings › Accessibility › Visual effects says |
 //! | input: which Option key is held | not asked | `CGEventSourceFlagsState` | not asked |
 //! | fonts: the terminal's font, its fallbacks, emoji | JetBrains Mono, the bundled emoji font | JetBrains Mono else Menlo, Apple Color Emoji | JetBrains Mono else Cascadia Mono else Consolas, Segoe UI Emoji |
+//! | fonts: the interface's sans (`ui_families`) | the desktop's own (`XDG_CURRENT_DESKTOP`: Adwaita Sans or Cantarell on GNOME, Ubuntu Sans on Ubuntu, Noto Sans on KDE), then the common ones | the system font (SF Pro) | the system font (Segoe UI) |
 //! | env: the environment tabs start with | kennel's own | the login shell's, when opened from Finder or the Dock | kennel's own |
 //! | power: staying awake while agents work, hearing the machine wake, whether the screen is locked, the time since any input | logind, its LockedHint, not read | an IOKit power assertion, IOKit's system power notifications, `CGSessionCopyCurrentDictionary`, `CGEventSourceSecondsSinceLastEventType` | `SetThreadExecutionState`, suspend and resume notifications, not read, not read |
 //! | time: the local wall clock, a named zone | the C library, /usr/share/zoneinfo | the C library, /usr/share/zoneinfo | the C runtime, none (read as local) |
@@ -303,6 +304,8 @@ pub use imp::clipboard;
 //   have them.
 // - `PRIMARY_FIRST`: whether a dialog's main button comes before the others
 //   in its footer, as on Windows, or last, as on macOS and GNOME.
+// - `MENU_LINE`: a menu line's height in pixels, as the system's own menus
+//   have it: 24 on macOS, 28 elsewhere.
 // - `title_inset(window)`: the room at the header's left that the system's
 //   own window buttons take, in window pixels (the Mac's traffic lights,
 //   which sit in kennel's header). Zero where they are elsewhere.
@@ -349,7 +352,51 @@ pub use imp::input;
 // - `SYMBOLS`: fallbacks for the symbols claude and codex draw as text.
 // - `EMOJI_FAMILY`: the color emoji family, first for wide characters.
 // - `BUNDLED`: font files kennel carries and loads at start.
+//
+// And the interface's: `ui_families() -> Vec<&'static str>`, the sans
+// families to set menus, rows and dialogs in, best first. `SYSTEM_UI` there
+// is gpui's name for the system's own interface font, which is never in the
+// list of installed families; any other name is used only when it is
+// installed with real weights (theme::ui_font).
 pub use imp::fonts;
+
+// gpui's name for the system's interface font: SF Pro on a Mac, the font
+// Windows draws its own windows in. It means nothing on Linux.
+pub const SYSTEM_UI: &str = ".SystemUIFont";
+
+// The sans a Linux desktop sets its own windows in, from
+// `XDG_CURRENT_DESKTOP` (a colon-separated list such as "ubuntu:GNOME"),
+// then the families most distributions have. Adwaita Sans and recent
+// Cantarell ship as one variable file, which gpui draws in one weight, so
+// theme::ui_font passes over them to the next.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn linux_sans(desktop: Option<&str>) -> Vec<&'static str> {
+    let desktop = desktop.unwrap_or("").to_lowercase();
+    let names: Vec<&str> = desktop.split(':').collect();
+    let mut families: Vec<&'static str> = Vec::new();
+    if names.contains(&"ubuntu") {
+        families.extend(["Ubuntu Sans", "Ubuntu"]);
+    }
+    if names.contains(&"gnome") {
+        families.extend(["Adwaita Sans", "Cantarell"]);
+    }
+    if names.contains(&"kde") {
+        families.push("Noto Sans");
+    }
+    for family in [
+        "Noto Sans",
+        "Inter",
+        "Cantarell",
+        "Ubuntu Sans",
+        "Liberation Sans",
+        "DejaVu Sans",
+    ] {
+        if !families.contains(&family) {
+            families.push(family);
+        }
+    }
+    families
+}
 
 // The environment kennel starts tabs with: `adopt_login_environment()`
 // copies the login shell's variables into kennel's own, once, before any
@@ -1700,6 +1747,35 @@ mod tests {
         assert_eq!(title_click(Some("none")), TitleClick::Nothing);
         assert_eq!(title_click(Some("lower")), TitleClick::Nothing);
         assert_eq!(title_click(Some("toggle-shade")), TitleClick::Nothing);
+    }
+
+    #[test]
+    fn the_interface_is_set_in_the_desktops_own_sans_first() {
+        let ubuntu = linux_sans(Some("ubuntu:GNOME"));
+        assert_eq!(
+            ubuntu[..4],
+            ["Ubuntu Sans", "Ubuntu", "Adwaita Sans", "Cantarell"]
+        );
+        assert_eq!(
+            linux_sans(Some("GNOME"))[..2],
+            ["Adwaita Sans", "Cantarell"]
+        );
+        assert_eq!(linux_sans(Some("KDE"))[0], "Noto Sans");
+        // Any other desktop, or none, gets the common families.
+        assert_eq!(linux_sans(Some("XFCE"))[0], "Noto Sans");
+        assert_eq!(linux_sans(None), linux_sans(Some("")));
+        // Never a family twice, and DejaVu Sans, which most have, last.
+        for desktop in ["ubuntu:GNOME", "GNOME", "KDE", "X-Cinnamon"] {
+            let families = linux_sans(Some(desktop));
+            let mut unique = families.clone();
+            unique.sort();
+            unique.dedup();
+            assert_eq!(unique.len(), families.len(), "{desktop}");
+            assert_eq!(families.last(), Some(&"DejaVu Sans"));
+        }
+        // gpui's virtual name is never offered on Linux, where it means a
+        // family few have.
+        assert!(!linux_sans(Some("GNOME")).contains(&SYSTEM_UI));
     }
 
     #[test]

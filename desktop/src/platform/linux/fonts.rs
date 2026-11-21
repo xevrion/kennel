@@ -25,3 +25,8 @@ pub const SYMBOLS: &[&str] = &["Adwaita Mono", "Noto Sans Symbols 2", "Symbola"]
 pub const EMOJI_FAMILY: &str = "Kennel Emoji";
 
 pub const BUNDLED: &[&[u8]] = &[include_bytes!("../../../assets/fonts/KennelEmoji.ttf")];
+
+// The interface in the desktop's own sans (platform::linux_sans).
+pub fn ui_families() -> Vec<&'static str> {
+    crate::platform::linux_sans(std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref())
+}

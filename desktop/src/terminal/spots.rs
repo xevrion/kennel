@@ -898,11 +898,7 @@ fn card_text(says: String, target: &Target, from_link: bool) -> String {
 
 // Inverted like a tooltip: it says what a click does.
 pub(super) fn file_chip(text: String, t: &theme::Tokens) -> AnyElement {
-    let shadow = t
-        .shadow(Elevation::Popover)
-        .into_iter()
-        .filter(|s| !s.inset)
-        .collect::<Vec<_>>();
+    let shadow = t.outer_shadow(Elevation::Popover);
     div()
         .px(px(S8))
         .py(px(S4))
@@ -996,7 +992,7 @@ fn thumb_card(
                     el.child(
                         div()
                             .flex_none()
-                            .typ(Type::MonoSmall)
+                            .typ(Type::Caption)
                             .text_color(t.text_muted)
                             .child(size),
                     )

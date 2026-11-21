@@ -24,7 +24,7 @@ use super::inbox::Inbox;
 use super::keyboard::{Opener, Returning};
 use super::library::{Library, Shelf};
 use super::marks::Shape;
-use super::menu::{Leaving, Menu};
+use super::menu::Menu;
 use super::meter::Meter;
 use super::motion::Motion;
 use super::new_tab::NewTab;
@@ -41,7 +41,7 @@ use super::settings::SettingsPage;
 use super::sidebar::{DragTab, FOOTER, ResizeSidebar, SidebarState};
 use super::snooze::Reminder;
 use super::style::px;
-use super::style::{MIN_PANE, Type, TypeExt, design, hairline};
+use super::style::{ISLAND_GAP, MIN_PANE, S8, S12, Type, TypeExt, design};
 use super::switcher::Switcher;
 use super::tab_row::Rename;
 use super::tabs::WakeKey;
@@ -71,6 +71,11 @@ use crate::writes;
 const AUTO_SIDEBAR: f32 = 720.;
 // The toast stack's width, unless the docked sidebar is narrower.
 const TOASTS_WIDTH: f32 = 320.;
+// How far the stack keeps from the window's left edge, the docked
+// sidebar's right edge and the sidebar's footer.
+const TOASTS_INSET: f32 = S8;
+// From the window's foot, with no sidebar to sit above.
+const TOASTS_FOOT: f32 = S12;
 
 pub enum Overlay {
     NewTab(Box<NewTab>),
@@ -123,8 +128,6 @@ pub enum SidebarMode {
 pub struct Workspace {
     pub(super) kennel: Kennel,
     pub(super) overlay: Option<Overlay>,
-    // A dialog closed but still fading out; see overlay.rs.
-    pub(super) leaving: Option<Overlay>,
     pub(super) rename: Option<Rename>,
     pub(super) toasts: Toasts,
     pub(super) sidebar: SidebarState,
@@ -138,8 +141,6 @@ pub struct Workspace {
     pub(super) motion: Motion,
     // Everything else that moves: overlays, toasts, knobs, halos.
     pub(super) fx: Fx,
-    // The menu or usage popover last shown, kept to fade out once closed.
-    pub(super) popover_out: Option<Leaving>,
     pub(super) sessions: Option<Vec<Session>>,
     pub(super) scanning: bool,
     // The window with no tabs.
@@ -259,9 +260,6 @@ pub struct Workspace {
     pub(super) screens: Screens,
     // An image from a tab's output, shown over everything but dialogs.
     pub(super) look: Option<QuickLook>,
-    // A quick look fading out after it closed: drawn, but it takes no keys
-    // and no clicks, and nothing reads it as open.
-    pub(super) look_leaving: Option<QuickLook>,
     // The settings field for the editor command, while the sheet shows it.
     pub(super) editor_field: Option<EditorField>,
     // What the session library read from transcripts, kept between openings.
@@ -321,6 +319,9 @@ pub struct Workspace {
     // under them (platform::window::title_inset), as of this render.
     pub(super) title_inset: Pixels,
     pub(super) caption: Caption,
+    // A press on the title bar waiting for the pointer to move
+    // (chrome::TitlePress).
+    pub(super) title_press: super::chrome::TitlePress,
     ticker: Option<Task<()>>,
     looking: Option<Task<()>>,
     spin: Option<Task<()>>,
@@ -415,14 +416,13 @@ impl Workspace {
         let closed = cx.on_window_closed(move |cx, id| {
             let _ = entity.update(cx, |this, cx| this.window_closed(id, cx));
         });
-        let welcome = Welcome::new(!kennel.tabs.is_empty());
+        let welcome = Welcome::default();
         let keeper = Keeper::start(kennel.state_dir().to_path_buf());
         let kept = Self::listen_for_copies(keeper.kept.clone(), cx);
         let window_place = Saved::from_prefs(&prefs);
         let mut workspace = Workspace {
             kennel,
             overlay: None,
-            leaving: None,
             rename: None,
             toasts: Toasts::default(),
             sidebar: SidebarState::new(prefs.sidebar_width, prefs.sidebar),
@@ -430,7 +430,6 @@ impl Workspace {
             list_focus: cx.focus_handle(),
             motion: Motion::new(window.gpu_specs().is_some_and(|g| g.is_software_emulated)),
             fx: Fx::new(),
-            popover_out: None,
             sessions: None,
             scanning: false,
             welcome,
@@ -486,7 +485,6 @@ impl Workspace {
             screens: Screens::default(),
             glancing: Default::default(),
             look: None,
-            look_leaving: None,
             editor_field: None,
             shelf: Shelf::default(),
             who_cache: Arc::default(),
@@ -511,6 +509,7 @@ impl Workspace {
             more_button: Default::default(),
             title_inset: crate::platform::window::title_inset(window),
             caption: Caption::default(),
+            title_press: Default::default(),
             ticker: None,
             looking: None,
             spin: None,
@@ -701,10 +700,6 @@ impl Workspace {
         self.commit_rename(cx);
         self.drop_composer(cx);
         self.overlay = None;
-        self.leaving = None;
-        self.popover_out = None;
-        self.fx.window_closed();
-        self.look_leaving = None;
         if self.look.take().is_some() {
             crate::images::release_full(cx);
         }
@@ -1108,7 +1103,6 @@ impl Workspace {
         }
         // Tab comes back round to it after the dialog's buttons.
         let focus = self.overlay_home(&overlay, cx).tab_stop(true);
-        self.present(&overlay, cx);
         self.onboarding_saw(&overlay, cx);
         self.overlay = Some(overlay);
         window.focus(&focus, cx);
@@ -1154,7 +1148,7 @@ impl Workspace {
         self.opened_from = None;
         self.returning = None;
         self.end_preview(window, cx);
-        self.dismiss(cx);
+        self.dismiss();
         self.new_tab_folder = None;
         self.new_tab_space = None;
         self.new_tab_account = None;
@@ -1201,12 +1195,14 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
         super::style::fit_rem(window);
         self.front = window.is_window_active() && !demo_background();
+        super::controls::set_key_window(self.front);
         self.title_inset = crate::platform::window::title_inset(window);
         self.caption = Caption::of(window, cx);
         self.update_title(window);
         self.keep_selection(window, cx);
         self.return_to_opener(window, cx);
         self.sidebar.forget_finished_drag(cx);
+        self.sidebar.resizing &= cx.has_active_drag();
         // A drag cancelled or let go outside the list folds what it opened.
         if self.sidebar.drag.is_none() && self.fold_sprung(None) {
             self.save(cx);
@@ -1243,19 +1239,24 @@ impl Render for Workspace {
             .flex()
             .size_full()
             .overflow_hidden()
-            .bg(t.bg_pane)
+            // The chrome: the sidebar lies flat on it and the panes' island
+            // stands on it (chrome::island).
+            .bg(t.bg_chrome)
             .font_family(cx.theme().font_family.clone())
             .typ(Type::Body)
             .text_color(t.text_primary)
             .on_drag_move(
                 cx.listener(|this, e: &DragMoveEvent<ResizeSidebar>, window, cx| {
                     // Docked, it stops where the pane would get too narrow,
-                    // instead of jumping out of the window mid-drag.
+                    // instead of jumping out of the window mid-drag. Its
+                    // handle is the gap after it, held at its middle.
                     let docked = this.sidebar_mode(window) == SidebarMode::Docked;
-                    let room = (design(window.viewport_size().width) - MIN_PANE - 1.).floor();
-                    let most = docked.then_some(room);
-                    this.sidebar
-                        .resize_to(design(e.event.position.x - e.bounds.left()), most);
+                    let room = design(window.viewport_size().width) - super::chrome::across(None);
+                    let most = docked.then_some((room - MIN_PANE).floor());
+                    let at = design(e.event.position.x - e.bounds.left());
+                    let grip = if docked { ISLAND_GAP / 2. } else { 0. };
+                    this.sidebar.resizing = true;
+                    this.sidebar.resize_to(at - grip, most);
                     cx.notify();
                 }),
             )
@@ -1290,38 +1291,47 @@ impl Render for Workspace {
         // Over the docked sidebar they keep inside it, clear of the pane.
         let toast = self.render_toasts(&t, window, cx).map(|stack| {
             let bottom = match drawn {
-                SidebarMode::Hidden => px(12.),
-                _ => px(FOOTER + 8. + self.meter_height()) + self.corner_height(),
+                SidebarMode::Hidden => px(TOASTS_FOOT),
+                _ => px(FOOTER + TOASTS_INSET + self.meter_height()) + self.corner_height(),
             };
             let width = match drawn {
-                SidebarMode::Docked => px(TOASTS_WIDTH.min(self.sidebar.width - 16.)),
+                SidebarMode::Docked => px(TOASTS_WIDTH.min(self.sidebar.width - 2. * TOASTS_INSET)),
                 _ => px(TOASTS_WIDTH),
             };
             div()
                 .absolute()
-                .left(px(8.))
+                .left(px(TOASTS_INSET))
                 .bottom(bottom)
                 .w(width)
-                .max_w(window.viewport_size().width - px(16.))
+                .max_w(window.viewport_size().width - px(2. * TOASTS_INSET))
                 .child(stack)
         });
-        // Over the panes, right of a docked sidebar.
-        let glance_left = match drawn {
-            SidebarMode::Docked => px(self.sidebar.width) + hairline(),
-            _ => px(0.),
-        };
+        // Over the panes' island, right of a docked sidebar.
+        let beside = (drawn == SidebarMode::Docked).then_some(self.sidebar.width);
+        let glance_left = px(super::chrome::island_left(beside));
         self.forget_hidden_row(drawn != SidebarMode::Hidden, cx);
         let glance = self.render_glance(glance_left, window, cx);
         let root = self.watch_lessons(root, window, cx);
+        let root = super::chrome::watch_title_press(root, cx);
+        let panes = self.render_panes(mode, pane_width, window, cx);
+        let csd = matches!(window.window_decorations(), Decorations::Client { .. });
+        let title_bar = csd || self.title_inset > Pixels::ZERO;
+        let island = super::chrome::island(
+            panes,
+            drawn == SidebarMode::Docked,
+            pane_width,
+            title_bar,
+            &t,
+            cx,
+        );
         let content = self
             .register_actions(root, cx)
             .children(docked)
-            .child(self.render_panes(mode, pane_width, window, cx))
+            .child(island)
             .children(floating)
             .children(glance)
             .children(self.render_held_chip(&t))
             .children(toast)
-            .children(self.render_popover_exit(window, cx))
             .children(self.render_quicklook(window, cx))
             .children(self.render_overlay(window, cx));
         // Where the compositor leaves the frame to kennel, a dialog's edge
@@ -1356,7 +1366,6 @@ impl Workspace {
         let shown = mode != SidebarMode::Hidden;
         let dt = self.motion.tick();
         self.fx.step(dt, Instant::now(), calm);
-        self.tick_look(dt);
         // After the step, so a workspace that just came on screen is drawn
         // from the start of its slide.
         self.watch_space(calm);
@@ -1381,7 +1390,6 @@ impl Workspace {
         self.elsewhere.drawn(drawn != SidebarMode::Hidden);
         if self.motion.moving()
             || self.fx.moving()
-            || self.look_moving()
             || self.screens.moving()
             || self.onboarding.moving()
         {
@@ -1393,13 +1401,15 @@ impl Workspace {
     }
 
     // Whether a spinner is on screen: a tab working or starting in a list or
-    // pane, or a palette busy finding sessions.
+    // pane, a palette busy finding sessions, or undo's timeline reading,
+    // comparing or restoring.
     fn spin_wanted(&self, mode: SidebarMode) -> bool {
         let spins = |tab: &Tab| Shape::of(tab).spins();
         let picker_busy = match &self.overlay {
             Some(Overlay::Picker(picker)) => self.scanning || picker.searching(),
             Some(Overlay::Library(library)) => self.scanning || library.busy(),
             Some(Overlay::Who(view)) => view.busy(),
+            Some(Overlay::Timeline(timeline)) => timeline.busy(),
             _ => false,
         };
         // The switcher lists every tab with its mark, like the sidebar, and
@@ -1681,9 +1691,9 @@ impl Workspace {
 }
 
 // Docks only when the window is wide and the pane still keeps MIN_PANE
-// beside the sidebar (and its hairline), in design pixels.
+// beside the sidebar (and the island's gaps), in design pixels.
 fn docks(window: f32, sidebar: f32) -> bool {
-    window >= AUTO_SIDEBAR && window - sidebar - 1. >= MIN_PANE
+    window >= AUTO_SIDEBAR && window - super::chrome::across(Some(sidebar)) >= MIN_PANE
 }
 
 #[cfg(test)]

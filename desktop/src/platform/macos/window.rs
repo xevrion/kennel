@@ -34,19 +34,26 @@ gpui_kit::actions!(
 
 // A Mac dialog's default button is the last one, at the right.
 pub const PRIMARY_FIRST: bool = false;
+// A line of a menu, as tight as the system's own context menus.
+pub const MENU_LINE: f32 = 24.;
 // The Dock icon's menu (ui/dock_menu.rs).
 pub const DOCK_MENU: bool = true;
-// The traffic lights' left edge, and their top in a 40 px header: AppKit's
-// buttons are 14 px frames (12 px lights), and GPUI centers them in a bar
-// twice this top plus their height, so 13 puts them in the middle of the
-// sidebar's and the pane's header at the designed size.
-const LIGHTS: (f32, f32) = (14., 13.);
+// The traffic lights' left edge, and their top: AppKit's buttons are 14 px
+// frames (12 px lights), and GPUI centers them in a bar twice this top plus
+// their height, so 19 puts their middle 26 px down, in the middle of the
+// sidebar's and the pane's 40 px header below the 6 px gap above the
+// island (ui/chrome.rs), at the designed size.
+const LIGHTS: (f32, f32) = (14., 19.);
 
 // Where a window opens: where placement.rs says, on that display, and full
 // screen again if it was. The title bar is see-through and the lights sit
-// in kennel's own header, so the chrome is one 40 px bar in the theme's
-// colors instead of AppKit's 28 px strip, in the system's light or dark,
-// above it.
+// in kennel's own header, so the chrome is one bar in the theme's colors
+// instead of AppKit's 28 px strip, in the system's light or dark, above it.
+// kennel moves the window itself from that bar's empty parts
+// (`app_owns_titlebar_drag`, ui/chrome.rs): otherwise AppKit takes the top
+// 28 px as its own title bar, so a press on a tab row or a button there
+// could move the window, and holds every click there to see whether it is
+// a double one.
 pub fn window_options(place: crate::placement::Place) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(place.bounds),
@@ -57,6 +64,7 @@ pub fn window_options(place: crate::placement::Place) -> WindowOptions {
             appears_transparent: true,
             traffic_light_position: Some(point(px(LIGHTS.0), px(LIGHTS.1))),
         }),
+        app_owns_titlebar_drag: true,
         ..Default::default()
     }
 }

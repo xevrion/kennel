@@ -9,14 +9,12 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    Kind, Named, Size, TOOLTIP_DELAY, accent_bar, button_with, focus_ring, icon_button, keycap,
-    tooltip,
+    Kind, Named, Size, Tone, badge, button_ring, button_with, icon_button, keycap, lift, tooltip,
+    tooltip_delay,
 };
 use super::forms::prose;
 use super::style::px;
-use super::style::{
-    H_ICON_BUTTON, H_KEYCAP, H_LIST_ROW, R_SM, R_XS, S2, S4, S6, S8, S12, Type, TypeExt,
-};
+use super::style::{H_ICON_BUTTON, H_LIST_ROW, R_XS, S2, S4, S6, S8, S12, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::{Overlay, Workspace};
 use crate::keymap_file;
@@ -529,7 +527,7 @@ impl Workspace {
                     },
                 )),
             )
-            .when(lit, |el| el.child(focus_ring(R_SM, t)))
+            .when(lit, |el| el.child(button_ring(kind, lit, t)))
             .into_any_element()
     }
 
@@ -587,23 +585,13 @@ impl Workspace {
             })
         };
         let keys_now: AnyElement = if recording {
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .h(px(H_KEYCAP))
-                .px(px(S6))
-                .rounded(px(R_XS))
-                .border_1()
-                .border_color(t.accent)
-                .typ(Type::Small)
-                .text_color(t.accent_text)
-                // The key held back waiting for enter, or the ask for one.
-                .child(match &changer.taken {
-                    Some(key) => key.label(SYSTEM),
-                    None => "Press a key".to_string(),
-                })
-                .into_any_element()
+            // The key held back waiting for enter, or the ask for one, in
+            // the accent where its keys go.
+            let asked = match &changer.taken {
+                Some(key) => key.label(SYSTEM),
+                None => "Press a key".to_string(),
+            };
+            badge(asked, Tone::Accent, t).into_any_element()
         } else if now[i].is_empty() {
             div()
                 .typ(Type::Small)
@@ -628,20 +616,21 @@ impl Workspace {
             let back = format!("Back to {own}");
             icon_button(("key-reset", i), RESET_ICON, &back, t)
                 .tooltip(tooltip(back, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, _, _, cx| this.reset_key(i, cx)))
                 .into_any_element()
         } else {
-            // As wide as the button, so the keys line up either way.
+            // As wide as the button with its margin, so the keys line up
+            // either way.
             div()
                 .flex_none()
-                .size(px(H_ICON_BUTTON + 4.))
+                .size(px(H_ICON_BUTTON + 2. * S2))
                 .into_any_element()
         };
-        let (hover, pressed) = if lit || recording {
-            (t.selected_hover, t.selected_pressed)
+        let hover = if lit || recording {
+            t.selected_hover
         } else {
-            (t.hover, t.pressed)
+            t.hover
         };
         let gallery = page.gallery.clone();
         div()
@@ -654,20 +643,16 @@ impl Workspace {
             .gap(px(S12))
             .min_h(px(H_LIST_ROW))
             .py(px(S4))
-            // The words line up with the settings above; the fill reaches
-            // past them.
-            .mx(px(-S8))
+            // In its list card (settings.rs, Page::list_row), 4 px in: the
+            // words line up with the settings' words on the cards above,
+            // the reset button's face with their controls, and the fill's
+            // corners follow the card's.
             .pl(px(S8))
-            .pr(px(S2))
-            .rounded(px(R_SM))
-            .cursor_pointer()
-            .when(lit || recording, |el| el.bg(t.selected))
+            .pr(px(S6))
+            .rounded(px(R_XS))
+            .when(recording && !lit, |el| el.bg(t.selected))
+            .when(lit, |el| lift(el, t))
             .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
-            // Centered on the line, which grows with a note under the name.
-            .when(lit, |el| {
-                el.child(accent_bar(H_LIST_ROW, t).top(relative(0.5)).mt(px(-8.)))
-            })
             .child(
                 div()
                     .flex()
@@ -695,7 +680,7 @@ impl Workspace {
                 this.record_key(i, cx);
             }))
             .tooltip(tooltip("Click, then press the new key", None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .into_any_element()
     }
 }

@@ -2,8 +2,8 @@
 // and motion. Views take them from here instead of writing their own, so the
 // whole app keeps one rhythm.
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use gpui_kit::*;
@@ -98,40 +98,75 @@ pub const S40: f32 = 40.;
 pub const R_XS: f32 = 4.;
 // The ends of thin bars: a progress track and its fill, the list bar.
 pub const R_BAR: f32 = 2.;
-// "You are here" beside a list's row (controls::accent_bar).
-pub const W_ACCENT_BAR: f32 = 3.;
-pub const H_ACCENT_BAR: f32 = 16.;
 pub const R_SM: f32 = 6.;
 pub const R_SEGMENT: f32 = 8.;
 pub const R_MD: f32 = 10.;
 pub const R_LG: f32 = 12.;
+// Menus and popovers, a step under a dialog's 12.
+pub const R_POPOVER: f32 = 8.;
+// A field that holds more than one line: a pill would cut its corners off.
+pub const R_AREA: f32 = 8.;
+// A keycap inside a tooltip's 4 px padding, concentric with its 6 px corners,
+// and the box of a checkbox.
+pub const R_KEYCAP: f32 = 2.;
+pub const R_CHECK: f32 = 3.;
+// Buttons, fields, segments, chips and badges are pills: a radius past half
+// of any of their heights. For a ring drawn round one (controls::focus_ring).
+pub const R_PILL: f32 = 999.;
+// The pane area is an island on the window's chrome: this much of the
+// chrome shows round it (and between it and the docked sidebar, where the
+// gap is the sidebar's resize handle), and its corners round this much.
+pub const ISLAND_GAP: f32 = 6.;
+pub const R_PANE: f32 = R_MD;
 
-// Control heights.
-pub const H_BUTTON: f32 = 32.;
-pub const H_BUTTON_MD: f32 = 28.;
-pub const H_ICON_BUTTON: f32 = 24.;
-pub const H_INPUT: f32 = 32.;
+// Control heights: the four steps of a button (controls::Size), the
+// smallest for a toggle inside a field, the small one for chrome (the
+// sidebar, the pane's header, chips), the medium one in dialogs, popovers,
+// rows and forms, and the large one on the pane's cards.
+pub const H_CTRL_XS: f32 = 20.;
+pub const H_CTRL_SM: f32 = 24.;
+pub const H_CTRL_MD: f32 = 28.;
+pub const H_CTRL_LG: f32 = 32.;
+// The old names of the large and medium steps, until every caller says which.
+pub const H_BUTTON: f32 = H_CTRL_LG;
+pub const H_BUTTON_MD: f32 = H_CTRL_MD;
+pub const H_ICON_BUTTON: f32 = H_CTRL_SM;
+// A field is as tall as a medium button, so the two sit side by side.
+pub const H_INPUT: f32 = H_CTRL_MD;
 // A field's text inside its frame's 1 px edge.
 pub const H_INPUT_INNER: f32 = H_INPUT - 2.;
-pub const H_SEARCH: f32 = 48.;
-pub const H_KEYCAP: f32 = 18.;
+pub const H_SEARCH: f32 = 44.;
+pub const H_KEYCAP: f32 = 16.;
 // A toggle inside a 28 px field, as find's "Aa": 4 px clear of its edge.
-pub const H_FIELD_TOGGLE: f32 = 20.;
-// A badge is as tall as a keycap, so the two line up side by side.
-pub const H_BADGE: f32 = H_KEYCAP;
-pub const H_SEGMENTED: f32 = 28.;
-pub const H_SEGMENT: f32 = 24.;
+pub const H_FIELD_TOGGLE: f32 = H_CTRL_XS;
+pub const H_BADGE: f32 = 20.;
+pub const H_SEGMENTED: f32 = H_CTRL_MD;
+pub const H_SEGMENT: f32 = H_CTRL_SM;
+// A sidebar tab row: one line, or two with Settings › Tabs › "Show a
+// second line on tab rows" (the mini window's rows always have two).
+pub const H_TAB_ROW_ONE: f32 = 32.;
 pub const H_TAB_ROW: f32 = 48.;
 pub const H_FOLDER_ROW: f32 = 28.;
-pub const H_LIST_ROW: f32 = 36.;
+// A palette's or sheet's list row: one line of 12 px text.
+pub const H_LIST_ROW: f32 = 28.;
 pub const H_HIT_ROW: f32 = 54.;
+// Undo's timeline: a copy's row, two lines as tall as a two-line tab row;
+// the column of copies; and the dot each copy has on its time axis.
+pub const H_MOMENT_ROW: f32 = H_TAB_ROW;
+pub const W_MOMENTS: f32 = 300.;
+pub const MOMENT_DOT: f32 = 6.;
 pub const H_MENU_ITEM: f32 = 28.;
-pub const H_SETTING_ROW: f32 = 52.;
-pub const H_SECTION: f32 = 28.;
+// A line of a menu: as tall as the system's own menus' lines.
+pub const H_MENU_LINE: f32 = crate::platform::window::MENU_LINE;
+pub const H_SETTING_ROW: f32 = 44.;
+// The corners of a card of settings rows, a step under a dialog's.
+pub const R_CARD: f32 = 8.;
+pub const H_SECTION: f32 = 24.;
 // A list row's height in controls::row, unless the caller passes its own.
-pub const H_ROW: f32 = 32.;
+pub const H_ROW: f32 = 28.;
 pub const H_PANE_HEADER: f32 = 40.;
-pub const H_TOAST: f32 = 44.;
+// A one-line toast: its 16 px line with 12 px above and below.
+pub const H_TOAST: f32 = 40.;
 // The bottom of a palette or list sheet with its key hints, and the taller
 // one of a sheet whose footer holds buttons.
 pub const H_FOOTER: f32 = 36.;
@@ -142,21 +177,27 @@ pub const H_QUOTED: f32 = 160.;
 // width. A day is a thin column, so thirty of them still fit by a name.
 pub const H_DAY_BAR: f32 = 14.;
 pub const W_DAY_BAR: f32 = 4.;
-pub const SWITCH_W: f32 = 32.;
-pub const SWITCH_H: f32 = 18.;
-pub const SWITCH_KNOB: f32 = 14.;
-// How much wider the knob grows while the switch is pressed.
-pub const SWITCH_PRESS: f32 = 2.;
+pub const SWITCH_W: f32 = 28.;
+pub const SWITCH_H: f32 = 16.;
+pub const SWITCH_KNOB: f32 = 12.;
 // Where a row's text starts, everywhere a row meets an edge.
 pub const INSET_X: f32 = 12.;
+// A settings row's field (the editor's command, what undo leaves out) and
+// the pop-up button and its list for a choice of many (the terminal font).
+pub const W_SETTING_FIELD: f32 = 300.;
+pub const W_POPUP: f32 = 200.;
+// How tall a pop-up button's list grows before it scrolls.
+pub const H_POPUP_LIST: f32 = 320.;
 // Overlay widths, three in all: dialogs (confirm, an agent, environment,
 // pick up, new tab); the palettes (picker, switcher, inbox); and the sheets
 // (help, settings, timeline, race, who wrote this, the library). Every sheet
 // shares one frame: it starts TOP_SHEET of the window's height down, and
-// one that fills it (settings, the library, who wrote this) is H_SHEET tall
+// one that fills it (settings, the library, who wrote this, the timeline) is H_SHEET tall
 // at most and SHEET_VIEWPORT of the window in a short one. So going from
 // one to another that it links to, the top edge stays where it was.
-pub const W_DIALOG: f32 = 480.;
+pub const W_DIALOG: f32 = 448.;
+// A question with two answers (confirm) is narrower than a dialog of fields.
+pub const W_CONFIRM: f32 = 384.;
 pub const W_PALETTE: f32 = 640.;
 pub const W_SHEET: f32 = 960.;
 pub const H_SHEET: f32 = 720.;
@@ -164,35 +205,38 @@ pub const H_SHEET: f32 = 720.;
 // claude's or codex's screen without wrapping it to pieces.
 pub const MIN_PANE: f32 = 480.;
 pub const TOP_SHEET: f32 = 0.07;
+// The palettes (picker, switcher, inbox, workspaces, accounts) hang a tenth
+// of the way down, where the eye already is.
+pub const TOP_PALETTE: f32 = 0.10;
 pub const SHEET_VIEWPORT: f32 = 0.86;
 // How wide an empty state's line runs before it wraps, and the line of a
 // notice that fills the window (another kennel has the tabs).
 pub const W_EMPTY_LINE: f32 = 320.;
 pub const W_NOTICE_LINE: f32 = 420.;
-// The mini window (ui/mini.rs): its width, its header, and room for this
-// many tab rows before its list scrolls.
+// The mini window (ui/mini.rs): its width, its header, a row (a name over
+// what it waits on, 12 and 11 px), and room for this many rows before its
+// list scrolls.
 pub const W_MINI: f32 = 300.;
 pub const H_MINI_HEADER: f32 = 32.;
+pub const H_MINI_ROW: f32 = 40.;
 pub const MINI_ROWS: f32 = 5.;
-// The column a mini window row's status mark sits in.
-pub const W_MINI_MARK: f32 = 14.;
 // A peek at a tab (ui/glance.rs): the share of the pane its card may take
 // each way, and the narrowest it gets however small the screen it shows.
 pub const PEEK_SHARE: f32 = 0.72;
 pub const W_PEEK_MIN: f32 = 320.;
 
-// Its height: its one-pixel edge above and below, the header and its
-// hairline, then the rows with the list's padding round them and the gaps
-// between.
+// Its height: its one-pixel edge above and below, the header, then the
+// rows with the list's padding under them and the gaps between. The header
+// and the list share one plane, with no line between them.
 pub fn mini_height() -> f32 {
-    2. + H_MINI_HEADER + 1. + 2. * S4 + MINI_ROWS * H_TAB_ROW + (MINI_ROWS - 1.) * S2
+    2. + H_MINI_HEADER + S4 + MINI_ROWS * H_MINI_ROW + (MINI_ROWS - 1.) * S2
 }
 
 // Icon sizes, one per context. ICON in buttons, rows, menus, fields and
 // segments. ICON_SM for chevrons, the close on a chip or a toast, and marks
 // beside small text. ICON_XS inside a keycap, a checkbox or a status glyph,
 // like the spinner's arc. ICON_LG leading
-// a 48 px header or a toast, and the spinner while a list loads. ICON_EMPTY
+// a 44 px header or a toast, and the spinner while a list loads. ICON_EMPTY
 // over an empty state's title.
 pub const ICON: f32 = 14.;
 pub const ICON_SM: f32 = 12.;
@@ -203,9 +247,13 @@ pub const ICON_EMPTY: f32 = 24.;
 // A tab's memory is worth a place on its row from this much on.
 pub const MEMORY_WORTH_SHOWING: u64 = 300 * 1024 * 1024;
 
-// Motion. Spring responses in seconds, critically damped: the sidebar, row
-// glides and chevrons opening and closing; a new row or line fading in;
-// dialogs and toasts fading and rising in; every fade out; the switch knob.
+// Motion is for news and for what moves under your hand. Menus, popovers,
+// dialogs, palettes, sheets, the find bar and tooltips have none: they open
+// and close in one frame, as a desktop's own do, and so do hover and
+// selection. What does move, in spring responses in seconds, critically
+// damped: the sidebar, row glides and chevrons opening and closing; a new
+// row or line fading in; toasts fading and rising in; every fade out; the
+// switch knob's short slide.
 pub const OPEN: f32 = 0.26;
 pub const CLOSE: f32 = 0.2;
 pub const FADE: f32 = 0.14;
@@ -213,36 +261,34 @@ pub const ENTER: f32 = 0.2;
 pub const RISE: f32 = 0.24;
 pub const EXIT: f32 = 0.1;
 pub const KNOB: f32 = 0.16;
-// What a key or a click opens a hundred times a day (the palettes, menus,
-// the find bar, the new tab dialog's lists) comes in quicker than a dialog,
-// and starts already this visible, so it is there in the frame the key
-// lands and only finishes arriving after.
-pub const QUICK: f32 = 0.16;
-pub const QUICK_FROM: f32 = 0.6;
-// A segmented control's thumb gliding to a new choice.
-pub const SLIDE: f32 = 0.22;
-// Hover and press fills change in the frame the pointer arrives or presses,
-// on every control alike: gpui draws them with no transition, and a fade on
-// each would ask for frames whenever the pointer moved. What the pointer
+// A segmented control's thumb gliding to a new choice: short, as the switch
+// knob's, so it is there before the pointer leaves.
+pub const SLIDE: f32 = KNOB;
+// Hover fills change in the frame the pointer arrives, on every control
+// alike, and a press draws nothing of its own: gpui draws them with no
+// transition, and a fade on each would ask for frames whenever the pointer
+// moved. What the pointer
 // does wait for is a tooltip: most of them, then the status glyphs, which
 // people hover to read.
-pub const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
+pub const TOOLTIP_DELAY: Duration = Duration::from_millis(800);
+// Once one tooltip has shown, the next opens at once while it is up and for
+// this long after it went, so running the pointer along a row of buttons
+// reads each in turn, as native toolbars do (controls::tooltip_delay).
+pub const TOOLTIP_WARM: Duration = Duration::from_millis(400);
+// How far below the pointer's tip a tooltip's box starts, so the arrow
+// doesn't cover its first words.
+pub const TOOLTIP_DROP: f32 = 18.;
+// The widest a tooltip grows before its text wraps.
+pub const W_TOOLTIP: f32 = 320.;
 // How long work runs before a spinner says so: a search that is done
 // sooner never shows one.
 pub const BUSY_DELAY: Duration = Duration::from_millis(200);
 pub const TOOLTIP_DELAY_STATUS: Duration = Duration::from_millis(200);
-// How far a dialog or toast starts below its place, how far a toast sinks on
-// its way out, and how far above its place a new sidebar row starts.
-pub const RISE_DIALOG: f32 = 6.;
+// How far a toast starts below its place, how far it sinks on its way out,
+// and how far above its place a new sidebar row starts.
 pub const RISE_TOAST: f32 = 8.;
-// A peek's card, which comes and goes often, travels less than a dialog.
-pub const RISE_PEEK: f32 = 4.;
 pub const DROP_TOAST: f32 = 4.;
 pub const EASE_IN: f32 = 6.;
-// How far above its place a menu or popover starts, dropping into it, and
-// how far toward the menu a submenu starts, sliding out of it.
-pub const DROP_MENU: f32 = 3.;
-pub const SLIDE_SUBMENU: f32 = 4.;
 // Switching workspaces: the sidebar's list and the panes of the one coming
 // in start this far to its side, toward where it sits in the strip, and
 // this visible, and glide into place.
@@ -253,7 +299,8 @@ pub const PULSE: Duration = Duration::from_millis(700);
 pub const PULSES: u32 = 2;
 // The ring on a row you jumped to, fading once.
 pub const LOCATE: Duration = Duration::from_millis(900);
-// The first-run welcome, one chunk after another.
+// The getting started list's rows coming in, one after another, when it
+// goes on from the basics to the safety nets.
 pub const STAGGER: Duration = Duration::from_millis(60);
 // A program that has printed nothing this long after it opened is taken
 // to start in silence (a REPL with no banner, a script reading its input):
@@ -265,10 +312,14 @@ pub const AGENT_STARTING_GRACE: Duration = Duration::from_secs(10);
 pub const SPIN_STEP: Duration = Duration::from_millis(75);
 
 // The type roles. Weight and size carry hierarchy before color does, and the
-// color is left to the caller.
+// color is left to the caller. The interface is set at 12 px, as native
+// desktop apps are, in the system's own font (theme::ui_font); 13 px is kept
+// for titles and what you type into a palette. Mono is for machine text only
+// (paths, branches, ids, commands): ages, counts and sizes are sans digits
+// of one width (Caption).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Type {
-    // The welcome line and the settings title.
+    // The welcome line and the settings title: the rare headline.
     Display,
     // Dialog and card titles.
     Title,
@@ -276,8 +327,10 @@ pub enum Type {
     Heading,
     // Names, menu items, labels, dialog text.
     Body,
-    // The active row, button labels, the chosen segment.
+    // The active row, a name that wants weight.
     BodyStrong,
+    // Button, segment and chip labels.
+    Control,
     // Hints, tooltips, footers: one line.
     Small,
     // Text that wraps (a setting's description, a toast's second sentence,
@@ -285,34 +338,47 @@ pub enum Type {
     Prose,
     // What you type in a palette's search row.
     Search,
-    // Section labels, never uppercase.
+    // Section labels, never uppercase; keycaps and badges.
     Label,
-    // Paths, ages, memory, counts, commands.
+    // Ages, counts, memory, sizes: digits that keep one width as they change.
+    Caption,
+    // Paths, branches, ids, commands.
     Mono,
-    // Keycaps, badges, sizes on rows.
+    // The same, smaller, beside Caption.
     MonoSmall,
+    // The word kennel in the sidebar's header, in the brand's face.
+    Wordmark,
 }
 
 impl Type {
     // Size, line height and weight.
     pub fn metrics(self) -> (f32, f32, FontWeight) {
         match self {
-            Type::Display => (20., 26., FontWeight::SEMIBOLD),
-            Type::Title => (15., 20., FontWeight::SEMIBOLD),
-            Type::Heading => (13., 18., FontWeight::SEMIBOLD),
-            Type::Body => (13., 18., FontWeight::NORMAL),
-            Type::BodyStrong => (13., 18., FontWeight::MEDIUM),
+            Type::Display => (15., 20., FontWeight::SEMIBOLD),
+            Type::Title => (13., 18., FontWeight::MEDIUM),
+            Type::Heading => (13., 18., FontWeight::MEDIUM),
+            Type::Body => (12., 16., FontWeight::NORMAL),
+            Type::BodyStrong => (12., 16., FontWeight::MEDIUM),
+            Type::Control => (12., 16., FontWeight::MEDIUM),
             Type::Small => (12., 16., FontWeight::NORMAL),
-            Type::Prose => (12., 18., FontWeight::NORMAL),
-            Type::Search => (15., 20., FontWeight::NORMAL),
+            Type::Prose => (12., 20., FontWeight::NORMAL),
+            Type::Search => (13., 18., FontWeight::NORMAL),
             Type::Label => (11., 14., FontWeight::MEDIUM),
+            Type::Caption => (11., 14., FontWeight::NORMAL),
             Type::Mono => (12., 16., FontWeight::NORMAL),
             Type::MonoSmall => (11., 14., FontWeight::MEDIUM),
+            Type::Wordmark => (13., 18., FontWeight::MEDIUM),
         }
     }
 
     pub fn mono(self) -> bool {
         matches!(self, Type::Mono | Type::MonoSmall)
+    }
+
+    // Digits all one width, so a count or an age that changes doesn't make
+    // what follows it shift.
+    pub fn tabular(self) -> bool {
+        matches!(self, Type::Caption)
     }
 }
 
@@ -323,23 +389,42 @@ pub fn set_sans(family: SharedString) {
     let _ = SANS.set(family);
 }
 
+// That family, for text shaped by hand outside an element's style, like
+// the terminal's scroll badge. None before theme::init, where gpui's own
+// default stands in.
+pub fn sans() -> Option<SharedString> {
+    SANS.get().cloned()
+}
+
 pub trait TypeExt: Styled + Sized {
     // Family, size, line height and weight for a role; not color.
     fn typ(self, role: Type) -> Self {
         let (size, line, weight) = role.metrics();
         let family = if role.mono() {
             Some(mono())
+        } else if role == Type::Wordmark {
+            Some(crate::assets::WORDMARK_FAMILY.into())
         } else {
             SANS.get().cloned()
         };
-        let el = self
+        let mut el = self
             .text_size(px(size))
             .line_height(px(line))
             .font_weight(weight);
+        if role.tabular() {
+            el = el.tabular_nums();
+        }
         match family {
             Some(family) => el.font_family(family),
             None => el,
         }
+    }
+
+    // Digits of one width in whatever role the text has, for a count set
+    // among words ("3 of 5 tabs awake"), where Caption's smaller size would
+    // stand out.
+    fn tabular_nums(self) -> Self {
+        self.font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
     }
 }
 
@@ -377,9 +462,27 @@ pub fn text_width(text: &str, avg: f32) -> f32 {
     avg * text.chars().map(advance).sum::<usize>() as f32
 }
 
+// About how wide `text` is drawn in the sans at 11 px (Label, Caption),
+// before layout. Capitals and figures are wider than the average a name of
+// lowercase letters gives, so each kind of character counts at its own
+// width, and a badge or count sized with it is not cut short.
+pub fn small_width(text: &str) -> f32 {
+    use super::theme::{CAPS_11, FIGURE_11, UI_11, WIDEST_11};
+    text.chars()
+        .map(|c| match c {
+            // CJK and emoji are about a square.
+            c if advance(c) > 1 => WIDEST_11,
+            'M' | 'W' | 'm' | 'w' | '%' => WIDEST_11,
+            c if c.is_ascii_digit() || c == '+' || c == '~' => FIGURE_11,
+            c if c.is_uppercase() => CAPS_11,
+            _ => UI_11,
+        })
+        .sum()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{FontWeight, Type, stroke_at, text_width};
+    use super::{FontWeight, Type, small_width, stroke_at, text_width};
 
     #[test]
     fn wide_scripts_and_emoji_count_twice_in_an_estimated_width() {
@@ -391,6 +494,21 @@ mod tests {
         assert_eq!(text_width("ＡＢ", 7.), 28.);
         // Punctuation and arrows above Latin are narrow.
         assert_eq!(text_width("a…b—c “d” →", 7.), 77.);
+    }
+
+    #[test]
+    fn capitals_and_figures_count_wider_at_11_px() {
+        // What SF Pro Medium draws at 11 px: "Folder gone" 63.9, "99+"
+        // 21.5 and "~42%" 32.2.
+        assert!(small_width("Folder gone") >= 63.9);
+        assert!(small_width("99+") >= 21.5);
+        assert!(small_width("~42%") >= 32.2);
+        assert!(small_width("WORK") >= 34.2);
+        assert!(small_width("412 MB") >= 41.8);
+        assert!(small_width("1h 20m") >= 41.2);
+        assert!(small_width("MMMM") > small_width("mono"));
+        assert!(small_width("WORK") > small_width("work"));
+        assert_eq!(small_width("日本"), small_width("MW"));
     }
 
     #[test]
@@ -447,12 +565,15 @@ mod tests {
             Type::Heading,
             Type::Body,
             Type::BodyStrong,
+            Type::Control,
             Type::Small,
             Type::Prose,
             Type::Search,
             Type::Label,
+            Type::Caption,
             Type::Mono,
             Type::MonoSmall,
+            Type::Wordmark,
         ];
         for role in all {
             let (size, line, weight) = role.metrics();

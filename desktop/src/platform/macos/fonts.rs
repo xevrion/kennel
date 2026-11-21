@@ -14,3 +14,9 @@ pub const SYMBOLS: &[&str] = &["Menlo", "Apple Symbols"];
 pub const EMOJI_FAMILY: &str = "Apple Color Emoji";
 
 pub const BUNDLED: &[&[u8]] = &[];
+
+// The interface in the system font, SF Pro, which CoreText picks the text
+// or display cut of by size.
+pub fn ui_families() -> Vec<&'static str> {
+    vec![crate::platform::SYSTEM_UI]
+}

@@ -29,14 +29,15 @@ use kennel::sessions::{self, Session};
 use kennel::text::{fit, short_path};
 use kennel::turn::{self, Turn};
 
-use super::controls::{TOOLTIP_DELAY, Tone, badge, icon, tooltip};
+use super::controls::{Tone, badge, icon, tooltip, tooltip_delay};
 use super::marks;
 use super::motion::{CLOSE, Enter, OPEN};
-use super::sidebar::{FOLDER_ROW, LIST_LEFT, LIST_RIGHT, ROW, ROW_GAP, ROW_X};
+// The space above the group is GROUP_GAP, as between the sidebar's own groups.
+use super::sidebar::{FOLDER_ROW, GROUP_GAP, LIST_LEFT, LIST_RIGHT, ROW_GAP, ROW_X};
 use super::style::px;
-use super::style::{R_SM, S6, S8, Type, TypeExt};
-use super::tab_row::{LINE_2, PAD_RIGHT};
-use super::theme::{MONO_11, MONO_12, Tokens};
+use super::style::{R_SM, S6, S8, Type, TypeExt, small_width};
+use super::tab_row::{LINE_2, PAD_RIGHT, status_slot};
+use super::theme::{MONO_12, Tokens};
 use super::usage::UsageState;
 use super::workspace::{Overlay, Workspace};
 use crate::app::Confirm;
@@ -50,8 +51,6 @@ const EVERY: Duration = Duration::from_secs(20);
 // A tab closed this soon before its session was last written was the one
 // writing it: the program writes a last line or two as it stops.
 const CLOSE_SLACK: Duration = Duration::from_secs(60);
-// The space above the group, as between the sidebar's own groups.
-const GROUP_GAP: f32 = S8;
 // The group's chevron, among the folders' in motion.rs: no folder id has
 // a space in it.
 pub(super) const CHEVRON: &str = "elsewhere group";
@@ -854,8 +853,9 @@ impl Workspace {
         } else {
             Vec::new()
         };
+        let row = self.row_height();
         for (i, id) in ids.into_iter().enumerate() {
-            let top = i as f32 * (ROW + ROW_GAP);
+            let top = i as f32 * (row + ROW_GAP);
             self.motion.elsewhere.place(id, top, Enter::Ease, response);
         }
         self.motion.elsewhere.finish();
@@ -868,10 +868,11 @@ impl Workspace {
             return Vec::new();
         }
         let first = top + px(GROUP_GAP + FOLDER_ROW + ROW_GAP);
+        let row = self.row_height();
         (0..self.elsewhere_rows().len())
             .map(|i| {
-                let at = first + px(i as f32 * (ROW + ROW_GAP));
-                (at, at + px(ROW))
+                let at = first + px(i as f32 * (row + ROW_GAP));
+                (at, at + px(row))
             })
             .collect()
     }
@@ -890,7 +891,7 @@ impl Workspace {
         }
         let open = self.prefs.elsewhere_open;
         let shown = if open { rows.len() } else { 0 };
-        let height = GROUP_GAP + FOLDER_ROW + shown as f32 * (ROW_GAP + ROW);
+        let height = GROUP_GAP + FOLDER_ROW + shown as f32 * (ROW_GAP + self.row_height());
         let header = self.elsewhere_header(rows.len(), open, t, cx);
         let rows = rows
             .into_iter()
@@ -917,7 +918,6 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Stateful<Div> {
-        let (hover, pressed) = (t.bg_chrome.blend(t.hover), t.bg_chrome.blend(t.pressed));
         let turn = self
             .motion
             .chevron(CHEVRON)
@@ -932,31 +932,20 @@ impl Workspace {
             .pl(px(ROW_X))
             .pr(px(S6))
             .rounded(px(R_SM))
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
             .tooltip(tooltip(
                 "Claude and Codex sessions running outside kennel",
                 None,
             ))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, _, cx| {
                 if this.overlay.is_none() {
                     this.toggle_elsewhere(cx);
                 }
             }))
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .size(px(marks::GLYPH))
-                    .child(
-                        icon(IconName::ChevronRight.path(), 12., t.text_muted)
-                            .with_transformation(Transformation::rotate(radians(turn * FRAC_PI_2))),
-                    ),
-            )
+            .child(status_slot(
+                icon(IconName::ChevronRight.path(), 12., t.text_muted)
+                    .with_transformation(Transformation::rotate(radians(turn * FRAC_PI_2))),
+            ))
             .child(
                 div()
                     .flex_1()
@@ -985,10 +974,18 @@ impl Workspace {
         };
         let (offset, opacity) = self.motion.elsewhere.at(&s.id);
         let (text, muted) = (t.asleep_text, t.asleep_muted);
-        let word_room = word.map_or(0., |w| MONO_11 * w.len() as f32 + S8);
+        let word_room = word.map_or(0., |w| small_width(w) + S8);
         let room = self.sidebar.width - LIST_LEFT - LIST_RIGHT - (ROW_X + PAD_RIGHT + LINE_2);
         let path_chars = ((room - word_room) / MONO_12).floor().max(4.) as usize;
-        let (hover, pressed) = (t.bg_chrome.blend(t.hover), t.bg_chrome.blend(t.pressed));
+        let two_lines = self.prefs.two_line_rows;
+        // On one line, the word follows the title; with two it ends the
+        // path's line.
+        let word = word.map(|w| div().flex_none().ml(px(S8)).typ(Type::Caption).child(w));
+        let (trailing, word) = if two_lines {
+            (None, word)
+        } else {
+            (word, None)
+        };
         let id = s.id.clone();
         div()
             .id(("elsewhere-row", index))
@@ -999,15 +996,12 @@ impl Workspace {
             .flex_col()
             .flex_none()
             .justify_center()
-            .h(px(ROW))
+            .h(px(self.row_height()))
             .pl(px(ROW_X))
             .pr(px(PAD_RIGHT))
             .rounded(px(R_SM))
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
             .tooltip(tooltip(row_tip(seen), None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(move |this, _, _, cx| {
                 if this.overlay.is_none() {
                     this.open_elsewhere(&id, cx);
@@ -1018,37 +1012,41 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(S8))
-                    .h(px(Type::Body.metrics().1))
-                    .child(marks::elsewhere(seen.turn == Some(Turn::Working), t))
+                    .h(px(Type::Small.metrics().1))
+                    .child(status_slot(marks::elsewhere(
+                        seen.turn == Some(Turn::Working),
+                        t,
+                    )))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .typ(Type::Body)
+                            .typ(Type::Small)
                             .text_color(text)
                             .child(s.title.clone()),
                     )
+                    .children(trailing.map(|w| w.text_color(muted)))
                     .child(marks::provider(s.provider, muted)),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .h(px(Type::Mono.metrics().1))
-                    .pl(px(LINE_2))
-                    .typ(Type::Mono)
-                    .text_color(muted)
-                    .whitespace_nowrap()
-                    .child(div().flex_1().min_w_0().overflow_hidden().child(short_path(
-                        &s.cwd,
-                        &self.kennel.home,
-                        path_chars,
-                    )))
-                    .children(
-                        word.map(|w| div().flex_none().ml(px(S8)).typ(Type::MonoSmall).child(w)),
-                    ),
-            )
+            .when(two_lines, |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .h(px(Type::Mono.metrics().1))
+                        .pl(px(LINE_2))
+                        .typ(Type::Mono)
+                        .text_color(muted)
+                        .whitespace_nowrap()
+                        .child(div().flex_1().min_w_0().overflow_hidden().child(short_path(
+                            &s.cwd,
+                            &self.kennel.home,
+                            path_chars,
+                        )))
+                        .children(word),
+                )
+            })
     }
 }
 

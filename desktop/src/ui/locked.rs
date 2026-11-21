@@ -3,7 +3,7 @@ use gpui_kit::*;
 
 use super::controls::{Kind, key_button};
 use super::style::px;
-use super::style::{S8, S24, Type, TypeExt, W_NOTICE_LINE};
+use super::style::{H_PANE_HEADER, S8, S24, Type, TypeExt, W_NOTICE_LINE};
 use super::theme;
 use crate::prefs::Prefs;
 
@@ -40,11 +40,13 @@ impl Locked {
 impl Render for Locked {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Locked>) -> impl IntoElement {
         super::style::fit_rem(window);
+        super::controls::set_key_window(window.is_window_active());
         let t = theme::tokens(cx).clone();
         div()
             .key_context("Locked")
             .track_focus(&self.focus)
             .on_action(|_: &Dismiss, _, cx| cx.quit())
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -73,6 +75,26 @@ impl Render for Locked {
                     key_button("locked-quit", "Quit", "enter", Kind::Primary, &t)
                         .on_click(|_, _, cx| cx.quit()),
                 ),
+            )
+            // A title bar's worth at the top moves the window: on a Mac
+            // kennel's windows move themselves (platform::window_options).
+            // Nothing there takes a click, so it moves on the press.
+            .child(
+                div()
+                    .id("locked-title")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(H_PANE_HEADER))
+                    .window_control_area(WindowControlArea::Drag)
+                    .on_mouse_down(MouseButton::Left, |e, window, _| {
+                        if e.click_count == 2 {
+                            crate::platform::window::double_click_title(window, e.position);
+                        } else {
+                            window.start_window_move();
+                        }
+                    }),
             )
     }
 }

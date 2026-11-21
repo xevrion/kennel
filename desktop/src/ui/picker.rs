@@ -23,20 +23,18 @@ use kennel::term::{self, Found, Screen};
 use kennel::text::age;
 
 use super::controls::{
-    Kind, Named, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge,
-    badge_button, button_sized, divider, empty_state, grouped, hint, hint_button_bled, quoted,
-    section_label, start, tooltip,
+    Kind, Named, Size, Tone, action_tooltip, badge, badge_button, button_sized, divider,
+    empty_state, grouped, lift, quiet_action, quoted, section_label, start, tooltip, tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::marks::{self, SessionTag, Shape};
 use super::overlay::{
-    LIST_PAD, MARK, MARK_GAP, ROW_X, emphasized, palette_empty, palette_footer, palette_list,
-    picker_width, search_row, word_marks,
+    LIST_PAD, MARK, MARK_GAP, ROW_X, busy_line, emphasized, loading_state, palette_empty,
+    palette_footer, palette_list, picker_width, search_row, word_marks,
 };
 use super::style::px;
 use super::style::{
-    BUSY_DELAY, H_BUTTON_MD, H_HIT_ROW, H_LIST_ROW, ICON_LG, INSET_X, R_SM, S2, S4, S8, Type,
-    TypeExt,
+    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_HIT_ROW, H_LIST_ROW, INSET_X, R_SM, S2, S4, S8, Type, TypeExt,
 };
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -56,7 +54,7 @@ const MAX_HIT_ROWS: usize = 6;
 // and the last four messages, a line each.
 const PREVIEW_LINES: usize = 1 + facts::LAST;
 const PREVIEW_LINE: f32 = 18.;
-const PREVIEW: f32 = H_BUTTON_MD
+const PREVIEW: f32 = H_CTRL_SM
     + S4
     + PREVIEW_LINES as f32 * PREVIEW_LINE
     + (PREVIEW_LINES - 1) as f32 * S2
@@ -76,6 +74,10 @@ const DEBOUNCE: Duration = Duration::from_millis(120);
 const PER_TAB: usize = 3;
 const IN_TABS: usize = 30;
 const INSIDE: &str = "Search what was said and what your tabs printed";
+// What the picker and the library say before the first scan has listed
+// anything.
+pub(super) const LOOKING: &str = "Looking for sessions…";
+pub(super) const LOOKING_LINE: &str = "Claude and Codex keep them on this machine";
 
 // One row of the picker. The headings only show when there are closed tabs
 // to list, and the selection steps over them.
@@ -889,11 +891,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn render_picker(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) -> AnyElement {
+    pub(super) fn render_picker(&mut self, cx: &mut Context<Workspace>) -> AnyElement {
         let t = theme::tokens(cx).clone();
         self.want_preview(cx);
         let typed = match &self.overlay {
@@ -901,13 +899,12 @@ impl Workspace {
             _ => return Empty.into_any_element(),
         };
         let words = self.known().filter(&typed);
-        let chips = self.filter_chips(&words, Owner::Picker, window, cx);
+        let chips = self.filter_chips(&words, Owner::Picker, cx);
         let Some(Overlay::Picker(picker)) = &self.overlay else {
             return Empty.into_any_element();
         };
         let count = picker.matches.len();
         let query = picker.query(cx);
-        let selected = picker.selected();
         let scroll = picker.scroll.clone();
         let inside = picker.inside;
         let busy = self.scanning || picker.busy_shown(Instant::now());
@@ -920,7 +917,7 @@ impl Workspace {
         };
         let scope = badge_button("scope", label, tone, &t)
             .tooltip(tooltip(flip, Some("tab")))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
         // While the first scan has nothing to list, the list says so with a
         // spinner of its own; one up here too would be twice.
@@ -950,36 +947,23 @@ impl Workspace {
         } else {
             palette_empty(self.picker_empty(&query, &t), &t)
         };
-        // One meaning per key: esc clears a query before it closes, and
-        // enter says where it goes for the row it is on. The tab hint is
-        // also a button, so it lights under the pointer like one; its fill
-        // reaches past it without moving it.
+        // The foot keeps the count and the two actions with no other place:
+        // what tab flips the search to, and the library. Their keys are in
+        // their tooltips; enter and esc mean what they always do.
         let words = if inside {
             "Search titles"
         } else {
             "Search inside"
         };
-        let mode = hint_button_bled("search-mode", hint("tab", words, &t), words, &t)
+        let mode = quiet_action("search-mode", words, Some("tab".into()), &t)
             .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
-        let enter = selected.map(|item| {
-            let go = self.open_tab_of(item).is_some();
-            hint("enter", if go { "Go to tab" } else { "Reopen" }, &t).into_any_element()
-        });
-        let esc = if query.is_empty() { "Close" } else { "Clear" };
         // The whole page, the query going along.
-        let library = action_hint("library", "Library", &t).map(|hint| {
-            hint_button_bled("picker-library", hint, "Library", &t)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.open_library(&crate::actions::OpenLibrary, window, cx)
-                }))
-                .into_any_element()
-        });
-        let hints = [mode.into_any_element()]
-            .into_iter()
-            .chain(library)
-            .chain(enter)
-            .chain([hint("esc", esc, &t).into_any_element()]);
-        let footer = palette_footer(self.picker_count(&query), hints, &t);
+        let library = quiet_action("picker-library", "Library", keys::first("library"), &t)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.open_library(&crate::actions::OpenLibrary, window, cx)
+            }));
+        let actions = [mode.into_any_element(), library.into_any_element()];
+        let footer = palette_footer(self.picker_count(&query), actions, &t);
         let preview = (count > 0).then(|| self.picker_preview(&t, cx));
         let content = div()
             .flex()
@@ -1042,13 +1026,14 @@ impl Workspace {
         }))
     }
 
-    // Fork, copy answer, copy id and copy path, as buttons for the mouse,
-    // each with its key in its tooltip. Fork only when `fork`: claude is the one agent
-    // kennel forks.
+    // Fork, copy answer, copy id and copy path, as quiet buttons for the
+    // mouse at `size`, each with its key in its tooltip. Fork only when
+    // `fork`: claude is the one agent kennel forks.
     pub(super) fn session_buttons(
         &self,
         fork: bool,
         prefix: &'static str,
+        size: Size,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Vec<AnyElement> {
@@ -1057,11 +1042,11 @@ impl Workspace {
                 SharedString::from(format!("{prefix}-{id}")),
                 label,
                 Kind::Ghost,
-                Size::Md,
+                size,
                 t,
             )
             .tooltip(action_tooltip(tip, key))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
         };
         let fork = fork.then(|| {
             ghost("fork", "Fork", "Fork into a new tab", "session-fork")
@@ -1190,7 +1175,10 @@ impl Workspace {
             }
         };
         let buttons = session
-            .map(|s| self.session_buttons(s.provider == Provider::Claude, "picker", t, cx))
+            .map(|s| {
+                let fork = s.provider == Provider::Claude;
+                self.session_buttons(fork, "picker", Size::Sm, t, cx)
+            })
             .unwrap_or_default();
         div()
             .flex_none()
@@ -1209,12 +1197,16 @@ impl Workspace {
                             .flex()
                             .flex_none()
                             .items_center()
-                            .gap(px(S4))
-                            .h(px(H_BUTTON_MD))
+                            .gap(px(S2))
+                            .h(px(H_CTRL_SM))
+                            // The quiet buttons' faces hang past the column,
+                            // so the last one's words end where the ages do.
+                            .mr(px(-Size::Sm.ladder().pad))
                             .child(
                                 div()
                                     .flex_1()
-                                    .typ(Type::Label)
+                                    .typ(Type::Small)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(t.text_muted)
                                     .child("Where it stopped"),
                             )
@@ -1283,17 +1275,7 @@ impl Workspace {
             _ => End::All,
         };
         let query = query.trim();
-        let busy = |what: String, spins: bool| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(S8))
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .when(spins, |el| el.child(marks::spinner(t.text_muted)))
-                .child(what)
-                .into_any_element()
-        };
+        let busy = |what: String, spins: bool| busy_line(what, spins, t).into_any_element();
         // Only gpui-kit's bundled icons load, so a page of text stands for
         // what was said.
         let inside_icon = IconName::FileText.path();
@@ -1308,28 +1290,7 @@ impl Workspace {
         {
             busy(reading, true)
         } else if self.sessions.is_none() {
-            // The empty state's look, with the spinner in the icon's place.
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .text_center()
-                .child(marks::spinner(t.text_muted).size(px(ICON_LG)))
-                .child(
-                    div()
-                        .mt(px(S8))
-                        .typ(Type::Body)
-                        .text_color(t.text_primary)
-                        .child("Looking for sessions…"),
-                )
-                .child(
-                    div()
-                        .mt(px(S2))
-                        .typ(Type::Small)
-                        .text_color(t.text_muted)
-                        .child("Claude and Codex keep them on this machine"),
-                )
-                .into_any_element()
+            loading_state(LOOKING, Some(LOOKING_LINE), t).into_any_element()
         } else if inside && said.trim().is_empty() {
             let line = "Type a word from a conversation or from what a tab printed";
             empty_state(inside_icon, "Search inside every session", line, t).into_any_element()
@@ -1395,9 +1356,6 @@ impl Workspace {
             .max()
             .unwrap_or(0);
         let path_width = path_width.min(px((MONO_12 * longest as f32).ceil()));
-        // The row under the pointer is the selected one, so a press deepens
-        // the selected fill.
-        let pressed = t.selected_hover;
         // Every row of a list stands as tall, headings too.
         let height = if picker.inside { HIT_ROW } else { ROW };
         range
@@ -1474,7 +1432,6 @@ impl Workspace {
                     row.render(&t)
                         .id(("session", ix))
                         .option(selected)
-                        .active(move |s| s.bg(pressed))
                         .on_mouse_move(cx.listener(move |this, _, _, cx| {
                             if let Some(Overlay::Picker(picker)) = &mut this.overlay
                                 && picker.selected != ix
@@ -1543,7 +1500,7 @@ fn preview_lines(preview: &Preview) -> Vec<(Who, &str)> {
     lines
 }
 
-// One line of the preview: whose words, then the words in mono, cut at
+// One line of the preview: whose words, then the words, cut at
 // the edge. Yours read in the text color, the agent's a step quieter.
 fn said_line(who: Who, provider: Provider, text: &str, t: &Tokens) -> AnyElement {
     let (label, color) = match who {
@@ -1569,7 +1526,7 @@ fn said_line(who: Who, provider: Provider, text: &str, t: &Tokens) -> AnyElement
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .typ(Type::Mono)
+                .typ(Type::Small)
                 .text_color(color)
                 .child(text.to_string()),
         )
@@ -1642,7 +1599,7 @@ impl Row<'_> {
             .items_center()
             .gap(px(MARK_GAP))
             .w_full()
-            .h(px(20.))
+            .h(px(H_BADGE))
             .child(
                 div()
                     .flex()
@@ -1668,7 +1625,7 @@ impl Row<'_> {
                     .flex_none()
                     .justify_end()
                     .w(px(AGE))
-                    .typ(Type::Mono)
+                    .typ(Type::Caption)
                     .text_color(t.text_muted)
                     .child(self.age),
             );
@@ -1685,7 +1642,7 @@ impl Row<'_> {
                 .w_full()
                 .pl(px(MARK + MARK_GAP))
                 .truncate()
-                .typ(Type::Mono)
+                .typ(Type::Small)
                 .text_color(t.text_secondary)
                 .child(
                     StyledText::new(hit.snippet.clone())
@@ -1702,10 +1659,7 @@ impl Row<'_> {
             .h(px(height))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .cursor_pointer()
-            .when(self.selected, |el| {
-                el.bg(t.selected).child(accent_bar(height, t))
-            })
+            .when(self.selected, |el| lift(el, t))
             .child(line)
             .children(snippet)
     }

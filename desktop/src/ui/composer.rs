@@ -9,8 +9,8 @@ use kennel::term::Activity;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, action_tooltip, button_sized, chip, chip_lit, hint, input_frame,
-    popover_surface,
+    Kind, Size, action_tooltip, area_frame, button_sized, chip, chip_lit, key_button_with,
+    popover_surface, tooltip_delay,
 };
 use super::style::px;
 use super::style::{H_BUTTON_MD, H_SEGMENT, S2, S8, S10, S12, S16, Type, TypeExt};
@@ -25,7 +25,7 @@ use crate::{resume_at, usage};
 
 // The composer's widest, so a line of text stays easy to read.
 const WIDTH: f32 = 640.;
-// Below this pane width the footer drops its shift+enter hint.
+// Below this pane width the footer drops its Close button.
 const NARROW: f32 = 560.;
 
 // "Send when the agent is free" (queue.rs): the messages, and the composer
@@ -391,17 +391,13 @@ impl Workspace {
         // Grown to hold its lines, like the folder environment's field: the
         // textarea keeps a 10 px inset of its own.
         let focused = composer.input.focus_handle(cx).is_focused(window);
-        let field = input_frame(&t, focused)
-            .h_auto()
-            .px(px(S2))
-            .py(px(0.))
-            .child(
-                Textarea::new(&composer.input)
-                    .appearance(false)
-                    .px_0()
-                    .py_0()
-                    .typ(Type::Body),
-            );
+        let field = area_frame(&t, focused).px(px(S2)).py(px(0.)).child(
+            Textarea::new(&composer.input)
+                .appearance(false)
+                .px_0()
+                .py_0()
+                .typ(Type::Body),
+        );
         let remove = queued.then(|| {
             button_sized("composer-remove", "Remove", Kind::Ghost, Size::Md, &t).on_click(
                 cx.listener(move |this, _, window, cx| this.remove_queued(id, window, cx)),
@@ -423,12 +419,34 @@ impl Workspace {
                     .child(says),
             )
             .children(remove)
-            // Narrow, the status line needs the room more.
+            // Narrow, the status line needs the room more than Close does:
+            // esc still closes.
             .when(pane > px(NARROW), |el| {
-                el.child(hint("shift+enter", "New line", &t))
+                el.child(
+                    key_button_with(
+                        "composer-close",
+                        "Close",
+                        "esc",
+                        Kind::Ghost,
+                        Size::Md,
+                        false,
+                        &t,
+                    )
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(CloseComposer), cx)),
+                )
             })
-            .child(hint("enter", action, &t))
-            .child(hint("esc", "Close", &t));
+            .child(
+                key_button_with(
+                    "composer-send",
+                    action,
+                    "enter",
+                    Kind::Primary,
+                    Size::Md,
+                    false,
+                    &t,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.submit_composer(window, cx))),
+            );
         let card = popover_surface(&t)
             .id("composer")
             .key_context(COMPOSER)
@@ -479,7 +497,7 @@ impl Workspace {
         Some(
             mark_chip("queued-mark", "Queued".into(), false, t)
                 .tooltip(action_tooltip(tip, "queue-message"))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_composer(id, window, cx);
                 })),

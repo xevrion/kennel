@@ -17,18 +17,18 @@ use kennel::sessions::Session;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, Slide, TOOLTIP_DELAY, bare_input, button_sized, divider, hint, icon, icon_button,
-    input_frame, key_button, keycap, keycap_disabled, popover_surface, ringed, section_label, slid,
-    switch_row, tooltip,
+    Kind, Size, Slide, action_tooltip, bare_input, button_sized, divider, icon, icon_button,
+    input_frame, input_frame_failed, key_button, lift, popover_surface, ringed, section_label,
+    slid, switch_row, tooltip, tooltip_delay, tooltip_keyed,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, field_label};
-use super::fx::{Presence, SlideKey};
+use super::fx::SlideKey;
 use super::hand_off::{HandOff, Places};
 use super::marks;
 use super::style::px;
 use super::style::{
-    H_INPUT, H_INPUT_INNER, H_MENU_ITEM, ICON, ICON_SM, R_SEGMENT, R_SM, S2, S4, S6, S8, S16, S20,
-    Type, TypeExt,
+    H_INPUT, H_INPUT_INNER, H_MENU_ITEM, H_SECTION, ICON_SM, R_SM, R_XS, S2, S4, S6, S8, S16, Type,
+    TypeExt,
 };
 use super::tabs::dialog_folder;
 use super::theme::{self, Tokens, mono};
@@ -99,10 +99,6 @@ pub struct NewTab {
     pub fourth: Option<String>,
     // The "More agents" list while it is open.
     more: Option<More>,
-    // Each list as last drawn open, so it can fade out once it closes
-    // (fx.folder_list, fx.more_list).
-    listed_seen: Option<Listed>,
-    more_seen: Option<More>,
     // "Continue in...": where the session goes on, and the brief that
     // takes the task field's place (ui/hand_off.rs).
     pub handoff: Option<HandOff>,
@@ -280,8 +276,6 @@ impl NewTab {
             task: super::task::input(window, cx),
             fourth: None,
             more: None,
-            listed_seen: None,
-            more_seen: None,
             handoff: None,
             sets: Vec::new(),
             set: None,
@@ -364,8 +358,7 @@ impl NewTab {
         self.left_by(self.more.as_ref(), offered, cx)
     }
 
-    // The others that the filter of `more` leaves: the open list's, or the
-    // one fading out after it closed.
+    // The others that the filter of `more`, the open list's, leaves.
     fn left_by<'a>(&self, more: Option<&More>, offered: &'a [Agent], cx: &App) -> Vec<&'a Agent> {
         let query = more
             .map(|more| more.query.read(cx).value().to_string())
@@ -717,7 +710,7 @@ impl NewTab {
 
     // Floats under the field, so the dialog keeps its height whatever it
     // lists. The rows are mono like the field; `used` says what each
-    // folder already holds.
+    // folder already holds, a count in the sans.
     fn render_list(
         &self,
         listed: &Listed,
@@ -765,29 +758,8 @@ impl NewTab {
                 el.child(section_label("Recent", t).pl(px(S6)))
             })
             .children(rows)
-            .when(rest > 0, |el| {
-                el.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(S6))
-                        .h(px(24.))
-                        .px(px(S6))
-                        .typ(Type::Small)
-                        .text_color(t.text_muted)
-                        .child(icon(IconName::ChevronDown.path(), ICON_SM, t.text_muted))
-                        .child(format!("{rest} more")),
-                )
-            })
+            .when(rest > 0, |el| el.child(more_below(rest, t)))
     }
-}
-
-// The folder list or "More agents" as it comes and goes: faded while it
-// moves, and once `open` is false covered, so a click on its rows cannot
-// act on a list that has closed.
-fn fading(list: Div, open: bool, presence: Presence) -> Div {
-    list.when(presence.moving(), |el| el.opacity(presence.opacity()))
-        .when(!open, |el| el.child(div().absolute().inset_0().occlude()))
 }
 
 // The fourth tile's agent: the one picked last while it is still on offer,
@@ -867,8 +839,8 @@ fn list_row(row: Row, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> 
         format!("{name}/")
     };
     // Like a menu, the pointer moves the highlight, so only one row is ever
-    // lit and enter takes the one you see; a press deepens it.
-    let pressed = t.selected_hover;
+    // lit and enter takes the one you see. The lit row is lifted out of the
+    // list, as every list's chosen row is, and a press adds nothing to it.
     div()
         .id(("folder-row", index))
         .flex()
@@ -877,16 +849,14 @@ fn list_row(row: Row, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> 
         .gap(px(S8))
         .h(px(H_MENU_ITEM))
         .px(px(S6))
-        .rounded(px(R_SM))
+        .rounded(px(R_XS))
         .typ(if set { Type::Body } else { Type::Mono })
         .text_color(if selected {
             t.text_primary
         } else {
             t.text_secondary
         })
-        .cursor_pointer()
-        .when(selected, |el| el.bg(t.selected))
-        .active(move |s| s.bg(pressed))
+        .when(selected, |el| lift(el, t))
         .on_mouse_move(cx.listener(move |this, _, _, cx| {
             if let Some(Overlay::NewTab(dialog)) = &mut this.overlay
                 && dialog.selected != index
@@ -907,7 +877,7 @@ fn list_row(row: Row, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> 
         .children(used.map(|used| {
             div()
                 .flex_none()
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_muted)
                 .child(used)
         }))
@@ -994,7 +964,7 @@ impl Workspace {
                 self.adopt_preset(&dialog);
                 self.remember_agent(&dialog);
                 self.create(path, dialog.program.clone(), window, cx);
-                self.leave(Overlay::NewTab(dialog), cx);
+                self.dismiss();
             }
             return;
         }
@@ -1038,7 +1008,7 @@ impl Workspace {
 
     // "Change" beside where the tab goes: the next folder of this
     // workspace, in the sidebar's order, then none, then round again.
-    fn next_new_tab_place(&mut self, window: &Window, cx: &mut Context<Workspace>) {
+    pub(super) fn next_new_tab_place(&mut self, window: &Window, cx: &mut Context<Workspace>) {
         let Some(Overlay::NewTab(dialog)) = &self.overlay else {
             return;
         };
@@ -1160,7 +1130,7 @@ impl Workspace {
     ) {
         if !dialog.worktree {
             self.open_set(&name, dir, window, cx);
-            self.leave(Overlay::NewTab(dialog), cx);
+            self.dismiss();
             return;
         }
         let branch = dialog.branch_text(cx);
@@ -1196,7 +1166,7 @@ impl Workspace {
                     self.adopt_preset(&dialog);
                     self.remember_agent(&dialog);
                     self.create(start, dialog.program.clone(), window, cx);
-                    self.leave(Overlay::NewTab(dialog), cx);
+                    self.dismiss();
                 }
             }
             (Ok(()), false) => {
@@ -1485,26 +1455,6 @@ impl Workspace {
             dialog.race.as_ref().is_some_and(|r| r.side),
             calm,
         );
-        // Either list fades in as it opens and out as it closes, drawn as it
-        // last looked open while it goes.
-        let listing = dialog.listed(cx).is_some();
-        if listing {
-            dialog.listed_seen = dialog.listed.clone();
-        }
-        if dialog.more.is_some() {
-            dialog.more_seen = dialog.more.clone();
-        }
-        let turned = self.fx.folder_list.turn(listing, calm)
-            | self.fx.more_list.turn(dialog.more.is_some(), calm);
-        if turned {
-            window.request_animation_frame();
-        }
-        if !self.fx.folder_list.visible() {
-            dialog.listed_seen = None;
-        }
-        if !self.fx.more_list.visible() {
-            dialog.more_seen = None;
-        }
         let chosen = dialog
             .top_row(&dialog.offered(&self.kennel.agents))
             .iter()
@@ -1517,18 +1467,17 @@ impl Workspace {
         let error = dialog.error(cx);
         let sessions = self.sessions.as_deref().unwrap_or_default();
         let used = |text: &str| folder_use(&expand_home(text, &home), &self.kennel, sessions);
+        // Either list is there in the frame it opens and gone in the one it
+        // closes, as a menu is.
         let list = dialog
-            .listed_seen
-            .as_ref()
-            .map(|listed| dialog.render_list(listed, used, &t, cx))
-            .map(|list| fading(list, listing, self.fx.folder_list));
+            .listed(cx)
+            .map(|listed| dialog.render_list(listed, used, &t, cx));
         let browse = icon_button("browse", IconName::FolderOpen.path(), "Choose a folder", &t)
             .mr(px(-S6))
             .tooltip(tooltip("Choose a folder", None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)));
-        let field = input_frame(&t, focused && error.is_none())
-            .when(error.is_some(), |el| el.border_color(t.danger))
+        let field = input_frame_failed(&t, focused, error.is_some())
             .font_family(mono())
             .child(div().flex_1().min_w_0().child(bare_input(
                 &dialog.input,
@@ -1537,18 +1486,13 @@ impl Workspace {
                 H_INPUT_INNER,
             )))
             .child(browse);
-        let folder_hint = if dialog.offers_recent(cx) && !dialog.sets.is_empty() {
-            hint("tab", "Recent and sets", &t)
-        } else if dialog.offers_recent(cx) {
-            hint("tab", "Recent folders", &t)
-        } else {
-            hint("tab", "Complete", &t)
-        };
+        // What tab does in the field is on the key sheet, not spelled out
+        // over it: keys live in tooltips, menus and All keys.
         let folder = div()
             .flex()
             .flex_col()
-            .mt(px(S20))
-            .child(label_row("Folder", folder_hint, &t))
+            .mt(px(S16))
+            .child(field_label("Folder", &t))
             .child(div().relative().child(field).children(list.map(|list| {
                 deferred(
                     div()
@@ -1563,28 +1507,15 @@ impl Workspace {
             .children(self.place_line(dialog, &t, window, cx));
         let program = dialog.program.clone();
         let offered = dialog.offered(&self.kennel.agents);
-        // ctrl+1–4 while the four keys go together; keys.json pulling them
-        // apart leaves the tiles to the arrows.
-        let numbers = keys::numbers(dialog.top_row(&offered).len());
-        let run_hints = div()
-            .flex()
-            .items_center()
-            .gap(px(S16))
-            .children(match numbers.as_slice() {
-                [keys] => Some(hint(keys, "Pick", &t)),
-                _ => None,
-            })
-            .child(hint("up+down", "Switch", &t));
         let more = dialog
-            .more_seen
+            .more
             .as_ref()
-            .map(|more| dialog.render_more(more, &offered, &t, cx))
-            .map(|list| fading(list, dialog.more.is_some(), self.fx.more_list));
+            .map(|more| dialog.render_more(more, &offered, &t, cx));
         let run = div()
             .flex()
             .flex_col()
             .mt(px(S16))
-            .child(label_row("Run", run_hints, &t))
+            .child(field_label("Run", &t))
             .child(self.programs(dialog, &offered, &slide, &t, cx))
             .child(
                 div()
@@ -1778,12 +1709,7 @@ impl Workspace {
             .collect();
         // The segmented control's well and sliding thumb, in equal cells.
         let well = div().grid().grid_cols(columns);
-        slid(well, cells, slide, t)
-            .gap(px(S2))
-            .rounded(px(R_SEGMENT))
-            .bg(t.bg_inset)
-            .border_1()
-            .border_color(t.divider)
+        slid(well, cells, slide, t).gap(px(S2))
     }
 }
 
@@ -1879,8 +1805,10 @@ fn account_line(provider: Provider, name: &str, dir: &str) -> String {
 }
 
 // One of the run choice's segments: the segmented control's look at a
-// taller size, with the program's mark. One whose command isn't installed
-// is drawn disabled and says why.
+// taller size, with the program's mark, every one in the same weight as a
+// segment's label. Its tooltip names the key that picks it (ctrl+1 for the
+// first). One whose command isn't installed is at half strength, like any
+// control that can't be used, and says why.
 fn program_thumb(
     index: usize,
     program: &Program,
@@ -1890,15 +1818,17 @@ fn program_thumb(
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
-    let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
-    let color = match (there, chosen) {
-        (false, _) => t.text_disabled,
-        (true, true) => t.text_primary,
-        (true, false) => t.text_muted,
+    let (hover, lit) = (t.hover, t.text_primary);
+    let color = if chosen && there {
+        t.text_primary
+    } else {
+        t.text_muted
     };
     let label = program.label().to_string();
     let name = label.clone();
     let missing = format!("{label} isn't installed");
+    let key = keys::first(&format!("select-tab-{}", index + 1));
+    let picks = format!("Run {label}");
     let program = program.clone();
     div()
         .id(("program", index))
@@ -1911,19 +1841,21 @@ fn program_thumb(
         .justify_center()
         .gap(px(S6))
         .rounded(px(R_SM))
-        .typ(Type::Body)
+        .typ(Type::Control)
         .text_color(color)
-        .when(chosen, |el| el.font_weight(FontWeight::MEDIUM))
         .child(marks::program(&program, agents, color))
         .child(div().min_w_0().truncate().child(label))
         .when(!there, |el| {
-            el.tooltip(tooltip(missing, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+            el.opacity(0.5)
+                .tooltip(tooltip(missing, None))
+                .tooltip_show_delay(tooltip_delay())
+        })
+        .when_some(key.filter(|_| there), |el, key| {
+            el.tooltip(tooltip_keyed(picks, key))
+                .tooltip_show_delay(tooltip_delay())
         })
         .when(there && !chosen, |el| {
-            el.cursor_pointer()
-                .hover(move |s| s.bg(hover).text_color(lit))
-                .active(move |s| s.bg(pressed).text_color(lit))
+            el.hover(move |s| s.bg(hover).text_color(lit))
         })
         .when(there, |el| {
             let toggled = if chosen {
@@ -1943,9 +1875,10 @@ fn program_thumb(
         })
 }
 
-// "More agents (12)" under the run choice, a quiet row like a menu's, with
-// its key. Without other agents it stays, disabled, so the dialog keeps its
-// height.
+// "More agents" under the run choice, a quiet row like a menu's line, with
+// how many there are at its end and its key in its tooltip. Open, it is
+// lifted like any chosen row. Without other agents it stays at half
+// strength, so the dialog keeps its height.
 fn more_button(
     dialog: &NewTab,
     offered: &[Agent],
@@ -1955,20 +1888,20 @@ fn more_button(
     let count = dialog.others(offered).len();
     let usable = count > 0;
     let open = dialog.more.is_some();
-    let color = if usable {
-        t.text_secondary
+    let rest = if open {
+        t.text_primary
     } else {
-        t.text_disabled
+        t.text_secondary
     };
-    let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
+    let (hover, lit) = (t.hover, t.text_primary);
     let chevron = if open {
         IconName::ChevronUp
     } else {
         IconName::ChevronDown
     };
-    let key = keys::first("more-agents");
-    div()
+    let row = div()
         .id("more-agents")
+        .group("more-agents")
         .flex()
         .items_center()
         .gap(px(S6))
@@ -1977,34 +1910,36 @@ fn more_button(
         .px(px(S8))
         .rounded(px(R_SM))
         .typ(Type::Body)
-        .text_color(color)
-        .when(open, |el| el.bg(t.selected).text_color(t.text_primary))
-        .child(icon(chevron.path(), 14., color))
-        .child(div().flex_1().child(format!("More agents ({count})")))
-        .children(key.map(|key| {
-            if usable {
-                keycap(&key, t)
-            } else {
-                keycap_disabled(&key, t)
+        .text_color(rest)
+        .when(open, |el| lift(el, t))
+        .child(icon(chevron.path(), ICON_SM, rest).when(usable, |el| {
+            el.group_hover("more-agents", |s| s.text_color(lit))
+        }))
+        .child(div().flex_1().child("More agents"))
+        .child(
+            div()
+                .flex_none()
+                .typ(Type::Caption)
+                .text_color(t.text_muted)
+                .child(count.to_string()),
+        );
+    if !usable {
+        return row
+            .opacity(0.5)
+            .tooltip(tooltip("No other agent CLI is on your PATH", None))
+            .tooltip_show_delay(tooltip_delay());
+    }
+    ringed(row, Role::Button, "More agents", t)
+        .tooltip(action_tooltip("More agents", "more-agents"))
+        .tooltip_show_delay(tooltip_delay())
+        .aria_expanded(open)
+        .when(!open, |el| el.hover(move |s| s.bg(hover).text_color(lit)))
+        .on_click(cx.listener(|this, _, window, cx| {
+            if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                dialog.toggle_more(window, cx);
+                cx.notify();
             }
         }))
-        .when(!usable, |el| {
-            el.tooltip(tooltip("No other agent CLI is on your PATH", None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
-        })
-        .when(usable, |el| {
-            ringed(el, Role::Button, "More agents", t)
-                .aria_expanded(open)
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover).text_color(lit))
-                .active(move |s| s.bg(pressed))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
-                        dialog.toggle_more(window, cx);
-                        cx.notify();
-                    }
-                }))
-        })
 }
 
 impl NewTab {
@@ -2048,7 +1983,7 @@ impl NewTab {
             .gap(px(S8))
             .h(px(H_INPUT))
             .px(px(S6))
-            .child(icon(IconName::Search.path(), ICON, t.text_muted))
+            .child(icon(IconName::Search.path(), ICON_SM, t.text_muted))
             .child(div().flex_1().min_w_0().child(bare_input(
                 &more.query,
                 "Filter agents",
@@ -2072,20 +2007,7 @@ impl NewTab {
             .child(divider(false, t).mb(px(S4)))
             .children(empty)
             .children(rows)
-            .when(rest > 0, |el| {
-                el.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(S6))
-                        .h(px(24.))
-                        .px(px(S6))
-                        .typ(Type::Small)
-                        .text_color(t.text_muted)
-                        .child(icon(IconName::ChevronDown.path(), ICON_SM, t.text_muted))
-                        .child(format!("{rest} more")),
-                )
-            })
+            .when(rest > 0, |el| el.child(more_below(rest, t)))
     }
 }
 
@@ -2102,10 +2024,10 @@ fn more_row(
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
     let program = Program::Agent(agent.name.clone());
-    let color = match (there, selected) {
-        (false, _) => t.text_disabled,
-        (true, true) => t.text_primary,
-        (true, false) => t.text_secondary,
+    let color = if selected && there {
+        t.text_primary
+    } else {
+        t.text_secondary
     };
     let note = if !there {
         "Isn't installed"
@@ -2116,7 +2038,7 @@ fn more_row(
     } else {
         "Starts fresh each time"
     };
-    let pressed = t.selected_hover;
+    // Lit by the pointer as the folder list's rows are (folder_row).
     div()
         .id(("more-row", index))
         .flex()
@@ -2125,10 +2047,13 @@ fn more_row(
         .gap(px(S8))
         .h(px(H_MENU_ITEM))
         .px(px(S6))
-        .rounded(px(R_SM))
+        .rounded(px(R_XS))
         .typ(Type::Body)
         .text_color(color)
-        .when(selected, |el| el.bg(t.selected))
+        .when(selected, |el| lift(el, t))
+        // One that isn't installed is at half strength, like any control
+        // that can't be used, and says so on the right.
+        .when(!there, |el| el.opacity(0.5))
         .child(marks::program(&program, offered, color))
         .child(
             div()
@@ -2140,7 +2065,7 @@ fn more_row(
         .child(
             div()
                 .flex_none()
-                .typ(Type::Small)
+                .typ(Type::Caption)
                 .text_color(t.text_muted)
                 .child(note),
         )
@@ -2154,15 +2079,13 @@ fn more_row(
             }
         }))
         .when(there, |el| {
-            el.cursor_pointer()
-                .active(move |s| s.bg(pressed))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
-                        dialog.choose(program.clone());
-                        dialog.close_more(window, cx);
-                        cx.notify();
-                    }
-                }))
+            el.on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                    dialog.choose(program.clone());
+                    dialog.close_more(window, cx);
+                    cx.notify();
+                }
+            }))
         })
 }
 
@@ -2194,7 +2117,7 @@ fn set_section(offer: &SetOffer, t: &Tokens, cx: &mut Context<Workspace>) -> Div
     let clear = icon_button("set-clear", IconName::Close.path(), what, t)
         .mr(px(-S6))
         .tooltip(tooltip(what, None))
-        .tooltip_show_delay(TOOLTIP_DELAY)
+        .tooltip_show_delay(tooltip_delay())
         .on_click(cx.listener(|this, _, _, cx| {
             if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
                 dialog.clear_set();
@@ -2215,7 +2138,7 @@ fn set_section(offer: &SetOffer, t: &Tokens, cx: &mut Context<Workspace>) -> Div
         .child(
             div()
                 .flex_none()
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_muted)
                 .child(offer.tabs.clone()),
         )
@@ -2224,7 +2147,7 @@ fn set_section(offer: &SetOffer, t: &Tokens, cx: &mut Context<Workspace>) -> Div
         .flex()
         .flex_col()
         .mt(px(S16))
-        .child(label_row("Set", div(), t))
+        .child(field_label("Set", t))
         .child(row)
         .child(
             div()
@@ -2237,15 +2160,20 @@ fn set_section(offer: &SetOffer, t: &Tokens, cx: &mut Context<Workspace>) -> Div
         )
 }
 
-// A field's label with what its keys do at the right.
-fn label_row(text: &'static str, aside: Div, t: &Tokens) -> Div {
+// The line under a list that floats over the dialog, when it has more
+// rows than it shows: how many, under a chevron, as tall as a section's
+// label so the list ends in its rhythm.
+fn more_below(rest: usize, t: &Tokens) -> Div {
     div()
         .flex()
-        .items_end()
-        .justify_between()
-        .mb(px(S6))
-        .child(field_label(text, t).mb_0())
-        .child(aside)
+        .items_center()
+        .gap(px(S6))
+        .h(px(H_SECTION))
+        .px(px(S6))
+        .typ(Type::Caption)
+        .text_color(t.text_muted)
+        .child(icon(IconName::ChevronDown.path(), ICON_SM, t.text_muted))
+        .child(format!("{rest} more"))
 }
 
 // "Race" as a switch with its key, over the worktree's: on, the task starts
@@ -2281,7 +2209,7 @@ fn race_toggle(dialog: &NewTab, knob: f32, t: &Tokens, cx: &mut Context<Workspac
             _ => "A race needs a folder in a Git repository",
         };
         row.tooltip(tooltip(why, None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
     };
     div().child(row)
 }
@@ -2342,7 +2270,7 @@ fn worktree_section(
         };
         toggle.when_some(why, |el, why| {
             el.tooltip(tooltip(why, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         })
     };
     let section = div().flex().flex_col().mt(px(S8)).child(toggle);
@@ -2382,8 +2310,7 @@ fn worktree_section(
             (format!("A new branch from {from}, in {at}"), false)
         }
     };
-    let field = input_frame(t, focused && !bad)
-        .when(bad, |el| el.border_color(t.danger))
+    let field = input_frame_failed(t, focused, bad)
         .font_family(mono())
         .child(div().flex_1().min_w_0().child(bare_input(
             &dialog.branch,
@@ -2405,7 +2332,7 @@ fn worktree_section(
                 div()
                     .mt(px(S6))
                     // Holds its line while the first lookup is out.
-                    .min_h(px(16.))
+                    .min_h(px(Type::Small.metrics().1))
                     .typ(Type::Small)
                     .text_color(if bad { t.danger_text } else { t.text_muted })
                     .child(note),

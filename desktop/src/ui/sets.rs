@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::component::input::InputState;
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::folders::Place;
 use kennel::launch;
@@ -10,7 +9,7 @@ use kennel::provider::Provider;
 use kennel::sets::{self, Set};
 use kennel::text::fit;
 
-use super::controls::{Kind, bare_input, input_frame, key_button};
+use super::controls::{Kind, bare_input, input_frame_failed, key_button};
 use super::forms::{dialog_body, dialog_footer, field_error};
 use super::new_tab::SetOffer;
 use super::settings::Section;
@@ -207,8 +206,8 @@ impl Workspace {
         match done {
             Ok(message) => {
                 let back = form.opened_in_settings();
-                // Back in its place, so it fades out like any dialog, or
-                // the settings take over its scrim.
+                // Back in its place, so it closes as esc would close it, or
+                // the settings take its place.
                 self.overlay = Some(Overlay::SetName(form));
                 if back {
                     self.open_settings_at(Section::Tabs, window, cx);
@@ -332,8 +331,8 @@ impl Workspace {
             (Ok(dir), true) => {
                 let dialog = self.overlay.take();
                 self.open_set(name, dir, window, cx);
-                if let Some(dialog) = dialog {
-                    self.leave(dialog, cx);
+                if dialog.is_some() {
+                    self.dismiss();
                 }
             }
             // The dialog was closed meanwhile: the worktree is there, and
@@ -420,8 +419,7 @@ impl Workspace {
         };
         let focused = form.input.focus_handle(cx).is_focused(window);
         let failed = form.error.is_some();
-        let field = input_frame(&t, focused && !failed)
-            .when(failed, |el| el.border_color(t.danger))
+        let field = input_frame_failed(&t, focused, failed)
             .font_family(mono())
             .child(bare_input(
                 &form.input,

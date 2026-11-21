@@ -576,6 +576,10 @@ pub struct Prefs {
     // Whether a claude or codex tab's row says what is left uncommitted in
     // its folder, "+120 −30, 4 files" (ui/changes.rs).
     pub row_changes: bool,
+    // Whether a tab's row in the sidebar has a second line under its name
+    // with its folder, branch, memory and the rest (ui/tab_row.rs). Off, a
+    // row is one line. A file from before it has one line too.
+    pub two_line_rows: bool,
     // When kennel last ran, as unix seconds: written with every save, read
     // at start. None until the first save, so a first run offers nothing.
     pub last_run: Option<u64>,
@@ -737,6 +741,7 @@ impl Default for Prefs {
             elsewhere: true,
             elsewhere_open: true,
             row_changes: true,
+            two_line_rows: false,
             last_run: None,
             picked_up_on: None,
             away_brake: None,
@@ -1064,6 +1069,7 @@ mod tests {
             elsewhere: false,
             elsewhere_open: false,
             row_changes: false,
+            two_line_rows: true,
             last_run: Some(1_792_108_800),
             picked_up_on: Some(20_744),
             ..Prefs::default()
@@ -1101,6 +1107,8 @@ mod tests {
         assert!(load(tmp.path()).0.elsewhere_open);
         // Rows say what an agent left uncommitted.
         assert!(load(tmp.path()).0.row_changes);
+        // And rows of one line.
+        assert!(!load(tmp.path()).0.two_line_rows);
         assert_eq!(load(tmp.path()).0.last_run, None);
         assert_eq!(load(tmp.path()).0.picked_up_on, None);
         // Nor brakes anything while you're away.

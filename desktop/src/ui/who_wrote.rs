@@ -19,8 +19,8 @@ use kennel::platform;
 use kennel::text::{age, fit, mask_secrets};
 
 use super::controls::{
-    Kind, Named, Size, TOOLTIP_DELAY, Tone, badge, button_sized, divider, empty_state, hint, icon,
-    icon_button, keycap, middle, progress, quoted, ringed, start, tooltip,
+    Kind, Named, Size, Tone, badge, button_sized, divider, empty_state, icon, icon_button, lift,
+    middle, progress, quoted, ringed, section_label, start, tooltip, tooltip_delay,
 };
 use super::marks;
 use super::overlay::{
@@ -29,8 +29,8 @@ use super::overlay::{
 use super::style::px;
 use super::style::text_width;
 use super::style::{
-    H_ICON_BUTTON, H_LIST_ROW, H_SEARCH, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8, S12, S16,
-    Type, TypeExt, W_SHEET,
+    H_ICON_BUTTON, H_LIST_ROW, H_SEARCH, ICON_LG, ICON_SM, INSET_X, R_BAR, R_LG, R_SM, S2, S4, S6,
+    S8, S12, S16, Type, TypeExt, W_EMPTY_LINE, W_SHEET,
 };
 use super::switcher::{fuzzy, fuzzy_marks};
 use super::theme::{self, MONO_12, Tokens};
@@ -57,8 +57,9 @@ const ROW: f32 = 22.;
 const FILE_ROW: f32 = H_LIST_ROW;
 // The sessions that worked on the file, beside the lines.
 const SIDE: f32 = 260.;
-// The line numbers' column.
+// The line numbers' column, and the line down the left of a group.
 const GUTTER: f32 = 52.;
+const EDGE: f32 = S2;
 // Files the finder lists at once, and reads from a project at most; its
 // list is this many rows tall, fewest and most, and scrolls past that.
 const SHOWN: usize = 200;
@@ -925,6 +926,8 @@ impl Workspace {
         let looking =
             committing || matches!(&self.overlay, Some(Overlay::Who(v)) if v.look.is_some());
         // The finder is as tall as its list; a file's lines take the page.
+        // The page itself always fills the sheet, so a file held over it
+        // anywhere is taken, and the ring runs round the sheet's whole edge.
         let body = if committing {
             self.render_commits(&t, cx)
         } else if looking {
@@ -932,15 +935,19 @@ impl Workspace {
         } else {
             self.who_finder(&t, cx)
         };
-        let (accent, tint) = (t.accent, t.accent_soft);
+        // A file held over the page: the accent's soft wash and a ring of it
+        // just inside the sheet's edge, drawn as a shadow so nothing moves.
+        // overflow_hidden clips to a rectangle only, so the page takes the
+        // sheet's own corners or the wash and ring would show past them.
+        let (tint, ring) = (t.accent_soft, drop_ring(&t));
         div()
             .id("who")
             .flex()
             .flex_col()
             .w(width)
-            .when(looking, |el| el.h(height))
-            .max_h(height)
-            .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(tint).border_color(accent))
+            .h(height)
+            .rounded(px(R_LG))
+            .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(tint).shadow(ring.clone()))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.who_dropped(paths.paths(), window, cx)
             }))
@@ -1031,23 +1038,16 @@ impl Workspace {
             n => format!("{n} files"),
         };
         let commit = view.root.is_some().then(|| {
-            button_sized("who-commits", "Commit by session", Kind::Ghost, Size::Md, t)
+            button_sized("who-commits", "Commit by session", Kind::Ghost, Size::Sm, t)
                 .tooltip(tooltip(
                     "Split the changes not committed yet into one commit per session",
                     None,
                 ))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(|this, _, window, cx| this.plan_commits(window, cx)))
                 .into_any_element()
         });
-        let footer = palette_footer(
-            counted,
-            commit.into_iter().chain([
-                hint("enter", "Who wrote it", t).into_any_element(),
-                hint("esc", "Close", t).into_any_element(),
-            ]),
-            t,
-        );
+        let footer = palette_footer(counted, commit, t);
         div()
             .flex()
             .flex_col()
@@ -1096,16 +1096,11 @@ impl Workspace {
                         .collect();
                     (name, folder, marks_in)
                 };
-                let pressed = t.selected_hover;
                 Some(
                     super::controls::row(("who-file", ix), selected, FILE_ROW, &t)
                         .w_full()
                         .px(px(INSET_X))
                         .gap(px(MARK_GAP))
-                        .active(move |s| s.bg(pressed))
-                        .when(selected, |el| {
-                            el.child(super::controls::accent_bar(FILE_ROW, &t))
-                        })
                         .child(icon("icons/file.svg", MARK, t.text_muted))
                         .child(
                             div()
@@ -1153,7 +1148,7 @@ impl Workspace {
                 t,
             )
             .tooltip(tooltip("Back to the files", Some("esc")))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
                 this.who_escape(window, cx);
             }))
@@ -1205,7 +1200,7 @@ impl Workspace {
                     .child(place)
                     .when(shortened, |el| {
                         el.tooltip(tooltip(full, None))
-                            .tooltip_show_delay(TOOLTIP_DELAY)
+                            .tooltip_show_delay(tooltip_delay())
                     }),
             )
             .child(status.typ(Type::Small).text_color(t.text_muted));
@@ -1264,23 +1259,7 @@ impl Workspace {
                 format!("{sessions} read in {:.1} s", f.took.as_secs_f32())
             })
             .unwrap_or_default();
-        let back_hint = if view.direct { "Close" } else { "Back" };
-        let pickable = look
-            .found()
-            .is_some_and(|f| f.groups.iter().any(|g| g.who.is_some()));
-        let picks = pickable.then(|| arrows_hint("Pick a session", t).into_any_element());
-        let open = look
-            .picked
-            .is_some()
-            .then(|| hint("enter", "Open it", t).into_any_element());
-        let footer = palette_footer(
-            took,
-            picks
-                .into_iter()
-                .chain(open)
-                .chain([hint("esc", back_hint, t).into_any_element()]),
-            t,
-        );
+        let footer = palette_footer(took, None, t);
         div()
             .flex()
             .flex_col()
@@ -1321,6 +1300,8 @@ impl Workspace {
                 };
                 let group = &found.groups[g];
                 let picked = look.picked == Some(g);
+                // The run of lines a session wrote has a thin line down its
+                // left, in the accent for the group that is picked.
                 let edge = if picked { t.accent } else { t.border_subtle };
                 let base = div()
                     .id(("who-row", ix))
@@ -1338,7 +1319,8 @@ impl Workspace {
                             .left(px(S4))
                             .top_0()
                             .bottom_0()
-                            .w(px(2.))
+                            .w(px(EDGE))
+                            .rounded(px(R_BAR))
                             .bg(edge),
                     );
                 let el = match row {
@@ -1349,17 +1331,11 @@ impl Workspace {
                             } else {
                                 format!("lines {}–{}", group.start, group.end)
                             };
-                            let (hover, pressed) = if picked {
-                                (t.selected_hover, t.selected_pressed)
-                            } else {
-                                (t.hover, t.pressed)
-                            };
+                            let hover = if picked { t.selected_hover } else { t.hover };
                             base.gap(px(S6))
-                                .cursor_pointer()
                                 .rounded(px(R_SM))
-                                .when(picked, |el| el.bg(t.selected))
+                                .when(picked, |el| lift(el, &t))
                                 .hover(move |s| s.bg(hover))
-                                .active(move |s| s.bg(pressed))
                                 .child(
                                     marks::provider(who.resume.provider, t.text_secondary)
                                         .size(px(ICON_SM)),
@@ -1372,7 +1348,7 @@ impl Workspace {
                                 )
                                 .child(
                                     div()
-                                        .typ(Type::Small)
+                                        .typ(Type::Caption)
                                         .text_color(t.text_muted)
                                         .child(ago(who.at, now)),
                                 )
@@ -1389,11 +1365,14 @@ impl Workspace {
                                 .child(
                                     div()
                                         .flex_none()
-                                        .typ(Type::Mono)
+                                        .typ(Type::Caption)
                                         .text_color(t.text_muted)
                                         .child(lines),
                                 )
-                                .when(picked, |el| el.child(hint("enter", "Open", &t)))
+                                // enter opens the picked group, so only
+                                // its tooltip names it.
+                                .tooltip(tooltip("Open this session", picked.then_some("enter")))
+                                .tooltip_show_delay(tooltip_delay())
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.who_open_group(g, window, cx)
                                 }))
@@ -1437,16 +1416,12 @@ impl Workspace {
                             t.text_muted
                         };
                         // A line a session wrote picks its group, the line
-                        // asked about too; that one shows the pointer but
-                        // keeps its tint under it.
-                        let (hover, pressed) = (t.hover, t.pressed);
+                        // asked about too; that one keeps its tint under
+                        // the pointer.
+                        let hover = t.hover;
                         let pickable = group.who.is_some();
                         base.when(asked, |el| el.bg(t.accent_soft))
-                            .when(pickable, |el| el.cursor_pointer())
-                            .when(pickable && !asked, |el| {
-                                el.hover(move |s| s.bg(hover))
-                                    .active(move |s| s.bg(pressed))
-                            })
+                            .when(pickable && !asked, |el| el.hover(move |s| s.bg(hover)))
                             .child(
                                 div()
                                     .flex_none()
@@ -1507,7 +1482,7 @@ impl Workspace {
                     1 => "1 edit".to_string(),
                     n => format!("{n} edits"),
                 };
-                let (hover, pressed) = (t.hover, t.pressed);
+                let hover = t.hover;
                 let label = format!("Open {}", who.resume.title);
                 ringed(div().id(("who-session", i)), Role::Button, label, t)
                     .flex()
@@ -1516,9 +1491,7 @@ impl Workspace {
                     .px(px(S8))
                     .py(px(S6))
                     .rounded(px(R_SM))
-                    .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
                     .child(
                         div()
                             .flex()
@@ -1540,12 +1513,12 @@ impl Workspace {
                     .child(
                         div()
                             .pl(px(ICON_SM + S6))
-                            .typ(Type::Small)
+                            .typ(Type::Caption)
                             .text_color(t.text_muted)
                             .child(format!("{edits} · {}", ago(who.at, now))),
                     )
                     .tooltip(tooltip("Open this session", None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.who_open(who.clone(), &file, line, window, cx)
                     }))
@@ -1555,7 +1528,7 @@ impl Workspace {
         let empty = rows.is_empty().then(|| {
             div()
                 .px(px(S8))
-                .typ(Type::Small)
+                .typ(Type::Prose)
                 .text_color(t.text_muted)
                 .child("None that kennel can see")
         });
@@ -1587,14 +1560,7 @@ impl Workspace {
                     .overflow_y_scroll()
                     .track_scroll(&look.side)
                     .children(unread)
-                    .child(
-                        div()
-                            .px(px(S8))
-                            .pb(px(S6))
-                            .typ(Type::Label)
-                            .text_color(t.text_muted)
-                            .child("Sessions that worked on this file"),
-                    )
+                    .child(section_label("Sessions that worked on this file", t).pl(px(S8)))
                     .children(rows)
                     .children(empty)
                     .children(self.who_removed(found, look, t, cx)),
@@ -1652,7 +1618,7 @@ impl Workspace {
                     )
                     .child(
                         div()
-                            .typ(Type::Small)
+                            .typ(Type::Caption)
                             .text_color(t.text_muted)
                             .child(format!("kennel isn't sure which session {verb} them")),
                     )
@@ -1662,13 +1628,13 @@ impl Workspace {
                     .into_any_element();
             };
             let file = look.file.clone();
-            let (hover, pressed) = (t.hover, t.pressed);
+            let hover = t.hover;
             let agent = who.resume.provider.label();
             let prompt = who.prompt.clone();
             let when = ago(who.at, now);
-            row.cursor_pointer()
+            let name = format!("Open {}", who.resume.title);
+            ringed(row, Role::Button, name, t)
                 .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
                 .child(
                     div()
                         .flex()
@@ -1690,7 +1656,7 @@ impl Workspace {
                 .child(
                     div()
                         .pl(px(ICON_SM + S6))
-                        .typ(Type::Small)
+                        .typ(Type::Caption)
                         .text_color(t.text_muted)
                         .child(match &prompt {
                             Some(p) => format!("{when} · {} · \"{p}\"", sure(gone.confidence)),
@@ -1706,7 +1672,7 @@ impl Workspace {
                         .child(format!("- {l}"))
                 }))
                 .tooltip(tooltip("Open this session", None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.who_open(who.clone(), &file, None, window, cx)
                 }))
@@ -1717,22 +1683,17 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .pt(px(S12))
-                .child(
-                    div()
-                        .px(px(S8))
-                        .pb(px(S6))
-                        .typ(Type::Label)
-                        .text_color(t.text_muted)
-                        .child(label),
-                )
+                .child(section_label(label, t).pl(px(S8)))
                 .children(rows)
                 .into_any_element(),
         )
     }
 }
 
-// The page while the transcripts are read: how many of how many, on a bar.
-fn reading(far: &Progress, t: &Tokens) -> AnyElement {
+// The page while the transcripts are read: how many of how many, on a bar,
+// laid out like an empty state so the page doesn't jump when it fills.
+// Commit by session shows the same while it works out its plan.
+pub(super) fn reading(far: &Progress, t: &Tokens) -> AnyElement {
     let (read, total) = far.get();
     let (text, fraction) = match total {
         0 => ("Finding the sessions that worked here…".to_string(), 0.),
@@ -1748,34 +1709,44 @@ fn reading(far: &Progress, t: &Tokens) -> AnyElement {
         .items_center()
         .justify_center()
         .gap(px(S8))
+        .px(px(S16))
         .child(marks::spinner(t.text_muted).size(px(ICON_LG)))
-        .child(div().typ(Type::Body).text_color(t.text_primary).child(text))
-        .child(div().w(px(240.)).child(progress(fraction, Tone::Accent, t)))
         .child(
-            div().typ(Type::Small).text_color(t.text_muted).child(
-                "The first time in a project takes longest; after that only what's new is read",
-            ),
+            div()
+                .mt(px(S4))
+                .typ(Type::Heading)
+                .text_color(t.text_primary)
+                .child(text),
+        )
+        .child(
+            div()
+                .w_full()
+                .max_w(px(W_EMPTY_LINE))
+                .child(progress(fraction, Tone::Accent, t)),
+        )
+        .child(
+            div()
+                .max_w(px(W_EMPTY_LINE))
+                .text_center()
+                .typ(Type::Prose)
+                .text_color(t.text_muted)
+                .child(
+                    "The first time in a project takes longest; after that only what's new is read",
+                ),
         )
         .into_any_element()
 }
 
-// Up and down, drawn as keys, and what they do.
-fn arrows_hint(label: &'static str, t: &Tokens) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(S6))
-        .typ(Type::Small)
-        .text_color(t.text_muted)
-        .child(
-            div()
-                .flex()
-                .gap(px(S4))
-                .child(keycap("up", t))
-                .child(keycap("down", t)),
-        )
-        .child(label)
+// The ring a file held over the page draws just inside its edge: 2 px of
+// the accent, drawn inside, round where the page is (render_who).
+fn drop_ring(t: &Tokens) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: t.accent,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(S2),
+        inset: true,
+    }]
 }
 
 // The tab whose session is `session` now.

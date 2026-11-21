@@ -24,25 +24,25 @@ use kennel::share::{self, History, Project};
 use kennel::text::{age, days_from_civil};
 
 use super::controls::{
-    Kind, Named, Slide, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge,
-    badge_button, chip_sm, divider, empty_state, ghost_sm, hint, hint_button_bled, icon,
-    key_button, quoted, ringed, segment, segmented, start, tooltip,
+    Kind, Named, Size, Slide, Tone, action_tooltip, badge, badge_button, chip_sm, divider,
+    empty_state, ghost_sm, icon, key_button, lift, quiet_action, quoted, ringed, segment,
+    segmented, start, tooltip, tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::fx::SlideKey;
 use super::marks::{self, FOLDER_GONE, SessionTag, Shape};
 use super::overlay::{
-    LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row, sheet_height,
-    word_marks,
+    LIST_PAD, MARK, MARK_GAP, busy_line, emphasized, loading_state, modal_width, palette_footer,
+    search_row, sheet_height, word_marks,
 };
 use super::picker;
 use super::style::px;
 use super::style::{
-    BUSY_DELAY, H_DAY_BAR, H_HIT_ROW, H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8,
-    S10, S12, S16, S24, Type, W_DAY_BAR, W_SHEET,
+    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_DAY_BAR, H_HIT_ROW, H_LIST_ROW, ICON_SM, INSET_X, R_BAR,
+    R_SM, S2, S4, S6, S8, S12, S16, S24, Type, W_DAY_BAR, W_SHEET,
 };
-use super::style::{TypeExt, text_width};
-use super::theme::{self, MONO_11, MONO_12, Tokens};
+use super::style::{TypeExt, small_width, text_width};
+use super::theme::{self, MONO_11, MONO_12, Tokens, UI_12};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{ByDay, NextAgent, NextSpan, ThisFolder};
 use crate::clock::{MONTHS, clock};
@@ -554,11 +554,6 @@ impl Library {
     // How far a `file:` in the query has been read, while it is.
     fn reading_file(&self) -> Option<String> {
         self.file.as_ref().and_then(FileLookup::reading)
-    }
-
-    // Whether esc has something to clear before it closes the page.
-    pub fn narrowed(&self, cx: &App) -> bool {
-        !self.query(cx).is_empty() || self.folder.is_some() || self.agent.is_some()
     }
 
     pub(super) fn selected_session(&self) -> Option<usize> {
@@ -1810,7 +1805,7 @@ impl Workspace {
             || library.reading_file().is_some();
         let query = library.query(cx);
         let words = self.known().filter(&query);
-        let chips = self.filter_chips(&words, Owner::Library, window, cx);
+        let chips = self.filter_chips(&words, Owner::Library, cx);
         let Some(Overlay::Library(library)) = &self.overlay else {
             return Empty.into_any_element();
         };
@@ -1881,7 +1876,7 @@ impl Workspace {
         let inside = library.inside.then(|| {
             badge_button("library-scope", "Inside", Tone::Accent, t)
                 .tooltip(tooltip("Search titles", Some("tab")))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)))
                 .into_any_element()
         });
@@ -1897,7 +1892,7 @@ impl Workspace {
                 .child(name)
                 .child(icon("icons/close.svg", ICON_SM, t.text_muted))
                 .tooltip(action_tooltip("Every project", "library-folder"))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(|this, _, _, cx| this.library_folder(cx)))
                 .into_any_element()
         });
@@ -1909,7 +1904,7 @@ impl Workspace {
                         "By project, by day or usage",
                         "library-days",
                     ))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let now = matches!(&this.overlay, Some(Overlay::Library(l)) if l.view == v);
                         if !now {
@@ -1930,7 +1925,7 @@ impl Workspace {
                 });
                 segment(("library-agent", n), label, mark, a == agent, t)
                     .tooltip(action_tooltip("One agent, or every one", "library-agent"))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, _, cx| this.library_agent(Some(a), cx)))
             }),
             agents_slide,
@@ -1955,56 +1950,19 @@ impl Workspace {
         };
         let query = query.trim();
         if self.sessions.is_none() {
-            return div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .child(marks::spinner(t.text_muted).size(px(ICON_LG)))
-                .child(
-                    div()
-                        .mt(px(S8))
-                        .typ(Type::Body)
-                        .text_color(t.text_primary)
-                        .child("Looking for sessions…"),
-                )
-                .child(
-                    div()
-                        .mt(px(S2))
-                        .typ(Type::Small)
-                        .text_color(t.text_muted)
-                        .child("Claude and Codex keep them on this machine"),
-                )
+            return loading_state(picker::LOOKING, Some(picker::LOOKING_LINE), t)
                 .into_any_element();
         }
         if let Some(reading) = library.reading_file() {
-            return div()
-                .flex()
-                .items_center()
-                .gap(px(S8))
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .child(marks::spinner(t.text_muted))
-                .child(reading)
-                .into_any_element();
+            return busy_line(reading, true, t).into_any_element();
         }
         let inside_icon = IconName::FileText.path();
         let narrowed = library.folder.is_some() || library.agent.is_some();
         if library.view == View::Usage && !library.inside {
             let days = library.usage.days;
             if library.usage.history.is_none() {
-                return div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .child(marks::spinner(t.text_muted).size(px(ICON_LG)))
-                    .child(
-                        div()
-                            .mt(px(S8))
-                            .typ(Type::Body)
-                            .text_color(t.text_primary)
-                            .child(format!("Reading the last {days} days of token counts…")),
-                    )
-                    .into_any_element();
+                let title = format!("Reading the last {days} days of token counts…");
+                return loading_state(title, None, t).into_any_element();
             }
             if query.is_empty() && !narrowed {
                 return empty_state(
@@ -2104,8 +2062,6 @@ impl Workspace {
         let folders = library.view == View::Days || inside;
         let folder_chars = ((FOLDER - S8) / MONO_12).floor() as usize;
         let today = local_day(now);
-        // A press selects the row, so it deepens the selected fill.
-        let pressed = t.selected_pressed;
         range
             .filter_map(|ix| {
                 let line = library.lines.get(ix)?;
@@ -2135,7 +2091,6 @@ impl Workspace {
                             more_row(*count, &name, selected, &t)
                                 .id(("library-row", ix))
                                 .option(selected)
-                                .active(move |s| s.bg(pressed))
                                 .on_click(
                                     cx.listener(move |this, _, _, cx| this.library_more(ix, cx)),
                                 )
@@ -2191,7 +2146,6 @@ impl Workspace {
                     row.render(&t)
                         .id(("library-row", ix))
                         .option(selected)
-                        .active(move |s| s.bg(pressed))
                         .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                             if let Some(Overlay::Library(library)) = &mut this.overlay {
                                 library.keep = None;
@@ -2232,8 +2186,12 @@ impl Workspace {
         let Some(Overlay::Library(library)) = &mut self.overlay else {
             return Empty.into_any_element();
         };
-        if let Some(Line::More { folder, count, .. }) = library.lines.get(library.selected) {
-            return more_detail(folder, *count, &self.kennel.home, width, t).into_any_element();
+        let at = library.selected;
+        if let Some(Line::More { folder, count, .. }) = library.lines.get(at) {
+            let all = key_button("library-more", "Show all", "enter", Kind::Primary, t)
+                .on_click(cx.listener(move |this, _, _, cx| this.library_more(at, cx)));
+            return more_detail(folder, *count, &self.kennel.home, width, all, t)
+                .into_any_element();
         }
         let Some(s) = library.selected_session().and_then(|i| list.get(i)) else {
             return div().w(width).into_any_element();
@@ -2312,7 +2270,7 @@ impl Workspace {
         // Fork, continue elsewhere, copy answer, copy id and copy path,
         // quieter than opening it. A fork and a new tab need the folder too.
         let fork = s.provider == Provider::Claude && !gone;
-        let mut more = self.session_buttons(fork, "library", t, cx);
+        let mut more = self.session_buttons(fork, "library", Size::Md, t, cx);
         if !gone && s.provider != Provider::Shell {
             more.insert(usize::from(fork), self.hand_off_button(t, cx));
         }
@@ -2331,7 +2289,9 @@ impl Workspace {
             .flex_wrap()
             .items_center()
             .gap(px(S4))
-            .ml(px(-S10))
+            // Their faces hang past the column, so the first one's words
+            // line up with the title's.
+            .ml(px(-Size::Md.ladder().pad))
             .children(more);
         let chain = self.chain_links(s, list, t, cx);
         let known = self.shelf.get(s).cloned();
@@ -2345,15 +2305,8 @@ impl Workspace {
                 .into_any_element(),
             ],
             Some(Known::Big) | None => vec![
-                div()
+                busy_line("Reading the transcript…", true, t)
                     .mt(px(S24))
-                    .flex()
-                    .items_center()
-                    .gap(px(S8))
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child(marks::spinner(t.text_muted))
-                    .child("Reading the transcript…")
                     .into_any_element(),
             ],
         };
@@ -2549,18 +2502,16 @@ impl Workspace {
                 blocks.push(row.into_any_element());
                 continue;
             }
-            let (hover, pressed) = (t.hover, t.pressed);
+            let hover = t.hover;
             let label = format!("Who wrote {short}");
             blocks.push(
                 ringed(row.id(("library-file", n)), Role::Button, label, t)
                     .px(px(S4))
                     .mx(px(-S4))
                     .rounded(px(R_SM))
-                    .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
                     .tooltip(action_tooltip("Who wrote it, line by line", "who-wrote"))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.show_who(path.clone(), None, window, cx)
                     }))
@@ -2621,43 +2572,11 @@ impl Workspace {
         } else {
             "Search inside"
         };
-        let mode = hint_button_bled("library-mode", hint("tab", flip, t), flip, t)
+        // Only what tab flips the search to, as a button with tab in its
+        // tooltip: the view, project and agent keys are on the key sheet.
+        let mode = quiet_action("library-mode", flip, Some("tab".into()), t)
             .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)));
-        let selected = library.lines.get(library.selected);
-        let folder = match (&library.folder, selected) {
-            (Some(_), _) => action_hint("library-folder", "Every project", t),
-            (None, Some(Line::Session(_))) => action_hint("library-folder", "This project", t),
-            (None, _) => None,
-        };
-        // The other view, said while nothing is narrowed and the footer has
-        // room for it.
-        let view = (!narrowed && !library.inside)
-            .then(|| match library.view {
-                View::Projects => action_hint("library-days", "By day", t),
-                View::Days => action_hint("library-days", "Usage", t),
-                View::Usage => action_hint("library-days", "By project", t),
-            })
-            .flatten();
-        let enter = match selected {
-            Some(Line::More { .. }) => Some(hint("enter", "Show all", t).into_any_element()),
-            _ => library
-                .selected_session()
-                .and_then(|i| list.get(i))
-                .filter(|s| self.kennel.with_session(&s.id).is_some() || !self.shelf.folder_gone(s))
-                .map(|s| hint("enter", self.enter_label(s), t).into_any_element()),
-        };
-        let esc = if library.narrowed(cx) {
-            "Clear"
-        } else {
-            "Close"
-        };
-        let hints = [mode.into_any_element()]
-            .into_iter()
-            .chain(view.map(IntoElement::into_any_element))
-            .chain(folder.map(IntoElement::into_any_element))
-            .chain(enter)
-            .chain([hint("esc", esc, t).into_any_element()]);
-        palette_footer(count, hints, t)
+        palette_footer(count, [mode.into_any_element()], t)
     }
 }
 
@@ -2667,7 +2586,8 @@ impl Workspace {
     // spaces); library-days, library-folder and library-inside flip what
     // their keys flip; library-usage goes to the usage view, and
     // library-usage=14 to its last 14 days; library-agent=claude, codex or all picks the agent;
-    // library-down=N moves the selection; library-open is enter and
+    // library-down=N moves the selection, and library-more puts it on the
+    // first project's "N more" line; library-open is enter and
     // library-esc is esc. pick-up offers what was worked on in the last
     // three days, whatever the settings and the day; pick-up-all and
     // pick-up-pick answer it as enter and p do; pick-up-key=e presses e.
@@ -2703,6 +2623,16 @@ impl Workspace {
             "library-down" => {
                 if let Some(Overlay::Library(library)) = &mut self.overlay {
                     library.step(arg.parse().unwrap_or(1));
+                }
+            }
+            "library-more" => {
+                if let Some(Overlay::Library(library)) = &mut self.overlay
+                    && let Some(at) =
+                        (library.lines.iter()).position(|line| matches!(line, Line::More { .. }))
+                {
+                    library.keep = None;
+                    library.chosen = true;
+                    library.select(at);
                 }
             }
             "library-open" => {
@@ -2745,7 +2675,7 @@ impl Workspace {
 // the title, after the agent's mark and name and a "Folder gone" badge.
 fn meta_path_chars(width: Pixels, agent: &str, gone: bool) -> usize {
     let badge = match gone {
-        true => MONO_11 * FOLDER_GONE.len() as f32 + 2. * S6 + S6,
+        true => small_width(FOLDER_GONE) + 2. * S6 + S6,
         false => 0.,
     };
     let room = width
@@ -2772,7 +2702,7 @@ fn shortened_path(id: &'static str, path: &str, chars: usize, t: &Tokens) -> Sta
         .child(shown)
         .when(cut, |el| {
             el.tooltip(tooltip(path, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         })
 }
 
@@ -2795,21 +2725,24 @@ fn more_row(count: usize, name: &str, selected: bool, t: &Tokens) -> Div {
         .px(px(INSET_X))
         .pl(px(INSET_X + MARK + MARK_GAP))
         .rounded(px(R_SM))
-        .cursor_pointer()
         .hover(move |s| s.bg(hover))
         .typ(Type::Small)
         .text_color(t.text_muted)
-        .when(selected, |el| {
-            el.bg(t.selected)
-                .text_color(t.text_secondary)
-                .child(accent_bar(ROW, t))
-        })
+        .when(selected, |el| lift(el, t).text_color(t.text_secondary))
         .child(format!("{count} more in {name}"))
 }
 
 // The detail pane while a project's "more" line is selected: what enter
-// does there, in place of a session's details.
-fn more_detail(folder: &Path, count: usize, home: &Path, width: Pixels, t: &Tokens) -> Div {
+// does there, in place of a session's details, and `all`, the button that
+// does it, where a session's "Open" would be.
+fn more_detail(
+    folder: &Path,
+    count: usize,
+    home: &Path,
+    width: Pixels,
+    all: Stateful<Div>,
+    t: &Tokens,
+) -> Div {
     let older = match count {
         1 => "1 older session".to_string(),
         n => format!("{n} older sessions"),
@@ -2841,7 +2774,15 @@ fn more_detail(folder: &Path, count: usize, home: &Path, width: Pixels, t: &Toke
                     t,
                 )),
         )
-        .child(note(&format!("{older} here. enter lists every one"), t).mt(px(S16)))
+        .child(
+            div()
+                .mt(px(S16))
+                .flex()
+                .items_center()
+                .gap(px(S12))
+                .child(all)
+                .child(note(&format!("{older} in this project"), t)),
+        )
 }
 
 // A group's heading: a folder's name with its path, or a day, and how many
@@ -2850,8 +2791,8 @@ fn heading(title: &str, path: Option<&str>, count: usize, list_width: Pixels, t:
     let count = count.to_string();
     let room = list_width
         - px(2. * (LIST_PAD + INSET_X))
-        - px(text_width(title, 7.) + S8)
-        - px(MONO_11 * count.chars().count() as f32 + S8);
+        - px(text_width(title, UI_12) + S8)
+        - px(small_width(&count) + S8);
     let chars = (room / px(MONO_11)).floor().max(0.) as usize;
     div()
         .flex()
@@ -2881,8 +2822,7 @@ fn heading(title: &str, path: Option<&str>, count: usize, list_width: Pixels, t:
         .child(
             div()
                 .flex_none()
-                .typ(Type::MonoSmall)
-                .font_weight(FontWeight::NORMAL)
+                .typ(Type::Caption)
                 .text_color(t.text_muted)
                 .child(count),
         )
@@ -2908,6 +2848,8 @@ fn spent_heading(title: &str, path: Option<&str>, share: f64, days: &[f64], t: &
                 .flex_none()
                 .w(px(W_DAY_BAR))
                 .h(px(H_DAY_BAR))
+                .rounded(px(R_BAR))
+                .overflow_hidden()
                 .bg(t.divider)
                 .child(
                     div()
@@ -2951,7 +2893,7 @@ fn spent_heading(title: &str, path: Option<&str>, share: f64, days: &[f64], t: &
                 .flex_none()
                 .justify_end()
                 .w(px(SHARE))
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_primary)
                 .child(spend::percent(share)),
         )
@@ -2971,7 +2913,7 @@ fn usage_strip(usage: &Usage, slide: &Slide, t: &Tokens, cx: &mut Context<Worksp
                 t,
             )
             .tooltip(action_tooltip("7, 14 or 30 days", "library-span"))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(move |this, _, _, cx| this.library_usage_days(d, cx)))
         }),
         slide,
@@ -2982,14 +2924,12 @@ fn usage_strip(usage: &Usage, slide: &Slide, t: &Tokens, cx: &mut Context<Worksp
         .iter()
         .flat_map(|h| h.unread.iter())
         .map(|skipped| note(&skipped.message(), t));
-    div()
+    let strip = div()
         .flex()
         .flex_col()
         .gap(px(S4))
         .px(px(LIST_PAD + INSET_X))
         .py(px(S8))
-        .border_b_1()
-        .border_color(t.divider)
         .child(
             div()
                 .flex()
@@ -3006,7 +2946,8 @@ fn usage_strip(usage: &Usage, slide: &Slide, t: &Tokens, cx: &mut Context<Worksp
                         .child(spend::ESTIMATED),
                 ),
         )
-        .children(unread)
+        .children(unread);
+    div().flex_none().child(strip).child(divider(false, t))
 }
 
 // A label over one part of the detail pane, with a count when it has one.
@@ -3017,15 +2958,15 @@ fn section(title: &'static str, count: Option<usize>, t: &Tokens) -> Div {
         .flex()
         .items_baseline()
         .gap(px(S6))
-        .typ(Type::Label)
+        .typ(Type::Small)
+        .font_weight(FontWeight::MEDIUM)
         .text_color(t.text_muted)
         .child(title)
-        .children(count.filter(|n| *n > 0).map(|n| {
-            div()
-                .typ(Type::MonoSmall)
-                .font_weight(FontWeight::NORMAL)
-                .child(n.to_string())
-        }))
+        .children(
+            count
+                .filter(|n| *n > 0)
+                .map(|n| div().typ(Type::Caption).child(n.to_string())),
+        )
 }
 
 fn note(text: &str, t: &Tokens) -> Div {
@@ -3042,7 +2983,7 @@ fn counted(what: &str, times: usize, t: &Tokens) -> Div {
         .flex()
         .items_center()
         .gap(px(S8))
-        .h(px(22.))
+        .h(px(H_CTRL_SM))
         .child(
             div()
                 .flex_1()
@@ -3055,7 +2996,7 @@ fn counted(what: &str, times: usize, t: &Tokens) -> Div {
         .children((times > 1).then(|| {
             div()
                 .flex_none()
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_muted)
                 .child(format!("{times}×"))
         }))
@@ -3124,7 +3065,7 @@ impl Row<'_> {
                 .w(px(width))
                 .whitespace_nowrap()
                 .overflow_hidden()
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_muted)
                 .child(text)
         };
@@ -3133,7 +3074,7 @@ impl Row<'_> {
             .items_center()
             .gap(px(MARK_GAP))
             .w_full()
-            .h(px(20.))
+            .h(px(H_BADGE))
             .child(
                 div()
                     .flex()
@@ -3161,7 +3102,7 @@ impl Row<'_> {
                 .w_full()
                 .pl(px(MARK + MARK_GAP))
                 .truncate()
-                .typ(Type::Mono)
+                .typ(Type::Small)
                 .text_color(t.text_secondary)
                 .child(
                     StyledText::new(hit.snippet.clone())
@@ -3178,11 +3119,8 @@ impl Row<'_> {
             .h(px(height))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .cursor_pointer()
             .hover(move |s| s.bg(hover))
-            .when(self.selected, |el| {
-                el.bg(t.selected).child(accent_bar(height, t))
-            })
+            .when(self.selected, |el| lift(el, t))
             .child(line)
             .children(snippet)
     }

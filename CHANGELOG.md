@@ -300,9 +300,9 @@ The first release. Everything below is new.
   ("from its bell"). A program that reports its status itself, as claude and codex do, keeps
   only its own reports. Tried with a stand-in agent, not yet with each agent preset.
 - When the end of a waiting claude tab's transcript shows the one tool call it waits on, the
-  row says what it is ("Run git push --force", "Edit src/auth.rs", "Asks: Postgres or
-  SQLite?"), and the inbox and the notification say "claude wants to run git push --force".
-  When the transcript isn't clear it says "waiting on you".
+  row's second line says what it is ("Run git push --force", "Edit src/auth.rs", "Asks:
+  Postgres or SQLite?"), and the inbox and the notification say "claude wants to run git
+  push --force". When the transcript isn't clear it says "waiting on you".
 - A tab that has waited on you for 20 minutes sends one more notification, saying what the
   agent asks ("claude has waited 20 min: Run git push --force"). Settings sets it to 10, 20
   or 30 minutes, or off. Snooze a tab for 30 minutes, an hour, or until you open it, from
@@ -336,12 +336,12 @@ The first release. Everything below is new.
   deletes them; they are kept in `desktop.json`. In testing: nobody has sent one on a screen
   yet.
 - kennel notes which claude tabs are working or waiting on you, and at the next start a tab
-  whose transcript ends in the middle of a turn says so on its row ("Cut off while running
-  cargo test", or "Cut off while asking to run git push" for one that was waiting on you),
-  the inbox lists it, and a toast that stays until you take it or close it offers "Continue
-  them", which wakes those tabs and types continue into each once it is free. A tab that
-  comes back waiting on you or working, one you have typed into, one its brake holds or one
-  with a brake kennel hasn't read a recent share for yet (a toast says which), a turn that
+  whose transcript ends in the middle of a turn says so on its row's second line ("Cut off
+  while running cargo test", or "Cut off while asking to run git push" for one that was waiting
+  on you), the inbox lists it, and a toast that stays until you take it or close it offers
+  "Continue them", which wakes those tabs and types continue into each once it is free. A tab
+  that comes back waiting on you or working, one you have typed into, one its brake holds or
+  one with a brake kennel hasn't read a recent share for yet (a toast says which), a turn that
   had ended, and codex tabs are left alone.
 - Sessions running outside kennel, in the sidebar: a claude or codex session written to in
   another terminal or editor in the last 10 minutes, that no tab has, shows dimmed under
@@ -421,10 +421,11 @@ The first release. Everything below is new.
   flare at 95%, and sends one notification per window at 80%. A click, `alt+l`, or "Plan
   usage" in the tray opens the full popover.
 - Each tab's share of your 5-hour and weekly windows, worked out from the token counts in its
-  own session file and laid over the percentage the account reports: on the tab's row once
-  it is 5% or more (`~12%`), and for every tab in the usage popover. They are estimates; the
-  plans don't publish how they count. Each call is weighed by the model it ran on, so a codex
-  tab on a mini model counts a fifth of one on the full model for the same tokens.
+  own session file and laid over the percentage the account reports: on the tab's row's second
+  line once it is 5% or more (`~12%`), and for every tab in the usage popover. They are
+  estimates; the plans don't publish how they count. Each call is weighed by the model it ran
+  on, so a codex tab on a mini model counts a fifth of one on the full model for the same
+  tokens.
 - A brake on any claude or codex tab, from its menu: "Stop at 20% of my 5-hour window", and
   one in Settings › Background for while you're away ("While you're away, stop any tab past
   25%", away after 15 minutes to 2 hours without a key or click, or a locked screen on
@@ -690,51 +691,224 @@ The first release. Everything below is new.
   up the moment you come back.
 - With reduced motion on, or when kennel draws without a GPU, every spinner holds still and
   nothing redraws the window to turn it.
-- The palettes (sessions, the quick switcher, keys, the inbox, the library, "Who wrote this?"
-  and undo's timeline), quick look, the find bar and the new tab dialog's folder and "More agents" lists
-  fade in and out instead of popping, already mostly there in the frame the key lands. Menus
-  and the usage popover drop a few pixels into place, and the tab menu's submenu slides out
-  of it. Nothing moves once they are open, and with reduced motion they come and go at once.
+- Menus and their submenus, the usage popover, dialogs, the palettes (sessions, the quick
+  switcher, keys, the inbox, the library, "Who wrote this?" and undo's timeline), settings,
+  quick look, the find bar, the keyboard hints, the peek card and the new tab dialog's folder
+  and "More agents" lists open and close in the same frame, as the system's own do, with no
+  fade, rise or slide. Toasts still rise in, and the sidebar, folders and rows still glide.
 - A segmented choice (theme mode, new tabs run, the library's views and agents, the new tab
-  dialog's run choice) slides its raised thumb to what you pick, the choices beside it
-  staying where they are, and snaps there with reduce motion on.
-- More of what you click answers a press: a switch changes shade under the pointer and
-  stretches its knob while you press it, then the knob travels when you let go, its track
-  taking the accent as it goes, and segments,
-  inbox, timeline and "who wrote this" rows, session cards, toast actions and their close
-  button, the search scope badges and the new tab dialog's worktree row all show a press, and
-  a checkbox's border lights while the pointer is anywhere on its row. A button that can't be
-  used now, like "Nothing to clear" or "Clearing…" while undo's copies are deleted, no longer
-  changes under the pointer, and the tooltips in the library and "who wrote this" wait as
-  long as every other one before they show.
-- Icons keep one size for each kind of place: 14 px in buttons, rows and fields, 12 px for
-  chevrons and beside small text, 16 px leading a header or a toast, and 24 px over an empty
-  list, with more room before its title. A menu's submenu arrow is 12 px like every chevron.
-- Dialogs, palettes and sheets come in three widths: 480 px for dialogs, 640 px for the
+  dialog's run choice) slides its lifted knob to what you pick in a short glide, the choices
+  beside it staying where they are, and snaps there with reduce motion on. One with more
+  choices than fit on a line, like new tabs run with many agents, wraps onto more rows in a
+  well with one row's round corners instead of one long oval.
+- Buttons, fields, segments, chips and badges are pills, and buttons come in four heights
+  (20, 24, 28 and 32 px): 28 in dialogs, popovers and forms, 24 in the sidebar, the pane's
+  header and chips, 32 on the pane's cards. Their labels are medium weight, 12 px, and 13 px
+  on the cards. A secondary button
+  is raised off the surface by a ring of light instead of a drawn border, a quiet button's
+  label lifts to the full text color under the pointer, and a danger button stays soft under
+  the pointer, a step deeper, instead of turning solid. Icon buttons are round, with a 12 px
+  icon that lights with their face, and the inbox's keeps that face when something new
+  arrives, its count beside the icon. The arrow stays the arrow over buttons, icon buttons,
+  switches, chips, badges, checkboxes and segmented choices, as over the system's own, and
+  over the ones drawn by hand too: the new tab dialog's run choice and "More agents", the
+  pane's path and account badge, the new output pill, the accent swatches and theme cards,
+  the usage meter, the workspace and inbox buttons in the sidebar, a race's lane chips,
+  getting started's header and its way back, "N more files" and the peek card. Pressing one
+  draws no flash of its own: what it does shows. A button or switch that can't be used now,
+  like "Nothing to clear" or "Clearing…" while undo's copies are deleted, is drawn at half
+  strength and doesn't change under the pointer, and the tooltips in the library and "who
+  wrote this" wait as long as every other one before they show.
+- Keys are in tooltips, menus and All keys, never drawn inside a button or a footer:
+  "Cancel", "Save", "Open a session" and the rest name the key that presses them when you
+  point at them, and so do the new tab dialog's race and worktree switches, its "More agents"
+  row and the pane's "Every session". Dialogs, the palettes, settings and the composer no
+  longer spell out keys along their foot. The composer's foot has a Send (or Queue) button
+  with `enter` in its tooltip and, on a pane wide enough, Close with `esc`. A palette's foot
+  keeps its count and the actions it has no other place for, like what `tab` flips the search
+  to and the library, which are plain buttons with their key in the tooltip, and the quick
+  switcher's "Needs you" count keeps `alt+u` in its tooltip. Where a key is still said in
+  place, beside a field ("shift+enter New line", the new tab dialog's "Jump here"), under an
+  empty quick switcher ("New tab") and as the workspaces list's numbers, it is quiet text with
+  the key a step brighter. Menus end their lines with their keys, and tooltips and All keys
+  draw them as small caps with no border, one per key (`⇧`, `⌘`, `T`), in the interface's own
+  type; All keys lists every one, now with the inbox's `s` and `r`, a race's `enter` and `k`,
+  and `left` and `right` between images.
+- Fields are 28 px pills on a plane of their own, set off by the same ring of light; a field
+  with the keys gets a one-pixel ring in the focus color, with no glow and nothing round it
+  moving. The keyboard's ring round buttons and switches hugs them, 2 px with no gap, and
+  round an icon button it hugs the round face. A switch is 28 by 16 px with a 12 px knob that
+  slides when you click and no longer stretches while you press, its track taking the accent
+  as it goes, and a checkbox is 16 px, its border firming while the pointer is anywhere on
+  its row. Menus and popovers have 8 px corners. A field that won't take what is in it (the
+  new tab dialog's folder and branch, an account's or a project set's name, a folder's
+  environment, a saved prompt or a watch) gets a one-pixel red ring in place of the focus
+  ring, instead of a red border. Quoted text in a question, a card's last lines and the list
+  of sessions to pick up sit in a recessed well with no drawn border.
+- Icons keep one size for each kind of place: 12 px in the two smaller buttons, icon
+  buttons and the filter and find fields, for chevrons and beside small text; 14 px in medium
+  buttons, rows and menus and leading a toast; 16 px in large buttons and leading a header; and 24 px
+  over an empty list, with more room before its title. A menu's submenu arrow is 12 px like
+  every chevron.
+- Dialogs, palettes and sheets come in three widths: 448 px for dialogs (384 px for a question
+  with two answers), 640 px for the
   palettes and the inbox, and 960 px for help, settings, the library, undo's timeline and
   "Who wrote this?". Status rings and the ring on a row you jumped to are a whole number of
   screen pixels thick, so they look the same all the way round at any scale.
-- The window dims less behind a dialog in dark themes, and behind the sidebar when it opens
-  over a narrow window and behind quick look, and only a little behind the palettes, help, the
-  inbox, the library, "Who wrote this?" and undo's timeline, so you still see your tabs. Menus,
-  popovers and dialogs cast shorter, softer shadows in dark themes.
-- Fewer status marks share the waiting color. In themes whose accent is the waiting color,
-  like kennel's own, the bar beside the open row and the ring on a row you jumped to are in the
-  text color, and the dot for a turn you haven't seen is in the working color. A running tab's
-  dot is gray instead of green, and a live session in the picker and the library says "Live"
-  in gray. Buttons, switches, checkboxes, focus rings and selections still use the theme's
-  accent.
-- Gruvbox Light's accent is Gruvbox's dark blue in place of its orange, so buttons, the bar
-  beside the open row, selections and the working spinner stand out on its cream background
-  and no longer look like the amber of a tab waiting on you.
+- A menu's highlighted line is a solid fill in the theme's accent, or red on a line that closes
+  or deletes, with its words, icon, key and arrow in the color drawn on that fill, as the
+  system's own menus are. Its lines are 24 px tall on a Mac and 28 px elsewhere, in 12 px text
+  with 4 px corners, and a menu is 224 px wide at least (176 px for a submenu), growing up to
+  480 px for a long line. The pointer stays an arrow over a menu, and a line shows no press.
+- Dialogs have 16 px round what they hold, a little less under their buttons. The palettes'
+  and sheets' top row is 44 px, and the palettes and the workspaces and accounts lists hang a
+  tenth of the way down the window. The workspaces list's foot says how many there are, and
+  the workspace on screen is in medium rather than semibold. In a sidebar too narrow for every
+  workspace's name, the button that stands in for them is a raised pill, as a pop-up button is.
+- The session picker and the library say they are looking for sessions, and the usage view
+  that it is reading token counts, with the spinner where an empty list's icon is and the
+  words in the same type and place, so nothing moves when the read finds nothing. The
+  picker's "Searching…" line keeps its words still when its spinner shows. The picker's preview has
+  small quiet buttons whose last word ends where the ages do, its "Where it stopped" and the
+  library's section labels are 12 px medium like the headings over every list, the library's
+  files and commands are 24 px lines, its usage bars have round ends, and a project's "N more"
+  line shows a "Show all" button beside the list.
+- Settings lie on the sidebar's color, with each run of settings in a section on a raised card
+  with 8 px corners and a short shadow under it, a line between its rows inset from both
+  sides. A row is 44 px at least, with 24 px between its words and its control. A section's
+  title is 13 px medium in a quieter tone, in line with the words on its cards. The section
+  list gives each section an icon, rests in the quieter tone, lifts a section to the full text
+  color under the pointer, and marks where you are by lifting that row, with no bar beside
+  it. Your agents, saved prompts, project sets and accounts are rows of their card, each name
+  over a line about it (the command it runs, how many tabs and the folder, what uses the
+  account), and "New tabs" on an account is a badge. The list of keys is a card of its own
+  whose lines light under the pointer, and an action waiting for its new key says so in an
+  accent badge. Theme cards, and the welcome's card for accounts found on a first run, are
+  raised the same way instead of drawn with a border. The version is in the interface's
+  figures, and the editor field's note about an unclosed quote is in the warning color.
+- Settings › Terminal's font is a pop-up button showing the font in use, since a computer can
+  have more monospace fonts than a row of choices holds. Its list opens as you press it, with
+  a check by the font in use, and scrolls once it is long; the pointer or `up` and `down`
+  light a line in the accent, as in a menu, and a click, `enter` or `space` uses it. `esc`,
+  `tab` or a press anywhere else on the sheet closes it.
+- A toast has 12 px corners and padding, and a one-line toast is 40 px tall. Its icon, its
+  action and its close button are centered on its first line, the action a small quiet button
+  and the close button round like every icon button, both hanging into the padding so neither
+  makes the toast taller. The close button sits inside the top right corner, keeping its place
+  while it is hidden, so showing it under the pointer moves nothing. A toast with more to say
+  sets its first sentence in medium over the rest, as a notification's title sits over its
+  text, and an error's "Copy" turns into a check and "Copied" instead of a dimmed button.
+- The inbox sets a new event's tab name in medium rather than bold, and a read event's name in
+  the quieter text color; the chosen row's age lifts with its words. While anything is new its
+  foot has a "Mark all read" button, with `r` in its tooltip.
+- A long tooltip, like a toast's whole text, wraps at 320 px instead of running across the
+  window, with its key on the first line.
+- Settings › Accounts lines its accounts' buttons up down the card: a row with no "Use for
+  new tabs" (the account new tabs run on, which says so in a badge) or no remove button keeps
+  their places empty. "Open a tab" is a raised button, and so is "Add account…", at the end
+  of the card beside what it adds. Account folders found on this computer are rows of their
+  own, each with "Add", and "Add all" when there is more than one. The form to add or rename
+  an account picks Claude, Codex or Both with a segmented choice, and its main button waits
+  at half strength until the name can be an account's: one no other account goes by and whose
+  folder no other uses (and a new one, when renaming), with what's in the way said under the
+  field as you type. Enter on a name that won't do rings the field in red and says why in red.
+- The account list of a workspace or folder marks the account in use with a check at the end
+  of its row instead of bolder words and "In use", sets each account's folders in mono, and
+  keeps "Add account…" and "Another account…" below a line, each with an icon, the second
+  saying it is set by variables. In a tab's account menu the line naming the account it is on
+  has a check and reads in full, no longer greyed out like a line that can't be used.
+- A race lane in the new tab dialog picks its agent with a raised pill carrying the agent's
+  mark and name, instead of a bordered box, and with more than two lanes each lane goes with a round
+  button beside its branch to remove it; with two, its place stays empty. In the compare view a lane's state
+  is a badge ("Done", "Running", "Failed"), why it failed has a line of its own, and the foot
+  says how many lanes there are and how many are still at work. A lane's files say what each
+  added and took out in the colors of the diff beside them, a diff Git can't show says so in the middle of the pane,
+  and the keep and remove questions put what they will do under their title. "Keep this one"
+  and "Remove N worktrees" stay at half strength, unchanged under the pointer, until they can
+  be used.
+- The mini window's rows are 40 px instead of 48, each with its status mark in the sidebar's
+  12 px slot, the tab's name in 12 px and what it waits on or does under it in 11 px, and the
+  header and the list share one plane with no line between them. With nothing to list it
+  says "All quiet" once, in the middle of the window, instead of in the header too. A waiting
+  tab's warm wash stays under the pointer's fill.
+- The peek card's screen lies on the terminal's own color across the whole card, and the line
+  under it says in words how to go to the tab ("Click or press enter to go to it", with the
+  peek key for the next while you hold it), with no keycaps and no line above it. A tab with
+  no screen to show says so on the same color.
+- All keys no longer spells out `enter` and `esc` in its header, its lines are 28 px like a
+  palette's rows, the mouse's lines read like the keys' lines, and the path to keys.json is in
+  mono.
+- The saved prompt and watch dialogs set their explanation under the title like every other
+  dialog, and "Stop watching" keeps to the left, apart from "Cancel" and "Save". The text a
+  watch waits for is typed in the interface font. In Settings › Agents a saved prompt's edit and delete buttons
+  sit side by side at the end of its line, and "No saved prompts" has a line of its own.
+- The window dims the same behind every dialog, palette and sheet, behind the sidebar when it
+  opens over a narrow window and behind quick look: more in dark themes, less in light ones.
+  Menus, popovers, dialogs, the palettes, tooltips, toasts and a dragged tab have no drawn
+  border any more: a one-pixel ring round their edge and short layered shadows lift
+  them off the window, as they do on cards and the pane preview while you drag a tab, in every
+  theme.
+- The interface is set in the system's own font, as native apps are: SF Pro on a Mac, Segoe
+  UI on Windows, and on Linux the desktop's own sans (Ubuntu Sans on Ubuntu, Adwaita Sans or
+  Cantarell on GNOME, Noto Sans on KDE, when it has a medium weight of its own), in place of
+  Funnel Sans, which stays for the "kennel" in the sidebar's header. Rows, menus, buttons,
+  tooltips and dialog text are 12 px instead of 13, button labels and segments are medium,
+  dialog titles and headings are medium 13 px instead of semibold 15 and 13, the welcome line
+  and the settings title 15 px instead of 20, and a palette's search text 13 px instead of 15.
+- Ages, counts, sizes, times and percentages are set in the interface font with figures of one
+  width, so they still hold still as they change: the memory figure in a tab's header and row,
+  how long a tab has worked or waited, a tab's share of its 5-hour window, the selection count,
+  the find bar's count of matches, the "lines up" badge on a scrolled terminal, an image
+  preview's size, a saved project's tab count and the settings' size readouts among them.
+  Keycaps and badges are in it too; mono is kept for paths, branches, ids, commands, code
+  with its line numbers, and a tab row's second line apart from its memory figure and timer.
+  A saved prompt, and the lines of a session shown in the picker and the library, read in the
+  interface font.
+- Icons are drawn with thinner lines, 1.5 px on their 24 px grid instead of 2, so they sit
+  beside 12 px text as the system's own symbols do.
+- A tab's row in the sidebar is one line, 32 px tall, with how long it has waited or worked and
+  the marks that need you soon, "Braked" among them, at its end. Settings › Tabs › "Show a
+  second line on tab rows" brings back its branch, folder, note, memory and the rest under the
+  name. The open tab's row, and the chosen line of every list, palette and the settings'
+  sections, is lifted out of its list by a one-pixel ring and a shade along its foot instead of
+  a bar beside it. Rows in palettes and sheets are 28 px with 12 px text, headings over them
+  24 px in 12 px medium, and sidebar rows sit 2 px apart with 12 px between groups. The pointer
+  stays an arrow over rows and a press no longer darkens them; on the sidebar a row under the
+  pointer shows its buttons, and brightens its second line, instead of filling. The jump field
+  in the sidebar's foot is a pill drawn like the field it opens and names its key in its
+  tooltip, and the line between the sidebar and the panes shows only under the pointer, and in
+  the accent while you drag it. In Tokyo Night Day,
+  Everforest Light and Solarized Light the text is a little darker, so the open tab's name
+  reads on its row.
+- The welcome is there in one frame instead of rising in three steps, and its recent sessions
+  sit on a raised card that, until there are some, says there are none yet in the same place.
+  "All keys" under its buttons is a quiet button that opens the key sheet, with its key in
+  its tooltip, in place of a row of keycaps, and the keycaps under the recent sessions are
+  gone: a recent row's tooltip has its whole title and the key that reopens it. A workspace
+  with no tabs while others have some shows the workspaces' icon, its name and how tabs get
+  there, without the mark and what kennel found on this computer. The card offering the
+  accounts found is raised like the recent sessions instead of outlined.
+- The getting started list and its tips sit on cards with 8 px corners. The list's keys are
+  quiet text at the end of each line, as a menu shows them, lit by a soft accent pill when
+  the mouse did what one does, and its header is 12 px medium, brightening under the pointer.
+  A tip's second line is one sentence with its key a step brighter, in place of a keycap.
+- Fewer status marks share the waiting color. In themes whose accent is the waiting color, like
+  kennel's own, the ring on a row you jumped to is in the text color, and the dot for a turn
+  you haven't seen is in the working color. A running tab's dot is gray instead of green, and a
+  live session in the picker and the library says "Live" in gray. Buttons, switches,
+  checkboxes, focus rings and selections still use the theme's accent.
+- Gruvbox Light's accent is Gruvbox's dark blue in place of its orange, so buttons,
+  selections and the working spinner stand out on its cream background and no longer look
+  like the amber of a tab waiting on you.
 - The working spinner is twelve spokes that fade behind the leading one and step round like
   the system's own, in place of an arc that seemed to stutter. It redraws as often as before.
 - Text that wraps, like a setting's description, a toast's second sentence and the line under
   a dialog's title, has more room between its lines. The new tab dialog's folders are set in
   the same mono size as every other path.
 - Dragging the empty part of the sidebar's header, or the "kennel" in it, moves the window,
-  as a title bar does, and a double click there does what one on a title bar does. While
-  another app is in front, that name and the header's buttons turn gray.
+  as a title bar does, and a double click there does what one on a title bar does. The window
+  moves once the pointer does, so a click there is only a click. While another app is in
+  front, that name and the header's buttons turn gray.
 - The window opens where you left it, on the display it was on, and full screen or maximized
   again if it was. When that display is unplugged, or too little of the window would be on
   it to drag, it opens in the middle of the main display; on X11, where several monitors
@@ -743,7 +917,9 @@ The first release. Everything below is new.
 - On a Mac the window has one 40 px bar in the theme's colors: the traffic lights sit in the
   sidebar's header, in place of the "kennel" there, instead of in a separate strip in the
   system's light or dark above it. With the sidebar hidden, the pane's header makes room for
-  them and moves the window too.
+  them and moves the window too. kennel moves the window itself from that bar's empty parts,
+  so a click on a tab row or a button near the top of the window goes straight to it, never
+  held to see whether it is a double click and never taken for the start of a drag.
 - On a Mac the menu bar has File, View and Help menus too, and find in Edit and bring all to
   front in Window. File lists open session, the library and close window; View quick
   switch, the inbox, the timeline, split and zoom pane and the interface size; Window the
@@ -764,6 +940,13 @@ The first release. Everything below is new.
 - On Windows 11 the window's one-pixel edge takes the theme's border color instead of the
   system's gray or accent, and the title bar's text turns gray while another window is in
   front, as the system's own do.
+- The panes sit on a rounded island, 6 px clear of the window's edges and of the sidebar,
+  which lies flat on the chrome beside it, in every theme. The line under the pane's header
+  and the one between the sidebar and the pane are gone: the gap between them is where you
+  drag to resize the sidebar, and shows a line only under the pointer. The gap above the
+  island moves the window, as the headers do.
+- The pane's header sets the tab's name at 12 px in medium weight and its path and memory in
+  the interface's own type instead of monospace, and its buttons sit closer together.
 - Where the desktop leaves the window's frame to kennel, as GNOME on Wayland does, kennel
   draws one: a short, soft shadow and a one-pixel edge, with every edge and corner resizing the window
   and none while it is maximized or tiled. Its window buttons are round, follow the desktop's
@@ -779,11 +962,11 @@ The first release. Everything below is new.
 - On a Mac, and wherever kennel draws the title bar, a click on a tab's "Queued" or
   "Continue at" mark in its header no longer starts dragging the window instead.
 - The open tab's name keeps its weight, so it no longer shifts as you move between tabs, and
-  its sleep and close buttons show only under the pointer, over the end of its name, like
-  every other row's. The picked section in settings keeps its weight too. Everything on a
-  row's second line is one size, so it lines up along one baseline, and how long a tab has
-  waited on you is an amber pill. While another app is in front, the bar beside the open row
-  and the edge of picked rows turn gray.
+  its sleep and close buttons show only under the pointer, in the room the end of its row keeps
+  for them, like every other row's. The picked section in settings keeps its weight too.
+  Everything on a row's second line is one size, so it lines up along one baseline, and how
+  long a tab has waited on you is an amber pill. While another app is in front, the edge of
+  picked rows turns gray.
 - The pane header's more menu hangs from its button, right edges lined up and just below it,
   wherever on the button you click. Menus from a right click still open at the pointer.
 - While another app is in front, the open tab's name in the pane header turns gray too.
@@ -799,10 +982,13 @@ The first release. Everything below is new.
   hovering a toast with an action shows its whole text. Mistakes in keys.json fit the two:
   every warning in one, then the first error, counting any others.
 - Tooltips are a small raised surface with an edge, like a menu, instead of a near-white block
-  in dark themes. Menus show each line's key as plain gray text at its right end, without a
-  box, in the line's own color while it is lit. An empty list's title is a little bolder, and
+  in dark themes, their words in the text color, starting below the pointer's arrow instead of
+  under it. They wait 800 ms before they show, then open at once on the next control you point
+  at while one is up or for 400 ms after it went, so running the pointer along a row of buttons
+  reads each in turn. Menus show each line's key as plain gray text at its right end, without
+  a box, in the line's own color while it is lit. An empty list's title is a little bolder, and
   its line wraps at a readable width; a palette's empty state has room for three lines.
-- Settings, All keys, the inbox and undo's timeline start with the same 48 px header: an
+- Settings, All keys, the inbox and undo's timeline start with the same 44 px header: an
   icon, then the title in one size. The settings title is smaller than before, and the keys
   sheet has an icon.
 - On Windows, a dialog's main button comes first in its footer, before Cancel, as in
@@ -814,10 +1000,25 @@ The first release. Everything below is new.
   of 2 px short.
 - Undo's timeline reads as a time axis: a thin line runs down the copies with a dot for each,
   the one you picked in the color of the open tab's bar, and a ring for a copy kept before a
-  restore, in place of the undo icon. Times and counts are in mono, and what changed since a
-  copy is signed like a diff ("3 changed +1 new −2 deleted"), new files in green and deleted
-  ones in red, cut off with an ellipsis when they don't fit. The picked copy no longer lights
-  up under the pointer, since clicking it does nothing.
+  restore, in place of the undo icon. Each copy is two lines: what was about to happen, with
+  its time at the right, then what changed since, signed like a diff ("3 changed +1 new −2
+  deleted"), new files in green and deleted ones in red, cut off with an ellipsis when they
+  don't fit. Times and counts have figures of one width. The picked copy, and every copy while
+  a restore's preview is up, doesn't light up under the pointer, since clicking it does nothing.
+- Undo's timeline fills the same frame as settings and the library, so reading the copies,
+  a copy's files, a preview and an empty folder are all one size. The files that differ now
+  are grouped under "Deleted since" (in red), "Changed since" and "New since" (in green),
+  each with its count, instead of a badge on every line, and a new file's box is at half strength
+  until "Also remove files that are new since" is ticked. "Copy as Markdown" is a quiet button
+  beside the copy's name, "Undo this turn…" sits beside the restore button, and with nothing
+  to put back the restore button stays at half strength instead of going away. A branch or
+  stash entry lost since a copy has a branch mark and a smaller "Bring back", and what a copy
+  didn't keep an info mark. Reading the copies and comparing with the folder show a spinner;
+  while a restore runs, the footer says "Putting the files back…" with Back and the restore
+  button at half strength; and a preview that couldn't be worked out says why in the middle of
+  the sheet. A preview's line gives a file's new name, or why it is left as it is, after its
+  path in a quieter tone, and its headings of what goes are in red. The folder in the header
+  is in the interface's type, as in the pane's header.
 - While you drag the window's edge, the open tab's text follows at once and its program hears a
   new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
   when you go to them.
@@ -952,7 +1153,8 @@ The first release. Everything below is new.
   `ctrl+f6` (`cmd+f6` on a Mac) takes the keys from the terminal to the window's buttons and
   back. Settings goes down the page control by control, with `down` from its search field
   to the themes. A solid focus ring, tested for contrast on every theme, shows where the
-  keys are once you use the keyboard.
+  keys are once you use the keyboard, only while kennel's window is in front: behind another
+  app the keys stay where they were with no ring or lit field showing it.
 - Buttons, switches and choices have names and roles for screen readers, not yet tried with
   one.
 - A tab whose program crashed says "Exited with code N" in the sidebar's tooltip and the
@@ -1058,8 +1260,8 @@ The first release. Everything below is new.
   same height in the window, and settings, the library and who wrote this are the same
   height, so moving from one to another no longer shifts the top edge.
 - The library's sessions and a race's lanes, files and worktrees to remove light up under
-  the pointer as the picker's and undo's rows do, and a race's selected row has the bar
-  beside it that every other list draws.
+  the pointer as the picker's and undo's rows do, and a race's selected row is lifted out of
+  its list as every other list's is.
 - The small buttons in the sidebar's header, the recent sessions card and the library share
   one size and fill: the library's "Continued from" and "Continued in" links are as tall as
   the others, and its folder chip's edge firms under the pointer as every chip's does.

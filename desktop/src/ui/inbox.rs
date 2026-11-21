@@ -5,16 +5,16 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    Named, TOOLTIP_DELAY, accent_bar, action_hint, action_tooltip, divider, empty_state, hint,
-    icon, icon_button_tinted, ringed, section_label, sheet_header, tooltip,
+    Named, action_tooltip, divider, empty_state, icon, icon_button_tinted, lift, quiet_action,
+    ringed, section_label, sheet_header, tooltip, tooltip_delay,
 };
 use super::marks::{self, Shape};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty, palette_footer_with};
 use super::sidebar::DEFAULT_WIDTH;
 use super::style::px;
 use super::style::{H_ICON_BUTTON, H_LIST_ROW, H_SECTION, INSET_X, R_SM, S2, S4, S8};
-use super::style::{ICON, ICON_SM, S6, Type, TypeExt};
-use super::theme::{self, MONO_11, Tokens};
+use super::style::{ICON_SM, S6, Type, TypeExt, small_width};
+use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{MarkAllRead, ShowInbox};
 use crate::attention::{Event, What, ago};
@@ -26,11 +26,16 @@ const ROW: f32 = H_LIST_ROW;
 const MAX_ROWS: f32 = 10.;
 // The age column at a row's right end, wide enough for "1h 5m".
 const AGE: f32 = 48.;
-// The palettes' footer height (overlay.rs).
 // The sidebar's header fits the new count, up to "99+", from its default
 // width on; narrower, a dot on the icon says there is news.
 const COUNT_FROM: f32 = DEFAULT_WIDTH;
 const INBOX_ICON: &str = "icons/inbox.svg";
+// The dot on the icon that says there is news when the number has no room,
+// in from the button's top right corner, clear of the tray's outline.
+const DOT: f32 = S6;
+const DOT_INSET: f32 = 3.;
+// The key that marks everything read while the inbox is open (actions.rs).
+const READ_KEY: &str = "r";
 
 // alt+i: every finish, question, failure and exit across tabs, unread
 // first, each newest first. Kept in memory only (attention.rs).
@@ -276,30 +281,28 @@ impl Workspace {
             )
         };
         let tally = tally(unread, total, &t);
-        let hints = (total > 0)
-            .then(|| hint("enter", "Go to tab", &t))
-            .into_iter()
-            .chain((total > 0).then(|| hint("s", "Snooze", &t)))
-            .chain(
-                (total > 0)
-                    .then(|| action_hint("copy-receipt", "Copy as Markdown", &t))
-                    .flatten(),
-            )
-            .chain((unread > 0).then(|| hint("r", "Mark all read", &t)))
-            .chain([hint("esc", "Close", &t)])
-            .map(IntoElement::into_any_element);
+        // The one action the rows don't offer, there only while it would
+        // do something; its key is in its tooltip.
+        let read = (unread > 0).then(|| {
+            quiet_action("inbox-read", "Mark all read", Some(READ_KEY.into()), &t)
+                .on_click(
+                    cx.listener(|this, _, window, cx| this.mark_all_read(&MarkAllRead, window, cx)),
+                )
+                .into_any_element()
+        });
         div()
             .flex()
             .flex_col()
             .min_h_0()
             .child(header)
             .child(body)
-            .child(palette_footer_with(tally, hints, &t))
+            .child(palette_footer_with(tally, read, &t))
             .into_any_element()
     }
 
-    // The kind's glyph, the tab's name (in 600 while unread) and what
-    // happened, and how long ago, with the time of day in a tooltip.
+    // The kind's glyph, the tab's name and what happened, and how long ago,
+    // with the time of day in a tooltip. Unread rows have their name in
+    // medium and full color; read ones step back to the quieter tones.
     fn inbox_row(
         &self,
         ix: usize,
@@ -313,23 +316,21 @@ impl Workspace {
             .by_id(event.tab)
             .map(|tab| tab.name())
             .unwrap_or_default();
-        let weight = if event.read {
-            FontWeight::NORMAL
+        let (weight, named, said) = if event.read {
+            (FontWeight::NORMAL, t.text_secondary, t.text_muted)
         } else {
-            FontWeight::SEMIBOLD
+            (FontWeight::MEDIUM, t.text_primary, t.text_secondary)
         };
-        let said = if event.read {
-            t.text_muted
-        } else {
+        // The chosen row's age lifts with it, as its words do.
+        let aged = if selected {
             t.text_secondary
+        } else {
+            t.text_muted
         };
         let label = event.label() + &self.snooze_note(event.tab).unwrap_or_default();
         let age = ago(now.saturating_duration_since(event.at));
         let at = format!("At {}", clock(event.wall, wall_now));
         let serial = event.serial;
-        // The row under the pointer is the selected one, so a press deepens
-        // the selected fill, as in the other palettes.
-        let pressed = t.selected_hover;
         div()
             .id(("inbox", ix))
             .option(selected)
@@ -342,9 +343,7 @@ impl Workspace {
             .h(px(ROW))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .cursor_pointer()
-            .when(selected, |el| el.bg(t.selected).child(accent_bar(ROW, t)))
-            .active(move |s| s.bg(pressed))
+            .when(selected, |el| lift(el, t))
             .child(
                 div()
                     .flex()
@@ -366,7 +365,7 @@ impl Workspace {
                             .truncate()
                             .typ(Type::Body)
                             .font_weight(weight)
-                            .text_color(t.text_primary)
+                            .text_color(named)
                             .child(name),
                     )
                     // What a waiting agent asks can be long; the name
@@ -387,10 +386,10 @@ impl Workspace {
                     .flex_none()
                     .justify_end()
                     .w(px(AGE))
-                    .typ(Type::Mono)
-                    .text_color(t.text_muted)
+                    .typ(Type::Caption)
+                    .text_color(aged)
                     .tooltip(tooltip(at, None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .child(age),
             )
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
@@ -436,39 +435,37 @@ impl Workspace {
         if unread == 0 {
             return icon_button_tinted("sidebar-inbox", INBOX_ICON, "Inbox", rest, t)
                 .tooltip(action_tooltip("Inbox", "inbox"))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(open)
                 .into_any_element();
         }
         let what = format!("{unread} new in the inbox");
         if self.sidebar.width < COUNT_FROM {
-            // At the face's top right corner, clear of the tray's outline.
             let dot = div()
                 .absolute()
-                .top(px(3.))
-                .right(px(3.))
-                .size(px(6.))
+                .top(px(DOT_INSET))
+                .right(px(DOT_INSET))
+                .size(px(DOT))
                 .rounded_full()
                 .bg(t.accent);
             return icon_button_tinted("sidebar-inbox", INBOX_ICON, &what, rest, t)
                 .relative()
                 .child(dot)
                 .tooltip(action_tooltip(what, "inbox"))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(open)
                 .into_any_element();
         }
         let count = unread_label(unread);
-        let (hover, pressed) = (t.hover, t.pressed);
+        let (hover, lit) = (t.track, t.text_primary);
         ringed(div().id("sidebar-inbox"), Role::Button, what.clone(), t)
-            .rounded(px(R_SM + S2))
+            .rounded_full()
             .flex()
             .flex_none()
             .p(px(S2))
-            .cursor_pointer()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .tooltip(action_tooltip(what, "inbox"))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(open)
             .group("sidebar-inbox")
             .child(
@@ -478,13 +475,16 @@ impl Workspace {
                     .items_center()
                     .gap(px(S4))
                     .h(px(H_ICON_BUTTON))
-                    .px(px(5.))
-                    .rounded(px(R_SM))
+                    .pl(px(COUNT_INSET))
+                    .pr(px(S8))
+                    .rounded_full()
                     .text_color(t.accent_text)
                     .group_hover("sidebar-inbox", move |s| s.bg(hover))
-                    .group_active("sidebar-inbox", move |s| s.bg(pressed))
-                    .child(icon(INBOX_ICON, ICON, t.accent_text))
-                    .child(div().typ(Type::MonoSmall).child(count)),
+                    .child(
+                        icon(INBOX_ICON, ICON_SM, t.accent_text)
+                            .group_hover("sidebar-inbox", move |s| s.text_color(lit)),
+                    )
+                    .child(div().typ(Type::Caption).child(count)),
             )
             .into_any_element()
     }
@@ -502,9 +502,12 @@ pub(super) fn inbox_button_width(unread: usize, sidebar_width: f32) -> f32 {
     if unread == 0 || sidebar_width < COUNT_FROM {
         return H_ICON_BUTTON + S4;
     }
-    let digits = unread_label(unread).len() as f32;
-    2. * S2 + 2. * 5. + ICON + S4 + MONO_11 * digits
+    2. * S2 + COUNT_INSET + ICON_SM + S4 + small_width(&unread_label(unread)) + S8
 }
+
+// The icon's inset from the left of the face with a count, the same as in
+// the round button without one, so the icon stays put when an item arrives.
+const COUNT_INSET: f32 = (H_ICON_BUTTON - ICON_SM) / 2.;
 
 // The inbox with nothing in it: what will be, and the key that goes to the
 // tab that needs you.
@@ -515,7 +518,7 @@ pub(super) fn empty_line() -> String {
     )
 }
 
-// "3 new · 12 earlier", with the digits in mono like the picker's count
+// "3 new · 12 earlier", with the digits one width like the picker's count
 // (ux-spec PA3); the footer is the only place the inbox says how many.
 fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
     let count = |n: usize, word: &'static str| {
@@ -523,7 +526,7 @@ fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
             .flex()
             .items_baseline()
             .gap(px(S4))
-            .child(div().typ(Type::Mono).child(n.to_string()))
+            .child(div().tabular_nums().child(n.to_string()))
             .child(word)
             .into_any_element()
     };
@@ -578,9 +581,9 @@ mod tests {
     fn the_inbox_button_is_wider_only_while_it_shows_a_number() {
         assert_eq!(inbox_button_width(0, COUNT_FROM), 28.);
         assert_eq!(inbox_button_width(5, COUNT_FROM - 1.), 28.);
-        // 2 + 5 + 14 + 4 + the digits + 5 + 2.
-        assert!((inbox_button_width(5, COUNT_FROM) - 38.6).abs() < 0.01);
-        assert!((inbox_button_width(140, COUNT_FROM) - 51.8).abs() < 0.01);
+        // 2 + 6 + 12 + 4 + the figures (7.2 each, 99+ past 99) + 8 + 2.
+        assert!((inbox_button_width(5, COUNT_FROM) - 41.2).abs() < 0.01);
+        assert!((inbox_button_width(140, COUNT_FROM) - 55.6).abs() < 0.01);
     }
 
     fn event(serial: u64) -> Event {
@@ -632,6 +635,30 @@ mod tests {
             [Line::Heading("New"), Line::Event(0), Line::Event(1)]
         );
         assert_eq!(lines(0, 1), [Line::Heading("Earlier"), Line::Event(0)]);
+    }
+
+    // "Mark all read" is in the footer only while something is new, and
+    // pressing it leaves nothing new.
+    #[test]
+    fn mark_all_read_shows_only_while_something_is_new() {
+        use crate::ui::headless::Headless;
+        let mut h = Headless::new();
+        h.bring_front();
+        h.steps("inbox");
+        let stops = h.round("tab", 40);
+        assert!(
+            !stops.iter().any(|s| s == "control:Mark all read"),
+            "{stops:?}"
+        );
+        h.steps("esc");
+        h.window.update(|this, _, _| {
+            let (at, wall) = (Instant::now(), SystemTime::now());
+            this.attention.record(7, What::Finished, false, at, wall);
+        });
+        h.steps("inbox");
+        h.tab_to("control:Mark all read");
+        h.press("enter");
+        assert_eq!(h.read(|this, _, _| this.attention.unread()), 0);
     }
 
     #[test]

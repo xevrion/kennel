@@ -6,10 +6,11 @@ use kennel::folders::{self, env_text, parse_env};
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, bare_input, dialog_description, dialog_title, input_frame, key_button, keycap, start,
+    Kind, bare_input, dialog_description, dialog_title, input_frame, input_frame_failed,
+    key_button, keycap, start,
 };
 use super::style::px;
-use super::style::{H_INPUT_INNER, S2, S4, S6, S8, S16, S20, S24, Type, TypeExt};
+use super::style::{H_INPUT_INNER, R_AREA, S2, S4, S6, S8, S12, S16, Type, TypeExt};
 use super::theme::{self, Tokens, mono};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::ENV;
@@ -263,7 +264,7 @@ impl Workspace {
             }
             Ok(env) => {
                 let target = form.target.clone();
-                // Back in its place, so it fades out like any dialog. A
+                // Back in its place, so it closes as esc would close it. A
                 // question about the tabs' accounts may follow, and "Keep
                 // it" there brings the dialog back as you left it.
                 self.overlay = Some(Overlay::Env(form));
@@ -313,7 +314,7 @@ impl Workspace {
                 )
             };
         let fields = form.fields.iter().zip(FIELDS).enumerate().map(field);
-        let mut column = div().mt(px(S20)).flex().flex_col();
+        let mut column = div().mt(px(S16)).flex().flex_col();
         for (i, field) in fields.enumerate() {
             column = column.child(field.when(i > 0, |el| el.mt(px(S16))));
         }
@@ -367,11 +368,11 @@ impl Workspace {
         // The input frame, grown to hold lines. The textarea keeps a 10 px
         // inset of its own inside it, which makes the 10 and 12 around the
         // text.
-        let field = input_frame(&t, focused && !failed)
+        let field = input_frame_failed(&t, focused, failed)
             .h_auto()
+            .rounded(px(R_AREA))
             .px(px(S2))
             .py(px(0.))
-            .when(failed, |el| el.border_color(t.danger))
             .typ(Type::Mono)
             .child(
                 Textarea::new(&form.input)
@@ -379,7 +380,7 @@ impl Workspace {
                     .appearance(false)
                     .px_0()
                     .py_0()
-                    .text_size(px(12.)),
+                    .typ(Type::Mono),
             );
         // The name the account goes by on the folder's tabs, which matters
         // only once the variables point claude or codex elsewhere.
@@ -406,7 +407,7 @@ impl Workspace {
             .key_context(ENV)
             .child(
                 dialog_body(format!("Environment for {name}"), Some(about), &t)
-                    .child(div().mt(px(S20)).child(field))
+                    .child(div().mt(px(S16)).child(field))
                     .children(form.error.clone().map(|err| field_error(err, &t)))
                     .child(account)
                     .child(
@@ -439,8 +440,9 @@ impl Workspace {
     }
 }
 
-// The anatomy every dialog shares: 20 px around, the title, an optional
-// line under it, then the body and a footer the caller adds.
+// The anatomy every dialog shares: 16 px around (12 under the footer's
+// buttons), the title, an optional line under it, then the body and a
+// footer the caller adds.
 pub(super) fn dialog_body(
     title: impl Into<SharedString>,
     description: Option<&'static str>,
@@ -449,7 +451,9 @@ pub(super) fn dialog_body(
     div()
         .flex()
         .flex_col()
-        .p(px(S20))
+        .px(px(S16))
+        .pt(px(S16))
+        .pb(px(S12))
         .child(dialog_title(title))
         .children(description.map(|text| dialog_description(text, t)))
 }
@@ -474,11 +478,12 @@ pub(super) fn field_error(text: impl Into<SharedString>, t: &Tokens) -> Div {
         .child(text)
 }
 
-// The buttons, bottom right. Callers add them with the main one last; where
-// the system puts it first (platform::window::PRIMARY_FIRST), the row runs
-// the other way, still packed to the right.
+// The buttons, bottom right, with no keys beside them: a button's key is in
+// its tooltip. Callers add them with the main one last; where the system
+// puts it first (platform::window::PRIMARY_FIRST), the row runs the other
+// way, still packed to the right.
 pub(super) fn dialog_footer() -> Div {
-    let row = div().mt(px(S24)).flex().gap(px(S8));
+    let row = div().mt(px(S16)).flex().gap(px(S8));
     if platform::window::PRIMARY_FIRST {
         row.flex_row_reverse().justify_start()
     } else {

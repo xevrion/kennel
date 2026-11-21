@@ -6,11 +6,11 @@ use gpui_kit::*;
 use kennel::paths::tilde;
 
 use super::controls::{
-    accent_bar, chord, empty_state, filter_field, hint, keycap, quoted, section_label,
-    sheet_header, sheet_header_noted,
+    chord, empty_state, filter_field, keycap, lift, quoted, section_label, sheet_header,
+    sheet_header_noted,
 };
 use super::style::px;
-use super::style::{H_MENU_ITEM, INSET_X, R_SM, S2, S4, S6, S12, S16, S32, Type, TypeExt};
+use super::style::{H_LIST_ROW, INSET_X, R_SM, S2, S4, S6, S12, S16, S32, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::toasts;
 use super::workspace::Workspace;
@@ -22,6 +22,9 @@ const ICON_KEYS: &str = "icons/keyboard.svg";
 
 // What a line shows, muted, for a key keys.json took away.
 const NO_KEY: &str = "No key";
+
+// After the title, where there is room for it.
+const NOTE: &str = "Everything kennel does from the keyboard";
 
 // A line's keys, by the ids in keys.rs, so a key changed in keys.json shows
 // here too.
@@ -154,8 +157,20 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 42] = [
+const TABS: [Line; 47] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
+    // The dialog's field and run choice no longer spell these out over
+    // themselves, so they are here.
+    Line::new(
+        "There, recent folders and sets, or the rest of a path",
+        Keys::Fixed(&["tab"]),
+        TEXT,
+    ),
+    Line::new(
+        "There, what the tab runs",
+        Keys::Fixed(&["up", "down"]),
+        TEXT,
+    ),
     Line::new(
         "New tab in a Git worktree",
         Keys::Then("new-tab", "toggle-worktree"),
@@ -168,6 +183,11 @@ const TABS: [Line; 42] = [
     ),
     // No key on Windows unless keys.json gives it one.
     Line::keyed("Compare a race's lanes", Keys::Main(&["compare-race"])),
+    Line::new(
+        "In a race: a lane's files, keep its work",
+        Keys::Fixed(&["enter", "k"]),
+        TEXT,
+    ),
     Line::new(
         "New tab that starts on a task",
         Keys::Then("new-tab", "focus-task"),
@@ -182,6 +202,12 @@ const TABS: [Line; 42] = [
         "Send a message when the agent is free",
         Keys::Main(&["queue-message"]),
         RUNS,
+    ),
+    // The composer's foot no longer spells these out, so they are here.
+    Line::new(
+        "There, send or queue it, and a new line",
+        Keys::Fixed(&["enter", "shift+enter"]),
+        TEXT,
     ),
     Line::on_tab(
         "Continue the session in another agent or account",
@@ -273,6 +299,11 @@ const TABS: [Line; 42] = [
         "Inbox: what finished, asked or exited",
         Keys::Main(&["inbox"]),
         RUNS,
+    ),
+    Line::new(
+        "In the inbox: snooze the tab, mark all read",
+        Keys::Fixed(&["s", "r"]),
+        TEXT,
     ),
     Line::new(
         "Inbox and timeline: copy what the turn did as Markdown",
@@ -382,7 +413,7 @@ const PANES: [Line; 7] = [
     ),
 ];
 
-const VIEW: [Line; 21] = [
+const VIEW: [Line; 22] = [
     Line::new(
         "Show or hide the sidebar",
         Keys::Main(&["toggle-sidebar"]),
@@ -399,6 +430,7 @@ const VIEW: [Line; 21] = [
         Keys::Main(&["show-images"]),
         RUNS,
     ),
+    Line::new("Between the images", Keys::Fixed(&["left", "right"]), TEXT),
     Line::new(
         "Hide or show sleeping tabs",
         Keys::Main(&["hide-sleeping"]),
@@ -546,8 +578,8 @@ fn console_tip(system: platform::System) -> Option<&'static str> {
 
 // Below this window width the two columns stack and the sheet scrolls.
 const TWO_COLUMNS: f32 = 760.;
-// A line is a menu item's height, so a key sheet line and a menu line match.
-const ROW: f32 = H_MENU_ITEM;
+// A line is a palette row's height, so the sheet reads like the other lists.
+const ROW: f32 = H_LIST_ROW;
 // The share of a line its keys may take before they wrap.
 const KEYS_MAX: f32 = 0.6;
 // The fade over the bottom of the sheet, hinting at more below when the
@@ -654,33 +686,18 @@ impl Workspace {
         let field = filter_field(&filter, "Filter keys", focused, &t)
             .flex_none()
             .w(px(FILTER_WIDTH));
-        // One meaning per key: esc clears a filter before it closes, and
-        // enter shows only while there is a line for it to run. Hidden, it
-        // keeps its width, so the field never shifts under your typing.
-        let esc = if query.is_empty() { "Close" } else { "Clear" };
         // The sheet's own padding is S12; the header reaches past it to the
-        // sheet's edges so it starts where every other sheet's does.
-        // Beside the filter in a narrow window the note would only show cut
-        // off; the title says enough there.
+        // sheet's edges so it starts where every other sheet's does. enter
+        // and esc mean what they do in every palette (enter runs the line
+        // you are on, esc clears the filter, then closes), so the header
+        // spells out neither. Beside the filter in a narrow window the note
+        // would only show cut off; the title says enough there.
         let header = if wide {
-            sheet_header_noted(
-                ICON_KEYS,
-                "All keys",
-                "Everything kennel does from the keyboard",
-                &t,
-            )
+            sheet_header_noted(ICON_KEYS, "All keys", NOTE, &t)
         } else {
             sheet_header(ICON_KEYS, "All keys", &t).child(div().flex_1())
         };
-        let title = header.mx(px(-S12)).pr(px(S16)).child(field).child(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(S16))
-                .child(hint("enter", "Run", &t).when(selected.is_none(), |el| el.opacity(0.)))
-                .child(hint("esc", esc, &t)),
-        );
+        let title = header.mx(px(-S12)).pr(px(S16)).child(field);
         let groups: Vec<Option<Div>> = GROUPS
             .iter()
             .enumerate()
@@ -791,7 +808,7 @@ impl Workspace {
                 ))
                 .into_any_element()
         };
-        let surface = t.bg_elevated;
+        let surface = t.overlay;
         // Side by side the sheet keeps 20 px under it, the fade's 16 and
         // these 4; stacked, the list runs to the surface's edge.
         div()
@@ -887,13 +904,9 @@ impl Workspace {
                 .into_any_element();
         }
         // Like a menu, the pointer moves the arrow keys' line, so only one
-        // line is ever lit and enter runs the one you see; a press deepens
-        // it.
-        let pressed = t.selected_hover;
+        // line is ever lit and enter runs the one you see.
         el.id(("key-line", at.0 * 100 + at.1))
-            .cursor_pointer()
-            .when(lit, |el| el.bg(t.selected).child(accent_bar(ROW, t)))
-            .active(move |s| s.bg(pressed))
+            .when(lit, |el| lift(el, t))
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
                 let query = this.help_query(cx);
                 let Some(index) = this.help_tryable(cx).iter().position(|&a| a == at) else {
@@ -926,7 +939,12 @@ impl Workspace {
             .typ(Type::Small)
             .text_color(t.text_muted)
             .child("Keys are yours to change, in Settings › Keys or in")
-            .child(div().text_color(t.text_secondary).child(file))
+            .child(
+                div()
+                    .typ(Type::Mono)
+                    .text_color(t.text_secondary)
+                    .child(file),
+            )
     }
 
     // Reads keys.json again if it changed, and says what it did: which
@@ -1003,21 +1021,23 @@ fn column(wide: bool) -> Div {
     }
 }
 
+// What the mouse does, a line each like the keys' lines, in their words'
+// tone. They wrap where the column is narrow, and the line grows with them.
 fn mouse_lines(lines: Vec<String>, t: &Tokens) -> Div {
     div()
         .flex()
         .flex_col()
         .child(section_label("Mouse", t))
-        .child(
+        .children(lines.into_iter().map(|line| {
             div()
                 .flex()
-                .flex_col()
-                .gap(px(S2))
+                .items_center()
+                .min_h(px(ROW))
                 .px(px(INSET_X))
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .children(lines),
-        )
+                .typ(Type::Body)
+                .text_color(t.text_secondary)
+                .child(line)
+        }))
 }
 
 // The filter's words, lowercase. A plus between keys reads as a space, so
@@ -1108,6 +1128,7 @@ mod tests {
         assert_eq!(
             found("folder"),
             [
+                "There, recent folders and sets, or the rest of a path",
                 "Open the tab's folder in your editor",
                 "Go to a tab or folder by name",
                 "New folder"
@@ -1115,7 +1136,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 74);
+        assert_eq!(found("  ").len(), 80);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
         assert_eq!(found("stuck"), ["Reset a terminal a program left stuck"]);
@@ -1130,17 +1151,27 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 76] = [
+        let before: [(&str, &[&str]); 82] = [
             ("New tab", &["alt+n"]),
+            (
+                "There, recent folders and sets, or the rest of a path",
+                &["tab"],
+            ),
+            ("There, what the tab runs", &["up", "down"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             (
                 "Race one task across agents, each in its own worktree",
                 &["alt+n then alt+r"],
             ),
             ("Compare a race's lanes", &["alt+shift+r"]),
+            ("In a race: a lane's files, keep its work", &["enter", "k"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
             ("New tab running another agent", &["alt+n then alt+m"]),
             ("Send a message when the agent is free", &["alt+a"]),
+            (
+                "There, send or queue it, and a new line",
+                &["enter", "shift+enter"],
+            ),
             (
                 "Continue the session in another agent or account",
                 &["alt+shift+n"],
@@ -1189,6 +1220,7 @@ mod tests {
             ("Go to a tab or folder by name", &["ctrl+shift+k"]),
             ("Go to the tab that needs you", &["alt+u"]),
             ("Inbox: what finished, asked or exited", &["alt+i"]),
+            ("In the inbox: snooze the tab, mark all read", &["s", "r"]),
             (
                 "Inbox and timeline: copy what the turn did as Markdown",
                 &["m"],
@@ -1253,6 +1285,7 @@ mod tests {
             ("Full screen", &["alt+shift+enter"]),
             ("Show or hide the mini window", &["alt+shift+m"]),
             ("Look at the tab's images", &["alt+shift+i"]),
+            ("Between the images", &["left", "right"]),
             ("Hide or show sleeping tabs", &["alt+shift+h"]),
             (
                 "Plan usage: Claude and Codex limits, each tab's share, memory",

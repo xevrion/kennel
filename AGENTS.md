@@ -331,8 +331,11 @@ tests:
   (`KENNEL_TIMELINE_BENCH=FOLDER`) edits files and takes 60 copies to time the
   timeline; only ever on a throwaway copy.
 - The KENNEL_DEMO steps `keep-copy`, `timeline`, `timeline-down`,
-  `timeline-pick=PATH`, `timeline-remove` and `timeline-enter` drive the
-  timeline for screenshots, with a stand-in agent that does the damage.
+  `timeline-pick=PATH`, `timeline-remove`, `timeline-turn` and
+  `timeline-enter` drive the timeline for screenshots, with a stand-in agent
+  that does the damage, and `timeline-state=reading`, `planning`,
+  `restoring`, `failed` or `unreadable` holds it in a state that otherwise
+  lasts a moment, restoring nothing.
   `hold`, `hold=long` and `hold-start` show the pane of a tab waiting for its
   first copy, with "Start now" for `long`, and press it; your shell stands in
   for the agent.

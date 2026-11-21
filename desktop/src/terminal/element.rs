@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
@@ -10,14 +11,15 @@ use super::blocks;
 use super::find::Hit;
 use super::layout::{self, BgRect, BlockCell, CursorLayout, Segment};
 use super::metrics::{Geometry, PAD_X, PAD_Y};
+use crate::ui::style;
 use crate::ui::style::px;
-use crate::ui::style::{H_KEYCAP, S2, S6, S12, Type, hairline};
+use crate::ui::style::{H_BADGE, R_PANE, S2, S6, S12, Type, hairline};
 use crate::ui::theme;
 
 const CURSOR_STROKE: f32 = 2.;
 // "340 lines up" is a pill like the badges elsewhere (controls::badge):
-// keycap height, round ends, in the small mono size.
-const BADGE_HEIGHT: f32 = H_KEYCAP;
+// a badge's height, round ends, in the small mono size.
+const BADGE_HEIGHT: f32 = H_BADGE;
 
 // The overlay scrollbar: a 6 px thumb 2 px in from the right edge, shown
 // while the view scrolls and a moment after, or while the pointer is within
@@ -237,7 +239,10 @@ impl Element for TermElement {
         let g = state.geometry;
         let line_h = g.metrics.line_h;
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            window.paint_quad(fill(bounds, state.background));
+            // Rounded as the pane's island is (ui/chrome.rs): the grid
+            // sits on the pane's plane, and at the island's corners a
+            // square fill would show past its curve.
+            window.paint_quad(fill(bounds, state.background).corner_radii(px(R_PANE)));
             for bg in &state.bgs {
                 window.paint_quad(fill(g.cell_bounds(bg.col, bg.row, bg.cells), bg.color));
             }
@@ -467,12 +472,18 @@ fn badge(
     } else {
         format!("{scrolled} lines up")
     };
-    let (font_size, _, weight) = Type::MonoSmall.metrics();
+    // In the interface's caption, figures of one width, like every other
+    // count kennel shows; the grid's font stands in only before startup
+    // picked the sans.
+    let (font_size, _, weight) = Type::Caption.metrics();
     let run = TextRun {
         len: label.len(),
         font: Font {
+            family: style::sans().unwrap_or_else(|| font.family.clone()),
+            features: FontFeatures(Arc::new(vec![("tnum".into(), 1)])),
+            fallbacks: None,
             weight,
-            ..font.clone()
+            style: FontStyle::Normal,
         },
         color: tokens.text_secondary,
         background_color: None,
@@ -489,8 +500,8 @@ fn badge(
             origin: point(origin.x + px(S6), origin.y),
             shaped,
         },
-        bg: tokens.bg_elevated,
-        border: tokens.border_float,
+        bg: tokens.overlay,
+        border: tokens.edge,
     })
 }
 

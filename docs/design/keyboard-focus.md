@@ -83,7 +83,12 @@ take `tab`:
    list of keys, and every list in a dialog (sessions, folders, menu items,
    workspaces, accounts, timeline copies, inbox rows) are one stop each or
    none. The arrows move inside them; `tab` goes on to the next control.
-   Rows are never stops, so `tab` never walks a list.
+   Rows are never stops, so `tab` never walks a list. The terminal font's
+   pop-up button in settings is one stop; while its list is open the
+   arrows walk the list, `enter` or `space` uses the lit line, and `esc`
+   or `tab` closes it, `tab` going on to the next control. Pressed with
+   the pointer, the button gives the keys to the settings pane, so a field
+   that had them doesn't take the arrows for its caret.
 
 The confirm is a surface with two controls whose focus it keeps itself
 (below), so in it `tab` and `right` go to the answer drawn last and
@@ -166,11 +171,16 @@ surface's home, as now.
 
 ### The ring
 
-Only keyboard focus draws the ring: every control gets it through
-`keyable`'s `focus_visible`, on `Tokens::focus_ring`, 2 px with a 2 px gap
-on filled buttons, tested for contrast on every theme (`theme.rs`). A field
-shows its own focus (the caret and `focus_glow`) for the mouse too, as text
-fields do everywhere. A composite stop draws its cursor (the card or key
+Only keyboard focus draws the ring, and only in the window that has the
+keys: every control gets it through `keyable`'s `focus_visible`, on
+`Tokens::focus_ring`, 2 px with a 2 px gap on filled buttons, tested for
+contrast on every theme (`theme.rs`). Each window's root view says whether
+it is the key window as it renders (`controls::set_key_window`), and behind
+another app `keyable` leaves `focus_visible` out, so the keys keep their
+place but nothing shows it, as the system's own windows do; back in front,
+the ring is there again. A field shows its own focus (the caret and its lit
+edge) for the mouse too, as text fields do everywhere, but also only in the
+key window (the caret already hides behind another app). A composite stop draws its cursor (the card or key
 row under it) only while it has the keys, and the cursor is set only by a
 key.
 
@@ -273,8 +283,13 @@ Headless, with gpui's `TestApp` (as `confirm.rs` does), no real screen:
   button; close the agent form, the keys are on the Settings control that
   opened it; close one that switched tabs, the keys are on the new tab's
   terminal.
+- **Pop-up**: the terminal font's button opens its list with `space`;
+  `esc` closes only the list, `enter` uses the lit line, `tab` closes it
+  and moves on; opened by the pointer, `up` and `down` stay on the list;
+  a filter that hides the button closes the list with it.
 - **Ring**: a control focused after a click has no ring style; after a key
-  it has. The confirm's strong face is on the answer `enter` gives, in both
+  it has, and loses it while another window has the keys, keeping its
+  place. The confirm's strong face is on the answer `enter` gives, in both
   orders (`PRIMARY_FIRST` true and false).
 - **Names**: draw each surface (the demo steps already reach them) and read
   `window.debug_a11y_tree_json()`: every node with a click or focus action

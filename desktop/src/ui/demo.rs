@@ -77,6 +77,10 @@ impl Workspace {
                 }
             }
             "complete" => self.complete_new_tab(window, cx),
+            // The dialog's "Change" buttons: the sidebar folder the tab
+            // goes in, and the account it runs on, each one step round.
+            "new-tab-place" => self.next_new_tab_place(window, cx),
+            "new-tab-account" => self.next_new_tab_account(window, cx),
             "worktree" => {
                 if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
                     dialog.toggle_worktree(window, cx);
@@ -112,12 +116,18 @@ impl Workspace {
             // A race in the new tab dialog, its lanes made and started,
             // then the compare view, a lane's files, the keep question and
             // the tidy one (ui/race.rs).
-            "race" | "race-add" | "race-start" | "compare" | "compare-open" | "keep" | "tidy" => {
-                self.demo_race(name, window, cx)
-            }
+            "race" | "race-add" | "race-start" | "compare" | "compare-open" | "compare-file"
+            | "keep" | "tidy" => self.demo_race(name, arg, window, cx),
             "picker" => self.open_picker(window, cx),
+            // picker-down=N moves the picker's highlight N rows, as the
+            // arrow keys do, so the preview shows another session.
+            "picker-down" => {
+                if let Some(Overlay::Picker(picker)) = &mut self.overlay {
+                    picker.step(arg.parse().unwrap_or(1));
+                }
+            }
             // The session library as its key opens it, to see a sheet's
-            // width and the quick scrim behind it.
+            // width and the scrim behind it.
             "library" => self.open_library(&crate::actions::OpenLibrary, window, cx),
             "query" => {
                 if let Some(Overlay::Picker(picker)) = &self.overlay {
@@ -175,6 +185,8 @@ impl Workspace {
             // Its "Commit by session" button: the plan, not the commits
             // (who-enter after it makes them).
             "who-commits" => self.plan_commits(window, cx),
+            // Its plan's "Sign off each commit" box, ticked or cleared.
+            "signoff" => self.toggle_signoff(cx),
             // A file dropped on the open "Who wrote this?".
             "who-drop" => {
                 let cwd = self
@@ -187,6 +199,24 @@ impl Workspace {
             // Reads the session list again under an open picker, as opening
             // it does, to see rows follow their sessions when the order moves.
             "rescan" => self.scan(cx),
+            // The welcome's states without installing or removing anything:
+            // welcome-agents=none, claude, codex or both answers the check
+            // for agents on PATH as if it found those, and
+            // welcome-sessions=N makes the scan find N made-up sessions
+            // (0 for a computer with none yet).
+            "welcome-agents" => {
+                let found = match arg {
+                    "none" => [false, false],
+                    "claude" => [true, false],
+                    "codex" => [false, true],
+                    _ => [true, true],
+                };
+                self.welcome.pretend(found);
+            }
+            "welcome-sessions" => {
+                let count = arg.parse().unwrap_or(0);
+                self.sessions = Some(made_up_sessions(count));
+            }
             "switcher" => self.open_switcher(window, cx),
             "switch" => {
                 if let Some(Overlay::Switcher(switcher)) = &self.overlay {
@@ -407,7 +437,16 @@ impl Workspace {
             // watch=TEXT watches the open tab for TEXT (underscores for
             // spaces) through its dialog, as the key and enter would, and
             // watch-keep=TEXT keeps watching after a match; watch alone
-            // leaves the dialog open for a screenshot.
+            // leaves the dialog open for a screenshot, and watch-bad presses
+            // enter on it empty, for its error.
+            "watch-bad" => {
+                if let Some(id) = self.kennel.tab().map(|t| t.id) {
+                    self.open_watch(id, window, cx);
+                }
+                if let Some(Overlay::Watch(form)) = self.overlay.take() {
+                    self.submit_watch(form, window, cx);
+                }
+            }
             "watch" | "watch-keep" => {
                 if let Some(id) = self.kennel.tab().map(|t| t.id) {
                     self.open_watch(id, window, cx);
@@ -425,7 +464,14 @@ impl Workspace {
             // it does. prompt-add=TEXT saves a prompt through its dialog
             // (underscores for spaces), prompt-send=TEXT one that presses
             // enter; prompt-add alone leaves the dialog open, and
-            // prompt-edit=N opens it on the Nth.
+            // prompt-edit=N opens it on the Nth; prompt-bad presses enter on
+            // it empty, for its error.
+            "prompt-bad" => {
+                self.open_prompt_form(None, window, cx);
+                if let Some(Overlay::Prompt(form)) = self.overlay.take() {
+                    self.submit_prompt_form(form, window, cx);
+                }
+            }
             "prompts" => window.dispatch_action(Box::new(crate::actions::SavedPrompts), cx),
             "prompts-menu" => {
                 if let Some(id) = active {
@@ -516,6 +562,9 @@ impl Workspace {
                 }
             }
             "hide-asleep" => self.set_hide_asleep(true, false, cx),
+            // The sidebar's rows with their second line, as Settings › Tabs
+            // turns it on.
+            "two-line-rows" => self.prefs.two_line_rows = true,
             // drop=/a/b:/c d pastes those paths the way a drop on the pane
             // does, for when a real drag can't be made.
             "drop" => {
@@ -538,7 +587,7 @@ impl Workspace {
             }
             // find=QUERY opens the active terminal's find bar with QUERY typed
             // (underscores for spaces); find-older steps up a match, and
-            // find-close closes it as esc would, to catch its fade.
+            // find-close closes it as esc would.
             "find" => {
                 if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
                     let query = arg.replace('_', " ");
@@ -737,7 +786,7 @@ impl Workspace {
                 });
                 if let (Some(id), Some(header)) = (active, header) {
                     HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
-                    let grab = px(super::sidebar::ROW / 2.);
+                    let grab = px(self.row_height() / 2.);
                     let mut drag = super::sidebar::RowDrag::tab(id, vec![id], grab);
                     drag.y = Some(header.top + px(super::sidebar::FOLDER_ROW / 2.));
                     self.sidebar.drag = Some(drag);
@@ -782,7 +831,7 @@ impl Workspace {
                 let tabs = self.selected_tabs();
                 if let (Some(&id), Some(header)) = (tabs.first(), header) {
                     HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
-                    let grab = px(super::sidebar::ROW / 2.);
+                    let grab = px(self.row_height() / 2.);
                     let mut drag = super::sidebar::RowDrag::tab(id, tabs, grab);
                     drag.y = Some(header.top + px(super::sidebar::FOLDER_ROW / 2.));
                     self.sidebar.drag = Some(drag);
@@ -807,7 +856,7 @@ impl Workspace {
                         super::sidebar::RowDrag::tab(
                             tab.id,
                             vec![tab.id],
-                            px(super::sidebar::ROW / 2.),
+                            px(self.row_height() / 2.),
                         )
                     }),
                     _ => None,
@@ -863,7 +912,7 @@ impl Workspace {
                 };
                 if let Some(&id) = tabs.first() {
                     HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
-                    let grab = px(super::sidebar::ROW / 2.);
+                    let grab = px(self.row_height() / 2.);
                     let mut drag = super::sidebar::RowDrag::tab(id, tabs.clone(), grab);
                     drag.out = true;
                     self.sidebar.drag = Some(drag);
@@ -967,6 +1016,13 @@ impl Workspace {
                     }
                 }
             }
+            // space-account-step=N moves the list's highlight N rows, as
+            // the arrows do.
+            "space-account-step" => {
+                if let Some(Overlay::Accounts(list)) = &mut self.overlay {
+                    list.step(arg.parse().unwrap_or(1));
+                }
+            }
             "space-account-env" => self.open_space_env(self.kennel.space, window, cx),
             // Accounts by name (ui/account_setting.rs, ui/account_menu.rs).
             // accounts opens Settings › Accounts; account-add=NAME adds a
@@ -976,7 +1032,9 @@ impl Workspace {
             // click would; account-pick=NAME puts the active tab on it alone;
             // account-menu opens the active tab's account menu, as its badge
             // and switch-account do; accounts-found shows the first run's
-            // card as if kennel had never run.
+            // card as if kennel had never run. account-rename=NAME opens the
+            // form to rename it, and account-submit presses enter in the
+            // form, so account-add-form=! with it shows the form's error.
             "accounts" => {
                 self.open_settings_at(super::settings::Section::Accounts, window, cx);
             }
@@ -996,6 +1054,15 @@ impl Workspace {
                 self.open_settings_at(super::settings::Section::Accounts, window, cx);
                 self.open_account_form(None, arg.replace('_', " "), window, cx);
             }
+            "account-rename" => {
+                let name = arg.replace('_', " ");
+                let row = (self.kennel.account_rows().into_iter()).find(|r| r.name == name);
+                if let Some(row) = row {
+                    self.open_settings_at(super::settings::Section::Accounts, window, cx);
+                    self.open_account_form(Some(row), name, window, cx);
+                }
+            }
+            "account-submit" => self.submit_account_form(window, cx),
             "account-default" => {
                 let name = arg.replace('_', " ");
                 let row = (self.kennel.account_rows().into_iter()).find(|r| r.name == name);
@@ -1054,9 +1121,10 @@ impl Workspace {
                 }
             }
             // background draws the window as if another app were in front:
-            // the sidebar's open row bar, picked edges and header go quiet.
+            // the sidebar's open row bar, picked edges and header go quiet,
+            // and the focus ring and a field's lit edge hide.
             "background" => BACKGROUND.store(true, std::sync::atomic::Ordering::Relaxed),
-            // Closes the open overlay the way esc does, so a dialog fades out.
+            // Closes the open overlay the way esc does.
             "dismiss" => self.close_overlay(window, cx),
             // Answers the open confirm dialog, as y and n do.
             "answer" => {
@@ -1141,6 +1209,15 @@ impl Workspace {
                     self.close(id, window, cx);
                 }
             }
+            // toast-busy=TEXT shows work under way, its spinner in the
+            // icon's place; toast-warn=TEXT a warning, as a runaway tab's.
+            "toast-busy" => {
+                self.busy(arg.replace('_', " "), cx);
+            }
+            "toast-warn" => {
+                let text = arg.replace('_', " ");
+                self.notice(super::toasts::Note::Warn, text, None, cx);
+            }
             "dismiss-toast" => self.dismiss_newest_toast(cx),
             // As if the window went to the background: toasts stay.
             "away" => self.hold_toasts(true, cx),
@@ -1210,6 +1287,28 @@ impl Workspace {
                 key => {
                     self.key_list_key(key, cx);
                 }
+            },
+            // font-list opens the terminal font's list in settings, on the
+            // font in use, as a press on its button does; font-list=down,
+            // up, enter or esc are those keys on it.
+            "font-list" => match arg {
+                "" => {
+                    let now = self.font_in_use();
+                    self.open_popup(now, cx);
+                }
+                "down" => {
+                    self.popup_step(1, cx);
+                }
+                "up" => {
+                    self.popup_step(-1, cx);
+                }
+                "enter" => {
+                    self.settings_enter(window, cx);
+                }
+                "esc" => {
+                    self.settings_escape(window, cx);
+                }
+                _ => {}
             },
             "key-press" => {
                 if let Ok(keystroke) = Keystroke::parse(arg) {
@@ -1350,7 +1449,10 @@ impl Workspace {
             // (still) would. timeline opens the active tab's timeline;
             // timeline-down picks the next copy, timeline-pick=PATH ticks a
             // file, timeline-remove ticks "also remove", timeline-enter is
-            // enter (the preview, then the restore).
+            // enter (the preview, then the restore), timeline-turn presses
+            // "Undo this turn…" on a copy that ended one, and
+            // timeline-state=STATE holds it reading, planning, restoring,
+            // failed or unreadable for a screenshot (Workspace::demo_timeline).
             "keep-copy" => {
                 let why = match arg {
                     "started" => kennel::snapshots::Why::Started,
@@ -1367,7 +1469,9 @@ impl Workspace {
                 }
             }
             "timeline-down" => self.down(&crate::actions::Down, window, cx),
-            "timeline-pick" | "timeline-remove" => self.demo_timeline(name, arg, cx),
+            "timeline-pick" | "timeline-remove" | "timeline-turn" | "timeline-state" => {
+                self.demo_timeline(name, arg, cx)
+            }
             "timeline-enter" => self.submit(&crate::actions::Submit, window, cx),
             // hold puts the active tab, asleep, in the pane that waits for
             // undo's first copy; hold=long as if it had waited long enough
@@ -1664,6 +1768,38 @@ fn fake_elsewhere() -> Vec<super::elsewhere::Seen> {
             turn: Some(kennel::turn::Turn::Done),
         },
     ]
+}
+
+// `count` sessions of both agents in a few folders, newest first, an hour
+// apart, for the welcome's recent list.
+fn made_up_sessions(count: usize) -> Vec<Session> {
+    const TITLES: [&str; 6] = [
+        "fix missing sessions after import",
+        "add retry to the upload worker",
+        "why does the build cache miss on CI",
+        "rename the billing tables",
+        "write tests for the date parser",
+        "move settings into one file",
+    ];
+    const FOLDERS: [&str; 3] = ["/tmp/api", "/tmp/web", "/tmp/infra"];
+    let now = SystemTime::now();
+    (0..count)
+        .map(|i| {
+            let provider = if i % 3 == 2 {
+                Provider::Codex
+            } else {
+                Provider::Claude
+            };
+            Session {
+                provider,
+                id: format!("00000000-0000-4000-8000-{i:012}"),
+                cwd: FOLDERS[i % FOLDERS.len()].into(),
+                title: TITLES[i % TITLES.len()].into(),
+                modified: now - std::time::Duration::from_secs(3600 * i as u64),
+                ..fake_session()
+            }
+        })
+        .collect()
 }
 
 fn fake_session() -> Session {

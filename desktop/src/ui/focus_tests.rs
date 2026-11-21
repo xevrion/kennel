@@ -347,6 +347,7 @@ fn closing_a_dialog_gives_the_keys_back() {
 #[test]
 fn the_ring_comes_with_the_keyboard_and_goes_with_the_mouse() {
     let mut h = Headless::new();
+    h.bring_front();
     h.steps("settings");
     h.press("tab");
     assert!(h.focused().starts_with("control:"));
@@ -358,6 +359,29 @@ fn the_ring_comes_with_the_keyboard_and_goes_with_the_mouse() {
     assert!(h.focused().starts_with("control:"));
 }
 
+// Behind another app the keys stay where they were but nothing shows where:
+// no ring on a control, no lit edge on a field, as the system's own windows
+// do. Back in front, the ring comes back with them.
+#[test]
+fn the_ring_shows_only_while_the_window_has_the_keys() {
+    let mut h = Headless::new();
+    h.bring_front();
+    h.steps("settings");
+    h.press("tab");
+    let on = h.focused();
+    assert!(on.starts_with("control:"), "{on}");
+    assert!(h.ring_would_show());
+    h.send_back();
+    assert!(!h.active());
+    assert!(!h.ring_would_show());
+    assert!(!super::controls::in_key_window());
+    assert_eq!(h.focused(), on);
+    h.bring_front();
+    assert!(h.active());
+    assert!(h.ring_would_show());
+    assert_eq!(h.focused(), on);
+}
+
 #[test]
 fn the_demo_steps_draw_a_ring_in_a_dialog_and_in_settings() {
     // What a screenshot of the ring is taken with (ui/demo.rs, press=).
@@ -366,9 +390,126 @@ fn the_demo_steps_draw_a_ring_in_a_dialog_and_in_settings() {
         ("new-tab,press=shift-tab", "control:Open"),
     ] {
         let mut h = Headless::new();
+        h.bring_front();
         h.steps(steps);
         h.window.draw();
         assert_eq!(h.focused(), on, "{steps}");
         assert!(h.ring_would_show(), "{steps}");
+    }
+}
+
+fn font_list(h: &mut Headless) -> Option<usize> {
+    h.read(|this, _, _| match &this.overlay {
+        Some(Overlay::Settings(page)) => page.popup,
+        _ => None,
+    })
+}
+
+// The terminal font's pop-up button opens its list with space, on the font
+// in use; esc closes the list and leaves the sheet open, enter uses the lit
+// line and closes it, and tab closes it on its way to the next control.
+#[test]
+fn the_font_list_opens_on_its_button_and_esc_enter_and_tab_close_it() {
+    let mut h = Headless::new();
+    h.steps("settings");
+    h.tab_to("control:Font");
+    assert_eq!(font_list(&mut h), None);
+    h.press("space");
+    assert_eq!(font_list(&mut h), Some(0));
+    // Default is the first line, so up stays there.
+    h.press("up");
+    assert_eq!(font_list(&mut h), Some(0));
+    h.press("escape");
+    assert_eq!(font_list(&mut h), None);
+    assert!(is_open(&mut h));
+    assert_eq!(h.focused(), "control:Font");
+    h.press("space");
+    h.press("enter");
+    assert_eq!(font_list(&mut h), None);
+    assert!(is_open(&mut h));
+    h.press("space");
+    assert!(font_list(&mut h).is_some());
+    h.press("tab");
+    assert_eq!(font_list(&mut h), None);
+    assert_ne!(h.focused(), "control:Font");
+}
+
+// Pressed with the pointer, the font's button gives the keys to the pane:
+// down and up step through its list instead of reaching the theme cards or
+// the filter's caret, stopping at its ends, and esc closes only the list.
+#[test]
+fn the_font_list_pressed_by_the_pointer_keeps_the_arrows() {
+    crate::terminal::offer_for_test(&["Test Mono", "Test Code"]);
+    let mut h = Headless::new();
+    h.steps("settings");
+    assert_eq!(h.focused(), "field:filter");
+    h.window
+        .update(|this, window, cx| this.press_popup(0, window, cx));
+    h.window.draw();
+    assert_eq!(font_list(&mut h), Some(0));
+    assert_ne!(h.focused(), "field:filter");
+    h.press("down");
+    assert_eq!(font_list(&mut h), Some(1));
+    h.press("down");
+    h.press("down");
+    assert_eq!(font_list(&mut h), Some(2));
+    h.press("up");
+    assert_eq!(font_list(&mut h), Some(1));
+    let cards = h.read(|this, _, _| match &this.overlay {
+        Some(Overlay::Settings(page)) => page.cursor,
+        _ => Some("closed"),
+    });
+    assert_eq!(cards, None);
+    h.press("escape");
+    assert_eq!(font_list(&mut h), None);
+    assert!(is_open(&mut h));
+}
+
+// Space on a list the pointer opened uses the lit line, as enter does.
+#[test]
+fn space_uses_the_lit_font_on_a_list_the_pointer_opened() {
+    crate::terminal::offer_for_test(&["Test Mono", "Test Code"]);
+    let mut h = Headless::new();
+    h.steps("settings");
+    h.window
+        .update(|this, window, cx| this.press_popup(0, window, cx));
+    h.window.draw();
+    h.press("down");
+    h.press("space");
+    assert_eq!(font_list(&mut h), None);
+    assert!(is_open(&mut h));
+    let family = h.read(|this, _, _| this.prefs.font_family.clone());
+    assert_eq!(family, "Test Mono");
+}
+
+// A filter that leaves the font's row out takes its open list with it, so
+// nothing is left to catch a press on the sheet.
+#[test]
+fn the_font_list_goes_when_the_filter_hides_its_button() {
+    let mut h = Headless::new();
+    h.steps("settings,font-list");
+    assert_eq!(font_list(&mut h), Some(0));
+    h.steps("settings-filter=sleep");
+    h.window.draw();
+    assert_eq!(font_list(&mut h), None);
+}
+
+// The new tab dialog with its lists open and its worktree on, "Who wrote
+// this?" with no project, and the usage popover all draw, and the keys
+// stay inside each: what they show changed look, not where the keys go.
+#[test]
+fn the_new_tab_dialog_who_wrote_this_and_the_usage_popover_draw_in_their_states() {
+    for steps in [
+        "new-tab,folder=~/",
+        "new-tab,more,more-filter=zzz",
+        "new-tab,worktree,branch=try",
+        "who",
+        "who,who-query=zzz",
+        "usage",
+    ] {
+        let mut h = Headless::new();
+        h.steps(steps);
+        assert!(is_open(&mut h), "{steps}");
+        assert!(h.inside(), "{steps}");
     }
 }

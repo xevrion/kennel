@@ -25,23 +25,37 @@ pub struct Tokens {
     pub dark: bool,
     pub bg_chrome: Hsla,
     pub bg_pane: Hsla,
+    // The old plane of everything that floats, until every caller names
+    // raised, field or overlay.
     pub bg_elevated: Hsla,
-    // Input wells and the palette's search row.
+    // A recessed well, sunk below its surface by its fill alone: quoted
+    // text in a question, a card's last lines, quick look's picture.
     pub bg_inset: Hsla,
-    // Under a dialog that asks for a decision (confirm, settings, new tab),
-    // the sidebar floating over a narrow window, and quick look.
+    // The planes above the pane, each a fixed step more of the text color in
+    // the dark (5, 6, 8 and 20%) and near white in the light: cards and
+    // secondary buttons, input fields, menus with dialogs and tooltips, and
+    // the lifted knob of a segment or a chosen row.
+    pub raised: Hsla,
+    pub field: Hsla,
+    pub overlay: Hsla,
+    pub knob: Hsla,
+    // The recessed groove a knob sits in: a segmented control, a ghost
+    // button's hover.
+    pub track: Hsla,
+    // The one-pixel ring of light round anything raised or floating, drawn
+    // as a shadow (see shadow), so floating surfaces need no CSS border.
+    pub edge: Hsla,
+    // Under a dialog, a palette, the sidebar floating over a narrow window
+    // and quick look.
     pub bg_scrim: Hsla,
-    // Under what a key opens a hundred times a day (the palettes, help, the
-    // inbox, the library, who wrote this, the timeline): a lighter dim, so
-    // the window stays in view.
-    pub bg_scrim_quick: Hsla,
     // Hairlines inside a surface and between regions.
     pub divider: Hsla,
     // The old name for divider, until every view uses that.
     pub border_subtle: Hsla,
     pub border: Hsla,
     pub border_strong: Hsla,
-    // The edge of menus, popovers and dialogs.
+    // The edge of a window kennel frames itself (GNOME): floating surfaces
+    // inside the window use edge instead.
     pub border_float: Hsla,
     pub text_primary: Hsla,
     pub text_secondary: Hsla,
@@ -60,8 +74,8 @@ pub struct Tokens {
     // The status color of a tab whose agent is working: the accent, unless
     // it would read as waiting or as an error.
     pub working: Hsla,
-    // "You are here": the bar beside the open row or the keyboard's pick,
-    // and the ring on a row you jumped to. The accent, unless the accent is
+    // "You are here": the keyboard's pick and the ring on a row you jumped
+    // to. The accent, unless the accent is
     // the waiting color (kennel's porchlight), which is kept for waiting.
     pub marker: Hsla,
     // The pip on a tab whose finished turn you haven't seen, kept off the
@@ -82,6 +96,9 @@ pub struct Tokens {
     pub danger: Hsla,
     pub danger_text: Hsla,
     pub danger_soft: Hsla,
+    // A danger button under the pointer: the soft fill a step deeper, never
+    // solid, so pointing at it doesn't look like it already acted.
+    pub danger_hover: Hsla,
     pub danger_fg: Hsla,
     // A sleeping tab's name and second line, dimmed by color, never opacity.
     pub asleep_text: Hsla,
@@ -89,12 +106,14 @@ pub struct Tokens {
     pub hover: Hsla,
     pub pressed: Hsla,
     // The faint face of a window button kennel draws, even at rest, as the
-    // desktop's own are on GNOME; hover and press lie over it.
+    // desktop's own are on GNOME, and of a neutral badge; hover and press
+    // lie over it.
     pub fill_rest: Hsla,
     pub selected: Hsla,
+    // The selected fill while its list has the keys in the front window:
+    // selected with a little of the accent laid over it.
+    pub selected_focused: Hsla,
     pub selected_hover: Hsla,
-    // A press on a selected row that already shows selected_hover.
-    pub selected_pressed: Hsla,
     // Sidebar rows picked to act on together: a tint of the accent with an
     // edge of it, so they never read as the open tab's neutral fill.
     pub picked: Hsla,
@@ -107,10 +126,9 @@ pub struct Tokens {
     pub switch_off: Hsla,
     pub switch_off_hover: Hsla,
     pub switch_off_edge: Hsla,
-    // A switch's knob and the shadow under it: white in every theme, as
-    // the systems' are, its shadow setting it off a pale accent.
-    pub knob: Hsla,
-    pub knob_shadow: Hsla,
+    // A switch's knob: white in every theme, as the systems' are, the
+    // raised shadow (Elevation::Raised) setting it off a pale accent.
+    pub switch_knob: Hsla,
     // The edge around a theme's preview in settings: faint white or black,
     // not the theme's own, so a theme as light or as dark as the sheet
     // still has one.
@@ -140,8 +158,9 @@ pub struct TerminalColors {
 
 impl Global for Tokens {}
 
-// Paths, ages and keys are machine data, so they are set in mono; the contrast
-// with the sans names separates them without a fourth color. The family is
+// Paths, branches, ids and commands are machine text, so they are set in
+// mono; the contrast with the sans names separates them without a fourth
+// color. Ages, counts and keys are sans (Type::Caption, Type::Label). The family is
 // the grid's, picked at start (assets::load_fonts) before any of it is drawn
 // and changed with it in the settings.
 pub fn mono() -> SharedString {
@@ -149,17 +168,28 @@ pub fn mono() -> SharedString {
 }
 
 // Average advances, close enough to size text before layout: JetBrains Mono
-// at 12 and 11 px, and the sans at 13 and 12 px.
+// at 12 and 11 px, and the sans at 12 px.
 pub const MONO_12: f32 = 7.2;
 pub const MONO_11: f32 = 6.6;
-pub const UI_13: f32 = 7.;
 pub const UI_12: f32 = 6.5;
 
-// How far a surface sits above the pane: cards, then menus and popovers, then
-// dialogs and the palettes.
+// The sans at 11 px (Label, Caption), measured in SF Pro Medium, the widest
+// of the three systems' fonts: lowercase on average, a capital on average,
+// the widest letters (M, W, m, w) and a tabular figure. Text that has to fit
+// whole is sized with them by style::small_width, so a name of capitals or
+// figures is not cut late.
+pub const UI_11: f32 = 6.1;
+pub const CAPS_11: f32 = 7.8;
+pub const WIDEST_11: f32 = 11.;
+pub const FIGURE_11: f32 = 7.2;
+
+// How far a surface sits above the pane: cards and secondary buttons, then
+// menus, popovers and tooltips, then dialogs and the palettes. Inset is the
+// other way: a knob lifted out of the track it sits in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Elevation {
     Raised,
+    Inset,
     Popover,
     Modal,
 }
@@ -180,63 +210,79 @@ impl Tokens {
         self.shadow.opacity(if self.dark { 0.32 } else { 0.24 })
     }
 
+    // Every stack starts with the edge: a one-pixel ring of the text color
+    // with no blur, so the surface's outline is light rather than a line and
+    // takes no room from its padding. In the dark it sits inside, where it
+    // reads as the light catching the rim, with a dark ring just outside; in
+    // the light it sits outside. Then two small drops, the widest pulled in
+    // by a negative spread so it falls below the surface, not round it.
+    // Never more than four layers: wide stacked blurs band in GPUI.
     pub fn shadow(&self, level: Elevation) -> Vec<BoxShadow> {
-        let ink = |alpha: f32| self.shadow.opacity(alpha);
-        // A 1 px light edge along the top of floating surfaces in the dark,
-        // the way light catches a raised edge.
-        let rim = |alpha: f32| BoxShadow {
-            inset: true,
-            ..shadow(white().opacity(alpha), 1., 0.)
+        let ink = |y: f32, blur: f32, spread: f32, alpha: f32| {
+            shadow(self.shadow.opacity(alpha), y, blur, spread)
         };
-        let dark = self.dark;
-        let pick = |dk: f32, lt: f32| if dark { dk } else { lt };
-        // In the dark a floating surface is told apart by its lighter fill
-        // and rim, so its shadow stays short and soft, as it is in the light;
-        // a long dark one reads as a hole around it.
-        let layer = |dk: (f32, f32, f32), lt: (f32, f32, f32)| {
-            let (alpha, y, blur) = if dark { dk } else { lt };
-            shadow(ink(alpha), y, blur)
-        };
-        match level {
-            Elevation::Raised => vec![
-                shadow(ink(pick(0.30, 0.06)), 1., 2.),
-                shadow(ink(pick(0.20, 0.06)), 2., 8.),
-            ],
-            Elevation::Popover => {
-                let mut layers = vec![
-                    layer((0.24, 4., 16.), (0.12, 8., 24.)),
-                    layer((0.16, 1., 3.), (0.08, 2., 6.)),
-                ];
-                if dark {
-                    layers.push(rim(0.05));
-                }
-                layers
+        let inset = |s: BoxShadow| BoxShadow { inset: true, ..s };
+        let edge = shadow(self.edge, 0., 0., 1.);
+        if self.dark {
+            let rim = inset(edge);
+            match level {
+                Elevation::Raised => vec![
+                    rim,
+                    ink(0., 0., 1., 0.22),
+                    ink(1., 2., 0., 0.20),
+                    ink(2., 4., 0., 0.12),
+                ],
+                // A shade along the knob's foot lifts it off the track.
+                Elevation::Inset => vec![rim, inset(ink(-1., 0., 0., 0.25))],
+                Elevation::Popover => vec![
+                    rim,
+                    ink(0., 0., 1., 0.18),
+                    ink(1., 3., 0., 0.16),
+                    ink(6., 18., -4., 0.26),
+                ],
+                Elevation::Modal => vec![
+                    rim,
+                    ink(0., 0., 1., 0.20),
+                    ink(2., 6., 0., 0.18),
+                    ink(16., 40., -10., 0.34),
+                ],
             }
-            Elevation::Modal => {
-                let mut layers = vec![
-                    layer((0.32, 12., 40.), (0.16, 24., 64.)),
-                    layer((0.18, 2., 8.), (0.08, 4., 12.)),
-                ];
-                if dark {
-                    layers.push(rim(0.06));
-                }
-                layers
+        } else {
+            match level {
+                Elevation::Raised => vec![edge, ink(1., 2., -1., 0.06), ink(2., 4., 0., 0.03)],
+                Elevation::Inset => vec![inset(edge), inset(ink(-1., 0., 0., 0.05))],
+                Elevation::Popover => vec![
+                    edge,
+                    ink(2., 4., 0., 0.04),
+                    ink(8., 16., -4., 0.08),
+                    ink(16., 32., -8., 0.06),
+                ],
+                Elevation::Modal => vec![
+                    edge,
+                    ink(2., 6., 0., 0.04),
+                    ink(12., 24., -6., 0.08),
+                    ink(32., 64., -12., 0.12),
+                ],
             }
         }
     }
 
-    // The old name for the modal shadow, until every caller names its level.
-    pub fn popover_shadow(&self) -> Vec<BoxShadow> {
-        self.shadow(Elevation::Modal)
+    // Only the layers outside the surface: for a surface whose inside is
+    // covered edge to edge (the sidebar floating over the pane) or that
+    // draws its own edge (a file chip).
+    pub fn outer_shadow(&self, level: Elevation) -> Vec<BoxShadow> {
+        let mut layers = self.shadow(level);
+        layers.retain(|s| !s.inset);
+        layers
     }
 }
 
-fn shadow(color: Hsla, y: f32, blur: f32) -> BoxShadow {
+fn shadow(color: Hsla, y: f32, blur: f32, spread: f32) -> BoxShadow {
     BoxShadow {
         color,
         offset: point(px(0.), px(y)),
         blur_radius: px(blur),
-        spread_radius: px(0.),
+        spread_radius: px(spread),
         inset: false,
     }
 }
@@ -255,31 +301,32 @@ pub fn init(prefs: &Prefs, installed: &mut Installed, cx: &mut App) {
     Theme::global_mut(cx).font_family = family;
 }
 
-// kennel's Funnel Sans, else the system sans when it can show weights, else
-// the spec's fallbacks. GPUI
-// draws one face per weight and cannot vary a variable font, so a family whose
-// semibold resolves to its regular face (Adwaita Sans ships one variable file)
-// would lose the active and unseen cues in the sidebar.
+// The system's own interface font, as native apps on it use
+// (platform::fonts::ui_families): gpui's name for it is taken as it is, and
+// a named family only while it is installed with a medium face of its own.
+// GPUI draws one face per weight and cannot vary a variable font, so a
+// family whose medium resolves to its regular face (Adwaita Sans ships one
+// variable file) would lose the labels' and the unseen tabs' weight; the
+// first family installed at all is the fallback, then gpui's default.
 fn ui_font(installed: &[String], cx: &App) -> SharedString {
-    let system = Theme::global(cx).font_family.clone();
+    let families = crate::platform::fonts::ui_families();
     let has_weights = |family: &str| {
         let regular = cx.text_system().resolve_font(&font(family.to_string()));
-        let semibold = cx.text_system().resolve_font(&Font {
-            weight: FontWeight::SEMIBOLD,
+        let medium = cx.text_system().resolve_font(&Font {
+            weight: FontWeight::MEDIUM,
             ..font(family.to_string())
         });
-        regular != semibold
+        regular != medium
     };
-    // kennel's own face first (assets.rs carries it), then the system's.
-    [
-        crate::assets::UI_FAMILY,
-        system.as_ref(),
-        "Inter",
-        "Noto Sans",
-    ]
-    .into_iter()
-    .find(|family| installed.iter().any(|name| name == family) && has_weights(family))
-    .map_or(system.clone(), |family| family.to_string().into())
+    let is_installed = |family: &str| installed.iter().any(|name| name == family);
+    families
+        .iter()
+        .find(|family| {
+            **family == crate::platform::SYSTEM_UI || (is_installed(family) && has_weights(family))
+        })
+        .or_else(|| families.iter().find(|family| is_installed(family)))
+        .map_or(crate::platform::SYSTEM_UI, |family| *family)
+        .into()
 }
 
 // The palette the settings pick for this desktop: the mode decides dark or
@@ -358,7 +405,7 @@ fn push(t: &Tokens, cx: &mut App) {
         theme.background = t.bg_pane;
         theme.sidebar = t.bg_chrome;
         theme.sidebar_border = t.divider;
-        theme.popover = t.bg_elevated;
+        theme.popover = t.overlay;
         theme.popover_foreground = t.text_primary;
         theme.border = t.border;
         theme.input = t.border_strong;
@@ -426,9 +473,28 @@ pub fn push_sizes(cx: &mut App) {
     Theme::update(cx, |theme| {
         theme.radius = px(6.);
         theme.radius_lg = px(12.);
-        theme.font_size = px(13.);
+        // Body's 12, the interface's size, for gpui-component's own text.
+        theme.font_size = px(super::style::Type::Body.metrics().0);
         theme.mono_font_size = px(12.);
     });
+}
+
+// One see-through color that paints the same as `top` laid over `under` on
+// any surface, so a tinted fill stays a single token that works everywhere.
+fn laid_over(top: Hsla, under: Hsla) -> Hsla {
+    let (t, u) = (top.to_rgb(), under.to_rgb());
+    let a = t.a + u.a * (1. - t.a);
+    if a <= 0. {
+        return transparent_black();
+    }
+    let blend = |top: f32, low: f32| (top * t.a + low * u.a * (1. - t.a)) / a;
+    Rgba {
+        r: blend(t.r, u.r),
+        g: blend(t.g, u.g),
+        b: blend(t.b, u.b),
+        a,
+    }
+    .into()
 }
 
 fn bytes(c: Hsla) -> Rgb {
@@ -477,22 +543,42 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     } else {
         alt
     };
+    // In the dark each plane above the pane takes a little more of the
+    // text color, from whichever of the pane and the sidebar is lighter so a
+    // menu over either lifts; in the light they are near white, and a knob
+    // is the pane itself, lifted by its shadow.
+    let base = if oklab(pane)[0] >= oklab(chrome)[0] {
+        pane
+    } else {
+        chrome
+    };
     let (elevated, inset) = if dark {
-        let base = if oklab(pane)[0] >= oklab(chrome)[0] {
-            pane
-        } else {
-            chrome
-        };
         let elevated = mix(base, fg, 0.06);
         (elevated, mix(elevated, black(), 0.18))
     } else {
         let elevated = mix(bg, white(), 0.7);
         (elevated, mix(elevated, fg, 0.04))
     };
-    let surfaces = [chrome, pane, elevated];
-    let reading = [pane, elevated];
+    let (raised, field, overlay, knob) = if dark {
+        let step = |share: f32| mix(base, fg, share);
+        (step(0.05), step(0.06), step(0.08), step(0.20))
+    } else {
+        (elevated, elevated, elevated, pane)
+    };
+    let surfaces = [chrome, pane, elevated, raised, field, overlay];
+    let reading = [pane, elevated, raised, field, overlay];
 
-    let text_primary = ensure(fg, &surfaces, 4.5, dark);
+    // The primary text reads on a knob too: a chosen segment's label; and
+    // on a chosen row, lifted out of the sidebar, the pane or a palette
+    // (controls::lift), where a pale theme's fill would leave it short.
+    let selected = a(0.11, 0.12);
+    let chosen = [chrome, pane, overlay].map(|plane| over(selected, plane));
+    let text_primary = ensure(
+        fg,
+        &[&surfaces[..], &[knob], &chosen[..]].concat(),
+        4.5,
+        dark,
+    );
     let text_secondary = ensure(
         hex(p.fg_muted_aa.unwrap_or(p.fg_muted)),
         &surfaces,
@@ -502,7 +588,7 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     let text_muted = ensure(mix(text_secondary, pane, 0.25), &surfaces, 4.5, dark);
     let text_placeholder = ensure(
         mix(text_secondary, pane, 0.45),
-        &[inset, elevated],
+        &[inset, elevated, field],
         3.,
         dark,
     );
@@ -530,6 +616,14 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     let (ok, ok_text, ok_soft) = status(p.ok);
     let (warn, warn_text, warn_soft) = status(p.warn);
     let (danger, danger_text, danger_soft) = status(p.danger);
+    // A danger button's label sits on its own soft fill, a step deeper under
+    // the pointer, and still reads there.
+    let danger_hover = danger.opacity(0.20);
+    let danger_faces: Vec<Hsla> = [danger_soft, danger_hover]
+        .iter()
+        .flat_map(|&fill| reading.iter().map(move |&s| over(fill, s)))
+        .collect();
+    let danger_text = ensure(danger_text, &danger_faces, 4.5, dark);
     // A waiting row's wash is lighter on dark, where the pale warn lifts
     // the row more than it warms it.
     let warn_wash = warn.opacity(pick(0.04, 0.06));
@@ -597,15 +691,18 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         bg_pane: pane,
         bg_elevated: elevated,
         bg_inset: inset,
+        raised,
+        field,
+        overlay,
+        knob,
+        track: text_primary.opacity(pick(0.06, 0.07)),
+        edge: text_primary.opacity(pick(0.07, 0.08)),
+        // One dim under everything that floats over the window: the edge
+        // stacks lift a palette off it, so it needs no lighter one.
         bg_scrim: if dark {
-            black().opacity(0.32)
+            black().opacity(0.40)
         } else {
-            mix(fg, black(), 0.5).opacity(0.25)
-        },
-        bg_scrim_quick: if dark {
-            black().opacity(0.18)
-        } else {
-            mix(fg, black(), 0.5).opacity(0.08)
+            mix(fg, black(), 0.5).opacity(0.16)
         },
         divider: a(0.08, 0.10),
         border_subtle: a(0.08, 0.10),
@@ -619,10 +716,12 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         text_disabled: mix(fg, elevated, 0.6),
         accent,
         accent_text,
-        accent_hover: if dark {
-            mix(accent, fg, 0.15)
-        } else {
-            mix(accent, black(), 0.10)
+        // A step toward the text color, or toward the background where
+        // that would leave the label on it short (an accent that wears
+        // light text in a dark theme).
+        accent_hover: match mix(accent, text_primary, 0.12) {
+            hover if contrast(accent_fg, hover) >= 4.5 => hover,
+            _ => mix(accent, bg, 0.12),
         },
         accent_pressed: if dark {
             mix(accent, bg, 0.12)
@@ -633,7 +732,12 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         accent_soft: accent.opacity(pick(0.16, 0.12)),
         // Solid, so the ring that says where the keys are reads at 3:1 on
         // every surface a control sits on, input wells included.
-        focus_ring: ensure(accent, &[chrome, pane, elevated, inset], 3., dark),
+        focus_ring: ensure(
+            accent,
+            &[chrome, pane, elevated, inset, raised, field, overlay],
+            3.,
+            dark,
+        ),
         working,
         marker,
         unseen,
@@ -648,15 +752,16 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         danger,
         danger_text,
         danger_soft,
+        danger_hover,
         danger_fg,
         asleep_text: ensure(mix(chrome, fg, 0.55), &[chrome], 3., dark),
         asleep_muted: ensure(mix(chrome, text_muted, 0.6), &[chrome], 2.5, dark),
         hover,
         pressed: a(0.10, 0.08),
         fill_rest: text_primary.opacity(0.08),
-        selected: a(0.11, 0.12),
+        selected,
+        selected_focused: laid_over(accent.opacity(0.18), selected),
         selected_hover,
-        selected_pressed: a(0.20, 0.19),
         picked: accent.opacity(pick(0.10, 0.08)),
         picked_hover,
         picked_edge: accent.opacity(pick(0.45, 0.50)),
@@ -666,8 +771,7 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         switch_off: text_primary.opacity(0.2),
         switch_off_hover: text_primary.opacity(0.28),
         switch_off_edge: text_primary.opacity(0.3),
-        knob: white(),
-        knob_shadow: black().opacity(0.3),
+        switch_knob: white(),
         preview_edge: if dark { white() } else { black() }.opacity(0.1),
         shadow: if dark {
             black()
@@ -734,15 +838,23 @@ mod tests {
                     assert!(ratio >= min - 1e-3, "{id}: {what} {ratio:.2} < {min}");
                 }
             };
-            let main = [t.bg_chrome, t.bg_pane, t.bg_elevated];
-            let reading = [t.bg_pane, t.bg_elevated];
+            let main = [
+                t.bg_chrome,
+                t.bg_pane,
+                t.bg_elevated,
+                t.raised,
+                t.field,
+                t.overlay,
+            ];
+            let reading = [t.bg_pane, t.bg_elevated, t.raised, t.field, t.overlay];
             check("text_primary", t.text_primary, &main, 4.5);
+            check("text_primary on a knob", t.text_primary, &[t.knob], 4.5);
             check("text_secondary", t.text_secondary, &main, 4.5);
             check("text_muted", t.text_muted, &main, 4.5);
             check(
                 "text_placeholder",
                 t.text_placeholder,
-                &[t.bg_inset, t.bg_elevated],
+                &[t.bg_inset, t.bg_elevated, t.field],
                 3.,
             );
             for (what, c) in [
@@ -764,9 +876,15 @@ mod tests {
             ] {
                 check(what, c, &reading, 4.5);
             }
-            check("accent_fg", t.accent_fg, &[t.accent], 4.5);
+            check("accent_fg", t.accent_fg, &[t.accent, t.accent_hover], 4.5);
+            // A danger button's label, at rest and under the pointer, on
+            // every surface a button sits on.
+            for fill in [t.danger_soft, t.danger_hover] {
+                let faces: Vec<Hsla> = reading.iter().map(|&s| over(fill, s)).collect();
+                check("danger_text on its button", t.danger_text, &faces, 4.5);
+            }
             // The knob's shadow does the rest on a pale accent.
-            check("knob", t.knob, &[t.accent], 1.5);
+            check("switch_knob", t.switch_knob, &[t.accent], 1.5);
             check("danger_fg", t.danger_fg, &[t.danger], 4.5);
             let term = &t.terminal;
             check(
@@ -809,12 +927,12 @@ mod tests {
                 let ratio = contrast(over(t.picked_edge, under), under);
                 assert!(ratio > 1.5, "{id}: picked_edge on {what} {ratio:.2}");
                 // With the window in the background the edge is
-                // border_strong and the open row's bar text_muted
-                // (tab_row.rs), and both still show.
+                // border_strong (tab_row.rs), and it still shows, as the
+                // muted marks of the open row still read.
                 let ratio = contrast(over(t.border_strong, under), under);
                 assert!(ratio > 1.3, "{id}: background edge on {what} {ratio:.2}");
                 let ratio = contrast(t.text_muted, under);
-                assert!(ratio >= 3., "{id}: background bar on {what} {ratio:.2}");
+                assert!(ratio >= 3., "{id}: muted marks on {what} {ratio:.2}");
             }
             // Undo's timeline draws its counts straight on a copy's fill on
             // the raised sheet: picked (which doesn't deepen, since clicking
@@ -826,7 +944,7 @@ mod tests {
                 ("hover", t.hover),
                 ("pressed", t.pressed),
             ] {
-                let under = over(f, t.bg_elevated);
+                let under = over(f, t.overlay);
                 for (what, c) in [
                     ("text_muted", t.text_muted),
                     ("ok_text", t.ok_text),
@@ -855,17 +973,110 @@ mod tests {
     // The sidebar is one quiet step from the pane in every theme, so the
     // window reads as two regions without a heavy border; only a pane that
     // is already black (kennel black) has no step left and leans on the
-    // divider. The quick scrim dims less than a dialog's, in dark and light.
+    // divider.
     #[test]
     fn the_sidebar_is_one_quiet_step_from_the_pane() {
         for p in PALETTES {
             let t = derive(p, None);
-            assert!(t.bg_scrim_quick.a < t.bg_scrim.a, "{}", p.id);
             let step = (oklab(t.bg_chrome)[0] - oklab(t.bg_pane)[0]).abs();
             if rgb_of(t.bg_pane) == [0, 0, 0] {
                 continue;
             }
             assert!((0.012..=0.06).contains(&step), "{}: {step:.3}", p.id);
+        }
+    }
+
+    // Every shadow stack opens with the edge, a one-pixel ring with no blur
+    // (inside in the dark, outside in the light), and stays at four layers
+    // or fewer, past which GPUI's blurs band.
+    #[test]
+    fn every_shadow_starts_with_the_edge_ring() {
+        use super::Elevation;
+        for p in PALETTES {
+            let t = derive(p, None);
+            for level in [
+                Elevation::Raised,
+                Elevation::Inset,
+                Elevation::Popover,
+                Elevation::Modal,
+            ] {
+                let stack = t.shadow(level);
+                let id = p.id;
+                assert!(stack.len() <= 4, "{id} {level:?}: {} layers", stack.len());
+                let edge = &stack[0];
+                assert_eq!(edge.blur_radius, super::px(0.), "{id} {level:?}");
+                assert_eq!(edge.spread_radius, super::px(1.), "{id} {level:?}");
+                assert_eq!(edge.offset, super::point(super::px(0.), super::px(0.)));
+                assert!(edge.color == t.edge, "{id} {level:?}: not the edge color");
+                let inside = t.dark || level == Elevation::Inset;
+                assert_eq!(edge.inset, inside, "{id} {level:?}");
+                // The old white rim is gone: nothing but the edge is light.
+                for layer in &stack[1..] {
+                    assert!(layer.color != t.edge, "{id} {level:?}: two edges");
+                }
+                // The outer layers alone keep everything but the inset ones.
+                let outer = t.outer_shadow(level);
+                assert!(outer.iter().all(|s| !s.inset));
+                assert_eq!(outer.len(), stack.iter().filter(|s| !s.inset).count());
+            }
+        }
+    }
+
+    // The planes step up from the pane in the order things float, in the
+    // dark by the text color (raised, field, overlay, then the knob), and
+    // each one shows on the pane. The edge, the track and the scrims are
+    // the fixed shares the design was drawn with.
+    #[test]
+    fn the_planes_climb_in_the_order_things_float() {
+        for p in PALETTES {
+            let t = derive(p, None);
+            let id = p.id;
+            let l = |c: Hsla| oklab(c)[0];
+            if t.dark {
+                assert!(l(t.raised) < l(t.field), "{id}");
+                assert!(l(t.field) < l(t.overlay), "{id}");
+                assert!(l(t.overlay) < l(t.knob), "{id}");
+                assert!(l(t.overlay) - l(t.bg_pane) > 0.04, "{id}");
+            } else {
+                assert!(rgb_of(t.raised) == rgb_of(t.overlay), "{id}");
+                assert!(rgb_of(t.knob) == rgb_of(t.bg_pane), "{id}");
+            }
+            let (edge, track, scrim) = if t.dark {
+                (0.07, 0.06, 0.40)
+            } else {
+                (0.08, 0.07, 0.16)
+            };
+            assert!((t.edge.a - edge).abs() < 1e-4, "{id}: edge {}", t.edge.a);
+            assert!(
+                (t.track.a - track).abs() < 1e-4,
+                "{id}: track {}",
+                t.track.a
+            );
+            assert!((t.bg_scrim.a - scrim).abs() < 1e-4, "{id}: scrim");
+            // The edge shows round an overlay on the pane, inside or out.
+            let ring = over(t.edge, if t.dark { t.overlay } else { t.bg_pane });
+            let under = if t.dark { t.overlay } else { t.bg_pane };
+            assert!(contrast(ring, under) > 1.04, "{id}: edge melts");
+        }
+    }
+
+    // A selected row in a list that has the keys takes a little of the
+    // accent, and still reads as selected, on the chrome and the pane.
+    #[test]
+    fn a_focused_selection_leans_toward_the_accent() {
+        for p in PALETTES {
+            let t = derive(p, None);
+            for under in [t.bg_chrome, t.bg_pane] {
+                let plain = over(t.selected, under);
+                let lit = over(t.selected_focused, under);
+                let tinted = over(t.accent.opacity(0.18), plain);
+                let off = (0..3)
+                    .map(|i| (rgb_of(lit)[i] - rgb_of(tinted)[i]).abs())
+                    .max()
+                    .unwrap();
+                assert!(off <= 1, "{}: {lit:?} {tinted:?}", p.id);
+                assert!(contrast(lit, under) > 1.1, "{}", p.id);
+            }
         }
     }
 
@@ -885,12 +1096,45 @@ mod tests {
                 let t = derive(p, accent);
                 let id = p.id;
                 assert!(t.focus_ring.a >= 1., "{id}: the ring is see-through");
-                for s in [t.bg_chrome, t.bg_pane, t.bg_elevated, t.bg_inset] {
+                for s in [
+                    t.bg_chrome,
+                    t.bg_pane,
+                    t.bg_elevated,
+                    t.bg_inset,
+                    t.raised,
+                    t.field,
+                    t.overlay,
+                ] {
                     let ratio = contrast(t.focus_ring, s);
                     assert!(ratio >= 3. - 1e-3, "{id} {accent:?}: ring {ratio:.2} < 3");
                 }
                 let ratio = contrast(t.accent_fg, t.accent);
                 assert!(ratio >= 3., "{id} {accent:?}: gap on accent {ratio:.2}");
+            }
+        }
+    }
+
+    // A menu's highlighted line is a solid accent fill, or a solid red one
+    // for a line that closes or deletes, with its words, icon and keys in
+    // the color drawn on that fill: they read as text does, whichever
+    // accent was picked.
+    #[test]
+    fn a_menus_highlighted_line_reads_in_every_theme_and_accent() {
+        let accents = [None]
+            .into_iter()
+            .chain(AccentChoice::ALL.iter().copied().map(Some));
+        for accent in accents {
+            for p in PALETTES {
+                let t = derive(p, accent);
+                let id = p.id;
+                let ratio = contrast(t.accent_fg, t.accent);
+                assert!(ratio >= 4.5, "{id} {accent:?}: line on accent {ratio:.2}");
+                let ratio = contrast(t.danger_fg, t.danger);
+                assert!(ratio >= 4.5, "{id} {accent:?}: line on danger {ratio:.2}");
+                assert!(
+                    t.accent.a >= 1. && t.danger.a >= 1.,
+                    "{id}: see-through fill"
+                );
             }
         }
     }
@@ -918,7 +1162,9 @@ mod tests {
     // The values the design was checked with (tokens.json from the reference
     // script), for three themes that exercise each branch: kennel dark,
     // nord's chrome lighter than its pane, gruvbox light's faint selection
-    // taking its accent.
+    // taking its accent. Text and status colors also read on the raised,
+    // field and overlay planes now, which lifts kennel dark's muted text and
+    // nord's secondary, muted, placeholder and danger a few steps.
     #[test]
     fn tokens_match_the_reference_script() {
         let keys = [
@@ -941,15 +1187,15 @@ mod tests {
             (
                 "kennel-dark",
                 [
-                    "#181825", "#272738", "#1b1c29", "#a6adc8", "#8a8fa8", "#6d7187", "#cba6f7",
+                    "#181825", "#272738", "#1b1c29", "#a6adc8", "#8d92ab", "#6d7187", "#cba6f7",
                     "#1e1e2e", "#a6e3a1", "#f9e2af", "#f38ba8", "#cba6f7", "#74798f", "#45475a",
                 ],
             ),
             (
                 "nord",
                 [
-                    "#3a4150", "#424959", "#313642", "#b5bbc6", "#b2b9c5", "#8f96a2", "#88c0d0",
-                    "#2e3440", "#a3be8c", "#ebcb8b", "#da7981", "#88c0d0", "#8d93a1", "#4c566a",
+                    "#3a4150", "#424959", "#313642", "#b8bec9", "#b8beca", "#9197a4", "#88c0d0",
+                    "#2e3440", "#a3be8c", "#ebcb8b", "#de7c84", "#88c0d0", "#8d93a1", "#4c566a",
                 ],
             ),
             (

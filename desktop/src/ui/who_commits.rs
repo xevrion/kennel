@@ -17,11 +17,15 @@ use kennel::commits::{self, Plan, Problem, Tangle};
 use kennel::edits::Progress;
 use kennel::paths::tilde;
 
-use super::controls::{Kind, check_row, divider, empty_state, key_button, ringed, sheet_footer};
+use super::controls::{
+    Kind, Size, check_row, divider, empty_state, key_button, key_button_off, ringed, section_label,
+    sheet_footer,
+};
 use super::marks;
 use super::style::px;
-use super::style::{ICON_SM, R_SM, R_XS, S2, S4, S6, S8, S12, S16, Type, TypeExt};
-use super::theme::Tokens;
+use super::style::{H_SEARCH, ICON_SM, R_CARD, R_XS, S2, S4, S6, S8, S12, S16, Type, TypeExt};
+use super::theme::{Elevation, Tokens};
+use super::who_wrote;
 use super::workspace::{Overlay, Workspace};
 use crate::commits as cli;
 
@@ -179,6 +183,18 @@ impl Workspace {
         cx.notify();
     }
 
+    // The box under the plan, ticked or cleared while the plan waits for
+    // you (KENNEL_DEMO `signoff` presses it too).
+    pub(super) fn toggle_signoff(&mut self, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Who(view)) = &mut self.overlay
+            && let Some(c) = &mut view.commits
+            && matches!(c.stage, Stage::Ready(_))
+        {
+            c.signoff = !c.signoff;
+            cx.notify();
+        }
+    }
+
     pub(super) fn render_commits(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
         let Some(Overlay::Who(view)) = &self.overlay else {
             return Empty.into_any_element();
@@ -198,11 +214,17 @@ impl Workspace {
             .flex()
             .flex_col()
             .flex_none()
+            .justify_center()
             .gap(px(S2))
+            .min_h(px(H_SEARCH))
             .px(px(S16))
-            .pt(px(S12))
-            .pb(px(S8))
-            .child(div().typ(Type::Heading).child(title))
+            .py(px(S8))
+            .child(
+                div()
+                    .typ(Type::Title)
+                    .text_color(t.text_primary)
+                    .child(title),
+            )
             .child(
                 div()
                     .typ(Type::Small)
@@ -213,21 +235,8 @@ impl Workspace {
                     )),
             );
         let body = match &c.stage {
-            Stage::Planning => centered(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(S8))
-                    .child(marks::spinner(t.text_muted).size(px(ICON_SM)))
-                    .child(
-                        div()
-                            .typ(Type::Small)
-                            .text_color(t.text_muted)
-                            .child(reading(&c.progress)),
-                    ),
-            )
-            .into_any_element(),
+            // The same page who wrote this shows while it reads.
+            Stage::Planning => who_wrote::reading(&c.progress, t),
             Stage::Ready(plan) => self
                 .commit_list(plan, Some(c.signoff), c, t, cx)
                 .into_any_element(),
@@ -250,9 +259,14 @@ impl Workspace {
                 key_button("commits-make", &make_label(plan), "enter", Kind::Primary, t)
                     .on_click(cx.listener(|this, _, _, cx| this.make_commits(cx))),
             ),
-            Stage::Committing(_) => Some(
-                key_button("commits-make", "Committing…", "enter", Kind::Primary, t).opacity(0.6),
-            ),
+            Stage::Committing(_) => Some(key_button_off(
+                "commits-make",
+                "Committing…",
+                "enter",
+                Kind::Primary,
+                Size::Md,
+                t,
+            )),
             _ => None,
         };
         let note = match &c.stage {
@@ -321,24 +335,29 @@ impl Workspace {
                     .child(
                         div()
                             .flex_none()
+                            .typ(Type::Caption)
                             .text_color(t.text_muted)
                             .child(cli::count(f)),
                     )
             });
+            // Each commit is a card, raised off the sheet as a run of
+            // settings is: its subject, who it is by, and its files.
             div()
                 .id(("commit", i))
                 .flex()
                 .flex_col()
                 .gap(px(S2))
-                .px(px(S8))
-                .py(px(S6))
-                .rounded(px(R_SM))
+                .px(px(S12))
+                .py(px(S8))
+                .rounded(px(R_CARD))
+                .bg(t.raised)
+                .shadow(t.shadow(Elevation::Raised))
                 .child(
                     div().flex().items_center().gap(px(S6)).child(mark).child(
                         div()
                             .min_w_0()
                             .truncate()
-                            .typ(Type::Body)
+                            .typ(Type::BodyStrong)
                             .text_color(t.text_primary)
                             .child(cli::subject(&c.message).to_string()),
                     ),
@@ -351,7 +370,8 @@ impl Workspace {
                         .gap(px(S2))
                         .child(
                             div()
-                                .typ(Type::Small)
+                                .mb(px(S4))
+                                .typ(Type::Caption)
                                 .text_color(t.text_muted)
                                 .child(cli::author(c, now)),
                         )
@@ -364,17 +384,12 @@ impl Workspace {
         let (left_shown, left_more) = cut(plan.left_out.len(), opened.contains(&Listing::LeftOut));
         let left = (!plan.left_out.is_empty()).then(|| {
             div()
-                .px(px(S8))
+                .px(px(S12))
                 .pt(px(S8))
                 .flex()
                 .flex_col()
                 .gap(px(S2))
-                .child(
-                    div()
-                        .typ(Type::Label)
-                        .text_color(t.text_muted)
-                        .child("Left as they are, new files no session wrote"),
-                )
+                .child(section_label("Left as they are, new files no session wrote", t).pl_0())
                 .children(plan.left_out.iter().take(left_shown).map(|p| {
                     div()
                         .typ(Type::MonoSmall)
@@ -390,8 +405,8 @@ impl Workspace {
                 .size_full()
                 .flex()
                 .flex_col()
-                .gap(px(S4))
-                .p(px(S8))
+                .gap(px(S8))
+                .p(px(S16))
                 .overflow_y_scroll()
                 .track_scroll(scroll)
                 .children(rows)
@@ -417,20 +432,14 @@ impl Workspace {
             .text_color(t.text_secondary)
             .child(words)
             .when(signoff.is_some(), |el| {
-                el.on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(Overlay::Who(view)) = &mut this.overlay
-                        && let Some(c) = &mut view.commits
-                        && matches!(c.stage, Stage::Ready(_))
-                    {
-                        c.signoff = !c.signoff;
-                        cx.notify();
-                    }
-                }))
+                el.on_click(cx.listener(|this, _, _, cx| this.toggle_signoff(cx)))
             })
-            .when(signoff.is_none(), |el| el.opacity(0.6));
+            // While the commits are made it can't change: half strength,
+            // as any control that can't be used is.
+            .when(signoff.is_none(), |el| el.opacity(0.5));
         div()
-            .px(px(S8))
-            .pt(px(S12))
+            .px(px(S12))
+            .pt(px(S8))
             .flex()
             .flex_col()
             .items_start()
@@ -546,13 +555,6 @@ fn make_label(plan: &Plan) -> String {
     }
 }
 
-fn reading(far: &Progress) -> String {
-    match far.get() {
-        (_, 0) => "Finding the sessions that worked here…".into(),
-        (read, total) => format!("Reading {read} of {total} transcripts…"),
-    }
-}
-
 // How many of a list of `total` files show, and how many "more" hides, until
 // it is opened: none hidden for a list only a line longer than it shows.
 fn cut(total: usize, opened: bool) -> (usize, Option<usize>) {
@@ -578,16 +580,14 @@ fn more_files(
         Listing::Commit(i) => ElementId::NamedInteger("commit-more".into(), i as u64),
         Listing::LeftOut => ElementId::Name("left-out-more".into()),
     };
-    let (hover, pressed) = (t.hover, t.pressed);
+    let (hover, lit) = (t.hover, t.text_primary);
     ringed(div().id(id), Role::Button, format!("Show {words}"), t)
         .px(px(S4))
         .mx(px(-S4))
         .rounded(px(R_XS))
-        .cursor_pointer()
         .typ(Type::Small)
         .text_color(t.text_muted)
-        .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
+        .hover(move |s| s.bg(hover).text_color(lit))
         .child(words)
         .on_click(cx.listener(move |this, _, _, cx| {
             if let Some(Overlay::Who(view)) = &mut this.overlay

@@ -16,7 +16,7 @@ use kennel::text::fit;
 use kennel::{facts, turn};
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, action_tooltip, button_sized, chip, chip_lit, hint, input_frame,
+    Kind, Size, action_tooltip, area_frame, button_sized, chip, chip_lit, hint, tooltip_delay,
 };
 use super::forms::field_label;
 use super::new_tab::NewTab;
@@ -464,7 +464,7 @@ impl Workspace {
                 "Continue in another agent or account",
                 "hand-off",
             ))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
                 if let Some(session) = this.highlighted_session() {
                     this.hand_off_session(&session, window, cx);
@@ -613,8 +613,7 @@ pub(super) fn brief_section(
         .mb(px(S6))
         .child(field_label("Task, as the new tab gets it", t).mb_0())
         .child(aside);
-    let field = input_frame(t, focused)
-        .h_auto()
+    let field = area_frame(t, focused)
         .px(px(S2))
         .py(px(0.))
         .when(!usable, |el| el.opacity(0.5))

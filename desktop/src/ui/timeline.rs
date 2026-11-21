@@ -20,17 +20,21 @@ use kennel::snapshots::{
 use kennel::term::Activity;
 
 use super::controls::{
-    CHECK, Kind, Size, TOOLTIP_DELAY, Tone, badge, button_sized, check_row, checkbox, divider,
-    empty_state, key_button, section_label, sheet_footer, sheet_header_named, start, tooltip,
+    CHECK, Kind, Named, Size, button_off, button_sized, check_row, checkbox, divider, empty_state,
+    grouped, icon, key_button, key_button_with, lift, section_label, sheet_footer,
+    sheet_header_named, start, tooltip, tooltip_delay,
 };
+use super::marks;
 use super::overlay::modal_width;
 use super::style::px;
-use super::style::{INSET_X, R_MD, R_SM, S2, S6, S8, S12, S16, Type};
+use super::style::{
+    H_CTRL_SM, H_KEYCAP, H_LIST_ROW, H_MOMENT_ROW, H_ROW, ICON_LG, ICON_SM, MOMENT_DOT, R_SM, S2,
+    S4, S6, S8, S10, S12, S16, Type, W_MOMENTS,
+};
 use super::style::{TypeExt, W_SHEET, hairline, stroke};
 use super::theme::{self, MONO_12, Tokens};
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
-use crate::attention::ago;
 use crate::clock::clock;
 use crate::keys;
 use crate::procs;
@@ -38,19 +42,20 @@ use crate::undo;
 
 pub const WIDTH: f32 = W_SHEET;
 pub const ICON: &str = "icons/undo-2.svg";
-// The column of copies, and how tall both columns are.
 // The box that also takes away files the copy didn't have, named the same
 // in the tooltip that points to it.
 const ALSO_REMOVE: &str = "Also remove files that are new since";
-const LIST_W: f32 = 300.;
-const BODY_H: f32 = 420.;
-const MOMENT_ROW: f32 = 62.;
-// The rail's column at a copy's left, as wide as an icon, and the dot on it.
+// The rail's column at a copy's left, as wide as an icon.
 const RAIL_COLUMN: f32 = super::style::ICON;
-const RAIL_DOT: f32 = 6.;
 // The group a copy's row and its ring answer the pointer as.
 const MOMENT: &str = "moment";
-const FILE_ROW: f32 = 28.;
+// Every row of the files and the preview's lists, their headings too:
+// uniform_list lays them all out at the height of the first.
+const FILE_ROW: f32 = H_LIST_ROW;
+// The right column's lists are inset this far, and their rows this far
+// again, so a path starts where the title above it does.
+const LIST_X: f32 = S10;
+const ROW_X: f32 = S6;
 // Files a "not kept" line names before it says how many more.
 const SKIPPED_NAMED: usize = 3;
 
@@ -151,6 +156,16 @@ impl Timeline {
         self.preview.is_some()
     }
 
+    // Reading the copies, comparing one with the folder or restoring: a
+    // spinner is on screen, so the window draws its steps (workspace.rs).
+    pub fn busy(&self) -> bool {
+        matches!(self.load, Load::Reading)
+            || matches!(
+                self.preview,
+                Some(Preview::Planning | Preview::Restoring(_))
+            )
+    }
+
     pub fn back(&mut self) {
         if !matches!(self.preview, Some(Preview::Restoring(_))) {
             self.preview = None;
@@ -167,53 +182,78 @@ enum Since {
 }
 
 impl Since {
+    // A group's heading: what happened to its files since the copy.
     fn label(self) -> &'static str {
         match self {
-            Since::Deleted => "Deleted",
-            Since::Changed => "Changed",
-            Since::New => "New",
+            Since::Deleted => "Deleted since",
+            Since::Changed => "Changed since",
+            Since::New => "New since",
         }
     }
 
-    fn tone(self) -> Tone {
+    // In the colors of the copy's tally: deleted red, new green.
+    fn color(self, t: &Tokens) -> Hsla {
         match self {
-            Since::Deleted => Tone::Danger,
-            Since::Changed => Tone::Neutral,
-            Since::New => Tone::Accent,
+            Since::Deleted => t.danger_text,
+            Since::Changed => t.text_muted,
+            Since::New => t.ok_text,
         }
     }
 }
 
-// A row of the files that differ now: a file, or how many more deleted
-// ones a folder gone whole held than the timeline names.
+// A row of the files that differ now: a group's heading and how many files
+// it holds, a file, or how many more deleted ones a folder gone whole held
+// than the timeline names.
 #[derive(Debug, PartialEq, Eq)]
 enum Line<'a> {
+    Head(Since, usize),
     File(Since, &'a str),
     More(usize),
 }
 
-// The rows, deleted first (and how many more), then changed, then new:
-// how many, and the one at a place in that order.
-fn since_count(moment: &Moment) -> usize {
+// The groups, deleted first, then changed, then new: the paths named, and
+// how many more there are past them.
+fn since_groups(moment: &Moment) -> [(Since, &[String], usize); 3] {
     let diff = &moment.since;
-    let more = usize::from(diff.more_deleted > 0);
-    diff.deleted.len() + more + diff.changed.len() + diff.added.len()
+    [
+        (Since::Deleted, diff.deleted.as_slice(), diff.more_deleted),
+        (Since::Changed, diff.changed.as_slice(), 0),
+        (Since::New, diff.added.as_slice(), 0),
+    ]
 }
 
-fn since_line(moment: &Moment, ix: usize) -> Option<Line<'_>> {
-    let diff = &moment.since;
-    let more = usize::from(diff.more_deleted > 0);
-    let (deleted, changed) = (diff.deleted.len(), diff.changed.len());
-    let (kind, path) = if ix < deleted {
-        (Since::Deleted, diff.deleted.get(ix))
-    } else if ix < deleted + more {
-        return Some(Line::More(diff.more_deleted));
-    } else if ix < deleted + more + changed {
-        (Since::Changed, diff.changed.get(ix - deleted - more))
-    } else {
-        (Since::New, diff.added.get(ix - deleted - more - changed))
-    };
-    Some(Line::File(kind, path?.as_str()))
+// A group's rows: its heading, its files, and the "more" line.
+fn group_rows(paths: &[String], more: usize) -> usize {
+    1 + paths.len() + usize::from(more > 0)
+}
+
+// How many rows the list has, and the one at a place in it. A busy folder
+// lists tens of thousands, so a row is found by counting, not by building
+// the list.
+fn since_count(moment: &Moment) -> usize {
+    since_groups(moment)
+        .into_iter()
+        .filter(|(_, paths, more)| paths.len() + more > 0)
+        .map(|(_, paths, more)| group_rows(paths, more))
+        .sum()
+}
+
+fn since_line(moment: &Moment, mut ix: usize) -> Option<Line<'_>> {
+    for (kind, paths, more) in since_groups(moment) {
+        if paths.len() + more == 0 {
+            continue;
+        }
+        let rows = group_rows(paths, more);
+        if ix < rows {
+            return Some(match ix {
+                0 => Line::Head(kind, paths.len() + more),
+                ix if ix <= paths.len() => Line::File(kind, paths[ix - 1].as_str()),
+                _ => Line::More(more),
+            });
+        }
+        ix -= rows;
+    }
+    None
 }
 
 // What one part of a copy's tally counts, which picks its color.
@@ -248,7 +288,7 @@ fn counts(moment: &Moment) -> Vec<(String, Count)> {
 fn files(n: usize) -> String {
     match n {
         1 => "1 file".into(),
-        n => format!("{n} files"),
+        n => format!("{} files", grouped(n)),
     }
 }
 
@@ -492,7 +532,7 @@ impl Workspace {
                 match done {
                     Ok(done) => {
                         if open {
-                            this.dismiss(cx);
+                            this.dismiss();
                             this.if_shown(cx, |this, window, cx| this.focus_active(window, cx));
                         }
                         let text = restored_text(&done, &name);
@@ -656,12 +696,40 @@ impl Workspace {
         .detach();
     }
 
-    // KENNEL_DEMO's timeline-pick=PATH and timeline-remove, as a click would.
+    // KENNEL_DEMO's timeline-pick=PATH, timeline-remove and timeline-turn,
+    // as a click would, and timeline-state=STATE, which holds the timeline
+    // in a state that otherwise lasts a moment, for a screenshot: reading,
+    // planning, restoring (of the preview up) or failed (the preview's
+    // restore failed, or with no preview, comparing with the folder did),
+    // and unreadable (the copies couldn't be read). Nothing is restored.
     #[cfg(debug_assertions)]
     pub(super) fn demo_timeline(&mut self, step: &str, arg: &str, cx: &mut Context<Self>) {
+        if step == "timeline-turn" {
+            return self.plan_turn(cx);
+        }
         if let Some(Overlay::Timeline(timeline)) = &mut self.overlay {
             match step {
                 "timeline-remove" => timeline.remove = !timeline.remove,
+                "timeline-state" => {
+                    // A later read or plan would put the real state back.
+                    timeline.serial = timeline.serial.wrapping_add(1 << 32);
+                    let shown = match timeline.preview.take() {
+                        Some(Preview::Ready(plan) | Preview::Restoring(plan)) => Some(plan),
+                        _ => None,
+                    };
+                    match arg {
+                        "reading" => timeline.load = Load::Reading,
+                        "unreadable" => {
+                            timeline.load = Load::Failed("Permission denied (os error 13)".into())
+                        }
+                        "planning" => timeline.preview = Some(Preview::Planning),
+                        "restoring" => timeline.preview = shown.map(Preview::Restoring),
+                        _ => {
+                            let err = snapshots::Error::Full.to_string();
+                            timeline.preview = Some(Preview::Failed(err, shown));
+                        }
+                    }
+                }
                 _ => {
                     timeline.picked.insert(arg.replace('_', " "));
                 }
@@ -694,6 +762,7 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let folder = tilde(&timeline.folder, &home);
+        // The folder in the interface's type, as the pane's header has it.
         let header = sheet_header_named(
             "timeline-title",
             ICON,
@@ -709,17 +778,12 @@ impl Workspace {
                 .text_right()
                 .whitespace_nowrap()
                 .overflow_hidden()
-                .typ(Type::Mono)
+                .typ(Type::Small)
                 .text_color(t.text_muted)
                 .child(start(&folder, 48)),
         );
         let body = match &timeline.load {
-            Load::Reading => centered(
-                div()
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child("Reading the copies…"),
-            ),
+            Load::Reading => centered(busy_state("Reading the copies…", &t)),
             Load::Uncovered(why) => centered(empty_state(
                 ICON,
                 "No copies of this folder",
@@ -727,7 +791,7 @@ impl Workspace {
                 &t,
             )),
             Load::Failed(err) => centered(empty_state(
-                ICON,
+                ALERT,
                 "Couldn't read the copies",
                 err.clone(),
                 &t,
@@ -742,9 +806,12 @@ impl Workspace {
             }
             Load::Ready(_) => self.timeline_columns(&t, cx),
         };
+        // The sheet fills its frame, so reading, the copies, a preview and
+        // an empty folder all have the same size and nothing moves.
         div()
             .flex()
             .flex_col()
+            .size_full()
             .min_h_0()
             .child(header)
             .child(divider(false, &t))
@@ -768,10 +835,12 @@ impl Workspace {
         .size_full()
         .p(px(S6));
         let list = div()
+            .id("timeline-copies")
+            .list_box("Copies")
             .relative()
             .flex_none()
-            .w(px(LIST_W))
-            .h(px(BODY_H))
+            .w(px(W_MOMENTS))
+            .h_full()
             .child(rows)
             .vertical_scrollbar(&timeline.moments);
         let right = match &timeline.preview {
@@ -780,10 +849,11 @@ impl Workspace {
         };
         div()
             .flex()
-            .flex_none()
+            .flex_1()
+            .min_h_0()
             .child(list)
             .child(divider(true, t))
-            .child(right.flex_1().min_w_0().h(px(BODY_H)))
+            .child(right.flex_1().min_w_0().h_full())
     }
 
     // What differs now from the copy picked, with boxes to pick files.
@@ -793,67 +863,57 @@ impl Workspace {
         };
         let snapshot = &moment.snapshot;
         let now = SystemTime::now();
-        let title = div()
-            .typ(Type::Heading)
-            .text_color(t.text_primary)
-            .child(undo::describe(snapshot));
+        // Copying the turn is about this copy, so it sits by its name, as
+        // quiet as a header's buttons; the footer is for putting files back.
+        let copy_key = keys::key("copy-receipt");
+        let copy = key_button_with(
+            "timeline-receipt",
+            "Copy as Markdown",
+            &copy_key,
+            Kind::Ghost,
+            Size::Sm,
+            false,
+            t,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.copy_moment_receipt(cx)));
         let kept = format!(
             "{} · {} · {}",
             clock(wall(snapshot.at), now),
             files(snapshot.files as usize),
             bytes(snapshot.bytes)
         );
-        let top = div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .gap(px(S2))
-            .px(px(S16))
-            .pt(px(S12))
-            .pb(px(S8))
-            .child(title)
-            .child(div().typ(Type::Small).text_color(t.text_muted).child(kept))
-            .children(self.receipts.get(&snapshot.id).map(|receipt| {
+        let top = copy_top(undo::describe(snapshot), kept, Some(copy), t).children(
+            self.receipts.get(&snapshot.id).map(|receipt| {
                 div()
-                    .typ(Type::Small)
+                    .pt(px(S4))
+                    .typ(Type::Prose)
                     .text_color(t.text_secondary)
                     .child(receipt.clone())
-            }));
-        let ends_turn = snapshot.label.why == Why::TurnEnded;
-        let undo_turn = button_sized(
-            "timeline-undo-turn",
-            "Undo this turn…",
-            Kind::Secondary,
-            Size::Lg,
-            t,
-        )
-        .on_click(cx.listener(|this, _, _, cx| this.plan_turn(cx)));
+            }),
+        );
         let count = since_count(moment);
         let remove = timeline.remove;
         let any_new = !moment.since.added.is_empty();
         let list: AnyElement = if count == 0 {
-            div()
-                .flex()
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .child(empty_state(
-                    "icons/check.svg",
-                    "Nothing changed since",
-                    "The files are as this copy has them",
-                    t,
-                ))
-                .into_any_element()
+            centered(empty_state(
+                DONE,
+                "Nothing changed since",
+                "The files are as this copy has them",
+                t,
+            ))
+            .into_any_element()
         } else {
-            // The heading is the list's first row, as tall as the others.
             let list = uniform_list(
                 "timeline-files",
-                count + 1,
-                cx.processor(|this, range: Range<usize>, _, cx| this.timeline_file_rows(range, cx)),
+                count,
+                cx.processor(|this, range: Range<usize>, window, cx| {
+                    this.timeline_file_rows(range, window, cx)
+                }),
             )
             .track_scroll(&timeline.files)
             .size_full()
-            .px(px(S6));
+            .px(px(LIST_X))
+            .pb(px(S6));
             div()
                 .relative()
                 .flex_1()
@@ -863,55 +923,70 @@ impl Workspace {
                 .into_any_element()
         };
         let skipped = not_kept(&snapshot.skipped).map(|text| {
-            div()
-                .flex_none()
-                .px(px(S16))
-                .pt(px(S8))
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .child(text)
+            note_row(
+                icon("icons/info.svg", ICON_SM, t.text_muted),
+                text,
+                t.text_muted,
+            )
         });
         let git = timeline.lost_refs().iter().enumerate().map(|(ix, change)| {
             let bring = button_sized(
                 ("timeline-git", ix),
                 "Bring back",
                 Kind::Secondary,
-                Size::Md,
+                Size::Sm,
                 t,
             )
             .on_click(cx.listener(move |this, _, _, cx| this.bring_back_ref(ix, cx)));
+            note_row(
+                icon("icons/git-branch.svg", ICON_SM, t.text_muted),
+                change.describe(),
+                t.text_secondary,
+            )
+            .child(bring)
+        });
+        let notes: Vec<Div> = skipped.into_iter().chain(git).collect();
+        let notes = (!notes.is_empty()).then(|| {
             div()
                 .flex()
+                .flex_col()
                 .flex_none()
-                .items_center()
-                .gap(px(S8))
                 .px(px(S16))
-                .pt(px(S8))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .typ(Type::Small)
-                        .text_color(t.text_secondary)
-                        .child(change.describe()),
-                )
-                .child(bring)
+                .pt(px(S4))
+                .pb(px(S8))
+                .children(notes)
         });
-        let label = match timeline.picked.len() {
-            0 => "Restore everything…".to_string(),
-            n => format!("Restore {}…", files(n)),
+        let ends_turn = snapshot.label.why == Why::TurnEnded;
+        let undo_turn = ends_turn.then(|| {
+            button_sized(
+                "timeline-undo-turn",
+                "Undo this turn…",
+                Kind::Secondary,
+                Size::Md,
+                t,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.plan_turn(cx)))
+        });
+        // With nothing to put back, the button stays where it is at half
+        // strength, so stepping through the copies moves nothing.
+        let restore = if count == 0 {
+            button_off(
+                "timeline-preview",
+                "Restore everything…",
+                Kind::Primary,
+                Size::Md,
+                t,
+            )
+            .tooltip(tooltip("Nothing differs from this copy", None))
+            .tooltip_show_delay(tooltip_delay())
+        } else {
+            let label = match timeline.picked.len() {
+                0 => "Restore everything…".to_string(),
+                n => format!("Restore {}…", files(n)),
+            };
+            key_button("timeline-preview", &label, "enter", Kind::Primary, t)
+                .on_click(cx.listener(|this, _, _, cx| this.plan_restore(cx)))
         };
-        let restore = key_button("timeline-preview", &label, "enter", Kind::Primary, t)
-            .on_click(cx.listener(|this, _, _, cx| this.plan_restore(cx)));
-        let copy_key = keys::key("copy-receipt");
-        let copy = key_button(
-            "timeline-receipt",
-            "Copy as Markdown",
-            &copy_key,
-            Kind::Secondary,
-            t,
-        )
-        .on_click(cx.listener(|this, _, _, cx| this.copy_moment_receipt(cx)));
         let remove_box = any_new.then(|| {
             check_row(div().id("timeline-remove"), ALSO_REMOVE, remove, true, t)
                 .typ(Type::Small)
@@ -931,22 +1006,18 @@ impl Workspace {
                     }
                 }))
         });
-        let mut buttons = Vec::new();
-        if ends_turn {
-            buttons.push(undo_turn.into_any_element());
-        }
-        buttons.push(copy.into_any_element());
-        if count > 0 {
-            buttons.push(restore.into_any_element());
-        }
+        let buttons = undo_turn
+            .into_iter()
+            .chain([restore])
+            .map(IntoElement::into_any_element)
+            .collect();
         let footer = sheet_footer(div().children(remove_box), buttons);
         div()
             .flex()
             .flex_col()
             .child(top)
             .child(list)
-            .children(skipped)
-            .children(git)
+            .children(notes)
             .child(divider(false, t))
             .child(footer)
     }
@@ -967,115 +1038,100 @@ impl Workspace {
             true => "Undo this turn".to_string(),
             false => format!("Restore to {}", clock(wall(moment.snapshot.at), now)),
         };
-        let top = div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .gap(px(S2))
-            .px(px(S16))
-            .pt(px(S12))
-            .pb(px(S8))
-            .child(div().typ(Type::Heading).child(title))
-            .child(
-                div()
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child(undo::describe(&moment.snapshot)),
-            );
-        let back = key_button("timeline-back", "Back", "esc", Kind::Ghost, t).on_click(
-            cx.listener(|this, _, _, cx| {
-                if let Some(Overlay::Timeline(timeline)) = &mut this.overlay {
-                    timeline.back();
-                    cx.notify();
-                }
-            }),
-        );
-        let (body, action, note): (AnyElement, Option<Stateful<Div>>, Option<String>) =
-            match preview {
-                Preview::Planning => (
-                    centered(
-                        div()
-                            .typ(Type::Small)
-                            .text_color(t.text_muted)
-                            .child("Comparing with the folder…"),
-                    )
-                    .into_any_element(),
-                    None,
-                    None,
-                ),
-                Preview::Failed(err, plan) => {
-                    let body = match plan {
-                        Some(plan) => self
-                            .timeline_plan_list(timeline, plan, cx)
-                            .into_any_element(),
-                        None => div().flex_1().into_any_element(),
-                    };
-                    (body, None, Some(err.clone()))
-                }
-                Preview::Ready(plan) | Preview::Restoring(plan) => {
-                    let restoring = matches!(preview, Preview::Restoring(_));
-                    let n = plan.changes.len();
-                    if n == 0 && plan.blocked.is_empty() {
-                        let body = centered(empty_state(
-                            "icons/check.svg",
-                            "Nothing to restore",
-                            "The files picked are as this copy has them",
-                            t,
-                        ))
-                        .into_any_element();
-                        (body, None, None)
-                    } else if n == 0 {
-                        // Only what it leaves alone, and why.
-                        let body = self.timeline_plan_list(timeline, plan, cx);
-                        (body.into_any_element(), None, None)
-                    } else {
-                        let label = if restoring {
-                            "Restoring…".to_string()
-                        } else {
-                            format!("Restore {}", files(n))
-                        };
-                        let button =
-                            key_button("timeline-restore", &label, "enter", Kind::Primary, t)
-                                .when(!restoring, |el| {
-                                    el.on_click(
-                                        cx.listener(|this, _, _, cx| this.submit_timeline(cx)),
-                                    )
-                                })
-                                .when(restoring, |el| el.opacity(0.6));
-                        let body = self.timeline_plan_list(timeline, plan, cx);
-                        (body.into_any_element(), Some(button), None)
+        let top = copy_top(title, undo::describe(&moment.snapshot), None, t);
+        let restoring = matches!(preview, Preview::Restoring(_));
+        // While the files go back there is no stepping out of it.
+        let back = if restoring {
+            button_off("timeline-back", "Back", Kind::Ghost, Size::Md, t)
+        } else {
+            key_button("timeline-back", "Back", "esc", Kind::Ghost, t).on_click(cx.listener(
+                |this, _, _, cx| {
+                    if let Some(Overlay::Timeline(timeline)) = &mut this.overlay {
+                        timeline.back();
+                        cx.notify();
                     }
+                },
+            ))
+        };
+        let (body, action, said): (AnyElement, Option<Stateful<Div>>, Option<Div>) = match preview {
+            Preview::Planning => (
+                centered(busy_state("Comparing with the folder…", t)).into_any_element(),
+                None,
+                None,
+            ),
+            Preview::Failed(err, None) => {
+                let title = match timeline.undoing_turn {
+                    true => "Couldn't undo this turn",
+                    false => "Couldn't compare with the folder",
+                };
+                let body = centered(empty_state(ALERT, title, err.clone(), t));
+                (body.into_any_element(), None, Some(div()))
+            }
+            // The restore stopped part way: the list it was working through,
+            // and why it stopped.
+            Preview::Failed(err, Some(plan)) => {
+                let said = note_row(icon(ALERT, ICON_SM, t.danger_text), err, t.danger_text);
+                let body = self.timeline_plan_list(timeline, plan, cx);
+                (body.into_any_element(), None, Some(said))
+            }
+            Preview::Ready(plan) | Preview::Restoring(plan) => {
+                let n = plan.changes.len();
+                if n == 0 && plan.blocked.is_empty() {
+                    let body = centered(empty_state(
+                        DONE,
+                        "Nothing to restore",
+                        "The files picked are as this copy has them",
+                        t,
+                    ))
+                    .into_any_element();
+                    (body, None, Some(div()))
+                } else if n == 0 {
+                    // Only what it leaves alone, and why. With nothing
+                    // replaced there is no copy to promise.
+                    let body = self.timeline_plan_list(timeline, plan, cx);
+                    (body.into_any_element(), None, Some(div()))
+                } else {
+                    let label = format!("Restore {}", files(n));
+                    // The button keeps its words while the files go back,
+                    // and the line beside it says that they are.
+                    let button = if restoring {
+                        button_off("timeline-restore", &label, Kind::Primary, Size::Md, t)
+                    } else {
+                        key_button("timeline-restore", &label, "enter", Kind::Primary, t)
+                            .on_click(cx.listener(|this, _, _, cx| this.submit_timeline(cx)))
+                    };
+                    let said = restoring.then(|| {
+                        note_row(
+                            marks::spinner(t.text_muted),
+                            "Putting the files back…",
+                            t.text_muted,
+                        )
+                    });
+                    let body = self.timeline_plan_list(timeline, plan, cx);
+                    (body.into_any_element(), Some(button), said)
                 }
-            };
-        let said = note.map(|err| {
-            div()
-                .typ(Type::Small)
-                .text_color(t.danger_text)
-                .child(err)
-                .into_any_element()
-        });
+            }
+        };
         // A restore can't stop an agent writing at the same time, and what
         // it writes after kennel's copy and before the restore reaches that
         // file is in no copy.
-        let promise = match self.at_work_in(&timeline.folder) {
-            Some(who) => div()
-                .typ(Type::Small)
-                .text_color(t.warn_text)
-                .child(format!(
-                    "Stop {who} first: what it writes meanwhile may be lost"
-                ))
-                .into_any_element(),
+        let promise = || match self.at_work_in(&timeline.folder) {
+            Some(who) => note_row(
+                icon(ALERT, ICON_SM, t.warn_text),
+                format!("Stop {who} first: what it writes meanwhile may be lost"),
+                t.warn_text,
+            ),
+            // A plain line, starting where the footer does.
             None => div()
                 .typ(Type::Small)
                 .text_color(t.text_muted)
-                .child("kennel keeps a copy of what this replaces first, so it can be undone")
-                .into_any_element(),
+                .child("kennel keeps a copy of what this replaces first, so it can be undone"),
         };
         let buttons = [back.into_any_element()]
             .into_iter()
             .chain(action.map(IntoElement::into_any_element))
             .collect();
-        let footer = sheet_footer(said.unwrap_or(promise), buttons);
+        let footer = sheet_footer(said.unwrap_or_else(promise), buttons);
         div()
             .flex()
             .flex_col()
@@ -1101,21 +1157,31 @@ impl Workspace {
             return Vec::new();
         };
         let selected = timeline.selected;
+        // A preview is of the copy picked: the others wait until it closes.
+        let live = timeline.preview.is_none();
         let now = SystemTime::now();
         // `last` counts from the whole list, so the rail ends on its last row.
         range
             .filter_map(|ix| {
                 let moment = moments.get(ix)?;
                 let last = ix + 1 == moments.len();
-                Some(moment_row(ix, last, moment, ix == selected, now, &t, cx))
+                let row = CopyRow {
+                    ix,
+                    last,
+                    selected: ix == selected,
+                    live,
+                };
+                Some(moment_row(row, moment, now, &t, cx))
             })
             .collect()
     }
 
-    // The rows of the files list in view: the heading, then the files.
+    // The rows of the files list in view: each group's heading, then its
+    // files.
     fn timeline_file_rows(
         &mut self,
         range: Range<usize>,
+        window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Vec<AnyElement> {
         let t = theme::tokens(cx).clone();
@@ -1125,18 +1191,26 @@ impl Workspace {
         let Some(moment) = timeline.moment() else {
             return Vec::new();
         };
+        // Past the box and the gap after it.
+        let chars = path_chars(window, H_KEYCAP + S8);
         range
             .filter_map(|ix| {
-                if ix == 0 {
-                    return Some(section_label("Differs now", &t).into_any_element());
-                }
-                let (kind, path) = match since_line(moment, ix - 1)? {
+                let (kind, path) = match since_line(moment, ix)? {
                     Line::File(kind, path) => (kind, path),
+                    Line::Head(kind, n) => {
+                        return Some(group_head(kind.label(), n, kind.color(&t), &t));
+                    }
                     Line::More(n) => return Some(more_row(n, &t).into_any_element()),
                 };
                 let pickable = kind != Since::New || timeline.remove;
                 let on = timeline.picked.contains(path);
-                Some(file_row(ix - 1, kind, path, pickable, on, &t, cx))
+                let row = FileRow {
+                    ix,
+                    pickable,
+                    on,
+                    chars,
+                };
+                Some(file_row(row, path, &t, cx))
             })
             .collect()
     }
@@ -1145,11 +1219,14 @@ impl Workspace {
         let list = uniform_list(
             "timeline-plan",
             plan_lines(plan).len(),
-            cx.processor(|this, range: Range<usize>, _, cx| this.timeline_plan_rows(range, cx)),
+            cx.processor(|this, range: Range<usize>, window, cx| {
+                this.timeline_plan_rows(range, window, cx)
+            }),
         )
         .track_scroll(&timeline.planned)
         .size_full()
-        .px(px(S6));
+        .px(px(LIST_X))
+        .pb(px(S6));
         div()
             .relative()
             .flex_1()
@@ -1161,6 +1238,7 @@ impl Workspace {
     fn timeline_plan_rows(
         &mut self,
         range: Range<usize>,
+        window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Vec<AnyElement> {
         let t = theme::tokens(cx).clone();
@@ -1173,34 +1251,43 @@ impl Workspace {
             ) => plan,
             _ => return Vec::new(),
         };
-        let chars = ((WIDTH - LIST_W - 60.) / MONO_12) as usize;
+        let chars = path_chars(window, 0.);
         let lines = plan_lines(plan);
         lines[range.start.min(lines.len())..range.end.min(lines.len())]
             .iter()
             .map(|line| match line {
-                PlanLine::Head(heading, n) => section_label(*heading, &t)
-                    .w_full()
-                    .child(div().pr(px(S8)).typ(Type::MonoSmall).child(n.to_string()))
-                    .into_any_element(),
-                PlanLine::Change(change) => {
-                    let shown = match &change.now {
-                        Some(now) => format!("{} (now {now})", change.path),
-                        None => change.path.clone(),
+                PlanLine::Head(heading, n, removes) => {
+                    let color = if *removes {
+                        t.danger_text
+                    } else {
+                        t.text_muted
                     };
-                    plan_row(&shown, chars, &t).into_any_element()
+                    group_head(heading, *n, color, &t)
+                }
+                PlanLine::Change(change) => {
+                    let now = change
+                        .now
+                        .as_ref()
+                        .map(|now| After::Mono(format!("now {now}")));
+                    plan_row(&change.path, now, chars, &t).into_any_element()
                 }
                 PlanLine::Blocked(path, why) => {
-                    plan_row(&format!("{path}: {why}"), chars, &t).into_any_element()
+                    plan_row(path, Some(After::Words(why.to_string())), chars, &t)
+                        .into_any_element()
                 }
             })
             .collect()
     }
 }
 
-// One line of a preview: a group's heading and how many are in it, a change,
-// or something it leaves alone and why.
+// The icons for a state that went wrong and one with nothing to do.
+const ALERT: &str = "icons/circle-alert.svg";
+const DONE: &str = "icons/circle-check.svg";
+
+// One line of a preview: a group's heading, how many are in it and whether
+// it takes files away, a change, or something it leaves alone and why.
 enum PlanLine<'a> {
-    Head(&'static str, usize),
+    Head(&'static str, usize, bool),
     Change(&'a Change),
     Blocked(&'a str, &'a str),
 }
@@ -1209,22 +1296,22 @@ enum PlanLine<'a> {
 // and what it leaves alone and why.
 fn plan_lines(plan: &Plan) -> Vec<PlanLine<'_>> {
     let groups = [
-        (ChangeKind::Restore, "Put back as it was"),
-        (ChangeKind::Recreate, "Brought back"),
-        (ChangeKind::Remove, "Removed, new since"),
-        (ChangeKind::Clear, "Removed to make room for a folder"),
+        (ChangeKind::Restore, "Put back as it was", false),
+        (ChangeKind::Recreate, "Brought back", false),
+        (ChangeKind::Remove, "Removed, new since", true),
+        (ChangeKind::Clear, "Removed to make room for a folder", true),
     ];
     let mut lines = Vec::new();
-    for (kind, heading) in groups {
+    for (kind, heading, removes) in groups {
         let changes: Vec<&Change> = plan.changes.iter().filter(|c| c.kind == kind).collect();
         if changes.is_empty() {
             continue;
         }
-        lines.push(PlanLine::Head(heading, changes.len()));
+        lines.push(PlanLine::Head(heading, changes.len(), removes));
         lines.extend(changes.into_iter().map(PlanLine::Change));
     }
     if !plan.blocked.is_empty() {
-        lines.push(PlanLine::Head("Left as it is", plan.blocked.len()));
+        lines.push(PlanLine::Head("Left as it is", plan.blocked.len(), false));
         lines.extend(
             plan.blocked
                 .iter()
@@ -1247,11 +1334,120 @@ fn centered(content: impl IntoElement) -> Div {
     div()
         .flex()
         .flex_1()
+        .min_h_0()
         .items_center()
         .justify_center()
-        .min_h(px(160.))
         .px(px(S16))
         .child(content)
+}
+
+// Work under way that fills the space it will show in: a spinner over a
+// line saying what kennel is doing, as the library has it.
+fn busy_state(text: &'static str, t: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .child(marks::spinner(t.text_muted).size(px(ICON_LG)))
+        .child(
+            div()
+                .mt(px(S8))
+                .typ(Type::Body)
+                .text_color(t.text_primary)
+                .child(text),
+        )
+}
+
+// The top of the right column: the copy's or the preview's title, with
+// `trailing` at the end of its line, and the line under it.
+fn copy_top(
+    title: impl Into<SharedString>,
+    line: impl Into<SharedString>,
+    trailing: Option<Stateful<Div>>,
+    t: &Tokens,
+) -> Div {
+    let (title, line): (SharedString, SharedString) = (title.into(), line.into());
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap(px(S2))
+        .px(px(S16))
+        .pt(px(S12))
+        .pb(px(S8))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S8))
+                .h(px(H_CTRL_SM))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .typ(Type::Heading)
+                        .text_color(t.text_primary)
+                        .child(title),
+                )
+                .children(trailing),
+        )
+        .child(
+            div()
+                .truncate()
+                .typ(Type::Small)
+                .tabular_nums()
+                .text_color(t.text_muted)
+                .child(line),
+        )
+}
+
+// A line of the notes under the files or a footer's lead: an icon in a 12 px
+// slot, then words that wrap. Add a button as a further child.
+fn note_row(mark: impl IntoElement, text: impl Into<SharedString>, color: Hsla) -> Div {
+    let text: SharedString = text.into();
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S8))
+        .min_h(px(H_ROW))
+        .typ(Type::Small)
+        .text_color(color)
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(ICON_SM))
+                .child(mark),
+        )
+        .child(div().flex_1().min_w_0().child(text))
+}
+
+// A group's heading in the files and preview lists, as tall as their rows,
+// its count at the right in figures of one width.
+fn group_head(label: &'static str, n: usize, color: Hsla, t: &Tokens) -> AnyElement {
+    section_label(label, t)
+        .h(px(FILE_ROW))
+        .px(px(ROW_X))
+        .text_color(color)
+        .child(
+            div()
+                .typ(Type::Caption)
+                .text_color(t.text_muted)
+                .child(grouped(n)),
+        )
+        .into_any_element()
+}
+
+// How many mono characters of a path fit in a row of the right column,
+// after `lead` px of what comes before it in the row.
+fn path_chars(window: &Window, lead: f32) -> usize {
+    let column = modal_width(WIDTH, window) - px(W_MOMENTS) - hairline();
+    let room = column - px(2. * (LIST_X + ROW_X) + lead);
+    (room / px(MONO_12)).max(8.) as usize
 }
 
 // The time axis down the list of copies: a hairline through every row's
@@ -1259,7 +1455,7 @@ fn centered(content: impl IntoElement) -> Div {
 // piece of it, half above its dot and half below, so the line is unbroken
 // and nothing is drawn past either end.
 fn rail(first: bool, last: bool, t: &Tokens) -> Div {
-    let half = MOMENT_ROW / 2.;
+    let half = H_MOMENT_ROW / 2.;
     let piece = |top: f32| {
         div()
             .absolute()
@@ -1284,58 +1480,72 @@ fn rail(first: bool, last: bool, t: &Tokens) -> Div {
 // A copy's mark on the rail: a dot, or a ring for the copy kennel kept just
 // before a restore, so the points you could go back past stand out. The
 // picked copy's is in the marker color.
-fn rail_mark(restore_point: bool, selected: bool, t: &Tokens) -> Stateful<Div> {
+fn rail_mark(restore_point: bool, selected: bool, live: bool, t: &Tokens) -> Stateful<Div> {
     let color = if selected { t.marker } else { t.text_muted };
     let mark = div()
         .id("rail-mark")
         .relative()
         .flex_none()
-        .size(px(RAIL_DOT))
+        .size(px(MOMENT_DOT))
         .rounded_full();
     if !restore_point {
         return mark.bg(color);
     }
-    // The ring is filled with the row's own color, hover and press too, made
-    // opaque over the sheet's surface so the rail doesn't show through it.
-    let over = |fill: Hsla| t.bg_elevated.blend(fill);
+    // The ring is filled with the row's own color, hover too, made opaque
+    // over the sheet's surface so the rail doesn't show through it.
+    let over = |fill: Hsla| t.overlay.blend(fill);
     // The picked row doesn't answer the pointer (moment_row).
-    let (fill, hover, pressed) = if selected {
+    let (fill, hover) = if selected {
         let fill = over(t.selected);
-        (fill, fill, fill)
+        (fill, fill)
     } else {
-        (t.bg_elevated, over(t.hover), over(t.pressed))
+        (t.overlay, over(t.hover))
     };
     mark.bg(fill)
-        .group_hover(MOMENT, move |s| s.bg(hover))
-        .group_active(MOMENT, move |s| s.bg(pressed))
+        .when(live, |el| el.group_hover(MOMENT, move |s| s.bg(hover)))
         .border(stroke(1.5))
         .border_color(color)
 }
 
-fn moment_row(
+// Where a copy's row is in the list and how it answers: `live` while no
+// preview holds the list to the copy picked.
+struct CopyRow {
     ix: usize,
     last: bool,
-    moment: &Moment,
     selected: bool,
+    live: bool,
+}
+
+// A copy: what was about to happen and when on its first line, and what
+// differs from it now on the second, signed like a diff.
+fn moment_row(
+    row: CopyRow,
+    moment: &Moment,
     now: SystemTime,
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
+    let CopyRow {
+        ix,
+        last,
+        selected,
+        live,
+    } = row;
     let snapshot = &moment.snapshot;
-    let at = wall(snapshot.at);
-    let age = ago(now.duration_since(at).unwrap_or_default());
+    let at = clock(wall(snapshot.at), now);
+    let what = undo::describe(snapshot);
     let restore_point = snapshot.label.why.restores();
     let parts = counts(moment);
     let last_part = parts.len() - 1;
-    // Mono is wide: counts too long for the row cut off at its end, with
-    // the last part ending in an ellipsis, never running past it.
+    // Counts too long for the row cut off at its end, with the last part
+    // ending in an ellipsis, never running past it.
     let mut tally = div()
         .flex()
         .min_w_0()
         .overflow_hidden()
         .items_baseline()
         .gap(px(S6))
-        .typ(Type::Mono)
+        .typ(Type::Caption)
         .text_color(t.text_muted);
     for (i, (text, count)) in parts.into_iter().enumerate() {
         let color = match count {
@@ -1352,29 +1562,28 @@ fn moment_row(
         tally = tally.child(part);
     }
     // Clicking the picked copy does nothing, so it doesn't answer the
-    // pointer; its counts then always sit on the fill theme.rs checks.
-    let (hover, pressed) = if selected {
-        (t.selected, t.selected)
-    } else {
-        (t.hover, t.pressed)
-    };
+    // pointer, and nor does any copy while a preview is up; its counts then
+    // always sit on the fill theme.rs checks. The picked copy is lifted out
+    // of the list, as every list's chosen row is.
+    let answers = live && !selected;
+    let hover = t.hover;
     div()
         .id(("moment", ix))
         .group(MOMENT)
+        .option(selected)
+        .aria_label(format!("{what}, {at}"))
         .relative()
         .flex()
         .flex_none()
         .items_center()
         .gap(px(S8))
-        .h(px(MOMENT_ROW))
+        .h(px(H_MOMENT_ROW))
         .pl(px(S6))
-        .pr(px(INSET_X))
+        .pr(px(S8))
         .rounded(px(R_SM))
-        .cursor_pointer()
-        .when(selected, |el| el.bg(t.selected))
-        .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
-        .child(rail(ix == 0, last, t).child(rail_mark(restore_point, selected, t)))
+        .when(selected, |el| lift(el, t))
+        .when(answers, |el| el.hover(move |s| s.bg(hover)))
+        .child(rail(ix == 0, last, t).child(rail_mark(restore_point, selected, live, t)))
         .child(
             div()
                 .flex()
@@ -1390,59 +1599,64 @@ fn moment_row(
                         .gap(px(S8))
                         .child(
                             div()
-                                .flex_none()
-                                .typ(Type::Mono)
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .typ(Type::Body)
                                 .text_color(t.text_primary)
-                                .child(clock(at, now)),
+                                .child(what),
                         )
-                        .child(div().flex_1())
                         .child(
                             div()
                                 .flex_none()
-                                .typ(Type::Mono)
+                                .typ(Type::Caption)
                                 .text_color(t.text_muted)
-                                .child(age),
+                                .child(at),
                         ),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .typ(Type::Small)
-                        .text_color(t.text_secondary)
-                        .child(undo::describe(snapshot)),
                 )
                 .child(tally),
         )
-        .on_click(cx.listener(move |this, _, _, cx| {
-            if let Some(Overlay::Timeline(timeline)) = &mut this.overlay
-                && timeline.preview.is_none()
-                && timeline.selected != ix
-            {
-                timeline.select(ix);
-                cx.notify();
-            }
-        }))
+        .when(answers, |el| {
+            el.on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(Overlay::Timeline(timeline)) = &mut this.overlay
+                    && timeline.preview.is_none()
+                    && timeline.selected != ix
+                {
+                    timeline.select(ix);
+                    cx.notify();
+                }
+            }))
+        })
         .into_any_element()
 }
 
-fn file_row(
+// Where a file's row is in the list, whether its box can be ticked and is,
+// and how many characters of its path fit.
+struct FileRow {
     ix: usize,
-    kind: Since,
-    path: &str,
     pickable: bool,
     on: bool,
-    t: &Tokens,
-    cx: &mut Context<Workspace>,
-) -> AnyElement {
+    chars: usize,
+}
+
+// A file that differs now: its box, then its path. A new file's box waits
+// at half strength until "Also remove" is ticked, and says so when pointed
+// at; its group's heading says what happened to it.
+fn file_row(row: FileRow, path: &str, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+    let FileRow {
+        ix,
+        pickable,
+        on,
+        chars,
+    } = row;
     let owned = path.to_string();
-    let chars = ((WIDTH - LIST_W - 160.) / MONO_12) as usize;
-    // The badge says deleted in red; the path stays readable.
     let text = if pickable {
         t.text_primary
     } else {
         t.text_muted
     };
-    let (hover, pressed) = (t.hover, t.pressed);
+    let hover = t.hover;
+    let ticked = if on { Toggled::True } else { Toggled::False };
     div()
         .id(("since", ix))
         .flex()
@@ -1450,13 +1664,14 @@ fn file_row(
         .items_center()
         .gap(px(S8))
         .h(px(FILE_ROW))
-        .px(px(S6))
+        .px(px(ROW_X))
         .rounded(px(R_SM))
         .when(pickable, |el| {
             el.group(CHECK)
-                .cursor_pointer()
+                .role(Role::CheckBox)
+                .aria_label(owned.clone())
+                .aria_toggled(ticked)
                 .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(Overlay::Timeline(timeline)) = &mut this.overlay {
                         if !timeline.picked.remove(&owned) {
@@ -1465,20 +1680,13 @@ fn file_row(
                         cx.notify();
                     }
                 }))
+                .child(checkbox(on, t))
         })
-        .when(pickable, |el| el.child(checkbox(on, t)))
         .when(!pickable, |el| {
-            el.child(div().flex_none().size(px(14.)))
+            el.child(checkbox(false, t).opacity(0.5))
                 .tooltip(tooltip(kept_tip(), None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         })
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .w(px(64.))
-                .child(badge(kind.label(), kind.tone(), t)),
-        )
         .child(
             div()
                 .flex_1()
@@ -1492,37 +1700,68 @@ fn file_row(
         .into_any_element()
 }
 
-// "And 49,000 more deleted files", after the deleted ones named, as tall as
-// a file's row.
+// "And 49,000 more files, which restoring everything brings back", under
+// the deleted ones named, lined up with their paths.
 fn more_row(n: usize, t: &Tokens) -> Div {
     div()
         .flex()
         .flex_none()
         .items_center()
         .h(px(FILE_ROW))
-        .px(px(S6))
+        .pl(px(ROW_X + H_KEYCAP + S8))
+        .pr(px(ROW_X))
         .typ(Type::Small)
         .text_color(t.text_muted)
         .child(format!(
-            "And {} more deleted, which restoring everything brings back",
+            "And {} more, which restoring everything brings back",
             files(n)
         ))
 }
 
-// As tall as a heading, so the preview's list has rows of one height.
-fn plan_row(text: &str, chars: usize, t: &Tokens) -> Div {
+// What a preview's line says after its path: the name a file has now, or
+// why it is left as it is.
+enum After {
+    Mono(String),
+    Words(String),
+}
+
+// A preview's line: the path, and after it in a quieter tone, its note.
+fn plan_row(path: &str, note: Option<After>, chars: usize, t: &Tokens) -> Div {
+    // The note takes its share of the row first; the path keeps its end.
+    let taken = note.as_ref().map_or(0, |note| match note {
+        After::Mono(text) | After::Words(text) => text.chars().count() + 2,
+    });
+    let path_room = chars.saturating_sub(taken).max(chars / 2);
+    let note = note.map(|note| {
+        let (text, role) = match note {
+            After::Mono(text) => (text, Type::Mono),
+            After::Words(text) => (text, Type::Small),
+        };
+        div()
+            .flex_1()
+            .min_w_0()
+            .truncate()
+            .typ(role)
+            .text_color(t.text_muted)
+            .child(text)
+    });
     div()
         .flex()
         .flex_none()
         .items_center()
+        .gap(px(S8))
         .h(px(FILE_ROW))
-        .px(px(S12))
-        .rounded(px(R_MD))
-        .whitespace_nowrap()
-        .overflow_hidden()
-        .typ(Type::Mono)
-        .text_color(t.text_secondary)
-        .child(start(text, chars))
+        .px(px(ROW_X))
+        .child(
+            div()
+                .flex_none()
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .typ(Type::Mono)
+                .text_color(t.text_primary)
+                .child(start(path, path_room)),
+        )
+        .children(note)
 }
 
 // A new file a restore leaves alone, while the box above stays unticked.
@@ -1533,8 +1772,8 @@ fn kept_tip() -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        ALSO_REMOVE, Count, Line, Moment, Since, bytes, counts, kept_tip, not_kept, since_count,
-        since_line,
+        ALSO_REMOVE, Count, Line, Moment, Since, bytes, counts, files, kept_tip, not_kept,
+        since_count, since_line,
     };
     use kennel::snapshots::{Diff, Label, Left, Skipped, Snapshot};
 
@@ -1575,18 +1814,32 @@ mod tests {
                 ("−42 deleted".to_string(), Count::Deleted)
             ]
         );
-        assert_eq!(since_count(&m), 5);
-        let lines: Vec<Line> = (0..6).filter_map(|ix| since_line(&m, ix)).collect();
+        // Each group under its heading, which counts the files past the
+        // ones named too.
+        assert_eq!(since_count(&m), 8);
+        let lines: Vec<Line> = (0..9).filter_map(|ix| since_line(&m, ix)).collect();
         assert_eq!(
             lines,
             [
+                Line::Head(Since::Deleted, 42),
                 Line::File(Since::Deleted, "d1"),
                 Line::File(Since::Deleted, "d2"),
                 Line::More(40),
+                Line::Head(Since::Changed, 1),
                 Line::File(Since::Changed, "a"),
+                Line::Head(Since::New, 1),
                 Line::File(Since::New, "n")
             ]
         );
+        // A group with nothing in it has no heading either.
+        let changed = Diff {
+            changed: vec!["a".into()],
+            ..Diff::default()
+        };
+        let m = moment(changed, Vec::new());
+        assert_eq!(since_count(&m), 2);
+        assert_eq!(since_line(&m, 0), Some(Line::Head(Since::Changed, 1)));
+        assert_eq!(since_line(&m, 2), None);
         let same = moment(Diff::default(), Vec::new());
         assert_eq!(counts(&same), [("Same as now".to_string(), Count::Same)]);
     }
@@ -1618,10 +1871,110 @@ mod tests {
     }
 
     #[test]
+    fn file_counts_group_their_thousands() {
+        assert_eq!(files(1), "1 file");
+        assert_eq!(files(49_000), "49,000 files");
+    }
+
+    #[test]
     fn small_sizes_say_bytes_and_kilobytes() {
         assert_eq!(bytes(128), "128 bytes");
         assert_eq!(bytes(4096), "4 KB");
         assert_eq!(bytes(5 * 1024 * 1024), "5 MB");
+    }
+
+    // A timeline of three copies, the first a turn's end with every kind of
+    // change since, opened over a headless window, as alt+shift+u would,
+    // without a store on disk behind it.
+    fn opened() -> crate::ui::headless::Headless {
+        use super::{Load, Overlay, Timeline};
+        use gpui_kit::UniformListScrollHandle;
+        use kennel::snapshots::Why;
+        let turn = Diff {
+            changed: vec!["src/main.rs".into()],
+            added: vec!["notes.md".into()],
+            deleted: vec!["src/lib.rs".into()],
+            more_deleted: 1200,
+        };
+        let mut first = moment(turn, Vec::new());
+        first.snapshot.label = Label {
+            why: Why::TurnEnded,
+            agent: Some("claude".into()),
+            tab: Some("api".into()),
+            ..Label::default()
+        };
+        let mut restore = moment(Diff::default(), Vec::new());
+        restore.snapshot.label.why = Why::BeforeRestore;
+        let same = moment(Diff::default(), Vec::new());
+        let mut h = crate::ui::headless::Headless::new();
+        h.window.update(|this, window, cx| {
+            let timeline = Timeline {
+                tab: 1,
+                folder: "/nowhere/api".into(),
+                name: "api".into(),
+                load: Load::Ready(vec![first, restore, same]),
+                selected: 0,
+                picked: Default::default(),
+                remove: false,
+                preview: None,
+                moments: UniformListScrollHandle::new(),
+                files: UniformListScrollHandle::new(),
+                planned: UniformListScrollHandle::new(),
+                serial: 1,
+                wanted: None,
+                git: Vec::new(),
+                undoing_turn: false,
+            };
+            this.open_overlay(Overlay::Timeline(Box::new(timeline)), window, cx);
+        });
+        h.window.draw();
+        h
+    }
+
+    fn timeline<R>(
+        h: &mut crate::ui::headless::Headless,
+        f: impl FnOnce(&super::Timeline) -> R,
+    ) -> R {
+        h.read(|this, _, _| match &this.overlay {
+            Some(super::Overlay::Timeline(timeline)) => f(timeline),
+            _ => panic!("the timeline closed"),
+        })
+    }
+
+    #[test]
+    fn every_state_of_the_timeline_draws() {
+        let mut h = opened();
+        // The copy's actions are reachable from the keys, the main one last.
+        let stops = h.round("tab", 20);
+        for stop in [
+            "control:Copy as Markdown",
+            &format!("control:{ALSO_REMOVE}"),
+            "control:Undo this turn…",
+            "control:Restore everything…",
+        ] {
+            assert!(stops.iter().any(|s| s == stop), "{stop}: {stops:?}");
+        }
+        assert!(!timeline(&mut h, |t| t.busy()));
+        // A copy with nothing since keeps its restore button, half strength
+        // and out of the keys' way.
+        h.steps("timeline-down,timeline-down");
+        assert_eq!(timeline(&mut h, |t| t.selected), 2);
+        let stops = h.round("tab", 20);
+        assert!(
+            !stops.iter().any(|s| s.starts_with("control:Restore")),
+            "{stops:?}"
+        );
+        h.steps("timeline-state=reading");
+        assert!(timeline(&mut h, |t| t.busy()));
+        h.steps("timeline-state=unreadable");
+        assert!(!timeline(&mut h, |t| t.busy()));
+        h.steps("timeline-state=planning");
+        assert!(timeline(&mut h, |t| t.busy() && t.in_preview()));
+        h.steps("timeline-state=failed");
+        assert!(timeline(&mut h, |t| !t.busy() && t.in_preview()));
+        // esc steps back out of the preview, not out of the timeline.
+        h.press("escape");
+        assert!(timeline(&mut h, |t| !t.in_preview()));
     }
 
     #[test]

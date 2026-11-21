@@ -19,14 +19,17 @@ use kennel::provider::Provider;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, bare_input, button_sized, chip, chip_lit, icon_button, input_frame,
-    start, tooltip,
+    Kind, Size, Slide, Tone, badge, bare_input, button_off, button_sized, icon, icon_button,
+    icon_button_slot, input_frame_failed, segment, segmented, start, tooltip, tooltip_delay,
 };
+use super::fx::SlideKey;
+use super::settings::{item_detail, item_row, setting_words};
 use super::style::px;
 use super::style::{
-    H_INPUT_INNER, H_SETTING_ROW, ICON_SM, R_LG, R_XS, S2, S6, S8, S10, S12, S24, Type, TypeExt,
+    H_INPUT_INNER, H_SETTING_ROW, ICON, ICON_LG, R_LG, S2, S4, S6, S8, S10, S12, S16, S24, Type,
+    TypeExt,
 };
-use super::theme::Tokens;
+use super::theme::{Elevation, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::app::{AccountRow, Confirm, Keep};
 use crate::assets;
@@ -480,21 +483,43 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Vec<AnyElement> {
         let rows = self.kennel.account_rows();
+        // Every row keeps a place for each button any row has, so the
+        // buttons line up down the card whichever a row leaves out.
+        let room = Room {
+            new_tabs: rows.iter().any(|r| !r.new_tabs),
+            remove: rows.iter().any(|r| self.kennel.removable(r)),
+        };
         let mut out: Vec<AnyElement> = (rows.iter().enumerate())
-            .map(|(i, row)| self.account_setting_row(i, row, t, cx))
+            .map(|(i, row)| self.account_setting_row(i, row, room, t, cx))
             .collect();
         let found = self.new_found();
         if !found.is_empty() {
-            out.push(self.found_rows(&found, t, cx));
+            out.extend(self.found_rows(&found, t, cx));
         }
-        out.push(self.account_form_row(window, t, cx));
+        let agents = self.account_form_agents();
+        let slide = self.slide(SlideKey::AccountAgents, agents, window, cx);
+        out.push(self.account_form_row(&slide, window, t, cx));
         out
+    }
+
+    // Which of Claude, Codex and Both the open form has, for its segments.
+    fn account_form_agents(&self) -> Option<usize> {
+        let Some(Overlay::Settings(page)) = &self.overlay else {
+            return None;
+        };
+        let form = page.account_form.as_ref()?;
+        Some(match (form.claude, form.codex) {
+            (true, false) => 0,
+            (false, true) => 1,
+            _ => 2,
+        })
     }
 
     fn account_setting_row(
         &self,
         i: usize,
         row: &AccountRow,
+        room: Room,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
@@ -515,26 +540,23 @@ impl Workspace {
         } else {
             self.account_usage(row)
         };
+        // Its name with "New tabs" beside it on the one new tabs run on,
+        // its folders as paths, then what uses it and how much is left.
         let name_el = div()
             .flex()
+            .min_w_0()
             .items_center()
-            .gap(px(S6))
+            .gap(px(S8))
             .child(
                 div()
+                    .min_w_0()
+                    .truncate()
                     .typ(Type::Body)
                     .text_color(t.text_primary)
                     .child(fit(&row.name, 30)),
             )
             .when(row.new_tabs, |el| {
-                el.child(
-                    div()
-                        .px(px(S6))
-                        .rounded(px(R_XS))
-                        .bg(t.accent_soft)
-                        .typ(Type::Small)
-                        .text_color(t.accent_text)
-                        .child("New tabs"),
-                )
+                el.child(badge("New tabs", Tone::Accent, t))
             });
         let details = div()
             .flex()
@@ -544,42 +566,56 @@ impl Workspace {
             .gap(px(S2))
             .child(name_el)
             .child(account_dirs(i, &folders, t))
-            .child(
-                div()
-                    .truncate()
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child(format!("{uses} · {state}")),
-            );
+            .child(item_detail(format!("{uses} · {state}"), false, t));
         let what = format!("Rename {}", row.name);
         let renamed = row.clone();
         let rename = icon_button(("account-rename", i), assets::PENCIL, &what, t)
             .tooltip(tooltip(what, None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(move |this, _, window, cx| {
                 let name = renamed.name.clone();
                 this.open_account_form(Some(renamed.clone()), name, window, cx)
             }));
         let provider = row.first_agent();
         let dir = row.dir(provider).map(Path::to_path_buf);
-        let open = button_sized(("account-open", i), "Open a tab", Kind::Ghost, Size::Md, t)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                if let Some(dir) = dir.clone() {
-                    this.open_tab_on(provider, dir, window, cx);
-                }
-            }));
-        let for_new = (!row.new_tabs).then(|| {
-            let picked = row.clone();
-            button_sized(
+        let open = button_sized(
+            ("account-open", i),
+            "Open a tab",
+            Kind::Secondary,
+            Size::Md,
+            t,
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if let Some(dir) = dir.clone() {
+                this.open_tab_on(provider, dir, window, cx);
+            }
+        }));
+        // The account new tabs run on has the badge instead; its place is
+        // kept, empty, and takes no keys.
+        let for_new = room.new_tabs.then(|| match row.new_tabs {
+            false => {
+                let picked = row.clone();
+                button_sized(
+                    ("account-new-tabs", i),
+                    "Use for new tabs",
+                    Kind::Ghost,
+                    Size::Md,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.use_for_new_tabs(picked.clone(), window, cx)
+                }))
+                .into_any_element()
+            }
+            true => button_off(
                 ("account-new-tabs", i),
                 "Use for new tabs",
                 Kind::Ghost,
                 Size::Md,
                 t,
             )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.use_for_new_tabs(picked.clone(), window, cx)
-            }))
+            .invisible()
+            .into_any_element(),
         });
         let space_name = (self.kennel.spaces.get(self.kennel.space)).map(|s| s.name.clone());
         let for_space = space_name
@@ -593,103 +629,149 @@ impl Workspace {
                 );
                 icon_button(("account-space", i), super::workspaces::ICON, &what, t)
                     .tooltip(tooltip(what, None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.use_for_space(&picked, window, cx)
                     }))
             });
-        let remove = self.kennel.removable(row).then(|| {
-            let what = format!("Remove {} from kennel", row.name);
-            let gone = row.clone();
-            icon_button(("account-remove", i), assets::TRASH, &what, t)
-                .tooltip(tooltip(
-                    format!("{what}. Its folder and sessions stay"),
-                    None,
-                ))
-                .tooltip_show_delay(TOOLTIP_DELAY)
-                .on_click(cx.listener(move |this, _, _, cx| this.forget_account_row(&gone, cx)))
+        // kennel's own account and one in use can't be removed; their
+        // place stays.
+        let remove = room.remove.then(|| match self.kennel.removable(row) {
+            true => {
+                let what = format!("Remove {} from kennel", row.name);
+                let gone = row.clone();
+                icon_button(("account-remove", i), assets::TRASH, &what, t)
+                    .tooltip(tooltip(
+                        format!("{what}. Its folder and sessions stay"),
+                        None,
+                    ))
+                    .tooltip_show_delay(tooltip_delay())
+                    .on_click(cx.listener(move |this, _, _, cx| this.forget_account_row(&gone, cx)))
+                    .into_any_element()
+            }
+            false => icon_button_slot().into_any_element(),
         });
-        div()
-            .id(("account-setting", i))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(S10))
-            .min_h(px(H_SETTING_ROW))
-            .py(px(S10))
-            .when(i > 0, |el| el.border_t_1().border_color(t.divider))
-            .child(super::controls::icon(
-                assets::USER,
-                ICON_SM,
-                t.text_secondary,
-            ))
+        item_row(("account-setting", i), row.name.clone(), false, t)
+            // The mark sits level with the name.
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .self_start()
+                    .items_center()
+                    .justify_center()
+                    .w(px(ICON_LG))
+                    .h(px(LINE))
+                    .child(icon(assets::USER, ICON, t.text_secondary)),
+            )
             .child(details)
-            .children(for_new)
-            .child(open)
-            .children(for_space)
-            .child(rename)
-            .children(remove)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(S6))
+                    .children(for_new)
+                    .child(open)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(px(S2))
+                            .children(for_space)
+                            .child(rename)
+                            .children(remove),
+                    ),
+            )
             .into_any_element()
     }
 
-    fn found_rows(&self, found: &[Found], t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+    // The account folders found that kennel doesn't know: a row saying so,
+    // with "Add all" when there is more than one, then a row for each.
+    fn found_rows(
+        &self,
+        found: &[Found],
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Vec<AnyElement> {
         let home = &self.kennel.home;
-        let chips: Vec<Stateful<Div>> = (found.iter().enumerate())
-            .map(|(i, f)| {
-                let dirs: Vec<String> = [&f.claude, &f.codex]
-                    .into_iter()
-                    .flatten()
-                    .map(|d| tilde(d, home))
-                    .collect();
-                let one = vec![f.clone()];
-                chip(
-                    ("account-found", i),
-                    format!("Add {}  ·  {}", fit(&f.name, 20), dirs.join(", ")),
-                    None,
-                    t,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.add_found_accounts(&one, cx)))
-            })
-            .collect();
-        div()
+        let all = (found.len() > 1).then(|| {
+            let every = found.to_vec();
+            button_sized("account-found-all", "Add all", Kind::Ghost, Size::Md, t)
+                .on_click(cx.listener(move |this, _, _, cx| this.add_found_accounts(&every, cx)))
+        });
+        let head = div()
             .flex()
-            .flex_col()
             .flex_none()
-            .gap(px(S8))
+            .items_center()
+            .gap(px(S24))
+            .min_h(px(H_SETTING_ROW))
             .py(px(S10))
             .border_t_1()
             .border_color(t.divider)
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(S2))
-                    .child(
-                        div()
-                            .typ(Type::Body)
-                            .text_color(t.text_primary)
-                            .child("Found on this computer"),
-                    )
-                    .child(div().typ(Type::Small).text_color(t.text_muted).child(
-                        "Account folders that have held sessions. kennel read only their names",
-                    )),
+                setting_words(
+                    "Found on this computer",
+                    "Account folders that have held sessions. kennel read only their names".into(),
+                    t,
+                )
+                .flex_1(),
             )
-            .child(div().flex().flex_wrap().gap(px(S8)).children(chips))
-            .into_any_element()
+            .children(all)
+            .into_any_element();
+        let rows = found.iter().enumerate().map(|(i, f)| {
+            let dirs: Vec<String> = [&f.claude, &f.codex]
+                .into_iter()
+                .flatten()
+                .map(|d| tilde(d, home))
+                .collect();
+            let one = vec![f.clone()];
+            let add = button_sized(("account-found", i), "Add", Kind::Secondary, Size::Md, t)
+                .on_click(cx.listener(move |this, _, _, cx| this.add_found_accounts(&one, cx)));
+            item_row(("account-found-row", i), f.name.clone(), false, t)
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .justify_center()
+                        .w(px(ICON_LG))
+                        .child(icon(assets::USER, ICON, t.text_secondary)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_baseline()
+                        .gap(px(S8))
+                        .child(
+                            div()
+                                .flex_none()
+                                .typ(Type::Body)
+                                .text_color(t.text_primary)
+                                .child(fit(&f.name, 24)),
+                        )
+                        .child(account_dirs(found_id(i), &dirs, t)),
+                )
+                .child(add)
+                .into_any_element()
+        });
+        std::iter::once(head).chain(rows).collect()
     }
 
     // "Add account…", or the form it opens.
     fn account_form_row(
         &self,
+        slide: &Slide,
         window: &mut Window,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let base = div()
             .flex()
-            .flex_col()
             .flex_none()
-            .gap(px(S8))
+            .min_h(px(H_SETTING_ROW))
             .py(px(S10))
             .border_t_1()
             .border_color(t.divider);
@@ -697,24 +779,23 @@ impl Workspace {
             return base.into_any_element();
         };
         let Some(form) = &page.account_form else {
-            let add = chip(
-                "account-add",
-                "Add account…".into(),
-                Some(div().child(super::controls::icon(
-                    "icons/plus.svg",
-                    ICON_SM,
-                    t.text_secondary,
-                ))),
-                t,
-            )
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.open_account_form(None, String::new(), window, cx)
-            }));
+            let add = button_sized("account-add", "Add account…", Kind::Secondary, Size::Md, t)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_account_form(None, String::new(), window, cx)
+                }));
             return base
-                .child(div().typ(Type::Small).text_color(t.text_muted).child(
-                    "A second Claude plan or Codex login, by name. You sign in inside its tab",
-                ))
-                .child(div().flex().child(add))
+                .items_center()
+                .gap(px(S24))
+                .child(
+                    setting_words(
+                        "Add an account",
+                        "A second Claude plan or Codex login, by name. You sign in inside its tab"
+                            .into(),
+                        t,
+                    )
+                    .flex_1(),
+                )
+                .child(add)
                 .into_any_element();
         };
         let text = form.input.read(cx).value().to_string();
@@ -723,102 +804,131 @@ impl Workspace {
         let error = (form.error.as_ref())
             .filter(|(was, _)| *was == text)
             .map(|(_, e)| e.clone());
-        let line = match &form.renaming {
-            Some(row) => format!("A new name for {}", fit(&row.name, 24)),
-            None => crate::app::Kennel::account_folders(&text, form.claude, form.codex)
-                .map(|a| folder_line(&a))
+        let added = crate::app::Kennel::account_folders(&text, form.claude, form.codex);
+        // A name another account goes by already is said under the field
+        // before enter, so the button waiting on it never needs a guess.
+        let clash = match &form.renaming {
+            Some(row) => (text.trim() != row.name)
+                .then(|| self.kennel.rename_clash(row, &text))
+                .flatten()
+                .filter(|_| !text.trim().is_empty()),
+            None => added.as_ref().and_then(|a| self.kennel.account_clash(a)),
+        };
+        let line = match (&form.renaming, &clash) {
+            (_, Some(clash)) => clash.clone(),
+            (Some(row), None) => format!("A new name for {}", fit(&row.name, 24)),
+            (None, None) => added
+                .as_ref()
+                .map(folder_line)
                 .unwrap_or_else(|| "Type a name, like work or acme".into()),
         };
+        // Enter on a name that can't be one says why in red; the button
+        // waits for one that can.
+        let ready = clash.is_none()
+            && match &form.renaming {
+                Some(row) => !text.trim().is_empty() && text.trim() != row.name,
+                None => added.is_some(),
+            };
         let title = if renaming {
             "Rename account"
         } else {
             "Add an account"
         };
-        let field = input_frame(t, focused).w_full().child(bare_input(
-            &form.input,
-            "Account name",
-            Type::Body,
-            H_INPUT_INNER,
-        ));
-        let agent = |id: &'static str, label: &'static str, on: bool, claude: bool, codex: bool| {
-            let el = if on {
-                chip_lit(id, label.into(), t)
-            } else {
-                chip(id, label.into(), None, t)
-            };
-            el.on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(Overlay::Settings(page)) = &mut this.overlay
-                    && let Some(form) = &mut page.account_form
-                {
-                    form.claude = claude;
-                    form.codex = codex;
-                }
-                cx.notify();
-            }))
+        let field = input_frame_failed(t, focused, error.is_some())
+            .w_full()
+            .child(bare_input(
+                &form.input,
+                "Account name",
+                Type::Body,
+                H_INPUT_INNER,
+            ));
+        let agent = |i: usize, id: &'static str, label: &'static str, claude: bool, codex: bool| {
+            segment(id, label, None, slide.chosen == Some(i), t).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    if let Some(Overlay::Settings(page)) = &mut this.overlay
+                        && let Some(form) = &mut page.account_form
+                    {
+                        form.claude = claude;
+                        form.codex = codex;
+                    }
+                    cx.notify();
+                },
+            ))
         };
         let choice = (!renaming).then(|| {
-            div()
-                .flex()
-                .gap(px(S6))
-                .child(agent(
-                    "account-claude",
-                    "Claude",
-                    form.claude && !form.codex,
-                    true,
-                    false,
-                ))
-                .child(agent(
-                    "account-codex",
-                    "Codex",
-                    form.codex && !form.claude,
-                    false,
-                    true,
-                ))
-                .child(agent(
-                    "account-both",
-                    "Both",
-                    form.claude && form.codex,
-                    true,
-                    true,
-                ))
+            segmented(
+                [
+                    agent(0, "account-claude", "Claude", true, false),
+                    agent(1, "account-codex", "Codex", false, true),
+                    agent(2, "account-both", "Both", true, true),
+                ],
+                slide,
+                t,
+            )
         });
         let go = if renaming {
             "Rename"
         } else {
             "Add and sign in"
         };
-        let submit = button_sized("account-submit", go, Kind::Primary, Size::Md, t)
-            .on_click(cx.listener(|this, _, window, cx| this.submit_account_form(window, cx)));
+        let submit = match ready {
+            true => button_sized("account-submit", go, Kind::Primary, Size::Md, t)
+                .on_click(cx.listener(|this, _, window, cx| this.submit_account_form(window, cx))),
+            false => button_off("account-submit", go, Kind::Primary, Size::Md, t),
+        };
         let cancel = button_sized("account-cancel", "Cancel", Kind::Ghost, Size::Md, t)
             .on_click(cx.listener(|this, _, _, cx| this.close_account_form(cx)));
-        base.child(
-            div()
-                .typ(Type::Body)
-                .text_color(t.text_primary)
-                .child(title),
-        )
-        .child(field)
-        .child(
-            div()
-                .typ(Type::Small)
-                .text_color(if error.is_some() {
-                    t.danger_text
-                } else {
-                    t.text_muted
-                })
-                .child(error.unwrap_or(line)),
-        )
-        .children(choice)
-        .child(
-            div()
-                .flex()
-                .justify_end()
-                .gap(px(S8))
-                .child(cancel)
-                .child(submit),
-        )
-        .into_any_element()
+        base.flex_col()
+            .gap(px(S8))
+            .child(
+                div()
+                    .typ(Type::BodyStrong)
+                    .text_color(t.text_primary)
+                    .child(title),
+            )
+            .child(field)
+            .child(
+                div()
+                    .typ(Type::Prose)
+                    .text_color(if error.is_some() {
+                        t.danger_text
+                    } else {
+                        t.text_muted
+                    })
+                    .child(error.unwrap_or(line)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(S8))
+                    .mt(px(S4))
+                    .children(choice)
+                    .child(
+                        super::forms::dialog_footer()
+                            .mt(px(0.))
+                            .flex_1()
+                            .child(cancel)
+                            .child(submit),
+                    ),
+            )
+            .into_any_element()
     }
+}
+
+// Which buttons any account row has, so every row keeps their places.
+#[derive(Clone, Copy)]
+struct Room {
+    new_tabs: bool,
+    remove: bool,
+}
+
+// The height of a row's first line, where its mark sits.
+const LINE: f32 = 16.;
+
+// The ids a found row's folders use, clear of the accounts' own.
+fn found_id(i: usize) -> usize {
+    usize::MAX / 2 + i
 }
 
 // The one-time tip id of the first run's card.
@@ -904,31 +1014,43 @@ impl Workspace {
         );
         let later = button_sized("found-later", "Not now", Kind::Ghost, Size::Md, t)
             .on_click(cx.listener(|this, _, _, cx| this.found_seen(cx)));
+        // Raised off the pane like the recent sessions above it: what was
+        // found and what kennel does with it, the accounts, then the two
+        // answers at its foot.
         Some(
             div()
                 .mt(px(S24))
                 .w_full()
                 .flex()
                 .flex_col()
-                .gap(px(S8))
-                .p(px(S12))
+                .gap(px(S12))
+                .p(px(S16))
                 .rounded(px(R_LG))
-                .bg(t.bg_elevated)
-                .border_1()
-                .border_color(t.border)
+                .bg(t.raised)
+                .shadow(t.shadow(Elevation::Raised))
                 .child(
                     div()
-                        .typ(Type::Body)
-                        .text_color(t.text_primary)
-                        .child(found_words(&found)),
+                        .flex()
+                        .flex_col()
+                        .gap(px(S2))
+                        .child(
+                            div()
+                                .typ(Type::BodyStrong)
+                                .text_color(t.text_primary)
+                                .child(found_words(&found)),
+                        )
+                        .child(div().typ(Type::Prose).text_color(t.text_muted).child(
+                            "Each is a folder of its own. kennel reads only the names, and you can \
+                             rename them in Settings › Accounts",
+                        )),
                 )
+                .child(div().flex().flex_col().gap(px(S4)).children(lines))
                 .child(
-                    div().typ(Type::Small).text_color(t.text_muted).child(
-                        "Each is a folder of its own. kennel reads only the names, and you can rename them in Settings › Accounts",
-                    ),
-                )
-                .children(lines)
-                .child(div().flex().justify_end().gap(px(S8)).child(later).child(add)),
+                    super::forms::dialog_footer()
+                        .mt(px(S4))
+                        .child(later)
+                        .child(add),
+                ),
         )
     }
 }
@@ -949,7 +1071,7 @@ fn account_dirs(i: usize, folders: &[String], t: &Tokens) -> Stateful<Div> {
         .child(shown.join("  ·  "))
         .when(cut, |el| {
             el.tooltip(tooltip(whole, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         })
 }
 
@@ -964,6 +1086,7 @@ mod tests {
         used_words,
     };
     use crate::app::AccountRow;
+    use crate::ui::headless::Headless;
     use crate::usage::{Limit, Limits, Window as Span};
     use kennel::accounts::Found;
 
@@ -1084,6 +1207,49 @@ mod tests {
         assert_eq!(
             found_words(&[one(true, false), one(true, true)]),
             "kennel found 2 more accounts on this computer"
+        );
+    }
+
+    // The form's main button takes the keys only once the name can be an
+    // account's; until then it is drawn as any button that can't be used.
+    // A row whose "Use for new tabs" is its badge keeps the place empty,
+    // with nothing there for the keys.
+    #[test]
+    fn the_form_waits_for_a_name_and_empty_places_take_no_keys() {
+        // From the name field: on to the form's buttons, and back to the
+        // rows above it.
+        let ahead = |h: &mut Headless| h.round("tab", 6);
+        let mut h = Headless::new();
+        h.steps("account-add=work,account-add-form=");
+        let empty = ahead(&mut h);
+        assert!(empty.iter().any(|s| s == "control:Cancel"), "{empty:?}");
+        assert!(
+            !empty.iter().any(|s| s == "control:Add and sign in"),
+            "{empty:?}"
+        );
+        h.steps("account-add-form=");
+        let above = h.round("shift-tab", 12);
+        let used = (above.iter())
+            .filter(|s| *s == "control:Use for new tabs")
+            .count();
+        assert_eq!(used, 1, "{above:?}");
+        h.steps("account-add-form=acme");
+        let named = ahead(&mut h);
+        assert!(
+            named.iter().any(|s| s == "control:Add and sign in"),
+            "{named:?}"
+        );
+        // A name with nothing to make a folder of says why on enter.
+        h.steps("account-add-form=!,account-submit");
+        let said = h.read(|this, _, _| match &this.overlay {
+            Some(crate::ui::workspace::Overlay::Settings(page)) => {
+                page.account_form.as_ref().and_then(|f| f.error.clone())
+            }
+            _ => None,
+        });
+        assert_eq!(
+            said.map(|(_, e)| e),
+            Some("Type a name with a letter or a digit in it".to_string())
         );
     }
 

@@ -6,7 +6,9 @@ use kennel::paths::{folder_name, tilde};
 use kennel::sessions::LIVE;
 use kennel::text::fit;
 
-use super::controls::{Kind, Size, focus_ring, key_button_off, key_button_with, tooltip};
+use super::controls::{
+    Kind, Size, button_ring, key_button_off, key_button_with, ring_shows, tooltip, tooltip_delay,
+};
 use super::forms::{dialog_body, dialog_footer, prose};
 use super::marks::Shape;
 use super::style::px;
@@ -430,7 +432,7 @@ fn busy_and_running(kennel: &Kennel, ids: &[u64]) -> (usize, usize) {
 // How the two answers look. The one enter gives is drawn strong: yes in
 // its solid danger face, or no as the primary button while yes goes soft.
 // The ring is on it too once the keyboard is in use, and on neither for the
-// mouse, as focus_visible does for every other control.
+// mouse or behind another app, as for every other control (keyable).
 #[derive(Debug, PartialEq, Eq)]
 struct Faces {
     no: Kind,
@@ -536,11 +538,11 @@ impl Workspace {
         // itself: two of them would show two rings and press the other.
         // The answer enter gives wears the strong face whether or not a key
         // was pressed; the ring joins it only for the keyboard.
-        let faces = Faces::of(yes_focused, window.last_input_was_keyboard());
-        let no = key_button_with("confirm-no", copy.no, "n", faces.no, Size::Lg, false, &t)
+        let faces = Faces::of(yes_focused, ring_shows(window));
+        let no = key_button_with("confirm-no", copy.no, "n", faces.no, Size::Md, false, &t)
             .tab_stop(false)
             .when(faces.ring == Some(false), |el| {
-                el.child(focus_ring(R_SM, &t))
+                el.child(button_ring(faces.no, false, &t))
             })
             .on_click(cx.listener(|this, _, window, cx| this.choose(false, window, cx)));
         // Held, yes is drawn off, saying why, and one frame is asked for
@@ -560,16 +562,19 @@ impl Workspace {
             dialog.wake = Some((until, task));
         }
         let yes = if held {
-            key_button_off("confirm-yes", copy.yes, "y", Kind::Danger, Size::Lg, &t).tooltip(
-                tooltip("Wait a moment: this was asked from outside kennel", None),
-            )
+            key_button_off("confirm-yes", copy.yes, "y", Kind::Danger, Size::Md, &t)
+                .tooltip_show_delay(tooltip_delay())
+                .tooltip(tooltip(
+                    "Wait a moment: this was asked from outside kennel",
+                    None,
+                ))
         } else {
             key_button_with(
                 "confirm-yes",
                 copy.yes,
                 "y",
                 Kind::Danger,
-                Size::Lg,
+                Size::Md,
                 faces.yes_strong,
                 &t,
             )
@@ -577,7 +582,7 @@ impl Workspace {
         let yes = yes
             .tab_stop(false)
             .when(faces.ring == Some(true), |el| {
-                el.child(focus_ring(R_SM, &t))
+                el.child(button_ring(Kind::Danger, faces.yes_strong, &t))
             })
             .on_click(cx.listener(|this, _, window, cx| this.choose(true, window, cx)));
         // Every line as written, blank ones too, scrolled when long, with
@@ -616,8 +621,6 @@ impl Workspace {
                 .p(px(S8))
                 .rounded(px(R_SM))
                 .bg(t.bg_inset)
-                .border_1()
-                .border_color(t.border_subtle)
                 .typ(Type::Mono)
                 .text_color(t.text_primary)
                 .children(text.split('\n').map(|line| {
@@ -638,7 +641,7 @@ impl Workspace {
         });
         dialog_body(copy.title, None, &t)
             .child(presses)
-            .child(prose(&copy.body, Type::Small, t.text_secondary, &t).mt(px(S6)))
+            .child(prose(&copy.body, Type::Prose, t.text_secondary, &t).mt(px(S6)))
             .children(quoted)
             .children(caption)
             .child(dialog_footer().child(no).child(yes))

@@ -232,7 +232,7 @@ impl Workspace {
             return;
         };
         let sessions = offer.sessions.clone();
-        self.leave(Overlay::PickUp(offer), cx);
+        self.dismiss();
         self.focus_active(window, cx);
         let tabs = self.own_tabs(cx);
         cx.spawn(async move |this, cx| {
@@ -334,7 +334,7 @@ impl Workspace {
                         .flex_none()
                         .w(px(AGE))
                         .text_right()
-                        .typ(Type::Mono)
+                        .typ(Type::Caption)
                         .text_color(t.text_muted)
                         .child(age(s.modified, now)),
                 )
@@ -376,8 +376,6 @@ impl Workspace {
                     .p(px(S2))
                     .rounded(px(R_MD))
                     .bg(t.bg_inset)
-                    .border_1()
-                    .border_color(t.divider)
                     .children(rows),
             )
             .children((more > 0).then(|| more_line(more, &t)))

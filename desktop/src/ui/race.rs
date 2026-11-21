@@ -22,19 +22,20 @@ use kennel::text::fit;
 use kennel::{facts, receipt, turn};
 
 use super::controls::{
-    CHECK, Kind, Size, TOOLTIP_DELAY, accent_bar, button_sized, check_row, checkbox, divider,
-    empty_state, hint, icon, key_button, ringed, row, sheet_footer, sheet_header_named, start,
-    switch_row, tooltip,
+    CHECK, Kind, Named, Size, Tone, badge, button_sized, check_row, checkbox, cycle_button,
+    dialog_description, dialog_title, divider, empty_state, icon_button, icon_button_slot,
+    key_button, key_button_off, lift, ringed, row, sheet_footer, sheet_header_named, start,
+    switch_row, tooltip, tooltip_delay,
 };
 use super::marks;
 use super::new_tab::NewTab;
-use super::overlay::modal_width;
+use super::overlay::{LIST_PAD, MARK_GAP, modal_width};
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_FOOTER_ACTIONS, H_MENU_ITEM, H_ROW, ICON_LG, ICON_SM, R_SM, S2, S4, S6, S8, S12,
-    S16, Type, TypeExt, W_SHEET,
+    H_BADGE, H_FOOTER_ACTIONS, H_LIST_ROW, H_ROW, ICON as ICON_MD, ICON_SM, INSET_X, R_SM, S2, S4,
+    S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET,
 };
-use super::theme::{self, Tokens, mono};
+use super::theme::{self, Tokens};
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
 use crate::assets;
@@ -686,8 +687,8 @@ impl Workspace {
                     this.kennel.race_made(&id);
                     let waiting =
                         this.opened == opened && matches!(this.overlay, Some(Overlay::NewTab(_)));
-                    if waiting && let Some(dialog) = this.overlay.take() {
-                        this.leave(dialog, cx);
+                    if waiting {
+                        this.dismiss();
                     }
                     this.start_lanes(&id, &task, None, side, window, cx);
                 }
@@ -1001,34 +1002,38 @@ impl Workspace {
                 "race-tidy",
                 "Remove the other worktrees…",
                 Kind::Secondary,
-                Size::Lg,
+                Size::Md,
                 t,
             )
             .on_click(cx.listener(|this, _, _, cx| this.open_tidy(None, cx)))
         });
-        let hints = div()
-            .flex()
-            .items_center()
-            .gap(px(S16))
-            .child(hint("up+down", "Move", t))
-            .child(hint("enter", "Files", t))
-            .when(record.kept.is_none(), |el| el.child(hint("k", "Keep", t)));
         let buttons = tidy
             .map(IntoElement::into_any_element)
             .into_iter()
             .chain([copy.into_any_element()])
             .collect();
-        let footer = sheet_footer(hints, buttons);
+        // Its keys (enter for a lane's files, k to keep one) are on the key
+        // sheet; the foot says how the lanes stand, and holds the buttons.
+        let states: Vec<&State> = lanes.iter().map(|now| &now.state).collect();
+        let footer = sheet_footer(
+            div()
+                .truncate()
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child(lanes_tally(&states)),
+            buttons,
+        );
         div()
             .flex()
             .flex_col()
             .child(
                 div()
                     .id("race-lanes")
+                    .list_box("Lanes")
                     .flex()
                     .flex_col()
-                    .gap(px(S4))
-                    .p(px(S6))
+                    .gap(px(S2))
+                    .p(px(LIST_PAD))
                     .h(px(BODY_H))
                     .overflow_y_scroll()
                     .children(rows),
@@ -1051,7 +1056,7 @@ impl Workspace {
                 div()
                     .typ(Type::Small)
                     .text_color(t.text_muted)
-                    .child("Reading…"),
+                    .child("Reading the lane…"),
             );
         };
         let files = &facts.changes.files;
@@ -1067,18 +1072,39 @@ impl Workspace {
             .iter()
             .enumerate()
             .map(|(i, file)| {
-                let (did, tone) = match file.did {
-                    Did::Added => ("A", t.ok_text),
-                    Did::Edited => ("M", t.text_secondary),
-                    Did::Deleted => ("D", t.danger_text),
+                let (did, tone, what) = match file.did {
+                    Did::Added => ("A", t.ok_text, "Added"),
+                    Did::Edited => ("M", t.text_secondary, "Changed"),
+                    Did::Deleted => ("D", t.danger_text, "Deleted"),
                 };
+                // What it added in the ok color and took out in the danger
+                // color, as the diff beside it has them.
                 let lines = match file.lines {
-                    Some((a, r)) => format!("+{a} -{r}"),
-                    None => "binary".into(),
+                    Some((a, r)) => div()
+                        .flex()
+                        .flex_none()
+                        .gap(px(S4))
+                        .typ(Type::Caption)
+                        .child(div().text_color(t.ok_text).child(format!("+{a}")))
+                        .child(div().text_color(t.danger_text).child(format!("-{r}"))),
+                    None => div()
+                        .flex_none()
+                        .typ(Type::Caption)
+                        .text_color(t.text_muted)
+                        .child("binary"),
                 };
-                row(("race-file", i), i == selected, H_MENU_ITEM, t)
-                    .when(i == selected, |el| el.child(accent_bar(H_MENU_ITEM, t)))
-                    .child(div().w(px(S12)).typ(Type::Mono).text_color(tone).child(did))
+                row(("race-file", i), i == selected, H_LIST_ROW, t)
+                    .gap(px(S8))
+                    .px(px(S8))
+                    .aria_label(format!("{what} {}", file.path))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(S12))
+                            .typ(Type::MonoSmall)
+                            .text_color(tone)
+                            .child(did),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -1090,7 +1116,7 @@ impl Workspace {
                             .text_color(t.text_primary)
                             .child(file.path.clone()),
                     )
-                    .child(div().typ(Type::Mono).text_color(t.text_muted).child(lines))
+                    .child(lines)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(Overlay::Race(view)) = &mut this.overlay
                             && let Mode::Files { selected, diff, .. } = &mut view.mode
@@ -1106,16 +1132,26 @@ impl Workspace {
             .collect();
         let shown = match diff {
             None => div()
-                .p(px(S12))
+                .flex()
+                .size_full()
+                .items_center()
+                .justify_center()
                 .typ(Type::Small)
                 .text_color(t.text_muted)
                 .child("Reading the diff…")
                 .into_any_element(),
             Some(Err(err)) => div()
-                .p(px(S12))
-                .typ(Type::Small)
-                .text_color(t.danger_text)
-                .child(err.clone())
+                .flex()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .px(px(S24))
+                .child(empty_state(
+                    "icons/circle-alert.svg",
+                    "Git couldn't show this diff",
+                    err.clone(),
+                    t,
+                ))
                 .into_any_element(),
             // Only the lines in sight are built, so a long diff costs no
             // more a frame than a short one.
@@ -1163,9 +1199,13 @@ impl Workspace {
                     .child(
                         div()
                             .id("race-files")
+                            .list_box("Files")
+                            .flex()
+                            .flex_col()
                             .flex_none()
+                            .gap(px(S2))
                             .w(px(LIST_W))
-                            .p(px(S6))
+                            .p(px(LIST_PAD))
                             .overflow_y_scroll()
                             .children(rows),
                     )
@@ -1261,11 +1301,13 @@ impl Workspace {
         } else {
             "Keep this one"
         };
-        let keep = key_button("race-keep-go", label, "enter", Kind::Primary, t)
-            .when(!can, |el| el.opacity(0.5))
-            .when(can, |el| {
-                el.on_click(cx.listener(|this, _, _, cx| this.run_keep(cx)))
-            });
+        // Until there is something to keep it is drawn as any button that
+        // can't be used, and the line above says why.
+        let keep = match can {
+            true => key_button("race-keep-go", label, "enter", Kind::Primary, t)
+                .on_click(cx.listener(|this, _, _, cx| this.run_keep(cx))),
+            false => key_button_off("race-keep-go", label, "enter", Kind::Primary, Size::Md, t),
+        };
         let back = key_button("race-keep-back", "Cancel", "esc", Kind::Ghost, t).on_click(
             cx.listener(|this, _, _, cx| {
                 if let Some(Overlay::Race(view)) = &mut this.overlay {
@@ -1290,21 +1332,19 @@ impl Workspace {
                     .p(px(S16))
                     .child(
                         div()
-                            .typ(Type::Heading)
-                            .text_color(t.text_primary)
-                            .child(question),
+                            .flex()
+                            .flex_col()
+                            .child(dialog_title(question).text_color(t.text_primary))
+                            .child(dialog_description(promise, t)),
                     )
-                    .children(lines)
+                    .children(
+                        (!lines.is_empty())
+                            .then(|| div().flex().flex_col().gap(px(S8)).children(lines)),
+                    )
                     .children(
                         note.map(|(text, color)| {
-                            div().typ(Type::Small).text_color(color).child(text)
+                            div().typ(Type::Prose).text_color(color).child(text)
                         }),
-                    )
-                    .child(
-                        div()
-                            .typ(Type::Small)
-                            .text_color(t.text_muted)
-                            .child(promise),
                     ),
             )
             .child(divider(false, t))
@@ -1339,17 +1379,12 @@ impl Workspace {
                 .px(px(S8))
                 .relative()
                 .rounded(px(R_SM))
-                .when(i == form.selected, |el| {
-                    el.bg(t.selected).child(accent_bar(H_ROW, t))
-                })
+                .when(i == form.selected, |el| lift(el, t))
                 .when(tickable, |el| {
-                    let (hover, pressed) = lit(i == form.selected, t);
-                    el.group(CHECK)
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(hover))
-                        .active(move |s| s.bg(pressed))
+                    let hover = lit(i == form.selected, t);
+                    el.group(CHECK).hover(move |s| s.bg(hover))
                 })
-                .child(checkbox(row.ticked, t).when(!tickable, |el| el.opacity(0.4)))
+                .child(checkbox(row.ticked, t).when(!tickable, |el| el.opacity(0.5)))
                 .child(
                     div()
                         .flex_1()
@@ -1359,7 +1394,13 @@ impl Workspace {
                         .text_color(t.text_primary)
                         .child(lane.branch.clone()),
                 )
-                .child(div().typ(Type::Small).text_color(t.text_muted).child(words))
+                .child(
+                    div()
+                        .flex_none()
+                        .typ(Type::Small)
+                        .text_color(t.text_muted)
+                        .child(words),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| this.tick_tidy(Some(i), cx)))
                 .into_any_element()
             })
@@ -1370,11 +1411,11 @@ impl Workspace {
             (false, 1) => "Remove 1 worktree".to_string(),
             (false, n) => format!("Remove {n} worktrees"),
         };
-        let go = key_button("race-tidy-go", &label, "enter", Kind::Danger, t)
-            .when(n == 0 || form.running, |el| el.opacity(0.5))
-            .when(n > 0 && !form.running, |el| {
-                el.on_click(cx.listener(|this, _, window, cx| this.run_tidy(window, cx)))
-            });
+        let go = match n > 0 && !form.running {
+            true => key_button("race-tidy-go", &label, "enter", Kind::Danger, t)
+                .on_click(cx.listener(|this, _, window, cx| this.run_tidy(window, cx))),
+            false => key_button_off("race-tidy-go", &label, "enter", Kind::Danger, Size::Md, t),
+        };
         let back = key_button("race-tidy-back", "Not now", "esc", Kind::Ghost, t).on_click(
             cx.listener(|this, _, _, cx| {
                 if let Some(Overlay::Race(view)) = &mut this.overlay {
@@ -1385,14 +1426,11 @@ impl Workspace {
         );
         let said = form.said.iter().map(|line| {
             div()
-                .typ(Type::Small)
+                .typ(Type::Prose)
                 .text_color(t.text_secondary)
                 .child(line.clone())
         });
-        let footer = sheet_footer(
-            hint("space", "Tick", t),
-            vec![back.into_any_element(), go.into_any_element()],
-        );
+        let footer = sheet_footer(div(), vec![back.into_any_element(), go.into_any_element()]);
         let promise = "Their tabs close and their transcripts stay. Git refuses a worktree with changes, and kennel never forces it";
         div()
             .flex()
@@ -1401,23 +1439,30 @@ impl Workspace {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(S8))
+                    .gap(px(S12))
                     .h(px(BODY_H))
                     .p(px(S16))
                     .child(
                         div()
-                            .typ(Type::Heading)
-                            .text_color(t.text_primary)
-                            .child("Remove the other worktrees?"),
+                            .flex()
+                            .flex_col()
+                            .child(
+                                dialog_title("Remove the other worktrees?")
+                                    .text_color(t.text_primary),
+                            )
+                            .child(dialog_description(promise, t)),
                     )
-                    .children(rows)
-                    .children(said)
+                    // The rows pull out by their padding, so their boxes
+                    // line up with the title while their fill has room.
                     .child(
                         div()
-                            .typ(Type::Small)
-                            .text_color(t.text_muted)
-                            .child(promise),
-                    ),
+                            .flex()
+                            .flex_col()
+                            .gap(px(S2))
+                            .mx(px(-S8))
+                            .children(rows),
+                    )
+                    .children(said),
             )
             .child(divider(false, t))
             .child(footer)
@@ -1909,7 +1954,15 @@ impl Workspace {
 
     // The demo steps for screenshots (ui/demo.rs).
     #[cfg(debug_assertions)]
-    pub(super) fn demo_race(&mut self, step: &str, window: &mut Window, cx: &mut Context<Self>) {
+    // compare-file=N picks the Nth file of the lane open in the compare
+    // view, as a click on it would.
+    pub(super) fn demo_race(
+        &mut self,
+        step: &str,
+        arg: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match step {
             "race" => {
                 if let Some(Overlay::NewTab(dialog)) = &mut self.overlay
@@ -1937,6 +1990,15 @@ impl Workspace {
                 }
             }
             "compare-open" => self.submit_race_view(window, cx),
+            "compare-file" => {
+                if let Some(Overlay::Race(view)) = &mut self.overlay
+                    && let Mode::Files { selected, diff, .. } = &mut view.mode
+                {
+                    *selected = arg.parse().unwrap_or(0);
+                    *diff = None;
+                }
+                self.read_diff(cx);
+            }
             "keep" => self.open_keep(None, cx),
             "tidy" => self.open_tidy(None, cx),
             _ => {}
@@ -1993,50 +2055,40 @@ impl Workspace {
                 // A click, enter or space steps to the next agent, and a
                 // shift-click back to the one before. It opens no menu,
                 // so its icon is a stepper's, not a dropdown's.
-                let (hover, pressed) = (t.hover, t.pressed);
-                let pick = ringed(
-                    div().id(("race-lane", i)),
-                    Role::Button,
+                let pick = cycle_button(
+                    ("race-lane", i),
                     format!("Lane {}: {}, pick the next agent", i + 1, choice.label),
+                    marks::provider(choice.provider, t.text_secondary).size(px(ICON_SM)),
+                    choice.label.clone(),
                     t,
                 )
-                .flex()
-                .items_center()
-                .gap(px(S8))
-                .h(px(H_BUTTON_MD))
-                .px(px(S8))
-                .rounded(px(R_SM))
-                .bg(t.bg_inset)
-                .border_1()
-                .border_color(t.border_strong)
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
-                .child(marks::provider(choice.provider, t.text_secondary).size(px(ICON_SM)))
-                .child(
-                    div()
-                        .typ(Type::Body)
-                        .text_color(t.text_primary)
-                        .child(choice.label.clone()),
-                )
-                .child(icon("icons/chevrons-up-down.svg", ICON_SM, t.text_muted))
                 .tooltip(tooltip("Next agent, shift-click for the one before", None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                     if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
                         dialog.step_choice(i, &choices, e.modifiers().shift);
                         cx.notify();
                     }
                 }));
-                let remove = (form.lanes.len() > race::LEAST).then(|| {
-                    button_sized(("race-lane-remove", i), "Remove", Kind::Ghost, Size::Md, t)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
-                                dialog.remove_lane(i);
-                                cx.notify();
-                            }
-                        }))
-                });
+                // Two lanes is the least a race has, so theirs can't go; the
+                // place stays, and the branch beside it keeps its width as
+                // lanes come and go.
+                let remove = match form.lanes.len() > race::LEAST {
+                    true => {
+                        let what = format!("Remove lane {}", i + 1);
+                        icon_button(("race-lane-remove", i), "icons/close.svg", &what, t)
+                            .tooltip(tooltip(what, None))
+                            .tooltip_show_delay(tooltip_delay())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                                    dialog.remove_lane(i);
+                                    cx.notify();
+                                }
+                            }))
+                            .into_any_element()
+                    }
+                    false => icon_button_slot().into_any_element(),
+                };
                 div()
                     .flex()
                     .flex_col()
@@ -2056,11 +2108,11 @@ impl Workspace {
                                     .text_color(t.text_muted)
                                     .child(name),
                             )
-                            .children(remove),
+                            .child(remove),
                     )
                     .children(
                         refused.map(|said| {
-                            div().typ(Type::Small).text_color(t.danger_text).child(said)
+                            div().typ(Type::Prose).text_color(t.danger_text).child(said)
                         }),
                     )
                     .into_any_element()
@@ -2113,10 +2165,11 @@ impl Workspace {
                 .mt(px(S16))
                 .child(super::forms::field_label("Lanes", t))
                 .children(rows)
-                .children(add)
+                // Its own width, not the column's.
+                .children(add.map(|add| div().flex().child(add)))
                 .children(
                     left_out
-                        .map(|line| div().typ(Type::Small).text_color(t.text_muted).child(line)),
+                        .map(|line| div().typ(Type::Prose).text_color(t.text_muted).child(line)),
                 )
                 .child(side)
                 .children(
@@ -2143,16 +2196,52 @@ fn stepped(at: usize, len: usize, back: bool) -> usize {
     }
 }
 
-// A row's fill under the pointer and while pressed, as controls::row has
-// them, for the rows here that aren't built on it.
-fn lit(selected: bool, t: &Tokens) -> (Hsla, Hsla) {
+// A row's fill under the pointer, as controls::row has it, for the rows
+// here that aren't built on it.
+fn lit(selected: bool, t: &Tokens) -> Hsla {
     match selected {
-        true => (t.selected_hover, t.selected_pressed),
-        false => (t.hover, t.pressed),
+        true => t.selected_hover,
+        false => t.hover,
     }
 }
 
-// One row of the compare view.
+// A lane's state as the badge on its row says it, in sentence case, and the
+// tone it speaks in. Why a lane failed goes on a line of its own.
+fn state_badge(state: &State) -> (String, Tone) {
+    let tone = match state {
+        State::Done | State::Kept => Tone::Ok,
+        State::Failed(_) => Tone::Danger,
+        State::Running | State::Starting => Tone::Accent,
+        _ => Tone::Neutral,
+    };
+    let label = state.label();
+    let mut chars = label.chars();
+    let word = match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    };
+    (word, tone)
+}
+
+// The compare view's foot: how many lanes, and how many still at work.
+pub fn lanes_tally(states: &[&State]) -> String {
+    let n = states.len();
+    let lanes = match n {
+        1 => "1 lane".to_string(),
+        n => format!("{n} lanes"),
+    };
+    let working = (states.iter())
+        .filter(|s| matches!(s, State::Running | State::Starting))
+        .count();
+    match working {
+        0 => lanes,
+        w => format!("{lanes}, {w} at work"),
+    }
+}
+
+// One row of the compare view: the agent's mark, its name and state, the
+// branch it works on, and what it changed and did, with its buttons on the
+// right. The chosen row is lifted; the pointer lights the others.
 fn lane_row(
     this: &Workspace,
     now: &LaneNow,
@@ -2164,18 +2253,17 @@ fn lane_row(
 ) -> Stateful<Div> {
     let index = now.index;
     let label = this.kennel.lane_label(lane);
-    let (state, tone) = match &now.state {
-        State::Done | State::Kept => (now.state.label().to_string(), t.ok_text),
-        State::Failed(why) => (format!("failed: {why}"), t.danger_text),
-        State::Running | State::Starting => (now.state.label().to_string(), t.working),
-        _ => (now.state.label().to_string(), t.text_muted),
+    let (state, tone) = state_badge(&now.state);
+    let why = match &now.state {
+        State::Failed(why) => Some(why.clone()),
+        _ => None,
     };
-    let lines: Vec<String> = match &facts {
-        None if now.state.compares() => vec!["Reading…".into()],
-        None => vec!["Its worktree is gone".into()],
-        Some(Err(err)) => vec![err.clone()],
-        Some(Ok(f)) if !f.there => vec!["Its worktree is gone".into()],
-        Some(Ok(f)) => vec![changes_line(&f.changes), work_line(f)],
+    let (lines, error): (Vec<String>, Option<String>) = match &facts {
+        None if now.state.compares() => (vec!["Reading…".into()], None),
+        None => (vec!["Its worktree is gone".into()], None),
+        Some(Err(err)) => (Vec::new(), Some(err.clone())),
+        Some(Ok(f)) if !f.there => (vec!["Its worktree is gone".into()], None),
+        Some(Ok(f)) => (vec![changes_line(&f.changes), work_line(f)], None),
     };
     let mut buttons: Vec<AnyElement> = Vec::new();
     let never = matches!(&now.state, State::Failed(why) if why == NEVER_STARTED);
@@ -2217,27 +2305,29 @@ fn lane_row(
             .into_any_element(),
         );
     }
-    let (hover, pressed) = lit(selected, t);
+    let hover = lit(selected, t);
     div()
         .id(("race-row", index))
+        .option(selected)
         .relative()
         .flex()
+        .flex_none()
         .items_start()
-        .gap(px(S12))
-        .p(px(S12))
+        .gap(px(MARK_GAP))
+        .px(px(INSET_X))
+        .py(px(S10))
         .rounded(px(R_SM))
-        // The bar sits level with the agent's mark on the first line.
-        .when(selected, |el| {
-            el.bg(t.selected)
-                .child(accent_bar(2. * (S12 + S2 + ICON_LG / 2.), t))
-        })
+        .when(selected, |el| lift(el, t))
         .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
-        .cursor_pointer()
+        // The mark sits level with the name, whose line is 16 px tall.
         .child(
-            marks::provider(lane.agent, t.text_secondary)
-                .size(px(ICON_LG))
-                .mt(px(S2)),
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(H_BADGE))
+                .child(marks::provider(lane.agent, t.text_secondary).size(px(ICON_MD))),
         )
         .child(
             div()
@@ -2251,13 +2341,16 @@ fn lane_row(
                         .flex()
                         .items_center()
                         .gap(px(S8))
+                        .h(px(H_BADGE))
                         .child(
                             div()
+                                .min_w_0()
+                                .truncate()
                                 .typ(Type::BodyStrong)
                                 .text_color(t.text_primary)
                                 .child(label),
                         )
-                        .child(div().typ(Type::Small).text_color(tone).child(state)),
+                        .child(badge(state, tone, t)),
                 )
                 .child(
                     div()
@@ -2266,12 +2359,19 @@ fn lane_row(
                         .text_color(t.text_muted)
                         .child(lane.branch.clone()),
                 )
+                .children(
+                    why.map(|why| div().typ(Type::Prose).text_color(t.danger_text).child(why)),
+                )
                 .children(lines.into_iter().map(|line| {
                     div()
+                        .truncate()
                         .typ(Type::Small)
                         .text_color(t.text_secondary)
                         .child(line)
-                })),
+                }))
+                .children(
+                    error.map(|err| div().typ(Type::Prose).text_color(t.danger_text).child(err)),
+                ),
         )
         .child(
             div()
@@ -2365,7 +2465,6 @@ impl Workspace {
             .map(|(kind, line)| {
                 div()
                     .whitespace_nowrap()
-                    .font_family(mono())
                     .typ(Type::Mono)
                     .text_color(line_color(*kind, &t))
                     .child(line.clone())
@@ -2475,7 +2574,10 @@ use crate::app::Tab;
 
 #[cfg(test)]
 mod tests {
-    use super::{Ask, DIFF_LINES, Diff, Hold, Line, PathBuf, Roots, lane_transcript, stepped};
+    use super::{
+        Ask, DIFF_LINES, Diff, Hold, Line, PathBuf, Roots, State, Tone, lane_transcript,
+        lanes_tally, state_badge, stepped,
+    };
     use crate::ui::headless::Headless;
     use crate::ui::workspace::Overlay;
 
@@ -2531,6 +2633,28 @@ mod tests {
         assert_eq!(lane_transcript(Some(ask(gone)), seen.clone()), seen);
         assert_eq!(lane_transcript(None, seen.clone()), seen);
         assert_eq!(lane_transcript(None, None), None);
+    }
+
+    // A lane's badge says its state in sentence case, in the tone it
+    // speaks in, and the foot counts the lanes and those still at work.
+    #[test]
+    fn a_lanes_state_is_a_badge_and_the_foot_counts_them() {
+        assert_eq!(state_badge(&State::Done), ("Done".into(), Tone::Ok));
+        assert_eq!(
+            state_badge(&State::SetAside),
+            ("Set aside".into(), Tone::Neutral)
+        );
+        assert_eq!(
+            state_badge(&State::Failed("exited".into())),
+            ("Failed".into(), Tone::Danger)
+        );
+        assert_eq!(state_badge(&State::Running).1, Tone::Accent);
+        let (done, running) = (State::Done, State::Running);
+        assert_eq!(lanes_tally(&[&done]), "1 lane");
+        assert_eq!(
+            lanes_tally(&[&done, &running, &running]),
+            "3 lanes, 2 at work"
+        );
     }
 
     fn race_form(h: &mut Headless) -> Option<(bool, String)> {
