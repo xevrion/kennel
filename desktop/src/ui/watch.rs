@@ -13,7 +13,7 @@ use kennel::text::fit;
 use kennel::watch::Watching;
 
 use super::controls::{
-    Kind, TOOLTIP_DELAY, bare_input, button, icon, input_frame, key_button, switch_row, tooltip,
+    Kind, bare_input, button, icon, input_frame, key_button, switch_row, tooltip, tooltip_delay,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, prose};
 use super::style::px;
@@ -106,7 +106,7 @@ impl Workspace {
             Ok(watching) => {
                 let said = watching_said(&watching);
                 let set = self.set_watch(form.tab, Some(watching), cx);
-                // Back in its place, so it fades out like any dialog.
+                // Back in its place, so it closes as esc would close it.
                 self.overlay = Some(Overlay::Watch(form));
                 self.close_overlay(window, cx);
                 if set {
@@ -299,7 +299,7 @@ pub(super) fn watch_mark(tab: &Tab, color: Hsla) -> Option<Stateful<Div>> {
             .flex_none()
             .items_center()
             .tooltip(tooltip(tip, None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .child(icon(EYE, WATCH_MARK, color)),
     )
 }

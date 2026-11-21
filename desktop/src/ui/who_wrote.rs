@@ -19,8 +19,8 @@ use kennel::platform;
 use kennel::text::{age, fit, mask_secrets};
 
 use super::controls::{
-    Kind, Named, Size, TOOLTIP_DELAY, Tone, badge, button_sized, divider, empty_state, hint, icon,
-    icon_button, keycap, middle, progress, quoted, ringed, start, tooltip,
+    Kind, Named, Size, Tone, badge, button_sized, divider, empty_state, hint, icon, icon_button,
+    middle, progress, quoted, ringed, start, tooltip, tooltip_delay,
 };
 use super::marks;
 use super::overlay::{
@@ -1036,18 +1036,11 @@ impl Workspace {
                     "Split the changes not committed yet into one commit per session",
                     None,
                 ))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(|this, _, window, cx| this.plan_commits(window, cx)))
                 .into_any_element()
         });
-        let footer = palette_footer(
-            counted,
-            commit.into_iter().chain([
-                hint("enter", "Who wrote it", t).into_any_element(),
-                hint("esc", "Close", t).into_any_element(),
-            ]),
-            t,
-        );
+        let footer = palette_footer(counted, commit, t);
         div()
             .flex()
             .flex_col()
@@ -1148,7 +1141,7 @@ impl Workspace {
                 t,
             )
             .tooltip(tooltip("Back to the files", Some("esc")))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
                 this.who_escape(window, cx);
             }))
@@ -1200,7 +1193,7 @@ impl Workspace {
                     .child(place)
                     .when(shortened, |el| {
                         el.tooltip(tooltip(full, None))
-                            .tooltip_show_delay(TOOLTIP_DELAY)
+                            .tooltip_show_delay(tooltip_delay())
                     }),
             )
             .child(status.typ(Type::Small).text_color(t.text_muted));
@@ -1259,23 +1252,7 @@ impl Workspace {
                 format!("{sessions} read in {:.1} s", f.took.as_secs_f32())
             })
             .unwrap_or_default();
-        let back_hint = if view.direct { "Close" } else { "Back" };
-        let pickable = look
-            .found()
-            .is_some_and(|f| f.groups.iter().any(|g| g.who.is_some()));
-        let picks = pickable.then(|| arrows_hint("Pick a session", t).into_any_element());
-        let open = look
-            .picked
-            .is_some()
-            .then(|| hint("enter", "Open it", t).into_any_element());
-        let footer = palette_footer(
-            took,
-            picks
-                .into_iter()
-                .chain(open)
-                .chain([hint("esc", back_hint, t).into_any_element()]),
-            t,
-        );
+        let footer = palette_footer(took, None, t);
         div()
             .flex()
             .flex_col()
@@ -1530,7 +1507,7 @@ impl Workspace {
                             .child(format!("{edits} · {}", ago(who.at, now))),
                     )
                     .tooltip(tooltip("Open this session", None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.who_open(who.clone(), &file, line, window, cx)
                     }))
@@ -1689,7 +1666,7 @@ impl Workspace {
                         .child(format!("- {l}"))
                 }))
                 .tooltip(tooltip("Open this session", None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.who_open(who.clone(), &file, None, window, cx)
                 }))
@@ -1740,25 +1717,6 @@ fn reading(far: &Progress, t: &Tokens) -> AnyElement {
             ),
         )
         .into_any_element()
-}
-
-// Up and down, drawn as keys, and what they do.
-fn arrows_hint(label: &'static str, t: &Tokens) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(S6))
-        .typ(Type::Small)
-        .text_color(t.text_muted)
-        .child(
-            div()
-                .flex()
-                .gap(px(S4))
-                .child(keycap("up", t))
-                .child(keycap("down", t)),
-        )
-        .child(label)
 }
 
 // The tab whose session is `session` now.

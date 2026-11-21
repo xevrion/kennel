@@ -10,6 +10,8 @@ use crate::platform::{ScrollBars, TitleClick};
 
 // GNOME's and KDE's dialogs end with their main button.
 pub const PRIMARY_FIRST: bool = false;
+// A line of a menu: GNOME's and KDE's menus are roomier than a Mac's.
+pub const MENU_LINE: f32 = 28.;
 // No dock with a menu of the app's own.
 pub const DOCK_MENU: bool = false;
 

@@ -24,9 +24,9 @@ use kennel::share::{self, History, Project};
 use kennel::text::{age, days_from_civil};
 
 use super::controls::{
-    Kind, Named, Slide, TOOLTIP_DELAY, Tone, action_hint, action_tooltip, badge, badge_button,
-    chip_sm, divider, empty_state, ghost_sm, hint, hint_button_bled, icon, key_button, lift,
-    quoted, ringed, segment, segmented, start, tooltip,
+    Kind, Named, Slide, Tone, action_tooltip, badge, badge_button, chip_sm, divider, empty_state,
+    ghost_sm, icon, key_button, lift, quiet_action, quoted, ringed, segment, segmented, start,
+    tooltip, tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::fx::SlideKey;
@@ -554,11 +554,6 @@ impl Library {
     // How far a `file:` in the query has been read, while it is.
     fn reading_file(&self) -> Option<String> {
         self.file.as_ref().and_then(FileLookup::reading)
-    }
-
-    // Whether esc has something to clear before it closes the page.
-    pub fn narrowed(&self, cx: &App) -> bool {
-        !self.query(cx).is_empty() || self.folder.is_some() || self.agent.is_some()
     }
 
     pub(super) fn selected_session(&self) -> Option<usize> {
@@ -1810,7 +1805,7 @@ impl Workspace {
             || library.reading_file().is_some();
         let query = library.query(cx);
         let words = self.known().filter(&query);
-        let chips = self.filter_chips(&words, Owner::Library, window, cx);
+        let chips = self.filter_chips(&words, Owner::Library, cx);
         let Some(Overlay::Library(library)) = &self.overlay else {
             return Empty.into_any_element();
         };
@@ -1881,7 +1876,7 @@ impl Workspace {
         let inside = library.inside.then(|| {
             badge_button("library-scope", "Inside", Tone::Accent, t)
                 .tooltip(tooltip("Search titles", Some("tab")))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)))
                 .into_any_element()
         });
@@ -1897,7 +1892,7 @@ impl Workspace {
                 .child(name)
                 .child(icon("icons/close.svg", ICON_SM, t.text_muted))
                 .tooltip(action_tooltip("Every project", "library-folder"))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(|this, _, _, cx| this.library_folder(cx)))
                 .into_any_element()
         });
@@ -1909,7 +1904,7 @@ impl Workspace {
                         "By project, by day or usage",
                         "library-days",
                     ))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let now = matches!(&this.overlay, Some(Overlay::Library(l)) if l.view == v);
                         if !now {
@@ -1930,7 +1925,7 @@ impl Workspace {
                 });
                 segment(("library-agent", n), label, mark, a == agent, t)
                     .tooltip(action_tooltip("One agent, or every one", "library-agent"))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, _, cx| this.library_agent(Some(a), cx)))
             }),
             agents_slide,
@@ -2556,7 +2551,7 @@ impl Workspace {
                     .hover(move |s| s.bg(hover))
                     .active(move |s| s.bg(pressed))
                     .tooltip(action_tooltip("Who wrote it, line by line", "who-wrote"))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.show_who(path.clone(), None, window, cx)
                     }))
@@ -2617,43 +2612,11 @@ impl Workspace {
         } else {
             "Search inside"
         };
-        let mode = hint_button_bled("library-mode", hint("tab", flip, t), flip, t)
+        // Only what tab flips the search to, as a button with tab in its
+        // tooltip: the view, project and agent keys are on the key sheet.
+        let mode = quiet_action("library-mode", flip, Some("tab".into()), t)
             .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)));
-        let selected = library.lines.get(library.selected);
-        let folder = match (&library.folder, selected) {
-            (Some(_), _) => action_hint("library-folder", "Every project", t),
-            (None, Some(Line::Session(_))) => action_hint("library-folder", "This project", t),
-            (None, _) => None,
-        };
-        // The other view, said while nothing is narrowed and the footer has
-        // room for it.
-        let view = (!narrowed && !library.inside)
-            .then(|| match library.view {
-                View::Projects => action_hint("library-days", "By day", t),
-                View::Days => action_hint("library-days", "Usage", t),
-                View::Usage => action_hint("library-days", "By project", t),
-            })
-            .flatten();
-        let enter = match selected {
-            Some(Line::More { .. }) => Some(hint("enter", "Show all", t).into_any_element()),
-            _ => library
-                .selected_session()
-                .and_then(|i| list.get(i))
-                .filter(|s| self.kennel.with_session(&s.id).is_some() || !self.shelf.folder_gone(s))
-                .map(|s| hint("enter", self.enter_label(s), t).into_any_element()),
-        };
-        let esc = if library.narrowed(cx) {
-            "Clear"
-        } else {
-            "Close"
-        };
-        let hints = [mode.into_any_element()]
-            .into_iter()
-            .chain(view.map(IntoElement::into_any_element))
-            .chain(folder.map(IntoElement::into_any_element))
-            .chain(enter)
-            .chain([hint("esc", esc, t).into_any_element()]);
-        palette_footer(count, hints, t)
+        palette_footer(count, [mode.into_any_element()], t)
     }
 }
 
@@ -2768,7 +2731,7 @@ fn shortened_path(id: &'static str, path: &str, chars: usize, t: &Tokens) -> Sta
         .child(shown)
         .when(cut, |el| {
             el.tooltip(tooltip(path, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         })
 }
 
@@ -2962,7 +2925,7 @@ fn usage_strip(usage: &Usage, slide: &Slide, t: &Tokens, cx: &mut Context<Worksp
                 t,
             )
             .tooltip(action_tooltip("7, 14 or 30 days", "library-span"))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(move |this, _, _, cx| this.library_usage_days(d, cx)))
         }),
         slide,

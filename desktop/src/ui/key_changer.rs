@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    Kind, Named, Size, TOOLTIP_DELAY, button_with, focus_ring, icon_button, keycap, lift, tooltip,
+    Kind, Named, Size, button_with, focus_ring, icon_button, keycap, lift, tooltip, tooltip_delay,
 };
 use super::forms::prose;
 use super::style::px;
@@ -627,7 +627,7 @@ impl Workspace {
             let back = format!("Back to {own}");
             icon_button(("key-reset", i), RESET_ICON, &back, t)
                 .tooltip(tooltip(back, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, _, _, cx| this.reset_key(i, cx)))
                 .into_any_element()
         } else {
@@ -689,7 +689,7 @@ impl Workspace {
                 this.record_key(i, cx);
             }))
             .tooltip(tooltip("Click, then press the new key", None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .into_any_element()
     }
 }

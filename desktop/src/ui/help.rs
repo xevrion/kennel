@@ -154,7 +154,7 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 42] = [
+const TABS: [Line; 44] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     Line::new(
         "New tab in a Git worktree",
@@ -168,6 +168,11 @@ const TABS: [Line; 42] = [
     ),
     // No key on Windows unless keys.json gives it one.
     Line::keyed("Compare a race's lanes", Keys::Main(&["compare-race"])),
+    Line::new(
+        "In a race: a lane's files, keep its work",
+        Keys::Fixed(&["enter", "k"]),
+        TEXT,
+    ),
     Line::new(
         "New tab that starts on a task",
         Keys::Then("new-tab", "focus-task"),
@@ -273,6 +278,11 @@ const TABS: [Line; 42] = [
         "Inbox: what finished, asked or exited",
         Keys::Main(&["inbox"]),
         RUNS,
+    ),
+    Line::new(
+        "In the inbox: snooze the tab, mark all read",
+        Keys::Fixed(&["s", "r"]),
+        TEXT,
     ),
     Line::new(
         "Inbox and timeline: copy what the turn did as Markdown",
@@ -382,7 +392,7 @@ const PANES: [Line; 7] = [
     ),
 ];
 
-const VIEW: [Line; 21] = [
+const VIEW: [Line; 22] = [
     Line::new(
         "Show or hide the sidebar",
         Keys::Main(&["toggle-sidebar"]),
@@ -399,6 +409,7 @@ const VIEW: [Line; 21] = [
         Keys::Main(&["show-images"]),
         RUNS,
     ),
+    Line::new("Between the images", Keys::Fixed(&["left", "right"]), TEXT),
     Line::new(
         "Hide or show sleeping tabs",
         Keys::Main(&["hide-sleeping"]),
@@ -1111,7 +1122,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 74);
+        assert_eq!(found("  ").len(), 77);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
         assert_eq!(found("stuck"), ["Reset a terminal a program left stuck"]);
@@ -1126,7 +1137,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 76] = [
+        let before: [(&str, &[&str]); 79] = [
             ("New tab", &["alt+n"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             (
@@ -1134,6 +1145,7 @@ mod tests {
                 &["alt+n then alt+r"],
             ),
             ("Compare a race's lanes", &["alt+shift+r"]),
+            ("In a race: a lane's files, keep its work", &["enter", "k"]),
             ("New tab that starts on a task", &["alt+n then alt+t"]),
             ("New tab running another agent", &["alt+n then alt+m"]),
             ("Send a message when the agent is free", &["alt+a"]),
@@ -1185,6 +1197,7 @@ mod tests {
             ("Go to a tab or folder by name", &["ctrl+shift+k"]),
             ("Go to the tab that needs you", &["alt+u"]),
             ("Inbox: what finished, asked or exited", &["alt+i"]),
+            ("In the inbox: snooze the tab, mark all read", &["s", "r"]),
             (
                 "Inbox and timeline: copy what the turn did as Markdown",
                 &["m"],
@@ -1249,6 +1262,7 @@ mod tests {
             ("Full screen", &["alt+shift+enter"]),
             ("Show or hide the mini window", &["alt+shift+m"]),
             ("Look at the tab's images", &["alt+shift+i"]),
+            ("Between the images", &["left", "right"]),
             ("Hide or show sleeping tabs", &["alt+shift+h"]),
             (
                 "Plan usage: Claude and Codex limits, each tab's share, memory",

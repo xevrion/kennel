@@ -208,9 +208,6 @@ pub fn slowed() -> Option<f32> {
         .filter(|s| cfg!(debug_assertions) && *s > 0.0)
 }
 
-// A fade with its own clock, for views outside the workspace (fx.rs).
-pub use super::fx::Fade;
-
 // Whether motion snaps, for views outside the workspace: the same rule as
 // Workspace::calm, reduced motion or drawing on the cpu.
 pub fn calm(window: &Window, cx: &App) -> bool {

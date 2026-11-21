@@ -15,6 +15,7 @@ mod branches;
 mod callers;
 mod cards;
 mod changes;
+mod chrome;
 #[allow(dead_code)]
 mod color;
 mod commands;

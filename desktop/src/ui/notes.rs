@@ -7,7 +7,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{TOOLTIP_DELAY, icon, tooltip};
+use super::controls::{icon, tooltip, tooltip_delay};
 use super::sidebar::ROW_X;
 use super::style::px;
 use super::style::{ICON, S2, S4, S8, S12, Type, TypeExt, advance};
@@ -69,7 +69,7 @@ impl Workspace {
                 .typ(Type::Small)
                 .text_color(color)
                 .tooltip(tooltip(note.clone(), None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .child(note)
                 .into_any_element(),
         )
@@ -144,7 +144,7 @@ impl Workspace {
                         .typ(Type::Body)
                         .text_color(t.text_secondary)
                         .tooltip(tooltip(note.clone(), None))
-                        .tooltip_show_delay(TOOLTIP_DELAY)
+                        .tooltip_show_delay(tooltip_delay())
                         .child(note),
                 ),
         )
@@ -188,7 +188,7 @@ impl HeaderNote {
             .text_color(color)
             .when(shown != note, |el| {
                 el.tooltip(tooltip(note.clone(), None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
             })
             .child(shown);
         Some((el.into_any_element(), px(SMALL_ADVANCE * used as f32)))

@@ -29,7 +29,7 @@ use kennel::sessions::{self, Session};
 use kennel::text::{fit, short_path};
 use kennel::turn::{self, Turn};
 
-use super::controls::{TOOLTIP_DELAY, Tone, badge, icon, tooltip};
+use super::controls::{Tone, badge, icon, tooltip, tooltip_delay};
 use super::marks;
 use super::motion::{CLOSE, Enter, OPEN};
 // The space above the group is GROUP_GAP, as between the sidebar's own groups.
@@ -936,7 +936,7 @@ impl Workspace {
                 "Claude and Codex sessions running outside kennel",
                 None,
             ))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, _, cx| {
                 if this.overlay.is_none() {
                     this.toggle_elsewhere(cx);
@@ -1001,7 +1001,7 @@ impl Workspace {
             .pr(px(PAD_RIGHT))
             .rounded(px(R_SM))
             .tooltip(tooltip(row_tip(seen), None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(move |this, _, _, cx| {
                 if this.overlay.is_none() {
                     this.open_elsewhere(&id, cx);

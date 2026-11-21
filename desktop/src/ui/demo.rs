@@ -541,7 +541,7 @@ impl Workspace {
             }
             // find=QUERY opens the active terminal's find bar with QUERY typed
             // (underscores for spaces); find-older steps up a match, and
-            // find-close closes it as esc would, to catch its fade.
+            // find-close closes it as esc would.
             "find" => {
                 if let Some(view) = self.kennel.tab().and_then(|t| t.view()).cloned() {
                     let query = arg.replace('_', " ");
@@ -1057,9 +1057,10 @@ impl Workspace {
                 }
             }
             // background draws the window as if another app were in front:
-            // the sidebar's open row bar, picked edges and header go quiet.
+            // the sidebar's open row bar, picked edges and header go quiet,
+            // and the focus ring and a field's lit edge hide.
             "background" => BACKGROUND.store(true, std::sync::atomic::Ordering::Relaxed),
-            // Closes the open overlay the way esc does, so a dialog fades out.
+            // Closes the open overlay the way esc does.
             "dismiss" => self.close_overlay(window, cx),
             // Answers the open confirm dialog, as y and n do.
             "answer" => {

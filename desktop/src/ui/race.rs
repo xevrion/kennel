@@ -22,9 +22,8 @@ use kennel::text::fit;
 use kennel::{facts, receipt, turn};
 
 use super::controls::{
-    CHECK, Kind, Size, TOOLTIP_DELAY, button_sized, check_row, checkbox, divider, empty_state,
-    hint, icon, key_button, lift, ringed, row, sheet_footer, sheet_header_named, start, switch_row,
-    tooltip,
+    CHECK, Kind, Size, button_sized, check_row, checkbox, divider, empty_state, icon, key_button,
+    lift, ringed, row, sheet_footer, sheet_header_named, start, switch_row, tooltip, tooltip_delay,
 };
 use super::marks;
 use super::new_tab::NewTab;
@@ -686,8 +685,8 @@ impl Workspace {
                     this.kennel.race_made(&id);
                     let waiting =
                         this.opened == opened && matches!(this.overlay, Some(Overlay::NewTab(_)));
-                    if waiting && let Some(dialog) = this.overlay.take() {
-                        this.leave(dialog, cx);
+                    if waiting {
+                        this.dismiss();
                     }
                     this.start_lanes(&id, &task, None, side, window, cx);
                 }
@@ -1006,19 +1005,14 @@ impl Workspace {
             )
             .on_click(cx.listener(|this, _, _, cx| this.open_tidy(None, cx)))
         });
-        let hints = div()
-            .flex()
-            .items_center()
-            .gap(px(S16))
-            .child(hint("up+down", "Move", t))
-            .child(hint("enter", "Files", t))
-            .when(record.kept.is_none(), |el| el.child(hint("k", "Keep", t)));
         let buttons = tidy
             .map(IntoElement::into_any_element)
             .into_iter()
             .chain([copy.into_any_element()])
             .collect();
-        let footer = sheet_footer(hints, buttons);
+        // Its keys (enter for a lane's files, k to keep one) are on the key
+        // sheet; the foot holds only the buttons.
+        let footer = sheet_footer(div(), buttons);
         div()
             .flex()
             .flex_col()
@@ -1383,10 +1377,7 @@ impl Workspace {
                 .text_color(t.text_secondary)
                 .child(line.clone())
         });
-        let footer = sheet_footer(
-            hint("space", "Tick", t),
-            vec![back.into_any_element(), go.into_any_element()],
-        );
+        let footer = sheet_footer(div(), vec![back.into_any_element(), go.into_any_element()]);
         let promise = "Their tabs close and their transcripts stay. Git refuses a worktree with changes, and kennel never forces it";
         div()
             .flex()
@@ -2015,7 +2006,7 @@ impl Workspace {
                 )
                 .child(icon("icons/chevrons-up-down.svg", ICON_SM, t.text_muted))
                 .tooltip(tooltip("Next agent, shift-click for the one before", None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                     if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
                         dialog.step_choice(i, &choices, e.modifiers().shift);
