@@ -179,6 +179,8 @@ impl Workspace {
             // Its "Commit by session" button: the plan, not the commits
             // (who-enter after it makes them).
             "who-commits" => self.plan_commits(window, cx),
+            // Its plan's "Sign off each commit" box, ticked or cleared.
+            "signoff" => self.toggle_signoff(cx),
             // A file dropped on the open "Who wrote this?".
             "who-drop" => {
                 let cwd = self

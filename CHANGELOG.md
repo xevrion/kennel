@@ -765,6 +765,20 @@ The first release. Everything below is new.
   list is open, and its chevron is 12 px; that list and the folder list have rows with 4 px
   corners inside the 8 px panel, their "N more" line in 11 px figures, and an agent that
   isn't installed is at half strength.
+- "Who wrote this?" draws a 2 px ring of the accent inside its edge, over the accent's wash,
+  while a file is held over it. A group's heading names `enter` in its tooltip while it is
+  the picked one instead of showing a key on the row, its age is in 11 px figures, and the
+  line down a group's left has round ends. The side's headings ("Sessions that worked on this
+  file", "Removed or changed here") are 12 px medium like every list's, ages and edit counts
+  under each session are in 11 px figures, and a removed piece a session took out is a button
+  the keys reach, as the sessions above it are. While the transcripts are read, the page says
+  so like an empty state, a 13 px line over a 320 px bar. "Commit by
+  session" in the foot is the small button size.
+- "Commit by session" shows each commit on a raised card with 8 px corners, its subject in
+  medium type and who made it in 11 px type, under a 13 px medium title. While it works out
+  the plan it shows the same reading page as "Who wrote this?", with how many transcripts it
+  has read on a bar. "Committing…" and the sign-off box are at half strength while the commits
+  are made, as any control that can't be used is.
 - A toast has 12 px corners and padding, and its close button sits inside its top right
   corner, level with its first line, keeping its place while it is hidden, so showing it under
   the pointer moves nothing.
