@@ -1090,7 +1090,12 @@ impl Workspace {
                             .text_color(t.text_primary)
                             .child(file.path.clone()),
                     )
-                    .child(div().typ(Type::Mono).text_color(t.text_muted).child(lines))
+                    .child(
+                        div()
+                            .typ(Type::Caption)
+                            .text_color(t.text_muted)
+                            .child(lines),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(Overlay::Race(view)) = &mut this.overlay
                             && let Mode::Files { selected, diff, .. } = &mut view.mode

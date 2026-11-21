@@ -709,7 +709,7 @@ impl Workspace {
                     .child(
                         div()
                             .flex_none()
-                            .typ(Type::MonoSmall)
+                            .typ(Type::Caption)
                             .text_color(t.text_muted)
                             .child(dims),
                     ),

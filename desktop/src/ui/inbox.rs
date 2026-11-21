@@ -387,7 +387,7 @@ impl Workspace {
                     .flex_none()
                     .justify_end()
                     .w(px(AGE))
-                    .typ(Type::Mono)
+                    .typ(Type::Caption)
                     .text_color(t.text_muted)
                     .tooltip(tooltip(at, None))
                     .tooltip_show_delay(TOOLTIP_DELAY)
@@ -484,7 +484,7 @@ impl Workspace {
                     .group_hover("sidebar-inbox", move |s| s.bg(hover))
                     .group_active("sidebar-inbox", move |s| s.bg(pressed))
                     .child(icon(INBOX_ICON, ICON, t.accent_text))
-                    .child(div().typ(Type::MonoSmall).child(count)),
+                    .child(div().typ(Type::Caption).child(count)),
             )
             .into_any_element()
     }
@@ -515,7 +515,7 @@ pub(super) fn empty_line() -> String {
     )
 }
 
-// "3 new · 12 earlier", with the digits in mono like the picker's count
+// "3 new · 12 earlier", with the digits one width like the picker's count
 // (ux-spec PA3); the footer is the only place the inbox says how many.
 fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
     let count = |n: usize, word: &'static str| {
@@ -523,7 +523,7 @@ fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
             .flex()
             .items_baseline()
             .gap(px(S4))
-            .child(div().typ(Type::Mono).child(n.to_string()))
+            .child(div().tabular_nums().child(n.to_string()))
             .child(word)
             .into_any_element()
     };

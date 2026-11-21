@@ -80,8 +80,9 @@ users already. In it:
   how far you got in getting started and which tips you've seen, and the terminal's font
   family, line height, cursor, blink and scrollback length from Settings › Terminal, and
   your saved prompts (`prompts`), each with its text and whether enter goes after it. To
-  offer the fonts there, kennel lists the font families installed on this computer as it
-  starts and keeps their names in memory only.
+  offer the fonts there, and to pick the interface's font, kennel lists the font families
+  installed on this computer as it starts and keeps their names in memory only; on Linux it
+  also reads `XDG_CURRENT_DESKTOP` to try that desktop's own sans first.
 - `sets.json`: the project sets you saved from a folder's menu. Each keeps the folder it was
   saved from, the environment variables of that folder, values included, as you typed them
   (those can be secrets, as in `tabs.json`), and for each tab what it runs, its folder under

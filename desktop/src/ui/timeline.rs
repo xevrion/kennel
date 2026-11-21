@@ -1180,7 +1180,7 @@ impl Workspace {
             .map(|line| match line {
                 PlanLine::Head(heading, n) => section_label(*heading, &t)
                     .w_full()
-                    .child(div().pr(px(S8)).typ(Type::MonoSmall).child(n.to_string()))
+                    .child(div().pr(px(S8)).typ(Type::Caption).child(n.to_string()))
                     .into_any_element(),
                 PlanLine::Change(change) => {
                     let shown = match &change.now {
@@ -1335,7 +1335,7 @@ fn moment_row(
         .overflow_hidden()
         .items_baseline()
         .gap(px(S6))
-        .typ(Type::Mono)
+        .typ(Type::Caption)
         .text_color(t.text_muted);
     for (i, (text, count)) in parts.into_iter().enumerate() {
         let color = match count {
@@ -1391,7 +1391,7 @@ fn moment_row(
                         .child(
                             div()
                                 .flex_none()
-                                .typ(Type::Mono)
+                                .typ(Type::Caption)
                                 .text_color(t.text_primary)
                                 .child(clock(at, now)),
                         )
@@ -1399,7 +1399,7 @@ fn moment_row(
                         .child(
                             div()
                                 .flex_none()
-                                .typ(Type::Mono)
+                                .typ(Type::Caption)
                                 .text_color(t.text_muted)
                                 .child(age),
                         ),

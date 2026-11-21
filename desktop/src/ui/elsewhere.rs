@@ -1046,7 +1046,7 @@ impl Workspace {
                         path_chars,
                     )))
                     .children(
-                        word.map(|w| div().flex_none().ml(px(S8)).typ(Type::MonoSmall).child(w)),
+                        word.map(|w| div().flex_none().ml(px(S8)).typ(Type::Caption).child(w)),
                     ),
             )
     }

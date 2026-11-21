@@ -2881,7 +2881,7 @@ fn heading(title: &str, path: Option<&str>, count: usize, list_width: Pixels, t:
         .child(
             div()
                 .flex_none()
-                .typ(Type::MonoSmall)
+                .typ(Type::Caption)
                 .font_weight(FontWeight::NORMAL)
                 .text_color(t.text_muted)
                 .child(count),
@@ -2951,7 +2951,7 @@ fn spent_heading(title: &str, path: Option<&str>, share: f64, days: &[f64], t: &
                 .flex_none()
                 .justify_end()
                 .w(px(SHARE))
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_primary)
                 .child(spend::percent(share)),
         )
@@ -3022,7 +3022,7 @@ fn section(title: &'static str, count: Option<usize>, t: &Tokens) -> Div {
         .child(title)
         .children(count.filter(|n| *n > 0).map(|n| {
             div()
-                .typ(Type::MonoSmall)
+                .typ(Type::Caption)
                 .font_weight(FontWeight::NORMAL)
                 .child(n.to_string())
         }))
@@ -3055,7 +3055,7 @@ fn counted(what: &str, times: usize, t: &Tokens) -> Div {
         .children((times > 1).then(|| {
             div()
                 .flex_none()
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_muted)
                 .child(format!("{times}×"))
         }))
@@ -3124,7 +3124,7 @@ impl Row<'_> {
                 .w(px(width))
                 .whitespace_nowrap()
                 .overflow_hidden()
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_muted)
                 .child(text)
         };
@@ -3161,7 +3161,7 @@ impl Row<'_> {
                 .w_full()
                 .pl(px(MARK + MARK_GAP))
                 .truncate()
-                .typ(Type::Mono)
+                .typ(Type::Small)
                 .text_color(t.text_secondary)
                 .child(
                     StyledText::new(hit.snippet.clone())

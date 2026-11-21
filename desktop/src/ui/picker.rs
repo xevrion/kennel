@@ -1543,7 +1543,7 @@ fn preview_lines(preview: &Preview) -> Vec<(Who, &str)> {
     lines
 }
 
-// One line of the preview: whose words, then the words in mono, cut at
+// One line of the preview: whose words, then the words, cut at
 // the edge. Yours read in the text color, the agent's a step quieter.
 fn said_line(who: Who, provider: Provider, text: &str, t: &Tokens) -> AnyElement {
     let (label, color) = match who {
@@ -1569,7 +1569,7 @@ fn said_line(who: Who, provider: Provider, text: &str, t: &Tokens) -> AnyElement
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .typ(Type::Mono)
+                .typ(Type::Small)
                 .text_color(color)
                 .child(text.to_string()),
         )
@@ -1668,7 +1668,7 @@ impl Row<'_> {
                     .flex_none()
                     .justify_end()
                     .w(px(AGE))
-                    .typ(Type::Mono)
+                    .typ(Type::Caption)
                     .text_color(t.text_muted)
                     .child(self.age),
             );
@@ -1685,7 +1685,7 @@ impl Row<'_> {
                 .w_full()
                 .pl(px(MARK + MARK_GAP))
                 .truncate()
-                .typ(Type::Mono)
+                .typ(Type::Small)
                 .text_color(t.text_secondary)
                 .child(
                     StyledText::new(hit.snippet.clone())

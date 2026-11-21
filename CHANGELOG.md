@@ -720,6 +720,17 @@ The first release. Everything below is new.
   border any more: a one-pixel ring of light round their edge and short layered shadows lift
   them off the window, as they do on cards and the pane preview while you drag a tab, in every
   theme.
+- The interface is set in the system's own font, as native apps are: SF Pro on a Mac, Segoe
+  UI on Windows, and on Linux the desktop's own sans (Ubuntu Sans on Ubuntu, Adwaita Sans or
+  Cantarell on GNOME, Noto Sans on KDE, when it has a medium weight of its own), in place of
+  Funnel Sans, which stays for the "kennel" in the sidebar's header. Rows, menus, buttons,
+  tooltips and dialog text are 12 px instead of 13, button labels and segments are medium,
+  dialog titles and headings are medium 13 px instead of semibold 15 and 13, the welcome line
+  and the settings title 15 px instead of 20, and a palette's search text 13 px instead of 15.
+- Ages, counts, sizes, times and percentages are set in the interface font with figures of one
+  width, so they still hold still as they change, and keycaps and badges are in it too; mono
+  is kept for paths, branches, ids, commands and code. A saved prompt, and the lines of a
+  session shown in the picker and the library, read in the interface font.
 - Fewer status marks share the waiting color. In themes whose accent is the waiting color,
   like kennel's own, the bar beside the open row and the ring on a row you jumped to are in the
   text color, and the dot for a turn you haven't seen is in the working color. A running tab's
@@ -816,7 +827,7 @@ The first release. Everything below is new.
   of 2 px short.
 - Undo's timeline reads as a time axis: a thin line runs down the copies with a dot for each,
   the one you picked in the color of the open tab's bar, and a ring for a copy kept before a
-  restore, in place of the undo icon. Times and counts are in mono, and what changed since a
+  restore, in place of the undo icon. Times and counts have figures of one width, and what changed since a
   copy is signed like a diff ("3 changed +1 new −2 deleted"), new files in green and deleted
   ones in red, cut off with an ellipsis when they don't fit. The picked copy no longer lights
   up under the pointer, since clicking it does nothing.

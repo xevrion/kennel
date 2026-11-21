@@ -523,7 +523,7 @@ pub(super) fn palette_list(
 // space of a fixed height that every palette's fits with 12 px above and
 // below, its line wrapped to three lines at most (see
 // every_empty_state_fits_a_palette).
-const EMPTY_HEIGHT: f32 = 136.;
+const EMPTY_HEIGHT: f32 = 144.;
 
 pub(super) fn palette_empty(content: impl IntoElement, t: &Tokens) -> Div {
     div().flex_none().child(divider(false, t)).child(
@@ -554,7 +554,7 @@ pub(super) fn palette_footer(
         .children(digit_runs(&count).into_iter().map(|(run, digits)| {
             div()
                 .flex_none()
-                .when(digits, |el| el.typ(Type::Mono))
+                .when(digits, |el| el.tabular_nums())
                 .child(run)
         }));
     palette_footer_with(tally, hints, t)
@@ -579,7 +579,7 @@ pub(super) fn palette_footer_with(
 }
 
 // "12 sessions" as ("12", true), (" sessions", false): counts set their
-// digits in mono, so they hold still as they change.
+// digits one width each, so they hold still as they change.
 fn digit_runs(text: &str) -> Vec<(String, bool)> {
     let mut runs: Vec<(String, bool)> = Vec::new();
     for c in text.chars() {

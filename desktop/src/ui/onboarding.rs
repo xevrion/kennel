@@ -91,7 +91,7 @@ const MARGIN: f32 = S8;
 const TIP_PAD_Y: f32 = S10;
 const TIP_PAD_X: f32 = S12;
 const TIP_X: f32 = 24.;
-const BODY_ADVANCE: f32 = 6.8;
+const BODY_ADVANCE: f32 = 6.5;
 const SMALL_ADVANCE: f32 = 6.2;
 // A name in a tip is cut to this many columns.
 const TIP_NAME: usize = 24;
@@ -940,7 +940,7 @@ impl Workspace {
             line.chars().count(),
             width - ICON - S8 - TIP_X,
             BODY_ADVANCE,
-        ) * 18.;
+        ) * Type::Body.metrics().1;
         let second = match key {
             Some(key) if key.is_empty() => 0.,
             Some(key) => {
@@ -1744,7 +1744,7 @@ impl Workspace {
             )
             .child(
                 div()
-                    .typ(Type::MonoSmall)
+                    .typ(Type::Caption)
                     .text_color(t.text_muted)
                     .child(format!("{count}/{}", chapter.lessons().len())),
             )

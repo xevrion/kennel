@@ -20,7 +20,7 @@ use super::menu::Menu;
 use super::settings::Section;
 use super::style::px;
 use super::style::{H_INPUT_INNER, H_SETTING_ROW, S8, S10, S20, Type, TypeExt};
-use super::theme::{self, Tokens, mono};
+use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::SavedPrompts;
 use crate::app::{Status, Tab};
@@ -290,7 +290,7 @@ impl Workspace {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .typ(Type::Mono)
+                            .typ(Type::Small)
                             .text_color(t.text_primary)
                             .child(one_line(&prompt.text)),
                     )
@@ -329,8 +329,7 @@ impl Workspace {
         let failed = form.error.is_some();
         let field = input_frame(&t, focused && !failed)
             .when(failed, |el| el.border_color(t.danger))
-            .font_family(mono())
-            .child(bare_input(&form.input, "Prompt", Type::Mono, H_INPUT_INNER));
+            .child(bare_input(&form.input, "Prompt", Type::Body, H_INPUT_INNER));
         let description = "kennel types it into the tab as a paste would go. Enter is yours \
                            to press, unless it is set to go after it.";
         // A switch row like the new tab dialog's, its fill past the

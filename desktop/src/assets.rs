@@ -70,16 +70,12 @@ const OWN: &[(&str, &[u8])] = &[
 // system's.
 pub const EMOJI_FAMILY: &str = fonts::EMOJI_FAMILY;
 
-// kennel's interface type on every system: Funnel Sans (SIL OFL 1.1, see
-// assets/fonts/FunnelSans-OFL.txt), the brand's text face. One static file
-// per weight the UI draws, since GPUI can't vary a variable font.
-pub const UI_FAMILY: &str = "Funnel Sans";
-const UI_FONTS: &[&[u8]] = &[
-    include_bytes!("../assets/fonts/FunnelSans-Regular.ttf"),
-    include_bytes!("../assets/fonts/FunnelSans-Medium.ttf"),
-    include_bytes!("../assets/fonts/FunnelSans-SemiBold.ttf"),
-    include_bytes!("../assets/fonts/FunnelSans-Bold.ttf"),
-];
+// The wordmark's face: Funnel Sans (SIL OFL 1.1, see
+// assets/fonts/FunnelSans-OFL.txt), the brand's, in the one weight the
+// sidebar's header draws it in. Everything else is set in the system's own
+// interface font (theme::ui_font), so nothing more is carried.
+pub const WORDMARK_FAMILY: &str = "Funnel Sans";
+const WORDMARK_FONT: &[u8] = include_bytes!("../assets/fonts/FunnelSans-Medium.ttf");
 
 // The families installed once kennel's own are in. Listing every font takes
 // about 50 ms on a Mac, so it is done once, on a thread of its own while
@@ -102,9 +98,11 @@ impl Installed {
 // The fonts kennel carries, then a start on listing what is installed now
 // that they are.
 pub fn load_fonts(cx: &mut gpui_kit::App) -> Installed {
-    let ui = UI_FONTS.iter().map(|f| Cow::Borrowed(*f)).collect();
-    if let Err(err) = cx.text_system().add_fonts(ui) {
-        eprintln!("kennel-desktop: couldn't load the interface font: {err}");
+    if let Err(err) = cx
+        .text_system()
+        .add_fonts(vec![Cow::Borrowed(WORDMARK_FONT)])
+    {
+        eprintln!("kennel-desktop: couldn't load the wordmark's font: {err}");
     }
     if !fonts::BUNDLED.is_empty() {
         let bundled = fonts::BUNDLED.iter().map(|f| Cow::Borrowed(*f)).collect();

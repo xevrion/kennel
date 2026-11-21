@@ -346,6 +346,6 @@ The app's own "kennel" theme already shares the icon's graphite and the
 porchlight accent. To adopt this brand fully: rename the theme tokens to
 these names in `desktop/src/ui/theme.rs`, make waiting use porchlight
 (`#ffa21a`) rather than the theme's warn yellow, use lamplight for the
-working spinner, and set the app's UI text (not the terminal) in Funnel
-Sans with labels in Martian Mono. The motion tokens map to
+working spinner. The app's UI text is in the system's own font, as native
+apps are, with Funnel Sans for the wordmark in the sidebar's header. The motion tokens map to
 `desktop/src/ui/style.rs` as they are.

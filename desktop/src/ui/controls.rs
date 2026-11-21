@@ -257,7 +257,7 @@ fn cap(combo: &str, border: Option<Hsla>, fill: Option<Hsla>, text: Hsla) -> Div
         .rounded(px(R_XS))
         .when_some(border, |el, border| el.border_1().border_color(border))
         .when_some(fill, |el, fill| el.bg(fill))
-        .typ(Type::MonoSmall)
+        .typ(Type::Label)
         .text_color(text)
         .children(split_keys(combo).into_iter().map(|key| key_face(key, text)))
 }
@@ -515,7 +515,7 @@ fn button_in(
         .h(px(height))
         .px(px(pad))
         .rounded(px(R_SM))
-        .typ(Type::BodyStrong)
+        .typ(Type::Control)
         .text_color(if enabled { fg } else { t.text_disabled })
         .when_some(bg, |el, bg| el.bg(bg))
         .when_some(edge, |el, edge| el.border_1().border_color(edge))
@@ -686,8 +686,8 @@ pub fn sheet_header_named(
 // right (the folder) keeps some room.
 const TITLE_SHARE: f32 = 0.6;
 
-// About the average advance of Type::Title's semibold 15 px.
-const TITLE_AVG: f32 = 8.5;
+// About the average advance of Type::Title's medium 13 px.
+const TITLE_AVG: f32 = 7.2;
 
 // Whether a sheet `width` wide cuts `title` off, estimated before layout.
 fn title_cut(title: &str, width: Pixels) -> bool {
@@ -1015,7 +1015,7 @@ fn badge_face(tone: Tone, t: &Tokens) -> Div {
         .px(px(S6))
         .rounded_full()
         .bg(fill)
-        .typ(Type::MonoSmall)
+        .typ(Type::Label)
         .text_color(fg)
 }
 
@@ -1272,7 +1272,7 @@ pub fn segment(
         .gap(px(S6))
         .px(px(S10))
         .rounded(px(R_SM))
-        .typ(Type::Small)
+        .typ(Type::Control)
         .cursor_pointer()
         .when(chosen, |el| el.text_color(t.text_primary))
         .when(!chosen, |el| {

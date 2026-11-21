@@ -839,6 +839,25 @@ commit once it lands and is tried on a real screen.
       callers, then drop the two aliases. The reference script that
       `tokens_match_the_reference_script` names needs the new planes in
       its text floors too.
+- [ ] **Native type and icons (ui-wp7)**: check on a real screen (unit
+      tested only). The interface is in the system font
+      (`platform::fonts::ui_families`: gpui's `.SystemUIFont` on macOS and
+      Windows, the desktop's sans on Linux from `XDG_CURRENT_DESKTOP`, used
+      only with a medium face of its own) and Funnel Sans is only the
+      wordmark (`Type::Wordmark`, Medium only; Regular, SemiBold and Bold
+      are gone). `Type`: Body, BodyStrong, Small 12/16; new Control 12/16
+      Medium (buttons, segments) and Caption 11/14 with tabular figures
+      (ages, counts, sizes); Title and Heading 13/18 Medium; Display 15/20;
+      Prose 12/20; Search 13/18; keycaps and badges Label (11 Medium sans).
+      gpui-kit's Lucide icons load with a 1.5 stroke (`assets::thin`), and
+      kennel's own Lucide copies are 1.5 too. Look at: SF Pro at 12 on a
+      Mac at 1x and 2x, Segoe UI on Windows, GNOME and KDE; whether the
+      1.5 strokes are too faint at 12 px on a 1x screen; that tabular
+      figures hold the awake count and the palette tallies still. Left to
+      the packages that own them: the tab row's second line still mono
+      (ui-wp3), icon sizes per button size (ui-wp2), and the width
+      estimates in tab_row.rs and pane.rs still at UI_13 for names now
+      12 px (they cut a little early, never late).
 - [ ] Check the UI revamp on the real screen: motion feel on a real GPU,
       the real esc key in dialogs, toast hover, theme switching while a busy
       tab redraws.

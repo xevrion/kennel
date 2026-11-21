@@ -173,7 +173,7 @@ impl Workspace {
             .id(("row-snooze", tab.id))
             .flex_none()
             .ml(px(S8))
-            .typ(Type::Mono)
+            .typ(Type::Caption)
             .text_color(muted)
             .tooltip(tooltip(tip, None))
             .tooltip_show_delay(TOOLTIP_DELAY)

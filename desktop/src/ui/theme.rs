@@ -156,8 +156,9 @@ pub struct TerminalColors {
 
 impl Global for Tokens {}
 
-// Paths, ages and keys are machine data, so they are set in mono; the contrast
-// with the sans names separates them without a fourth color. The family is
+// Paths, branches, ids and commands are machine text, so they are set in
+// mono; the contrast with the sans names separates them without a fourth
+// color. Ages, counts and keys are sans (Type::Caption, Type::Label). The family is
 // the grid's, picked at start (assets::load_fonts) before any of it is drawn
 // and changed with it in the settings.
 pub fn mono() -> SharedString {
@@ -289,31 +290,32 @@ pub fn init(prefs: &Prefs, installed: &mut Installed, cx: &mut App) {
     Theme::global_mut(cx).font_family = family;
 }
 
-// kennel's Funnel Sans, else the system sans when it can show weights, else
-// the spec's fallbacks. GPUI
-// draws one face per weight and cannot vary a variable font, so a family whose
-// semibold resolves to its regular face (Adwaita Sans ships one variable file)
-// would lose the active and unseen cues in the sidebar.
+// The system's own interface font, as native apps on it use
+// (platform::fonts::ui_families): gpui's name for it is taken as it is, and
+// a named family only while it is installed with a medium face of its own.
+// GPUI draws one face per weight and cannot vary a variable font, so a
+// family whose medium resolves to its regular face (Adwaita Sans ships one
+// variable file) would lose the labels' and the unseen tabs' weight; the
+// first family installed at all is the fallback, then gpui's default.
 fn ui_font(installed: &[String], cx: &App) -> SharedString {
-    let system = Theme::global(cx).font_family.clone();
+    let families = crate::platform::fonts::ui_families();
     let has_weights = |family: &str| {
         let regular = cx.text_system().resolve_font(&font(family.to_string()));
-        let semibold = cx.text_system().resolve_font(&Font {
-            weight: FontWeight::SEMIBOLD,
+        let medium = cx.text_system().resolve_font(&Font {
+            weight: FontWeight::MEDIUM,
             ..font(family.to_string())
         });
-        regular != semibold
+        regular != medium
     };
-    // kennel's own face first (assets.rs carries it), then the system's.
-    [
-        crate::assets::UI_FAMILY,
-        system.as_ref(),
-        "Inter",
-        "Noto Sans",
-    ]
-    .into_iter()
-    .find(|family| installed.iter().any(|name| name == family) && has_weights(family))
-    .map_or(system.clone(), |family| family.to_string().into())
+    let is_installed = |family: &str| installed.iter().any(|name| name == family);
+    families
+        .iter()
+        .find(|family| {
+            **family == crate::platform::SYSTEM_UI || (is_installed(family) && has_weights(family))
+        })
+        .or_else(|| families.iter().find(|family| is_installed(family)))
+        .map_or(crate::platform::SYSTEM_UI, |family| *family)
+        .into()
 }
 
 // The palette the settings pick for this desktop: the mode decides dark or
@@ -460,7 +462,8 @@ pub fn push_sizes(cx: &mut App) {
     Theme::update(cx, |theme| {
         theme.radius = px(6.);
         theme.radius_lg = px(12.);
-        theme.font_size = px(13.);
+        // Body's 12, the interface's size, for gpui-component's own text.
+        theme.font_size = px(super::style::Type::Body.metrics().0);
         theme.mono_font_size = px(12.);
     });
 }

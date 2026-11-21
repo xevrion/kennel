@@ -982,7 +982,7 @@ impl Workspace {
             .when(wordmark_shown, |el| {
                 el.child(
                     drag_area("sidebar-wordmark")
-                        .typ(Type::BodyStrong)
+                        .typ(Type::Wordmark)
                         .text_color(wordmark)
                         .child("kennel"),
                 )
@@ -1007,14 +1007,14 @@ impl Workspace {
                                 this.open_usage(window, cx);
                             }
                         }))
-                        // The mono digits and the word share a baseline,
-                        // though their faces sit differently in the line.
+                        // The digits, one width each so the word holds still
+                        // as the count changes, and the word on one baseline.
                         .child(
                             div()
                                 .flex()
                                 .items_baseline()
                                 .gap(px(S4))
-                                .child(div().typ(Type::Mono).child(awake.to_string()))
+                                .child(div().tabular_nums().child(awake.to_string()))
                                 .when(fit.word, |el| el.child("awake")),
                         ),
                 )
