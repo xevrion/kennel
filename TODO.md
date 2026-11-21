@@ -1053,6 +1053,33 @@ commit once it lands and is tried on a real screen.
       reaches the status, and that the faces' spacing reads as one group
       once the controls package's square 24 px icon buttons land (the
       header's `BUTTON` still counts a 28 px hit area).
+- [ ] **Native look, the session picker and the library (uis-picker-library)**:
+      check on a real screen (unit tested only; no window was opened). The
+      first scan's "Looking for sessions…" and the usage view's "Reading the
+      last N days of token counts…" are `overlay::loading_state`: the empty
+      state's 24 px icon box with a 16 px spinner centered in it, its Heading
+      title and Prose line, so the empty state that may follow lands in the
+      same place. `overlay::busy_line` ("Searching N sessions…", a `file:`
+      being read, the detail pane's "Reading the transcript…") keeps the
+      spinner's 12 px slot, and one after the words, so they stay centered
+      before the spinner shows at `BUSY_DELAY`. The picker preview's buttons
+      are `Size::Sm` ghosts 2 px apart in a 24 px header whose last word ends
+      at the age column (`session_buttons` takes the size; the library keeps
+      `Size::Md` beside its primary button); "Where it stopped" and the
+      library detail's section labels are 12 px medium. Row lines are
+      `H_BADGE` tall, the library's files and commands `H_CTRL_SM`, the
+      usage view's day bars have `R_BAR` ends, the usage strip's bottom line
+      is a `divider`, and a project's "N more" line shows a primary "Show
+      all" (enter in its tooltip) in the detail pane. New demo steps:
+      `picker-down=N` and `library-more`. Look at, in kennel's theme, kennel
+      black and a light theme: `scanning,picker`, `scanning,library`,
+      `picker`, `picker,picker-down=3` (the preview's buttons against the
+      ages), `picker,inside,query=the`, `library`, `library,library-more`,
+      `library,library-usage` while it reads and once read, and a `file:`
+      query. Judge whether the 24 px preview buttons read as clickable
+      enough, and the round ends on the 4 px day bars at 1x. Not touched
+      here: the usage popover (`usage.rs`), whose "Sleep idle tabs" line
+      still ends in a keycap.
 - [ ] Check the UI revamp on the real screen: motion feel on a real GPU,
       the real esc key in dialogs, toast hover, theme switching while a busy
       tab redraws.
