@@ -20,7 +20,7 @@ use super::style::{
     SWITCH_W, Type, TypeExt, W_EMPTY_LINE, design, hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
-use super::style::{TOOLTIP_DROP, TOOLTIP_WARM};
+use super::style::{TOOLTIP_DROP, TOOLTIP_WARM, W_TOOLTIP};
 use super::theme::{self, Elevation, Tokens};
 use crate::actions::CONTROL;
 use crate::keys;
@@ -945,6 +945,27 @@ pub fn icon_button_tinted(
     icon_button_in(id, path, label, Size::Sm, rest, t)
 }
 
+// An icon button that keeps its place but shows only while the pointer is
+// over `group` (what it belongs to, like a toast) or the keys are on it,
+// when it also wears the ring: a close button that waits in its corner, so
+// nothing moves when it appears.
+pub fn icon_button_revealed(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    label: &str,
+    size: Size,
+    group: &'static str,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let shadow = ring_inside(t);
+    icon_button_in(id, path, label, size, t.text_muted, t)
+        .opacity(0.)
+        .group_hover(group, |s| s.opacity(1.))
+        .when(in_key_window(), |el| {
+            el.focus_visible(move |s| s.opacity(1.).shadow(shadow))
+        })
+}
+
 // An icon button's face is square: as wide as its step is tall.
 fn icon_face(size: Size) -> (f32, f32) {
     let step = size.ladder();
@@ -1859,8 +1880,14 @@ impl Render for Tip {
                 .flex()
                 .items_center()
                 .gap(px(S8))
-                .child(self.text.clone())
-                .when_some(self.keys.clone(), |el, combo| el.child(keycap(&combo, t))),
+                .max_w(px(W_TOOLTIP))
+                // A long line (a toast's whole text, a path) wraps instead
+                // of running the box across the window; the key stays on
+                // the first line's right.
+                .child(div().min_w_0().child(self.text.clone()))
+                .when_some(self.keys.clone(), |el, combo| {
+                    el.child(keycap(&combo, t).flex_none())
+                }),
         )
     }
 }

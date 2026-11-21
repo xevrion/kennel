@@ -160,7 +160,8 @@ pub const H_SECTION: f32 = 24.;
 // A list row's height in controls::row, unless the caller passes its own.
 pub const H_ROW: f32 = 28.;
 pub const H_PANE_HEADER: f32 = 40.;
-pub const H_TOAST: f32 = 44.;
+// A one-line toast: its 16 px line with 12 px above and below.
+pub const H_TOAST: f32 = 40.;
 // The bottom of a palette or list sheet with its key hints, and the taller
 // one of a sheet whose footer holds buttons.
 pub const H_FOOTER: f32 = 36.;
@@ -266,6 +267,8 @@ pub const TOOLTIP_WARM: Duration = Duration::from_millis(400);
 // How far below the pointer's tip a tooltip's box starts, so the arrow
 // doesn't cover its first words.
 pub const TOOLTIP_DROP: f32 = 18.;
+// The widest a tooltip grows before its text wraps.
+pub const W_TOOLTIP: f32 = 320.;
 // How long work runs before a spinner says so: a search that is done
 // sooner never shows one.
 pub const BUSY_DELAY: Duration = Duration::from_millis(200);

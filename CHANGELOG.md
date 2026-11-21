@@ -731,7 +731,7 @@ The first release. Everything below is new.
   its row. Menus and popovers have 8 px corners.
 - Icons keep one size for each kind of place: 12 px in the two smaller buttons, icon
   buttons and the filter and find fields, for chevrons and beside small text; 14 px in medium
-  buttons, rows and menus; 16 px in large buttons and leading a header or a toast; and 24 px
+  buttons, rows and menus and leading a toast; 16 px in large buttons and leading a header; and 24 px
   over an empty list, with more room before its title. A menu's submenu arrow is 12 px like
   every chevron.
 - Dialogs, palettes and sheets come in three widths: 448 px for dialogs (384 px for a question
@@ -757,9 +757,15 @@ The first release. Everything below is new.
   with 8 px corners, a line between its rows inset from both sides. A row is 44 px at least,
   with 24 px between its words and its control. The section list marks where you are by
   lifting that row, with no bar beside it.
-- A toast has 12 px corners and padding, and its close button sits inside its top right
-  corner, level with its first line, keeping its place while it is hidden, so showing it under
-  the pointer moves nothing.
+- A toast has 12 px corners and padding, and a one-line toast is 40 px tall. Its icon, its
+  action and its close button are centered on its first line, the action a small quiet button
+  and the close button round like every icon button, both hanging into the padding so neither
+  makes the toast taller. The close button sits inside the top right corner, keeping its place
+  while it is hidden, so showing it under the pointer moves nothing. A toast with more to say
+  sets its first sentence in medium over the rest, as a notification's title sits over its
+  text, and an error's "Copy" turns into a check and "Copied" instead of a dimmed button.
+- A long tooltip, like a toast's whole text, wraps at 320 px instead of running across the
+  window, with its key on the first line.
 - The window dims the same behind every dialog, palette and sheet, behind the sidebar when it
   opens over a narrow window and behind quick look: more in dark themes, less in light ones.
   Menus, popovers, dialogs, the palettes, tooltips, toasts and a dragged tab have no drawn

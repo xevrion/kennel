@@ -1145,6 +1145,15 @@ impl Workspace {
                     self.close(id, window, cx);
                 }
             }
+            // toast-busy=TEXT shows work under way, its spinner in the
+            // icon's place; toast-warn=TEXT a warning, as a runaway tab's.
+            "toast-busy" => {
+                self.busy(arg.replace('_', " "), cx);
+            }
+            "toast-warn" => {
+                let text = arg.replace('_', " ");
+                self.notice(super::toasts::Note::Warn, text, None, cx);
+            }
             "dismiss-toast" => self.dismiss_newest_toast(cx),
             // As if the window went to the background: toasts stay.
             "away" => self.hold_toasts(true, cx),
