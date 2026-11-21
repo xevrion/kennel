@@ -112,9 +112,8 @@ impl Workspace {
             // A race in the new tab dialog, its lanes made and started,
             // then the compare view, a lane's files, the keep question and
             // the tidy one (ui/race.rs).
-            "race" | "race-add" | "race-start" | "compare" | "compare-open" | "keep" | "tidy" => {
-                self.demo_race(name, window, cx)
-            }
+            "race" | "race-add" | "race-start" | "compare" | "compare-open" | "compare-file"
+            | "keep" | "tidy" => self.demo_race(name, arg, window, cx),
             "picker" => self.open_picker(window, cx),
             // The session library as its key opens it, to see a sheet's
             // width and the scrim behind it.
@@ -970,6 +969,13 @@ impl Workspace {
                     }
                 }
             }
+            // space-account-step=N moves the list's highlight N rows, as
+            // the arrows do.
+            "space-account-step" => {
+                if let Some(Overlay::Accounts(list)) = &mut self.overlay {
+                    list.step(arg.parse().unwrap_or(1));
+                }
+            }
             "space-account-env" => self.open_space_env(self.kennel.space, window, cx),
             // Accounts by name (ui/account_setting.rs, ui/account_menu.rs).
             // accounts opens Settings › Accounts; account-add=NAME adds a
@@ -979,7 +985,9 @@ impl Workspace {
             // click would; account-pick=NAME puts the active tab on it alone;
             // account-menu opens the active tab's account menu, as its badge
             // and switch-account do; accounts-found shows the first run's
-            // card as if kennel had never run.
+            // card as if kennel had never run. account-rename=NAME opens the
+            // form to rename it, and account-submit presses enter in the
+            // form, so account-add-form=! with it shows the form's error.
             "accounts" => {
                 self.open_settings_at(super::settings::Section::Accounts, window, cx);
             }
@@ -999,6 +1007,15 @@ impl Workspace {
                 self.open_settings_at(super::settings::Section::Accounts, window, cx);
                 self.open_account_form(None, arg.replace('_', " "), window, cx);
             }
+            "account-rename" => {
+                let name = arg.replace('_', " ");
+                let row = (self.kennel.account_rows().into_iter()).find(|r| r.name == name);
+                if let Some(row) = row {
+                    self.open_settings_at(super::settings::Section::Accounts, window, cx);
+                    self.open_account_form(Some(row), name, window, cx);
+                }
+            }
+            "account-submit" => self.submit_account_form(window, cx),
             "account-default" => {
                 let name = arg.replace('_', " ");
                 let row = (self.kennel.account_rows().into_iter()).find(|r| r.name == name);

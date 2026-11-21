@@ -2046,6 +2046,51 @@ pub fn step_button(
         .child(icon(path, ICON_SM, t.text_secondary))
 }
 
+// A button that steps through a short list of choices in place, as a
+// race lane's agent does: the chosen one's mark and name on a raised pill
+// of the medium step, like a secondary button, with the up and down
+// chevrons after it saying a click changes it. It opens no menu. `label` is
+// what a screen reader and the keys call it; the caller adds what a click
+// does.
+pub fn cycle_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    mark: impl IntoElement,
+    name: impl Into<SharedString>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let step = Size::Md.ladder();
+    let (shadow, with_keys) = raised_shadow(t);
+    let hover = t.raised.blend(t.hover);
+    let name: SharedString = name.into();
+    keyable(div().id(id), Role::Button, label, move |s| {
+        s.shadow(with_keys)
+    })
+    .flex()
+    .flex_none()
+    .items_center()
+    .gap(px(step.gap))
+    .h(px(step.height))
+    .pl(px(step.pad))
+    .pr(px(S8))
+    .rounded_full()
+    .bg(t.raised)
+    .shadow(shadow)
+    .typ(step.text)
+    .text_color(t.text_primary)
+    .hover(move |s| s.bg(hover))
+    .child(mark)
+    .child(name)
+    .child(icon("icons/chevrons-up-down.svg", ICON_SM, t.text_muted))
+}
+
+// An empty place the size of an icon button, held where one shows on some
+// rows and not others, so what sits beside it stays put from row to row.
+pub fn icon_button_slot() -> Div {
+    let (face, _) = icon_face(Size::Sm);
+    div().flex_none().size(px(face + 2. * S2))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

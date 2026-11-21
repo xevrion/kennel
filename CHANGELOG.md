@@ -757,6 +757,15 @@ The first release. Everything below is new.
   with 8 px corners, a line between its rows inset from both sides. A row is 44 px at least,
   with 24 px between its words and its control. The section list marks where you are by
   lifting that row, with no bar beside it.
+- A race lane in the new tab dialog picks its agent with a raised pill carrying the agent's
+  mark and name, instead of a bordered box, and a lane past the first two goes with a round button
+  beside its branch, which keeps its place on the first two. In the compare view a lane's state
+  is a badge ("Done", "Running", "Failed"), why it failed has a line of its own, and the foot
+  says how many lanes there are and how many are still at work. A lane's files say what each
+  added and took out in the colors of the diff beside them, a diff Git can't show says so in the middle of the pane,
+  and the keep and remove questions put what they will do under their title. "Keep this one"
+  and "Remove N worktrees" stay at half strength, unchanged under the pointer, until they can
+  be used.
 - A toast has 12 px corners and padding, and its close button sits inside its top right
   corner, level with its first line, keeping its place while it is hidden, so showing it under
   the pointer moves nothing.
