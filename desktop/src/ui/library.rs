@@ -42,7 +42,7 @@ use super::style::{
     S10, S12, S16, S24, Type, W_DAY_BAR, W_SHEET,
 };
 use super::style::{TypeExt, small_width, text_width};
-use super::theme::{self, MONO_11, MONO_12, Tokens};
+use super::theme::{self, MONO_11, MONO_12, Tokens, UI_12};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{ByDay, NextAgent, NextSpan, ThisFolder};
 use crate::clock::{MONTHS, clock};
@@ -2813,7 +2813,7 @@ fn heading(title: &str, path: Option<&str>, count: usize, list_width: Pixels, t:
     let count = count.to_string();
     let room = list_width
         - px(2. * (LIST_PAD + INSET_X))
-        - px(text_width(title, 7.) + S8)
+        - px(text_width(title, UI_12) + S8)
         - px(small_width(&count) + S8);
     let chars = (room / px(MONO_11)).floor().max(0.) as usize;
     div()

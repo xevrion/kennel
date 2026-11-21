@@ -29,7 +29,7 @@ use super::style::{
     H_TAB_ROW, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type, TypeExt,
     small_width, stroke, text_width,
 };
-use super::theme::{self, Elevation, MONO_12, Tokens, UI_12, UI_13};
+use super::theme::{self, Elevation, MONO_12, Tokens, UI_12};
 use super::watch::{WATCH_MARK, watch_mark};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
@@ -1054,7 +1054,7 @@ fn folder_name_room(
 fn name_label(tab: &Tab, color: Hsla, room: Pixels, marked: bool) -> AnyElement {
     let weight = name_weight(tab);
     let name = tab.name();
-    let clipped = name_clipped(&name, UI_13, room);
+    let clipped = name_clipped(&name, UI_12, room);
     div()
         .id(("row-name", tab.id))
         // A pinned or watched tab's marks follow the name and take the rest.
@@ -1103,7 +1103,7 @@ pub(super) fn rename_input(
 
 #[cfg(test)]
 mod tests {
-    use super::{ACCOUNT_CHARS, UI_12, UI_13, folder_name_room, name_clipped, split_line};
+    use super::{ACCOUNT_CHARS, UI_12, folder_name_room, name_clipped, split_line};
 
     // A nested folder in a narrow sidebar, with a race's tally, leaves its
     // name little room: two long names that differ only at the end offer
@@ -1132,17 +1132,17 @@ mod tests {
         assert_eq!(fit("機能/ログイン", branch), "機能/ログイン");
     }
 
-    // A row 100 px wide holds about 14 latin letters at 13 px but only 7
+    // A row 100 px wide holds about 15 latin letters at 12 px but only 7
     // CJK ones, drawn twice as wide: an 8 character Japanese name is cut
-    // short there and offers its full name, as a 14 letter one doesn't.
+    // short there and offers its full name, as a 13 letter one doesn't.
     #[test]
     fn a_cjk_or_emoji_name_cut_short_offers_its_full_name() {
         let room = px(100.);
-        assert!(!name_clipped("api-refactors", UI_13, room));
-        assert!(name_clipped("api-refactors-two", UI_13, room));
-        assert!(name_clipped("日本語のタブ名前", UI_13, room));
-        assert!(!name_clipped("日本語のタブ", UI_13, room));
-        assert!(name_clipped("🚀🚀🚀🚀🚀🚀🚀🚀", UI_13, room));
+        assert!(!name_clipped("api-refactors", UI_12, room));
+        assert!(name_clipped("api-refactors-two", UI_12, room));
+        assert!(name_clipped("日本語のタブ名前", UI_12, room));
+        assert!(!name_clipped("日本語のタブ", UI_12, room));
+        assert!(name_clipped("🚀🚀🚀🚀🚀🚀🚀🚀", UI_12, room));
     }
 
     #[test]
