@@ -732,22 +732,22 @@ The first release. Everything below is new.
   tenth of the way down the window. The workspaces list's foot says how many there are.
 - Settings lie on the sidebar's color, with each run of settings in a section on a raised card
   with 8 px corners, a line between its rows inset from both sides. A row is 44 px at least,
-  with 24 px between its words and its control. The section list says where you are with its
-  fill alone, without the bar beside it.
+  with 24 px between its words and its control. The section list marks where you are by
+  lifting that row, with no bar beside it.
 - A toast has 12 px corners and padding, and its close button sits inside its top right
   corner, level with its first line, keeping its place while it is hidden, so showing it under
   the pointer moves nothing.
 - The window dims the same behind every dialog, palette and sheet, behind the sidebar when it
   opens over a narrow window and behind quick look: more in dark themes, less in light ones.
   Menus, popovers, dialogs, the palettes, tooltips, toasts and a dragged tab have no drawn
-  border any more: a one-pixel ring of light round their edge and short layered shadows lift
+  border any more: a one-pixel ring round their edge and short layered shadows lift
   them off the window, as they do on cards and the pane preview while you drag a tab, in every
   theme.
 - A tab's row in the sidebar is one line, 32 px tall, with how long it has waited or worked and
   the marks that need you soon, "Braked" among them, at its end. Settings › Tabs › "Show a
   second line on tab rows" brings back its branch, folder, note, memory and the rest under the
   name. The open tab's row, and the chosen line of every list, palette and the settings'
-  sections, is lifted out of its list by a ring of light and a shade along its foot instead of
+  sections, is lifted out of its list by a one-pixel ring and a shade along its foot instead of
   a bar beside it. Rows in palettes and sheets are 28 px with 12 px text, headings over them
   24 px in 12 px medium, and sidebar rows sit 2 px apart with 12 px between groups. The pointer
   stays an arrow over rows and a press no longer darkens them; on the sidebar a row under the
