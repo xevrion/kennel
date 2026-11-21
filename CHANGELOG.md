@@ -763,10 +763,11 @@ The first release. Everything below is new.
   of the card beside what it adds. Account folders found on this computer are rows of their
   own, each with "Add", and "Add all" when there is more than one. The form to add or rename
   an account picks Claude, Codex or Both with a segmented choice, and its main button waits
-  at half strength until the name can be an account's: one no other account goes by or whose
+  at half strength until the name can be an account's: one no other account goes by and whose
   folder no other uses (and a new one, when renaming), with what's in the way said under the
-  field as you type. Enter on a name that won't do edges the field in red and says why in red. The welcome's card of
-  accounts found is raised off the pane like the welcome's other cards, with no border.
+  field as you type. Enter on a name that won't do edges the field in red and says why in red.
+  The welcome's card of accounts found is raised off the pane like the welcome's other cards,
+  with no border.
 - The account list of a workspace or folder marks the account in use with a check at the end
   of its row instead of bolder words and "In use", sets each account's folders in mono, and
   keeps "Add account…" and "Another account…" below a line, each with an icon, the second
