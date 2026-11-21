@@ -98,9 +98,6 @@ pub const S40: f32 = 40.;
 pub const R_XS: f32 = 4.;
 // The ends of thin bars: a progress track and its fill, the list bar.
 pub const R_BAR: f32 = 2.;
-// "You are here" beside a list's row (controls::accent_bar).
-pub const W_ACCENT_BAR: f32 = 3.;
-pub const H_ACCENT_BAR: f32 = 16.;
 pub const R_SM: f32 = 6.;
 pub const R_SEGMENT: f32 = 8.;
 pub const R_MD: f32 = 10.;
@@ -145,9 +142,13 @@ pub const H_FIELD_TOGGLE: f32 = H_CTRL_XS;
 pub const H_BADGE: f32 = 20.;
 pub const H_SEGMENTED: f32 = H_CTRL_MD;
 pub const H_SEGMENT: f32 = H_CTRL_SM;
+// A sidebar tab row: one line, or two with Settings › Tabs › "Show a
+// second line on tab rows" (the mini window's rows always have two).
+pub const H_TAB_ROW_ONE: f32 = 32.;
 pub const H_TAB_ROW: f32 = 48.;
 pub const H_FOLDER_ROW: f32 = 28.;
-pub const H_LIST_ROW: f32 = 36.;
+// A palette's or sheet's list row: one line of 12 px text.
+pub const H_LIST_ROW: f32 = 28.;
 pub const H_HIT_ROW: f32 = 54.;
 pub const H_MENU_ITEM: f32 = 28.;
 // A line of a menu: as tall as the system's own menus' lines.
@@ -155,9 +156,9 @@ pub const H_MENU_LINE: f32 = crate::platform::window::MENU_LINE;
 pub const H_SETTING_ROW: f32 = 44.;
 // The corners of a card of settings rows, a step under a dialog's.
 pub const R_CARD: f32 = 8.;
-pub const H_SECTION: f32 = 28.;
+pub const H_SECTION: f32 = 24.;
 // A list row's height in controls::row, unless the caller passes its own.
-pub const H_ROW: f32 = 32.;
+pub const H_ROW: f32 = 28.;
 pub const H_PANE_HEADER: f32 = 40.;
 pub const H_TOAST: f32 = 44.;
 // The bottom of a palette or list sheet with its key hints, and the taller

@@ -431,7 +431,7 @@ impl Workspace {
             let five = |s: &Shares| s.five.unwrap_or(0.);
             five(&b.1).total_cmp(&five(&a.1))
         });
-        let (hover, pressed) = (t.hover, t.pressed);
+        let hover = t.hover;
         let mut rows: Vec<AnyElement> = tabs
             .into_iter()
             .map(|(tab, shares)| {
@@ -480,9 +480,7 @@ impl Workspace {
                     }))
                     .map(|el| {
                         ringed(el, Role::Button, format!("Go to {}", tab.name()), t)
-                            .cursor_pointer()
                             .hover(move |s| s.bg(hover))
-                            .active(move |s| s.bg(pressed))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.close_overlay(window, cx);
                                 if let Some(index) = this.kennel.index_of(id) {
@@ -521,7 +519,7 @@ impl Workspace {
     // what over the last days, every session on the machine and not only
     // the tabs.
     fn history_link(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
-        let (hover, pressed) = (t.hover, t.pressed);
+        let hover = t.hover;
         let label = format!("Last {} days…", self.shelf.usage_days());
         div()
             .id("usage-history")
@@ -539,9 +537,7 @@ impl Workspace {
             .child(icon("icons/chevron-right.svg", 12., t.text_muted))
             .map(|el| {
                 ringed(el, Role::Button, label, t)
-                    .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
                     .tooltip(tooltip("Which project and session used the most", None))
                     .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -571,7 +567,7 @@ impl Workspace {
         if running == 0 {
             return section("Memory", None, None, rows, t);
         }
-        let (hover, pressed) = (t.hover, t.pressed);
+        let hover = t.hover;
         let sleep = div()
             .id("usage-sleep")
             .flex()
@@ -588,9 +584,7 @@ impl Workspace {
             .child(keycap(&keys::key("sleep-idle"), t))
             .map(|el| {
                 ringed(el, Role::Button, "Sleep idle tabs", t)
-                    .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.close_overlay(window, cx);
                         this.sleep_idle_tabs(window, cx);
@@ -633,9 +627,7 @@ impl Workspace {
             )
             .map(|el| {
                 ringed(el, Role::Button, "Go to a tab", t)
-                    .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
                     .tooltip(action_tooltip("Go to a tab", "quick-switch"))
                     .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(|this, _, window, cx| {

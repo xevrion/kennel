@@ -10,7 +10,7 @@ use kennel::paths::tilde;
 use kennel::term::Activity;
 
 use super::controls::{
-    Named, Tone, accent_bar, action_hint, badge, empty_state, icon, quoted, start, tooltip_delay,
+    Named, Tone, action_hint, badge, empty_state, icon, lift, quoted, start, tooltip_delay,
     tooltip_keyed,
 };
 use super::marks::{self, Shape};
@@ -381,9 +381,6 @@ impl Workspace {
         let path_chars = (path_width / px(MONO_12)).floor().max(6.) as usize;
         let query = switcher.query.read(cx).value().to_lowercase();
         let words: Vec<&str> = query.split_whitespace().collect();
-        // The row under the pointer is the selected one, so a press deepens
-        // the selected fill.
-        let pressed = t.selected_hover;
         range
             .filter_map(|ix| {
                 let row = *switcher.matches.get(ix)?;
@@ -398,7 +395,6 @@ impl Workspace {
                 Some(
                     body.id(("switch", ix))
                         .option(selected)
-                        .active(move |s| s.bg(pressed))
                         .on_mouse_move(cx.listener(move |this, _, _, cx| {
                             if let Some(Overlay::Switcher(switcher)) = &mut this.overlay
                                 && switcher.selected != ix
@@ -475,10 +471,7 @@ impl Workspace {
                 .h(px(ROW))
                 .px(px(INSET_X))
                 .rounded(px(R_SM))
-                .cursor_pointer()
-                .when(look.selected, |el| {
-                    el.bg(t.selected).child(accent_bar(ROW, t))
-                })
+                .when(look.selected, |el| lift(el, t))
                 .child(
                     div()
                         .flex()

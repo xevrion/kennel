@@ -5,7 +5,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    Named, accent_bar, action_tooltip, divider, empty_state, icon, icon_button_tinted, ringed,
+    Named, action_tooltip, divider, empty_state, icon, icon_button_tinted, lift, ringed,
     section_label, sheet_header, tooltip, tooltip_delay,
 };
 use super::marks::{self, Shape};
@@ -315,9 +315,6 @@ impl Workspace {
         let age = ago(now.saturating_duration_since(event.at));
         let at = format!("At {}", clock(event.wall, wall_now));
         let serial = event.serial;
-        // The row under the pointer is the selected one, so a press deepens
-        // the selected fill, as in the other palettes.
-        let pressed = t.selected_hover;
         div()
             .id(("inbox", ix))
             .option(selected)
@@ -330,9 +327,7 @@ impl Workspace {
             .h(px(ROW))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .cursor_pointer()
-            .when(selected, |el| el.bg(t.selected).child(accent_bar(ROW, t)))
-            .active(move |s| s.bg(pressed))
+            .when(selected, |el| lift(el, t))
             .child(
                 div()
                     .flex()

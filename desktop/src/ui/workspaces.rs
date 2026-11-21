@@ -13,8 +13,8 @@ use gpui_kit::*;
 use kennel::text::fit;
 
 use super::controls::{
-    accent_bar, action_tooltip, divider, icon, icon_button, keycap, segment, segmented,
-    sheet_header, tooltip, tooltip_delay,
+    action_tooltip, divider, icon, icon_button, keycap, lift, segment, segmented, sheet_header,
+    tooltip, tooltip_delay,
 };
 use super::fx::SlideKey;
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_footer};
@@ -1001,7 +1001,6 @@ impl Workspace {
         let space = &self.kennel.spaces[s];
         let count = self.kennel.space_count(s);
         let here = s == self.kennel.space;
-        let pressed = t.selected_hover;
         let number = (s < 9).then(|| keycap(&(s + 1).to_string(), t));
         let group = SharedString::from(format!("space-row-{s}"));
         let last = self.kennel.spaces.len() < 2;
@@ -1017,9 +1016,7 @@ impl Workspace {
             .h(px(ROW))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .cursor_pointer()
-            .when(selected, |el| el.bg(t.selected).child(accent_bar(ROW, t)))
-            .active(move |s| s.bg(pressed))
+            .when(selected, |el| lift(el, t))
             .child(
                 div()
                     .flex()
@@ -1131,7 +1128,6 @@ impl Workspace {
     }
 
     fn new_space_row(&self, selected: bool, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
-        let pressed = t.selected_hover;
         let at = self.kennel.spaces.len();
         div()
             .id("space-new")
@@ -1144,9 +1140,7 @@ impl Workspace {
             .h(px(ROW))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .cursor_pointer()
-            .when(selected, |el| el.bg(t.selected).child(accent_bar(ROW, t)))
-            .active(move |s| s.bg(pressed))
+            .when(selected, |el| lift(el, t))
             .child(
                 div()
                     .flex()

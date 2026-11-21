@@ -1197,6 +1197,7 @@ impl Render for Workspace {
         self.keep_selection(window, cx);
         self.return_to_opener(window, cx);
         self.sidebar.forget_finished_drag(cx);
+        self.sidebar.resizing &= cx.has_active_drag();
         // A drag cancelled or let go outside the list folds what it opened.
         if self.sidebar.drag.is_none() && self.fold_sprung(None) {
             self.save(cx);
@@ -1249,6 +1250,7 @@ impl Render for Workspace {
                     let most = docked.then_some((room - MIN_PANE).floor());
                     let at = design(e.event.position.x - e.bounds.left());
                     let grip = if docked { ISLAND_GAP / 2. } else { 0. };
+                    this.sidebar.resizing = true;
                     this.sidebar.resize_to(at - grip, most);
                     cx.notify();
                 }),

@@ -8,11 +8,10 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{icon, tooltip, tooltip_delay};
-use super::marks;
 use super::sidebar::ROW_X;
 use super::style::px;
 use super::style::{ICON, S2, S4, S8, S12, Type, TypeExt, advance};
-use super::tab_row::{Renaming, rename_input};
+use super::tab_row::{LINE_2, Renaming, rename_input};
 use super::theme::{self, Tokens};
 use super::workspace::{SidebarMode, Workspace};
 use crate::actions::NoteTab;
@@ -85,12 +84,15 @@ impl Workspace {
         Some(
             div()
                 .absolute()
-                .left(px(ROW_X + marks::GLYPH + S8))
+                .left(px(ROW_X + LINE_2))
                 .right(px(S8))
                 // The second line ends 6 px above the row's bottom. Centered
                 // on it the 24 px field would cut into the name, so it sits
-                // a pixel lower.
-                .bottom(px(1.))
+                // a pixel lower. A row of one line has it over the name.
+                .when(self.prefs.two_line_rows, |el| el.bottom(px(1.)))
+                .when(!self.prefs.two_line_rows, |el| {
+                    el.top_0().bottom_0().items_center()
+                })
                 .flex()
                 .typ(Type::Small)
                 .child(rename_input(input, Type::Small, FontWeight::NORMAL, t)),

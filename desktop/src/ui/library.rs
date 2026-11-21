@@ -24,9 +24,9 @@ use kennel::share::{self, History, Project};
 use kennel::text::{age, days_from_civil};
 
 use super::controls::{
-    Kind, Named, Slide, Tone, accent_bar, action_tooltip, badge, badge_button, chip_sm, divider,
-    empty_state, ghost_sm, icon, key_button, quiet_action, quoted, ringed, segment, segmented,
-    start, tooltip, tooltip_delay,
+    Kind, Named, Slide, Tone, action_tooltip, badge, badge_button, chip_sm, divider, empty_state,
+    ghost_sm, icon, key_button, lift, quiet_action, quoted, ringed, segment, segmented, start,
+    tooltip, tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::fx::SlideKey;
@@ -2099,8 +2099,6 @@ impl Workspace {
         let folders = library.view == View::Days || inside;
         let folder_chars = ((FOLDER - S8) / MONO_12).floor() as usize;
         let today = local_day(now);
-        // A press selects the row, so it deepens the selected fill.
-        let pressed = t.selected_pressed;
         range
             .filter_map(|ix| {
                 let line = library.lines.get(ix)?;
@@ -2130,7 +2128,6 @@ impl Workspace {
                             more_row(*count, &name, selected, &t)
                                 .id(("library-row", ix))
                                 .option(selected)
-                                .active(move |s| s.bg(pressed))
                                 .on_click(
                                     cx.listener(move |this, _, _, cx| this.library_more(ix, cx)),
                                 )
@@ -2186,7 +2183,6 @@ impl Workspace {
                     row.render(&t)
                         .id(("library-row", ix))
                         .option(selected)
-                        .active(move |s| s.bg(pressed))
                         .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                             if let Some(Overlay::Library(library)) = &mut this.overlay {
                                 library.keep = None;
@@ -2544,16 +2540,14 @@ impl Workspace {
                 blocks.push(row.into_any_element());
                 continue;
             }
-            let (hover, pressed) = (t.hover, t.pressed);
+            let hover = t.hover;
             let label = format!("Who wrote {short}");
             blocks.push(
                 ringed(row.id(("library-file", n)), Role::Button, label, t)
                     .px(px(S4))
                     .mx(px(-S4))
                     .rounded(px(R_SM))
-                    .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
                     .tooltip(action_tooltip("Who wrote it, line by line", "who-wrote"))
                     .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -2758,15 +2752,10 @@ fn more_row(count: usize, name: &str, selected: bool, t: &Tokens) -> Div {
         .px(px(INSET_X))
         .pl(px(INSET_X + MARK + MARK_GAP))
         .rounded(px(R_SM))
-        .cursor_pointer()
         .hover(move |s| s.bg(hover))
         .typ(Type::Small)
         .text_color(t.text_muted)
-        .when(selected, |el| {
-            el.bg(t.selected)
-                .text_color(t.text_secondary)
-                .child(accent_bar(ROW, t))
-        })
+        .when(selected, |el| lift(el, t).text_color(t.text_secondary))
         .child(format!("{count} more in {name}"))
 }
 
@@ -3141,11 +3130,8 @@ impl Row<'_> {
             .h(px(height))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .cursor_pointer()
             .hover(move |s| s.bg(hover))
-            .when(self.selected, |el| {
-                el.bg(t.selected).child(accent_bar(height, t))
-            })
+            .when(self.selected, |el| lift(el, t))
             .child(line)
             .children(snippet)
     }

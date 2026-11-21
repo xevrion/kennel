@@ -18,8 +18,8 @@ use kennel::text::fit;
 
 use super::controls::{
     Kind, Size, Slide, action_tooltip, bare_input, button_sized, divider, hint, icon, icon_button,
-    input_frame, key_button, popover_surface, ringed, section_label, slid, switch_row, tooltip,
-    tooltip_delay,
+    input_frame, key_button, lift, popover_surface, ringed, section_label, slid, switch_row,
+    tooltip, tooltip_delay,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, field_label};
 use super::fx::SlideKey;
@@ -852,8 +852,8 @@ fn list_row(row: Row, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> 
         format!("{name}/")
     };
     // Like a menu, the pointer moves the highlight, so only one row is ever
-    // lit and enter takes the one you see; a press deepens it.
-    let pressed = t.selected_hover;
+    // lit and enter takes the one you see. The lit row is lifted out of the
+    // list, as every list's chosen row is, and a press adds nothing to it.
     div()
         .id(("folder-row", index))
         .flex()
@@ -869,9 +869,7 @@ fn list_row(row: Row, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> 
         } else {
             t.text_secondary
         })
-        .cursor_pointer()
-        .when(selected, |el| el.bg(t.selected))
-        .active(move |s| s.bg(pressed))
+        .when(selected, |el| lift(el, t))
         .on_mouse_move(cx.listener(move |this, _, _, cx| {
             if let Some(Overlay::NewTab(dialog)) = &mut this.overlay
                 && dialog.selected != index
@@ -2065,7 +2063,7 @@ fn more_row(
     } else {
         "Starts fresh each time"
     };
-    let pressed = t.selected_hover;
+    // Lit by the pointer as the folder list's rows are (folder_row).
     div()
         .id(("more-row", index))
         .flex()
@@ -2077,7 +2075,7 @@ fn more_row(
         .rounded(px(R_SM))
         .typ(Type::Body)
         .text_color(color)
-        .when(selected, |el| el.bg(t.selected))
+        .when(selected, |el| lift(el, t))
         .child(marks::program(&program, offered, color))
         .child(
             div()
@@ -2103,15 +2101,13 @@ fn more_row(
             }
         }))
         .when(there, |el| {
-            el.cursor_pointer()
-                .active(move |s| s.bg(pressed))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
-                        dialog.choose(program.clone());
-                        dialog.close_more(window, cx);
-                        cx.notify();
-                    }
-                }))
+            el.on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                    dialog.choose(program.clone());
+                    dialog.close_more(window, cx);
+                    cx.notify();
+                }
+            }))
         })
 }
 

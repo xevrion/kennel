@@ -73,8 +73,8 @@ pub struct Tokens {
     // The status color of a tab whose agent is working: the accent, unless
     // it would read as waiting or as an error.
     pub working: Hsla,
-    // "You are here": the bar beside the open row or the keyboard's pick,
-    // and the ring on a row you jumped to. The accent, unless the accent is
+    // "You are here": the keyboard's pick and the ring on a row you jumped
+    // to. The accent, unless the accent is
     // the waiting color (kennel's porchlight), which is kept for waiting.
     pub marker: Hsla,
     // The pip on a tab whose finished turn you haven't seen, kept off the
@@ -112,8 +112,6 @@ pub struct Tokens {
     // selected with a little of the accent laid over it.
     pub selected_focused: Hsla,
     pub selected_hover: Hsla,
-    // A press on a selected row that already shows selected_hover.
-    pub selected_pressed: Hsla,
     // Sidebar rows picked to act on together: a tint of the accent with an
     // edge of it, so they never read as the open tab's neutral fill.
     pub picked: Hsla,
@@ -568,8 +566,17 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     let surfaces = [chrome, pane, elevated, raised, field, overlay];
     let reading = [pane, elevated, raised, field, overlay];
 
-    // The primary text reads on a knob too: a chosen segment's label.
-    let text_primary = ensure(fg, &[&surfaces[..], &[knob]].concat(), 4.5, dark);
+    // The primary text reads on a knob too: a chosen segment's label; and
+    // on a chosen row, lifted out of the sidebar, the pane or a palette
+    // (controls::lift), where a pale theme's fill would leave it short.
+    let selected = a(0.11, 0.12);
+    let chosen = [chrome, pane, overlay].map(|plane| over(selected, plane));
+    let text_primary = ensure(
+        fg,
+        &[&surfaces[..], &[knob], &chosen[..]].concat(),
+        4.5,
+        dark,
+    );
     let text_secondary = ensure(
         hex(p.fg_muted_aa.unwrap_or(p.fg_muted)),
         &surfaces,
@@ -750,10 +757,9 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         hover,
         pressed: a(0.10, 0.08),
         fill_rest: text_primary.opacity(0.08),
-        selected: a(0.11, 0.12),
-        selected_focused: laid_over(accent.opacity(0.18), a(0.11, 0.12)),
+        selected,
+        selected_focused: laid_over(accent.opacity(0.18), selected),
         selected_hover,
-        selected_pressed: a(0.20, 0.19),
         picked: accent.opacity(pick(0.10, 0.08)),
         picked_hover,
         picked_edge: accent.opacity(pick(0.45, 0.50)),
@@ -919,12 +925,12 @@ mod tests {
                 let ratio = contrast(over(t.picked_edge, under), under);
                 assert!(ratio > 1.5, "{id}: picked_edge on {what} {ratio:.2}");
                 // With the window in the background the edge is
-                // border_strong and the open row's bar text_muted
-                // (tab_row.rs), and both still show.
+                // border_strong (tab_row.rs), and it still shows, as the
+                // muted marks of the open row still read.
                 let ratio = contrast(over(t.border_strong, under), under);
                 assert!(ratio > 1.3, "{id}: background edge on {what} {ratio:.2}");
                 let ratio = contrast(t.text_muted, under);
-                assert!(ratio >= 3., "{id}: background bar on {what} {ratio:.2}");
+                assert!(ratio >= 3., "{id}: muted marks on {what} {ratio:.2}");
             }
             // Undo's timeline draws its counts straight on a copy's fill on
             // the raised sheet: picked (which doesn't deepen, since clicking

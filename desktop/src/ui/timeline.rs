@@ -21,7 +21,8 @@ use kennel::term::Activity;
 
 use super::controls::{
     CHECK, Kind, Size, Tone, badge, button_sized, check_row, checkbox, divider, empty_state,
-    key_button, section_label, sheet_footer, sheet_header_named, start, tooltip, tooltip_delay,
+    key_button, lift, section_label, sheet_footer, sheet_header_named, start, tooltip,
+    tooltip_delay,
 };
 use super::overlay::modal_width;
 use super::style::px;
@@ -1295,19 +1296,18 @@ fn rail_mark(restore_point: bool, selected: bool, t: &Tokens) -> Stateful<Div> {
     if !restore_point {
         return mark.bg(color);
     }
-    // The ring is filled with the row's own color, hover and press too, made
-    // opaque over the sheet's surface so the rail doesn't show through it.
+    // The ring is filled with the row's own color, hover too, made opaque
+    // over the sheet's surface so the rail doesn't show through it.
     let over = |fill: Hsla| t.overlay.blend(fill);
     // The picked row doesn't answer the pointer (moment_row).
-    let (fill, hover, pressed) = if selected {
+    let (fill, hover) = if selected {
         let fill = over(t.selected);
-        (fill, fill, fill)
+        (fill, fill)
     } else {
-        (t.overlay, over(t.hover), over(t.pressed))
+        (t.overlay, over(t.hover))
     };
     mark.bg(fill)
         .group_hover(MOMENT, move |s| s.bg(hover))
-        .group_active(MOMENT, move |s| s.bg(pressed))
         .border(stroke(1.5))
         .border_color(color)
 }
@@ -1352,12 +1352,9 @@ fn moment_row(
         tally = tally.child(part);
     }
     // Clicking the picked copy does nothing, so it doesn't answer the
-    // pointer; its counts then always sit on the fill theme.rs checks.
-    let (hover, pressed) = if selected {
-        (t.selected, t.selected)
-    } else {
-        (t.hover, t.pressed)
-    };
+    // pointer; its counts then always sit on the fill theme.rs checks. The
+    // picked copy is lifted out of the list, as every list's chosen row is.
+    let hover = if selected { t.selected } else { t.hover };
     div()
         .id(("moment", ix))
         .group(MOMENT)
@@ -1370,10 +1367,8 @@ fn moment_row(
         .pl(px(S6))
         .pr(px(INSET_X))
         .rounded(px(R_SM))
-        .cursor_pointer()
-        .when(selected, |el| el.bg(t.selected))
+        .when(selected, |el| lift(el, t))
         .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
         .child(rail(ix == 0, last, t).child(rail_mark(restore_point, selected, t)))
         .child(
             div()
@@ -1442,7 +1437,7 @@ fn file_row(
     } else {
         t.text_muted
     };
-    let (hover, pressed) = (t.hover, t.pressed);
+    let hover = t.hover;
     div()
         .id(("since", ix))
         .flex()
@@ -1454,9 +1449,7 @@ fn file_row(
         .rounded(px(R_SM))
         .when(pickable, |el| {
             el.group(CHECK)
-                .cursor_pointer()
                 .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(Overlay::Timeline(timeline)) = &mut this.overlay {
                         if !timeline.picked.remove(&owned) {

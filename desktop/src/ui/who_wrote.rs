@@ -20,7 +20,7 @@ use kennel::text::{age, fit, mask_secrets};
 
 use super::controls::{
     Kind, Named, Size, Tone, badge, button_sized, divider, empty_state, hint, icon, icon_button,
-    middle, progress, quoted, ringed, start, tooltip, tooltip_delay,
+    lift, middle, progress, quoted, ringed, start, tooltip, tooltip_delay,
 };
 use super::marks;
 use super::overlay::{
@@ -1089,16 +1089,11 @@ impl Workspace {
                         .collect();
                     (name, folder, marks_in)
                 };
-                let pressed = t.selected_hover;
                 Some(
                     super::controls::row(("who-file", ix), selected, FILE_ROW, &t)
                         .w_full()
                         .px(px(INSET_X))
                         .gap(px(MARK_GAP))
-                        .active(move |s| s.bg(pressed))
-                        .when(selected, |el| {
-                            el.child(super::controls::accent_bar(FILE_ROW, &t))
-                        })
                         .child(icon("icons/file.svg", MARK, t.text_muted))
                         .child(
                             div()
@@ -1326,17 +1321,11 @@ impl Workspace {
                             } else {
                                 format!("lines {}–{}", group.start, group.end)
                             };
-                            let (hover, pressed) = if picked {
-                                (t.selected_hover, t.selected_pressed)
-                            } else {
-                                (t.hover, t.pressed)
-                            };
+                            let hover = if picked { t.selected_hover } else { t.hover };
                             base.gap(px(S6))
-                                .cursor_pointer()
                                 .rounded(px(R_SM))
-                                .when(picked, |el| el.bg(t.selected))
+                                .when(picked, |el| lift(el, &t))
                                 .hover(move |s| s.bg(hover))
-                                .active(move |s| s.bg(pressed))
                                 .child(
                                     marks::provider(who.resume.provider, t.text_secondary)
                                         .size(px(ICON_SM)),
@@ -1414,16 +1403,12 @@ impl Workspace {
                             t.text_muted
                         };
                         // A line a session wrote picks its group, the line
-                        // asked about too; that one shows the pointer but
-                        // keeps its tint under it.
-                        let (hover, pressed) = (t.hover, t.pressed);
+                        // asked about too; that one keeps its tint under
+                        // the pointer.
+                        let hover = t.hover;
                         let pickable = group.who.is_some();
                         base.when(asked, |el| el.bg(t.accent_soft))
-                            .when(pickable, |el| el.cursor_pointer())
-                            .when(pickable && !asked, |el| {
-                                el.hover(move |s| s.bg(hover))
-                                    .active(move |s| s.bg(pressed))
-                            })
+                            .when(pickable && !asked, |el| el.hover(move |s| s.bg(hover)))
                             .child(
                                 div()
                                     .flex_none()
@@ -1484,7 +1469,7 @@ impl Workspace {
                     1 => "1 edit".to_string(),
                     n => format!("{n} edits"),
                 };
-                let (hover, pressed) = (t.hover, t.pressed);
+                let hover = t.hover;
                 let label = format!("Open {}", who.resume.title);
                 ringed(div().id(("who-session", i)), Role::Button, label, t)
                     .flex()
@@ -1493,9 +1478,7 @@ impl Workspace {
                     .px(px(S8))
                     .py(px(S6))
                     .rounded(px(R_SM))
-                    .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
                     .child(
                         div()
                             .flex()
@@ -1639,13 +1622,11 @@ impl Workspace {
                     .into_any_element();
             };
             let file = look.file.clone();
-            let (hover, pressed) = (t.hover, t.pressed);
+            let hover = t.hover;
             let agent = who.resume.provider.label();
             let prompt = who.prompt.clone();
             let when = ago(who.at, now);
-            row.cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
+            row.hover(move |s| s.bg(hover))
                 .child(
                     div()
                         .flex()

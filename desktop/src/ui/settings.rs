@@ -198,6 +198,7 @@ enum Setting {
     PickUp,
     Elsewhere,
     RowChanges,
+    TwoLineRows,
     Undo,
     UndoCap,
     UndoExclude,
@@ -389,6 +390,13 @@ const ENTRIES: &[Entry] = &[
         label: "Show uncommitted changes on rows",
         description: "What a Claude or Codex tab's folder has left uncommitted, from Git",
         keywords: "changes uncommitted diff git dirty lines files added removed row sidebar",
+    },
+    Entry {
+        setting: Setting::TwoLineRows,
+        section: Section::Tabs,
+        label: "Show a second line on tab rows",
+        description: "Each tab's folder, branch, memory and note under its name. Off, rows take one line each",
+        keywords: "sidebar row rows line lines two second compact dense path branch folder memory note details",
     },
     Entry {
         setting: Setting::KeepScreens,
@@ -1347,6 +1355,7 @@ impl Workspace {
             "pick-up" => self.prefs.pick_up = !self.prefs.pick_up,
             "elsewhere" => return self.set_elsewhere(!self.prefs.elsewhere, cx),
             "changes" => return self.set_row_changes(!self.prefs.row_changes, cx),
+            "two-line-rows" => self.prefs.two_line_rows = !self.prefs.two_line_rows,
             "auto-continue" => {
                 self.prefs.auto_continue = !self.prefs.auto_continue;
                 if self.prefs.auto_continue {
@@ -1541,10 +1550,10 @@ impl Workspace {
             let selected = !empty && section == current;
             let found = present.contains(&section);
             // The picked section keeps its weight, like the sidebar's open
-            // row: its fill says it, and the label doesn't shift.
+            // row: its lifted fill says it, and the label doesn't shift.
             row(("settings-nav", section as usize), selected, NAV_ROW, &t)
                 .px(px(S12))
-                .typ(Type::Body)
+                .typ(Type::Small)
                 .text_color(if found {
                     t.text_primary
                 } else {
@@ -2321,6 +2330,10 @@ impl Workspace {
             Setting::RowChanges => {
                 let on = self.prefs.row_changes;
                 knob(self, "changes", on)
+            }
+            Setting::TwoLineRows => {
+                let on = self.prefs.two_line_rows;
+                knob(self, "two-line-rows", on)
             }
             Setting::Editor => self.editor_control(window, t, cx),
             Setting::Undo => {

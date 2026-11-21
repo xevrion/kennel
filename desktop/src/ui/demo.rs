@@ -516,6 +516,9 @@ impl Workspace {
                 }
             }
             "hide-asleep" => self.set_hide_asleep(true, false, cx),
+            // The sidebar's rows with their second line, as Settings › Tabs
+            // turns it on.
+            "two-line-rows" => self.prefs.two_line_rows = true,
             // drop=/a/b:/c d pastes those paths the way a drop on the pane
             // does, for when a real drag can't be made.
             "drop" => {
@@ -737,7 +740,7 @@ impl Workspace {
                 });
                 if let (Some(id), Some(header)) = (active, header) {
                     HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
-                    let grab = px(super::sidebar::ROW / 2.);
+                    let grab = px(self.row_height() / 2.);
                     let mut drag = super::sidebar::RowDrag::tab(id, vec![id], grab);
                     drag.y = Some(header.top + px(super::sidebar::FOLDER_ROW / 2.));
                     self.sidebar.drag = Some(drag);
@@ -782,7 +785,7 @@ impl Workspace {
                 let tabs = self.selected_tabs();
                 if let (Some(&id), Some(header)) = (tabs.first(), header) {
                     HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
-                    let grab = px(super::sidebar::ROW / 2.);
+                    let grab = px(self.row_height() / 2.);
                     let mut drag = super::sidebar::RowDrag::tab(id, tabs, grab);
                     drag.y = Some(header.top + px(super::sidebar::FOLDER_ROW / 2.));
                     self.sidebar.drag = Some(drag);
@@ -807,7 +810,7 @@ impl Workspace {
                         super::sidebar::RowDrag::tab(
                             tab.id,
                             vec![tab.id],
-                            px(super::sidebar::ROW / 2.),
+                            px(self.row_height() / 2.),
                         )
                     }),
                     _ => None,
@@ -863,7 +866,7 @@ impl Workspace {
                 };
                 if let Some(&id) = tabs.first() {
                     HOLD_DRAG.store(true, std::sync::atomic::Ordering::Relaxed);
-                    let grab = px(super::sidebar::ROW / 2.);
+                    let grab = px(self.row_height() / 2.);
                     let mut drag = super::sidebar::RowDrag::tab(id, tabs.clone(), grab);
                     drag.out = true;
                     self.sidebar.drag = Some(drag);

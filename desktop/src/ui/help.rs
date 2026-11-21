@@ -6,8 +6,8 @@ use gpui_kit::*;
 use kennel::paths::tilde;
 
 use super::controls::{
-    accent_bar, chord, empty_state, filter_field, hint, keycap, quoted, section_label,
-    sheet_header, sheet_header_noted,
+    chord, empty_state, filter_field, hint, keycap, lift, quoted, section_label, sheet_header,
+    sheet_header_noted,
 };
 use super::style::px;
 use super::style::{H_MENU_ITEM, INSET_X, R_SM, S2, S4, S6, S12, S16, S32, Type, TypeExt};
@@ -898,13 +898,9 @@ impl Workspace {
                 .into_any_element();
         }
         // Like a menu, the pointer moves the arrow keys' line, so only one
-        // line is ever lit and enter runs the one you see; a press deepens
-        // it.
-        let pressed = t.selected_hover;
+        // line is ever lit and enter runs the one you see.
         el.id(("key-line", at.0 * 100 + at.1))
-            .cursor_pointer()
-            .when(lit, |el| el.bg(t.selected).child(accent_bar(ROW, t)))
-            .active(move |s| s.bg(pressed))
+            .when(lit, |el| lift(el, t))
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
                 let query = this.help_query(cx);
                 let Some(index) = this.help_tryable(cx).iter().position(|&a| a == at) else {
