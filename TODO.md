@@ -1016,6 +1016,36 @@ commit once it lands and is tried on a real screen.
       switch's press stretch is the controls package's (ui-wp2), which
       already drops it. Judge whether a close that cuts at once reads as
       abrupt anywhere (the plan allows one 0.1 s fade at most).
+- [ ] **Native look, settings makeover (uis-settings)**: check on a real
+      screen (unit and headless tested only; no window was opened). The
+      section nav has an icon per section (`Section::icon`), rests in
+      `text_secondary` and lifts to primary under the pointer and where you
+      are; section titles are 13 px medium in `text_secondary`, inset 12 in
+      line with the words on the cards, the first level with the nav's
+      title. A card's last row casts the raised stack's drops
+      (`settings::card_part`); the list of keys is a list card
+      (`Page::list_row`, rows 4 px in with 4 px corners) and a key being
+      recorded shows an accent badge. Agents, saved prompts, sets and
+      accounts are `settings::item_row`s, name over a detail line (sans,
+      mono only for commands and paths), with `item_none` for an empty
+      list; "New tabs" is a badge; theme cards and the welcome's accounts
+      card are `raised` + `Elevation::Raised`, no border. The terminal font
+      is a pop-up button (`controls::popup_button`, `popup_list`,
+      `popup_line`; `W_POPUP` 200, `H_POPUP_LIST` 320) whose list opens on
+      the press, with a press catcher over the sheet while it is open, and
+      a wrapped segmented control keeps pill ends on each row. Demo steps:
+      `font-list`, `font-list=down|up|enter|esc`. Look at, in kennel's
+      theme, kennel black, nord and a light theme: `settings` (the nav's
+      icons at 14 px against the 16 px header icon; the card shadows on
+      kennel black and on a white light theme; whether the quieter section
+      titles still read as titles), `settings-at=keys` with
+      `key-list,key-list=enter` (the list card and the badge),
+      `settings-at=agents` and `settings-at=accounts` (two-line rows with
+      their buttons), `settings-at=terminal,font-list` (the list's place
+      under its button, near the sheet's foot it moves up; its scroll with
+      many fonts installed, which the headless window has none of), and a
+      new tabs run with enough agents to wrap. Only "Default" is in the
+      font list headlessly, so stepping through more lines is untested.
 - [ ] **Islands and the title bar's drag (ui-wp5)**: check on a real
       screen (unit and headless tested only; a Mac build was type-checked
       and its tests run, nothing drawn). The panes sit on a radius 10
