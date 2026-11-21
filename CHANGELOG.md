@@ -793,6 +793,29 @@ The first release. Everything below is new.
   foot has a "Mark all read" button, with `r` in its tooltip.
 - A long tooltip, like a toast's whole text, wraps at 320 px instead of running across the
   window, with its key on the first line.
+- Settings › Accounts lines its accounts' buttons up down the card: a row with no "Use for
+  new tabs" (the account new tabs run on, which says so in a badge) or no remove button keeps
+  their places empty. "Open a tab" is a raised button, and so is "Add account…", at the end
+  of the card beside what it adds. Account folders found on this computer are rows of their
+  own, each with "Add", and "Add all" when there is more than one. The form to add or rename
+  an account picks Claude, Codex or Both with a segmented choice, and its main button waits
+  at half strength until the name can be an account's: one no other account goes by and whose
+  folder no other uses (and a new one, when renaming), with what's in the way said under the
+  field as you type. Enter on a name that won't do edges the field in red and says why in red.
+- The account list of a workspace or folder marks the account in use with a check at the end
+  of its row instead of bolder words and "In use", sets each account's folders in mono, and
+  keeps "Add account…" and "Another account…" below a line, each with an icon, the second
+  saying it is set by variables. In a tab's account menu the line naming the account it is on
+  has a check and reads in full, no longer greyed out like a line that can't be used.
+- A race lane in the new tab dialog picks its agent with a raised pill carrying the agent's
+  mark and name, instead of a bordered box, and with more than two lanes each lane goes with a round
+  button beside its branch to remove it; with two, its place stays empty. In the compare view a lane's state
+  is a badge ("Done", "Running", "Failed"), why it failed has a line of its own, and the foot
+  says how many lanes there are and how many are still at work. A lane's files say what each
+  added and took out in the colors of the diff beside them, a diff Git can't show says so in the middle of the pane,
+  and the keep and remove questions put what they will do under their title. "Keep this one"
+  and "Remove N worktrees" stay at half strength, unchanged under the pointer, until they can
+  be used.
 - The window dims the same behind every dialog, palette and sheet, behind the sidebar when it
   opens over a narrow window and behind quick look: more in dark themes, less in light ones.
   Menus, popovers, dialogs, the palettes, tooltips, toasts and a dragged tab have no drawn

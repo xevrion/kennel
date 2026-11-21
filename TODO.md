@@ -402,8 +402,8 @@ commit once it lands and is tried on a real screen.
       is typed once the agent is ready after `/login`, and with a real codex
       that it starts on the empty `CODEX_HOME` kennel makes. KENNEL_DEMO:
       `accounts`, `account-add=NAME`, `account-add-form=NAME`,
-      `account-default=NAME`, `account-pick=NAME`, `account-menu`,
-      `accounts-found`. Owner's call still open: whether making that one
+      `account-rename=NAME`, `account-submit`, `account-default=NAME`,
+      `account-pick=NAME`, `account-menu`, `accounts-found`. Owner's call still open: whether making that one
       empty codex folder is fine, and the keys `alt+shift+l`,
       `ctrl+shift+f4`, `alt+cmd+l`. Not built from the design: an account
       list in place of "Change" stepping in the new tab dialog, the found
@@ -923,6 +923,32 @@ commit once it lands and is tried on a real screen.
       terminal's "lines up" badge are in the caption too (the badge
       shaped by hand with `style::sans` and tabular figures): check the
       badge sits centered in its pill.
+- [ ] **Native look, accounts and races (uis-accounts-race)**: check on a
+      real screen (unit and headless tested only; no window was opened).
+      Settings › Accounts: each row's buttons line up down the card
+      (`Room` keeps an invisible, keyless "Use for new tabs" and an
+      `icon_button_slot` for remove), "New tabs" is a `badge`, "Open a tab"
+      and "Add account…" are Secondary, found folders are rows with "Add"
+      and "Add all"; the form's agents are a `segmented` choice
+      (`SlideKey::AccountAgents`), its submit is `button_off` until the
+      name works (`account_clash` when adding, `rename_clash` when
+      renaming, said under the field as you type), an error edges the field in `danger`. The account list
+      is `controls::row`s with a check in a reserved slot for the one in
+      use, paths in mono, and the two "…" rows below a hairline. The tab's
+      account submenu's "On X" line has a check and reads in
+      `text_secondary` (`Item::says_where`). The race lane's agent is
+      `controls::cycle_button` (raised pill), its remove an icon button
+      with a reserved slot; the compare view's lane rows have state
+      badges, a tally in the foot, colored `+a -r`, an `empty_state` for a
+      diff error, and `key_button_off` for keep and remove. Look at, in
+      kennel's theme, nord and a light theme: `accounts` with two or three
+      accounts and `accounts-found`, `account-add-form=`,
+      `account-add-form=!,account-submit`, `account-rename=NAME`,
+      `space-account`, `space-account-step=2`, `account-menu`, `new-tab`
+      with `race,race-add,race-add`, and `compare`, `compare-open`,
+      `compare-file=1`, `keep`, `tidy` after a real race. Judge whether the
+      settings row with five controls is too busy at 960 px, and whether the
+      lane rows' buttons should show only on the chosen row.
 - [ ] **Native look, rows and the sidebar (ui-wp3)**: check on a real screen
       (unit tested only; no window was opened). Sidebar tab rows are one line,
       32 px (`H_TAB_ROW_ONE`), by default; `two_line_rows` in `desktop.json`

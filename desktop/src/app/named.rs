@@ -358,23 +358,27 @@ impl Kennel {
         Ok(())
     }
 
-    // Names the account in `row`: its added entry, or a new one for an
-    // account only a workspace or folder points to.
-    pub fn rename_account(&mut self, row: &AccountRow, name: &str) -> Result<(), String> {
+    // Why the account in `row` can't be called `name`: it is empty, or
+    // another account goes by it already.
+    pub fn rename_clash(&self, row: &AccountRow, name: &str) -> Option<String> {
         let name = name.trim();
         if name.is_empty() {
-            return Err("Give it a name".into());
+            return Some("Give it a name".into());
         }
         let lower = name.to_lowercase();
         let taken = (self.account_rows().iter()).any(|r| {
             r.name.to_lowercase() == lower && (r.claude != row.claude || r.codex != row.codex)
         });
-        if taken {
-            return Err(format!(
-                "There is an account called {} already",
-                fit(name, 24)
-            ));
+        taken.then(|| format!("There is an account called {} already", fit(name, 24)))
+    }
+
+    // Names the account in `row`: its added entry, or a new one for an
+    // account only a workspace or folder points to.
+    pub fn rename_account(&mut self, row: &AccountRow, name: &str) -> Result<(), String> {
+        if let Some(clash) = self.rename_clash(row, name) {
+            return Err(clash);
         }
+        let name = name.trim();
         match row.added.and_then(|i| self.book.added.get_mut(i)) {
             Some(added) => added.name = name.to_string(),
             None => {
@@ -504,6 +508,26 @@ mod tests {
             k.account_clash(&renamed).as_deref(),
             Some("There is an account called Work already")
         );
+        // Renaming checks the same before the form's button lights: a
+        // name another account has, or none at all, can't be one, and the
+        // account's own name in other letters can.
+        k.add_account(Kennel::account_folders("acme", true, false).unwrap())
+            .unwrap();
+        let rows = k.account_rows();
+        let acme = rows.iter().find(|r| r.name == "acme").unwrap();
+        assert_eq!(
+            k.rename_clash(acme, " work ").as_deref(),
+            Some("There is an account called work already")
+        );
+        assert_eq!(
+            k.rename_clash(acme, "  ").as_deref(),
+            Some("Give it a name")
+        );
+        assert_eq!(k.rename_clash(acme, "ACME"), None);
+        assert_eq!(k.rename_clash(acme, "job"), None);
+        assert!(k.rename_account(acme, "work").is_err());
+        let acme = acme.clone();
+        k.forget_account(&acme).unwrap();
         assert!(Kennel::account_folders("?!", true, true).is_none());
         assert!(Kennel::account_folders("x", false, false).is_none());
         // The rows: kennel's own, then the added one, which new tabs don't

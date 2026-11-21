@@ -202,6 +202,7 @@ pub enum SlideKey {
     UsageDays,
     NewTabProgram,
     Workspaces,
+    AccountAgents,
 }
 
 // Each segmented control's segments as they were laid out last frame, by
@@ -849,7 +850,8 @@ mod tests {
             | SlideKey::LibraryAgent
             | SlideKey::UsageDays
             | SlideKey::NewTabProgram
-            | SlideKey::Workspaces => (),
+            | SlideKey::Workspaces
+            | SlideKey::AccountAgents => (),
         };
         let keys = [
             SlideKey::Mode,
@@ -870,6 +872,7 @@ mod tests {
             SlideKey::UsageDays,
             SlideKey::NewTabProgram,
             SlideKey::Workspaces,
+            SlideKey::AccountAgents,
         ];
         let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
         let mut texts = Vec::new();

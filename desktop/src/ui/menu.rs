@@ -419,7 +419,8 @@ impl Item {
             Item::ClosePane => "icons/close.svg",
             Item::SpaceMenu | Item::SpaceTo(_) => super::workspaces::ICON,
             Item::SpaceNew => "icons/plus.svg",
-            Item::AccountMenu | Item::AccountOn(_) | Item::AccountPlace(_) => assets::USER,
+            Item::AccountMenu | Item::AccountPlace(_) => assets::USER,
+            Item::AccountOn(_) => "icons/check.svg",
             Item::ContinueOn(..) => "icons/arrow-right.svg",
             Item::RunOn(..) | Item::ResumeOn(_) => "icons/play.svg",
             Item::NewTabOn(..) => "icons/plus.svg",
@@ -434,6 +435,13 @@ impl Item {
             Item::CopyAnswer => super::answer::ONLY,
             _ => "",
         }
+    }
+
+    // A line that says where things stand rather than offering to change
+    // it, like the account a tab is on: never picked, but read in full,
+    // not greyed out as a line that can't be used now.
+    fn says_where(self) -> bool {
+        matches!(self, Item::AccountOn(_))
     }
 
     fn danger(self) -> bool {
@@ -2189,6 +2197,7 @@ fn draw_line(
         t.accent_fg
     };
     let (text, mark, quiet) = match (line.enabled, item.danger(), lit) {
+        (false, ..) if item.says_where() => (t.text_secondary, t.text_secondary, t.text_muted),
         (false, ..) => (t.text_disabled, t.text_disabled, t.text_disabled),
         (true, _, true) => (on_fill, on_fill, on_fill),
         (true, true, false) => (t.danger_text, t.danger_text, t.text_muted),
