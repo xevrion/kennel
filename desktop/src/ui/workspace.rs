@@ -1396,13 +1396,15 @@ impl Workspace {
     }
 
     // Whether a spinner is on screen: a tab working or starting in a list or
-    // pane, or a palette busy finding sessions.
+    // pane, a palette busy finding sessions, or undo's timeline reading,
+    // comparing or restoring.
     fn spin_wanted(&self, mode: SidebarMode) -> bool {
         let spins = |tab: &Tab| Shape::of(tab).spins();
         let picker_busy = match &self.overlay {
             Some(Overlay::Picker(picker)) => self.scanning || picker.searching(),
             Some(Overlay::Library(library)) => self.scanning || library.busy(),
             Some(Overlay::Who(view)) => view.busy(),
+            Some(Overlay::Timeline(timeline)) => timeline.busy(),
             _ => false,
         };
         // The switcher lists every tab with its mark, like the sidebar, and

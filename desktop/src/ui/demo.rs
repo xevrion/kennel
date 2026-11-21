@@ -1354,7 +1354,10 @@ impl Workspace {
             // (still) would. timeline opens the active tab's timeline;
             // timeline-down picks the next copy, timeline-pick=PATH ticks a
             // file, timeline-remove ticks "also remove", timeline-enter is
-            // enter (the preview, then the restore).
+            // enter (the preview, then the restore), timeline-turn presses
+            // "Undo this turn…" on a copy that ended one, and
+            // timeline-state=STATE holds it reading, planning, restoring,
+            // failed or unreadable for a screenshot (Workspace::demo_timeline).
             "keep-copy" => {
                 let why = match arg {
                     "started" => kennel::snapshots::Why::Started,
@@ -1371,7 +1374,9 @@ impl Workspace {
                 }
             }
             "timeline-down" => self.down(&crate::actions::Down, window, cx),
-            "timeline-pick" | "timeline-remove" => self.demo_timeline(name, arg, cx),
+            "timeline-pick" | "timeline-remove" | "timeline-turn" | "timeline-state" => {
+                self.demo_timeline(name, arg, cx)
+            }
             "timeline-enter" => self.submit(&crate::actions::Submit, window, cx),
             // hold puts the active tab, asleep, in the pane that waits for
             // undo's first copy; hold=long as if it had waited long enough

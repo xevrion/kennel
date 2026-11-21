@@ -161,7 +161,10 @@ impl Kind {
         Frame {
             width,
             top,
-            sheet: matches!(self, Kind::Settings | Kind::Library | Kind::Who),
+            sheet: matches!(
+                self,
+                Kind::Settings | Kind::Library | Kind::Who | Kind::Timeline
+            ),
         }
     }
 }
@@ -560,7 +563,7 @@ mod tests {
             assert_eq!(frame.width, W_SHEET);
             assert_eq!(frame.top, TOP_SHEET);
         }
-        for kind in [Kind::Settings, Kind::Library, Kind::Who] {
+        for kind in [Kind::Settings, Kind::Library, Kind::Who, Kind::Timeline] {
             assert!(kind.frame().sheet);
         }
         // Tall, the sheet is H_SHEET; short, it shrinks and stays in the

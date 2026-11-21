@@ -965,6 +965,31 @@ commit once it lands and is tried on a real screen.
       getting started again" keep the hand cursor and press fill that "More
       agents" lost; and `controls::switch_row` keeps both as a whole-row
       control.
+- [ ] **Native look, undo's timeline (uis-timeline-undo)**: check on a real
+      screen (headless tested only; no window was opened). The timeline is a
+      full sheet now (`Frame::sheet`), so every state is one size. A copy's
+      row is two lines, 48 px (`H_MOMENT_ROW`): what was about to happen
+      with its time at the right, then the signed tally; no row answers the
+      pointer while a preview is up. The files are grouped under "Deleted
+      since", "Changed since" and "New since" headings with counts (no badge
+      per line); headings and rows are all 28 px, which also stops the rows
+      drawing 4 px into each other since `H_SECTION` became 24 (uniform_list
+      measures its first row). A new file's box is drawn at half strength
+      until "Also remove" is ticked. "Copy as Markdown" is a ghost small
+      button by the copy's name; the footer holds "Undo this turn…" and the
+      restore button, which stays at half strength with nothing to put back.
+      Reading and comparing show the library's spinner (counted in
+      `spin_wanted`), restoring says so in the footer with Back and the
+      button off, and a plan that failed shows an empty state with why.
+      Look at, in kennel's theme, nord and a light theme: `keep-copy`,
+      `timeline`, `timeline-down`, `timeline-pick=src/main.rs`,
+      `timeline-remove`, `timeline-enter` (the preview),
+      `timeline-state=reading`, `planning`, `restoring`, `failed` and
+      `unreadable`, and `timeline-turn` on a turn's last copy. Judge
+      whether the colored group headings read as headings, whether the
+      ghost "Copy as Markdown" by the title is found, and whether paths cut
+      from the start fit their rows at 960 px and in a narrow window (the
+      room is worked out from the sheet's width and mono's 7.2 px).
 - [ ] **Native look, menus, dialogs, palettes, settings, toasts, tooltips
       (ui-wp4)**: check on a real screen (unit tested only; no screenshot
       was taken on this branch). Menus: a highlighted line is a solid

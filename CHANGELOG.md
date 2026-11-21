@@ -905,10 +905,25 @@ The first release. Everything below is new.
   of 2 px short.
 - Undo's timeline reads as a time axis: a thin line runs down the copies with a dot for each,
   the one you picked in the color of the open tab's bar, and a ring for a copy kept before a
-  restore, in place of the undo icon. Times and counts have figures of one width, and what changed since a
-  copy is signed like a diff ("3 changed +1 new −2 deleted"), new files in green and deleted
-  ones in red, cut off with an ellipsis when they don't fit. The picked copy no longer lights
-  up under the pointer, since clicking it does nothing.
+  restore, in place of the undo icon. Each copy is two lines: what was about to happen, with
+  its time at the right, then what changed since, signed like a diff ("3 changed +1 new −2
+  deleted"), new files in green and deleted ones in red, cut off with an ellipsis when they
+  don't fit. Times and counts have figures of one width. The picked copy, and every copy while
+  a restore's preview is up, doesn't light up under the pointer, since clicking it does nothing.
+- Undo's timeline fills the same frame as settings and the library, so reading the copies,
+  a copy's files, a preview and an empty folder are all one size. The files that differ now
+  are grouped under "Deleted since" (in red), "Changed since" and "New since" (in green),
+  each with its count, instead of a badge on every line, and a new file's box is at half strength
+  until "Also remove files that are new since" is ticked. "Copy as Markdown" is a quiet button
+  beside the copy's name, "Undo this turn…" sits beside the restore button, and with nothing
+  to put back the restore button stays at half strength instead of going away. A branch or
+  stash entry lost since a copy has a branch mark and a smaller "Bring back", and what a copy
+  didn't keep an info mark. Reading the copies and comparing with the folder show a spinner;
+  while a restore runs, the footer says "Putting the files back…" with Back and the restore
+  button at half strength; and a preview that couldn't be worked out says why in the middle of
+  the sheet. A preview's line gives a file's new name, or why it is left as it is, after its
+  path in a quieter tone, and its headings of what goes are in red. The folder in the header
+  is in the interface's type, as in the pane's header.
 - While you drag the window's edge, the open tab's text follows at once and its program hears a
   new size at most every 100 ms and once when you stop. Tabs you can't see take the new size
   when you go to them.
