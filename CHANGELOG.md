@@ -764,6 +764,9 @@ The first release. Everything below is new.
   while it is hidden, so showing it under the pointer moves nothing. A toast with more to say
   sets its first sentence in medium over the rest, as a notification's title sits over its
   text, and an error's "Copy" turns into a check and "Copied" instead of a dimmed button.
+- The inbox sets a new event's tab name in medium rather than bold, and a read event's name in
+  the quieter text color; the chosen row's age lifts with its words. While anything is new its
+  foot has a "Mark all read" button, with `r` in its tooltip.
 - A long tooltip, like a toast's whole text, wraps at 320 px instead of running across the
   window, with its key on the first line.
 - The window dims the same behind every dialog, palette and sheet, behind the sidebar when it
