@@ -1621,7 +1621,7 @@ impl Workspace {
                     .border(stroke(1.5))
                     .border_color(t.accent.opacity(alpha))
             });
-            let (hover, pressed) = (t.hover, t.pressed);
+            let hover = t.hover;
             let clicks = lesson.action().is_some();
             let row = div().id(("lesson", lesson as usize));
             // A row that does something when clicked is a button the keys
@@ -1643,12 +1643,11 @@ impl Workspace {
                 .tooltip(tooltip(lesson.about(), None))
                 .tooltip_show_delay(tooltip_delay())
                 .when(clicks, |el| {
-                    el.cursor_pointer()
-                        .hover(move |s| s.bg(hover))
-                        .active(move |s| s.bg(pressed))
-                        .on_click(cx.listener(move |this, _, window, cx| {
+                    el.hover(move |s| s.bg(hover)).on_click(cx.listener(
+                        move |this, _, window, cx| {
                             this.clicked_lesson(lesson, window, cx);
-                        }))
+                        },
+                    ))
                 })
                 .child(
                     div()

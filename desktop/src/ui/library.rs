@@ -2540,16 +2540,14 @@ impl Workspace {
                 blocks.push(row.into_any_element());
                 continue;
             }
-            let (hover, pressed) = (t.hover, t.pressed);
+            let hover = t.hover;
             let label = format!("Who wrote {short}");
             blocks.push(
                 ringed(row.id(("library-file", n)), Role::Button, label, t)
                     .px(px(S4))
                     .mx(px(-S4))
                     .rounded(px(R_SM))
-                    .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
                     .tooltip(action_tooltip("Who wrote it, line by line", "who-wrote"))
                     .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, window, cx| {

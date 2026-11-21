@@ -20,7 +20,7 @@ use kennel::text::{age, fit, mask_secrets};
 
 use super::controls::{
     Kind, Named, Size, Tone, badge, button_sized, divider, empty_state, hint, icon, icon_button,
-    middle, progress, quoted, ringed, start, tooltip, tooltip_delay,
+    lift, middle, progress, quoted, ringed, start, tooltip, tooltip_delay,
 };
 use super::marks;
 use super::overlay::{
@@ -1324,7 +1324,7 @@ impl Workspace {
                             let hover = if picked { t.selected_hover } else { t.hover };
                             base.gap(px(S6))
                                 .rounded(px(R_SM))
-                                .when(picked, |el| el.bg(t.selected))
+                                .when(picked, |el| lift(el, &t))
                                 .hover(move |s| s.bg(hover))
                                 .child(
                                     marks::provider(who.resume.provider, t.text_secondary)
@@ -1469,7 +1469,7 @@ impl Workspace {
                     1 => "1 edit".to_string(),
                     n => format!("{n} edits"),
                 };
-                let (hover, pressed) = (t.hover, t.pressed);
+                let hover = t.hover;
                 let label = format!("Open {}", who.resume.title);
                 ringed(div().id(("who-session", i)), Role::Button, label, t)
                     .flex()
@@ -1478,9 +1478,7 @@ impl Workspace {
                     .px(px(S8))
                     .py(px(S6))
                     .rounded(px(R_SM))
-                    .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
                     .child(
                         div()
                             .flex()
