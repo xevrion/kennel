@@ -447,7 +447,7 @@ impl Workspace {
                 .into_any_element();
         }
         let count = unread_label(unread);
-        let (hover, pressed) = (t.hover, t.pressed);
+        let hover = t.hover;
         ringed(div().id("sidebar-inbox"), Role::Button, what.clone(), t)
             .rounded(px(R_SM + S2))
             .flex()
@@ -469,7 +469,6 @@ impl Workspace {
                     .rounded(px(R_SM))
                     .text_color(t.accent_text)
                     .group_hover("sidebar-inbox", move |s| s.bg(hover))
-                    .group_active("sidebar-inbox", move |s| s.bg(pressed))
                     .child(icon(INBOX_ICON, ICON, t.accent_text))
                     .child(div().typ(Type::MonoSmall).child(count)),
             )

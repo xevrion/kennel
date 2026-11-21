@@ -873,9 +873,9 @@ commit once it lands and is tried on a real screen.
       icon buttons (12 px icons in round faces), a tooltip's caps on a Mac
       (`⇧` `⌘` `T`), and kennel black and a light theme for the field
       edge. After the review: the hand-drawn controls lost their hand
-      pointer and pressed fill too (the run choice cells and "More agents",
-      whose key moved to its tooltip, the pane's path, account badge and
-      new output pill, the accent swatches and theme cards, the usage
+      pointer and pressed fill too (the run choice cells, "More agents"
+      and the pane card's "Every session", whose keys moved to their
+      tooltips, the pane's path, account badge and new output pill, the accent swatches and theme cards, the usage
       meter, the workspace and inbox buttons, race's lane chips, getting
       started's header and replay, "N more files", the peek card); the
       find bar's field keeps its edge and focus ring (it had dropped both)
@@ -887,12 +887,14 @@ commit once it lands and is tried on a real screen.
       elsewhere's, help's and the new tab dialog's lists). Still open:
       footer and field `hint()`s (the peek card, the composer, the hand
       off brief, the key palette, the new tab dialog's folder field, the
-      sleeping tab card's actions), and the wells still on `bg_inset`
-      (glance, quick look, cards' log, pick up, confirm's quote, spots,
-      workspaces, race). The plan's Ghost "active = knob + Inset" state
-      isn't built, since nothing calls for it yet. Owner's call: Danger
-      stays solid for the confirm dialog's strong answer, where the plan
-      said never solid.
+      sleeping tab card's actions), the usage popover's "Sleep idle tabs"
+      line (it ends in a cap where menu lines end in grey key text, and keeps
+      its pointer and press), and the wells still on `bg_inset` (glance,
+      quick look, cards' log, pick up, confirm's quote, spots, workspaces,
+      race). The plan's Ghost "active = knob + Inset" state isn't built,
+      since nothing calls for it yet. `icon_button_sized` has no caller
+      outside controls.rs now. Owner's call: Danger stays solid for the
+      confirm dialog's strong answer, where the plan said never solid.
 - [ ] **Native look, menus, dialogs, palettes, settings, toasts, tooltips
       (ui-wp4)**: check on a real screen (unit tested only; no screenshot
       was taken on this branch). Menus: a highlighted line is a solid
