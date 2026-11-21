@@ -705,7 +705,8 @@ The first release. Everything below is new.
   is raised off the surface by a ring of light instead of a drawn border, a quiet button's
   label lifts to the full text color under the pointer, and a danger button stays soft under
   the pointer, a step deeper, instead of turning solid. Icon buttons are round, with a 12 px
-  icon that lights with their face. The arrow stays the arrow over buttons, icon buttons,
+  icon that lights with their face, and the inbox's keeps that face when something new
+  arrives, its count beside the icon. The arrow stays the arrow over buttons, icon buttons,
   switches, chips, badges, checkboxes and segmented choices, as over the system's own, and
   over the ones drawn by hand too: the new tab dialog's run choice and "More agents", the
   pane's path and account badge, the new output pill, the accent swatches and theme cards,

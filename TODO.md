@@ -875,9 +875,10 @@ commit once it lands and is tried on a real screen.
       edge. After the review: the hand-drawn controls lost their hand
       pointer and pressed fill too (the run choice cells, "More agents"
       and the pane card's "Every session", whose keys moved to their
-      tooltips, the pane's path, account badge and new output pill, the accent swatches and theme cards, the usage
-      meter, the workspace and inbox buttons, race's lane chips, getting
-      started's header and replay, "N more files", the peek card); the
+      tooltips, the pane's path, account badge and new output pill, the
+      accent swatches and theme cards, the usage meter, the workspace and
+      inbox buttons, race's lane chips, getting started's header and
+      replay, "N more files", the peek card); the
       find bar's field keeps its edge and focus ring (it had dropped both)
       with a 12 px search icon, and its quiet arrows draw 12 px like the
       live ones; `button_ring`'s line has a unit test. Left for the rows
