@@ -109,8 +109,6 @@ pub struct Tokens {
     // selected with a little of the accent laid over it.
     pub selected_focused: Hsla,
     pub selected_hover: Hsla,
-    // A press on a selected row that already shows selected_hover.
-    pub selected_pressed: Hsla,
     // Sidebar rows picked to act on together: a tint of the accent with an
     // edge of it, so they never read as the open tab's neutral fill.
     pub picked: Hsla,
@@ -739,7 +737,6 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         selected,
         selected_focused: laid_over(accent.opacity(0.18), selected),
         selected_hover,
-        selected_pressed: a(0.20, 0.19),
         picked: accent.opacity(pick(0.10, 0.08)),
         picked_hover,
         picked_edge: accent.opacity(pick(0.45, 0.50)),

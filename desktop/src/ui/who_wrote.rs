@@ -1344,17 +1344,11 @@ impl Workspace {
                             } else {
                                 format!("lines {}–{}", group.start, group.end)
                             };
-                            let (hover, pressed) = if picked {
-                                (t.selected_hover, t.selected_pressed)
-                            } else {
-                                (t.hover, t.pressed)
-                            };
+                            let hover = if picked { t.selected_hover } else { t.hover };
                             base.gap(px(S6))
-                                .cursor_pointer()
                                 .rounded(px(R_SM))
                                 .when(picked, |el| el.bg(t.selected))
                                 .hover(move |s| s.bg(hover))
-                                .active(move |s| s.bg(pressed))
                                 .child(
                                     marks::provider(who.resume.provider, t.text_secondary)
                                         .size(px(ICON_SM)),
@@ -1432,16 +1426,12 @@ impl Workspace {
                             t.text_muted
                         };
                         // A line a session wrote picks its group, the line
-                        // asked about too; that one shows the pointer but
-                        // keeps its tint under it.
-                        let (hover, pressed) = (t.hover, t.pressed);
+                        // asked about too; that one keeps its tint under
+                        // the pointer.
+                        let hover = t.hover;
                         let pickable = group.who.is_some();
                         base.when(asked, |el| el.bg(t.accent_soft))
-                            .when(pickable, |el| el.cursor_pointer())
-                            .when(pickable && !asked, |el| {
-                                el.hover(move |s| s.bg(hover))
-                                    .active(move |s| s.bg(pressed))
-                            })
+                            .when(pickable && !asked, |el| el.hover(move |s| s.bg(hover)))
                             .child(
                                 div()
                                     .flex_none()
@@ -1657,13 +1647,11 @@ impl Workspace {
                     .into_any_element();
             };
             let file = look.file.clone();
-            let (hover, pressed) = (t.hover, t.pressed);
+            let hover = t.hover;
             let agent = who.resume.provider.label();
             let prompt = who.prompt.clone();
             let when = ago(who.at, now);
-            row.cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
+            row.hover(move |s| s.bg(hover))
                 .child(
                     div()
                         .flex()

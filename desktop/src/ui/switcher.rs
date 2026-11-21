@@ -391,9 +391,6 @@ impl Workspace {
         let path_chars = (path_width / px(MONO_12)).floor().max(6.) as usize;
         let query = switcher.query.read(cx).value().to_lowercase();
         let words: Vec<&str> = query.split_whitespace().collect();
-        // The row under the pointer is the selected one, so a press deepens
-        // the selected fill.
-        let pressed = t.selected_hover;
         range
             .filter_map(|ix| {
                 let row = *switcher.matches.get(ix)?;
@@ -408,7 +405,6 @@ impl Workspace {
                 Some(
                     body.id(("switch", ix))
                         .option(selected)
-                        .active(move |s| s.bg(pressed))
                         .on_mouse_move(cx.listener(move |this, _, _, cx| {
                             if let Some(Overlay::Switcher(switcher)) = &mut this.overlay
                                 && switcher.selected != ix

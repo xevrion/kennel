@@ -300,9 +300,9 @@ The first release. Everything below is new.
   ("from its bell"). A program that reports its status itself, as claude and codex do, keeps
   only its own reports. Tried with a stand-in agent, not yet with each agent preset.
 - When the end of a waiting claude tab's transcript shows the one tool call it waits on, the
-  row says what it is ("Run git push --force", "Edit src/auth.rs", "Asks: Postgres or
-  SQLite?"), and the inbox and the notification say "claude wants to run git push --force".
-  When the transcript isn't clear it says "waiting on you".
+  row's second line says what it is ("Run git push --force", "Edit src/auth.rs", "Asks:
+  Postgres or SQLite?"), and the inbox and the notification say "claude wants to run git
+  push --force". When the transcript isn't clear it says "waiting on you".
 - A tab that has waited on you for 20 minutes sends one more notification, saying what the
   agent asks ("claude has waited 20 min: Run git push --force"). Settings sets it to 10, 20
   or 30 minutes, or off. Snooze a tab for 30 minutes, an hour, or until you open it, from
@@ -336,12 +336,12 @@ The first release. Everything below is new.
   deletes them; they are kept in `desktop.json`. In testing: nobody has sent one on a screen
   yet.
 - kennel notes which claude tabs are working or waiting on you, and at the next start a tab
-  whose transcript ends in the middle of a turn says so on its row ("Cut off while running
-  cargo test", or "Cut off while asking to run git push" for one that was waiting on you),
-  the inbox lists it, and a toast that stays until you take it or close it offers "Continue
-  them", which wakes those tabs and types continue into each once it is free. A tab that
-  comes back waiting on you or working, one you have typed into, one its brake holds or one
-  with a brake kennel hasn't read a recent share for yet (a toast says which), a turn that
+  whose transcript ends in the middle of a turn says so on its row's second line ("Cut off
+  while running cargo test", or "Cut off while asking to run git push" for one that was waiting
+  on you), the inbox lists it, and a toast that stays until you take it or close it offers
+  "Continue them", which wakes those tabs and types continue into each once it is free. A tab
+  that comes back waiting on you or working, one you have typed into, one its brake holds or
+  one with a brake kennel hasn't read a recent share for yet (a toast says which), a turn that
   had ended, and codex tabs are left alone.
 - Sessions running outside kennel, in the sidebar: a claude or codex session written to in
   another terminal or editor in the last 10 minutes, that no tab has, shows dimmed under
@@ -421,10 +421,11 @@ The first release. Everything below is new.
   flare at 95%, and sends one notification per window at 80%. A click, `alt+l`, or "Plan
   usage" in the tray opens the full popover.
 - Each tab's share of your 5-hour and weekly windows, worked out from the token counts in its
-  own session file and laid over the percentage the account reports: on the tab's row once
-  it is 5% or more (`~12%`), and for every tab in the usage popover. They are estimates; the
-  plans don't publish how they count. Each call is weighed by the model it ran on, so a codex
-  tab on a mini model counts a fifth of one on the full model for the same tokens.
+  own session file and laid over the percentage the account reports: on the tab's row's second
+  line once it is 5% or more (`~12%`), and for every tab in the usage popover. They are
+  estimates; the plans don't publish how they count. Each call is weighed by the model it ran
+  on, so a codex tab on a mini model counts a fifth of one on the full model for the same
+  tokens.
 - A brake on any claude or codex tab, from its menu: "Stop at 20% of my 5-hour window", and
   one in Settings › Background for while you're away ("While you're away, stop any tab past
   25%", away after 15 minutes to 2 hours without a key or click, or a locked screen on
@@ -720,27 +721,27 @@ The first release. Everything below is new.
   border any more: a one-pixel ring of light round their edge and short layered shadows lift
   them off the window, as they do on cards and the pane preview while you drag a tab, in every
   theme.
-- A tab's row in the sidebar is one line, 32 px tall, with how long it has waited or worked
-  and the marks that need you soon at its end. Settings › Tabs › "Show a second line on tab
-  rows" brings back its branch, folder, note, memory and the rest under the name. The open
-  tab's row, and the chosen line of every list, palette and the settings' sections, is lifted
-  out of its list by a ring of light and a shade along its foot instead of a bar beside it.
-  Rows in palettes and sheets are 28 px with 12 px text, headings over them 24 px in 12 px
-  medium, and sidebar rows sit 2 px apart with 12 px between groups. The pointer stays an
-  arrow over rows and a press no longer darkens them; on the sidebar a row under the pointer
-  shows its buttons, and brightens its second line, instead of filling. The jump field in the
-  sidebar's foot names its key in its tooltip, and the line between the sidebar and the panes
-  shows only under the pointer, and in the accent while you drag it. In Tokyo Night Day,
+- A tab's row in the sidebar is one line, 32 px tall, with how long it has waited or worked and
+  the marks that need you soon, "Braked" among them, at its end. Settings › Tabs › "Show a
+  second line on tab rows" brings back its branch, folder, note, memory and the rest under the
+  name. The open tab's row, and the chosen line of every list, palette and the settings'
+  sections, is lifted out of its list by a ring of light and a shade along its foot instead of
+  a bar beside it. Rows in palettes and sheets are 28 px with 12 px text, headings over them
+  24 px in 12 px medium, and sidebar rows sit 2 px apart with 12 px between groups. The pointer
+  stays an arrow over rows and a press no longer darkens them; on the sidebar a row under the
+  pointer shows its buttons, and brightens its second line, instead of filling. The jump field
+  in the sidebar's foot names its key in its tooltip, and the line between the sidebar and the
+  panes shows only under the pointer, and in the accent while you drag it. In Tokyo Night Day,
   Everforest Light and Solarized Light the text is a little darker, so the open tab's name
   reads on its row.
-- Fewer status marks share the waiting color. In themes whose accent is the waiting color,
-  like kennel's own, the ring on a row you jumped to is in the text color, and the dot for a turn you haven't seen is in the working color. A running tab's
-  dot is gray instead of green, and a live session in the picker and the library says "Live"
-  in gray. Buttons, switches, checkboxes, focus rings and selections still use the theme's
-  accent.
+- Fewer status marks share the waiting color. In themes whose accent is the waiting color, like
+  kennel's own, the ring on a row you jumped to is in the text color, and the dot for a turn
+  you haven't seen is in the working color. A running tab's dot is gray instead of green, and a
+  live session in the picker and the library says "Live" in gray. Buttons, switches,
+  checkboxes, focus rings and selections still use the theme's accent.
 - Gruvbox Light's accent is Gruvbox's dark blue in place of its orange, so buttons,
-  selections and the working spinner stand out on its cream background
-  and no longer look like the amber of a tab waiting on you.
+  selections and the working spinner stand out on its cream background and no longer look
+  like the amber of a tab waiting on you.
 - The working spinner is twelve spokes that fade behind the leading one and step round like
   the system's own, in place of an arc that seemed to stutter. It redraws as often as before.
 - Text that wraps, like a setting's description, a toast's second sentence and the line under
@@ -793,11 +794,11 @@ The first release. Everything below is new.
 - On a Mac, and wherever kennel draws the title bar, a click on a tab's "Queued" or
   "Continue at" mark in its header no longer starts dragging the window instead.
 - The open tab's name keeps its weight, so it no longer shifts as you move between tabs, and
-  its sleep and close buttons show only under the pointer, in the room the end of its row
-  keeps for them, like every other row's. The picked section in settings keeps its weight too. Everything on a
-  row's second line is one size, so it lines up along one baseline, and how long a tab has
-  waited on you is an amber pill. While another app is in front, the edge of picked rows
-  turns gray.
+  its sleep and close buttons show only under the pointer, in the room the end of its row keeps
+  for them, like every other row's. The picked section in settings keeps its weight too.
+  Everything on a row's second line is one size, so it lines up along one baseline, and how
+  long a tab has waited on you is an amber pill. While another app is in front, the edge of
+  picked rows turns gray.
 - The pane header's more menu hangs from its button, right edges lined up and just below it,
   wherever on the button you click. Menus from a right click still open at the pointer.
 - While another app is in front, the open tab's name in the pane header turns gray too.

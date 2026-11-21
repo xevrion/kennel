@@ -426,12 +426,21 @@ impl Workspace {
             share.as_ref().map(|(m, _)| m),
         ];
         let memory_room = memory_room + marks.into_iter().flatten().map(room_of).sum::<Pixels>();
-        // What of those follows the name on a one-line row.
-        let one_line_room = [runaway.as_ref().map(|(m, ..)| m), prompt.as_ref()]
-            .into_iter()
-            .flatten()
-            .map(room_of)
-            .sum::<Pixels>();
+        // What of those follows the name on a one-line row: the share
+        // waits for the second line, but a brake's stop never does.
+        let braked = share
+            .as_ref()
+            .filter(|(_, braked)| *braked)
+            .map(|(m, _)| m.clone());
+        let one_line_room = [
+            runaway.as_ref().map(|(m, ..)| m),
+            prompt.as_ref(),
+            braked.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(room_of)
+        .sum::<Pixels>();
         let runaway = runaway.map(|(mark, tip, _)| {
             div()
                 .id(("row-runaway", id))
@@ -613,11 +622,15 @@ impl Workspace {
         };
         let now = Instant::now();
         let halo = self.fx.halo(id, now);
-        let glyph = status_slot(marks::status_with(shape, halo, &t))
+        // A bigger target than the glyph, without moving it: the padding
+        // and the margin that takes it back sit on a box around the slot,
+        // since the slot's own size already counts its padding.
+        let glyph = div()
             .id(("row-status", id))
-            // A bigger target than the glyph, without moving it.
+            .flex_none()
             .p(px(S4))
             .m(px(-S4))
+            .child(status_slot(marks::status_with(shape, halo, &t)))
             .tooltip(tooltip(Shape::explain(tab), None))
             .tooltip_show_delay(TOOLTIP_DELAY_STATUS);
         // While another app is in front the marks that say where you are
@@ -693,6 +706,7 @@ impl Workspace {
                 .whitespace_nowrap()
                 .children(runaway)
                 .children(prompt.map(|m| gap(div()).child(m)))
+                .children(braked.map(|m| gap(div()).text_color(t.warn_text).child(m)))
                 .children(changes)
                 .children(timer);
             (Some(extras), None)

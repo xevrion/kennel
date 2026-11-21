@@ -2104,8 +2104,6 @@ impl Workspace {
         let folders = library.view == View::Days || inside;
         let folder_chars = ((FOLDER - S8) / MONO_12).floor() as usize;
         let today = local_day(now);
-        // A press selects the row, so it deepens the selected fill.
-        let pressed = t.selected_pressed;
         range
             .filter_map(|ix| {
                 let line = library.lines.get(ix)?;
@@ -2135,7 +2133,6 @@ impl Workspace {
                             more_row(*count, &name, selected, &t)
                                 .id(("library-row", ix))
                                 .option(selected)
-                                .active(move |s| s.bg(pressed))
                                 .on_click(
                                     cx.listener(move |this, _, _, cx| this.library_more(ix, cx)),
                                 )
@@ -2191,7 +2188,6 @@ impl Workspace {
                     row.render(&t)
                         .id(("library-row", ix))
                         .option(selected)
-                        .active(move |s| s.bg(pressed))
                         .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                             if let Some(Overlay::Library(library)) = &mut this.overlay {
                                 library.keep = None;

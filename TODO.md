@@ -844,8 +844,9 @@ commit once it lands and is tried on a real screen.
       one line, 32 px (`H_TAB_ROW_ONE`), by default; `two_line_rows` in
       `desktop.json` (Settings › Tabs › "Show a second line on tab rows")
       brings back the 48 px rows. On one line the end of the row holds the
-      runaway mark, "queued" or a limit stop, the uncommitted dot, the timer
-      and the program's mark; the row keeps 50 px there for the sleep and
+      runaway mark, "queued" or a limit stop, "Braked", the uncommitted dot,
+      the timer and the program's mark (the share, note, "Cut off" and what
+      a waiting agent asks are second-line only); the row keeps 50 px there for the sleep and
       close buttons, which swap in on hover (no gradient, nothing covers the
       name). The open row and every list's chosen row are `controls::lift`
       (selected fill + `Elevation::Inset`) instead of `accent_bar`, which is
@@ -858,7 +859,8 @@ commit once it lands and is tried on a real screen.
       are 28, `H_SECTION` 24 with 12 px medium labels, sidebar rows 2 px
       apart and groups 12. Sidebar rows and folders fill nothing under the
       pointer; content rows keep the hover fill but lost `.active` and the
-      hand cursor. The footer's jump field lost its keycap (the key is in
+      hand cursor (the race dialog's lane stepper is a button, so it keeps
+      both for WP2/WP4). The footer's jump field lost its keycap (the key is in
       its tooltip), the sidebar divider is invisible at rest, strong on
       hover and accent while dragged, and status glyphs, chevrons and the
       asleep ring sit in a 12 px slot. Look at, in kennel's theme, nord and

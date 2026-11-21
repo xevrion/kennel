@@ -1395,9 +1395,6 @@ impl Workspace {
             .max()
             .unwrap_or(0);
         let path_width = path_width.min(px((MONO_12 * longest as f32).ceil()));
-        // The row under the pointer is the selected one, so a press deepens
-        // the selected fill.
-        let pressed = t.selected_hover;
         // Every row of a list stands as tall, headings too.
         let height = if picker.inside { HIT_ROW } else { ROW };
         range
@@ -1474,7 +1471,6 @@ impl Workspace {
                     row.render(&t)
                         .id(("session", ix))
                         .option(selected)
-                        .active(move |s| s.bg(pressed))
                         .on_mouse_move(cx.listener(move |this, _, _, cx| {
                             if let Some(Overlay::Picker(picker)) = &mut this.overlay
                                 && picker.selected != ix
