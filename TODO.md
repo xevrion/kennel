@@ -1053,6 +1053,34 @@ commit once it lands and is tried on a real screen.
       reaches the status, and that the faces' spacing reads as one group
       once the controls package's square 24 px icon buttons land (the
       header's `BUTTON` still counts a 28 px hit area).
+- [ ] **Native look, first run and empty states (uis-onboarding)**: check on
+      a real screen (unit and headless tested only; no screenshots were
+      taken). The welcome has no entrance (`Fx::welcome` and
+      `welcome_chunk` are gone, and the getting started list no longer
+      waits for it): it is there in one frame, the recent sessions fading
+      in only when the scan brings them later. Its keycap hints are gone:
+      "All keys" is a `quiet_action`, the recent rows' tooltips carry the
+      whole title and `wake-tab`'s key, and with no session yet the
+      "Recent" card stays, saying so. An empty workspace while others have
+      tabs is an empty state (`empty_space_header`: the workspaces' icon,
+      Title, Prose) without the mark, the found line or the badges. The
+      accounts found card is raised (no border). Getting started and its
+      tips are `R_CARD` cards; the lessons' keys are `key_text`, their
+      echo a fading `accent_soft` pill, the unticked circle as wide as the
+      check's drawn circle; a tip's key and words are one `StyledText`.
+      Look at, in a dark and a light theme and a narrow sidebar:
+      `welcome-agents=both,welcome-sessions=8`, `welcome-agents=claude,
+      welcome-sessions=3`, `welcome-agents=none,welcome-sessions=0`,
+      `welcome-agents=both,welcome-sessions=0`, `accounts-found`, a
+      workspace with nothing in it (with one tab open, `new-workspace=Work`
+      moves it into Work and `workspace=1` goes back to the one it left
+      empty), `fresh`, `learn=new-tab`, `echo=new-tab`,
+      `chapter=safety`, `corner-fold`, and `tip=` each tip. Judge whether
+      the echo pill reads as "this key" and whether the key text in the
+      tips is bright enough. Not changed: tab still doesn't move through
+      the welcome's buttons (the card holds the keys and only the arrows
+      and enter work there), which the keyboard focus design doesn't cover
+      yet.
 - [ ] Check the UI revamp on the real screen: motion feel on a real GPU,
       the real esc key in dialogs, toast hover, theme switching while a busy
       tab redraws.
