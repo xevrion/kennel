@@ -30,14 +30,16 @@ use gpui_kit::*;
 use kennel::still;
 use kennel::term::Screen;
 
-use super::controls::{action_hint, hint, modal_surface};
+use super::controls::modal_surface;
 use super::marks::{self, Shape};
 use super::style::px;
-use super::style::{H_PANE_HEADER, H_SECTION, PEEK_SHARE, S8, S12, S16, Type, TypeExt, W_PEEK_MIN};
+use super::style::{H_PANE_HEADER, PEEK_SHARE, S8, S16, Type, TypeExt, W_PEEK_MIN};
+use super::tab_row::status_slot;
 use super::theme;
 use super::workspace::Workspace;
 use crate::actions::PeekTab;
 use crate::app::Status;
+use crate::keys;
 use crate::terminal::{self, TerminalView};
 
 // How long the pointer rests on a row with alt held before its tab shows.
@@ -47,6 +49,8 @@ const HOVER_WAIT: Duration = Duration::from_millis(300);
 const MIN_FONT: f32 = 4.;
 // The card's body when there is no screen to show.
 const H_EMPTY: f32 = 120.;
+// The line under the screen that says how to use the card.
+const H_FOOT: f32 = 32.;
 
 // What opened the card, which says what closes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,6 +150,19 @@ pub(super) fn fit_font(size: f32, natural: Size<Pixels>, room: Size<Pixels>) -> 
     let wide = f32::from(room.width) / f32::from(natural.width).max(1.);
     let tall = f32::from(room.height) / f32::from(natural.height).max(1.);
     (size * wide.min(tall).min(1.)).max(MIN_FONT.min(size))
+}
+
+// The card's last line. Held open by the peek key's modifiers, letting go
+// closes it and the key again goes on; from alt over a row, letting go of
+// alt does; opened by a key with no modifier, a key or a click closes it.
+pub(super) fn how_to_use(by: By) -> String {
+    match by {
+        By::Key { held: true } => {
+            keys::fill("Click or press enter to go to it[, {peek-tab} for the next]")
+        }
+        By::Key { held: false } => "Click or press enter to go to it, esc to close".into(),
+        By::Hover => "Click or press enter to go to it".into(),
+    }
 }
 
 impl Workspace {
@@ -509,8 +526,11 @@ impl Workspace {
         );
         let room = size(
             area.width * PEEK_SHARE,
-            area.height * PEEK_SHARE - px(H_PANE_HEADER + H_SECTION),
+            area.height * PEEK_SHARE - px(H_PANE_HEADER + H_FOOT),
         );
+        // The screen sits on the terminal's own plane, which runs the
+        // card's width when the screen is narrower, so the card reads as a
+        // title over a window rather than a box around a picture.
         let body = match screen {
             Some(screen) => {
                 let mut look = self.term_look();
@@ -518,13 +538,19 @@ impl Workspace {
                 look.size = px(fit_font(f32::from(look.size), natural, room));
                 let drawn = terminal::still_size(&screen, look, window);
                 div()
+                    .flex()
                     .flex_none()
-                    .w(drawn.width.min(room.width))
-                    .h(drawn.height.min(room.height))
-                    .overflow_hidden()
+                    .justify_center()
                     .bg(t.bg_pane)
-                    .when(asleep, |el| el.opacity(0.7))
-                    .child(terminal::still(screen, look))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(drawn.width.min(room.width))
+                            .h(drawn.height.min(room.height))
+                            .overflow_hidden()
+                            .when(asleep, |el| el.opacity(0.7))
+                            .child(terminal::still(screen, look)),
+                    )
             }
             None => {
                 let says = match (asleep, self.prefs.keep_screens) {
@@ -538,12 +564,15 @@ impl Workspace {
                     .items_center()
                     .justify_center()
                     .h(px(H_EMPTY))
-                    .bg(t.bg_inset)
-                    .typ(Type::Small)
+                    .px(px(S16))
+                    .bg(t.bg_pane)
+                    .typ(Type::Prose)
                     .text_color(t.text_muted)
                     .child(says)
             }
         };
+        // Like the pane's own header: the status mark in its slot, the name
+        // in medium, and what it is doing and where it is, quieter.
         let header = div()
             .flex()
             .flex_none()
@@ -551,7 +580,7 @@ impl Workspace {
             .gap(px(S8))
             .h(px(H_PANE_HEADER))
             .px(px(S16))
-            .child(marks::status(shape, &t))
+            .child(status_slot(marks::status(shape, &t)))
             .child(
                 div()
                     .min_w_0()
@@ -575,22 +604,17 @@ impl Workspace {
                     .text_color(t.text_muted)
                     .child(space)
             }));
+        // How to use it, in words: the keys are written as they are, with
+        // no caps, and the card says only what this way of opening it does.
         let footer = div()
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(S16))
-            .h(px(H_SECTION))
-            .px(px(S12))
-            .border_t_1()
-            .border_color(t.border)
-            .child(hint("enter", "Go to it", &t))
-            .children(
-                matches!(by, By::Key { held: true })
-                    .then(|| action_hint("peek-tab", "Next", &t))
-                    .flatten(),
-            )
-            .child(hint("esc", "Close", &t));
+            .h(px(H_FOOT))
+            .px(px(S16))
+            .child(div().min_w_0().truncate().child(how_to_use(by)))
+            .typ(Type::Small)
+            .text_color(t.text_muted);
         let surface = modal_surface(&t)
             .id("glance")
             .flex_none()
@@ -635,7 +659,7 @@ mod tests {
     use kennel::state::TabSpec;
 
     use super::super::headless::Headless;
-    use super::{By, MIN_FONT, fit_font, hover_held, lets_go, next, recent};
+    use super::{By, MIN_FONT, fit_font, hover_held, how_to_use, lets_go, next, recent};
 
     #[test]
     fn the_key_goes_back_through_the_tabs_left_last_and_never_the_one_you_are_on() {
@@ -992,6 +1016,18 @@ mod tests {
         });
         h.window.draw();
         assert!(h.read(|this, _, _| this.glancing.card.is_none()));
+    }
+
+    #[test]
+    fn the_card_says_how_to_use_it_the_way_it_was_opened() {
+        let held = how_to_use(By::Key { held: true });
+        let next = crate::keys::first("peek-tab").expect("the peek key has a key");
+        assert_eq!(
+            held,
+            format!("Click or press enter to go to it, {next} for the next")
+        );
+        assert!(how_to_use(By::Key { held: false }).ends_with("esc to close"));
+        assert_eq!(how_to_use(By::Hover), "Click or press enter to go to it");
     }
 
     #[test]

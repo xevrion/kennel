@@ -886,12 +886,12 @@ commit once it lands and is tried on a real screen.
       and lists (`controls::row`, the sidebar's and tab rows, the
       palettes', library's, timeline's, who wrote this's, accounts',
       elsewhere's, help's and the new tab dialog's lists). Still open:
-      footer and field `hint()`s (the peek card, the composer, the hand
+      footer and field `hint()`s (the composer, the hand
       off brief, the key palette, the new tab dialog's folder field, the
       sleeping tab card's actions), the usage popover's "Sleep idle tabs"
       line (it ends in a cap where menu lines end in grey key text, and keeps
-      its pointer and press), and the wells still on `bg_inset` (glance,
-      quick look, cards' log, pick up, confirm's quote, spots, workspaces,
+      its pointer and press), and the wells still on `bg_inset` (quick
+      look, cards' log, pick up, confirm's quote, spots, workspaces,
       race). The plan's Ghost "active = knob + Inset" state isn't built,
       since nothing calls for it yet. `icon_button_sized` has no caller
       outside controls.rs now. Owner's call: Danger stays solid for the
@@ -1045,8 +1045,8 @@ commit once it lands and is tried on a real screen.
       black) and on a white light theme. Not done here: group labels in
       menus (no menu has groups that need one); anchoring a tooltip to its
       control's bounds, which gpui-pre 0.3.9 can't (it places tooltips at
-      the pointer); the pane cards', composer's and peek's key hints
-      (other packages).
+      the pointer); the pane cards' and composer's key hints (other
+      packages).
 - [ ] **Native look, inbox, toasts and tooltips (uis-inbox-toasts)**: check
       on a real screen (unit and headless tested only; no window was opened).
       Toasts: `H_TOAST` 40 (12 + the 16 px line + 12), icon `ICON` 14 in a
@@ -1075,6 +1075,41 @@ commit once it lands and is tried on a real screen.
       cleanly (gpui lays it out; untested on a screen). Still not done:
       tooltips anchored to the control's bounds (gpui places them at the
       pointer).
+- [ ] **Native look, mini window, peek card, All keys, saved prompts and
+      watch (uis-mini-peek-help)**: check on a real screen (unit and
+      headless tested only; no window was opened). Mini window rows are
+      `H_MINI_ROW` 40 (was 48): the status mark in the sidebar's 12 px
+      `status_slot`, the name in Body over the detail in Caption at
+      `LINE_2`, a waiting row on `controls::washed_row` (the warm wash with
+      the hover laid over it); no hairline under the header, the summary in
+      12 px medium muted aligned with the marks and left out when empty,
+      where the body says "All quiet" once, centered on the window.
+      `mini_height` dropped the hairline and the list's top padding. The
+      peek card's screen sits on `bg_pane` across the card's width (was
+      left-aligned with `overlay` beside it), its empty body on `bg_pane`
+      too (was `bg_inset`), the mark in `status_slot`, and the keycap
+      footer with its border is one line of words (`glance::how_to_use`,
+      the peek key through `keys::fill`). All keys: no `enter` / `esc`
+      hints in the header, lines `H_LIST_ROW` (the comment said they
+      matched menu lines, which are 24 on a Mac now), mouse lines as 28 px
+      lines in the key lines' tone, keys.json's path in mono. Saved prompt
+      and watch dialogs: the explanation through `dialog_body`'s
+      description (Prose, muted, was Small secondary), the field 16 below
+      (was 20), `controls::input_frame_failed` (a 1 px danger ring instead
+      of the border swap; the new tab dialog, the env form and sets still
+      swap the border), "Stop watching" on the left apart from the answers,
+      the watch field in the sans (was mono). Settings › Agents' prompt
+      lines: centered in 44 px with a hairline above each ("No saved
+      prompts" too), edit and delete together at the end with the trash's
+      face on the card's inset.
+      Look at: `mini,blocked=1,working=2,finished=3` with a few tabs (the
+      wash under the pointer, the 40 px rows at 1x), `mini` with nothing
+      to list, `peek-tab` with modifiers held and `peek-tab=1` on a
+      sleeping tab, `help` wide and narrow and `help-filter=zzz`, `watch`
+      and `watch-bad` on a running shell tab, `prompt-add`, `prompt-bad`,
+      `settings-at=agents`. Not done: the mini window's own frame (1 px
+      `window_edge` border, 6 px corners) is left to whoever looks at it on
+      each system, since the window's corners there are the system's.
 - [ ] **Instant surfaces and key window rings (ui-wp6)**: check on a real
       screen (unit and headless tested only). Menus, submenus, the usage
       popover, dialogs, palettes, sheets, quick look, the find bar, the

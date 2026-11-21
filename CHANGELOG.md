@@ -816,6 +816,23 @@ The first release. Everything below is new.
   and the keep and remove questions put what they will do under their title. "Keep this one"
   and "Remove N worktrees" stay at half strength, unchanged under the pointer, until they can
   be used.
+- The mini window's rows are 40 px instead of 48, each with its status mark in the sidebar's
+  12 px slot, the tab's name in 12 px and what it waits on or does under it in 11 px, and the
+  header and the list share one plane with no line between them. With nothing to list it
+  says "All quiet" once, in the middle of the window, instead of in the header too. A waiting
+  tab's warm wash stays under the pointer's fill.
+- The peek card's screen lies on the terminal's own color across the whole card, and the line
+  under it says in words how to go to the tab ("Click or press enter to go to it", with the
+  peek key for the next while you hold it), with no keycaps and no line above it. A tab with
+  no screen to show says so on the same color.
+- All keys no longer spells out `enter` and `esc` in its header, its lines are 28 px like a
+  palette's rows, the mouse's lines read like the keys' lines, and the path to keys.json is in
+  mono.
+- The saved prompt and watch dialogs set their explanation under the title like every other
+  dialog, a field that won't do gets a red ring in place of its red border, and "Stop
+  watching" keeps to the left, apart from "Cancel" and "Save". The text a watch waits for is
+  typed in the interface font. In Settings › Agents a saved prompt's edit and delete buttons
+  sit side by side at the end of its line, and "No saved prompts" has a line of its own.
 - The window dims the same behind every dialog, palette and sheet, behind the sidebar when it
   opens over a narrow window and behind quick look: more in dark themes, less in light ones.
   Menus, popovers, dialogs, the palettes, tooltips, toasts and a dragged tab have no drawn

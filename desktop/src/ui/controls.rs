@@ -292,6 +292,19 @@ pub fn input_frame(t: &Tokens, focused: bool) -> Div {
         .text_color(t.text_primary)
 }
 
+// An input_frame round a value that won't do: a one-pixel ring in the
+// danger color takes the focus ring's place, in any window, since it says
+// what is wrong rather than where the keys are. The error line under the
+// field says why; nothing round the field moves.
+pub fn input_frame_failed(t: &Tokens, focused: bool, failed: bool) -> Div {
+    if !failed {
+        return input_frame(t, focused);
+    }
+    let mut layers = t.shadow(Elevation::Raised);
+    layers.push(spread(t.danger, 1., false));
+    input_frame(t, false).shadow(layers)
+}
+
 // An input_frame for text over more than one line (the composer, a brief):
 // as tall as its text, with corners a pill would cut off.
 pub fn area_frame(t: &Tokens, focused: bool) -> Div {
@@ -1088,7 +1101,28 @@ pub fn caption_button(
 // press adds nothing to the hover.
 pub fn row(id: impl Into<ElementId>, selected: bool, height: f32, t: &Tokens) -> Stateful<Div> {
     let hover = if selected { t.selected_hover } else { t.hover };
-    let el = div()
+    let el = row_face(id, height, hover).option(selected);
+    if selected { lift(el, t) } else { el }
+}
+
+// A row that is never chosen, on a wash of its own (a tab waiting on you
+// keeps the sidebar's warm one, `plane` the color it lies on): the
+// pointer's fill lies over the wash rather than in its place.
+pub fn washed_row(
+    id: impl Into<ElementId>,
+    wash: Hsla,
+    plane: Hsla,
+    height: f32,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let fill = plane.blend(wash);
+    row_face(id, height, fill.blend(t.hover))
+        .option(false)
+        .bg(fill)
+}
+
+fn row_face(id: impl Into<ElementId>, height: f32, hover: Hsla) -> Stateful<Div> {
+    div()
         .id(id)
         .relative()
         .flex()
@@ -1100,8 +1134,6 @@ pub fn row(id: impl Into<ElementId>, selected: bool, height: f32, t: &Tokens) ->
         .rounded(px(R_SM))
         .typ(Type::Small)
         .hover(move |s| s.bg(hover))
-        .option(selected);
-    if selected { lift(el, t) } else { el }
 }
 
 // The screen reader's names for the parts of a surface: a list, an option

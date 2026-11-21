@@ -213,23 +213,23 @@ pub const SHEET_VIEWPORT: f32 = 0.86;
 // notice that fills the window (another kennel has the tabs).
 pub const W_EMPTY_LINE: f32 = 320.;
 pub const W_NOTICE_LINE: f32 = 420.;
-// The mini window (ui/mini.rs): its width, its header, and room for this
-// many tab rows before its list scrolls.
+// The mini window (ui/mini.rs): its width, its header, a row (a name over
+// what it waits on, 12 and 11 px), and room for this many rows before its
+// list scrolls.
 pub const W_MINI: f32 = 300.;
 pub const H_MINI_HEADER: f32 = 32.;
+pub const H_MINI_ROW: f32 = 40.;
 pub const MINI_ROWS: f32 = 5.;
-// The column a mini window row's status mark sits in.
-pub const W_MINI_MARK: f32 = 14.;
 // A peek at a tab (ui/glance.rs): the share of the pane its card may take
 // each way, and the narrowest it gets however small the screen it shows.
 pub const PEEK_SHARE: f32 = 0.72;
 pub const W_PEEK_MIN: f32 = 320.;
 
-// Its height: its one-pixel edge above and below, the header and its
-// hairline, then the rows with the list's padding round them and the gaps
-// between.
+// Its height: its one-pixel edge above and below, the header, then the
+// rows with the list's padding under them and the gaps between. The header
+// and the list share one plane, with no line between them.
 pub fn mini_height() -> f32 {
-    2. + H_MINI_HEADER + 1. + 2. * S4 + MINI_ROWS * H_TAB_ROW + (MINI_ROWS - 1.) * S2
+    2. + H_MINI_HEADER + S4 + MINI_ROWS * H_MINI_ROW + (MINI_ROWS - 1.) * S2
 }
 
 // Icon sizes, one per context. ICON in buttons, rows, menus, fields and

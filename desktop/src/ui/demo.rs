@@ -431,7 +431,16 @@ impl Workspace {
             // watch=TEXT watches the open tab for TEXT (underscores for
             // spaces) through its dialog, as the key and enter would, and
             // watch-keep=TEXT keeps watching after a match; watch alone
-            // leaves the dialog open for a screenshot.
+            // leaves the dialog open for a screenshot, and watch-bad presses
+            // enter on it empty, for its error.
+            "watch-bad" => {
+                if let Some(id) = self.kennel.tab().map(|t| t.id) {
+                    self.open_watch(id, window, cx);
+                }
+                if let Some(Overlay::Watch(form)) = self.overlay.take() {
+                    self.submit_watch(form, window, cx);
+                }
+            }
             "watch" | "watch-keep" => {
                 if let Some(id) = self.kennel.tab().map(|t| t.id) {
                     self.open_watch(id, window, cx);
@@ -449,7 +458,14 @@ impl Workspace {
             // it does. prompt-add=TEXT saves a prompt through its dialog
             // (underscores for spaces), prompt-send=TEXT one that presses
             // enter; prompt-add alone leaves the dialog open, and
-            // prompt-edit=N opens it on the Nth.
+            // prompt-edit=N opens it on the Nth; prompt-bad presses enter on
+            // it empty, for its error.
+            "prompt-bad" => {
+                self.open_prompt_form(None, window, cx);
+                if let Some(Overlay::Prompt(form)) = self.overlay.take() {
+                    self.submit_prompt_form(form, window, cx);
+                }
+            }
             "prompts" => window.dispatch_action(Box::new(crate::actions::SavedPrompts), cx),
             "prompts-menu" => {
                 if let Some(id) = active {

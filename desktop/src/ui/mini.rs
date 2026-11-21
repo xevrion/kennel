@@ -20,14 +20,15 @@ use gpui_kit::*;
 use kennel::term::Activity;
 
 use super::controls::{
-    action_tooltip, divider, icon_button, row as list_row, tooltip, tooltip_delay,
+    action_tooltip, icon_button, row as list_row, tooltip, tooltip_delay, washed_row,
 };
 use super::marks::{self, Shape};
 use super::motion;
 use super::style::px;
 use super::style::{
-    H_MINI_HEADER, H_TAB_ROW, R_SM, S2, S4, S8, Type, TypeExt, W_MINI, W_MINI_MARK, mini_height,
+    H_MINI_HEADER, H_MINI_ROW, R_SM, S2, S4, S6, S8, S16, Type, TypeExt, W_MINI, mini_height,
 };
+use super::tab_row::{LINE_2, status_slot};
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;
 use crate::app::{Kennel, Tab};
@@ -222,8 +223,20 @@ impl Mini {
         });
     }
 
+    // The window's top: what needs you, and the button that hides it. The
+    // words start where the rows' marks do.
     fn header(&self, t: &Tokens, cx: &mut Context<Mini>) -> Div {
         let close = self.close.clone();
+        // Nothing to say over "All quiet" below it.
+        let summary = (!self.model.rows.is_empty()).then(|| {
+            div()
+                .min_w_0()
+                .truncate()
+                .typ(Type::Small)
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.text_muted)
+                .child(self.model.summary())
+        });
         // Only the part with nothing to click drags: on Windows the system
         // takes every press in a drag area, the close button's too.
         let drag = div()
@@ -233,7 +246,7 @@ impl Mini {
             .min_w_0()
             .h_full()
             .items_center()
-            .pl(px(S8))
+            .pl(px(ROW_X))
             .window_control_area(WindowControlArea::Drag)
             .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
             // The desktop's window menu, where Linux keeps "Always on top".
@@ -242,14 +255,7 @@ impl Mini {
                     window.show_window_menu(e.position);
                 }
             })
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .typ(Type::Label)
-                    .text_color(t.text_muted)
-                    .child(self.model.summary()),
-            );
+            .children(summary);
         let label = "Hide mini window";
         div()
             .flex()
@@ -269,6 +275,7 @@ impl Mini {
             )
     }
 
+    // Nothing waits, works or finished unseen: said once, in the middle.
     fn quiet(&self, t: &Tokens) -> Div {
         div()
             .flex()
@@ -277,22 +284,28 @@ impl Mini {
             .items_center()
             .justify_center()
             .gap(px(S2))
-            .px(px(S8))
+            .px(px(S16))
+            // The header's height again, so the words sit in the middle of
+            // the window rather than of what is under the header.
+            .pb(px(H_MINI_HEADER))
             .text_center()
             .child(
                 div()
-                    .typ(Type::BodyStrong)
+                    .typ(Type::Heading)
                     .text_color(t.text_primary)
                     .child("All quiet"),
             )
             .child(
                 div()
-                    .typ(Type::Small)
+                    .typ(Type::Prose)
                     .text_color(t.text_muted)
                     .child(self.model.quiet_line()),
             )
     }
 
+    // A tab: its status mark and name, its share of the plan at the end,
+    // and under the name what it waits on or does, with its workspace and
+    // account after that.
     fn row(&self, row: &Row, calm: bool, t: &Tokens, cx: &mut Context<Mini>) -> Stateful<Div> {
         let mark = match row.kind {
             Kind::Waiting => marks::status(Shape::Waiting, t),
@@ -318,70 +331,65 @@ impl Mini {
         };
         let pick = self.pick.clone();
         let id = row.tab;
-        let wash = t.bg_chrome.blend(t.warn_wash);
-        list_row(("mini-row", id), false, H_TAB_ROW, t)
-            .when(row.kind == Kind::Waiting, |el| el.bg(wash))
+        let first = div()
+            .flex()
+            .items_center()
             .gap(px(S8))
+            .h(px(Type::Body.metrics().1))
+            .child(status_slot(mark))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .typ(Type::Body)
+                    .text_color(t.text_primary)
+                    .child(row.name.clone()),
+            )
+            .children(share);
+        let second = div()
+            .flex()
+            .items_center()
+            .gap(px(S8))
+            .h(px(Type::Caption.metrics().1))
+            .pl(px(LINE_2))
+            .typ(Type::Caption)
+            .text_color(t.text_muted)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(row.detail.clone()),
+            )
+            .when(!tags.is_empty(), |el| {
+                el.child(
+                    div()
+                        .flex_none()
+                        .max_w(px(W_MINI / 3.))
+                        .truncate()
+                        .child(tags.join(" · ")),
+                )
+            });
+        // A tab waiting on you keeps the sidebar's warm wash.
+        let el = match row.kind {
+            Kind::Waiting => washed_row(("mini-row", id), t.warn_wash, t.bg_chrome, H_MINI_ROW, t),
+            _ => list_row(("mini-row", id), false, H_MINI_ROW, t),
+        };
+        el.flex_col()
+            .items_stretch()
+            .justify_center()
+            .gap(px(S2))
             .tooltip(tooltip(tip, None))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(move |_, _, _, cx| pick(id, cx)))
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(W_MINI_MARK))
-                    .flex()
-                    .justify_center()
-                    .child(mark),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(S8))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .typ(Type::Body)
-                                    .text_color(t.text_primary)
-                                    .child(row.name.clone()),
-                            )
-                            .children(share),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(S8))
-                            .typ(Type::Small)
-                            .text_color(t.text_muted)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(row.detail.clone()),
-                            )
-                            .when(!tags.is_empty(), |el| {
-                                el.child(
-                                    div()
-                                        .flex_none()
-                                        .max_w(px(W_MINI / 3.))
-                                        .truncate()
-                                        .child(tags.join(" · ")),
-                                )
-                            }),
-                    ),
-            )
+            .child(first)
+            .child(second)
     }
 }
+
+// Where a row's mark starts: the list's padding and the row's own.
+const ROW_X: f32 = S4 + S6;
 
 impl Render for Mini {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Mini>) -> impl IntoElement {
@@ -412,7 +420,8 @@ impl Render for Mini {
                         .flex()
                         .flex_col()
                         .size_full()
-                        .p(px(S4))
+                        .px(px(S4))
+                        .pb(px(S4))
                         .gap(px(S2))
                         .overflow_y_scroll()
                         .track_scroll(&self.scroll)
@@ -430,6 +439,9 @@ impl Render for Mini {
             .flex_col()
             .overflow_hidden()
             .bg(t.bg_chrome)
+            // The window's own frame, in the color the main window's title
+            // bar edge takes: a line, since nothing is lifted off a surface
+            // here.
             .border_1()
             .border_color(t.window_edge())
             .rounded(px(R_SM))
@@ -437,7 +449,6 @@ impl Render for Mini {
             .typ(Type::Body)
             .text_color(t.text_primary)
             .child(self.header(&t, cx))
-            .child(divider(false, &t))
             .child(body)
     }
 }
@@ -673,7 +684,7 @@ mod tests {
     use crate::actions::{CONTEXT, ToggleMini};
     use crate::attention::Until;
     use crate::turns::Asked;
-    use crate::ui::style::{H_MINI_HEADER, H_TAB_ROW, S4};
+    use crate::ui::style::{H_MINI_HEADER, H_MINI_ROW};
     use crate::ui::theme;
 
     fn kennel(names: &[&str]) -> Kennel {
@@ -824,8 +835,8 @@ mod tests {
             }
         });
         window.draw();
-        // The second row, below the header and the list's padding.
-        let second = H_MINI_HEADER + S4 + H_TAB_ROW * 1.5 + 2.;
+        // The second row, below the header, the first row and the gap.
+        let second = H_MINI_HEADER + H_MINI_ROW * 1.5 + 2.;
         window.simulate_click(point(px(60.), px(second)), MouseButton::Left);
         assert_eq!(*picked.borrow(), [9]);
         // Shown again as it is, nothing changes; a change is kept.
