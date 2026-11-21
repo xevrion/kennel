@@ -779,6 +779,11 @@ The first release. Everything below is new.
   the plan it shows the same reading page as "Who wrote this?", with how many transcripts it
   has read on a bar. "Committing…" and the sign-off box are at half strength while the commits
   are made, as any control that can't be used is.
+- The usage popover is laid out like a menu: each part 12 px in from its edge, a menu's
+  separator between them, and "Last 7 days…", the running tabs and "Sleep idle tabs" as a
+  menu's lines, the last ending in its key as quiet text instead of a keycap. The meter at the
+  foot of the sidebar draws its bars 4 px tall, as every progress bar is, and fills with the
+  quiet buttons' shade under the pointer.
 - A toast has 12 px corners and padding, and its close button sits inside its top right
   corner, level with its first line, keeping its place while it is hidden, so showing it under
   the pointer moves nothing.

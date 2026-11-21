@@ -397,3 +397,23 @@ fn the_demo_steps_draw_a_ring_in_a_dialog_and_in_settings() {
         assert!(h.ring_would_show(), "{steps}");
     }
 }
+
+// The new tab dialog with its lists open and its worktree on, "Who wrote
+// this?" with no project, and the usage popover all draw, and the keys
+// stay inside each: what they show changed look, not where the keys go.
+#[test]
+fn the_new_tab_dialog_who_wrote_this_and_the_usage_popover_draw_in_their_states() {
+    for steps in [
+        "new-tab,folder=~/",
+        "new-tab,more,more-filter=zzz",
+        "new-tab,worktree,branch=try",
+        "who",
+        "who,who-query=zzz",
+        "usage",
+    ] {
+        let mut h = Headless::new();
+        h.steps(steps);
+        assert!(is_open(&mut h), "{steps}");
+        assert!(h.inside(), "{steps}");
+    }
+}
