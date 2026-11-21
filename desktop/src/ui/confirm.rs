@@ -6,7 +6,9 @@ use kennel::paths::{folder_name, tilde};
 use kennel::sessions::LIVE;
 use kennel::text::fit;
 
-use super::controls::{Kind, Size, focus_ring, key_button_off, key_button_with, tooltip};
+use super::controls::{
+    Kind, Size, focus_ring, key_button_off, key_button_with, tooltip, tooltip_delay,
+};
 use super::forms::{dialog_body, dialog_footer, prose};
 use super::marks::Shape;
 use super::style::px;
@@ -560,9 +562,12 @@ impl Workspace {
             dialog.wake = Some((until, task));
         }
         let yes = if held {
-            key_button_off("confirm-yes", copy.yes, "y", Kind::Danger, Size::Lg, &t).tooltip(
-                tooltip("Wait a moment: this was asked from outside kennel", None),
-            )
+            key_button_off("confirm-yes", copy.yes, "y", Kind::Danger, Size::Lg, &t)
+                .tooltip_show_delay(tooltip_delay())
+                .tooltip(tooltip(
+                    "Wait a moment: this was asked from outside kennel",
+                    None,
+                ))
         } else {
             key_button_with(
                 "confirm-yes",

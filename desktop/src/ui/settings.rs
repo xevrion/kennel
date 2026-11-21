@@ -1692,12 +1692,15 @@ impl Workspace {
             window.request_animation_frame();
         }
         // The pages lie on the sidebar's plane, and their rows on cards
-        // raised from it, as a desktop's own settings are laid out.
+        // raised from it, as a desktop's own settings are laid out. The
+        // sheet clips square, so this fill rounds itself to the sheet's
+        // corners.
         div()
             .flex()
             .w(width)
             .h(height)
             .bg(t.bg_chrome)
+            .rounded(px(CORNER))
             .child(nav)
             .child(body)
             .into_any_element()

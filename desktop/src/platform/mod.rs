@@ -303,6 +303,8 @@ pub use imp::clipboard;
 //   have them.
 // - `PRIMARY_FIRST`: whether a dialog's main button comes before the others
 //   in its footer, as on Windows, or last, as on macOS and GNOME.
+// - `MENU_LINE`: a menu line's height in pixels, as the system's own menus
+//   have it: 24 on macOS, 28 elsewhere.
 // - `title_inset(window)`: the room at the header's left that the system's
 //   own window buttons take, in window pixels (the Mac's traffic lights,
 //   which sit in kennel's header). Zero where they are elsewhere.
