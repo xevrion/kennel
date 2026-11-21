@@ -19,15 +19,15 @@ use kennel::provider::Provider;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Named, Size, Slide, Tone, badge, bare_input, button_off, button_sized, icon, icon_button,
+    Kind, Size, Slide, Tone, badge, bare_input, button_off, button_sized, icon, icon_button,
     icon_button_slot, input_frame, segment, segmented, start, tooltip, tooltip_delay,
 };
 use super::fx::SlideKey;
 use super::settings::{item_detail, item_row, setting_words};
 use super::style::px;
 use super::style::{
-    H_INPUT_INNER, H_SETTING_ROW, ICON, ICON_LG, ICON_SM, R_LG, S2, S4, S6, S8, S10, S12, S16,
-    S24, Type, TypeExt,
+    H_INPUT_INNER, H_SETTING_ROW, ICON, ICON_LG, R_LG, S2, S4, S6, S8, S10, S12, S16, S24, Type,
+    TypeExt,
 };
 use super::theme::{Elevation, Tokens};
 use super::workspace::{Overlay, Workspace};

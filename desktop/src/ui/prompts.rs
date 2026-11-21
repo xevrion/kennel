@@ -12,14 +12,14 @@ use kennel::term::Activity;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Named, Size, bare_input, button_sized, icon_button, input_frame, input_frame_failed,
-    key_button, switch_row, tooltip, tooltip_delay,
+    Kind, Size, bare_input, button_sized, icon_button, input_frame_failed, key_button, switch_row,
+    tooltip, tooltip_delay,
 };
-use super::forms::{dialog_body, dialog_footer, field_error, prose};
+use super::forms::{dialog_body, dialog_footer, field_error};
 use super::menu::{MENU_WIDTH, Menu};
 use super::settings::{Section, item_detail, item_none, item_row, item_words};
 use super::style::px;
-use super::style::{H_INPUT_INNER, H_PANE_HEADER, H_SETTING_ROW, S2, S8, S16, S20, S24, Type, TypeExt};
+use super::style::{H_INPUT_INNER, H_PANE_HEADER, S2, S8, S16, S24, Type};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::SavedPrompts;
