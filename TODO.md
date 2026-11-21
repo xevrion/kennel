@@ -447,16 +447,6 @@ commit once it lands and is tried on a real screen.
       counts only kennel's own keys on Linux and Windows (`power::idle`
       returns None there: GNOME's idle monitor and `GetLastInputInfo` are
       the way, each to be built and tried on one).
-- [ ] **Tests that fail under heavy load** (S): each failed once on
-      2026-11-19 while many builds ran (load average 70 to 80), then passed
-      on reruns: `state::tests::lock_is_exclusive` and
-      `state::tests::looking_at_the_lock_never_keeps_a_starting_kennel_out`
-      (make them wait on the lock itself), and in
-      `terminal::child_size::tests`,
-      `telling_the_program_every_frame_is_a_storm_the_counter_sees` and
-      `a_tab_shown_again_inside_the_gap_tells_its_program_at_once`, which
-      time real SIGWINCHes through a pty (wait for each signal to be heard
-      instead of sleeping, or mark them as needing a quiet machine).
 - [ ] **The UX audit of 2026-11-19** (L): 70 findings, each checked
       against the code, across native feel, motion, states, consistency,
       copy and speed (15 high: the Mac Edit menu has no Undo, Redo or Cut
@@ -1828,6 +1818,27 @@ Kept from the original PRD, so new ideas stay small:
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
 ## Done
+
+- [x] **Tests that fail under heavy load** (S, 2026-11-21,
+      `fix-load-flaky-tests`). `state::tests::lock_is_exclusive` and
+      `looking_at_the_lock_never_keeps_a_starting_kennel_out` expected a lock
+      let go to be free at once, but a child another test forks holds a copy
+      of every open file until it execs; they now wait for the lock to come
+      free (30 s bound for a failing test). The second also took a 15 ms
+      sleep against `lock_at_start`'s 50 ms of retries: the retry loop is
+      `lock_retrying` now, and the test lets the probe go from inside its
+      first wait, so it really retries whatever the load. In
+      `terminal::child_size::tests` the stand-in agent is a `Hears` that
+      waits for each size it is told to be written down, so no SIGWINCH
+      merges with the next one and no read comes before the last lands: the
+      storm test now asks for all sixty sizes in order (was "more than 13"),
+      the drag test that every size told was heard, and the shown-again
+      test no longer leans on a 300 ms sleep. Also widened: the
+      `statusline` and `usage` tests that gave a killed process 2 s to go
+      (now 30 s) or bounded a call by 2 or 3 s next to a 3 s sleep (now the
+      call's own deadline, with `sleep 30` so the output alone proves it
+      didn't wait). 30 runs of all of them under 12 CPU burners and a
+      release build (load average to 46): no failures.
 
 - [x] **Reset terminal** (S, 2026-11-19, `feature-reset-terminal`). The
       `reset-terminal` key (`ctrl+shift+r`, `alt+cmd+r` on a Mac as in

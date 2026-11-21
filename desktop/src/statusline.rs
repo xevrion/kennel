@@ -621,11 +621,13 @@ mod tests {
     fn a_slow_command_never_holds_claude_up() {
         let tmp = tempfile::tempdir().unwrap();
         let started = Instant::now();
-        // Done printing, then busy with something else: shown at once.
-        let out = run_own("printf done; exec >&-; sleep 3", b"", tmp.path(), OWN_WAIT);
+        // Done printing, then busy for longer than OWN_WAIT: shown at once,
+        // since waiting for it to end would have stopped it with nothing.
+        let out = run_own("printf done; exec >&-; sleep 30", b"", tmp.path(), OWN_WAIT);
         assert_eq!(out, b"done");
-        assert!(started.elapsed() < Duration::from_secs(2));
-        // Never done printing: stopped at the deadline.
+        assert!(started.elapsed() < OWN_WAIT);
+        // Never done printing: stopped at the deadline, long before it ends.
+        let started = Instant::now();
         let out = run_own(
             "printf partial; exec sleep 30",
             b"",
@@ -633,7 +635,7 @@ mod tests {
             Duration::from_millis(300),
         );
         assert_eq!(out, b"");
-        assert!(started.elapsed() < Duration::from_secs(4));
+        assert!(started.elapsed() < OWN_WAIT);
     }
 
     #[test]
@@ -651,7 +653,7 @@ mod tests {
             .trim()
             .parse()
             .unwrap();
-        let gone = (0..100).any(|_| {
+        let gone = (0..1500).any(|_| {
             thread::sleep(Duration::from_millis(20));
             !crate::platform::memory::alive(pid)
         });

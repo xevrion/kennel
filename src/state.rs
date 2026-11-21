@@ -523,13 +523,27 @@ pub fn lock(dir: &Path) -> io::Result<Option<Lock>> {
 // at it (held) for an instant, and a status bar runs those every few
 // seconds.
 pub fn lock_at_start(dir: &Path) -> io::Result<Option<Lock>> {
-    for _ in 0..5 {
+    let mut waits = 0;
+    lock_retrying(dir, || {
+        waits += 1;
+        if waits > 5 {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        true
+    })
+}
+
+// The lock, tried again for as long as `again` waits and says to.
+fn lock_retrying(dir: &Path, mut again: impl FnMut() -> bool) -> io::Result<Option<Lock>> {
+    loop {
         if let Some(lock) = lock(dir)? {
             return Ok(Some(lock));
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        if !again() {
+            return Ok(None);
+        }
     }
-    lock(dir)
 }
 
 // Whether a kennel holds the lock, found without taking it: a shared lock
@@ -1571,7 +1585,26 @@ mod tests {
         assert!(first.is_some());
         assert!(lock(tmp.path()).unwrap().is_none());
         drop(first);
-        assert!(lock(tmp.path()).unwrap().is_some());
+        let _again = soon(|| lock(tmp.path()).unwrap());
+    }
+
+    // A lock let go is free once no process holds a copy of it. A child
+    // another test starts holds a copy of every open file from its fork
+    // until its program starts, which a busy machine can make take a long
+    // while, so the tests wait for the lock to come free rather than expect
+    // it at once. One that never does fails the test.
+    fn soon<T>(mut get: impl FnMut() -> Option<T>) -> T {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            if let Some(got) = get() {
+                return got;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "the lock never came free"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     #[test]
@@ -1579,15 +1612,19 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
         drop(lock(&dir).unwrap());
-        assert!(!held(&dir).unwrap());
-        // A probe that holds the lock for a moment as kennel starts.
-        let probe = lock(&dir).unwrap().unwrap();
-        let let_go = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(15));
-            drop(probe);
-        });
-        let started = lock_at_start(&dir).unwrap();
-        let_go.join().unwrap();
+        soon(|| (!held(&dir).unwrap()).then_some(()));
+        // A probe that holds the lock as kennel starts, and lets go while
+        // kennel waits to try again.
+        let mut probe = Some(soon(|| lock(&dir).unwrap()));
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let started = lock_retrying(&dir, || {
+            if probe.take().is_none() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            std::time::Instant::now() < until
+        })
+        .unwrap();
+        assert!(probe.is_none(), "the first try found the lock free");
         assert!(started.is_some());
         assert!(held(&dir).unwrap());
         // Held by another kennel for good, it still says so.

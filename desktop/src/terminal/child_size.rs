@@ -290,12 +290,37 @@ mod tests {
 
     // A stand-in agent in a real terminal that writes the size it has, as
     // `stty size` gives it ("rows cols"), for every SIGWINCH it gets. `wait`
-    // returns as soon as a trapped signal comes, so signals a frame apart are
-    // each counted.
+    // returns as soon as a trapped signal comes. Signals that come while it
+    // is still writing the last one merge, which a busy machine makes
+    // likely, so each size told is waited for until it is heard: every
+    // signal is then counted, however slow the machine.
     struct Counter {
         pty: Pty,
         log: std::path::PathBuf,
+        told: Cell<usize>,
         _tmp: tempfile::TempDir,
+    }
+
+    impl Hears for Counter {
+        fn resize(&self, size: GridSize) {
+            self.pty.resize(size);
+            self.told.set(self.told.get() + 1);
+            let landed = until(|| self.lines().len() >= self.told.get());
+            assert!(landed, "the program never heard {size:?}");
+        }
+    }
+
+    // Whether `done` comes true, looking often. The bound is only for a test
+    // that fails: one that passes stops looking at once.
+    fn until(done: impl Fn() -> bool) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(30) {
+            if done() {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        false
     }
 
     impl Counter {
@@ -324,26 +349,28 @@ while :; do sleep 1 & wait $!; done
                 ],
             };
             let (pty, _events) = Pty::spawn(&launch, size).unwrap();
-            let started = (0..250).any(|_| {
-                thread::sleep(Duration::from_millis(20));
-                ready.exists()
-            });
-            assert!(started, "the stand-in agent never started");
+            assert!(until(|| ready.exists()), "the stand-in agent never started");
             Counter {
                 pty,
                 log,
+                told: Cell::new(0),
                 _tmp: tmp,
             }
         }
 
-        // The sizes it heard, once any signal still on its way has landed.
-        fn heard(&self) -> Vec<String> {
-            thread::sleep(Duration::from_millis(300));
+        fn lines(&self) -> Vec<String> {
             fs::read_to_string(&self.log)
                 .unwrap_or_default()
                 .lines()
                 .map(str::to_owned)
                 .collect()
+        }
+
+        // The sizes it heard. Each one told has landed already; the moment
+        // waited here is for a signal nobody sent, which would be a bug.
+        fn heard(&self) -> Vec<String> {
+            thread::sleep(Duration::from_millis(300));
+            self.lines()
         }
     }
 
@@ -359,16 +386,16 @@ while :; do sleep 1 & wait $!; done
         let start = grid(80, 24);
         let counter = Counter::start(start);
         let mut child = ChildSize::new(start);
-        child.changed(&counter.pty, start, Instant::now());
+        child.changed(&counter, start, Instant::now());
         let began = Instant::now();
         let mut wake: Option<Instant> = None;
         for size in sixty_frames() {
             if wake.is_some_and(|at| Instant::now() >= at) {
                 wake = child
-                    .wake(&counter.pty, Instant::now())
+                    .wake(&counter, Instant::now())
                     .map(|left| Instant::now() + left);
             }
-            if let Some(left) = child.changed(&counter.pty, size, Instant::now()) {
+            if let Some(left) = child.changed(&counter, size, Instant::now()) {
                 wake = Some(Instant::now() + left);
             }
             thread::sleep(Duration::from_millis(16));
@@ -376,35 +403,41 @@ while :; do sleep 1 & wait $!; done
         while let Some(at) = wake {
             thread::sleep(at.saturating_duration_since(Instant::now()));
             wake = child
-                .wake(&counter.pty, Instant::now())
+                .wake(&counter, Instant::now())
                 .map(|left| Instant::now() + left);
         }
         let took = began.elapsed();
         let heard = counter.heard();
         // The first size at once, then at most one a GAP. A slow machine
         // stretches the drag and so hears more sizes, which is why the
-        // bound follows the time the drag really took.
+        // bound follows the time the drag really took, and every size told
+        // was heard on its own.
         let most = (took.as_millis() / GAP.as_millis()) as usize + 1;
         assert!(
             (3..=most).contains(&heard.len()),
             "heard {heard:?} in {took:?}"
         );
+        assert_eq!(heard.len(), counter.told.get());
         assert_eq!(heard.last().map(String::as_str), Some("34 140"));
     }
 
     // The same drag sent straight to the terminal, a frame apart, as kennel
-    // did before: the counter above would have caught a storm. Signals that
-    // land together on a busy machine merge, so this asks only for more
-    // than the drag above may give.
+    // did before: the counter above would have caught a storm, every one of
+    // the sixty sizes.
     #[test]
     fn telling_the_program_every_frame_is_a_storm_the_counter_sees() {
         let counter = Counter::start(grid(80, 24));
-        for size in sixty_frames() {
-            counter.pty.resize(size);
+        let frames = sixty_frames();
+        for size in &frames {
+            counter.resize(*size);
             thread::sleep(Duration::from_millis(16));
         }
-        let heard = counter.heard().len();
-        assert!(heard > 13, "heard only {heard}");
+        let heard = counter.heard();
+        let sent: Vec<String> = frames
+            .iter()
+            .map(|size| format!("{} {}", size.rows, size.cols))
+            .collect();
+        assert_eq!(heard, sent);
     }
 
     // A tab switched away from mid-drag and back before the gap is over:
@@ -418,13 +451,13 @@ while :; do sleep 1 & wait $!; done
         let counter = Counter::start(start);
         let mut child = ChildSize::new(start);
         let now = Instant::now();
-        child.changed(&counter.pty, start, now);
-        child.changed(&counter.pty, grid(100, 24), now);
-        // Lets that signal land on its own; ChildSize's clock stays at `now`.
+        child.changed(&counter, start, now);
+        child.changed(&counter, grid(100, 24), now);
+        // That signal landed on its own; ChildSize's clock stays at `now`.
         assert_eq!(counter.heard(), vec!["24 100"]);
         child.shown();
         let soon = now + Duration::from_millis(10);
-        assert_eq!(child.changed(&counter.pty, grid(120, 30), soon), None);
+        assert_eq!(child.changed(&counter, grid(120, 30), soon), None);
         assert_eq!(counter.heard(), vec!["24 100", "30 120"]);
     }
 }
