@@ -34,6 +34,8 @@ gpui_kit::actions!(
 
 // A Mac dialog's default button is the last one, at the right.
 pub const PRIMARY_FIRST: bool = false;
+// A line of a menu, as tight as the system's own context menus.
+pub const MENU_LINE: f32 = 24.;
 // The Dock icon's menu (ui/dock_menu.rs).
 pub const DOCK_MENU: bool = true;
 // The traffic lights' left edge, and their top in a 40 px header: AppKit's

@@ -15,7 +15,7 @@ use super::controls::{icon, key_text, popover_surface};
 use super::forms::EnvFor;
 use super::prompts::SENDS;
 use super::style::px;
-use super::style::{H_MENU_ITEM, ICON, ICON_SM, R_SM, S4, S8, Type, TypeExt, hairline};
+use super::style::{H_MENU_LINE, ICON, ICON_SM, R_XS, S4, S8, Type, TypeExt, hairline};
 use super::tab_row::Renaming;
 use super::theme::{self, Tokens};
 use super::toasts::{Act, Note};
@@ -159,14 +159,15 @@ enum Item {
 
 // Past this many folders to move a tab to, they go in a submenu.
 const INLINE_FOLDERS: usize = 3;
-// The narrowest a menu is drawn, and a submenu.
-const MENU_WIDTH: f32 = 220.;
-const SUB_WIDTH: f32 = 180.;
+// The narrowest a menu is drawn, and a submenu, which holds shorter lines
+// (folder names, durations, accounts).
+const MENU_WIDTH: f32 = 224.;
+const SUB_WIDTH: f32 = 176.;
 // The widest they grow to fit their lines, which cut off past it: an
 // earlier session's title and age would otherwise run the submenu off the
 // window (see sub_side).
-const MENU_MAX: f32 = 320.;
-const SUB_MAX: f32 = 360.;
+const MENU_MAX: f32 = 480.;
+const SUB_MAX: f32 = 480.;
 // The narrowest a submenu is squeezed to where neither side has room, so
 // it still reads, even if it then crosses the window's edge.
 const SUB_MIN: f32 = 120.;
@@ -1305,7 +1306,7 @@ fn lines_height(lines: &[Line]) -> f32 {
         .iter()
         .map(|l| {
             if l.item.is_some() {
-                H_MENU_ITEM
+                H_MENU_LINE
             } else {
                 SEPARATOR
             }
@@ -2298,21 +2299,22 @@ fn draw_line(
             .bg(t.divider)
             .into_any_element();
     };
-    let (text, mark) = match (line.enabled, item.danger()) {
-        (false, _) => (t.text_disabled, t.text_disabled),
-        (true, true) => (t.danger_text, t.danger_text),
-        (true, false) => (t.text_primary, t.text_muted),
-    };
     // The highlighted line; "move to" or the brake stays lit while its
-    // submenu is open.
-    let lit = line.selected || opened == Some(index);
-    // Lit, and pressed: the pointer lights the line it is on, so a press
-    // deepens that fill. A danger line's soft red has no pressed token of
-    // its own; it deepens by about as much as the neutral fills do.
-    let (fill, pressed) = if item.danger() {
-        (t.danger_soft, t.danger.opacity(0.22))
+    // submenu is open. Lit, it is a solid accent fill, a danger line's solid
+    // red, with every word and mark on it in the color drawn on that fill,
+    // as a native menu's highlighted line is.
+    let lit = (line.selected || opened == Some(index)) && line.enabled;
+    let fill = if item.danger() { t.danger } else { t.accent };
+    let on_fill = if item.danger() {
+        t.danger_fg
     } else {
-        (t.selected, t.selected_hover)
+        t.accent_fg
+    };
+    let (text, mark, quiet) = match (line.enabled, item.danger(), lit) {
+        (false, ..) => (t.text_disabled, t.text_disabled, t.text_disabled),
+        (true, _, true) => (on_fill, on_fill, on_fill),
+        (true, true, false) => (t.danger_text, t.danger_text, t.text_muted),
+        (true, false, false) => (t.text_primary, t.text_muted, t.text_muted),
     };
     let keys = line.keys.as_str();
     let id = if sub { "sub-item" } else { "menu-item" };
@@ -2329,13 +2331,13 @@ fn draw_line(
         .flex_none()
         .items_center()
         .gap(px(S8))
-        .h(px(H_MENU_ITEM))
+        .h(px(H_MENU_LINE))
         .px(px(S8))
-        .rounded(px(R_SM))
-        .typ(Type::Body)
+        .rounded(px(R_XS))
+        .typ(Type::Small)
         .text_color(text)
-        .when(lit && line.enabled, |el| el.bg(fill))
-        .child(icon(item.icon(), ICON, if lit { text } else { mark }))
+        .when(lit, |el| el.bg(fill))
+        .child(icon(item.icon(), ICON, mark))
         .child(
             div()
                 .flex_1()
@@ -2345,16 +2347,11 @@ fn draw_line(
                 .child(line.label.clone()),
         )
         .when(!line.detail.is_empty(), |el| {
-            let color = if lit && line.enabled {
-                text
-            } else {
-                t.text_muted
-            };
             el.child(
                 div()
                     .flex_none()
                     .typ(Type::Small)
-                    .text_color(color)
+                    .text_color(quiet)
                     .child(line.detail.clone()),
             )
         })
@@ -2368,70 +2365,61 @@ fn draw_line(
             )
         })
         .when(!keys.is_empty() && line.why_off.is_empty(), |el| {
-            // On the lit line they take its own color, as the icon does:
-            // muted text loses too much on the highlight.
-            let color = match (line.enabled, lit) {
-                (false, _) => t.text_disabled,
-                (true, true) => text,
-                (true, false) => t.text_muted,
-            };
-            el.child(key_text(keys, color))
+            el.child(key_text(keys, quiet))
         })
         .when(item.opens_sub(), |el| {
-            el.child(icon("icons/chevron-right.svg", ICON_SM, t.text_muted))
+            el.child(icon("icons/chevron-right.svg", ICON_SM, quiet))
         });
     let Some(cx) = cx.filter(|_| line.enabled) else {
         return el.into_any_element();
     };
-    el.cursor_pointer()
-        .active(move |s| s.bg(pressed))
-        .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-            let Some(Overlay::Menu(menu)) = &mut this.overlay else {
-                return;
-            };
-            let before = (menu.selected, menu.sub_open, menu.sub_selected);
-            if !sub && item.opens_sub() {
-                menu.aim_from = Some(e.position);
-            } else if !sub && menu.sub_open && menu.heading_for_sub(e.position) {
-                // Crossing this line on the way to the submenu: it stays
-                // open unless the pointer rests here.
-                if menu.crossing != Some(index) {
-                    menu.crossing = Some(index);
-                    menu._rest = rest_on(index, cx);
-                }
-                return;
+    el.on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+        let Some(Overlay::Menu(menu)) = &mut this.overlay else {
+            return;
+        };
+        let before = (menu.selected, menu.sub_open, menu.sub_selected);
+        if !sub && item.opens_sub() {
+            menu.aim_from = Some(e.position);
+        } else if !sub && menu.sub_open && menu.heading_for_sub(e.position) {
+            // Crossing this line on the way to the submenu: it stays
+            // open unless the pointer rests here.
+            if menu.crossing != Some(index) {
+                menu.crossing = Some(index);
+                menu._rest = rest_on(index, cx);
             }
-            menu.stop_crossing();
-            if sub {
-                menu.sub_selected = Some(index);
-            } else {
-                // Pointing at "move to" opens its folders, and at the
-                // brake its choices; any other line closes them.
-                menu.selected = Some(index);
-                if item.opens_sub() && menu.sub_of != item {
-                    menu.sub_of = item;
-                    menu.sub_selected = None;
-                }
-                menu.sub_open = item.opens_sub();
-                if !menu.sub_open {
-                    menu.sub_selected = None;
-                }
+            return;
+        }
+        menu.stop_crossing();
+        if sub {
+            menu.sub_selected = Some(index);
+        } else {
+            // Pointing at "move to" opens its folders, and at the
+            // brake its choices; any other line closes them.
+            menu.selected = Some(index);
+            if item.opens_sub() && menu.sub_of != item {
+                menu.sub_of = item;
+                menu.sub_selected = None;
             }
-            if before != (menu.selected, menu.sub_open, menu.sub_selected) {
-                cx.notify();
+            menu.sub_open = item.opens_sub();
+            if !menu.sub_open {
+                menu.sub_selected = None;
             }
-        }))
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.menu_line_chosen(sub, index, window, cx);
-        }))
-        // Pressed on the row that opened the menu and let go here: GPUI
-        // calls that no click, since the press was elsewhere. A line that
-        // opens a submenu only opens it, as natively.
-        .when(!item.opens_sub(), |el| {
-            el.on_mouse_up(MouseButton::Left, cx.listener(released(sub, index)))
-                .on_mouse_up(MouseButton::Right, cx.listener(released(sub, index)))
-        })
-        .into_any_element()
+        }
+        if before != (menu.selected, menu.sub_open, menu.sub_selected) {
+            cx.notify();
+        }
+    }))
+    .on_click(cx.listener(move |this, _, window, cx| {
+        this.menu_line_chosen(sub, index, window, cx);
+    }))
+    // Pressed on the row that opened the menu and let go here: GPUI
+    // calls that no click, since the press was elsewhere. A line that
+    // opens a submenu only opens it, as natively.
+    .when(!item.opens_sub(), |el| {
+        el.on_mouse_up(MouseButton::Left, cx.listener(released(sub, index)))
+            .on_mouse_up(MouseButton::Right, cx.listener(released(sub, index)))
+    })
+    .into_any_element()
 }
 
 // A button let go over line `index`: it acts when that button's press
