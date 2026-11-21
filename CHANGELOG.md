@@ -805,6 +805,10 @@ The first release. Everything below is new.
   with no tabs while others have some shows the workspaces' icon, its name and how tabs get
   there, without the mark and what kennel found on this computer. The card offering the
   accounts found is raised like the recent sessions instead of outlined.
+- The getting started list and its tips sit on cards with 8 px corners. The list's keys are
+  quiet text at the end of each line, as a menu shows them, lit by a soft accent pill when
+  the mouse did what one does, and its header is 12 px medium, brightening under the pointer.
+  A tip's second line is one sentence with its key a step brighter, in place of a keycap.
 - Fewer status marks share the waiting color. In themes whose accent is the waiting color, like
   kennel's own, the ring on a row you jumped to is in the text color, and the dot for a turn
   you haven't seen is in the working color. A running tab's dot is gray instead of green, and a

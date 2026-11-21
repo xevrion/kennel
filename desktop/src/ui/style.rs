@@ -285,7 +285,8 @@ pub const PULSE: Duration = Duration::from_millis(700);
 pub const PULSES: u32 = 2;
 // The ring on a row you jumped to, fading once.
 pub const LOCATE: Duration = Duration::from_millis(900);
-// The first-run welcome, one chunk after another.
+// The getting started list's rows coming in, one after another, when it
+// goes on from the basics to the safety nets.
 pub const STAGGER: Duration = Duration::from_millis(60);
 // A program that has printed nothing this long after it opened is taken
 // to start in silence (a REPL with no banner, a script reading its input):

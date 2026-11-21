@@ -26,16 +26,15 @@ use kennel::state::TabSpec;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, button_sized, icon, icon_button, keycap, keycap_disabled, ringed, tooltip,
-    tooltip_delay,
+    Kind, Size, button_sized, icon, icon_button, key_text, ringed, tooltip, tooltip_delay,
 };
 use super::fx::{Presence, TabId};
 use super::marks::{self, Shape};
 use super::spring::Spring;
 use super::style::px;
 use super::style::{
-    CLOSE, DROP_TOAST, H_KEYCAP, ICON, ICON_SM, LOCATE, OPEN, R_MD, R_SM, R_XS, RISE_TOAST, S2, S4,
-    S6, S8, S10, S12, STAGGER, Type, TypeExt, design, stroke,
+    CLOSE, DROP_TOAST, H_ROW, ICON, ICON_SM, LOCATE, OPEN, R_CARD, R_SM, R_XS, RISE_TOAST, S2, S4,
+    S6, S8, S12, STAGGER, Type, TypeExt, design, stroke,
 };
 use super::theme::{self, Elevation, Tokens};
 use super::timeline::ICON as TIMELINE_ICON;
@@ -50,8 +49,8 @@ use crate::prefs::{ListState, Onboarding};
 // A tick pops in on a spring that overshoots a little, then settles.
 const TICK: f32 = 0.22;
 const TICK_DAMPING: f32 = 0.62;
-// The ring on a keycap after the mouse did what its key does, at most a
-// few times per item in a run.
+// The light behind an item's key after the mouse did what the key does, at
+// most a few times per item in a run.
 const ECHO: Duration = LOCATE;
 const ECHOES: u8 = 3;
 // A tab switch this soon after a click came from the click.
@@ -78,7 +77,12 @@ const BRAKE_SHARE: f64 = 20.;
 const SLEEP_TABS: usize = 3;
 
 // The list: its header and rows, its padding, and the room around it.
-const ROW: f32 = 28.;
+const ROW: f32 = H_ROW;
+// The empty circle of an item not done yet: as wide as the circle drawn in
+// the check icon that replaces it (10 of its 24 units across, at ICON).
+const CIRCLE: f32 = ICON * 20. / 24.;
+// The header's group, so its title lights with the row under the pointer.
+const HEADER: &str = "corner-header";
 // How far behind the row above each row comes in, as a share of the rows'
 // opening: STAGGER of OPEN's time.
 const ROW_BEHIND: f32 = STAGGER.as_secs_f32() / OPEN;
@@ -86,7 +90,7 @@ const PAD: f32 = S4;
 const MARGIN: f32 = S8;
 // A tip's text: its padding, the room the x keeps on the first line, and
 // average advances to tell how many lines a line of copy wraps to.
-const TIP_PAD_Y: f32 = S10;
+const TIP_PAD_Y: f32 = S12;
 const TIP_PAD_X: f32 = S12;
 const TIP_X: f32 = 24.;
 const BODY_ADVANCE: f32 = 6.5;
@@ -741,7 +745,7 @@ pub struct Guide {
     chapter: Option<Chapter>,
     turning: bool,
     swap: Spring,
-    // The rings on keycaps, and how many each item has had this run.
+    // The lights behind keys, and how many each item has had this run.
     echoes: HashMap<Lesson, Instant>,
     echoed: HashMap<Lesson, u8>,
     tip: Option<Shown>,
@@ -939,14 +943,15 @@ impl Workspace {
             width - ICON - S8 - TIP_X,
             BODY_ADVANCE,
         ) * Type::Body.metrics().1;
+        let small = Type::Small.metrics().1;
+        let room = width - ICON - S8;
         let second = match key {
             Some(key) if key.is_empty() => 0.,
             Some(key) => {
-                let cap = 10. + key.chars().count() as f32 * 6.6;
-                let room = width - ICON - S8 - cap - S6;
-                S4 + (lines(words.len(), room, SMALL_ADVANCE) * 16.).max(H_KEYCAP)
+                let chars = key.chars().count() + 1 + words.chars().count();
+                S4 + lines(chars, room, SMALL_ADVANCE) * small
             }
-            None => S4 + lines(words.len(), width - ICON - S8, SMALL_ADVANCE) * 16.,
+            None => S4 + lines(words.chars().count(), room, SMALL_ADVANCE) * small,
         };
         2. + 2. * TIP_PAD_Y + first + second + MARGIN
     }
@@ -1069,7 +1074,7 @@ impl Workspace {
         self.onboarding.ticks.insert(lesson, tick);
     }
 
-    // The mouse did what an unticked item's key does: its keycap rings.
+    // The mouse did what an unticked item's key does: its key lights up.
     fn echo(&mut self, lesson: Lesson, now: Instant) {
         let o = &self.prefs.onboarding;
         let g = &mut self.onboarding;
@@ -1563,8 +1568,8 @@ impl Workspace {
                 .child(icon("icons/check.svg", ICON, t.ok))
                 .child(
                     div()
-                        .typ(Type::Label)
-                        .text_color(t.text_secondary)
+                        .typ(Type::Control)
+                        .text_color(t.text_primary)
                         .child("All set"),
                 )
                 .into_any_element(),
@@ -1576,8 +1581,10 @@ impl Workspace {
         let rows = lessons.iter().copied().enumerate().map(|(i, lesson)| {
             let done = ticked(lesson);
             let slot = match (done, g.tick(lesson)) {
+                // As wide as the drawn circle of the check that takes its
+                // place, so ticking it off doesn't change its size.
                 (false, _) => div()
-                    .size(px(10.))
+                    .size(px(CIRCLE))
                     .rounded_full()
                     .border(stroke(1.5))
                     .border_color(t.text_muted)
@@ -1588,27 +1595,29 @@ impl Workspace {
                     .with_transformation(Transformation::scale(size(scale, scale)))
                     .into_any_element(),
             };
-            // The brake's row names the tab menu where its key would be.
+            // Its key at the right end, as quiet text the way a menu shows
+            // one; the brake's row names the tab menu where its key would
+            // be. Done, it dims with the words.
             let cap = match lesson.key() {
-                Some(key) if done => keycap_disabled(&key, t).into_any_element(),
-                Some(key) => keycap(&key, t).into_any_element(),
+                Some(key) => key_text(&key, if done { t.text_disabled } else { t.text_muted })
+                    .into_any_element(),
                 None => div()
                     .typ(Type::Small)
-                    .text_color(t.text_muted)
+                    .text_color(if done { t.text_disabled } else { t.text_muted })
                     .child("Tab menu")
                     .into_any_element(),
             };
-            let ring = g.echo(lesson, now).map(|alpha| {
-                let out = S2 + 1.5;
+            // The mouse did what the key does: a soft accent pill lights
+            // behind the key and fades.
+            let echo = g.echo(lesson, now).map(|alpha| {
                 div()
                     .absolute()
-                    .top(px(-out))
-                    .left(px(-out))
-                    .right(px(-out))
-                    .bottom(px(-out))
-                    .rounded(px(R_XS + out))
-                    .border(stroke(1.5))
-                    .border_color(t.accent.opacity(alpha))
+                    .top(px(-S2))
+                    .bottom(px(-S2))
+                    .left(px(-S6))
+                    .right(px(-S6))
+                    .rounded_full()
+                    .bg(t.accent_soft.opacity(alpha))
             });
             let hover = t.hover;
             let clicks = lesson.action().is_some();
@@ -1628,7 +1637,7 @@ impl Workspace {
                 .h(px(ROW))
                 .when(swap < 1., |el| el.opacity(row_fade(swap, i)))
                 .px(px(S8))
-                .rounded(px(R_SM))
+                .rounded(px(R_XS))
                 .tooltip(tooltip(lesson.about(), None))
                 .tooltip_show_delay(tooltip_delay())
                 .when(clicks, |el| {
@@ -1656,7 +1665,7 @@ impl Workspace {
                         .text_color(if done { t.text_muted } else { t.text_primary })
                         .child(lesson.label()),
                 )
-                .child(div().relative().flex_none().child(cap).children(ring))
+                .child(div().relative().flex_none().children(echo).child(cap))
         });
         let cut = g.fold.value > 0. || swap < 1.;
         let rows = div()
@@ -1680,7 +1689,7 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .p(px(PAD))
-                    .rounded(px(R_MD))
+                    .rounded(px(R_CARD))
                     .bg(t.raised)
                     .shadow(t.shadow(Elevation::Raised))
                     .child(header)
@@ -1709,23 +1718,28 @@ impl Workspace {
         .tooltip_show_delay(tooltip_delay())
         .on_click(cx.listener(|this, _, _, cx| this.hide_getting_started(true, cx)));
         let open = self.onboarding.fold.value < 0.5;
+        let lit = t.text_primary;
+        // Quiet at rest, its title lifting to the full text color under the
+        // pointer, like every section heading that folds.
         ringed(div().id("corner-header"), Role::Button, chapter.title(), t)
             .aria_expanded(open)
+            .group(HEADER)
             .flex()
             .items_center()
             .gap(px(S6))
             .h(px(ROW))
             .pl(px(S8))
-            // The x's face lines up with the keycaps below, inside its hit
+            // The x's face lines up with the keys below, inside its hit
             // area.
-            .pr(px(S6))
-            .rounded(px(R_SM))
+            .pr(px(S2))
+            .rounded(px(R_XS))
             .hover(move |s| s.bg(hover))
             .on_click(cx.listener(|this, _, _, cx| this.fold_getting_started(cx)))
             .child(
                 div()
-                    .typ(Type::Label)
+                    .typ(Type::Control)
                     .text_color(t.text_muted)
+                    .group_hover(HEADER, move |s| s.text_color(lit))
                     .child(chapter.title()),
             )
             .child(
@@ -1767,25 +1781,31 @@ impl Workspace {
         };
         let text =
             StyledText::new(line).with_highlights((!name.is_empty()).then_some((name, bold)));
-        let (key, words) = tip.kind.hint();
-        let indent = ICON + S8;
-        let words = div()
-            .flex_1()
-            .min_w_0()
-            .mt(px(1.))
-            .typ(Type::Small)
-            .text_color(t.text_muted)
-            .child(words);
-        // A key and what it does, like controls::hint, with room for the
-        // words to wrap in a narrow sidebar; words with no key to teach
-        // under the same indent; and with the key taken away by keys.json,
-        // nothing, so the tip is its first line alone.
-        let second = match key {
-            Some(key) if key.is_empty() => None,
-            Some(key) => Some(div().child(keycap(&key, t)).child(words)),
-            None => Some(div().child(words)),
+        // The key and what it does as one sentence that wraps in a narrow
+        // sidebar, the key a step brighter, as the words it is; words with
+        // no key to teach under the same indent; and with the key taken
+        // away by keys.json, nothing, so the tip is its first line alone.
+        let (second, key) = match tip.kind.hint() {
+            (Some(key), _) if key.is_empty() => (None, 0..0),
+            (Some(key), words) => (Some(format!("{key} {words}")), 0..key.len()),
+            (None, words) => (Some(words), 0..0),
         };
-        let second = second.map(|row| row.flex().items_start().gap(px(S6)).pl(px(indent)));
+        let lit = HighlightStyle {
+            color: Some(t.text_secondary),
+            font_weight: Some(FontWeight::MEDIUM),
+            ..Default::default()
+        };
+        let second = second.map(|line| {
+            div()
+                .pl(px(ICON + S8))
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child(
+                    StyledText::new(line).with_highlights((!key.is_empty()).then_some((key, lit))),
+                )
+        });
+        // The glyph centers on the first line.
+        let glyph_top = (Type::Body.metrics().1 - ICON) / 2.;
         div()
             .relative()
             .flex_none()
@@ -1801,7 +1821,7 @@ impl Workspace {
                     .gap(px(S4))
                     .py(px(TIP_PAD_Y))
                     .px(px(TIP_PAD_X))
-                    .rounded(px(R_MD))
+                    .rounded(px(R_CARD))
                     .bg(t.raised)
                     .shadow(t.shadow(Elevation::Raised))
                     .child(
@@ -1810,7 +1830,6 @@ impl Workspace {
                             .items_start()
                             .gap(px(S8))
                             .pr(px(TIP_X))
-                            // The glyph centers on the first line.
                             .child(
                                 div()
                                     .flex()
@@ -1818,7 +1837,7 @@ impl Workspace {
                                     .items_center()
                                     .justify_center()
                                     .size(px(ICON))
-                                    .mt(px(S2))
+                                    .mt(px(glyph_top))
                                     .child(glyph),
                             )
                             .child(
