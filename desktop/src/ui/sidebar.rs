@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    TOOLTIP_DELAY, action_tooltip, ghost_sm, icon, icon_button, icon_button_tinted, keycap,
+    TOOLTIP_DELAY, action_tooltip, ghost_sm, icon, icon_button, icon_button_tinted,
     last_key_tooltip, ringed,
 };
 use super::elsewhere;
@@ -18,16 +18,15 @@ use super::motion::{self, CLOSE, Enter, OPEN};
 use super::pane::{window_buttons, window_buttons_width};
 use super::style::px;
 use super::style::{
-    H_FOLDER_ROW, H_PANE_HEADER, H_TAB_ROW, ICON, ICON_SM, R_SM, S2, S4, S6, S8, S12, Type,
-    TypeExt, design, hairline,
+    H_FOLDER_ROW, H_PANE_HEADER, H_TAB_ROW, H_TAB_ROW_ONE, ICON, ICON_SM, R_SM, S2, S4, S6, S8,
+    S10, S12, Type, TypeExt, design, hairline,
 };
-use super::tab_row::Renaming;
+use super::tab_row::{Renaming, status_slot};
 use super::theme::{self, Elevation, MONO_12, Tokens, UI_12};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{LIST, Quit};
 use crate::app::{AccountChange, Confirm, Tab};
 use crate::assets;
-use crate::keys;
 use kennel::folders::{self, FolderAt, Group, Slot, Top};
 
 // The sidebar's widths, like every size here, are design pixels: px() puts
@@ -35,12 +34,18 @@ use kennel::folders::{self, FolderAt, Group, Slot, Top};
 pub const DEFAULT_WIDTH: f32 = 264.;
 const MIN_WIDTH: f32 = 200.;
 const MAX_WIDTH: f32 = 420.;
-pub const ROW: f32 = H_TAB_ROW;
 pub const FOLDER_ROW: f32 = H_FOLDER_ROW;
-pub const ROW_GAP: f32 = S4;
+pub const ROW_GAP: f32 = S2;
 // Added to the gap where a new group starts, which indent alone does not
-// make clear at a glance.
-const GROUP_GAP: f32 = S8;
+// make clear at a glance: 12 px between groups in all.
+pub const GROUP_GAP: f32 = S10;
+
+// A tab's row: one line, or two while Settings › Tabs asks for its folder,
+// branch and the rest under the name (Prefs::two_line_rows).
+pub fn row_height(two_lines: bool) -> f32 {
+    if two_lines { H_TAB_ROW } else { H_TAB_ROW_ONE }
+}
+
 pub const LIST_PAD: f32 = S4;
 // The list's left padding, and how much further in a folder's tabs sit.
 pub const LIST_LEFT: f32 = S8;
@@ -59,14 +64,10 @@ const ASLEEP: f32 = 24.;
 // The footer's one row: the jump field and three icon buttons (four without
 // a tray), 8 px padding. Toasts sit just above it.
 pub const FOOTER: f32 = 44.;
-// The jump field says "jump to a tab" from the first width on and just
-// "jump" under it, so its keys still fit at the default width (with 5 px
-// to spare). Under that there is no room for the keys either, and they
-// move to its tooltip so the words never get cut. The quit button takes
-// QUIT_ROOM from these; the field then drops its word before its keys, so
-// the default width still shows them.
-const JUMP_WORDS_FROM: f32 = 310.;
-const JUMP_KEYS_FROM: f32 = DEFAULT_WIDTH;
+// The jump field says "jump to a tab" from this width on and just "jump"
+// under it, so its words never get cut; its key is in its tooltip, as
+// every button's is. The quit button takes QUIT_ROOM from it.
+const JUMP_WORDS_FROM: f32 = 230.;
 // The quit button's hit area, which the footer adds without a tray.
 const QUIT_ROOM: f32 = 28.;
 // About how wide "kennel" is in the header's type. Window buttons kennel
@@ -117,8 +118,9 @@ fn start_room(lights: f32, buttons: usize) -> f32 {
     lights.max(0.) + buttons
 }
 
-// The count's pill with `digits` digits in the mono type, 2 px after what
-// is before it; none when there is no count.
+// The count's pill with `digits` digits, 2 px after what is before it,
+// counted at the mono's advance, a little wider than the sans figures;
+// none when there is no count.
 fn count_room(digits: usize) -> f32 {
     if digits == 0 {
         return 0.;
@@ -295,6 +297,9 @@ pub struct SidebarState {
     // Where the list was painted last, while the sidebar shows: a tab or
     // pane held over it is over the sidebar, not the panes.
     pub list: Rc<Cell<Option<Bounds<Pixels>>>>,
+    // Whether the drag going on is the divider's, which draws its line in
+    // the accent; it is let go when no drag goes on.
+    pub resizing: bool,
 }
 
 impl SidebarState {
@@ -311,6 +316,7 @@ impl SidebarState {
             spring: None,
             sprung: Vec::new(),
             list: Rc::default(),
+            resizing: false,
         }
     }
 
@@ -397,7 +403,7 @@ impl SidebarState {
     }
 
     fn scroll_page(&self, down: bool) {
-        let page = (self.scroll.bounds().size.height - px(CUE * 2.)).max(px(ROW));
+        let page = (self.scroll.bounds().size.height - px(CUE * 2.)).max(px(H_TAB_ROW));
         let mut offset = self.scroll.offset();
         offset.y = if down {
             (offset.y - page).max(-self.scroll.max_offset().y)
@@ -414,6 +420,10 @@ fn overlaps(span: (Pixels, Pixels), view: (Pixels, Pixels)) -> bool {
 }
 
 impl Workspace {
+    pub(super) fn row_height(&self) -> f32 {
+        row_height(self.prefs.two_line_rows)
+    }
+
     // Whether a spinning mark is in the visible part of the sidebar: a
     // tab's row, or a folded folder's header standing for its tabs. Before
     // the list is laid out, any of the workspace's tabs counts.
@@ -486,7 +496,7 @@ impl Workspace {
             .map(|row| {
                 let height = match row {
                     Row::Folder(_) => px(FOLDER_ROW),
-                    Row::Tab(_) => px(ROW),
+                    Row::Tab(_) => px(self.row_height()),
                 };
                 // A group starts with more room above it: a folder's header
                 // after any tab, the tabs in no folder after any folder,
@@ -630,7 +640,10 @@ impl Workspace {
         let drag = self.sidebar.drag.as_ref()?;
         let y = drag.held()?;
         match &drag.what {
-            Dragged::Tab(_) => self.tab_drop(&drag.tabs, y - drag.grab + px(ROW / 2.), rows),
+            Dragged::Tab(_) => {
+                let middle = y - drag.grab + px(self.row_height() / 2.);
+                self.tab_drop(&drag.tabs, middle, rows)
+            }
             Dragged::Folder(id) => self.folder_drop(id, y - drag.grab + px(FOLDER_ROW / 2.), rows),
         }
     }
@@ -1007,14 +1020,13 @@ impl Workspace {
                                 this.open_usage(window, cx);
                             }
                         }))
-                        // The mono digits and the word share a baseline,
-                        // though their faces sit differently in the line.
+                        // In the interface's own figures, like the word.
                         .child(
                             div()
                                 .flex()
-                                .items_baseline()
+                                .items_center()
                                 .gap(px(S4))
-                                .child(div().typ(Type::Mono).child(awake.to_string()))
+                                .child(awake.to_string())
                                 .when(fit.word, |el| el.child("awake")),
                         ),
                 )
@@ -1265,7 +1277,7 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Stateful<Div> {
-        let (hover, pressed) = (t.hover, t.pressed);
+        let hover = t.hover;
         ringed(div().id("asleep"), Role::Button, "Show sleeping tabs", t)
             .absolute()
             .left(px(LIST_LEFT))
@@ -1279,9 +1291,7 @@ impl Workspace {
             .rounded(px(R_SM))
             .typ(Type::Small)
             .text_color(t.text_muted)
-            .cursor_pointer()
             .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
             .when(self.motion.asleep.value < 1., |el| {
                 el.opacity(self.motion.asleep.value)
             })
@@ -1292,7 +1302,7 @@ impl Workspace {
                     this.set_hide_asleep(false, false, cx);
                 }
             }))
-            .child(marks::status(Shape::Sleeping, t))
+            .child(status_slot(marks::status(Shape::Sleeping, t)))
             .child(format!("{count} asleep"))
     }
 
@@ -1396,21 +1406,13 @@ impl Workspace {
     // One row: a field that jumps to a tab (the switcher), then sessions,
     // settings and the keys. New tab lives in the header.
     fn render_sidebar_footer(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
-        let (hover, pressed, edge) = (t.hover, t.pressed, t.border);
+        let (hover, edge) = (t.hover, t.border);
         // With no tray to quit from, quitting gets a button here too, and
         // the jump field gives up the room for it.
         let quit = (!self.tray).then(|| quit_button(t, cx));
         let width = self.sidebar.width - if quit.is_some() { QUIT_ROOM } else { 0. };
-        let jump_key = keys::key("quick-switch");
-        // With the quit button in, the field gives up its word before its
-        // keys, so the default width still shows the jump key.
-        let keys_alone =
-            quit.is_some() && self.sidebar.width >= JUMP_KEYS_FROM && !jump_key.is_empty();
-        let with_keys = (width >= JUMP_KEYS_FROM && !jump_key.is_empty()) || keys_alone;
         let label = if width >= JUMP_WORDS_FROM {
             "Jump to a tab"
-        } else if width < JUMP_KEYS_FROM && keys_alone {
-            ""
         } else {
             "Jump"
         };
@@ -1428,14 +1430,9 @@ impl Workspace {
             .bg(t.text_primary.opacity(0.04))
             .border_1()
             .border_color(t.divider)
-            .cursor_pointer()
             .hover(move |s| s.bg(hover).border_color(edge))
-            .active(move |s| s.bg(pressed))
-            // Only while the field cannot say it all itself.
-            .when(!with_keys || label.is_empty(), |el| {
-                el.tooltip(action_tooltip("Jump to a tab", "quick-switch"))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
-            })
+            .tooltip(action_tooltip("Jump to a tab", "quick-switch"))
+            .tooltip_show_delay(TOOLTIP_DELAY)
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.overlay.is_none() {
                     this.open_switcher(window, cx);
@@ -1450,8 +1447,7 @@ impl Workspace {
                     .typ(Type::Small)
                     .text_color(t.text_muted)
                     .child(label),
-            )
-            .when(with_keys, |el| el.child(keycap(&jump_key, t)));
+            );
         // The mouse's way to every session: the library, where a click
         // shows what one did before it opens.
         let sessions = icon_button("footer-sessions", assets::HISTORY, "Your sessions", t)
@@ -1498,14 +1494,18 @@ impl Workspace {
             )
     }
 
+    // The edge between the sidebar and the panes. The two planes already
+    // part there, so its line shows only under the pointer, strong, and in
+    // the accent while it is dragged.
     fn render_divider(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
         let strong = t.border_strong;
+        let dragging = cx.has_active_drag() && self.sidebar.resizing;
         div()
             .relative()
             .flex_none()
             .w(hairline())
             .h_full()
-            .bg(t.divider)
+            .bg(if dragging { t.accent } else { t.bg_chrome })
             .group("divider")
             .child(
                 div()
@@ -1597,7 +1597,7 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
         IconName::ChevronUp
     };
     // Opaque, so the rows it covers never show through its fills.
-    let (hover, pressed) = (t.bg_chrome.blend(t.hover), t.bg_chrome.blend(t.pressed));
+    let hover = t.bg_chrome.blend(t.hover);
     div()
         .id(if down { "more-below" } else { "more-above" })
         .absolute()
@@ -1614,9 +1614,7 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
         .bg(t.bg_chrome)
         .typ(Type::Small)
         .text_color(t.text_muted)
-        .cursor_pointer()
         .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
         .child(icon(chevron.path(), ICON_SM, t.text_muted))
         .child(format!("{count} more"))
         .on_click(cx.listener(move |this, _, _, cx| {
@@ -1632,6 +1630,15 @@ mod tests {
         DEFAULT_WIDTH, HEADER_BUTTON, HeaderFit, HeaderRoom, LIGHTS_SHRINK, MAX_WIDTH, MIN_WIDTH,
         S6, count_room, header_fit, overlaps, px, start_room, word_room,
     };
+
+    // A tab's row is one line unless the setting asks for two, and the
+    // gaps add up to 12 px between groups.
+    #[test]
+    fn rows_are_one_line_unless_asked_for_two() {
+        assert_eq!(super::row_height(false), 32.);
+        assert_eq!(super::row_height(true), 48.);
+        assert_eq!(super::ROW_GAP + super::GROUP_GAP, 12.);
+    }
 
     #[test]
     fn a_row_is_built_only_when_it_reaches_into_view() {

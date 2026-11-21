@@ -10,7 +10,7 @@ use kennel::paths::tilde;
 use kennel::term::Activity;
 
 use super::controls::{
-    Named, Tone, accent_bar, action_hint, badge, empty_state, hint, icon, keycap, quoted, start,
+    Named, Tone, action_hint, badge, empty_state, hint, icon, keycap, lift, quoted, start,
 };
 use super::marks::{self, Shape};
 use super::overlay::{
@@ -485,10 +485,7 @@ impl Workspace {
                 .h(px(ROW))
                 .px(px(INSET_X))
                 .rounded(px(R_SM))
-                .cursor_pointer()
-                .when(look.selected, |el| {
-                    el.bg(t.selected).child(accent_bar(ROW, t))
-                })
+                .when(look.selected, |el| lift(el, t))
                 .child(
                     div()
                         .flex()

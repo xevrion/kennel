@@ -720,14 +720,26 @@ The first release. Everything below is new.
   border any more: a one-pixel ring of light round their edge and short layered shadows lift
   them off the window, as they do on cards and the pane preview while you drag a tab, in every
   theme.
+- A tab's row in the sidebar is one line, 32 px tall, with how long it has waited or worked
+  and the marks that need you soon at its end. Settings › Tabs › "Show a second line on tab
+  rows" brings back its branch, folder, note, memory and the rest under the name. The open
+  tab's row, and the chosen line of every list, palette and the settings' sections, is lifted
+  out of its list by a ring of light and a shade along its foot instead of a bar beside it.
+  Rows in palettes and sheets are 28 px with 12 px text, headings over them 24 px in 12 px
+  medium, and sidebar rows sit 2 px apart with 12 px between groups. The pointer stays an
+  arrow over rows and a press no longer darkens them; on the sidebar a row under the pointer
+  shows its buttons, and brightens its second line, instead of filling. The jump field in the
+  sidebar's foot names its key in its tooltip, and the line between the sidebar and the panes
+  shows only under the pointer, and in the accent while you drag it. In Tokyo Night Day,
+  Everforest Light and Solarized Light the text is a little darker, so the open tab's name
+  reads on its row.
 - Fewer status marks share the waiting color. In themes whose accent is the waiting color,
-  like kennel's own, the bar beside the open row and the ring on a row you jumped to are in the
-  text color, and the dot for a turn you haven't seen is in the working color. A running tab's
+  like kennel's own, the ring on a row you jumped to is in the text color, and the dot for a turn you haven't seen is in the working color. A running tab's
   dot is gray instead of green, and a live session in the picker and the library says "Live"
   in gray. Buttons, switches, checkboxes, focus rings and selections still use the theme's
   accent.
-- Gruvbox Light's accent is Gruvbox's dark blue in place of its orange, so buttons, the bar
-  beside the open row, selections and the working spinner stand out on its cream background
+- Gruvbox Light's accent is Gruvbox's dark blue in place of its orange, so buttons,
+  selections and the working spinner stand out on its cream background
   and no longer look like the amber of a tab waiting on you.
 - The working spinner is twelve spokes that fade behind the leading one and step round like
   the system's own, in place of an arc that seemed to stutter. It redraws as often as before.
@@ -781,11 +793,11 @@ The first release. Everything below is new.
 - On a Mac, and wherever kennel draws the title bar, a click on a tab's "Queued" or
   "Continue at" mark in its header no longer starts dragging the window instead.
 - The open tab's name keeps its weight, so it no longer shifts as you move between tabs, and
-  its sleep and close buttons show only under the pointer, over the end of its name, like
-  every other row's. The picked section in settings keeps its weight too. Everything on a
+  its sleep and close buttons show only under the pointer, in the room the end of its row
+  keeps for them, like every other row's. The picked section in settings keeps its weight too. Everything on a
   row's second line is one size, so it lines up along one baseline, and how long a tab has
-  waited on you is an amber pill. While another app is in front, the bar beside the open row
-  and the edge of picked rows turn gray.
+  waited on you is an amber pill. While another app is in front, the edge of picked rows
+  turns gray.
 - The pane header's more menu hangs from its button, right edges lined up and just below it,
   wherever on the button you click. Menus from a right click still open at the pointer.
 - While another app is in front, the open tab's name in the pane header turns gray too.
@@ -1060,8 +1072,8 @@ The first release. Everything below is new.
   same height in the window, and settings, the library and who wrote this are the same
   height, so moving from one to another no longer shifts the top edge.
 - The library's sessions and a race's lanes, files and worktrees to remove light up under
-  the pointer as the picker's and undo's rows do, and a race's selected row has the bar
-  beside it that every other list draws.
+  the pointer as the picker's and undo's rows do, and a race's selected row is lifted out of
+  its list as every other list's is.
 - The small buttons in the sidebar's header, the recent sessions card and the library share
   one size and fill: the library's "Continued from" and "Continued in" links are as tall as
   the others, and its folder chip's edge firms under the pointer as every chip's does.

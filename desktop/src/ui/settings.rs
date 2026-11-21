@@ -11,9 +11,9 @@ use kennel::paths::tilde;
 use kennel::sets;
 
 use super::controls::{
-    Kind, Named, Size, Slide, TOOLTIP_DELAY, accent_bar, button_sized, chip, empty_state,
-    filter_field, focus_ring, focus_ring_at, hint, hint_button, icon, icon_button, quoted, row,
-    segment, segmented, sheet_header, step_button, switch, tooltip,
+    Kind, Named, Size, Slide, TOOLTIP_DELAY, button_sized, chip, empty_state, filter_field,
+    focus_ring, focus_ring_at, hint, hint_button, icon, icon_button, quoted, row, segment,
+    segmented, sheet_header, step_button, switch, tooltip,
 };
 use super::forms::prose;
 use super::fx::SlideKey;
@@ -198,6 +198,7 @@ enum Setting {
     PickUp,
     Elsewhere,
     RowChanges,
+    TwoLineRows,
     Undo,
     UndoCap,
     UndoExclude,
@@ -389,6 +390,13 @@ const ENTRIES: &[Entry] = &[
         label: "Show uncommitted changes on rows",
         description: "What a Claude or Codex tab's folder has left uncommitted, from Git",
         keywords: "changes uncommitted diff git dirty lines files added removed row sidebar",
+    },
+    Entry {
+        setting: Setting::TwoLineRows,
+        section: Section::Tabs,
+        label: "Show a second line on tab rows",
+        description: "Each tab's folder, branch, memory and note under its name. Off, rows take one line each",
+        keywords: "sidebar row rows line lines two second compact dense path branch folder memory note details",
     },
     Entry {
         setting: Setting::KeepScreens,
@@ -1276,6 +1284,7 @@ impl Workspace {
             "pick-up" => self.prefs.pick_up = !self.prefs.pick_up,
             "elsewhere" => return self.set_elsewhere(!self.prefs.elsewhere, cx),
             "changes" => return self.set_row_changes(!self.prefs.row_changes, cx),
+            "two-line-rows" => self.prefs.two_line_rows = !self.prefs.two_line_rows,
             "auto-continue" => {
                 self.prefs.auto_continue = !self.prefs.auto_continue;
                 if self.prefs.auto_continue {
@@ -1475,16 +1484,15 @@ impl Workspace {
             let selected = !empty && section == current;
             let found = present.contains(&section);
             // The picked section keeps its weight, like the sidebar's open
-            // row: its fill and bar say it, and the label doesn't shift.
+            // row: its lifted fill says it, and the label doesn't shift.
             row(("settings-nav", section as usize), selected, NAV_ROW, &t)
                 .px(px(S12))
-                .typ(Type::Body)
+                .typ(Type::Small)
                 .text_color(if found {
                     t.text_primary
                 } else {
                     t.text_disabled
                 })
-                .when(selected, |el| el.child(accent_bar(NAV_ROW, &t)))
                 .child(section.label())
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.settings_nav(section, window, cx)),
@@ -2248,6 +2256,10 @@ impl Workspace {
             Setting::RowChanges => {
                 let on = self.prefs.row_changes;
                 knob(self, "changes", on)
+            }
+            Setting::TwoLineRows => {
+                let on = self.prefs.two_line_rows;
+                knob(self, "two-line-rows", on)
             }
             Setting::Editor => self.editor_control(window, t, cx),
             Setting::Undo => {

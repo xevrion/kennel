@@ -13,23 +13,22 @@ use kennel::paths::tilde;
 use kennel::text::{columns, fit, short_path};
 
 use super::controls::{
-    TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, accent_bar, action_tooltip, badge, bare_input,
-    focus_glow, icon, icon_button, keycap, tooltip,
+    TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, bare_input, focus_glow, icon,
+    icon_button, keycap, tooltip,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
 use super::pins::{PIN_MARK, pin_mark};
 use super::selection::{self, Click};
 use super::sidebar::{
-    DragFolder, DragTab, Dragged, Drop, FOLDER_ROW, Ghost, LINE, LIST_LEFT, LIST_RIGHT, NEST, ROW,
+    DragFolder, DragTab, Dragged, Drop, FOLDER_ROW, Ghost, LINE, LIST_LEFT, LIST_RIGHT, NEST,
     ROW_X, RowDrag,
 };
 use super::style::px;
 use super::style::{
-    H_TAB_ROW, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type, TypeExt, stroke,
-    text_width,
+    ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, Type, TypeExt, stroke, text_width,
 };
-use super::theme::{self, Elevation, MONO_11, MONO_12, Tokens, UI_12, UI_13};
+use super::theme::{self, Elevation, MONO_11, MONO_12, Tokens, UI_12};
 use super::watch::{WATCH_MARK, watch_mark};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
@@ -38,14 +37,33 @@ use crate::assets::{GIT_BRANCH, USER};
 use crate::{platform, procs};
 
 // A row's right padding, and how far its second line sits in: past the
-// glyph and its gap, under the name.
+// status slot and its gap, under the name.
 pub(super) const PAD_RIGHT: f32 = 10.;
-pub(super) const LINE_2: f32 = marks::GLYPH + S8;
+pub(super) const LINE_2: f32 = STATUS_SLOT + S8;
+// The box a row's status glyph, a folder's chevron and the sleeping tabs'
+// ring sit centered in, so every first mark lines up down the list.
+pub(super) const STATUS_SLOT: f32 = 12.;
+
+// A mark centered in the status slot.
+pub(super) fn status_slot(mark: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(STATUS_SLOT))
+        .child(mark)
+}
 // Branches too usual to be worth a place on the row.
 const USUAL: [&str; 2] = ["main", "master"];
-// The strip a row's actions sit in: 24 px high, centered on the first line.
-const ACTIONS_TOP: f32 = 3.;
+// The strip a row's actions sit in, 4 px in from its right edge: 24 px
+// high and centered on the first line of a two-line row, the whole height
+// of a one-line one. ACTIONS_W is the room the end of the first line keeps
+// for them, so they swap in for what is there without covering the name.
+const ACTIONS_TOP: f32 = 4.;
 const ACTIONS_H: f32 = 24.;
+const ACTIONS_RIGHT: f32 = S4;
+const ACTIONS_W: f32 = 2. * 28. + ACTIONS_RIGHT - PAD_RIGHT;
 // The rename field: a 24 px frame with 5 px inside it.
 const RENAME_H: f32 = 24.;
 const RENAME_X: f32 = 5.;
@@ -168,7 +186,10 @@ impl Workspace {
             .as_ref()
             .is_some_and(|d| d.lifted(&Dragged::Tab(id)))
         {
-            return div().flex_none().h(px(ROW)).into_any_element();
+            return div()
+                .flex_none()
+                .h(px(self.row_height()))
+                .into_any_element();
         }
         let row = self.row_body(index, false, cx);
         let weak = cx.entity().downgrade();
@@ -265,7 +286,7 @@ impl Workspace {
             Dragged::Tab(_) if into => div()
                 .id("lifted-into")
                 .left(px(LIST_LEFT))
-                .h(px(ROW))
+                .h(px(self.row_height()))
                 .rounded(px(R_SM)),
             Dragged::Tab(id) => match self.kennel.index_of(*id) {
                 // The row keeps its own margin, so a folder's tab stays indented.
@@ -344,37 +365,32 @@ impl Workspace {
         let asleep = shape == Shape::Sleeping;
         let indent = NEST * self.kennel.tab_depth(index) as f32;
         let group: SharedString = format!("row-{id}").into();
-        // The active row is opaque: it is drawn over the rows it passes
-        // while it glides to a new place. A tab waiting on you gets a warm
-        // wash, unless it is the one you are on, kept below hover so it
-        // never reads as a second selection.
+        let two_lines = self.prefs.two_line_rows;
+        // The active row is lifted out of the list as controls::lift does,
+        // and opaque: it is drawn over the rows it passes while it glides to
+        // a new place. A tab waiting on you gets a warm wash, unless it is
+        // the one you are on, kept quiet so it never reads as a second
+        // selection.
         let wash = t.warn_wash;
         // A picked row is tinted and edged in the accent; the open one keeps
-        // its own fill and bar under the edge. The lifted copy is drawn as
+        // its own lifted fill under the edge. The lifted copy is drawn as
         // the row it was.
         let picked = !lifted && self.selection.contains(id);
-        // A press answers at once: the pressed fill, or on the active row
-        // its hover fill, which is already the strongest it has.
-        let (fill, hover, pressed) = if active {
-            let hover = t.bg_chrome.blend(t.selected_hover);
-            (t.bg_chrome.blend(t.selected), hover, hover)
+        // The pointer lights nothing on the sidebar's plane, as on a
+        // native sidebar: the row's actions come in, and a second line
+        // brightens.
+        let fill = if active {
+            t.bg_chrome.blend(t.selected)
         } else if picked {
-            let hover = t.bg_chrome.blend(t.picked_hover);
-            (t.bg_chrome.blend(t.picked), hover, hover)
+            t.bg_chrome.blend(t.picked)
         } else if shape == Shape::Waiting {
-            let fill = t.bg_chrome.blend(wash);
-            (fill, fill.blend(t.hover), fill.blend(t.pressed))
+            t.bg_chrome.blend(wash)
         } else if place.is_some() {
             // On screen in another pane: the hover's fill, quieter than the
             // row with the keys.
-            let fill = t.bg_chrome.blend(t.hover);
-            (fill, fill.blend(t.hover), fill.blend(t.pressed))
+            t.bg_chrome.blend(t.hover)
         } else {
-            (
-                t.bg_chrome,
-                t.bg_chrome.blend(t.hover),
-                t.bg_chrome.blend(t.pressed),
-            )
+            t.bg_chrome
         };
         let (text, muted) = if asleep {
             (t.asleep_text, t.asleep_muted)
@@ -410,6 +426,12 @@ impl Workspace {
             share.as_ref().map(|(m, _)| m),
         ];
         let memory_room = memory_room + marks.into_iter().flatten().map(room_of).sum::<Pixels>();
+        // What of those follows the name on a one-line row.
+        let one_line_room = [runaway.as_ref().map(|(m, ..)| m), prompt.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(room_of)
+            .sum::<Pixels>();
         let runaway = runaway.map(|(mark, tip, _)| {
             div()
                 .id(("row-runaway", id))
@@ -435,7 +457,8 @@ impl Workspace {
         let changes = self.changes.of(tab).and_then(|count| {
             let label = count.label()?;
             let free = row_room - memory_room - timer_room - room_of(&label);
-            let fits = (free / px(MONO_12)).floor() >= (MIN_PATH + BRANCH_EXTRA) as f32;
+            let fits =
+                two_lines && (free / px(MONO_12)).floor() >= (MIN_PATH + BRANCH_EXTRA) as f32;
             if !fits && !count.dirty() {
                 return None;
             }
@@ -481,7 +504,6 @@ impl Workspace {
                 .flex_none()
                 .items_center()
                 .gap(px(S4))
-                .cursor_pointer()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                     cx.stop_propagation();
@@ -531,12 +553,22 @@ impl Workspace {
         let digit = (!lifted).then(|| self.peek_digit(index)).flatten();
         // The field gets the whole line; the actions would cover its end.
         let actions = (!lifted && renaming.is_none() && !self.sidebar.peek)
-            .then(|| self.row_actions(tab, hover, group.clone(), &t, cx));
-        // The active row's actions show only while you point at it, like
-        // every row's, and fade in over the end of its first line the same
-        // way, so with the pointer elsewhere its name and provider mark get
-        // the whole line.
-        let name_room = row_room - px(22.);
+            .then(|| self.row_actions(tab, two_lines, group.clone(), &t, cx));
+        // The end of the first line: the provider mark, and on one line
+        // the timer and what needs you soon (a tab running away, a queued
+        // prompt or a limit stop, a dot for uncommitted changes); Settings ›
+        // Tabs brings back the second line with the rest. It keeps the room
+        // the actions take while you point at the row, the active one too,
+        // so they swap in for it and the name is never covered.
+        let trailing_room = match two_lines {
+            true => px(22.),
+            false => px(22.) + timer_room + changes_room + one_line_room,
+        };
+        let trailing_room = match actions {
+            Some(_) => trailing_room.max(px(ACTIONS_W)),
+            None => trailing_room,
+        };
+        let name_room = row_room - trailing_room;
         // The pin and the watch's eye, after the name, stay on every row.
         let pin = pin_mark(tab, muted);
         let eye = watch_mark(tab, muted);
@@ -569,7 +601,7 @@ impl Workspace {
             None => name_room,
         };
         let name = match renaming {
-            Some(input) => rename_input(input, Type::Body, name_weight(tab), &t),
+            Some(input) => rename_input(input, Type::Small, name_weight(tab), &t),
             None => name_label(tab, text, name_room, marked),
         };
         // Finished while you were elsewhere: the unseen pip takes the
@@ -581,22 +613,19 @@ impl Workspace {
         };
         let now = Instant::now();
         let halo = self.fx.halo(id, now);
-        let glyph = div()
+        let glyph = status_slot(marks::status_with(shape, halo, &t))
             .id(("row-status", id))
-            .flex_none()
-            // A bigger target than the 10 px glyph, without moving it.
+            // A bigger target than the glyph, without moving it.
             .p(px(S4))
             .m(px(-S4))
             .tooltip(tooltip(Shape::explain(tab), None))
-            .tooltip_show_delay(TOOLTIP_DELAY_STATUS)
-            .child(marks::status_with(shape, halo, &t));
+            .tooltip_show_delay(TOOLTIP_DELAY_STATUS);
         // While another app is in front the marks that say where you are
         // go gray, as a native list's selection does; the fills stay.
-        let front = self.front;
-        let (bar, picked_edge) = if front {
-            (t.marker, t.picked_edge)
+        let picked_edge = if self.front {
+            t.picked_edge
         } else {
-            (t.text_muted, t.border_strong)
+            t.border_strong
         };
         // Drawn over the row, so the content stays where it is.
         let edge = picked.then(|| {
@@ -616,7 +645,72 @@ impl Workspace {
                 .border(stroke(1.5))
                 .border_color(t.marker.opacity(alpha))
         });
-        div()
+        // What follows the name, invisible while the actions show.
+        let has_actions = actions.is_some();
+        let gap = |el: Div| el.flex_none().ml(px(S8));
+        let (extras, line_2) = if two_lines {
+            let line_2 = div()
+                .flex()
+                .items_center()
+                .h(px(Type::Mono.metrics().1))
+                .pl(px(LINE_2))
+                .typ(Type::Mono)
+                .text_color(muted)
+                .when(!asleep, |el| {
+                    el.group_hover(group.clone(), |s| s.text_color(t.text_secondary))
+                })
+                .whitespace_nowrap()
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .gap(px(BRANCH_GAP))
+                        .children(account)
+                        .children(branch)
+                        .children(path)
+                        .children(note),
+                )
+                .children(port.map(|(_, mark)| mark.ml(px(S8))))
+                .children(memory.map(|m| gap(div()).child(m)))
+                .children(changes)
+                .children(runaway)
+                .children(prompt.map(|m| gap(div()).child(m)))
+                .children(share.map(|(m, braked)| {
+                    gap(div())
+                        .when(braked, |el| el.text_color(t.warn_text))
+                        .child(m)
+                }))
+                .children(timer);
+            (None, Some(line_2))
+        } else {
+            let extras = div()
+                .flex()
+                .items_center()
+                .typ(Type::Mono)
+                .text_color(muted)
+                .whitespace_nowrap()
+                .children(runaway)
+                .children(prompt.map(|m| gap(div()).child(m)))
+                .children(changes)
+                .children(timer);
+            (Some(extras), None)
+        };
+        let trailing = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_end()
+            .gap(px(S8))
+            .when(has_actions, |el| {
+                el.min_w(px(ACTIONS_W))
+                    .group_hover(group.clone(), |s| s.invisible())
+            })
+            .children(extras)
+            .child(mark);
+        let height = self.row_height();
+        let row = div()
             .id(("row", id))
             .group(group.clone())
             .relative()
@@ -625,90 +719,43 @@ impl Workspace {
             .flex_none()
             .justify_center()
             .gap(px(S2))
-            .h(px(ROW))
+            .h(px(height))
             .ml(px(indent))
             .pl(px(ROW_X))
             .pr(px(PAD_RIGHT))
             .rounded(px(R_SM))
             .bg(fill)
-            // The lifted copy sets its own hover, and only one is allowed.
-            .when(!lifted, |el| {
-                el.hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
-            })
-            .when(active, |el| el.child(accent_bar(H_TAB_ROW, &t).bg(bar)))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(S8))
-                    .h(px(Type::Body.metrics().1))
+                    .h(px(Type::Small.metrics().1))
                     .child(glyph)
                     .child(name)
                     .children(name_marks)
                     .children(map)
-                    .child(mark),
+                    .child(trailing),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .h(px(Type::Mono.metrics().1))
-                    .pl(px(LINE_2))
-                    .typ(Type::Mono)
-                    .text_color(muted)
-                    .whitespace_nowrap()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .gap(px(BRANCH_GAP))
-                            .children(account)
-                            .children(branch)
-                            .children(path)
-                            .children(note),
-                    )
-                    .children(port.map(|(_, mark)| mark.ml(px(S8))))
-                    .children(memory.map(|m| div().flex_none().ml(px(S8)).child(m)))
-                    .children(changes)
-                    .children(runaway)
-                    .children(prompt.map(|m| div().flex_none().ml(px(S8)).child(m)))
-                    .children(share.map(|(m, braked)| {
-                        div()
-                            .flex_none()
-                            .ml(px(S8))
-                            .when(braked, |el| el.text_color(t.warn_text))
-                            .child(m)
-                    }))
-                    .children(timer),
-            )
+            .children(line_2)
             .children(actions)
             .children(note_field)
             .children(edge)
-            .children(located)
+            .children(located);
+        row.when(active, |el| el.shadow(t.shadow(Elevation::Inset)))
     }
 
-    // Sleep or wake, and close, over the right of the row while you point
-    // at it, the active one too. A fade from the row's hovered fill
-    // keeps the text under them from showing through.
+    // Sleep or wake, and close, at the right of the row while you point at
+    // it, the active one too, in the room the first line keeps for them.
     fn row_actions(
         &self,
         tab: &Tab,
-        hover: Hsla,
+        two_lines: bool,
         group: SharedString,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Div {
         let id = tab.id;
-        let fade = |color: Hsla| {
-            linear_gradient(
-                90.,
-                linear_color_stop(color.opacity(0.), 0.),
-                linear_color_stop(color, 0.3),
-            )
-        };
         // A row's own buttons are not tab stops, or tab would walk three
         // of them for every tab in the list: the keys that do the same act
         // on the open tab, and next-tab and the switcher get you to it.
@@ -740,15 +787,11 @@ impl Workspace {
         // second line always show.
         div()
             .absolute()
-            .top(px(ACTIONS_TOP))
-            .right_0()
-            .h(px(ACTIONS_H))
+            .right(px(ACTIONS_RIGHT))
+            .when(two_lines, |el| el.top(px(ACTIONS_TOP)).h(px(ACTIONS_H)))
+            .when(!two_lines, |el| el.top_0().bottom_0())
             .flex()
             .items_center()
-            .pr(px(S2))
-            .rounded(px(R_SM))
-            .pl(px(S20))
-            .bg(fade(hover))
             .invisible()
             .group_hover(group, |s| s.visible())
             .children(toggle)
@@ -833,16 +876,10 @@ impl Workspace {
             .unwrap_or(if collapsed { 0. } else { 1. });
         // The chevron sits in the glyph box, so it lines up with the status
         // glyphs of the rows under it.
-        let chevron = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .size(px(marks::GLYPH))
-            .child(
-                icon(IconName::ChevronRight.path(), ICON_SM, t.text_muted)
-                    .with_transformation(Transformation::rotate(radians(turn * FRAC_PI_2))),
-            );
+        let chevron = status_slot(
+            icon(IconName::ChevronRight.path(), ICON_SM, t.text_muted)
+                .with_transformation(Transformation::rotate(radians(turn * FRAC_PI_2))),
+        );
         let weight = if unseen {
             FontWeight::SEMIBOLD
         } else {
@@ -890,13 +927,14 @@ impl Workspace {
                     .reduce(f32::max)
             })
             .flatten();
-        // Opaque, so tabs unfolding from under the header stay hidden.
+        // Opaque, so tabs unfolding from under the header stay hidden. The
+        // pointer lights nothing, as on the tabs' rows: the add button
+        // comes in instead of the count.
         let fill = if highlight {
             t.bg_chrome.blend(t.accent_soft)
         } else {
             t.bg_chrome
         };
-        let (hover, pressed) = (fill.blend(t.hover), fill.blend(t.pressed));
         // Inset like the rows' actions, so it lines up with their close.
         // Not while a tab is dragged in: the count has news then.
         // Drawn only under the pointer, so never a tab stop.
@@ -969,13 +1007,7 @@ impl Workspace {
             .pl(px(ROW_X))
             .pr(px(S6))
             .rounded(px(R_SM))
-            .cursor_pointer()
             .bg(fill)
-            // The lifted copy sets its own hover, and only one is allowed.
-            .when(!lifted, |el| {
-                el.hover(move |s| s.bg(hover))
-                    .active(move |s| s.bg(pressed))
-            })
             .child(chevron)
             .child(name)
             .children(summary.map(|shape| marks::status_with(shape, halo, &t)))
@@ -1011,7 +1043,7 @@ fn summary(tabs: &[&Tab]) -> Option<Shape> {
 // doesn't shift when you move to it.
 fn name_weight(tab: &Tab) -> FontWeight {
     if tab.unseen {
-        FontWeight::SEMIBOLD
+        FontWeight::MEDIUM
     } else {
         FontWeight::NORMAL
     }
@@ -1051,14 +1083,14 @@ fn folder_name_room(
 fn name_label(tab: &Tab, color: Hsla, room: Pixels, marked: bool) -> AnyElement {
     let weight = name_weight(tab);
     let name = tab.name();
-    let clipped = name_clipped(&name, UI_13, room);
+    let clipped = name_clipped(&name, UI_12, room);
     div()
         .id(("row-name", tab.id))
         // A pinned or watched tab's marks follow the name and take the rest.
         .when(!marked, |el| el.flex_1())
         .min_w_0()
         .truncate()
-        .typ(Type::Body)
+        .typ(Type::Small)
         .font_weight(weight)
         .text_color(color)
         .when(clipped, |el| {
@@ -1100,7 +1132,7 @@ pub(super) fn rename_input(
 
 #[cfg(test)]
 mod tests {
-    use super::{ACCOUNT_CHARS, UI_12, UI_13, folder_name_room, name_clipped, split_line};
+    use super::{ACCOUNT_CHARS, UI_12, folder_name_room, name_clipped, split_line};
 
     // A nested folder in a narrow sidebar, with a race's tally, leaves its
     // name little room: two long names that differ only at the end offer
@@ -1129,17 +1161,17 @@ mod tests {
         assert_eq!(fit("機能/ログイン", branch), "機能/ログイン");
     }
 
-    // A row 100 px wide holds about 14 latin letters at 13 px but only 7
+    // A row 100 px wide holds about 15 latin letters at 12 px but only 7
     // CJK ones, drawn twice as wide: an 8 character Japanese name is cut
     // short there and offers its full name, as a 14 letter one doesn't.
     #[test]
     fn a_cjk_or_emoji_name_cut_short_offers_its_full_name() {
         let room = px(100.);
-        assert!(!name_clipped("api-refactors", UI_13, room));
-        assert!(name_clipped("api-refactors-two", UI_13, room));
-        assert!(name_clipped("日本語のタブ名前", UI_13, room));
-        assert!(!name_clipped("日本語のタブ", UI_13, room));
-        assert!(name_clipped("🚀🚀🚀🚀🚀🚀🚀🚀", UI_13, room));
+        assert!(!name_clipped("api-refactors", UI_12, room));
+        assert!(name_clipped("api-refactors-two", UI_12, room));
+        assert!(name_clipped("日本語のタブ名前", UI_12, room));
+        assert!(!name_clipped("日本語のタブ", UI_12, room));
+        assert!(name_clipped("🚀🚀🚀🚀🚀🚀🚀🚀", UI_12, room));
     }
 
     #[test]

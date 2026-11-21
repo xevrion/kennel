@@ -13,7 +13,7 @@ use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::text::fit;
 
-use super::controls::{accent_bar, divider, hint, icon, sheet_header};
+use super::controls::{divider, hint, icon, lift, sheet_header};
 use super::forms::{EnvFor, EnvForm};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_footer_with};
 use super::style::px;
@@ -811,11 +811,11 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
-        // Lit under the pointer and deeper when pressed, as every list's
-        // rows are, a step past the selected row's own fill.
-        let (hover, pressed) = match selected {
-            true => (t.selected_hover, t.selected_pressed),
-            false => (t.hover, t.pressed),
+        // Lit under the pointer, as every list's rows are, a step past the
+        // selected row's own fill.
+        let hover = match selected {
+            true => t.selected_hover,
+            false => t.hover,
         };
         div()
             .id(("account-row", i))
@@ -828,10 +828,8 @@ impl Workspace {
             .h(px(ROW))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .cursor_pointer()
-            .when(selected, |el| el.bg(t.selected).child(accent_bar(ROW, t)))
+            .when(selected, |el| lift(el, t))
             .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
             .child(
                 div()
                     .flex()

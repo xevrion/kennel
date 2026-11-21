@@ -9,8 +9,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    Kind, Named, Size, TOOLTIP_DELAY, accent_bar, button_with, focus_ring, icon_button, keycap,
-    tooltip,
+    Kind, Named, Size, TOOLTIP_DELAY, button_with, focus_ring, icon_button, keycap, lift, tooltip,
 };
 use super::forms::prose;
 use super::style::px;
@@ -638,10 +637,10 @@ impl Workspace {
                 .size(px(H_ICON_BUTTON + 4.))
                 .into_any_element()
         };
-        let (hover, pressed) = if lit || recording {
-            (t.selected_hover, t.selected_pressed)
+        let hover = if lit || recording {
+            t.selected_hover
         } else {
-            (t.hover, t.pressed)
+            t.hover
         };
         let gallery = page.gallery.clone();
         div()
@@ -660,14 +659,9 @@ impl Workspace {
             .pl(px(S8))
             .pr(px(S2))
             .rounded(px(R_SM))
-            .cursor_pointer()
-            .when(lit || recording, |el| el.bg(t.selected))
+            .when(recording && !lit, |el| el.bg(t.selected))
+            .when(lit, |el| lift(el, t))
             .hover(move |s| s.bg(hover))
-            .active(move |s| s.bg(pressed))
-            // Centered on the line, which grows with a note under the name.
-            .when(lit, |el| {
-                el.child(accent_bar(H_LIST_ROW, t).top(relative(0.5)).mt(px(-8.)))
-            })
             .child(
                 div()
                     .flex()

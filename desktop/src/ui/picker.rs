@@ -23,8 +23,8 @@ use kennel::term::{self, Found, Screen};
 use kennel::text::age;
 
 use super::controls::{
-    Kind, Named, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge,
-    badge_button, button_sized, divider, empty_state, grouped, hint, hint_button_bled, quoted,
+    Kind, Named, Size, TOOLTIP_DELAY, Tone, action_hint, action_tooltip, badge, badge_button,
+    button_sized, divider, empty_state, grouped, hint, hint_button_bled, lift, quoted,
     section_label, start, tooltip,
 };
 use super::filters::{FileLookup, Owner, TITLES};
@@ -1702,10 +1702,7 @@ impl Row<'_> {
             .h(px(height))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .cursor_pointer()
-            .when(self.selected, |el| {
-                el.bg(t.selected).child(accent_bar(height, t))
-            })
+            .when(self.selected, |el| lift(el, t))
             .child(line)
             .children(snippet)
     }

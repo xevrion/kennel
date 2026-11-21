@@ -24,9 +24,9 @@ use kennel::share::{self, History, Project};
 use kennel::text::{age, days_from_civil};
 
 use super::controls::{
-    Kind, Named, Slide, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge,
-    badge_button, chip_sm, divider, empty_state, ghost_sm, hint, hint_button_bled, icon,
-    key_button, quoted, ringed, segment, segmented, start, tooltip,
+    Kind, Named, Slide, TOOLTIP_DELAY, Tone, action_hint, action_tooltip, badge, badge_button,
+    chip_sm, divider, empty_state, ghost_sm, hint, hint_button_bled, icon, key_button, lift,
+    quoted, ringed, segment, segmented, start, tooltip,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::fx::SlideKey;
@@ -2795,15 +2795,10 @@ fn more_row(count: usize, name: &str, selected: bool, t: &Tokens) -> Div {
         .px(px(INSET_X))
         .pl(px(INSET_X + MARK + MARK_GAP))
         .rounded(px(R_SM))
-        .cursor_pointer()
         .hover(move |s| s.bg(hover))
         .typ(Type::Small)
         .text_color(t.text_muted)
-        .when(selected, |el| {
-            el.bg(t.selected)
-                .text_color(t.text_secondary)
-                .child(accent_bar(ROW, t))
-        })
+        .when(selected, |el| lift(el, t).text_color(t.text_secondary))
         .child(format!("{count} more in {name}"))
 }
 
@@ -3178,11 +3173,8 @@ impl Row<'_> {
             .h(px(height))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .cursor_pointer()
             .hover(move |s| s.bg(hover))
-            .when(self.selected, |el| {
-                el.bg(t.selected).child(accent_bar(height, t))
-            })
+            .when(self.selected, |el| lift(el, t))
             .child(line)
             .children(snippet)
     }

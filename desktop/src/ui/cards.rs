@@ -9,8 +9,8 @@ use kennel::text::{age, fit};
 
 use super::app_mark;
 use super::controls::{
-    Kind, Named, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, badge, button_sized, ghost_sm,
-    icon, key_button, keycap, middle, row, section_label, start, tooltip,
+    Kind, Named, Size, TOOLTIP_DELAY, Tone, action_hint, badge, button_sized, ghost_sm, icon,
+    key_button, keycap, middle, row, section_label, start, tooltip,
 };
 use super::marks::{self, Shape};
 use super::settings::Section;
@@ -704,7 +704,6 @@ impl Workspace {
                 .w_full()
                 .px(px(S12))
                 .gap(px(S10))
-                .when(selected, |el| el.child(accent_bar(H_LIST_ROW, t)))
                 .child(marks::provider(session.provider, t.text_muted))
                 .child(
                     div()

@@ -6,7 +6,7 @@
 use gpui_kit::*;
 
 use super::controls::icon;
-use super::sidebar::{Drop, LINE, Placed, ROW, ROW_GAP};
+use super::sidebar::{Drop, LINE, Placed, ROW_GAP};
 use super::style::px;
 use super::workspace::Workspace;
 use crate::app::Tab;
@@ -36,7 +36,7 @@ impl Workspace {
             .map(|t| t.id);
         Drop::Pinned {
             before,
-            line: under.top + px(ROW + (ROW_GAP - LINE) / 2.),
+            line: under.top + under.height + px((ROW_GAP - LINE) / 2.),
         }
     }
 }

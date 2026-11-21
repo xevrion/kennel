@@ -1096,16 +1096,11 @@ impl Workspace {
                         .collect();
                     (name, folder, marks_in)
                 };
-                let pressed = t.selected_hover;
                 Some(
                     super::controls::row(("who-file", ix), selected, FILE_ROW, &t)
                         .w_full()
                         .px(px(INSET_X))
                         .gap(px(MARK_GAP))
-                        .active(move |s| s.bg(pressed))
-                        .when(selected, |el| {
-                            el.child(super::controls::accent_bar(FILE_ROW, &t))
-                        })
                         .child(icon("icons/file.svg", MARK, t.text_muted))
                         .child(
                             div()

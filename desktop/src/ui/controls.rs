@@ -11,11 +11,10 @@ use gpui_kit::*;
 use super::fx::{self, Laid, Rect, SlideKey};
 use super::style::px;
 use super::style::{
-    H_ACCENT_BAR, H_BADGE, H_BUTTON, H_BUTTON_MD, H_FIELD_TOGGLE, H_FOOTER_ACTIONS, H_ICON_BUTTON,
-    H_INPUT, H_KEYCAP, H_SEARCH, H_SECTION, H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG,
-    ICON_XS, R_BAR, R_LG, R_MD, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12, S16, SWITCH_H,
-    SWITCH_KNOB, SWITCH_PRESS, SWITCH_W, Type, TypeExt, W_ACCENT_BAR, W_EMPTY_LINE, design,
-    hairline,
+    H_BADGE, H_BUTTON, H_BUTTON_MD, H_FIELD_TOGGLE, H_FOOTER_ACTIONS, H_ICON_BUTTON, H_INPUT,
+    H_KEYCAP, H_SEARCH, H_SECTION, H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_XS,
+    R_BAR, R_LG, R_MD, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12, S16, SWITCH_H, SWITCH_KNOB,
+    SWITCH_PRESS, SWITCH_W, Type, TypeExt, W_EMPTY_LINE, design, hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::theme::{self, Elevation, Tokens};
@@ -743,16 +742,14 @@ fn button_order<T>(mut buttons: Vec<T>, primary_first: bool) -> Vec<T> {
     buttons
 }
 
-// "You are here", shared by every list: a 3 x 16 bar, centered on the row.
-pub fn accent_bar(row_height: f32, t: &Tokens) -> Div {
-    div()
-        .absolute()
-        .left(px(S2))
-        .top(px((row_height - H_ACCENT_BAR) / 2.))
-        .w(px(W_ACCENT_BAR))
-        .h(px(H_ACCENT_BAR))
-        .rounded(px(R_BAR))
-        .bg(t.marker)
+// "You are here", shared by every list: the chosen row lifted out of the
+// list as a segment's knob is out of its track, the selected fill with an
+// edge of light and a shade along its foot. Neutral, never tinted with the
+// accent (selected_focused): under a name in nord, or the muted words of a
+// palette's row in kennel's dark themes, the tint drops below the contrast
+// floors. Rows picked to act on together carry the accent instead.
+pub fn lift<E: Styled>(el: E, t: &Tokens) -> E {
+    el.bg(t.selected).shadow(t.shadow(Elevation::Inset))
 }
 
 // The keyboard focus ring: a 2 px ring with a 2 px gap between it and the
@@ -901,32 +898,25 @@ pub fn caption_button(
 }
 
 // A list row, `height` tall (H_ROW unless the list has its own): the base
-// of palette rows, file lists and the settings nav. Pair it with accent_bar
-// for the keyboard cursor.
+// of palette rows, file lists and the settings nav. The selected one is
+// lifted (see lift). As on the desktop, the pointer stays an arrow and a
+// press adds nothing to the hover.
 pub fn row(id: impl Into<ElementId>, selected: bool, height: f32, t: &Tokens) -> Stateful<Div> {
     let hover = if selected { t.selected_hover } else { t.hover };
-    // A press deepens the fill, one step past the hover the pointer has
-    // already brought.
-    let pressed = if selected {
-        t.selected_pressed
-    } else {
-        t.pressed
-    };
-    div()
+    let el = div()
         .id(id)
         .relative()
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(S8))
+        .gap(px(S4))
         .h(px(height))
-        .px(px(S8))
+        .px(px(S6))
         .rounded(px(R_SM))
-        .cursor_pointer()
-        .when(selected, |el| el.bg(t.selected))
+        .typ(Type::Small)
         .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
-        .option(selected)
+        .option(selected);
+    if selected { lift(el, t) } else { el }
 }
 
 // The screen reader's names for the parts of a surface: a list, an option
@@ -958,8 +948,8 @@ pub trait Named: StatefulInteractiveElement + Sized {
 
 impl<E: StatefulInteractiveElement + Sized> Named for E {}
 
-// A heading over a group of rows, lowercase. Add a right side (a badge, a
-// ghost action) as a further child.
+// A heading over a group of rows, in sentence case: 12 px medium, muted,
+// 24 px tall. Add a right side (a badge, a ghost action) as a further child.
 pub fn section_label(text: impl Into<SharedString>, t: &Tokens) -> Div {
     let text: SharedString = text.into();
     div()
@@ -969,7 +959,8 @@ pub fn section_label(text: impl Into<SharedString>, t: &Tokens) -> Div {
         .justify_between()
         .h(px(H_SECTION))
         .pl(px(S12))
-        .typ(Type::Label)
+        .typ(Type::Small)
+        .font_weight(FontWeight::MEDIUM)
         .text_color(t.text_muted)
         .child(text)
 }
@@ -1832,6 +1823,28 @@ mod tests {
         assert_eq!(picked.is_selected(), Some(true));
         let (_, other) = node(&div().id("b").option(false));
         assert_eq!(other.is_selected(), Some(false));
+    }
+
+    // The chosen row of a list stands out from every plane a list sits on,
+    // the sidebar's, the pane's and a palette's, and the words on it still
+    // read, in every theme.
+    #[test]
+    fn a_lifted_row_shows_and_its_words_read_in_every_theme() {
+        use crate::ui::color::{contrast, over};
+        use crate::ui::palettes::PALETTES;
+        for p in PALETTES {
+            let t = crate::ui::theme::derive(p, None);
+            let id = p.id;
+            for under in [t.bg_chrome, t.bg_pane, t.overlay] {
+                let pill = over(t.selected, under);
+                assert!(contrast(pill, under) > 1.1, "{id}: pill melts");
+                let words = contrast(t.text_primary, pill);
+                assert!(words >= 4.5, "{id}: name {words:.2}");
+                // Held to 3:1, the bar for secondary text on a fill.
+                let marks = contrast(t.text_muted, pill);
+                assert!(marks >= 3., "{id}: marks {marks:.2}");
+            }
+        }
     }
 
     #[test]

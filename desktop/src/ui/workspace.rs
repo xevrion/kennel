@@ -1207,6 +1207,7 @@ impl Render for Workspace {
         self.keep_selection(window, cx);
         self.return_to_opener(window, cx);
         self.sidebar.forget_finished_drag(cx);
+        self.sidebar.resizing &= cx.has_active_drag();
         // A drag cancelled or let go outside the list folds what it opened.
         if self.sidebar.drag.is_none() && self.fold_sprung(None) {
             self.save(cx);
@@ -1254,6 +1255,7 @@ impl Render for Workspace {
                     let docked = this.sidebar_mode(window) == SidebarMode::Docked;
                     let room = (design(window.viewport_size().width) - MIN_PANE - 1.).floor();
                     let most = docked.then_some(room);
+                    this.sidebar.resizing = true;
                     this.sidebar
                         .resize_to(design(e.event.position.x - e.bounds.left()), most);
                     cx.notify();
