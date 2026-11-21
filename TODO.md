@@ -367,6 +367,29 @@ checked 2026-10-20)
 Open as of 2026-11-18, most urgent first. Each moves to "Done" with its
 commit once it lands and is tried on a real screen.
 
+- [ ] **The makeover on a real screen, first look (2026-11-22)** (M, bugs):
+      from a screenshot of the 511120ab build on a Mac, Settings ›
+      Appearance in kennel black:
+      - The theme grids overlap the headings below them: the "Light theme"
+        heading and its line draw over the dark grid's second row, and the
+        "Terminal" heading over the light grid's last row. The grid's rows
+        are taller than the height the page gives them.
+      - Settings opens as a sheet inside the pane with the terminal showing
+        around and below it (its text runs at the right edge and under the
+        sheet's bottom), with no scrim, so it reads as broken rather than
+        as a page or a dialog.
+      - "Browse themes", "Done" and "Show in Finder" float at the bottom of
+        the settings nav, apart from the themes they belong to.
+      - The sheet's scrollbar sits halfway down its right edge, not along
+        the scrolled area.
+      - The interface size row still spells its keys out as keycaps
+        ("^ ⌘ = bigger, ^ ⌘ - smaller, ^ ⌘ 0 resets"), as does font size.
+      - The theme card tooltip covers the cards beside it.
+      - Every sidebar row ends in claude's "✳" title glyph, asleep ones
+        too: noise repeated down the whole list.
+      - The selected accent swatch's ring crowds its neighbour.
+      Also still open: tab rows can't be dragged.
+
 - [ ] **UI consistency pass on a real screen** (S): built on
       `ux-consistency` (2026-11-19), unit and headless tested only. Look
       at: a long tab name in undo's sheet and a long race task (cut with
