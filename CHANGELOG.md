@@ -765,6 +765,10 @@ The first release. Everything below is new.
   header and the list share one plane with no line between them. With nothing to list it
   says "All quiet" once, in the middle of the window, instead of in the header too. A waiting
   tab's warm wash stays under the pointer's fill.
+- The peek card's screen lies on the terminal's own color across the whole card, and the line
+  under it says in words how to go to the tab ("Click or press enter to go to it", with the
+  peek key for the next while you hold it), with no keycaps and no line above it. A tab with
+  no screen to show says so on the same color.
 - The window dims the same behind every dialog, palette and sheet, behind the sidebar when it
   opens over a narrow window and behind quick look: more in dark themes, less in light ones.
   Menus, popovers, dialogs, the palettes, tooltips, toasts and a dragged tab have no drawn
