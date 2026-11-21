@@ -755,8 +755,8 @@ The first release. Everything below is new.
   tenth of the way down the window. The workspaces list's foot says how many there are.
 - The session picker and the library say they are looking for sessions, and the usage view
   that it is reading token counts, with the spinner where an empty list's icon is and the
-  words in the same type and place, so nothing moves when the read finds nothing. A search's
-  "Searching…" line keeps its words still when its spinner shows. The picker's preview has
+  words in the same type and place, so nothing moves when the read finds nothing. The
+  picker's "Searching…" line keeps its words still when its spinner shows. The picker's preview has
   small quiet buttons whose last word ends where the ages do, its "Where it stopped" and the
   library's section labels are 12 px medium like the headings over every list, the library's
   files and commands are 24 px lines, its usage bars have round ends, and a project's "N more"
