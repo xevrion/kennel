@@ -1021,6 +1021,34 @@ commit once it lands and is tried on a real screen.
       control's bounds, which gpui-pre 0.3.9 can't (it places tooltips at
       the pointer); the pane cards', composer's and peek's key hints
       (other packages).
+- [ ] **Native look, inbox, toasts and tooltips (uis-inbox-toasts)**: check
+      on a real screen (unit and headless tested only; no window was opened).
+      Toasts: `H_TOAST` 40 (12 + the 16 px line + 12), icon `ICON` 14 in a
+      line-tall slot, 8 px to the text, the action `Size::Sm` ghost and the
+      close button `controls::icon_button_revealed` (`Size::Xs`, round,
+      shown on the toast's hover or keyboard focus) both centered on the
+      first line and hanging into the padding; a lead with a second part is
+      `BodyStrong`; "Copied" is a check and the word in the button's place,
+      not `button_off`. The stack's insets are named (`TOASTS_INSET`,
+      `TOASTS_FOOT` in workspace.rs). Inbox: unread names Medium (was 600),
+      read names `text_secondary`, the chosen row's age `text_secondary`,
+      the news dot's size and inset named, and "Mark all read"
+      (`quiet_action`, `r` in its tooltip) in the foot while anything is
+      new. Tooltips: `W_TOOLTIP` 320, text wraps, the row is laid out from
+      the top (`items_start`) and the keycap centered on the first 16 px
+      line, so the key stays on the first line. New KENNEL_DEMO steps `toast-busy=TEXT` and `toast-warn=TEXT`.
+      Look at, in kennel's theme, kennel black and a light theme:
+      `toast=Copied_path`, `error=Couldn't_save_your_tabs:_the_disk_is_full`
+      with the pointer on it and after `copy-toast`, `slept=...`,
+      `toast-busy=Removing_worktree`, `toast-warn=api_is_using_5_GB`,
+      `toast-focus` (the ring on the action and close), `away-for=15`, and
+      `attend=0:waiting,attend=1:finished,inbox` then `inbox-read`. Judge
+      whether the 14 px toast icon is big enough beside 12 px text, whether
+      the medium lead reads as a title, that the close cross lines up with
+      the first line's middle, and that a long error's tooltip wraps
+      cleanly (gpui lays it out; untested on a screen). Still not done:
+      tooltips anchored to the control's bounds (gpui places them at the
+      pointer).
 - [ ] **Instant surfaces and key window rings (ui-wp6)**: check on a real
       screen (unit and headless tested only). Menus, submenus, the usage
       popover, dialogs, palettes, sheets, quick look, the find bar, the

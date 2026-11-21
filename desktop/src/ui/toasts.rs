@@ -10,7 +10,7 @@ use kennel::snapshots::Restored;
 use kennel::text::io_words;
 
 use super::controls::{
-    Kind, Size, button_off, button_sized, icon, keyable, ring, tooltip, tooltip_delay,
+    Kind, Size, button_sized, icon, icon_button_revealed, tooltip, tooltip_delay,
 };
 use super::forms::{PATH_CHARS, prose};
 use super::fx::{Presence, ToastFx};
@@ -19,8 +19,7 @@ use super::spring::Spring;
 use super::style::design;
 use super::style::px;
 use super::style::{
-    DROP_TOAST, H_BUTTON_MD, H_TOAST, ICON_LG, ICON_SM, R_LG, R_XS, RISE, RISE_TOAST, S2, S8, S10,
-    S12, Type,
+    DROP_TOAST, H_TOAST, ICON, ICON_SM, R_LG, RISE, RISE_TOAST, S2, S4, S8, S12, Type, TypeExt,
 };
 use super::theme::{Elevation, Tokens};
 use super::workspace::Workspace;
@@ -33,11 +32,11 @@ const SHOW_ERROR_FOR: Duration = Duration::from_secs(12);
 // (pushed_out). The offer to continue, which stays, doesn't count against
 // them. Two keep the corner from becoming a feed.
 pub(super) const MOST: usize = 2;
-// Hovering a toast shows its close button; its insides follow the group.
+// Hovering a toast shows its close button.
 const TOAST: &str = "toast";
-const CLOSE_GROUP: &str = "toast-close";
-// The close button in a toast's top right corner, as tall as its first line.
-const CLOSE: f32 = 18.;
+// The first line's type, which the icon, the action and the close button
+// are centered on.
+const LEAD: Type = Type::Body;
 // How long an error's "copy" reads "copied" once clicked.
 const COPIED: Duration = Duration::from_millis(1200);
 
@@ -743,28 +742,40 @@ fn render_toast(
     // The action is a quiet button, as a native notification's is, with a
     // fill under the pointer instead of an underline. It is centered on the
     // first line and hangs over the padding, so it doesn't make the toast
-    // taller, and its right edge pulls in so its label sits near the inset.
-    let hang = px(-(H_BUTTON_MD - Type::Body.metrics().1) / 2.);
-    let action_look = |label: &'static str, enabled: bool| {
-        let button = if enabled {
-            button_sized("toast-act", label, Kind::Ghost, Size::Md, t)
-        } else {
-            button_off("toast-act", label, Kind::Ghost, Size::Md, t)
-        };
-        button.my(hang)
-    };
+    // taller.
+    let line = LEAD.metrics().1;
+    let step = Size::Sm.ladder();
+    let hang = px(-(step.height - line) / 2.);
+    let action_look =
+        |label: &'static str| button_sized("toast-act", label, Kind::Ghost, Size::Sm, t).my(hang);
     let action = if let Some(act) = &toast.act {
-        Some(action_look(act.label(), true).when(!toast.leaving, |el| {
+        Some(action_look(act.label()).when(!toast.leaving, |el| {
             el.on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.act(serial, window, cx);
             }))
         }))
     } else if copies && toast.copied.is_some() {
-        // Done: said in place, in the quieter text color, for a moment.
-        Some(action_look("Copied", false).text_color(t.text_secondary))
+        // Done: said in place of the button, with a check, for a moment.
+        // Not a disabled button, which would read as something you can't
+        // do; the same size, so nothing moves.
+        Some(
+            div()
+                .id("toast-copied")
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(step.gap))
+                .h(px(step.height))
+                .my(hang)
+                .px(px(step.pad))
+                .typ(step.text)
+                .text_color(t.text_secondary)
+                .child(icon("icons/check.svg", ICON_SM, t.ok))
+                .child("Copied"),
+        )
     } else if copies {
-        Some(action_look("Copy", true).when(!toast.leaving, |el| {
+        Some(action_look("Copy").when(!toast.leaving, |el| {
             el.on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.copy_toast(serial, cx);
@@ -773,38 +784,36 @@ fn render_toast(
     } else {
         None
     };
-    // The close button keeps its place in the top right corner, level with
+    // The close button keeps its place in the top right corner, centered on
     // the first line, so nothing moves when it shows: under the pointer, or
-    // with the keys on it, when it also wears the ring.
-    let (hover, lit) = (t.hover, t.text_primary);
-    let ringed = ring(None, t);
-    let close = keyable(
-        div().id(("toast-close", serial)),
-        Role::Button,
+    // with the keys on it, when it also wears the ring. Its hit area hangs
+    // into the padding, which puts its cross as far in from the corner as
+    // the text is from the edge.
+    let close_hit = Size::Xs.ladder().height + 2. * S2;
+    let close = icon_button_revealed(
+        ("toast-close", serial),
+        "icons/close.svg",
         "Dismiss",
-        move |s| s.opacity(1.).shadow(ringed),
+        Size::Xs,
+        TOAST,
+        t,
     )
-    .group(CLOSE_GROUP)
-    .flex_none()
-    .flex()
-    .items_center()
-    .justify_center()
-    .size(px(CLOSE))
-    .rounded(px(R_XS))
-    .opacity(0.)
-    .group_hover(TOAST, |s| s.opacity(1.))
-    .hover(move |s| s.bg(hover))
-    .child(
-        icon("icons/close.svg", ICON_SM, t.text_secondary)
-            .group_hover(CLOSE_GROUP, move |s| s.text_color(lit)),
-    )
+    .my(px(-(close_hit - line) / 2.))
+    .mr(px(-S4))
     .when(!toast.leaving, |el| {
         el.on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             this.dismiss_toast(serial, cx);
         }))
     });
-    let lead = prose(first, Type::Body, t.text_primary, t).when(has_action, |el| el.truncate());
+    // A toast with more to say leads with a medium first line, as a
+    // notification's title over its body; one line alone stays regular.
+    let lead_type = if rest.is_some() {
+        Type::BodyStrong
+    } else {
+        LEAD
+    };
+    let lead = prose(first, lead_type, t.text_primary, t).when(has_action, |el| el.truncate());
     div()
         .id(("toast", serial))
         .group(TOAST)
@@ -816,7 +825,7 @@ fn render_toast(
         .flex()
         .flex_none()
         .items_start()
-        .gap(px(S10))
+        .gap(px(S8))
         .min_h(px(H_TOAST))
         .p(px(S12))
         .rounded(px(R_LG))
@@ -827,10 +836,10 @@ fn render_toast(
                 .flex_none()
                 .flex()
                 .items_center()
-                .h(px(18.))
+                .h(px(line))
                 .map(|el| match toast.note {
-                    Note::Busy => el.child(super::marks::spinner(color).size(px(ICON_LG))),
-                    _ => el.child(icon(path, ICON_LG, color)),
+                    Note::Busy => el.child(super::marks::spinner(color).size(px(ICON))),
+                    _ => el.child(icon(path, ICON, color)),
                 }),
         )
         .child(
@@ -923,9 +932,44 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
 #[cfg(test)]
 mod tests {
     use super::{
-        Act, Note, Saving, Showing, keys_moved, merges, pushed_out, save_news, split, stays,
+        Act, LEAD, Note, Saving, Showing, keys_moved, merges, pushed_out, save_news, split, stays,
         times_out,
     };
+    use crate::ui::controls::Size;
+    use crate::ui::headless::Headless;
+    use crate::ui::style::{H_TOAST, S2, S12};
+
+    // A one-line toast is its line and the padding, and the controls
+    // centered on that line hang into the padding without reaching the
+    // card's edge, so a toast with a button is no taller than one without.
+    #[test]
+    fn a_one_line_toast_is_as_tall_as_its_line_and_padding() {
+        let line = LEAD.metrics().1;
+        assert_eq!(H_TOAST, 2. * S12 + line);
+        let action = Size::Sm.ladder().height;
+        let close = Size::Xs.ladder().height + 2. * S2;
+        for tall in [action, close] {
+            let hang = (tall - line) / 2.;
+            assert!(hang > 0. && hang < S12, "{tall} hangs {hang}");
+        }
+    }
+
+    // An error's buttons are reached with the keys, the copy first and
+    // the close button after it, and enter on the close button sends the
+    // toast away.
+    #[test]
+    fn the_keys_reach_an_errors_copy_and_close_buttons() {
+        let mut h = Headless::new();
+        h.bring_front();
+        h.steps("error=Couldn't_save_your_tabs:_the_disk_is_full");
+        h.steps("toast-focus");
+        assert_eq!(h.focused(), "control:Copy");
+        h.press("tab");
+        assert_eq!(h.focused(), "control:Dismiss");
+        h.press("enter");
+        let leaving = h.read(|this, _, _| this.toasts.list.iter().all(|t| t.leaving));
+        assert!(leaving);
+    }
 
     // "Removing worktree…" is there until the removal is done: no timer
     // sends it away and newer toasts don't push it out.

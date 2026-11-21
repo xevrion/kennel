@@ -5,8 +5,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    Named, action_tooltip, divider, empty_state, icon, icon_button_tinted, lift, ringed,
-    section_label, sheet_header, tooltip, tooltip_delay,
+    Named, action_tooltip, divider, empty_state, icon, icon_button_tinted, lift, quiet_action,
+    ringed, section_label, sheet_header, tooltip, tooltip_delay,
 };
 use super::marks::{self, Shape};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty, palette_footer_with};
@@ -26,11 +26,16 @@ const ROW: f32 = H_LIST_ROW;
 const MAX_ROWS: f32 = 10.;
 // The age column at a row's right end, wide enough for "1h 5m".
 const AGE: f32 = 48.;
-// The palettes' footer height (overlay.rs).
 // The sidebar's header fits the new count, up to "99+", from its default
 // width on; narrower, a dot on the icon says there is news.
 const COUNT_FROM: f32 = DEFAULT_WIDTH;
 const INBOX_ICON: &str = "icons/inbox.svg";
+// The dot on the icon that says there is news when the number has no room,
+// in from the button's top right corner, clear of the tray's outline.
+const DOT: f32 = S6;
+const DOT_INSET: f32 = 3.;
+// The key that marks everything read while the inbox is open (actions.rs).
+const READ_KEY: &str = "r";
 
 // alt+i: every finish, question, failure and exit across tabs, unread
 // first, each newest first. Kept in memory only (attention.rs).
@@ -276,18 +281,28 @@ impl Workspace {
             )
         };
         let tally = tally(unread, total, &t);
+        // The one action the rows don't offer, there only while it would
+        // do something; its key is in its tooltip.
+        let read = (unread > 0).then(|| {
+            quiet_action("inbox-read", "Mark all read", Some(READ_KEY.into()), &t)
+                .on_click(
+                    cx.listener(|this, _, window, cx| this.mark_all_read(&MarkAllRead, window, cx)),
+                )
+                .into_any_element()
+        });
         div()
             .flex()
             .flex_col()
             .min_h_0()
             .child(header)
             .child(body)
-            .child(palette_footer_with(tally, None, &t))
+            .child(palette_footer_with(tally, read, &t))
             .into_any_element()
     }
 
-    // The kind's glyph, the tab's name (in 600 while unread) and what
-    // happened, and how long ago, with the time of day in a tooltip.
+    // The kind's glyph, the tab's name and what happened, and how long ago,
+    // with the time of day in a tooltip. Unread rows have their name in
+    // medium and full color; read ones step back to the quieter tones.
     fn inbox_row(
         &self,
         ix: usize,
@@ -301,15 +316,16 @@ impl Workspace {
             .by_id(event.tab)
             .map(|tab| tab.name())
             .unwrap_or_default();
-        let weight = if event.read {
-            FontWeight::NORMAL
+        let (weight, named, said) = if event.read {
+            (FontWeight::NORMAL, t.text_secondary, t.text_muted)
         } else {
-            FontWeight::SEMIBOLD
+            (FontWeight::MEDIUM, t.text_primary, t.text_secondary)
         };
-        let said = if event.read {
-            t.text_muted
-        } else {
+        // The chosen row's age lifts with it, as its words do.
+        let aged = if selected {
             t.text_secondary
+        } else {
+            t.text_muted
         };
         let label = event.label() + &self.snooze_note(event.tab).unwrap_or_default();
         let age = ago(now.saturating_duration_since(event.at));
@@ -349,7 +365,7 @@ impl Workspace {
                             .truncate()
                             .typ(Type::Body)
                             .font_weight(weight)
-                            .text_color(t.text_primary)
+                            .text_color(named)
                             .child(name),
                     )
                     // What a waiting agent asks can be long; the name
@@ -371,7 +387,7 @@ impl Workspace {
                     .justify_end()
                     .w(px(AGE))
                     .typ(Type::Caption)
-                    .text_color(t.text_muted)
+                    .text_color(aged)
                     .tooltip(tooltip(at, None))
                     .tooltip_show_delay(tooltip_delay())
                     .child(age),
@@ -425,12 +441,11 @@ impl Workspace {
         }
         let what = format!("{unread} new in the inbox");
         if self.sidebar.width < COUNT_FROM {
-            // At the face's top right corner, clear of the tray's outline.
             let dot = div()
                 .absolute()
-                .top(px(3.))
-                .right(px(3.))
-                .size(px(6.))
+                .top(px(DOT_INSET))
+                .right(px(DOT_INSET))
+                .size(px(DOT))
                 .rounded_full()
                 .bg(t.accent);
             return icon_button_tinted("sidebar-inbox", INBOX_ICON, &what, rest, t)
@@ -620,6 +635,30 @@ mod tests {
             [Line::Heading("New"), Line::Event(0), Line::Event(1)]
         );
         assert_eq!(lines(0, 1), [Line::Heading("Earlier"), Line::Event(0)]);
+    }
+
+    // "Mark all read" is in the footer only while something is new, and
+    // pressing it leaves nothing new.
+    #[test]
+    fn mark_all_read_shows_only_while_something_is_new() {
+        use crate::ui::headless::Headless;
+        let mut h = Headless::new();
+        h.bring_front();
+        h.steps("inbox");
+        let stops = h.round("tab", 40);
+        assert!(
+            !stops.iter().any(|s| s == "control:Mark all read"),
+            "{stops:?}"
+        );
+        h.steps("esc");
+        h.window.update(|this, _, _| {
+            let (at, wall) = (Instant::now(), SystemTime::now());
+            this.attention.record(7, What::Finished, false, at, wall);
+        });
+        h.steps("inbox");
+        h.tab_to("control:Mark all read");
+        h.press("enter");
+        assert_eq!(h.read(|this, _, _| this.attention.unread()), 0);
     }
 
     #[test]

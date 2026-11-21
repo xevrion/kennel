@@ -20,7 +20,7 @@ use super::style::{
     S16, SWITCH_H, SWITCH_KNOB, SWITCH_W, Type, TypeExt, W_EMPTY_LINE, design, hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
-use super::style::{TOOLTIP_DROP, TOOLTIP_WARM};
+use super::style::{TOOLTIP_DROP, TOOLTIP_WARM, W_TOOLTIP};
 use super::theme::{self, Elevation, Tokens};
 use crate::actions::CONTROL;
 use crate::keys;
@@ -945,6 +945,27 @@ pub fn icon_button_tinted(
     icon_button_in(id, path, label, Size::Sm, rest, t)
 }
 
+// An icon button that keeps its place but shows only while the pointer is
+// over `group` (what it belongs to, like a toast) or the keys are on it,
+// when it also wears the ring: a close button that waits in its corner, so
+// nothing moves when it appears.
+pub fn icon_button_revealed(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    label: &str,
+    size: Size,
+    group: &'static str,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let shadow = ring_inside(t);
+    icon_button_in(id, path, label, size, t.text_muted, t)
+        .opacity(0.)
+        .group_hover(group, |s| s.opacity(1.))
+        .when(in_key_window(), |el| {
+            el.focus_visible(move |s| s.opacity(1.).shadow(shadow))
+        })
+}
+
 // An icon button's face is square: as wide as its step is tall.
 fn icon_face(size: Size) -> (f32, f32) {
     let step = size.ladder();
@@ -1828,6 +1849,9 @@ fn tip_place(tip: Div) -> Div {
 // theme doesn't flash near-white under the pointer. The popover shadow's
 // edge ring keeps it apart from the surface under it. Its text is the full
 // text color, as a menu's lines are.
+// A tooltip's type; its key is centered on the first line of it.
+const TIP_TYPE: Type = Type::Small;
+
 fn tip_surface(t: &Tokens, cx: &App) -> Div {
     div()
         .px(px(S8))
@@ -1836,7 +1860,7 @@ fn tip_surface(t: &Tokens, cx: &App) -> Div {
         .bg(t.overlay)
         .shadow(t.shadow(Elevation::Popover))
         .font_family(cx.theme().font_family.clone())
-        .typ(Type::Small)
+        .typ(TIP_TYPE)
         .text_color(t.text_primary)
 }
 
@@ -1866,13 +1890,21 @@ impl Render for ListTip {
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Tip>) -> impl IntoElement {
         let t = theme::tokens(cx);
+        // A long line (a toast's whole text, a path) wraps instead of
+        // running the box across the window. The row is laid out from the
+        // top and the key centered on the first line, so it stays on that
+        // line's right however many lines follow.
+        let nudge = px((TIP_TYPE.metrics().1 - H_KEYCAP) / 2.);
         tip_place(
             tip_surface(t, cx)
                 .flex()
-                .items_center()
+                .items_start()
                 .gap(px(S8))
-                .child(self.text.clone())
-                .when_some(self.keys.clone(), |el, combo| el.child(keycap(&combo, t))),
+                .max_w(px(W_TOOLTIP))
+                .child(div().min_w_0().child(self.text.clone()))
+                .when_some(self.keys.clone(), |el, combo| {
+                    el.child(keycap(&combo, t).flex_none().my(nudge))
+                }),
         )
     }
 }
@@ -2164,14 +2196,25 @@ pub fn step_button(
 #[cfg(test)]
 mod tests {
     use super::{
-        Kind, Named, Rect, Size, Tips, button_order, cap_keys, icon_face, key_joiner, key_tip,
-        middle, ring_needs_line, split_keys, start, title_cut, wraps,
+        Kind, Named, Rect, Size, TIP_TYPE, Tips, button_order, cap_keys, icon_face, key_joiner,
+        key_tip, middle, ring_needs_line, split_keys, start, title_cut, wraps,
     };
     use crate::ui::style::TOOLTIP_WARM;
     use crate::ui::style::px;
     use crate::ui::style::{H_INPUT, ICON, ICON_LG, ICON_SM, Type};
+    use crate::ui::style::{H_KEYCAP, S4};
     use gpui_kit::{Element, InteractiveElement, Role, accesskit, div};
     use std::time::{Duration, Instant};
+
+    // A wrapped tooltip's key is centered on the first line. Should the
+    // keycap ever be taller than that line, it may hang into the padding
+    // above and below, but no further.
+    #[test]
+    fn tooltip_key_fits_its_first_line() {
+        let line = TIP_TYPE.metrics().1;
+        let hang = (H_KEYCAP - line) / 2.;
+        assert!(hang <= S4, "the key hangs {hang} past a {line} line");
+    }
 
     // What an element would hand the accessibility tree: its role and the
     // node gpui fills in. The tree itself can't be read in a test, since

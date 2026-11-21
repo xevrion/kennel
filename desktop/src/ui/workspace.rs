@@ -41,7 +41,7 @@ use super::settings::SettingsPage;
 use super::sidebar::{DragTab, FOOTER, ResizeSidebar, SidebarState};
 use super::snooze::Reminder;
 use super::style::px;
-use super::style::{ISLAND_GAP, MIN_PANE, Type, TypeExt, design};
+use super::style::{ISLAND_GAP, MIN_PANE, S8, S12, Type, TypeExt, design};
 use super::switcher::Switcher;
 use super::tab_row::Rename;
 use super::tabs::WakeKey;
@@ -71,6 +71,11 @@ use crate::writes;
 const AUTO_SIDEBAR: f32 = 720.;
 // The toast stack's width, unless the docked sidebar is narrower.
 const TOASTS_WIDTH: f32 = 320.;
+// How far the stack keeps from the window's left edge, the docked
+// sidebar's right edge and the sidebar's footer.
+const TOASTS_INSET: f32 = S8;
+// From the window's foot, with no sidebar to sit above.
+const TOASTS_FOOT: f32 = S12;
 
 pub enum Overlay {
     NewTab(Box<NewTab>),
@@ -1286,19 +1291,19 @@ impl Render for Workspace {
         // Over the docked sidebar they keep inside it, clear of the pane.
         let toast = self.render_toasts(&t, window, cx).map(|stack| {
             let bottom = match drawn {
-                SidebarMode::Hidden => px(12.),
-                _ => px(FOOTER + 8. + self.meter_height()) + self.corner_height(),
+                SidebarMode::Hidden => px(TOASTS_FOOT),
+                _ => px(FOOTER + TOASTS_INSET + self.meter_height()) + self.corner_height(),
             };
             let width = match drawn {
-                SidebarMode::Docked => px(TOASTS_WIDTH.min(self.sidebar.width - 16.)),
+                SidebarMode::Docked => px(TOASTS_WIDTH.min(self.sidebar.width - 2. * TOASTS_INSET)),
                 _ => px(TOASTS_WIDTH),
             };
             div()
                 .absolute()
-                .left(px(8.))
+                .left(px(TOASTS_INSET))
                 .bottom(bottom)
                 .w(width)
-                .max_w(window.viewport_size().width - px(16.))
+                .max_w(window.viewport_size().width - px(2. * TOASTS_INSET))
                 .child(stack)
         });
         // Over the panes' island, right of a docked sidebar.
