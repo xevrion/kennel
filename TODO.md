@@ -955,6 +955,612 @@ commit once it lands and is tried on a real screen.
       a menu has groups that need them; tab through the welcome's buttons,
       which the keyboard focus design doesn't cover yet. Owner's calls
       still open: kennel dark's and kennel light's accents, and vibrancy.
+- [ ] **Native look, planes and edge rings (ui-wp1)**: check on a real
+      screen (headless and unit tested only). New tokens in `theme.rs`:
+      `raised`, `field`, `overlay`, `knob` (the planes, 5/6/8/20% of the
+      text color in the dark, near white in the light), `track`, `edge`,
+      `selected_focused`, and `accent_hover` now a 12% step toward the
+      text color. Every `Tokens::shadow` stack starts with a one-pixel edge
+      ring (inside in the dark, outside in the light) and has at most four
+      layers; `Elevation::Inset` is new and the white rim is gone. Menus,
+      dialogs, the palettes, tooltips, toasts, the dragged tab, cards and
+      the pane preview lost their CSS border, and one scrim (0.40 dark,
+      0.16 light) replaced the quick one. Look at, in kennel's theme,
+      kennel black, nord and a light theme: `menu`, `picker`, `settings`,
+      `quit`, `help`, `toast=...`, a tooltip, a tab drag, the narrow
+      window's floating sidebar and the terminal's scroll badge. Judge
+      whether the edge shows on kennel black (overlay is only 8% off black)
+      and whether the light popover's outer ring reads on a white pane.
+      Still to move to the new planes (other packages): input wells
+      (`bg_inset` to `field`), the segment thumb (`knob` with
+      `Elevation::Inset`), settings cards and the remaining `bg_elevated`
+      callers, then drop the two aliases. The reference script that
+      `tokens_match_the_reference_script` names needs the new planes in
+      its text floors too.
+- [ ] **Native look, controls (ui-wp2)**: check on a real screen (unit
+      tested only; no screenshots were taken). `controls::Size` is a
+      four-step ladder (`Size::ladder`: 20/6/4/11, 24/8/4/12, 28/10/6/12,
+      32/12/8/13 px height/pad/gap/text, icons 12/12/14/16), `button()` and
+      `key_button()` default to medium (28, was 32), the pane's cards use
+      large. Buttons are pills in `Type::Control` (12/16 medium), with no
+      pointer and no pressed fill; Secondary is `raised` with the raised
+      stack, Ghost rests in `text_muted` and lifts to primary over `track`,
+      Danger hovers on the new `danger_hover` (20%, never solid; solid only
+      for the confirm dialog's strong answer), disabled is the whole button
+      at 0.5. `key_button*` draw no cap: the key is in the button's tooltip
+      (`switch_row` too). Keycaps are one 16 px cap per key (Mac modifier
+      runs split into one glyph each), hover fill, no border, `Type::Label`.
+      Fields are 28 px pills on `field` with the raised stack and a 1 px
+      focus ring (no glow; `focus_glow` is gone, the tab rename field moved
+      to `field_shadow`), `area_frame` for multi-line ones. The focus ring
+      is 2 px with no gap (a 1 px line in the text color first round a
+      filled accent control, `button_ring` for the confirm answers and the
+      key changer's reset, which draw it as a child); the accent swatch
+      keeps its 4 px gap; icon buttons draw it inside their 28 hit area
+      round the 24 round face. Segments, the stepper and the run choice
+      sit in `track_well` on `track` with a `knob` + `Elevation::Inset`
+      thumb; `SLIDE` is now `KNOB` (0.16). Switch 28x16, knob 12 with the
+      raised stack, no stretch (`SWITCH_PRESS` and `switch_knob_shadow`
+      are gone). Checkbox 16, radius 3, on `field`. Badges 20 tall, pad 8,
+      `Type::Label`; chips 24 pills, raised. Popovers radius 8. Look at:
+      `settings` (every page: segments, switches, stepper, chips, fields,
+      buttons), `new-tab` (run choice, race and worktree switch tooltips),
+      `quit` / a confirm (Md buttons, the solid strong answer, the ring
+      with its line on both answers), the accent swatches' ring,
+      the sleeping tab card (large buttons), the sidebar and pane header
+      icon buttons (12 px icons in round faces), a tooltip's caps on a Mac
+      (`⇧` `⌘` `T`), and kennel black and a light theme for the field
+      edge. After the review: the hand-drawn controls lost their hand
+      pointer and pressed fill too (the run choice cells, "More agents"
+      and the pane card's "Every session", whose keys moved to their
+      tooltips, the pane's path, account badge and new output pill, the
+      accent swatches and theme cards, the usage meter, the workspace and
+      inbox buttons, race's lane chips, getting started's header and
+      replay, "N more files", the peek card); the
+      find bar's field keeps its edge and focus ring (it had dropped both)
+      with a 12 px search icon, and its quiet arrows draw 12 px like the
+      live ones; `button_ring`'s line has a unit test. Left for the rows
+      package (ui-wp3, which has them): the pointer and press of the rows
+      and lists (`controls::row`, the sidebar's and tab rows, the
+      palettes', library's, timeline's, who wrote this's, accounts',
+      elsewhere's, help's and the new tab dialog's lists). Still open:
+      footer and field `hint()`s (the composer, the hand off brief, the
+      key palette, the sleeping tab card's actions; the new tab dialog's
+      went in uis-newtab-who and the peek card's in uis-mini-peek-help),
+      and the wells still on `bg_inset` (quick look, cards' log, pick up,
+      confirm's quote, spots, workspaces,
+      race). The plan's Ghost "active = knob + Inset" state isn't built,
+      since nothing calls for it yet. `icon_button_sized` has no caller
+      outside controls.rs now. Owner's call: Danger stays solid for the
+      confirm dialog's strong answer, where the plan said never solid.
+- [ ] **Native type and icons (ui-wp7)**: check on a real screen (unit
+      tested only). The interface is in the system font
+      (`platform::fonts::ui_families`: gpui's `.SystemUIFont` on macOS and
+      Windows, the desktop's sans on Linux from `XDG_CURRENT_DESKTOP`, used
+      only with a medium face of its own) and Funnel Sans is only the
+      wordmark (`Type::Wordmark`, Medium only; Regular, SemiBold and Bold
+      are gone). `Type`: Body, BodyStrong, Small 12/16; new Control 12/16
+      Medium (buttons, segments) and Caption 11/14 with tabular figures
+      (ages, counts, sizes); Title and Heading 13/18 Medium; Display 15/20;
+      Prose 12/20; Search 13/18; keycaps and badges Label (11 Medium sans).
+      gpui-kit's Lucide icons load with a 1.5 stroke (`assets::thin`), and
+      kennel's own Lucide copies are 1.5 too. Look at: SF Pro at 12 on a
+      Mac at 1x and 2x, Segoe UI on Windows, GNOME and KDE; whether the
+      1.5 strokes are too faint at 12 px on a 1x screen; that tabular
+      figures hold the awake count and the palette tallies still. Badges,
+      counts and the 11 px figures are sized before layout by
+      `style::small_width` (capitals, M and W, and figures counted at what
+      SF Pro Medium draws, so they never cut late); check it holds for
+      Segoe UI and the Linux sans. Left to the packages that own them: the
+      tab row's second line still mono apart from its memory figure and
+      timer (ui-wp3), and icon sizes per button size (ui-wp2). Tab names
+      in rows and the pane header are measured at `UI_12` (6.5 px a
+      letter) for the full-name tooltip and the path's room. Outside
+      `ui/`, the find bar's count, the image preview's size and the
+      terminal's "lines up" badge are in the caption too (the badge
+      shaped by hand with `style::sans` and tabular figures): check the
+      badge sits centered in its pill.
+- [ ] **Native look, accounts and races (uis-accounts-race)**: check on a
+      real screen (unit and headless tested only; no window was opened).
+      Settings › Accounts: each row's buttons line up down the card
+      (`Room` keeps an invisible, keyless "Use for new tabs" and an
+      `icon_button_slot` for remove), "New tabs" is a `badge`, "Open a tab"
+      and "Add account…" are Secondary, found folders are rows with "Add"
+      and "Add all"; the form's agents are a `segmented` choice
+      (`SlideKey::AccountAgents`), its submit is `button_off` until the
+      name works (`account_clash` when adding, `rename_clash` when
+      renaming, said under the field as you type), an error edges the field in `danger`. The account list
+      is `controls::row`s with a check in a reserved slot for the one in
+      use, paths in mono, and the two "…" rows below a hairline. The tab's
+      account submenu's "On X" line has a check and reads in
+      `text_secondary` (`Item::says_where`). The race lane's agent is
+      `controls::cycle_button` (raised pill), its remove an icon button
+      with a reserved slot; the compare view's lane rows have state
+      badges, a tally in the foot, colored `+a -r`, an `empty_state` for a
+      diff error, and `key_button_off` for keep and remove. Look at, in
+      kennel's theme, nord and a light theme: `accounts` with two or three
+      accounts and `accounts-found`, `account-add-form=`,
+      `account-add-form=!,account-submit`, `account-rename=NAME`,
+      `space-account`, `space-account-step=2`, `account-menu`, `new-tab`
+      with `race,race-add,race-add`, and `compare`, `compare-open`,
+      `compare-file=1`, `keep`, `tidy` after a real race. Judge whether the
+      settings row with five controls is too busy at 960 px, and whether the
+      lane rows' buttons should show only on the chosen row.
+- [ ] **Native look, rows and the sidebar (ui-wp3)**: check on a real screen
+      (unit tested only; no window was opened). Sidebar tab rows are one line,
+      32 px (`H_TAB_ROW_ONE`), by default; `two_line_rows` in `desktop.json`
+      (Settings › Tabs › "Show a second line on tab rows") brings back the 48 px
+      rows. On one line the end of the row holds the runaway mark, "queued" or a
+      limit stop, "Braked", the uncommitted dot, the timer and the program's
+      mark (the share, note, "Cut off" and what a waiting agent asks are
+      second-line only); the row keeps 50 px there for the sleep and close
+      buttons, which swap in on hover (no gradient, nothing covers the name).
+      The open row and every list's chosen row are `controls::lift` (selected
+      fill + `Elevation::Inset`) instead of `accent_bar`, which is gone.
+      `selected_focused` is not used: in nord the name on it falls to 4.38:1 and
+      kennel's dark themes' muted words to 2.4:1, so the tint waits for a token
+      that keeps the floors; picked rows still carry the accent. `text_primary`
+      now also reads on the selected fill over the chrome, pane and overlay
+      (Tokyo Night Day, Everforest Light and Solarized Light came out a little
+      darker). `H_ROW` and `H_LIST_ROW` are 28, `H_SECTION` 24 with 12 px medium
+      labels, sidebar rows 2 px apart and groups 12. Sidebar rows and folders
+      fill nothing under the pointer; content rows keep the hover fill but lost
+      `.active` and the hand cursor, the timeline's, the new tab dialog's folder
+      and "More agents" lists, the usage popover's and the lessons' rows
+      included (the race dialog's lane stepper is a button, so it keeps both for
+      WP2/WP4). The footer's jump field lost its keycap (the key is in its
+      tooltip), the sidebar divider is invisible at rest, strong on hover and
+      accent while dragged, and status glyphs, chevrons and the asleep ring sit
+      in a 12 px slot. Look at, in kennel's theme, nord and a light theme,
+      window in front and behind (`background`): the sidebar with a few tabs,
+      `two-line-rows`, `select=1` (picked rows beside the lifted open row),
+      `drag-to=t2:4:20`, `rename`, a note edit on a one- line row, `picker`,
+      `settings`, `inbox`, `help`, `who`, `library`, `timeline`, `new-tab` with
+      its folder list open, the usage popover, and the theme cards in Settings ›
+      Appearance and the onboarding theme picker (their mini sidebar lifts its
+      open row too). Judge whether the lifted pill reads on kennel black and
+      whether 28 px palette rows feel cramped with badges. After merging with
+      ui-wp7: the second line stays mono 12 apart from its memory figure and
+      timer (Caption); the plan wants 11 sans with mono only for path and
+      branch. Section labels use `Type::Small` + medium, and the mini window
+      keeps two-line rows. Still open: the getting-started disclosure and "Show
+      getting started again" keep the hand cursor and press fill that "More
+      agents" lost; and `controls::switch_row` keeps both as a whole-row
+      control.
+- [ ] **Native look, undo's timeline (uis-timeline-undo)**: check on a real
+      screen (headless tested only; no window was opened). The timeline is a
+      full sheet now (`Frame::sheet`), so every state is one size. A copy's
+      row is two lines, 48 px (`H_MOMENT_ROW`): what was about to happen
+      with its time at the right, then the signed tally; no row answers the
+      pointer while a preview is up. The files are grouped under "Deleted
+      since", "Changed since" and "New since" headings with counts (no badge
+      per line); headings and rows are all 28 px, which also stops the rows
+      drawing 4 px into each other since `H_SECTION` became 24 (uniform_list
+      measures its first row). A new file's box is drawn at half strength
+      until "Also remove" is ticked. "Copy as Markdown" is a ghost small
+      button by the copy's name; the footer holds "Undo this turn…" and the
+      restore button, which stays at half strength with nothing to put back.
+      Reading and comparing show the library's spinner (counted in
+      `spin_wanted`), restoring says so in the footer with Back and the
+      button off, and a plan that failed shows an empty state with why.
+      Look at, in kennel's theme, nord and a light theme: `keep-copy`,
+      `timeline`, `timeline-down`, `timeline-pick=src/main.rs`,
+      `timeline-remove`, `timeline-enter` (the preview),
+      `timeline-state=reading`, `planning`, `restoring`, `failed` and
+      `unreadable`, and `timeline-turn` on a turn's last copy. Judge
+      whether the colored group headings read as headings, whether the
+      ghost "Copy as Markdown" by the title is found, and whether paths cut
+      from the start fit their rows at 960 px and in a narrow window (the
+      room is worked out from the sheet's width and mono's 7.2 px).
+- [ ] **Native look, menus, dialogs, palettes, settings, toasts, tooltips
+      (ui-wp4)**: check on a real screen (unit tested only; no screenshot
+      was taken on this branch). Menus: a highlighted line is a solid
+      `accent` fill with `accent_fg` on everything (`danger` and
+      `danger_fg` on close and delete lines), lines `platform::window::
+      MENU_LINE` tall (24 on a Mac, 28 elsewhere), 12 px text, radius 4,
+      widths 224 / 176 growing to 480, no hand cursor, no pressed fill.
+      Dialogs: `W_DIALOG` 448, confirm `W_CONFIRM` 384, 16 px padding (12
+      under the buttons), footer 16 below the body. Palettes: `H_SEARCH`
+      44 (also every sheet header), `TOP_PALETTE` 0.10, footers keep the
+      count and `quiet_action`s only (picker's scope and library, the
+      library's scope); the keys that were only in footers went to All
+      keys (inbox `s`/`r`, race `enter`/`k`, images `left`/`right`).
+      Settings: pages on `bg_chrome`, runs of rows on `raised` cards
+      (radius 8, `edge` sides, dividers inset 12), rows 44 with a 24 gap,
+      no accent bar in the nav, foot actions as ghost buttons with the key
+      in the tooltip. Toasts: radius 12, padding 12, an 18 px close button
+      in a reserved top right slot. Tooltips: 800 ms, then 0 while one is
+      up or for 400 ms after (`controls::tooltip_delay`; one window redraw
+      when the warm spell ends), the box 18 px below the pointer's tip.
+      Look at `menu` and its arrow keys, `quit`, `new-tab`, `picker`,
+      `library`, `spaces`, `inbox`, `settings` (dark, light, kennel black),
+      `toast=...` with the pointer over it, and a row of sidebar buttons
+      for the warm tooltips. Judge: 24 px menu lines on a Mac against the
+      system's own; whether the 18 px drop clears the arrow on Windows and
+      GNOME cursors; the settings cards on kennel black (raised is 5% off
+      black) and on a white light theme. Not done here: group labels in
+      menus (no menu has groups that need one); anchoring a tooltip to its
+      control's bounds, which gpui-pre 0.3.9 can't (it places tooltips at
+      the pointer); the pane cards' and composer's key hints (other
+      packages).
+- [ ] **Native look, inbox, toasts and tooltips (uis-inbox-toasts)**: check
+      on a real screen (unit and headless tested only; no window was opened).
+      Toasts: `H_TOAST` 40 (12 + the 16 px line + 12), icon `ICON` 14 in a
+      line-tall slot, 8 px to the text, the action `Size::Sm` ghost and the
+      close button `controls::icon_button_revealed` (`Size::Xs`, round,
+      shown on the toast's hover or keyboard focus) both centered on the
+      first line and hanging into the padding; a lead with a second part is
+      `BodyStrong`; "Copied" is a check and the word in the button's place,
+      not `button_off`. The stack's insets are named (`TOASTS_INSET`,
+      `TOASTS_FOOT` in workspace.rs). Inbox: unread names Medium (was 600),
+      read names `text_secondary`, the chosen row's age `text_secondary`,
+      the news dot's size and inset named, and "Mark all read"
+      (`quiet_action`, `r` in its tooltip) in the foot while anything is
+      new. Tooltips: `W_TOOLTIP` 320, text wraps, the row is laid out from
+      the top (`items_start`) and the keycap centered on the first 16 px
+      line, so the key stays on the first line. New KENNEL_DEMO steps `toast-busy=TEXT` and `toast-warn=TEXT`.
+      Look at, in kennel's theme, kennel black and a light theme:
+      `toast=Copied_path`, `error=Couldn't_save_your_tabs:_the_disk_is_full`
+      with the pointer on it and after `copy-toast`, `slept=...`,
+      `toast-busy=Removing_worktree`, `toast-warn=api_is_using_5_GB`,
+      `toast-focus` (the ring on the action and close), `away-for=15`, and
+      `attend=0:waiting,attend=1:finished,inbox` then `inbox-read`. Judge
+      whether the 14 px toast icon is big enough beside 12 px text, whether
+      the medium lead reads as a title, that the close cross lines up with
+      the first line's middle, and that a long error's tooltip wraps
+      cleanly (gpui lays it out; untested on a screen). Still not done:
+      tooltips anchored to the control's bounds (gpui places them at the
+      pointer).
+- [ ] **Native look, mini window, peek card, All keys, saved prompts and
+      watch (uis-mini-peek-help)**: check on a real screen (unit and
+      headless tested only; no window was opened). Mini window rows are
+      `H_MINI_ROW` 40 (was 48): the status mark in the sidebar's 12 px
+      `status_slot`, the name in Body over the detail in Caption at
+      `LINE_2`, a waiting row on `controls::washed_row` (the warm wash with
+      the hover laid over it); no hairline under the header, the summary in
+      12 px medium muted aligned with the marks and left out when empty,
+      where the body says "All quiet" once, centered on the window.
+      `mini_height` dropped the hairline and the list's top padding. The
+      peek card's screen sits on `bg_pane` across the card's width (was
+      left-aligned with `overlay` beside it), its empty body on `bg_pane`
+      too (was `bg_inset`), the mark in `status_slot`, and the keycap
+      footer with its border is one line of words (`glance::how_to_use`,
+      the peek key through `keys::fill`). All keys: no `enter` / `esc`
+      hints in the header, lines `H_LIST_ROW` (the comment said they
+      matched menu lines, which are 24 on a Mac now), mouse lines as 28 px
+      lines in the key lines' tone, keys.json's path in mono. Saved prompt
+      and watch dialogs: the explanation through `dialog_body`'s
+      description (Prose, muted, was Small secondary), the field 16 below
+      (was 20), `controls::input_frame_failed` (a 1 px danger ring instead
+      of the border swap; the new tab dialog, the env form and sets still
+      swap the border), "Stop watching" on the left apart from the answers,
+      the watch field in the sans (was mono). Settings › Agents' prompt
+      lines: centered in 44 px with a hairline above each ("No saved
+      prompts" too), edit and delete together at the end with the trash's
+      face on the card's inset.
+      Look at: `mini,blocked=1,working=2,finished=3` with a few tabs (the
+      wash under the pointer, the 40 px rows at 1x), `mini` with nothing
+      to list, `peek-tab` with modifiers held and `peek-tab=1` on a
+      sleeping tab, `help` wide and narrow and `help-filter=zzz`, `watch`
+      and `watch-bad` on a running shell tab, `prompt-add`, `prompt-bad`,
+      `settings-at=agents`. Not done: the mini window's own frame (1 px
+      `window_edge` border, 6 px corners) is left to whoever looks at it on
+      each system, since the window's corners there are the system's.
+- [ ] **Instant surfaces and key window rings (ui-wp6)**: check on a real
+      screen (unit and headless tested only). Menus, submenus, the usage
+      popover, dialogs, palettes, sheets, quick look, the find bar, the
+      keyboard hints, the filter chips, the new tab dialog's folder and
+      "More agents" lists and the peek card open and close in one frame:
+      their fades, rises, drops and the submenu's slide are gone, with
+      the code that drew them on their way out (`fx::Presence::instant`
+      for the peek, no presence for the rest). Toasts, the new output
+      pill, the welcome, the sidebar, folders, the workspace slide, the
+      split's ring and the switch knob still move. Focus rings and a
+      field's lit edge show only in the key window
+      (`controls::set_key_window`, set by each window's root as it
+      renders, the demo's `background` step included). Look at
+      `settings,press=tab*2` with the window in front and then behind
+      another app (the ring goes, the keys stay); `menu`, `picker`,
+      `new-tab`, `settings`, `find=...` and `find-close` for an abrupt
+      close; and the theme cards, now cached from the first frame. The
+      switch's press stretch is the controls package's (ui-wp2), which
+      already drops it. Judge whether a close that cuts at once reads as
+      abrupt anywhere (the plan allows one 0.1 s fade at most).
+- [ ] **Motion pass (ui-motion2)**: check on a real screen (unit tested
+      only; no window was opened). Folding a folder slides its tabs and
+      inner folders back up under its header, clipped below it and fading,
+      while the rows below close up (`Flip::fold_away`,
+      `Workspace::render_folding_away`); unfolding mid-fold turns them back
+      from where they are. A drag's drop line glides from gap to gap at
+      `SLIDE` and shows up in place (`Motion::aim_line`). KENNEL_SLOW now
+      stretches the waiting halo and the switcher's jump ring as well, and
+      every spring names its timing from style.rs (`TICK` moved there; a
+      test in fx.rs checks it and that menus, overlays, controls, confirm
+      and the picker hold no spring). Look at, with `KENNEL_SLOW=10` and
+      without, in kennel's own theme and a light one: folding a folder of
+      several tabs and one holding an inner folder, near the list's top
+      and scrolled; folding then unfolding at once; a long drag of a tab
+      down a long list (the line should never trail the pointer) and into
+      a folder's tabs (the line's indent glides); whether a click on a row
+      while it slides away is noticed. Left as it was: the Elsewhere
+      group's rows still just ease in and go when it folds, since its
+      header is not one of the rows its glide knows.
+- [ ] **Native look, settings makeover (uis-settings)**: check on a real
+      screen (unit and headless tested only; no window was opened). The
+      section nav has an icon per section (`Section::icon`), rests in
+      `text_secondary` and lifts to primary under the pointer and where you
+      are; section titles are 13 px medium in `text_secondary`, inset 12 in
+      line with the words on the cards, the first level with the nav's
+      title. A card's last row casts the raised stack's drops, pulled in
+      by their blur so they show only under the card's foot, not beside
+      its last row (`settings::card_part`); the list of keys is a list card
+      (`Page::list_row`, rows 4 px in with 4 px corners) and a key being
+      recorded shows an accent badge. Agents, saved prompts, sets and
+      accounts are `settings::item_row`s, name over a detail line (sans,
+      mono only for commands and paths), with `item_none` for an empty
+      list; "New tabs" is a badge; theme cards and the welcome's accounts
+      card are `raised` + `Elevation::Raised`, no border. The terminal font
+      is a pop-up button (`controls::popup_button`, `popup_list`,
+      `popup_line`; `W_POPUP` 200, `H_POPUP_LIST` 320) whose list opens on
+      the press, with a press catcher over the sheet while it is open, and
+      a wrapped segmented control is one rounded rectangle with a row's
+      pill radius on its corners. Demo steps:
+      `font-list`, `font-list=down|up|enter|esc`. Look at, in kennel's
+      theme, kennel black, nord and a light theme: `settings` (the nav's
+      icons at 14 px against the 16 px header icon; the card shadows on
+      kennel black and on a white light theme, and whether the pulled-in
+      foot shadow is still enough to lift the card; whether the quieter section
+      titles still read as titles), `settings-at=keys` with
+      `key-list,key-list=enter` (the list card and the badge),
+      `settings-at=agents` and `settings-at=accounts` (two-line rows with
+      their buttons), `settings-at=terminal,font-list` (the list's place
+      under its button, near the sheet's foot it moves up; its scroll with
+      many fonts installed, which the headless window has none of), and a
+      new tabs run with enough agents to wrap. Only "Default" is in the
+      font list headlessly, so stepping through more lines is untested.
+- [ ] **Native look, the new tab dialog, who wrote this, commit by session
+      and usage (ui-newtab-who)**: check on a real screen (unit and
+      headless tested only; no window was opened). The new tab dialog's
+      field labels carry no key hints: the run row's cells name
+      `select-tab-N` in their tooltips, and All keys has "There, recent
+      folders and sets, or the rest of a path" (`tab`) and "There, what
+      the tab runs" (`up` / `down`). The cells are all `Type::Control`;
+      a missing program, "More agents" with nothing more and a missing
+      agent in its list are at 0.5 opacity. "More agents" ends in its
+      count (Caption), is `lift`ed while open, 12 px chevron. The folder
+      and "More agents" lists' rows have `R_XS` corners in the 8 px
+      popover, "N more" at `H_SECTION` in Caption. Who wrote this: the drop
+      preview is a 2 px inset accent ring over the wash (the old
+      `border_color` drew nothing, having no width), the picked group's
+      heading has `enter` in its tooltip instead of a keycap, ages and
+      counts in Caption, the side's headings are `section_label`s, removed
+      rows with a session are `ringed` buttons, the reading page is shared
+      with commit by session (`who_wrote::reading`). Commit by session:
+      commits on `raised` cards (`R_CARD`, `Elevation::Raised`), title
+      `Type::Title`, "Committing…" is `key_button_off`, the sign-off box
+      0.5 while committing. Usage popover: `popover_surface` with its own
+      4 px padding, blocks 8 px in, menu separators between, "Last N
+      days…", the running tabs and "Sleep idle tabs" as `H_MENU_LINE`
+      lines with `R_XS` corners, the last ending in `key_text`. The meter's
+      bars are the default 4 px and its hover is `track`. New KENNEL_DEMO
+      steps: `new-tab-place`, `new-tab-account` (the dialog's "Change"
+      buttons) and `signoff` (commit by session's box). Look at, in
+      kennel's theme, kennel black and a light theme: `new-tab`,
+      `new-tab,more`, `new-tab,more,more-filter=zzz`, `new-tab,folder=~/`
+      and its list, `new-tab,worktree`, `new-tab,new-tab-place`, `who`,
+      `who,who-file=PATH:LINE` and `down`, a file dragged over it,
+      `who-commits` and `signoff`, `usage` with `limits=42:91` and
+      `share=0:12:3`, and the meter. Judge whether the raised commit cards
+      read on the overlay (raised is darker than the overlay in the dark,
+      as the settings cards are) and whether the popover's 24 px lines on
+      a Mac feel right beside its 12 px bars.
+- [ ] **Islands and the title bar's drag (ui-wp5)**: check on a real
+      screen (unit and headless tested only; a Mac build was type-checked
+      and its tests run, nothing drawn). The panes sit on a radius 10
+      island (`R_PANE`) with a 6 px gap (`ISLAND_GAP`) round it and
+      between it and the docked sidebar, on the chrome color; the pane
+      header lost its bottom line and the sidebar its divider: the gap is
+      the resize handle, with a line only under the pointer. Every fill of
+      the pane's plane that can reach the island's corners (the pane, a
+      split pane, the starting and holding covers, a waking tab's held
+      screen, the drop target, the split's preview scrim and focus ring,
+      and the terminal's own background quad) rounds by `R_PANE` too,
+      since GPUI clips only to rectangles: look for square corners poking
+      past the curve, in a dark and a light theme, single and split, while
+      a tab starts, wakes and has files held over it, and with a program
+      that paints its own background (OSC 11) or full-width colored lines
+      at the bottom. On a Mac the main window now sets
+      `app_owns_titlebar_drag`: kennel moves it from the headers' empty
+      parts and the gap above the island on the first move after a press
+      (`chrome::TitlePress`), never on the press, and not while a tab, a
+      pane or a divider is being dragged. Check: a click on a tab row,
+      the header's buttons or the path in the top 28 px is immediate and
+      never moves the window; a drag from the empty header moves it; a
+      double click follows System Settings › Desktop & Dock; tab drag
+      still reorders; the "kennel is already running" window moves from
+      its top 40 px. On GNOME, X11 and Windows a drag from the header
+      still moves the window (it now starts on the first move there too,
+      except on Windows, where the system's hit test takes the press).
+      Judge the island's edge in kennel black, where chrome and pane are
+      only a step apart, and whether the floating sidebar over a narrow
+      window should also sit on the chrome instead of over the island.
+      The pane header's name is 12 px medium, its path in the sans at
+      12 (its room estimated at `UI_12` a character), its memory in the
+      11 px caption with figures of one width, and its
+      buttons 2 px apart: check that a long path shortens before it
+      reaches the status, and that the faces' spacing reads as one group
+      once the controls package's square 24 px icon buttons land (the
+      header's `BUTTON` still counts a 28 px hit area).
+- [ ] **Native look, first run and empty states (uis-onboarding)**: check on
+      a real screen (unit and headless tested only; no screenshots were
+      taken). The welcome has no entrance (`Fx::welcome` and
+      `welcome_chunk` are gone, and the getting started list no longer
+      waits for it): it is there in one frame, the recent sessions fading
+      in only when the scan brings them later. Its keycap hints are gone:
+      "All keys" is a `quiet_action`, the recent rows' tooltips carry the
+      whole title and `wake-tab`'s key, and with no session yet the
+      "Recent" card stays, saying so. An empty workspace while others have
+      tabs is an empty state (`empty_space_header`: the workspaces' icon,
+      Title, Prose) without the mark, the found line or the badges. The
+      accounts found card is raised (no border). Getting started and its
+      tips are `R_CARD` cards; the lessons' keys are `key_text`, their
+      echo a fading `accent_soft` pill, the unticked circle as wide as the
+      check's drawn circle; a tip's key and words are one `StyledText`.
+      Look at, in a dark and a light theme and a narrow sidebar:
+      `welcome-agents=both,welcome-sessions=8`, `welcome-agents=claude,
+      welcome-sessions=3`, `welcome-agents=none,welcome-sessions=0`,
+      `welcome-agents=both,welcome-sessions=0`, `accounts-found`, a
+      workspace with nothing in it (with one tab open, `new-workspace=Work`
+      moves it into Work and `workspace=1` goes back to the one it left
+      empty), `fresh`, `learn=new-tab`, `echo=new-tab`,
+      `chapter=safety`, `corner-fold`, and `tip=` each tip. Judge whether
+      the echo pill reads as "this key" and whether the key text in the
+      tips is bright enough. Not changed: tab still doesn't move through
+      the welcome's buttons (the card holds the keys and only the arrows
+      and enter work there), which the keyboard focus design doesn't cover
+      yet.
+- [ ] **Native look, the session picker and the library (uis-picker-library)**:
+      check on a real screen (unit tested only; no window was opened). The
+      first scan's "Looking for sessions…" and the usage view's "Reading the
+      last N days of token counts…" are `overlay::loading_state`: the empty
+      state's 24 px icon box with a 16 px spinner centered in it, its Heading
+      title and Prose line, so the empty state that may follow lands in the
+      same place. `overlay::busy_line` ("Searching N sessions…", a `file:`
+      being read, the detail pane's "Reading the transcript…") keeps the
+      spinner's 12 px slot, and one after the words, so they stay centered
+      before the spinner shows at `BUSY_DELAY`. The picker preview's buttons
+      are `Size::Sm` ghosts 2 px apart in a 24 px header whose last word ends
+      at the age column (`session_buttons` takes the size; the library keeps
+      `Size::Md` beside its primary button); "Where it stopped" and the
+      library detail's section labels are 12 px medium. Row lines are
+      `H_BADGE` tall, the library's files and commands `H_CTRL_SM`, the
+      usage view's day bars have `R_BAR` ends, the usage strip's bottom line
+      is a `divider`, and a project's "N more" line shows a primary "Show
+      all" (enter in its tooltip) in the detail pane. New demo steps:
+      `picker-down=N` and `library-more`. Look at, in kennel's theme, kennel
+      black and a light theme: `scanning,picker`, `scanning,library`,
+      `picker`, `picker,picker-down=3` (the preview's buttons against the
+      ages), `picker,inside,query=the`, `library`, `library,library-more`,
+      `library,library-usage` while it reads and once read, and a `file:`
+      query. Judge whether the 24 px preview buttons read as clickable
+      enough, and the round ends on the 4 px day bars at 1x. The usage
+      popover's "Sleep idle tabs" keycap went in uis-newtab-who.
+- [ ] Check the UI revamp on the real screen: motion feel on a real GPU,
+      the real esc key in dialogs, toast hover, theme switching while a busy
+      tab redraws.
+- [ ] Check round 2 of motion and states on the real screen, in a dark and a
+      light theme: the segmented thumbs gliding (settings, library, new tab
+      run choice, also wrapped onto two rows and in a bordered well), the
+      switch's press stretch, the press fills on rows, badges and toasts,
+      the new tab dialog's worktree row fill reaching past its column, and
+      the new icon sizes (empty states at 24 px), plus CPU at rest with
+      settings open. Still open from the survey: the icon sizes in the
+      palette search row (overlay.rs, 16 px), the usage popover's pause and
+      chevron (usage.rs), and the new tab dialog's folder list, "More
+      agents" list and its button (new_tab.rs), each moved to a style.rs
+      icon size.
+- [ ] Check the design token changes on a real screen (none of it has been
+      seen yet), in kennel's own theme, a light theme and a high-contrast
+      one, at interface sizes 1.0 and 1.5, on a Mac, a Windows PC at 100,
+      125 and 150% and GNOME. `KENNEL_DEMO` steps that show each:
+      `quit` and `settings` (the dialog scrim, now 40% dark and 16% light, which
+      also lies under the sidebar floating over a narrow window and under
+      quick look, `look`), `picker`, `help`, `inbox`, `library`, `who` and
+      `timeline` (the same scrim, no lighter one now, and the three widths: 480, 640,
+      960), `menu` (softer
+      popover shadow, plain-width separator, 12 px submenu arrow),
+      `finished` (the unseen dot in lamplight on kennel's theme), `locate`
+      (the ring in the text color, a whole number of pixels thick), `busy`
+      and `blocked` (gray running dots beside the amber ring), `sleep` and
+      `fresh` (the asleep ring and the getting started list's circles), and
+      `toast=...` (12 px padding, the second sentence's line height).
+      Things to judge: whether the 0.40 / 0.16 scrims and the edge-ring
+      shadows still lift a dialog off the window; on a 1x screen (a
+      Windows PC at 100%), where `stroke(1.5)` rounds to a whole 2 px,
+      whether the 10 px waiting ring, the 8 px asleep ring (`marks.rs`),
+      which keeps only a 4 px hole, and the getting started list's 10 px
+      circle (`onboarding.rs`) look too heavy next to the 1.5 px they were;
+      whether the settings
+      nav's 11 px corner meets the sheet's edge; whether the library still
+      fits its columns at 960 px; and whether the new tab dialog's folder
+      list at 12 px mono and its 480 px width still fit.
+      The new 12-spoke spinner (`busy`) at 10 px: whether the spokes stay
+      apart at 1x and read as turning, and its CPU next to the old arc's
+      with `.claude/bench/run.sh` (not measured yet). Left for the owner:
+      kennel dark's accent (amber today, lamplight proposed) and kennel
+      light's (Catppuccin violet today, ink proposed); the marker and the
+      unseen dot already keep off amber without them.
+- [ ] Check the sidebar changes on a real screen (none of it has been seen
+      yet), in kennel's own theme, a light theme and a high-contrast one:
+      that moving between tabs no longer shifts the open row's name (it
+      stays regular weight), that the open row's sleep and close show only
+      under the pointer, fading in over the end of its name as on other
+      rows, and that its name and provider mark fill the line otherwise
+      (a long name ends in "…" at the line's end, not before blank room),
+      that a row's second line (branch, path, memory, "queued", share,
+      timer) sits on one baseline in 12 px mono, and how the amber waiting pill
+      looks beside the ring (`blocked=1`, `busy`). With `background` (and
+      `select=1`): the open row's bar in gray, picked rows' edge in
+      border_strong, the header's name and buttons in gray; and for real,
+      that clicking another app does the same and coming back undoes it.
+      Dragging the header's empty part and the "kennel" moves the window
+      on a Mac, on GNOME and KDE, and on Windows with its own caption,
+      where the header's buttons and awake count must still take clicks.
+      A double click there now does what a title bar's does: on a Mac what
+      System Settings says (zoom, minimize or nothing), on Linux it zooms,
+      and on Windows kennel leaves it to the system, which treats that
+      part as its caption and should maximize once, not twice.
+      The awake count's digits and word on one baseline. The settings
+      nav's picked section in regular weight (`settings`).
+- [ ] Check the pane header, terminal and toast changes on a real screen
+      (none of it has been seen yet), in kennel's own theme, a light theme
+      and a high-contrast one. The more menu (`more-menu`, and a real
+      click on the header's `...`): its right edge meets the button's, its
+      top sits 4 px under it, it still drops in as it opens, and "move to"
+      opens its submenu to the left there; a right click on a row still
+      opens at the pointer. With `background`: the header's tab name in
+      gray, and for real, back to the primary text color when kennel
+      comes to the front.
+      The window title as "name — kennel" in the Dock or taskbar, alt+tab
+      and the GNOME overview, with a long tab name. On Windows at 125%
+      and 150% and a Mac at 1x and 2x: terminal columns evenly spaced,
+      box drawing (claude's frames, `htop`) with no seams, and that a
+      program that reads the cell size in pixels still draws images in
+      place. `scroll=40`: the "40 lines up" pill, 18 px with round ends,
+      its text centered. Toasts (`done=Saved`, `slept=Put_2_tabs_to_sleep`,
+      `error=Could_not_save:_disk_full`): the Undo, Wake them and Copy
+      buttons centered on the first line without making the toast taller,
+      their hover fill, the tooltip with the whole text on a toast with an
+      action, that a third toast sends the oldest passing word away and
+      never an Undo while passing word is up, and that a new toast never
+      flashes in and straight out.
+- [ ] Check the dialog, menu and sheet changes on a real screen (none of it
+      has been seen yet), in kennel's own theme, a light theme and a
+      high-contrast one: tooltips on `bg_elevated` with an edge and the
+      popover shadow (`tip`, or hovering a header button), in place of the inverted
+      block, and their keycaps readable on it; menu keys as plain gray text
+      at the line's end (`menu`), including a Mac's glyphs and arrow keys,
+      and a disabled line's in the disabled gray; the 44 px header with its
+      icon in `settings`, `help`, `inbox` and `timeline`, that the settings
+      header's icon lines up with the search icon and the nav's labels and
+      the search field still sits well under it, and that the keys sheet's
+      subtitle, filter and hints still fit beside its title in a narrow
+      window; empty states (`picker,query=zzz`, `inbox`, `help` with a
+      filter that finds nothing, `timeline` with no copies) with the 13 px
+      semibold title and a line that wraps at 320 px; the keys sheet's
+      28 px lines and its note on the title's baseline; a tab card's meta
+      line starting under the name (`sleep`). Undo's timeline (`keep-copy`,
+      `timeline`, `timeline-down`):
+      the rail unbroken from the first dot to the last, no line above the
+      first or below the last, the picked dot in the marker color, a
+      restore point's ring with no line showing through it at rest, under
+      the pointer and while pressed, and the signed counts in green and red
+      in every theme. On Windows, that a dialog's main button comes first
+      (confirm, new tab, pick up, environment, add agent, and the sheet
+      footers: a race's keep and remove, undo's restore and its preview,
+      the commits from who wrote this), and that in the
+      confirm left and shift+tab move the ring onto the left button and
+      right and tab onto the right one.
 - [ ] Build and check on Linux for Windows (`desktop/packaging/windows/build.sh
       clippy`), then on a Windows 11 PC (not built or seen yet): the
       window's edge in the theme's border color (DWMWA_BORDER_COLOR, from
