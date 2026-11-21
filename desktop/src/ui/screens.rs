@@ -25,7 +25,7 @@ use super::controls::popover_surface;
 use super::fx::Presence;
 use super::marks;
 use super::style::px;
-use super::style::{H_BUTTON_MD, S6, S10, S12, S20, Type, TypeExt};
+use super::style::{H_BUTTON_MD, R_PANE, S6, S10, S12, S20, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::Workspace;
 use crate::app::{Status, Tab};
@@ -482,6 +482,7 @@ impl Workspace {
             .absolute()
             .inset_0()
             .overflow_hidden()
+            .rounded(px(R_PANE))
             .bg(t.bg_pane)
             .child(
                 div()

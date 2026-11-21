@@ -13,8 +13,8 @@ use kennel::paths::tilde;
 use kennel::text::{columns, fit, short_path};
 
 use super::controls::{
-    TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, accent_bar, action_tooltip, badge, bare_input,
-    focus_glow, icon, icon_button, keycap, tooltip,
+    TOOLTIP_DELAY_STATUS, Tone, accent_bar, action_tooltip, badge, bare_input, focus_glow, icon,
+    icon_button, keycap, tooltip, tooltip_delay,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
@@ -418,7 +418,7 @@ impl Workspace {
                 .ml(px(S8))
                 .text_color(t.warn_text)
                 .tooltip(tooltip(tip, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .child(mark)
         });
         // The list's side padding, the row's own and the second line's indent.
@@ -451,7 +451,7 @@ impl Workspace {
                 .items_center()
                 .ml(px(S8))
                 .tooltip(super::changes::tooltip(count.clone()))
-                .tooltip_show_delay(TOOLTIP_DELAY);
+                .tooltip_show_delay(tooltip_delay());
             let mark = match fits {
                 true => mark.child(label),
                 false => mark.child(marks::dirty(muted)),
@@ -489,7 +489,7 @@ impl Workspace {
                     this.open_account_menu(id, e.position(), window, cx);
                 }))
                 .tooltip(tooltip(account_tip(tab, &label, &self.kennel.home), None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .child(icon(USER, ICON_SM, muted))
                 .child(fit(&label.name, account_chars))
         });
@@ -720,7 +720,7 @@ impl Workspace {
                 icon_button(("row-sleep", id), "icons/moon.svg", "Sleep", t)
                     .tab_stop(false)
                     .tooltip(action_tooltip("Sleep", "sleep-tab"))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx))),
             )
         } else if matches!(tab.status, Status::Sleeping) {
@@ -728,7 +728,7 @@ impl Workspace {
                 icon_button(("row-wake", id), IconName::Play.path(), "Wake", t)
                     .tab_stop(false)
                     .tooltip(tooltip("Wake", None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx))),
             )
         } else {
@@ -737,7 +737,7 @@ impl Workspace {
         let close = icon_button(("row-close", id), IconName::Close.path(), "Close tab", t)
             .tab_stop(false)
             .tooltip(action_tooltip("Close tab", "close-tab"))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
         // On the first line only, so the path's end and the memory on the
         // second line always show.
@@ -872,7 +872,7 @@ impl Workspace {
                 .truncate()
                 .when(clipped, |el| {
                     el.tooltip(tooltip(folder.name.clone(), None))
-                        .tooltip_show_delay(TOOLTIP_DELAY)
+                        .tooltip_show_delay(tooltip_delay())
                 })
                 .typ(Type::Small)
                 .font_weight(weight)
@@ -918,7 +918,7 @@ impl Workspace {
             el.group_hover(group.clone(), |s| s.visible())
         })
         .tooltip(tooltip("New tab in this folder", None))
-        .tooltip_show_delay(TOOLTIP_DELAY)
+        .tooltip_show_delay(tooltip_delay())
         .on_click(cx.listener(move |this, _, window, cx| {
             if this.overlay.is_none() {
                 this.open_new_tab_in(id.clone(), window, cx);
@@ -1066,7 +1066,7 @@ fn name_label(tab: &Tab, color: Hsla, room: Pixels, marked: bool) -> AnyElement 
         .text_color(color)
         .when(clipped, |el| {
             el.tooltip(tooltip(name.clone(), None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         })
         .child(name)
         .into_any_element()

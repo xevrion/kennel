@@ -23,9 +23,9 @@ use kennel::term::{self, Found, Screen};
 use kennel::text::age;
 
 use super::controls::{
-    Kind, Named, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, action_tooltip, badge,
-    badge_button, button_sized, divider, empty_state, grouped, hint, hint_button_bled, quoted,
-    section_label, start, tooltip,
+    Kind, Named, Size, Tone, accent_bar, action_tooltip, badge, badge_button, button_sized,
+    divider, empty_state, grouped, quiet_action, quoted, section_label, start, tooltip,
+    tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::marks::{self, SessionTag, Shape};
@@ -889,11 +889,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn render_picker(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) -> AnyElement {
+    pub(super) fn render_picker(&mut self, cx: &mut Context<Workspace>) -> AnyElement {
         let t = theme::tokens(cx).clone();
         self.want_preview(cx);
         let typed = match &self.overlay {
@@ -901,13 +897,12 @@ impl Workspace {
             _ => return Empty.into_any_element(),
         };
         let words = self.known().filter(&typed);
-        let chips = self.filter_chips(&words, Owner::Picker, window, cx);
+        let chips = self.filter_chips(&words, Owner::Picker, cx);
         let Some(Overlay::Picker(picker)) = &self.overlay else {
             return Empty.into_any_element();
         };
         let count = picker.matches.len();
         let query = picker.query(cx);
-        let selected = picker.selected();
         let scroll = picker.scroll.clone();
         let inside = picker.inside;
         let busy = self.scanning || picker.busy_shown(Instant::now());
@@ -920,7 +915,7 @@ impl Workspace {
         };
         let scope = badge_button("scope", label, tone, &t)
             .tooltip(tooltip(flip, Some("tab")))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
         // While the first scan has nothing to list, the list says so with a
         // spinner of its own; one up here too would be twice.
@@ -950,36 +945,23 @@ impl Workspace {
         } else {
             palette_empty(self.picker_empty(&query, &t), &t)
         };
-        // One meaning per key: esc clears a query before it closes, and
-        // enter says where it goes for the row it is on. The tab hint is
-        // also a button, so it lights under the pointer like one; its fill
-        // reaches past it without moving it.
+        // The foot keeps the count and the two actions with no other place:
+        // what tab flips the search to, and the library. Their keys are in
+        // their tooltips; enter and esc mean what they always do.
         let words = if inside {
             "Search titles"
         } else {
             "Search inside"
         };
-        let mode = hint_button_bled("search-mode", hint("tab", words, &t), words, &t)
+        let mode = quiet_action("search-mode", words, Some("tab".into()), &t)
             .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
-        let enter = selected.map(|item| {
-            let go = self.open_tab_of(item).is_some();
-            hint("enter", if go { "Go to tab" } else { "Reopen" }, &t).into_any_element()
-        });
-        let esc = if query.is_empty() { "Close" } else { "Clear" };
         // The whole page, the query going along.
-        let library = action_hint("library", "Library", &t).map(|hint| {
-            hint_button_bled("picker-library", hint, "Library", &t)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.open_library(&crate::actions::OpenLibrary, window, cx)
-                }))
-                .into_any_element()
-        });
-        let hints = [mode.into_any_element()]
-            .into_iter()
-            .chain(library)
-            .chain(enter)
-            .chain([hint("esc", esc, &t).into_any_element()]);
-        let footer = palette_footer(self.picker_count(&query), hints, &t);
+        let library = quiet_action("picker-library", "Library", keys::first("library"), &t)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.open_library(&crate::actions::OpenLibrary, window, cx)
+            }));
+        let actions = [mode.into_any_element(), library.into_any_element()];
+        let footer = palette_footer(self.picker_count(&query), actions, &t);
         let preview = (count > 0).then(|| self.picker_preview(&t, cx));
         let content = div()
             .flex()
@@ -1061,7 +1043,7 @@ impl Workspace {
                 t,
             )
             .tooltip(action_tooltip(tip, key))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
         };
         let fork = fork.then(|| {
             ghost("fork", "Fork", "Fork into a new tab", "session-fork")

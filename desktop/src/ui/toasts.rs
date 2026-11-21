@@ -10,7 +10,7 @@ use kennel::snapshots::Restored;
 use kennel::text::io_words;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, button_off, button_sized, icon, keyable, ring, tooltip,
+    Kind, Size, button_off, button_sized, icon, keyable, ring, tooltip, tooltip_delay,
 };
 use super::forms::{PATH_CHARS, prose};
 use super::fx::{Presence, ToastFx};
@@ -19,7 +19,7 @@ use super::spring::Spring;
 use super::style::design;
 use super::style::px;
 use super::style::{
-    DROP_TOAST, H_BUTTON_MD, H_TOAST, ICON_LG, ICON_SM, R_MD, RISE, RISE_TOAST, S2, S6, S8, S10,
+    DROP_TOAST, H_BUTTON_MD, H_TOAST, ICON_LG, ICON_SM, R_LG, R_XS, RISE, RISE_TOAST, S2, S8, S10,
     S12, Type,
 };
 use super::theme::{Elevation, Tokens};
@@ -36,8 +36,8 @@ pub(super) const MOST: usize = 2;
 // Hovering a toast shows its close button; its insides follow the group.
 const TOAST: &str = "toast";
 const CLOSE_GROUP: &str = "toast-close";
-// The round close button on a toast's corner.
-const CLOSE: f32 = 20.;
+// The close button in a toast's top right corner, as tall as its first line.
+const CLOSE: f32 = 18.;
 // How long an error's "copy" reads "copied" once clicked.
 const COPIED: Duration = Duration::from_millis(1200);
 
@@ -751,7 +751,7 @@ fn render_toast(
         } else {
             button_off("toast-act", label, Kind::Ghost, Size::Md, t)
         };
-        button.my(hang).mr(px(-S6))
+        button.my(hang)
     };
     let action = if let Some(act) = &toast.act {
         Some(action_look(act.label(), true).when(!toast.leaving, |el| {
@@ -773,56 +773,36 @@ fn render_toast(
     } else {
         None
     };
-    // On hover a small round close button sits on the top left corner, half
-    // over the edge, where it covers neither the text nor the action. Its
-    // face lays the usual hover and press fills over the raised surface.
-    let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
-    // With the keys on it, it shows as under the pointer, with the ring.
-    let shadow: Vec<BoxShadow> = t
-        .shadow(Elevation::Raised)
-        .into_iter()
-        .chain(ring(None, t))
-        .collect();
+    // The close button keeps its place in the top right corner, level with
+    // the first line, so nothing moves when it shows: under the pointer, or
+    // with the keys on it, when it also wears the ring.
+    let (hover, lit) = (t.hover, t.text_primary);
+    let ringed = ring(None, t);
     let close = keyable(
         div().id(("toast-close", serial)),
         Role::Button,
         "Dismiss",
-        move |s| s.opacity(1.).shadow(shadow),
+        move |s| s.opacity(1.).shadow(ringed),
     )
     .group(CLOSE_GROUP)
-    .absolute()
-    .top(px(-S6))
-    .left(px(-S6))
+    .flex_none()
     .flex()
     .items_center()
     .justify_center()
     .size(px(CLOSE))
-    .rounded_full()
-    .bg(t.overlay)
-    .shadow(t.shadow(Elevation::Raised))
+    .rounded(px(R_XS))
     .opacity(0.)
     .group_hover(TOAST, |s| s.opacity(1.))
+    .hover(move |s| s.bg(hover))
     .child(
-        div()
-            .id("face")
-            .flex()
-            .items_center()
-            .justify_center()
-            .size_full()
-            .rounded_full()
-            .group_hover(CLOSE_GROUP, move |s| s.bg(hover))
-            .group_active(CLOSE_GROUP, move |s| s.bg(pressed))
-            .child(
-                icon("icons/close.svg", ICON_SM, t.text_secondary)
-                    .group_hover(CLOSE_GROUP, move |s| s.text_color(lit)),
-            ),
+        icon("icons/close.svg", ICON_SM, t.text_secondary)
+            .group_hover(CLOSE_GROUP, move |s| s.text_color(lit)),
     )
     .when(!toast.leaving, |el| {
-        el.cursor_pointer()
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.dismiss_toast(serial, cx);
-            }))
+        el.on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.dismiss_toast(serial, cx);
+        }))
     });
     let lead = prose(first, Type::Body, t.text_primary, t).when(has_action, |el| el.truncate());
     div()
@@ -838,9 +818,8 @@ fn render_toast(
         .items_start()
         .gap(px(S10))
         .min_h(px(H_TOAST))
-        .px(px(S12))
-        .py(px(S10))
-        .rounded(px(R_MD))
+        .p(px(S12))
+        .rounded(px(R_LG))
         .bg(t.overlay)
         .shadow(t.shadow(Elevation::Popover))
         .child(
@@ -868,7 +847,7 @@ fn render_toast(
         .child(close)
         .when(shortened, |el| {
             el.tooltip(tooltip(toast.text.clone(), None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         })
         // The toast itself is no button: clicking its text to read it, or
         // a path, keeps it. The close button, the action and the timer let

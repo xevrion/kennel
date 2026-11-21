@@ -1091,6 +1091,31 @@ mod tests {
         }
     }
 
+    // A menu's highlighted line is a solid accent fill, or a solid red one
+    // for a line that closes or deletes, with its words, icon and keys in
+    // the color drawn on that fill: they read as text does, whichever
+    // accent was picked.
+    #[test]
+    fn a_menus_highlighted_line_reads_in_every_theme_and_accent() {
+        let accents = [None]
+            .into_iter()
+            .chain(AccentChoice::ALL.iter().copied().map(Some));
+        for accent in accents {
+            for p in PALETTES {
+                let t = derive(p, accent);
+                let id = p.id;
+                let ratio = contrast(t.accent_fg, t.accent);
+                assert!(ratio >= 4.5, "{id} {accent:?}: line on accent {ratio:.2}");
+                let ratio = contrast(t.danger_fg, t.danger);
+                assert!(ratio >= 4.5, "{id} {accent:?}: line on danger {ratio:.2}");
+                assert!(
+                    t.accent.a >= 1. && t.danger.a >= 1.,
+                    "{id}: see-through fill"
+                );
+            }
+        }
+    }
+
     #[test]
     fn the_window_edge_is_opaque_and_stands_off_the_sidebar() {
         for p in PALETTES {

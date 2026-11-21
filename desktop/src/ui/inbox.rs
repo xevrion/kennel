@@ -5,8 +5,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    Named, TOOLTIP_DELAY, accent_bar, action_hint, action_tooltip, divider, empty_state, hint,
-    icon, icon_button_tinted, ringed, section_label, sheet_header, tooltip,
+    Named, accent_bar, action_tooltip, divider, empty_state, icon, icon_button_tinted, ringed,
+    section_label, sheet_header, tooltip, tooltip_delay,
 };
 use super::marks::{self, Shape};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty, palette_footer_with};
@@ -276,25 +276,13 @@ impl Workspace {
             )
         };
         let tally = tally(unread, total, &t);
-        let hints = (total > 0)
-            .then(|| hint("enter", "Go to tab", &t))
-            .into_iter()
-            .chain((total > 0).then(|| hint("s", "Snooze", &t)))
-            .chain(
-                (total > 0)
-                    .then(|| action_hint("copy-receipt", "Copy as Markdown", &t))
-                    .flatten(),
-            )
-            .chain((unread > 0).then(|| hint("r", "Mark all read", &t)))
-            .chain([hint("esc", "Close", &t)])
-            .map(IntoElement::into_any_element);
         div()
             .flex()
             .flex_col()
             .min_h_0()
             .child(header)
             .child(body)
-            .child(palette_footer_with(tally, hints, &t))
+            .child(palette_footer_with(tally, None, &t))
             .into_any_element()
     }
 
@@ -390,7 +378,7 @@ impl Workspace {
                     .typ(Type::Caption)
                     .text_color(t.text_muted)
                     .tooltip(tooltip(at, None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .child(age),
             )
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
@@ -436,7 +424,7 @@ impl Workspace {
         if unread == 0 {
             return icon_button_tinted("sidebar-inbox", INBOX_ICON, "Inbox", rest, t)
                 .tooltip(action_tooltip("Inbox", "inbox"))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(open)
                 .into_any_element();
         }
@@ -454,7 +442,7 @@ impl Workspace {
                 .relative()
                 .child(dot)
                 .tooltip(action_tooltip(what, "inbox"))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(open)
                 .into_any_element();
         }
@@ -468,7 +456,7 @@ impl Workspace {
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .tooltip(action_tooltip(what, "inbox"))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(open)
             .group("sidebar-inbox")
             .child(

@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 use futures_lite::StreamExt;
 use gpui_kit::*;
 
-use super::controls::{TOOLTIP_DELAY, tooltip};
+use super::controls::{tooltip, tooltip_delay};
 use super::style::px;
 use super::style::{S8, Type, TypeExt};
 use super::theme::MONO_12;
@@ -176,7 +176,7 @@ impl Workspace {
             .typ(Type::Caption)
             .text_color(muted)
             .tooltip(tooltip(tip, None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .child(label);
         Some((mark, width))
     }

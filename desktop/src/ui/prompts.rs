@@ -12,8 +12,8 @@ use kennel::term::Activity;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Named, Size, TOOLTIP_DELAY, bare_input, button_sized, icon_button, input_frame,
-    key_button, switch_row, tooltip,
+    Kind, Named, Size, bare_input, button_sized, icon_button, input_frame, key_button, switch_row,
+    tooltip, tooltip_delay,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, prose};
 use super::menu::Menu;
@@ -266,13 +266,13 @@ impl Workspace {
                 let delete = delete_name(prompt);
                 let edit = icon_button(("prompt-edit", i), assets::PENCIL, &edit, t)
                     .tooltip(tooltip(edit, None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_prompt_form(Some(i), window, cx)
                     }));
                 let delete = icon_button(("prompt-delete", i), assets::TRASH, &delete, t)
                     .tooltip(tooltip(delete, None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, _, cx| this.delete_prompt(i, cx)));
                 div()
                     .id(("prompt-row", i))

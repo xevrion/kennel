@@ -13,11 +13,11 @@ use gpui_kit::*;
 use kennel::text::fit;
 
 use super::controls::{
-    TOOLTIP_DELAY, accent_bar, action_tooltip, divider, hint, icon, icon_button, keycap, segment,
-    segmented, sheet_header, tooltip,
+    accent_bar, action_tooltip, divider, icon, icon_button, keycap, segment, segmented,
+    sheet_header, tooltip, tooltip_delay,
 };
 use super::fx::SlideKey;
-use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_footer_with};
+use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_footer};
 use super::sets::{Naming, SetForm};
 use super::sidebar::DragTab;
 use super::style::px;
@@ -879,7 +879,7 @@ impl Workspace {
                 .flex_1()
                 .min_w_0()
                 .tooltip(tooltip(words, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .drag_over::<DragTab>(move |s, _, _, _| s.bg(accent))
                 .on_drop(cx.listener(move |this, _: &DragTab, window, cx| {
                     this.drop_on_space(s, window, cx)
@@ -933,7 +933,7 @@ impl Workspace {
             .hover(move |s| s.bg(hover))
             .active(move |s| s.bg(pressed))
             .tooltip(action_tooltip("Every workspace", "workspaces"))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.idle() {
                     this.open_workspaces(window, cx);
@@ -964,26 +964,6 @@ impl Workspace {
             .map(|s| self.space_row(s, s == selected, &t, cx))
             .collect();
         rows.push(self.new_space_row(selected == self.kennel.spaces.len(), &t, cx));
-        // esc closes every sheet, so its hint gives way to reordering's.
-        let reorder = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(S6))
-            .typ(Type::Small)
-            .text_color(t.text_muted)
-            .child(keycap("shift+up", &t))
-            .child(keycap("down", &t))
-            .child("Reorder");
-        let hints = [
-            hint("enter", "Go", &t),
-            hint("n", "New", &t),
-            hint("r", "Rename", &t),
-            reorder,
-            hint("a", "Account", &t),
-            hint("delete", "Delete", &t),
-        ]
-        .map(IntoElement::into_any_element);
         div()
             .flex()
             .flex_col()
@@ -1001,8 +981,13 @@ impl Workspace {
                         .children(rows),
                 ),
             )
-            // Reordering is a hint like the others, set right with them.
-            .child(palette_footer_with(div(), hints, &t))
+            // Its keys (n, r, a, delete, shift with an arrow) are on the key
+            // sheet and the rows' buttons; the foot says how many there are.
+            .child(palette_footer(
+                spaces_count(self.kennel.spaces.len()),
+                None,
+                &t,
+            ))
             .into_any_element()
     }
 
@@ -1103,7 +1088,7 @@ impl Workspace {
                     .child(
                         icon_button(("space-account", s), crate::assets::USER, "Account", t)
                             .tooltip(tooltip("Account", Some("a")))
-                            .tooltip_show_delay(TOOLTIP_DELAY)
+                            .tooltip_show_delay(tooltip_delay())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 cx.stop_propagation();
                                 this.open_space_accounts(s, window, cx);
@@ -1112,7 +1097,7 @@ impl Workspace {
                     .child(
                         icon_button(("space-rename", s), crate::assets::PENCIL, "Rename", t)
                             .tooltip(tooltip("Rename", Some("r")))
-                            .tooltip_show_delay(TOOLTIP_DELAY)
+                            .tooltip_show_delay(tooltip_delay())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 cx.stop_propagation();
                                 this.ask_rename_workspace(s, window, cx);
@@ -1122,7 +1107,7 @@ impl Workspace {
                         el.child(
                             icon_button(("space-delete", s), crate::assets::TRASH, "Delete", t)
                                 .tooltip(tooltip("Delete", Some("delete")))
-                                .tooltip_show_delay(TOOLTIP_DELAY)
+                                .tooltip_show_delay(tooltip_delay())
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     cx.stop_propagation();
                                     this.ask_delete_workspace(s, window, cx);
@@ -1214,6 +1199,14 @@ fn space_dot(count: SpaceCount, t: &Tokens) -> Option<AnyElement> {
             .ml(px(S4 - S2))
             .into_any_element(),
     )
+}
+
+// "1 workspace", "3 workspaces": the workspaces palette's foot.
+fn spaces_count(n: usize) -> String {
+    match n {
+        1 => "1 workspace".into(),
+        n => format!("{n} workspaces"),
+    }
 }
 
 #[cfg(test)]

@@ -11,9 +11,6 @@
 // resize moves the text, and a label left over other text would open or
 // copy the wrong thing, so any of those puts them away.
 
-use std::cell::Cell;
-use std::time::Instant;
-
 use gpui_kit::*;
 use kennel::file_links::Spot;
 use kennel::hints::{self, Kind, Shown, Typed};
@@ -25,7 +22,7 @@ use super::{TerminalEvent, TerminalView};
 use crate::open_file::Place;
 use crate::platform::{self, process};
 use crate::ui::controls::keycap_label;
-use crate::ui::motion::{self, Fade};
+
 use crate::ui::style::px;
 use crate::ui::style::{S8, S12};
 use crate::ui::theme;
@@ -54,19 +51,17 @@ pub(super) struct Hints {
     // size. Either changing puts them away (refresh_hints).
     scrolled: usize,
     size: (u16, u16),
-    fade: Cell<Fade>,
 }
 
 impl Hints {
     // Labels laid out on `screen` as it is now.
-    fn new(shown: Vec<Shown>, labels: Vec<String>, screen: &Screen, fade: Fade) -> Hints {
+    fn new(shown: Vec<Shown>, labels: Vec<String>, screen: &Screen) -> Hints {
         Hints {
             shown,
             labels,
             keys: Keys::default(),
             scrolled: screen.scrolled(),
             size: screen.size(),
-            fade: Cell::new(fade),
         }
     }
 
@@ -165,12 +160,7 @@ fn is_file(kind: &Kind) -> bool {
 
 impl TerminalView {
     // The hints key: labels what is in view, or pressed again puts them away.
-    pub(super) fn show_hints(
-        &mut self,
-        _: &ShowHints,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn show_hints(&mut self, _: &ShowHints, _: &mut Window, cx: &mut Context<Self>) {
         if self.hints.take().is_some() {
             cx.notify();
             return;
@@ -195,10 +185,8 @@ impl TerminalView {
         for (label, i) in hints::labels(shown.len()).into_iter().zip(order) {
             labels[i] = label;
         }
-        let mut fade = Fade::quick();
-        fade.turn(true, motion::calm(window, cx));
         self.card = None;
-        self.hints = Some(Hints::new(shown, labels, &self.screen, fade));
+        self.hints = Some(Hints::new(shown, labels, &self.screen));
         cx.notify();
     }
 
@@ -347,15 +335,10 @@ impl TerminalView {
 
     // The labels over the first cell of each target, the rest of each still
     // to type, and a line in the top right saying what keys do.
-    pub(super) fn render_hints(&self, window: &mut Window, cx: &App) -> Vec<AnyElement> {
+    pub(super) fn render_hints(&self, cx: &App) -> Vec<AnyElement> {
         let (Some(hints), Some(geometry)) = (self.hints.as_ref(), self.geometry) else {
             return Vec::new();
         };
-        let mut fade = hints.fade.get();
-        if fade.tick(Instant::now(), motion::slowed().unwrap_or(1.)) {
-            window.request_animation_frame();
-        }
-        hints.fade.set(fade);
         let t = theme::tokens(cx).clone();
         let labels = hints
             .shown
@@ -373,18 +356,11 @@ impl TerminalView {
         } else {
             "Type a label to open it. shift copies it, w first asks who wrote it".to_string()
         };
-        let opacity = fade.opacity();
-        let layer = div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .opacity(opacity)
-            .children(labels);
+        let layer = div().absolute().top_0().left_0().children(labels);
         let chip = div()
             .absolute()
             .top(px(S8))
             .right(px(S12))
-            .opacity(opacity)
             .child(spots::file_chip(says, &t));
         vec![
             deferred(layer).with_priority(1).into_any_element(),
@@ -423,7 +399,7 @@ fn live(keys: &Keys, shown: &Shown, label: &str) -> bool {
 mod tests {
     // Not super::*: gpui_kit's glob brings in a `test` macro that shadows
     // the built-in one.
-    use super::{Fade, Hints, Keys, Modifiers, Screen, Step, hints, step};
+    use super::{Hints, Keys, Modifiers, Screen, Step, hints, step};
     use kennel::term::{Colors, Rgb};
 
     fn labels() -> Vec<String> {
@@ -623,7 +599,7 @@ mod tests {
     fn labeled(screen: &Screen) -> Hints {
         let shown = hints::on_screen(&screen.shown_lines());
         let labels = hints::labels(shown.len());
-        Hints::new(shown, labels, screen, Fade::quick())
+        Hints::new(shown, labels, screen)
     }
 
     #[test]

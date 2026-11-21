@@ -690,19 +690,19 @@ The first release. Everything below is new.
   up the moment you come back.
 - With reduced motion on, or when kennel draws without a GPU, every spinner holds still and
   nothing redraws the window to turn it.
-- The palettes (sessions, the quick switcher, keys, the inbox, the library, "Who wrote this?"
-  and undo's timeline), quick look, the find bar and the new tab dialog's folder and "More agents" lists
-  fade in and out instead of popping, already mostly there in the frame the key lands. Menus
-  and the usage popover drop a few pixels into place, and the tab menu's submenu slides out
-  of it. Nothing moves once they are open, and with reduced motion they come and go at once.
+- Menus and their submenus, the usage popover, dialogs, the palettes (sessions, the quick
+  switcher, keys, the inbox, the library, "Who wrote this?" and undo's timeline), settings,
+  quick look, the find bar, the keyboard hints, the peek card and the new tab dialog's folder
+  and "More agents" lists open and close in the same frame, as the system's own do, with no
+  fade, rise or slide. Toasts still rise in, and the sidebar, folders and rows still glide.
 - A segmented choice (theme mode, new tabs run, the library's views and agents, the new tab
   dialog's run choice) slides its raised thumb to what you pick, the choices beside it
   staying where they are, and snaps there with reduce motion on.
 - More of what you click answers a press: a switch changes shade under the pointer and
   stretches its knob while you press it, then the knob travels when you let go, its track
   taking the accent as it goes, and segments,
-  inbox, timeline and "who wrote this" rows, session cards, toast actions and their close
-  button, the search scope badges and the new tab dialog's worktree row all show a press, and
+  inbox, timeline and "who wrote this" rows, session cards, toast actions, the search scope
+  badges and the new tab dialog's worktree row all show a press, and
   a checkbox's border lights while the pointer is anywhere on its row. A button that can't be
   used now, like "Nothing to clear" or "Clearing…" while undo's copies are deleted, no longer
   changes under the pointer, and the tooltips in the library and "who wrote this" wait as
@@ -710,10 +710,32 @@ The first release. Everything below is new.
 - Icons keep one size for each kind of place: 14 px in buttons, rows and fields, 12 px for
   chevrons and beside small text, 16 px leading a header or a toast, and 24 px over an empty
   list, with more room before its title. A menu's submenu arrow is 12 px like every chevron.
-- Dialogs, palettes and sheets come in three widths: 480 px for dialogs, 640 px for the
+- Dialogs, palettes and sheets come in three widths: 448 px for dialogs (384 px for a question
+  with two answers), 640 px for the
   palettes and the inbox, and 960 px for help, settings, the library, undo's timeline and
   "Who wrote this?". Status rings and the ring on a row you jumped to are a whole number of
   screen pixels thick, so they look the same all the way round at any scale.
+- A menu's highlighted line is a solid fill in the theme's accent, or red on a line that closes
+  or deletes, with its words, icon, key and arrow in the color drawn on that fill, as the
+  system's own menus are. Its lines are 24 px tall on a Mac and 28 px elsewhere, in 12 px text
+  with 4 px corners, and a menu is 224 px wide at least (176 px for a submenu), growing up to
+  480 px for a long line. The pointer stays an arrow over a menu, and a line shows no press.
+- Dialogs, the palettes and settings no longer spell out keys in their footers: a button's key
+  shows in its tooltip, a menu shows each line's, and All keys lists every one, now with the
+  inbox's `s` and `r`, a race's `enter` and `k`, and `left` and `right` between images. A
+  palette's foot keeps its count and the actions it has no other place for, like what `tab`
+  flips the search to and the library, which are plain buttons with their key in the tooltip.
+  The quick switcher's "Needs you" count keeps `alt+u` in its tooltip.
+- Dialogs have 16 px round what they hold, a little less under their buttons. The palettes'
+  and sheets' top row is 44 px, and the palettes and the workspaces and accounts lists hang a
+  tenth of the way down the window. The workspaces list's foot says how many there are.
+- Settings lie on the sidebar's color, with each run of settings in a section on a raised card
+  with 8 px corners, a line between its rows inset from both sides. A row is 44 px at least,
+  with 24 px between its words and its control. The section list says where you are with its
+  fill alone, without the bar beside it.
+- A toast has 12 px corners and padding, and its close button sits inside its top right
+  corner, level with its first line, keeping its place while it is hidden, so showing it under
+  the pointer moves nothing.
 - The window dims the same behind every dialog, palette and sheet, behind the sidebar when it
   opens over a narrow window and behind quick look: more in dark themes, less in light ones.
   Menus, popovers, dialogs, the palettes, tooltips, toasts and a dragged tab have no drawn
@@ -750,8 +772,9 @@ The first release. Everything below is new.
   a dialog's title, has more room between its lines. The new tab dialog's folders are set in
   the same mono size as every other path.
 - Dragging the empty part of the sidebar's header, or the "kennel" in it, moves the window,
-  as a title bar does, and a double click there does what one on a title bar does. While
-  another app is in front, that name and the header's buttons turn gray.
+  as a title bar does, and a double click there does what one on a title bar does. The window
+  moves once the pointer does, so a click there is only a click. While another app is in
+  front, that name and the header's buttons turn gray.
 - The window opens where you left it, on the display it was on, and full screen or maximized
   again if it was. When that display is unplugged, or too little of the window would be on
   it to drag, it opens in the middle of the main display; on X11, where several monitors
@@ -760,7 +783,9 @@ The first release. Everything below is new.
 - On a Mac the window has one 40 px bar in the theme's colors: the traffic lights sit in the
   sidebar's header, in place of the "kennel" there, instead of in a separate strip in the
   system's light or dark above it. With the sidebar hidden, the pane's header makes room for
-  them and moves the window too.
+  them and moves the window too. kennel moves the window itself from that bar's empty parts,
+  so a click on a tab row or a button near the top of the window goes straight to it, never
+  held to see whether it is a double click and never taken for the start of a drag.
 - On a Mac the menu bar has File, View and Help menus too, and find in Edit and bring all to
   front in Window. File lists open session, the library and close window; View quick
   switch, the inbox, the timeline, split and zoom pane and the interface size; Window the
@@ -781,6 +806,13 @@ The first release. Everything below is new.
 - On Windows 11 the window's one-pixel edge takes the theme's border color instead of the
   system's gray or accent, and the title bar's text turns gray while another window is in
   front, as the system's own do.
+- The panes sit on a rounded island, 6 px clear of the window's edges and of the sidebar,
+  which lies flat on the chrome beside it, in every theme. The line under the pane's header
+  and the one between the sidebar and the pane are gone: the gap between them is where you
+  drag to resize the sidebar, and shows a line only under the pointer. The gap above the
+  island moves the window, as the headers do.
+- The pane's header sets the tab's name at 12 px in medium weight and its path and memory in
+  the interface's own type instead of monospace, and its buttons sit closer together.
 - Where the desktop leaves the window's frame to kennel, as GNOME on Wayland does, kennel
   draws one: a short, soft shadow and a one-pixel edge, with every edge and corner resizing the window
   and none while it is maximized or tiled. Its window buttons are round, follow the desktop's
@@ -816,10 +848,13 @@ The first release. Everything below is new.
   hovering a toast with an action shows its whole text. Mistakes in keys.json fit the two:
   every warning in one, then the first error, counting any others.
 - Tooltips are a small raised surface with an edge, like a menu, instead of a near-white block
-  in dark themes. Menus show each line's key as plain gray text at its right end, without a
-  box, in the line's own color while it is lit. An empty list's title is a little bolder, and
+  in dark themes, their words in the text color, starting below the pointer's arrow instead of
+  under it. They wait 800 ms before they show, then open at once on the next control you point
+  at while one is up or for 400 ms after it went, so running the pointer along a row of buttons
+  reads each in turn. Menus show each line's key as plain gray text at its right end, without
+  a box, in the line's own color while it is lit. An empty list's title is a little bolder, and
   its line wraps at a readable width; a palette's empty state has room for three lines.
-- Settings, All keys, the inbox and undo's timeline start with the same 48 px header: an
+- Settings, All keys, the inbox and undo's timeline start with the same 44 px header: an
   icon, then the title in one size. The settings title is smaller than before, and the keys
   sheet has an icon.
 - On Windows, a dialog's main button comes first in its footer, before Cancel, as in
@@ -969,7 +1004,8 @@ The first release. Everything below is new.
   `ctrl+f6` (`cmd+f6` on a Mac) takes the keys from the terminal to the window's buttons and
   back. Settings goes down the page control by control, with `down` from its search field
   to the themes. A solid focus ring, tested for contrast on every theme, shows where the
-  keys are once you use the keyboard.
+  keys are once you use the keyboard, only while kennel's window is in front: behind another
+  app the keys stay where they were with no ring or lit field showing it.
 - Buttons, switches and choices have names and roles for screen readers, not yet tried with
   one.
 - A tab whose program crashed says "Exited with code N" in the sidebar's tooltip and the

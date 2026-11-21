@@ -10,7 +10,8 @@ use kennel::paths::tilde;
 use kennel::term::Activity;
 
 use super::controls::{
-    Named, Tone, accent_bar, action_hint, badge, empty_state, hint, icon, keycap, quoted, start,
+    Named, Tone, accent_bar, action_hint, badge, empty_state, icon, quoted, start, tooltip_delay,
+    tooltip_keyed,
 };
 use super::marks::{self, Shape};
 use super::overlay::{
@@ -342,30 +343,19 @@ impl Workspace {
         let needs_key = keys::first("needs-you");
         let needs_you = needs_key.filter(|_| needing > 0).map(|key| {
             div()
+                .id("switcher-needs-you")
                 .flex()
                 .flex_none()
                 .items_center()
                 .gap(px(S6))
                 .typ(Type::Small)
                 .text_color(t.text_muted)
-                .child(keycap(&key, &t))
                 .child("Needs you")
                 .child(badge(needing.to_string(), Tone::Warn, &t))
+                .tooltip(tooltip_keyed("Go to the tab that needs you", key))
+                .tooltip_show_delay(tooltip_delay())
         });
-        let enter = switcher
-            .matches
-            .get(switcher.selected)
-            .map(|row| match row {
-                _ if switcher.split.is_some() => "Show beside",
-                Row::Tab(_) => "Go to tab",
-                Row::Folder(_) => "Open folder",
-            });
-        let hints = needs_you
-            .into_iter()
-            .chain(enter.map(|label| hint("enter", label, &t)))
-            .chain([hint("esc", "Close", &t)])
-            .map(IntoElement::into_any_element);
-        let footer = palette_footer(tally, hints, &t);
+        let footer = palette_footer(tally, needs_you.map(IntoElement::into_any_element), &t);
         div()
             .flex()
             .flex_col()

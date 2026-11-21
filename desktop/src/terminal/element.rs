@@ -11,7 +11,7 @@ use super::find::Hit;
 use super::layout::{self, BgRect, BlockCell, CursorLayout, Segment};
 use super::metrics::{Geometry, PAD_X, PAD_Y};
 use crate::ui::style::px;
-use crate::ui::style::{H_KEYCAP, S2, S6, S12, Type, hairline};
+use crate::ui::style::{H_KEYCAP, R_PANE, S2, S6, S12, Type, hairline};
 use crate::ui::theme;
 
 const CURSOR_STROKE: f32 = 2.;
@@ -237,7 +237,10 @@ impl Element for TermElement {
         let g = state.geometry;
         let line_h = g.metrics.line_h;
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            window.paint_quad(fill(bounds, state.background));
+            // Rounded as the pane's island is (ui/chrome.rs): the grid
+            // sits on the pane's plane, and at the island's corners a
+            // square fill would show past its curve.
+            window.paint_quad(fill(bounds, state.background).corner_radii(px(R_PANE)));
             for bg in &state.bgs {
                 window.paint_quad(fill(g.cell_bounds(bg.col, bg.row, bg.cells), bg.color));
             }

@@ -105,6 +105,11 @@ pub const R_SM: f32 = 6.;
 pub const R_SEGMENT: f32 = 8.;
 pub const R_MD: f32 = 10.;
 pub const R_LG: f32 = 12.;
+// The pane area is an island on the window's chrome: this much of the
+// chrome shows round it (and between it and the docked sidebar, where the
+// gap is the sidebar's resize handle), and its corners round this much.
+pub const ISLAND_GAP: f32 = 6.;
+pub const R_PANE: f32 = R_MD;
 
 // Control heights.
 pub const H_BUTTON: f32 = 32.;
@@ -113,7 +118,7 @@ pub const H_ICON_BUTTON: f32 = 24.;
 pub const H_INPUT: f32 = 32.;
 // A field's text inside its frame's 1 px edge.
 pub const H_INPUT_INNER: f32 = H_INPUT - 2.;
-pub const H_SEARCH: f32 = 48.;
+pub const H_SEARCH: f32 = 44.;
 pub const H_KEYCAP: f32 = 18.;
 // A toggle inside a 28 px field, as find's "Aa": 4 px clear of its edge.
 pub const H_FIELD_TOGGLE: f32 = 20.;
@@ -126,7 +131,11 @@ pub const H_FOLDER_ROW: f32 = 28.;
 pub const H_LIST_ROW: f32 = 36.;
 pub const H_HIT_ROW: f32 = 54.;
 pub const H_MENU_ITEM: f32 = 28.;
-pub const H_SETTING_ROW: f32 = 52.;
+// A line of a menu: as tall as the system's own menus' lines.
+pub const H_MENU_LINE: f32 = crate::platform::window::MENU_LINE;
+pub const H_SETTING_ROW: f32 = 44.;
+// The corners of a card of settings rows, a step under a dialog's.
+pub const R_CARD: f32 = 8.;
 pub const H_SECTION: f32 = 28.;
 // A list row's height in controls::row, unless the caller passes its own.
 pub const H_ROW: f32 = 32.;
@@ -156,7 +165,9 @@ pub const INSET_X: f32 = 12.;
 // one that fills it (settings, the library, who wrote this) is H_SHEET tall
 // at most and SHEET_VIEWPORT of the window in a short one. So going from
 // one to another that it links to, the top edge stays where it was.
-pub const W_DIALOG: f32 = 480.;
+pub const W_DIALOG: f32 = 448.;
+// A question with two answers (confirm) is narrower than a dialog of fields.
+pub const W_CONFIRM: f32 = 384.;
 pub const W_PALETTE: f32 = 640.;
 pub const W_SHEET: f32 = 960.;
 pub const H_SHEET: f32 = 720.;
@@ -164,6 +175,9 @@ pub const H_SHEET: f32 = 720.;
 // claude's or codex's screen without wrapping it to pieces.
 pub const MIN_PANE: f32 = 480.;
 pub const TOP_SHEET: f32 = 0.07;
+// The palettes (picker, switcher, inbox, workspaces, accounts) hang a tenth
+// of the way down, where the eye already is.
+pub const TOP_PALETTE: f32 = 0.10;
 pub const SHEET_VIEWPORT: f32 = 0.86;
 // How wide an empty state's line runs before it wraps, and the line of a
 // notice that fills the window (another kennel has the tabs).
@@ -192,7 +206,7 @@ pub fn mini_height() -> f32 {
 // segments. ICON_SM for chevrons, the close on a chip or a toast, and marks
 // beside small text. ICON_XS inside a keycap, a checkbox or a status glyph,
 // like the spinner's arc. ICON_LG leading
-// a 48 px header or a toast, and the spinner while a list loads. ICON_EMPTY
+// a 44 px header or a toast, and the spinner while a list loads. ICON_EMPTY
 // over an empty state's title.
 pub const ICON: f32 = 14.;
 pub const ICON_SM: f32 = 12.;
@@ -203,9 +217,13 @@ pub const ICON_EMPTY: f32 = 24.;
 // A tab's memory is worth a place on its row from this much on.
 pub const MEMORY_WORTH_SHOWING: u64 = 300 * 1024 * 1024;
 
-// Motion. Spring responses in seconds, critically damped: the sidebar, row
-// glides and chevrons opening and closing; a new row or line fading in;
-// dialogs and toasts fading and rising in; every fade out; the switch knob.
+// Motion is for news and for what moves under your hand. Menus, popovers,
+// dialogs, palettes, sheets, the find bar and tooltips have none: they open
+// and close in one frame, as a desktop's own do, and so do hover and
+// selection. What does move, in spring responses in seconds, critically
+// damped: the sidebar, row glides and chevrons opening and closing; a new
+// row or line fading in; toasts fading and rising in; every fade out; the
+// switch knob's short slide.
 pub const OPEN: f32 = 0.26;
 pub const CLOSE: f32 = 0.2;
 pub const FADE: f32 = 0.14;
@@ -213,12 +231,6 @@ pub const ENTER: f32 = 0.2;
 pub const RISE: f32 = 0.24;
 pub const EXIT: f32 = 0.1;
 pub const KNOB: f32 = 0.16;
-// What a key or a click opens a hundred times a day (the palettes, menus,
-// the find bar, the new tab dialog's lists) comes in quicker than a dialog,
-// and starts already this visible, so it is there in the frame the key
-// lands and only finishes arriving after.
-pub const QUICK: f32 = 0.16;
-pub const QUICK_FROM: f32 = 0.6;
 // A segmented control's thumb gliding to a new choice.
 pub const SLIDE: f32 = 0.22;
 // Hover and press fills change in the frame the pointer arrives or presses,
@@ -226,23 +238,23 @@ pub const SLIDE: f32 = 0.22;
 // each would ask for frames whenever the pointer moved. What the pointer
 // does wait for is a tooltip: most of them, then the status glyphs, which
 // people hover to read.
-pub const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
+pub const TOOLTIP_DELAY: Duration = Duration::from_millis(800);
+// Once one tooltip has shown, the next opens at once while it is up and for
+// this long after it went, so running the pointer along a row of buttons
+// reads each in turn, as native toolbars do (controls::tooltip_delay).
+pub const TOOLTIP_WARM: Duration = Duration::from_millis(400);
+// How far below the pointer's tip a tooltip's box starts, so the arrow
+// doesn't cover its first words.
+pub const TOOLTIP_DROP: f32 = 18.;
 // How long work runs before a spinner says so: a search that is done
 // sooner never shows one.
 pub const BUSY_DELAY: Duration = Duration::from_millis(200);
 pub const TOOLTIP_DELAY_STATUS: Duration = Duration::from_millis(200);
-// How far a dialog or toast starts below its place, how far a toast sinks on
-// its way out, and how far above its place a new sidebar row starts.
-pub const RISE_DIALOG: f32 = 6.;
+// How far a toast starts below its place, how far it sinks on its way out,
+// and how far above its place a new sidebar row starts.
 pub const RISE_TOAST: f32 = 8.;
-// A peek's card, which comes and goes often, travels less than a dialog.
-pub const RISE_PEEK: f32 = 4.;
 pub const DROP_TOAST: f32 = 4.;
 pub const EASE_IN: f32 = 6.;
-// How far above its place a menu or popover starts, dropping into it, and
-// how far toward the menu a submenu starts, sliding out of it.
-pub const DROP_MENU: f32 = 3.;
-pub const SLIDE_SUBMENU: f32 = 4.;
 // Switching workspaces: the sidebar's list and the panes of the one coming
 // in start this far to its side, toward where it sits in the strip, and
 // this visible, and glide into place.

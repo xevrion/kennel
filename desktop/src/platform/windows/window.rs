@@ -21,6 +21,8 @@ use crate::platform::{ScrollBars, TitleBar};
 
 // A Windows dialog's main button comes first, before Cancel.
 pub const PRIMARY_FIRST: bool = true;
+// A line of a menu: Windows 11's context menus are roomier than a Mac's.
+pub const MENU_LINE: f32 = 28.;
 // GPUI's dock menu is the taskbar's jump list here, each item a new
 // `kennel-desktop --dock-action N` that the running kennel would have to
 // be handed through the doorbell; not built yet.

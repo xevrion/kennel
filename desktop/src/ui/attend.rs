@@ -3,7 +3,7 @@ use std::time::{Duration, Instant, SystemTime};
 use gpui_kit::*;
 use kennel::term::Activity;
 
-use super::controls::{TOOLTIP_DELAY, Tone, badge, tooltip};
+use super::controls::{Tone, badge, tooltip, tooltip_delay};
 use super::style::px;
 use super::style::{R_XS, S4, S8, Type, TypeExt, small_width};
 use super::theme::Tokens;
@@ -249,7 +249,7 @@ impl Workspace {
             .flex_none()
             .ml(px(S8))
             .tooltip(tip)
-            .tooltip_show_delay(TOOLTIP_DELAY);
+            .tooltip_show_delay(tooltip_delay());
         Some((timer, width))
     }
 }
