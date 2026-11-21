@@ -890,7 +890,7 @@ pub fn focus_ring_at(radius: f32, gap: f32, color: Hsla) -> Div {
 pub fn button_ring(kind: Kind, focused: bool, t: &Tokens) -> Div {
     let solid = kind == Kind::Danger && focused;
     let face = face(kind, solid, t);
-    if kind != Kind::Primary && !solid {
+    if !ring_needs_line(kind, focused) {
         return focus_ring(R_PILL, t);
     }
     // An absolute child sits inside its parent's border, so the line hugs
@@ -903,6 +903,11 @@ pub fn button_ring(kind: Kind, focused: bool, t: &Tokens) -> Div {
             .border_1()
             .border_color(face.text),
     )
+}
+
+// Whether a button's face is filled, so its ring needs button_ring's line.
+fn ring_needs_line(kind: Kind, focused: bool) -> bool {
+    kind == Kind::Primary || (kind == Kind::Danger && focused)
 }
 
 // A round button with only an icon: a small step's 24 px face and 12 px
@@ -2051,8 +2056,8 @@ pub fn step_button(
 #[cfg(test)]
 mod tests {
     use super::{
-        Named, Size, Tips, button_order, cap_keys, icon_face, key_joiner, key_tip, middle,
-        split_keys, start, title_cut,
+        Kind, Named, Size, Tips, button_order, cap_keys, icon_face, key_joiner, key_tip, middle,
+        ring_needs_line, split_keys, start, title_cut,
     };
     use crate::ui::style::TOOLTIP_WARM;
     use crate::ui::style::px;
@@ -2182,6 +2187,17 @@ mod tests {
             assert_eq!(face, size.ladder().height, "{size:?}");
             assert!(glyph < face, "{size:?}");
         }
+    }
+
+    #[test]
+    fn a_filled_button_rings_with_a_line_between() {
+        assert!(ring_needs_line(Kind::Primary, false));
+        assert!(ring_needs_line(Kind::Primary, true));
+        // Confirm's strong answer is the one solid danger face.
+        assert!(ring_needs_line(Kind::Danger, true));
+        assert!(!ring_needs_line(Kind::Danger, false));
+        assert!(!ring_needs_line(Kind::Secondary, true));
+        assert!(!ring_needs_line(Kind::Ghost, true));
     }
 
     #[test]

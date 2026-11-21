@@ -724,8 +724,9 @@ The first release. Everything below is new.
   slides when you click and no longer stretches while you press, its track taking the accent
   as it goes, and a checkbox is 16 px, its border firming while the pointer is anywhere on
   its row. Menus and popovers have 8 px corners.
-- Icons keep one size for each kind of place: 14 px in buttons, rows and fields, 12 px for
-  chevrons and beside small text, 16 px leading a header or a toast, and 24 px over an empty
+- Icons keep one size for each kind of place: 12 px in the two smaller buttons, icon buttons and
+  the filter field, for chevrons and beside small text; 14 px in medium buttons, rows and
+  menus; 16 px in large buttons and leading a header or a toast; and 24 px over an empty
   list, with more room before its title. A menu's submenu arrow is 12 px like every chevron.
 - Dialogs, palettes and sheets come in three widths: 448 px for dialogs (384 px for a question
   with two answers), 640 px for the
