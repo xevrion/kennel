@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::*;
 use kennel::term::Activity;
 
-use super::controls::{TOOLTIP_DELAY, tooltip};
+use super::controls::{tooltip, tooltip_delay};
 use super::workspace::Workspace;
 use crate::app::Tab;
 use crate::procs;
@@ -180,7 +180,7 @@ impl Workspace {
             .cursor_pointer()
             .hover(move |s| s.text_color(hover))
             .tooltip(tooltip(tip(ports), None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             // The row under it would take the press as picking the tab.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(move |_, _, cx| cx.open_url(&url(first)))

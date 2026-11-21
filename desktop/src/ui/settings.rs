@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
@@ -11,9 +11,9 @@ use kennel::paths::tilde;
 use kennel::sets;
 
 use super::controls::{
-    Kind, Named, Size, Slide, TOOLTIP_DELAY, accent_bar, button_sized, chip, empty_state,
-    filter_field, focus_ring, focus_ring_at, hint, hint_button, icon, icon_button, quoted, row,
-    segment, segmented, sheet_header, step_button, switch, tooltip, track_well,
+    Kind, Named, Size, Slide, button_sized, chip, empty_state, filter_field, focus_ring,
+    focus_ring_at, icon, icon_button, quiet_action, quoted, row, segment, segmented, sheet_header,
+    step_button, switch, tooltip, tooltip_delay, track_well,
 };
 use super::forms::prose;
 use super::fx::SlideKey;
@@ -23,8 +23,8 @@ use super::overlay::sheet_height;
 use super::palettes::{self, PALETTES, Palette};
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_MENU_ITEM, H_SEGMENTED, H_SETTING_ROW, ICON, ICON_LG, ICON_SM, ICON_XS, R_LG,
-    R_MD, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET, design,
+    H_BUTTON_MD, H_MENU_ITEM, H_SEGMENTED, H_SETTING_ROW, ICON, ICON_LG, ICON_SM, ICON_XS, INSET_X,
+    R_CARD, R_LG, R_MD, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET, design,
 };
 use super::swatch::mini_window;
 use super::theme::{self, Tokens};
@@ -657,10 +657,8 @@ pub struct SettingsPage {
     starts: Vec<(Section, usize)>,
     card_rows: Vec<(&'static str, usize)>,
     columns: usize,
-    // Every theme's window in small, in PALETTES' order, and when the sheet
-    // opened, since they are only cached once its fade is over.
+    // Every theme's window in small, in PALETTES' order.
     previews: Vec<Entity<ThemePreview>>,
-    opened_at: Instant,
     // A font size stepper held down, stepping on a timer until let go.
     repeat: Option<Task<()>>,
     // While set, the footprint's button says "Copied" (footprint.rs).
@@ -721,7 +719,6 @@ impl SettingsPage {
                 .iter()
                 .map(|p| cx.new(|_| ThemePreview(p)))
                 .collect(),
-            opened_at: Instant::now(),
             repeat: None,
             copied: None,
             account_form: None,
@@ -741,14 +738,10 @@ impl SettingsPage {
 
     fn preview(&self, p: &Palette) -> AnyElement {
         let index = PALETTES.iter().position(|q| q.id == p.id).unwrap_or(0);
-        let preview = self.previews[index].clone();
-        if self.opened_at.elapsed() > FADED_IN {
-            preview
-                .cached(StyleRefinement::default().size_full())
-                .into_any_element()
-        } else {
-            preview.into_any_element()
-        }
+        self.previews[index]
+            .clone()
+            .cached(StyleRefinement::default().size_full())
+            .into_any_element()
     }
 
     // A control below or above the pane's edge scrolls into view, by the
@@ -852,13 +845,7 @@ fn focused_block(window: &Window) -> Option<usize> {
 // them are most of the sheet, and none of them changes while a busy tab's
 // spinner redraws the window around them. Each draws its own palette, never
 // the active theme, so nothing ever needs to tell one to draw again.
-//
-// A cached view keeps the opacity it was painted at, so none is cached until
-// the sheet's fade in (overlay.rs) is over: one cached mid-fade would stay
-// faint.
 struct ThemePreview(&'static Palette);
-
-const FADED_IN: Duration = Duration::from_millis(250);
 
 impl Render for ThemePreview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -888,6 +875,90 @@ struct Blocks {
     blocks: Vec<AnyElement>,
     starts: Vec<(Section, usize)>,
     card_rows: Vec<(&'static str, usize)>,
+}
+
+// The page's blocks as they are pushed. A run of settings rows is drawn as
+// one card, but each row stays a block of its own, since the scroll and the
+// keys find a row by its place on the page: each row's wrapper takes the
+// card's fill and sides, the first its top and the last its foot. A row is
+// held until the next block shows whether it was the last.
+struct Page<'a> {
+    blocks: Vec<AnyElement>,
+    held: Option<(AnyElement, bool)>,
+    t: &'a Tokens,
+}
+
+impl<'a> Page<'a> {
+    fn new(t: &'a Tokens) -> Page<'a> {
+        Page {
+            blocks: Vec::new(),
+            held: None,
+            t,
+        }
+    }
+
+    // Whether the next row starts a card, so it draws no line above it.
+    fn starts_card(&self) -> bool {
+        self.held.is_none()
+    }
+
+    fn row(&mut self, el: AnyElement) {
+        let first = match self.held.take() {
+            Some((before, first)) => {
+                self.blocks.push(card_part(before, first, false, self.t));
+                false
+            }
+            None => true,
+        };
+        self.held = Some((el, first));
+    }
+
+    fn rows(&mut self, els: impl IntoIterator<Item = AnyElement>) {
+        for el in els {
+            self.row(el);
+        }
+    }
+
+    // A block outside any card: a heading, a gallery, the list of keys.
+    fn push(&mut self, el: AnyElement) {
+        self.close();
+        self.blocks.push(el);
+    }
+
+    fn close(&mut self) {
+        if let Some((el, first)) = self.held.take() {
+            self.blocks.push(card_part(el, first, true, self.t));
+        }
+    }
+
+    // Where the next block goes.
+    fn len(&mut self) -> usize {
+        self.close();
+        self.blocks.len()
+    }
+
+    fn done(mut self) -> Vec<AnyElement> {
+        self.close();
+        self.blocks
+    }
+}
+
+// One row of a settings card: the raised plane and the card's edge on its
+// sides, 12 px in so a row's own line above it is inset on both sides; the
+// first row carries the card's top and the last its foot.
+fn card_part(el: AnyElement, first: bool, last: bool, t: &Tokens) -> AnyElement {
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .px(px(INSET_X))
+        .bg(t.raised)
+        .border_x_1()
+        .border_color(t.edge)
+        .when(first, |el| el.border_t_1().rounded_t(px(R_CARD)))
+        .when(last, |el| el.border_b_1().rounded_b(px(R_CARD)))
+        .child(el)
+        .into_any_element()
 }
 
 // The theme galleries as shown: the side in use first, each holding the
@@ -1358,12 +1429,7 @@ impl Workspace {
                 };
                 Some(footer_action("settings-keep", "enter", label, t).on_click(keep))
             } else {
-                let label = if p.dark == in_use.dark {
-                    "Preview"
-                } else {
-                    "Browse"
-                };
-                Some(footer_hint("left+right", label, t).id("settings-arrows"))
+                None
             }
         } else if !galleries(in_use.dark, query).is_empty() {
             Some(
@@ -1475,7 +1541,7 @@ impl Workspace {
             let selected = !empty && section == current;
             let found = present.contains(&section);
             // The picked section keeps its weight, like the sidebar's open
-            // row: its fill and bar say it, and the label doesn't shift.
+            // row: its fill says it, and the label doesn't shift.
             row(("settings-nav", section as usize), selected, NAV_ROW, &t)
                 .px(px(S12))
                 .typ(Type::Body)
@@ -1484,7 +1550,6 @@ impl Workspace {
                 } else {
                     t.text_disabled
                 })
-                .when(selected, |el| el.child(accent_bar(NAV_ROW, &t)))
                 .child(section.label())
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.settings_nav(section, window, cx)),
@@ -1500,7 +1565,7 @@ impl Workspace {
         let footer = self.settings_footer(&query, gallery_focused, &t, window, cx);
         // The header's icon, the search icon and the nav's labels share one
         // line, 12 in from the nav's padding, as rows meet an edge everywhere
-        // else. The header reaches up past that padding so it is 48 px from
+        // else. The header reaches up past that padding so it is 44 px from
         // the sheet's top, like every other sheet's.
         let nav = div()
             .flex()
@@ -1545,7 +1610,7 @@ impl Workspace {
                     .px(px(S12))
                     .justify_start()
                     .tooltip(tooltip(format!("Saved in {saved_in}"), None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(move |_, _, cx| cx.open_with_system(&state_dir)),
             );
 
@@ -1612,10 +1677,16 @@ impl Workspace {
         if self.fx.moving() {
             window.request_animation_frame();
         }
+        // The pages lie on the sidebar's plane, and their rows on cards
+        // raised from it, as a desktop's own settings are laid out. The
+        // sheet clips square, so this fill rounds itself to the sheet's
+        // corners.
         div()
             .flex()
             .w(width)
             .h(height)
+            .bg(t.bg_chrome)
+            .rounded(px(CORNER))
             .child(nav)
             .child(body)
             .into_any_element()
@@ -1644,7 +1715,7 @@ impl Workspace {
             }
         };
         let first_gallery = shown.first().map(|(dark, _)| *dark);
-        let mut blocks: Vec<AnyElement> = Vec::new();
+        let mut blocks = Page::new(t);
         let mut starts = Vec::new();
         let mut card_rows = Vec::new();
         let mut key_rows = Vec::new();
@@ -1689,7 +1760,8 @@ impl Workspace {
                 }
             }
             starts.push((section, blocks.len()));
-            blocks.push(self.section_heading(section, blocks.is_empty(), t));
+            let top = blocks.len() == 0;
+            blocks.push(self.section_heading(section, top, t));
             let mut first = true;
             for entry in entries {
                 match entry.setting {
@@ -1727,11 +1799,11 @@ impl Workspace {
                     }
                     Setting::Agents => {
                         for el in self.agent_rows(t, cx) {
-                            blocks.push(el);
+                            blocks.row(el);
                         }
                     }
                     Setting::Accounts => {
-                        blocks.push(
+                        blocks.row(
                             setting_row(
                                 entry.label,
                                 entry.description(),
@@ -1741,7 +1813,7 @@ impl Workspace {
                             )
                             .into_any_element(),
                         );
-                        blocks.extend(self.account_setting_rows(window, t, cx));
+                        blocks.rows(self.account_setting_rows(window, t, cx));
                     }
                     Setting::Keys => {
                         let (words, error) = self.keys_description(entry.description());
@@ -1768,20 +1840,21 @@ impl Workspace {
                             _ => entry.description(),
                         };
                         // Read as one: the label names the control beside it.
-                        blocks.push(
-                            setting_row(entry.label, description, control, first, t)
+                        let starts_card = blocks.starts_card();
+                        blocks.row(
+                            setting_row(entry.label, description, control, starts_card, t)
                                 .id(entry.label)
                                 .named_group(entry.label)
                                 .into_any_element(),
                         );
                         if setting == Setting::Footprint {
-                            blocks.extend(self.footprint_rows(t, cx));
+                            blocks.rows(self.footprint_rows(t, cx));
                         }
                         if setting == Setting::Sets {
-                            blocks.extend(self.set_rows(t, cx));
+                            blocks.rows(self.set_rows(t, cx));
                         }
                         if setting == Setting::Prompts {
-                            blocks.extend(self.prompt_rows(t, cx));
+                            blocks.rows(self.prompt_rows(t, cx));
                         }
                         first = false;
                     }
@@ -1800,7 +1873,7 @@ impl Workspace {
             }
         }
         Blocks {
-            blocks,
+            blocks: blocks.done(),
             starts,
             card_rows,
         }
@@ -1837,7 +1910,7 @@ impl Workspace {
             // still has some.
             .when(!first, |el| el.mt(px(S24)))
             .pt(px(S16))
-            .pb(px(S4))
+            .pb(px(S8))
             .typ(Type::Heading)
             .text_color(t.text_primary)
             .child(section.label());
@@ -1859,7 +1932,7 @@ impl Workspace {
                         format!("Saved in {file}. Edits there show up here"),
                         None,
                     ))
-                    .tooltip_show_delay(TOOLTIP_DELAY),
+                    .tooltip_show_delay(tooltip_delay()),
             )
             .into_any_element()
     }
@@ -2321,13 +2394,13 @@ impl Workspace {
                 let renamed = name.clone();
                 let rename = icon_button(("set-rename", i), assets::PENCIL, &rename, t)
                     .tooltip(tooltip(rename, None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_rename_set(renamed.clone(), window, cx)
                     }));
                 let delete = icon_button(("set-delete", i), assets::TRASH, &delete, t)
                     .tooltip(tooltip(delete, None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.ask_delete_set(name.clone(), window, cx)
                     }));
@@ -2433,7 +2506,7 @@ impl Workspace {
             .child(edge(div().absolute().inset_0().rounded_full()))
             .child(ring("accent-theme", chosen.is_none()))
             .tooltip(tooltip("The theme's own", None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
                 this.prefs.accent = None;
                 this.apply_theme(window, cx);
@@ -2450,7 +2523,7 @@ impl Workspace {
                 .child(edge(div().size_full().rounded_full().bg(color)))
                 .child(ring(group, chosen == Some(choice)))
                 .tooltip(tooltip(choice.label(), None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.prefs.accent = Some(choice);
                     this.apply_theme(window, cx);
@@ -2760,7 +2833,7 @@ impl Workspace {
                 let what = format!("Remove {name}");
                 let remove = icon_button(("agent-remove", i), IconName::Close.path(), &what, t)
                     .tooltip(tooltip(what, None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, _, cx| this.remove_agent(&name, cx)));
                 // The lines that run: by id, where the agent takes one.
                 let (command, resume) = match (&agent.command_with_id, &agent.resume_with_id) {
@@ -2988,7 +3061,7 @@ fn mode_control(
 }
 
 // A label and its description on the left, the control on the right, a
-// hairline above every row but a section's first.
+// hairline above every row but a card's first.
 fn setting_row(
     label: &'static str,
     description: impl Into<SharedString>,
@@ -3001,7 +3074,7 @@ fn setting_row(
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(S16))
+        .gap(px(S24))
         .min_h(px(H_SETTING_ROW))
         .py(px(S10))
         .when(!first, |el| el.border_t_1().border_color(t.divider))
@@ -3057,22 +3130,13 @@ fn keys_row(words: String, error: bool, control: AnyElement, t: &Tokens) -> Div 
         .child(control)
 }
 
-// A key hint in the nav's foot, on a row as tall as a ghost button, its
-// keycap on the nav's 12 px line.
-fn footer_hint(combo: &str, label: &'static str, t: &Tokens) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .h(px(H_BUTTON_MD))
-        .px(px(S12))
-        .child(hint(combo, label, t))
-}
-
-// One that is also a ghost button. Pressing it leaves the keys where they
-// were, so the theme cards keep them.
+// An action in the nav's foot: its words as a ghost button as tall as the
+// nav's rows, on their 12 px line, with its key in its tooltip. Pressing it
+// leaves the keys where they were, so the theme cards keep them.
 fn footer_action(id: &'static str, combo: &str, label: &'static str, t: &Tokens) -> Stateful<Div> {
-    hint_button(id, footer_hint(combo, label, t), label, t)
+    quiet_action(id, label, Some(combo.to_string()), t)
+        .h(px(NAV_ROW))
+        .px(px(S12))
 }
 
 // A theme as a card: the theme's own window in small, its name under it.
@@ -3153,7 +3217,7 @@ fn theme_card(
             el.child(focus_ring_at(R_MD, S8, t.focus_ring))
         })
         .tooltip(tooltip(note, None))
-        .tooltip_show_delay(TOOLTIP_DELAY)
+        .tooltip_show_delay(tooltip_delay())
 }
 
 #[cfg(test)]

@@ -4,7 +4,6 @@
 // older match, shift+enter and down to the next newer one. Two toggles in
 // the field match case and read the query as a regex.
 
-use std::cell::Cell;
 use std::f32::consts::TAU;
 use std::time::Instant;
 
@@ -14,16 +13,15 @@ use alacritty_terminal::term::search::RegexSearch;
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::term::{BadPattern, FIND_LIMIT, FindMode, Found, Match, Screen, find_query_as};
 
 use super::TerminalView;
 use crate::ui::controls::{
-    TOOLTIP_DELAY, action_tooltip, bare_input, field_toggle, grouped, icon, icon_button,
-    input_frame, popover_surface, tooltip,
+    action_tooltip, bare_input, field_toggle, grouped, icon, icon_button, input_frame,
+    popover_surface, tooltip, tooltip_delay,
 };
-use crate::ui::motion::{self, Fade};
+use crate::ui::motion;
 use crate::ui::style::px;
 use crate::ui::style::{H_ICON_BUTTON, ICON, S2, S8, S12, Type, TypeExt};
 use crate::ui::theme;
@@ -87,11 +85,6 @@ pub struct FindBar {
     moved: Option<usize>,
     // When enter last found nothing: the field shakes its head once.
     shake: Option<Instant>,
-    // It fades in as it opens, and once closed (`closing`) fades out where
-    // it is, taking no keys or clicks, until refresh_find lets it go. A
-    // Cell, since it steps while drawing (render_find).
-    fade: Cell<Fade>,
-    closing: bool,
     _changes: Subscription,
 }
 
@@ -114,12 +107,6 @@ impl TerminalView {
     }
 
     pub(super) fn open_find(&mut self, _: &OpenFind, window: &mut Window, cx: &mut Context<Self>) {
-        // Opened again while it fades out, it turns around and keeps its
-        // query; the matches may have moved meanwhile.
-        if let Some(find) = self.find.as_mut().filter(|f| f.closing) {
-            find.closing = false;
-            self.refind(true, cx);
-        }
         if self.find.is_none() {
             let input = cx.new(|cx| {
                 let mut state = InputState::new(window, cx).placeholder("Find");
@@ -143,17 +130,11 @@ impl TerminalView {
                 stale: false,
                 moved: Some(0),
                 shake: None,
-                fade: Cell::new(Fade::quick()),
-                closing: false,
                 _changes: changes,
             });
             self.refind(true, cx);
         }
-        let calm = motion::calm(window, cx);
         if let Some(find) = &self.find {
-            let mut fade = find.fade.get();
-            fade.turn(true, calm);
-            find.fade.set(fade);
             find.input.update(cx, |input, cx| {
                 input.focus(window, cx);
                 input.select_all(window, cx);
@@ -163,27 +144,14 @@ impl TerminalView {
     }
 
     fn close_find(&mut self, _: &CloseFind, window: &mut Window, cx: &mut Context<Self>) {
-        let calm = motion::calm(window, cx);
-        if let Some(find) = self.find.as_mut().filter(|f| !f.closing) {
-            self.last_query = find.input.read(cx).value().to_string();
-            find.closing = true;
-            find.shake = None;
-            let mut fade = find.fade.get();
-            fade.turn(false, calm);
-            find.fade.set(fade);
-            if !fade.visible() {
-                self.find = None;
-            }
-        }
+        self.drop_find(cx);
         window.focus(&self.focus, cx);
         cx.notify();
     }
 
     // Closes the bar at once, keeping its query for the next time it opens.
     pub(super) fn drop_find(&mut self, cx: &App) {
-        if let Some(find) = self.find.take()
-            && !find.closing
-        {
+        if let Some(find) = self.find.take() {
             self.last_query = find.input.read(cx).value().to_string();
         }
     }
@@ -208,7 +176,7 @@ impl TerminalView {
     pub fn step_or_shake(&mut self, older: bool, window: &Window, cx: &mut Context<Self>) {
         self.refresh_find(cx);
         let calm = motion::calm(window, cx);
-        if let Some(find) = self.find.as_mut().filter(|f| !f.closing)
+        if let Some(find) = self.find.as_mut()
             && find.matches.is_empty()
             && !find.query.is_empty()
             && !calm
@@ -282,7 +250,7 @@ impl TerminalView {
 
     pub fn step_find(&mut self, older: bool, cx: &mut Context<Self>) {
         self.refresh_find(cx);
-        let Some(find) = self.find.as_mut().filter(|f| !f.closing) else {
+        let Some(find) = self.find.as_mut() else {
             return;
         };
         find.current = step(find.current, find.matches.len(), older);
@@ -315,17 +283,9 @@ impl TerminalView {
         }
     }
 
-    // Runs before the grid paints, so it is also where a bar that has faded
-    // out goes.
+    // Runs before the grid paints.
     pub(super) fn refresh_find(&mut self, cx: &App) {
-        if self
-            .find
-            .as_ref()
-            .is_some_and(|f| f.closing && !f.fade.get().visible())
-        {
-            self.find = None;
-        }
-        if self.find.as_ref().is_some_and(|f| f.stale && !f.closing) {
+        if self.find.as_ref().is_some_and(|f| f.stale) {
             self.refind(false, cx);
         }
     }
@@ -343,7 +303,7 @@ impl TerminalView {
     // that is given.
     fn refind_from(&mut self, at: Option<Point>, jump: bool, cx: &App) {
         let mode = self.find_mode;
-        let Some(find) = self.find.as_mut().filter(|f| !f.closing) else {
+        let Some(find) = self.find.as_mut() else {
             return;
         };
         let query = find.input.read(cx).value();
@@ -400,13 +360,13 @@ impl TerminalView {
     }
 
     pub(super) fn find_open(&self) -> bool {
-        self.find.as_ref().is_some_and(|f| !f.closing)
+        self.find.is_some()
     }
 
-    // A bar fading out already shows no matches. The keyboard hints'
+    // The keyboard hints'
     // targets are tinted the same way while they are up.
     pub(super) fn hits(&self) -> Vec<Hit> {
-        let Some(find) = self.find.as_ref().filter(|f| !f.closing) else {
+        let Some(find) = self.find.as_ref() else {
             return self.hint_hits();
         };
         let (cols, rows) = self.screen.size();
@@ -423,25 +383,18 @@ impl TerminalView {
 
     // Floats 8 px under the header and 12 px in from the right, over where
     // the scrollback badge goes; the badge hides while the bar is open. Like
-    // the palettes, it is mostly there in the frame the key lands, and it
-    // fades out where it is.
+    // a menu, it is there in the frame the key lands and gone in the one it
+    // closes.
     pub(super) fn render_find(
         &self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let find = self.find.as_ref()?;
-        let mut fade = find.fade.get();
-        let fading = fade.tick(Instant::now(), motion::slowed().unwrap_or(1.));
-        find.fade.set(fade);
-        if !fade.visible() {
-            return None;
-        }
-        let live = !find.closing;
         let t = theme::tokens(cx).clone();
-        // Frames only while it fades or shakes.
+        // Frames only while it shakes.
         let shake = find.shake.and_then(shake_since);
-        if shake.is_some() || fading {
+        if shake.is_some() {
             window.request_animation_frame();
         }
         let query = find.input.read(cx).value();
@@ -462,7 +415,7 @@ impl TerminalView {
         let toggle = |id: &'static str, glyph, label: &'static str, key: &'static str, on| {
             field_toggle(id, glyph, label, on, &t)
                 .tooltip(action_tooltip(label, key))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         };
         let case = toggle("find-case", "Aa", "Match case", "find-case", mode.case)
             .on_click(cx.listener(|this, _, _, cx| this.flip_find_mode(|m| m.case = !m.case, cx)));
@@ -484,7 +437,7 @@ impl TerminalView {
             }
             icon_button(id, path, label, &t)
                 .tooltip(tooltip(label, Some(keys)))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, _, _, cx| this.step_find(older, cx)))
         };
         let older = step(
@@ -503,24 +456,21 @@ impl TerminalView {
         );
         let close = icon_button("find-close", IconName::Close.path(), "Close find", &t)
             .tooltip(tooltip("Close", Some("esc")))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| this.close_find(&CloseFind, window, cx)));
         let bar = popover_surface(&t)
             .id("find")
             .absolute()
             .top(px(S8))
             .right(px(S12))
-            .when(fading, |el| el.opacity(fade.opacity()))
-            .when(live, |el| {
-                el.key_context(FIND_CONTEXT)
-                    .occlude()
-                    .on_action(cx.listener(TerminalView::open_find))
-                    .on_action(cx.listener(TerminalView::close_find))
-                    .on_action(cx.listener(TerminalView::find_older))
-                    .on_action(cx.listener(TerminalView::find_newer))
-                    .on_action(cx.listener(TerminalView::toggle_case))
-                    .on_action(cx.listener(TerminalView::toggle_regex))
-            })
+            .key_context(FIND_CONTEXT)
+            .occlude()
+            .on_action(cx.listener(TerminalView::open_find))
+            .on_action(cx.listener(TerminalView::close_find))
+            .on_action(cx.listener(TerminalView::find_older))
+            .on_action(cx.listener(TerminalView::find_newer))
+            .on_action(cx.listener(TerminalView::toggle_case))
+            .on_action(cx.listener(TerminalView::toggle_regex))
             .flex_row()
             .items_center()
             // 4 px from the outer edge to the field, counting the border.
@@ -567,10 +517,7 @@ impl TerminalView {
             )
             .child(older)
             .child(newer)
-            .child(close)
-            // On its way out its field and buttons take no clicks, so a click
-            // cannot put the keys back in a bar that has closed.
-            .when(!live, |el| el.child(div().absolute().inset_0().occlude()));
+            .child(close);
         Some(bar.into_any_element())
     }
 }

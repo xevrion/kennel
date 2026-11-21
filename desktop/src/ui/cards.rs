@@ -9,8 +9,8 @@ use kennel::text::{age, fit};
 
 use super::app_mark;
 use super::controls::{
-    Kind, Named, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, badge, button_sized, ghost_sm,
-    icon, key_button_with, keycap, middle, row, section_label, start, tooltip,
+    Kind, Named, Size, Tone, accent_bar, action_hint, badge, button_sized, ghost_sm, icon,
+    key_button_with, keycap, middle, row, section_label, start, tooltip, tooltip_delay,
 };
 use super::marks::{self, Shape};
 use super::settings::Section;
@@ -286,7 +286,7 @@ impl Workspace {
                     .child(div().flex_none().text_color(state.1).child(state.0))
                     .when(shortened, |el| {
                         el.tooltip(tooltip(path.clone(), None))
-                            .tooltip_show_delay(TOOLTIP_DELAY)
+                            .tooltip_show_delay(tooltip_delay())
                     }),
             )
             .children(self.card_note(tab, GLYPH, &t))

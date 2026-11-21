@@ -9,8 +9,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    TOOLTIP_DELAY, action_tooltip, ghost_sm, icon, icon_button, icon_button_tinted, keycap,
-    last_key_tooltip, ringed,
+    action_tooltip, ghost_sm, icon, icon_button, icon_button_tinted, keycap, last_key_tooltip,
+    ringed, tooltip_delay,
 };
 use super::elsewhere;
 use super::marks::{self, Shape};
@@ -18,8 +18,8 @@ use super::motion::{self, CLOSE, Enter, OPEN};
 use super::pane::{window_buttons, window_buttons_width};
 use super::style::px;
 use super::style::{
-    H_FOLDER_ROW, H_PANE_HEADER, H_TAB_ROW, ICON, ICON_SM, R_SM, S2, S4, S6, S8, S12, Type,
-    TypeExt, design, hairline,
+    H_FOLDER_ROW, H_PANE_HEADER, H_TAB_ROW, ICON, ICON_SM, ISLAND_GAP, R_SM, S2, S4, S6, S8, S12,
+    Type, TypeExt, design, hairline,
 };
 use super::tab_row::Renaming;
 use super::theme::{self, Elevation, MONO_12, Tokens, UI_12};
@@ -872,8 +872,14 @@ impl Workspace {
         let t = theme::tokens(cx).clone();
         let floating = mode == SidebarMode::Floating;
         // Slid out by the part not yet shown. Docked, the negative margin
-        // pulls the pane along with it.
-        let out = -(px(self.sidebar.width) + hairline()) * (1. - self.motion.sidebar.value);
+        // pulls the pane along with it, and the gap after the sidebar stays
+        // as the island's left gutter, so the island lands where it rests
+        // with the sidebar hidden.
+        let shown_part = 1. - self.motion.sidebar.value;
+        let out = match floating {
+            true => -(px(self.sidebar.width) + hairline()) * shown_part,
+            false => -px(self.sidebar.width) * shown_part,
+        };
         let list = self.sidebar.list.clone();
         let list_at = 1 + usize::from(strip.is_some());
         // A workspace coming on screen: its rows slide in with its panes.
@@ -892,7 +898,16 @@ impl Workspace {
             .w(px(self.sidebar.width))
             .h_full()
             .bg(t.bg_chrome)
-            .child(self.render_sidebar_header(&t, cx))
+            // The header sits as far down as the island's (chrome::island),
+            // and the gap above it is the title bar too.
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .child(drag_area("sidebar-top", cx).h(px(ISLAND_GAP)))
+                    .child(self.render_sidebar_header(&t, cx)),
+            )
             .children(strip)
             .child(
                 self.render_list(cx)
@@ -916,7 +931,7 @@ impl Workspace {
             })
             .when(!floating, |el| el.ml(out))
             .child(panel)
-            .child(self.render_divider(&t, cx))
+            .child(self.render_divider(floating, &t, cx))
             .into_any_element()
     }
 
@@ -968,7 +983,7 @@ impl Workspace {
             // part of which gives way before the header drops anything.
             .when(lights, |el| {
                 el.child(
-                    drag_area("sidebar-lights")
+                    drag_area("sidebar-lights", cx)
                         .flex_shrink(1.)
                         .w(self.title_inset)
                         .min_w(self.title_inset * LIGHTS_SHRINK)
@@ -977,11 +992,11 @@ impl Workspace {
             })
             .when(!start.is_empty(), |el| {
                 el.child(window_buttons(start, self.caption.maximized, t))
-                    .child(drag_area("sidebar-after-buttons").w(px(S8)).h_full())
+                    .child(drag_area("sidebar-after-buttons", cx).w(px(S8)).h_full())
             })
             .when(wordmark_shown, |el| {
                 el.child(
-                    drag_area("sidebar-wordmark")
+                    drag_area("sidebar-wordmark", cx)
                         .typ(Type::BodyStrong)
                         .text_color(wordmark)
                         .child("kennel"),
@@ -1001,7 +1016,7 @@ impl Workspace {
                         .ml(px(S2))
                         .text_color(t.text_muted)
                         .tooltip(action_tooltip(words, "show-usage"))
-                        .tooltip_show_delay(TOOLTIP_DELAY)
+                        .tooltip_show_delay(tooltip_delay())
                         .on_click(cx.listener(|this, _, window, cx| {
                             if this.overlay.is_none() {
                                 this.open_usage(window, cx);
@@ -1019,7 +1034,7 @@ impl Workspace {
                         ),
                 )
             })
-            .child(drag_area("sidebar-drag").flex_1().h_full())
+            .child(drag_area("sidebar-drag", cx).flex_1().h_full())
             .child(self.render_inbox_button(t, cx))
             .when(fit.new_folder, |el| {
                 el.child(
@@ -1031,7 +1046,7 @@ impl Workspace {
                         t,
                     )
                     .tooltip(action_tooltip("New folder", "new-folder"))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(|this, _, window, cx| {
                         if this.overlay.is_none() {
                             this.make_folder(&[], window, cx);
@@ -1042,7 +1057,7 @@ impl Workspace {
             .child(
                 icon_button_tinted("sidebar-new", IconName::Plus.path(), "New tab", buttons, t)
                     .tooltip(action_tooltip("New tab", "new-tab"))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(|this, _, window, cx| {
                         if this.overlay.is_none() {
                             this.open_new_tab(window, cx);
@@ -1058,7 +1073,7 @@ impl Workspace {
                     t,
                 )
                 .tooltip(action_tooltip("Hide sidebar", "toggle-sidebar"))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(|this, _, _, cx| this.set_sidebar(false, cx))),
             )
     }
@@ -1286,7 +1301,7 @@ impl Workspace {
                 el.opacity(self.motion.asleep.value)
             })
             .tooltip(action_tooltip("Show sleeping tabs", "hide-sleeping"))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, _, cx| {
                 if this.overlay.is_none() {
                     this.set_hide_asleep(false, false, cx);
@@ -1434,7 +1449,7 @@ impl Workspace {
             // Only while the field cannot say it all itself.
             .when(!with_keys || label.is_empty(), |el| {
                 el.tooltip(action_tooltip("Jump to a tab", "quick-switch"))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
             })
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.overlay.is_none() {
@@ -1456,7 +1471,7 @@ impl Workspace {
         // shows what one did before it opens.
         let sessions = icon_button("footer-sessions", assets::HISTORY, "Your sessions", t)
             .tooltip(action_tooltip("Your sessions", "library"))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.overlay.is_none() {
                     this.open_library(&crate::actions::OpenLibrary, window, cx);
@@ -1464,7 +1479,7 @@ impl Workspace {
             }));
         let settings = icon_button("footer-settings", IconName::Settings.path(), "Settings", t)
             .tooltip(action_tooltip("Settings", "settings"))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.overlay.is_none() {
                     this.open_settings(window, cx);
@@ -1472,7 +1487,7 @@ impl Workspace {
             }));
         let keys = icon_button("footer-keys", assets::KEYBOARD, "All keys", t)
             .tooltip(action_tooltip("All keys", "help"))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.overlay.is_none() {
                     this.open_overlay(Overlay::Help, window, cx);
@@ -1498,14 +1513,31 @@ impl Workspace {
             )
     }
 
-    fn render_divider(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+    // Docked, the gap between the sidebar and the island is the handle,
+    // with a line in it only while the pointer is over it. Floating over
+    // the pane, the sidebar keeps a hairline edge with the handle on it.
+    fn render_divider(&self, floating: bool, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
         let strong = t.border_strong;
+        let gap = px(ISLAND_GAP);
+        // The line, in the middle of the handle.
+        let line = div()
+            .absolute()
+            .left(px(3.))
+            .w(hairline())
+            .group_hover("divider", move |s| s.bg(strong));
+        let line = match floating {
+            true => line.top_0().bottom_0(),
+            // As tall as the island beside it.
+            false => line.top(gap).bottom(gap),
+        };
         div()
             .relative()
             .flex_none()
-            .w(hairline())
             .h_full()
-            .bg(t.divider)
+            .map(|el| match floating {
+                true => el.w(hairline()).bg(t.divider),
+                false => el.w(gap),
+            })
             .group("divider")
             .child(
                 div()
@@ -1513,8 +1545,11 @@ impl Workspace {
                     .absolute()
                     .top_0()
                     .bottom_0()
-                    .left(px(-3.))
-                    .w(px(6.))
+                    .map(|el| match floating {
+                        true => el.left(px(-3.)),
+                        false => el.left_0(),
+                    })
+                    .w(gap)
                     .cursor_col_resize()
                     .on_drag(ResizeSidebar, |_, _, _, cx| cx.new(|_| Ghost))
                     .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
@@ -1523,15 +1558,7 @@ impl Workspace {
                             cx.notify();
                         }
                     }))
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .left(px(3.))
-                            .w(hairline())
-                            .group_hover("divider", move |s| s.bg(strong)),
-                    ),
+                    .child(line),
             )
     }
 }
@@ -1557,35 +1584,25 @@ fn upper_third(row: &Placed, middle: Pixels) -> bool {
     middle < row.top + row.height / 3.
 }
 
-// The header's empty part moves the window, as a title bar does. Only the
-// parts with nothing to click: on Windows the system takes every press in
-// a drag area, so one under the buttons would swallow their clicks there.
-// A double click does what one on the system's title bar does, and under
-// client decorations a right click opens the compositor's window menu, as
-// on the pane's header.
-fn drag_area(id: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .window_control_area(WindowControlArea::Drag)
-        .on_mouse_down(MouseButton::Left, |e, window, _| {
-            if e.click_count == 2 {
-                crate::platform::window::double_click_title(window, e.position);
-            } else {
-                window.start_window_move();
-            }
-        })
-        .on_mouse_down(MouseButton::Right, |e, window, _| {
+// The header's empty part moves the window, as a title bar does
+// (chrome::moves_window), and under client decorations a right click opens
+// the compositor's window menu, as on the pane's header.
+fn drag_area(id: &'static str, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    super::chrome::moves_window(div().id(id), cx).on_mouse_down(
+        MouseButton::Right,
+        |e, window, _| {
             let csd = matches!(window.window_decorations(), Decorations::Client { .. });
             if csd && window.window_controls().window_menu {
                 window.show_window_menu(e.position);
             }
-        })
+        },
+    )
 }
 
 fn quit_button(t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
     icon_button("footer-quit", assets::POWER, "Quit kennel", t)
         .tooltip(last_key_tooltip("Quit kennel", "quit"))
-        .tooltip_show_delay(TOOLTIP_DELAY)
+        .tooltip_show_delay(tooltip_delay())
         .on_click(cx.listener(|this, _, window, cx| this.quit(&Quit, window, cx)))
 }
 

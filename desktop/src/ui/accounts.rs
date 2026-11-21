@@ -13,7 +13,7 @@ use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::text::fit;
 
-use super::controls::{accent_bar, divider, hint, icon, sheet_header};
+use super::controls::{accent_bar, divider, icon, sheet_header};
 use super::forms::{EnvFor, EnvForm};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_footer_with};
 use super::style::px;
@@ -770,8 +770,6 @@ impl Workspace {
             &t,
             cx,
         ));
-        let hints = [hint("enter", "Pick", &t), hint("esc", "Close", &t)]
-            .map(IntoElement::into_any_element);
         div()
             .flex()
             .flex_col()
@@ -794,7 +792,7 @@ impl Workspace {
                     .typ(Type::Small)
                     .text_color(t.text_muted)
                     .child("New tabs here run on the one you pick"),
-                hints,
+                None,
                 &t,
             ))
             .into_any_element()

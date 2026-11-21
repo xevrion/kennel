@@ -879,6 +879,93 @@ commit once it lands and is tried on a real screen.
       who wrote this and the rest), `controls::row`, footer `hint()`s,
       and the wells still on `bg_inset` (glance, quick look, cards' log,
       pick up, confirm's quote, spots, workspaces, race).
+- [ ] **Native look, menus, dialogs, palettes, settings, toasts, tooltips
+      (ui-wp4)**: check on a real screen (unit tested only; no screenshot
+      was taken on this branch). Menus: a highlighted line is a solid
+      `accent` fill with `accent_fg` on everything (`danger` and
+      `danger_fg` on close and delete lines), lines `platform::window::
+      MENU_LINE` tall (24 on a Mac, 28 elsewhere), 12 px text, radius 4,
+      widths 224 / 176 growing to 480, no hand cursor, no pressed fill.
+      Dialogs: `W_DIALOG` 448, confirm `W_CONFIRM` 384, 16 px padding (12
+      under the buttons), footer 16 below the body. Palettes: `H_SEARCH`
+      44 (also every sheet header), `TOP_PALETTE` 0.10, footers keep the
+      count and `quiet_action`s only (picker's scope and library, the
+      library's scope); the keys that were only in footers went to All
+      keys (inbox `s`/`r`, race `enter`/`k`, images `left`/`right`).
+      Settings: pages on `bg_chrome`, runs of rows on `raised` cards
+      (radius 8, `edge` sides, dividers inset 12), rows 44 with a 24 gap,
+      no accent bar in the nav, foot actions as ghost buttons with the key
+      in the tooltip. Toasts: radius 12, padding 12, an 18 px close button
+      in a reserved top right slot. Tooltips: 800 ms, then 0 while one is
+      up or for 400 ms after (`controls::tooltip_delay`; one window redraw
+      when the warm spell ends), the box 18 px below the pointer's tip.
+      Look at `menu` and its arrow keys, `quit`, `new-tab`, `picker`,
+      `library`, `spaces`, `inbox`, `settings` (dark, light, kennel black),
+      `toast=...` with the pointer over it, and a row of sidebar buttons
+      for the warm tooltips. Judge: 24 px menu lines on a Mac against the
+      system's own; whether the 18 px drop clears the arrow on Windows and
+      GNOME cursors; the settings cards on kennel black (raised is 5% off
+      black) and on a white light theme. Not done here: group labels in
+      menus (no menu has groups that need one); anchoring a tooltip to its
+      control's bounds, which gpui-pre 0.3.9 can't (it places tooltips at
+      the pointer); the pane cards', composer's and peek's key hints
+      (other packages).
+- [ ] **Instant surfaces and key window rings (ui-wp6)**: check on a real
+      screen (unit and headless tested only). Menus, submenus, the usage
+      popover, dialogs, palettes, sheets, quick look, the find bar, the
+      keyboard hints, the filter chips, the new tab dialog's folder and
+      "More agents" lists and the peek card open and close in one frame:
+      their fades, rises, drops and the submenu's slide are gone, with
+      the code that drew them on their way out (`fx::Presence::instant`
+      for the peek, no presence for the rest). Toasts, the new output
+      pill, the welcome, the sidebar, folders, the workspace slide, the
+      split's ring and the switch knob still move. Focus rings and a
+      field's lit edge show only in the key window
+      (`controls::set_key_window`, set by each window's root as it
+      renders, the demo's `background` step included). Look at
+      `settings,press=tab*2` with the window in front and then behind
+      another app (the ring goes, the keys stay); `menu`, `picker`,
+      `new-tab`, `settings`, `find=...` and `find-close` for an abrupt
+      close; and the theme cards, now cached from the first frame. The
+      switch's press stretch is the controls package's (ui-wp2), which
+      already drops it. Judge whether a close that cuts at once reads as
+      abrupt anywhere (the plan allows one 0.1 s fade at most).
+- [ ] **Islands and the title bar's drag (ui-wp5)**: check on a real
+      screen (unit and headless tested only; a Mac build was type-checked
+      and its tests run, nothing drawn). The panes sit on a radius 10
+      island (`R_PANE`) with a 6 px gap (`ISLAND_GAP`) round it and
+      between it and the docked sidebar, on the chrome color; the pane
+      header lost its bottom line and the sidebar its divider: the gap is
+      the resize handle, with a line only under the pointer. Every fill of
+      the pane's plane that can reach the island's corners (the pane, a
+      split pane, the starting and holding covers, a waking tab's held
+      screen, the drop target, the split's preview scrim and focus ring,
+      and the terminal's own background quad) rounds by `R_PANE` too,
+      since GPUI clips only to rectangles: look for square corners poking
+      past the curve, in a dark and a light theme, single and split, while
+      a tab starts, wakes and has files held over it, and with a program
+      that paints its own background (OSC 11) or full-width colored lines
+      at the bottom. On a Mac the main window now sets
+      `app_owns_titlebar_drag`: kennel moves it from the headers' empty
+      parts and the gap above the island on the first move after a press
+      (`chrome::TitlePress`), never on the press, and not while a tab, a
+      pane or a divider is being dragged. Check: a click on a tab row,
+      the header's buttons or the path in the top 28 px is immediate and
+      never moves the window; a drag from the empty header moves it; a
+      double click follows System Settings › Desktop & Dock; tab drag
+      still reorders; the "kennel is already running" window moves from
+      its top 40 px. On GNOME, X11 and Windows a drag from the header
+      still moves the window (it now starts on the first move there too,
+      except on Windows, where the system's hit test takes the press).
+      Judge the island's edge in kennel black, where chrome and pane are
+      only a step apart, and whether the floating sidebar over a narrow
+      window should also sit on the chrome instead of over the island.
+      The pane header's name is 12 px medium, its path and memory in the
+      sans at 12 (their room estimated at `UI_12` a character), and its
+      buttons 2 px apart: check that a long path shortens before it
+      reaches the status, and that the faces' spacing reads as one group
+      once the controls package's square 24 px icon buttons land (the
+      header's `BUTTON` still counts a 28 px hit area).
 - [ ] Check the UI revamp on the real screen: motion feel on a real GPU,
       the real esc key in dialogs, toast hover, theme switching while a busy
       tab redraws.
@@ -1044,9 +1131,10 @@ commit once it lands and is tried on a real screen.
       rectangles and the sidebar, the pane and the terminal would each
       have to round their own corner. KDE should show its own frame as before.
 - [ ] Check the Mac's title bar on a real Mac (not seen yet): the traffic
-      lights sit in the sidebar's header, centered in its 40 px at
-      interface size 1.0 (they are placed at 14, 13; try 14 if they sit
-      high), with no AppKit strip above it in any theme. At the sidebar's
+      lights sit in the sidebar's header, centered in its 40 px below the
+      6 px gap over the panes' island at interface size 1.0 (they are
+      placed at 14, 19; try 20 if they sit high), with no AppKit strip
+      above it in any theme. At the sidebar's
       200 px minimum the lights' room shrinks to 68 px, and with it a
       two-digit count (about 28 px) and the four buttons (112 px and 6 of
       padding) add up to about 214 px, 207 with one digit, so the header
@@ -1059,14 +1147,14 @@ commit once it lands and is tried on a real screen.
       Settings › Desktop & Dock says for title bars, and the header's
       buttons, name, path and marks still take clicks. In full screen the
       lights go and so does their room. Their 80 px (`title_inset`) and
-      their place at 14, 13 are window pixels and don't follow the
+      their place at 14, 19 are window pixels and don't follow the
       interface size, while the rest of the header does. At 1.5 the header
       is 60 px and the lights stay where 1.0 puts them: judge whether that
       is enough or whether they should follow the size. At 80% and 90% the
       lights' 68 px are 85 and 76 design px, which the header's budget
       counts, so at the narrowest sidebar it drops the new folder button
       and at 80% the count too (not seen yet). At 80% the header is 32 px
-      tall, so lights placed at y 13 sit about 4 px low. The fix is
+      tall, so lights placed at y 19 sit low. The fix is
       likely a light position that follows the size (`window_options`
       sets it once, so a change of size would have to move them too).
 - [ ] Try GNOME's title bar double click setting on a GNOME Wayland

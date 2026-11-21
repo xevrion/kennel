@@ -1,8 +1,10 @@
-// Motion outside the sidebar: surfaces that fade and rise in and out, the
-// switch knobs, and the few moments that play once (a tab starting to wait
-// on you, a jump to a row, the first welcome). Like motion.rs, nothing here
-// asks for a frame once it has settled, and calm (reduced motion, software
-// rendering) snaps everything.
+// Motion outside the sidebar: the surfaces that fade and rise in and out
+// (toasts, new output, what a scan brings in), the switch knobs, and the few
+// moments that play once (a tab starting to wait on you, a jump to a row,
+// the first welcome). Menus, popovers, dialogs, palettes and sheets don't
+// move at all: they open and close in one frame, as a desktop's own do.
+// Like motion.rs, nothing here asks for a frame once it has settled, and
+// calm (reduced motion, software rendering) snaps everything.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -13,10 +15,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::Task;
 
 use super::spring::Spring;
-use super::style::{
-    DROP_MENU, ENTER, EXIT, KNOB, LOCATE, PULSE, PULSES, QUICK, QUICK_FROM, RISE, SLIDE,
-    SLIDE_SUBMENU, STAGGER,
-};
+use super::style::{ENTER, EXIT, KNOB, LOCATE, PULSE, PULSES, RISE, SLIDE, STAGGER};
 
 // A tab's id, as in Tab::id.
 pub type TabId = u64;
@@ -48,11 +47,6 @@ pub struct Presence {
     // when it closed, so it does not jump back to its rest first.
     held: f32,
     shown: bool,
-    // How quick the fade in and the rise are, and the opacity it starts at
-    // when it appears from nothing (see paced).
-    enter: f32,
-    travel: f32,
-    from: f32,
 }
 
 impl Presence {
@@ -64,19 +58,7 @@ impl Presence {
             drop,
             held: 0.,
             shown: false,
-            enter: ENTER,
-            travel: RISE,
-            from: 0.,
         }
-    }
-
-    // Comes in at `response` instead of a dialog's pace, its first frame
-    // already `from` visible. For what a key opens: QUICK and QUICK_FROM.
-    pub fn paced(mut self, response: f32, from: f32) -> Presence {
-        self.enter = response;
-        self.travel = response;
-        self.from = from.clamp(0., 1.);
-        self
     }
 
     pub fn show(&mut self, calm: bool) {
@@ -84,21 +66,16 @@ impl Presence {
             // From below its place, or straight in when it does not rise,
             // so a fade alone is over when its opacity is.
             let away = if self.rise != 0. { 1. } else { 0. };
-            self.away = Spring::new(away, self.travel, 1.);
-            self.opacity = Spring::new(self.from, self.enter, 1.);
+            self.away = Spring::new(away, RISE, 1.);
+            self.opacity = Spring::new(0., ENTER, 1.);
         } else if !self.shown {
             self.measure_from(self.rise);
-            // Opened again while it fades out: its first frame is still at
-            // least as visible as one from nothing.
-            if self.opacity.value < self.from {
-                self.opacity = Spring::new(self.from, self.enter, 1.);
-            }
         }
         self.held = 0.;
         self.shown = true;
-        self.opacity.set_response(self.enter, 1.);
+        self.opacity.set_response(ENTER, 1.);
         self.opacity.set_target(1.);
-        self.away.set_response(self.travel, 1.);
+        self.away.set_response(RISE, 1.);
         self.away.set_target(0.);
         if calm {
             self.opacity.snap();
@@ -123,14 +100,6 @@ impl Presence {
         }
     }
 
-    // Comes in again as if it had been gone: something new takes its place.
-    pub fn renew(&mut self, calm: bool) {
-        self.opacity = Spring::new(0., self.enter, 1.);
-        self.away = Spring::new(0., self.travel, 1.);
-        self.shown = false;
-        self.show(calm);
-    }
-
     // Heads for shown or gone, unless it already is. True when that sets it
     // moving: what changes it while drawing asks for the next frame then.
     pub fn turn(&mut self, shown: bool, calm: bool) -> bool {
@@ -150,7 +119,7 @@ impl Presence {
     fn measure_from(&mut self, distance: f32) {
         let at = self.offset();
         let share = if distance != 0. { at / distance } else { 0. };
-        self.away = Spring::new(share, self.travel, 1.);
+        self.away = Spring::new(share, RISE, 1.);
     }
 
     pub fn step(&mut self, dt: f32) {
@@ -183,53 +152,6 @@ impl Presence {
     // no clicks and no focus.
     pub fn visible(&self) -> bool {
         self.shown || self.moving() || self.opacity.value > 0.
-    }
-}
-
-// A presence for a view outside the workspace, which Fx::step never sees:
-// the find bar's. It keeps its own clock, and only while it moves.
-#[derive(Clone, Copy, Debug)]
-pub struct Fade {
-    presence: Presence,
-    last: Option<Instant>,
-}
-
-impl Fade {
-    // Comes in at the pace of what a key opens, in place.
-    pub fn quick() -> Fade {
-        Fade {
-            presence: Presence::new(0., 0.).paced(QUICK, QUICK_FROM),
-            last: None,
-        }
-    }
-
-    pub fn turn(&mut self, shown: bool, calm: bool) {
-        self.presence.turn(shown, calm);
-    }
-
-    // Moves it on to `now`, played slower under KENNEL_SLOW (`slow`, as in
-    // Motion::tick). True while it needs another frame.
-    pub fn tick(&mut self, now: Instant, slow: f32) -> bool {
-        let dt = self
-            .last
-            .map_or(0., |t| now.duration_since(t).as_secs_f32().min(0.25))
-            / slow;
-        self.presence.step(dt);
-        let moving = self.presence.moving();
-        self.last = moving.then_some(now);
-        moving
-    }
-
-    pub fn opacity(&self) -> f32 {
-        self.presence.opacity()
-    }
-
-    pub fn visible(&self) -> bool {
-        self.presence.visible()
-    }
-
-    pub fn shown(&self) -> bool {
-        self.presence.shown()
     }
 }
 
@@ -341,15 +263,9 @@ impl Thumb {
     }
 }
 
+// Menus, popovers, dialogs, palettes and sheets have no place here: they
+// open and close in one frame, as a desktop's own do.
 pub struct Fx {
-    // The open dialog or palette, the open menu or popover, and the tab
-    // menu's submenu beside it.
-    pub overlay: Presence,
-    pub popover: Presence,
-    pub submenu: Presence,
-    // The new tab dialog's folder list and "More agents" list.
-    pub folder_list: Presence,
-    pub more_list: Presence,
     pub toasts: Vec<ToastFx>,
     // The settings' switches, 0 off to 1 on, by name.
     pub knobs: HashMap<&'static str, Spring>,
@@ -373,9 +289,6 @@ pub struct Fx {
     // The "new output" pill over a terminal scrolled back while lines
     // arrive under it.
     pub new_output: Presence,
-    // The filter words' chips under the picker's or the library's search
-    // field (ui/filters.rs).
-    pub chips: Presence,
     // The focus ring of a split, gliding from pane to pane: x, y, width and
     // height in design px within the pane area. None with one pane.
     ring: Option<[Spring; 4]>,
@@ -397,11 +310,6 @@ pub struct Fx {
 impl Fx {
     pub fn new() -> Fx {
         Fx {
-            overlay: Presence::new(super::style::RISE_DIALOG, 0.),
-            popover: Presence::new(-DROP_MENU, 0.).paced(QUICK, QUICK_FROM),
-            submenu: Presence::new(SLIDE_SUBMENU, 0.).paced(QUICK, QUICK_FROM),
-            folder_list: Presence::new(0., 0.).paced(QUICK, QUICK_FROM),
-            more_list: Presence::new(0., 0.).paced(QUICK, QUICK_FROM),
             toasts: Vec::new(),
             knobs: HashMap::new(),
             thumbs: HashMap::new(),
@@ -413,7 +321,6 @@ impl Fx {
             calm: false,
             copied: None,
             new_output: Presence::new(NEW_OUTPUT_RISE, 0.),
-            chips: Presence::new(0., 0.).paced(QUICK, QUICK_FROM),
             ring: None,
             ring_holder: (TabId::default(), 0),
             cards: Vec::new(),
@@ -533,33 +440,10 @@ impl Fx {
         self.ring = None;
     }
 
-    // Something new opens in the overlay's place: the submenu and lists the
-    // last menu or dialog left open or fading belong to it, not to this one.
-    pub fn forget_lists(&mut self) {
-        let fresh = Fx::new();
-        self.submenu = fresh.submenu;
-        self.folder_list = fresh.folder_list;
-        self.more_list = fresh.more_list;
-    }
-
-    // The window closed: the dialog, menu or popover open in it goes at
-    // once, so the next window neither fades it out nor opens one already
-    // marked shown, without its entrance (Workspace::window_closed).
-    pub fn window_closed(&mut self) {
-        self.overlay.hide(true);
-        self.popover.hide(true);
-        self.forget_lists();
-    }
-
     // Moves everything on by `dt` seconds (the sidebar's clock, so both
     // play at the same pace) and forgets what has finished.
     pub fn step(&mut self, dt: f32, now: Instant, calm: bool) {
         self.calm = calm;
-        self.overlay.step(dt);
-        self.popover.step(dt);
-        self.submenu.step(dt);
-        self.folder_list.step(dt);
-        self.more_list.step(dt);
         self.recent.step(dt);
         for toast in &mut self.toasts {
             toast.presence.step(dt);
@@ -585,7 +469,6 @@ impl Fx {
             .welcome
             .filter(|at| !calm && now.duration_since(*at) < WELCOME);
         self.new_output.step(dt);
-        self.chips.step(dt);
         for spring in self.ring.iter_mut().flatten() {
             spring.step_px(dt);
         }
@@ -601,12 +484,7 @@ impl Fx {
 
     // Whether another frame is needed.
     pub fn moving(&self) -> bool {
-        self.overlay.moving()
-            || self.popover.moving()
-            || self.submenu.moving()
-            || self.folder_list.moving()
-            || self.more_list.moving()
-            || self.recent.moving()
+        self.recent.moving()
             || self.toasts.iter().any(ToastFx::moving)
             || self.knobs.values().any(|knob| !knob.is_settled())
             || self.thumbs_moving()
@@ -616,7 +494,6 @@ impl Fx {
             || self.locate.is_some()
             || self.welcome.is_some()
             || self.new_output.moving()
-            || self.chips.moving()
             || self.ring.iter().flatten().any(|s| !s.is_settled())
             || self.cards_moving()
             || !self.space_in.is_settled()
@@ -1143,84 +1020,9 @@ mod tests {
         assert!(fx.welcome.is_none());
     }
 
-    // Seconds until it is within 5% of where it is going.
-    fn nearly_there(p: &mut Presence, target: f32) -> f32 {
-        let mut t = 0.;
-        while (p.opacity() - target).abs() > 0.05 && t < 5. {
-            p.step(FRAME);
-            t += FRAME;
-        }
-        t
-    }
-
-    #[test]
-    fn what_a_key_opens_is_mostly_there_at_once_and_quick_both_ways() {
-        let mut p = Presence::new(0., 0.).paced(QUICK, QUICK_FROM);
-        p.show(false);
-        // The first frame is drawn before any time has passed.
-        assert_eq!((p.opacity(), p.offset()), (QUICK_FROM, 0.));
-        let arrived = nearly_there(&mut p, 1.);
-        assert!(arrived <= 0.12, "{arrived}");
-        let took = settle(&mut p);
-        assert!(!p.moving() && p.opacity() == 1.);
-        // The last tail too small to see still takes a few frames.
-        assert!(arrived + took < 0.4, "{}", arrived + took);
-        p.hide(false);
-        let gone = nearly_there(&mut p, 0.);
-        assert!(gone <= 0.1, "{gone}");
-        settle(&mut p);
-        assert!(!p.visible() && !p.moving());
-        // A dialog still takes its time.
-        let mut dialog = Presence::new(6., 0.);
-        dialog.show(false);
-        assert!(nearly_there(&mut dialog, 1.) > arrived);
-    }
-
-    #[test]
-    fn a_menu_drops_into_place_from_above_and_fades_out_where_it_is() {
-        let mut p = Presence::new(-DROP_MENU, 0.).paced(QUICK, QUICK_FROM);
-        p.show(false);
-        assert_eq!(p.offset(), -DROP_MENU);
-        let mut highest = p.offset();
-        while p.moving() {
-            p.step(FRAME);
-            // Down into place, never past it.
-            assert!(p.offset() >= highest && p.offset() <= 0.);
-            highest = p.offset();
-        }
-        assert_eq!(p.offset(), 0.);
-        // Closed partway down, it fades right where it was drawn.
-        p.hide(true);
-        p.show(false);
-        p.step(FRAME);
-        let at = p.offset();
-        assert!(at < -0.5, "{at}");
-        p.hide(false);
-        assert_eq!(p.offset(), at);
-        while p.moving() {
-            p.step(FRAME);
-            assert_eq!(p.offset(), at);
-        }
-        assert!(!p.visible());
-        // The submenu, closed on its way out of the menu, the same.
-        let mut sub = Presence::new(SLIDE_SUBMENU, 0.).paced(QUICK, QUICK_FROM);
-        sub.show(false);
-        sub.step(FRAME);
-        let at = sub.offset();
-        assert!(at > 0.5, "{at}");
-        sub.hide(false);
-        sub.step(FRAME);
-        assert_eq!(sub.offset(), at);
-        // Opened again from there, it carries on into place.
-        sub.show(false);
-        assert!((sub.offset() - at).abs() < 1e-4, "{}", sub.offset());
-        settle(&mut sub);
-        assert_eq!(sub.offset(), 0.);
-    }
-
     #[test]
     fn turning_moves_only_on_a_change_and_calm_needs_no_frames() {
-        let mut p = Presence::new(SLIDE_SUBMENU, 0.).paced(QUICK, QUICK_FROM);
+        let mut p = Presence::new(4., 0.);
         assert!(!p.turn(false, false));
         assert!(p.turn(true, false));
         assert!(!p.turn(true, false));
@@ -1234,23 +1036,12 @@ mod tests {
         assert!(!p.visible());
     }
 
-    #[test]
-    fn renewed_it_comes_in_again_from_the_start() {
-        let mut p = Presence::new(SLIDE_SUBMENU, 0.).paced(QUICK, QUICK_FROM);
-        p.show(true);
-        p.renew(false);
-        assert!(p.moving() && p.shown());
-        assert_eq!((p.opacity(), p.offset()), (QUICK_FROM, SLIDE_SUBMENU));
-        settle(&mut p);
-        assert_eq!((p.opacity(), p.offset()), (1., 0.));
-    }
-
     // One of Fx's presences, picked out of it.
     type Of = fn(&mut Fx) -> &mut Presence;
 
     // Steps it until it rests, checking that Fx asks for a frame on every
-    // one it moves in: what only asks when it turns (the new tab dialog's
-    // lists, the usage popover) would freeze otherwise. Seconds it took.
+    // one it moves in: what only asks when it turns would freeze otherwise.
+    // Seconds it took.
     fn played(fx: &mut Fx, of: Of, name: &str) -> f32 {
         let now = Instant::now();
         let mut t = 0.;
@@ -1265,16 +1056,10 @@ mod tests {
     }
 
     #[test]
-    fn the_quick_surfaces_settle_and_then_ask_for_no_frames() {
-        let surfaces: [(&str, Of); 8] = [
-            ("overlay", |fx| &mut fx.overlay),
-            ("popover", |fx| &mut fx.popover),
-            ("submenu", |fx| &mut fx.submenu),
-            ("folder_list", |fx| &mut fx.folder_list),
-            ("more_list", |fx| &mut fx.more_list),
+    fn what_brings_news_settles_and_then_asks_for_no_frames() {
+        let surfaces: [(&str, Of); 2] = [
             ("recent", |fx| &mut fx.recent),
             ("new_output", |fx| &mut fx.new_output),
-            ("chips", |fx| &mut fx.chips),
         ];
         for (name, of) in surfaces {
             let mut fx = Fx::new();
@@ -1288,90 +1073,5 @@ mod tests {
             assert!(went < 0.3, "{name} {went}");
             assert!(!of(&mut fx).visible());
         }
-    }
-
-    #[test]
-    fn opened_again_while_it_fades_out_it_comes_back_mostly_there() {
-        let mut p = Presence::new(-DROP_MENU, 0.).paced(QUICK, QUICK_FROM);
-        p.show(true);
-        p.hide(false);
-        while p.opacity() > 0.2 {
-            p.step(FRAME);
-        }
-        assert!(p.visible());
-        p.show(false);
-        assert!(p.opacity() >= QUICK_FROM, "{}", p.opacity());
-        // Never dimmer than that on its way back.
-        while p.moving() {
-            p.step(FRAME);
-            assert!(p.opacity() >= QUICK_FROM);
-        }
-        assert_eq!(p.opacity(), 1.);
-        // Reopened while still brighter than that, it carries on from there.
-        p.hide(false);
-        p.step(FRAME);
-        let bright = p.opacity();
-        assert!(bright > QUICK_FROM && bright < 1.);
-        p.show(false);
-        assert_eq!(p.opacity(), bright);
-    }
-
-    #[test]
-    fn a_new_menu_or_dialog_starts_its_lists_from_nothing() {
-        let mut fx = Fx::new();
-        fx.submenu.show(true);
-        fx.folder_list.show(true);
-        fx.more_list.show(false);
-        fx.forget_lists();
-        for p in [fx.submenu, fx.folder_list, fx.more_list] {
-            assert!(!p.visible() && !p.shown());
-        }
-        assert!(!fx.moving());
-        // Opened on its first frame, a list fades in rather than popping.
-        fx.folder_list.show(false);
-        assert_eq!(fx.folder_list.opacity(), QUICK_FROM);
-    }
-
-    #[test]
-    fn a_menu_open_when_the_window_closes_is_gone_from_the_next_one() {
-        let mut fx = Fx::new();
-        fx.popover.show(true);
-        fx.submenu.show(true);
-        fx.overlay.show(false);
-        fx.window_closed();
-        for p in [fx.overlay, fx.popover, fx.submenu] {
-            assert!(!p.visible() && !p.shown());
-        }
-        // The next menu drops into place rather than popping in.
-        assert!(fx.popover.turn(true, false));
-    }
-
-    #[test]
-    fn a_fade_keeps_its_own_clock_only_while_it_moves() {
-        let start = Instant::now();
-        let mut fade = Fade::quick();
-        assert!(!fade.tick(start, 1.));
-        fade.turn(true, false);
-        // Its first frame starts the clock and is drawn as it starts.
-        assert!(fade.tick(start, 1.));
-        assert_eq!(fade.opacity(), QUICK_FROM);
-        let mut at = start;
-        let mut frames = 0;
-        while fade.tick(at, 1.) {
-            at += Duration::from_millis(16);
-            frames += 1;
-            assert!(frames < 60);
-        }
-        assert!(fade.shown() && fade.opacity() == 1.);
-        assert!(fade.last.is_none());
-        // Long after, it starts again from that frame, not from back then.
-        fade.turn(false, false);
-        let later = at + Duration::from_secs(30);
-        assert!(fade.tick(later, 1.));
-        assert_eq!(fade.opacity(), 1.);
-        assert!(fade.tick(later + Duration::from_millis(16), 1.));
-        assert!(fade.opacity() < 1.);
-        fade.turn(true, true);
-        assert!(!fade.tick(later, 1.) && fade.opacity() == 1.);
     }
 }

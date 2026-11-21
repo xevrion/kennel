@@ -26,8 +26,8 @@ use kennel::state::TabSpec;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, button_sized, icon, icon_button, keycap, keycap_disabled, ringed,
-    tooltip,
+    Kind, Size, button_sized, icon, icon_button, keycap, keycap_disabled, ringed, tooltip,
+    tooltip_delay,
 };
 use super::fx::{Presence, TabId};
 use super::marks::{self, Shape};
@@ -1641,7 +1641,7 @@ impl Workspace {
                 .px(px(S8))
                 .rounded(px(R_SM))
                 .tooltip(tooltip(lesson.about(), None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .when(clicks, |el| {
                     el.cursor_pointer()
                         .hover(move |s| s.bg(hover))
@@ -1718,7 +1718,7 @@ impl Workspace {
             t,
         )
         .tooltip(tooltip("Hide getting started", None))
-        .tooltip_show_delay(TOOLTIP_DELAY)
+        .tooltip_show_delay(tooltip_delay())
         .on_click(cx.listener(|this, _, _, cx| this.hide_getting_started(true, cx)));
         let open = self.onboarding.fold.value < 0.5;
         ringed(div().id("corner-header"), Role::Button, chapter.title(), t)
@@ -1849,7 +1849,7 @@ impl Workspace {
                         div().absolute().top(px(S4)).right(px(S4)).child(
                             icon_button("tip-close", IconName::Close.path(), "Got it", t)
                                 .tooltip(tooltip("Got it", None))
-                                .tooltip_show_delay(TOOLTIP_DELAY)
+                                .tooltip_show_delay(tooltip_delay())
                                 .on_click(cx.listener(|this, _, _, cx| this.dismiss_tip(cx))),
                         ),
                     ),

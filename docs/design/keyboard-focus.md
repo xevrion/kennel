@@ -166,11 +166,16 @@ surface's home, as now.
 
 ### The ring
 
-Only keyboard focus draws the ring: every control gets it through
-`keyable`'s `focus_visible`, on `Tokens::focus_ring`, 2 px with a 2 px gap
-on filled buttons, tested for contrast on every theme (`theme.rs`). A field
-shows its own focus (the caret and `focus_glow`) for the mouse too, as text
-fields do everywhere. A composite stop draws its cursor (the card or key
+Only keyboard focus draws the ring, and only in the window that has the
+keys: every control gets it through `keyable`'s `focus_visible`, on
+`Tokens::focus_ring`, 2 px with a 2 px gap on filled buttons, tested for
+contrast on every theme (`theme.rs`). Each window's root view says whether
+it is the key window as it renders (`controls::set_key_window`), and behind
+another app `keyable` leaves `focus_visible` out, so the keys keep their
+place but nothing shows it, as the system's own windows do; back in front,
+the ring is there again. A field shows its own focus (the caret and its lit
+edge) for the mouse too, as text fields do everywhere, but also only in the
+key window (the caret already hides behind another app). A composite stop draws its cursor (the card or key
 row under it) only while it has the keys, and the cursor is set only by a
 key.
 
@@ -274,7 +279,8 @@ Headless, with gpui's `TestApp` (as `confirm.rs` does), no real screen:
   opened it; close one that switched tabs, the keys are on the new tab's
   terminal.
 - **Ring**: a control focused after a click has no ring style; after a key
-  it has. The confirm's strong face is on the answer `enter` gives, in both
+  it has, and loses it while another window has the keys, keeping its
+  place. The confirm's strong face is on the answer `enter` gives, in both
   orders (`PRIMARY_FIRST` true and false).
 - **Names**: draw each surface (the demo steps already reach them) and read
   `window.debug_a11y_tree_json()`: every node with a click or focus action

@@ -130,8 +130,42 @@ impl Headless {
         seen
     }
 
+    // Whether a focused control would wear its ring in the last frame drawn.
     pub fn ring_would_show(&mut self) -> bool {
-        self.read(|_, window, _| window.last_input_was_keyboard())
+        self.read(|_, window, _| super::controls::ring_shows(window))
+    }
+
+    // Another window takes the keys, as another app in front would, and a
+    // frame of kennel's is drawn behind it.
+    pub fn send_back(&mut self) {
+        struct Other;
+        impl Render for Other {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+        let other = self._app.open_window(|_, _| Other);
+        let other: AnyWindowHandle = other.handle().into();
+        self._app.update(|cx| {
+            let _ = other.update(cx, |_, window, _| window.activate_window());
+        });
+        self._app.run_until_parked();
+        self.window.draw();
+    }
+
+    // The window has the keys, as a real one has when it opens; this one
+    // opens without them.
+    pub fn bring_front(&mut self) {
+        let main: AnyWindowHandle = self.window.handle().into();
+        self._app.update(|cx| {
+            let _ = main.update(cx, |_, window, _| window.activate_window());
+        });
+        self._app.run_until_parked();
+        self.window.draw();
+    }
+
+    pub fn active(&mut self) -> bool {
+        self.read(|_, window, _| window.is_window_active())
     }
 
     pub fn read<R>(&mut self, f: impl FnOnce(&Workspace, &Window, &App) -> R) -> R {

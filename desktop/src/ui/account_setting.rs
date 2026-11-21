@@ -19,8 +19,8 @@ use kennel::provider::Provider;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, bare_input, button_sized, chip, chip_lit, icon_button, input_frame,
-    start, tooltip,
+    Kind, Size, bare_input, button_sized, chip, chip_lit, icon_button, input_frame, start, tooltip,
+    tooltip_delay,
 };
 use super::style::px;
 use super::style::{
@@ -555,7 +555,7 @@ impl Workspace {
         let renamed = row.clone();
         let rename = icon_button(("account-rename", i), assets::PENCIL, &what, t)
             .tooltip(tooltip(what, None))
-            .tooltip_show_delay(TOOLTIP_DELAY)
+            .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(move |this, _, window, cx| {
                 let name = renamed.name.clone();
                 this.open_account_form(Some(renamed.clone()), name, window, cx)
@@ -593,7 +593,7 @@ impl Workspace {
                 );
                 icon_button(("account-space", i), super::workspaces::ICON, &what, t)
                     .tooltip(tooltip(what, None))
-                    .tooltip_show_delay(TOOLTIP_DELAY)
+                    .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.use_for_space(&picked, window, cx)
                     }))
@@ -606,7 +606,7 @@ impl Workspace {
                     format!("{what}. Its folder and sessions stay"),
                     None,
                 ))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, _, _, cx| this.forget_account_row(&gone, cx)))
         });
         div()
@@ -949,7 +949,7 @@ fn account_dirs(i: usize, folders: &[String], t: &Tokens) -> Stateful<Div> {
         .child(shown.join("  ·  "))
         .when(cut, |el| {
             el.tooltip(tooltip(whole, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         })
 }
 

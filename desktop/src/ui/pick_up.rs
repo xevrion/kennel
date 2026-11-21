@@ -232,7 +232,7 @@ impl Workspace {
             return;
         };
         let sessions = offer.sessions.clone();
-        self.leave(Overlay::PickUp(offer), cx);
+        self.dismiss();
         self.focus_active(window, cx);
         let tabs = self.own_tabs(cx);
         cx.spawn(async move |this, cx| {

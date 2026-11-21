@@ -1498,7 +1498,7 @@ impl Render for TerminalView {
             .child(terminal)
             .children(self.render_find(window, cx))
             .children(self.render_card(window, cx))
-            .children(self.render_hints(window, cx))
+            .children(self.render_hints(cx))
     }
 }
 

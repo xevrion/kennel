@@ -347,6 +347,7 @@ fn closing_a_dialog_gives_the_keys_back() {
 #[test]
 fn the_ring_comes_with_the_keyboard_and_goes_with_the_mouse() {
     let mut h = Headless::new();
+    h.bring_front();
     h.steps("settings");
     h.press("tab");
     assert!(h.focused().starts_with("control:"));
@@ -358,6 +359,29 @@ fn the_ring_comes_with_the_keyboard_and_goes_with_the_mouse() {
     assert!(h.focused().starts_with("control:"));
 }
 
+// Behind another app the keys stay where they were but nothing shows where:
+// no ring on a control, no lit edge on a field, as the system's own windows
+// do. Back in front, the ring comes back with them.
+#[test]
+fn the_ring_shows_only_while_the_window_has_the_keys() {
+    let mut h = Headless::new();
+    h.bring_front();
+    h.steps("settings");
+    h.press("tab");
+    let on = h.focused();
+    assert!(on.starts_with("control:"), "{on}");
+    assert!(h.ring_would_show());
+    h.send_back();
+    assert!(!h.active());
+    assert!(!h.ring_would_show());
+    assert!(!super::controls::in_key_window());
+    assert_eq!(h.focused(), on);
+    h.bring_front();
+    assert!(h.active());
+    assert!(h.ring_would_show());
+    assert_eq!(h.focused(), on);
+}
+
 #[test]
 fn the_demo_steps_draw_a_ring_in_a_dialog_and_in_settings() {
     // What a screenshot of the ring is taken with (ui/demo.rs, press=).
@@ -366,6 +390,7 @@ fn the_demo_steps_draw_a_ring_in_a_dialog_and_in_settings() {
         ("new-tab,press=shift-tab", "control:Open"),
     ] {
         let mut h = Headless::new();
+        h.bring_front();
         h.steps(steps);
         h.window.draw();
         assert_eq!(h.focused(), on, "{steps}");

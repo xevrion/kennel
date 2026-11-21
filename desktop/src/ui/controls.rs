@@ -7,6 +7,8 @@ use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{ActiveTheme, IconName};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 use super::fx::{self, Laid, Rect, SlideKey};
 use super::style::px;
@@ -18,6 +20,7 @@ use super::style::{
     SWITCH_H, SWITCH_KNOB, SWITCH_W, Type, TypeExt, W_ACCENT_BAR, W_EMPTY_LINE, design, hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
+use super::style::{TOOLTIP_DROP, TOOLTIP_WARM};
 use super::theme::{self, Elevation, Tokens};
 use crate::actions::CONTROL;
 use crate::keys;
@@ -147,12 +150,36 @@ fn ring_inside(t: &Tokens) -> Vec<BoxShadow> {
     vec![spread(t.focus_ring, S2, true)]
 }
 
+// Whether the window being built is the one the keys go to. Each window's
+// root view sets it as it renders, before anything in it is built (on the
+// one UI thread, so each window's frame sees its own): a control's ring and
+// a field's focused edge then show only in the key window, as the system's
+// own do, and behind another app the keys' place shows nothing.
+thread_local! {
+    static KEY_WINDOW: Cell<bool> = const { Cell::new(true) };
+}
+
+pub fn set_key_window(active: bool) {
+    KEY_WINDOW.set(active);
+}
+
+pub fn in_key_window() -> bool {
+    KEY_WINDOW.get()
+}
+
+// Whether a ring a control draws for itself shows now: the keyboard was
+// the last thing used (focus_visible's own test) and the window has the
+// keys.
+pub fn ring_shows(window: &Window) -> bool {
+    window.last_input_was_keyboard() && in_key_window()
+}
+
 // Makes a clickable element something the keys can reach: a tab stop with
-// the ring while the keyboard brought it there, a name and role for screen
-// readers, and enter and space as a click (GPUI's own). A click with the
-// mouse leaves the keys where they were, in the terminal or the field, as
-// it always did. `focused` styles it then, with ring() and whatever else
-// it shows for the keys.
+// the ring while the keyboard brought it there and the window has the keys,
+// a name and role for screen readers, and enter and space as a click
+// (GPUI's own). A click with the mouse leaves the keys where they were, in
+// the terminal or the field, as it always did. `focused` styles it then,
+// with ring() and whatever else it shows for the keys.
 pub fn keyable(
     el: Stateful<Div>,
     role: Role,
@@ -165,7 +192,7 @@ pub fn keyable(
         .key_context(control_context(&label))
         .role(role)
         .aria_label(label)
-        .focus_visible(focused)
+        .when(in_key_window(), |el| el.focus_visible(focused))
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
@@ -234,20 +261,20 @@ pub fn filter_field(state: &Entity<InputState>, label: &str, focused: bool, t: &
 }
 
 // A field's edge: raised off the surface by the edge ring, and focused, a
-// one-pixel ring of the focus color hugging it. No glow and no border swap,
-// so nothing round it moves or changes size.
+// one-pixel ring of the focus color hugging it, in the key window only. No
+// glow and no border swap, so nothing round it moves or changes size.
 pub fn field_shadow(focused: bool, t: &Tokens) -> Vec<BoxShadow> {
     let mut layers = t.shadow(Elevation::Raised);
-    if focused {
+    if focused && in_key_window() {
         layers.push(spread(t.focus_ring, 1., false));
     }
     layers
 }
 
 // The frame around a bare_input: a pill on the field plane with the edge of
-// anything raised. Its 1 px border is clear, there for a caller to color
-// (danger, for a value that won't do) without the text moving. Its text is
-// Body.
+// anything raised, its focused ring only in the key window. Its 1 px border
+// is clear, there for a caller to color (danger, for a value that won't do)
+// without the text moving. Its text is Body.
 pub fn input_frame(t: &Tokens, focused: bool) -> Div {
     div()
         .flex()
@@ -432,41 +459,32 @@ pub fn hint(combo: &str, label: &'static str, t: &Tokens) -> Div {
         .child(label)
 }
 
-// A key hint that is also a button: it lights under the pointer like a
-// ghost button. `hint` is the hint as drawn, so a footer can
-// set it on a taller row (settings' nav) or hang its fill past it
-// (`bleed`).
-pub fn hint_button(
-    id: impl Into<ElementId>,
-    hint: Div,
-    label: impl Into<SharedString>,
-    t: &Tokens,
-) -> Stateful<Div> {
-    let hover = t.hover;
-    ringed(hint.id(id), Role::Button, label, t)
-        .rounded(px(R_SM))
-        .hover(move |s| s.bg(hover))
-}
-
-// A hint_button in a palette's footer, its fill reaching past the hint
-// without moving it from where the other hints sit.
-pub fn hint_button_bled(
-    id: impl Into<ElementId>,
-    hint: Div,
-    label: impl Into<SharedString>,
-    t: &Tokens,
-) -> Stateful<Div> {
-    hint_button(id, hint, label, t)
-        .py(px(S2))
-        .my(px(-S2))
-        .px(px(S4))
-        .mx(px(-S4))
-}
-
 // The hint for a keys.rs action, with the key it has now; None when
 // keys.json left it without one, so no hint names a key that does nothing.
 pub fn action_hint(id: &str, label: &'static str, t: &Tokens) -> Option<Div> {
     keys::first(id).map(|key| hint(&key, label, t))
+}
+
+// A quiet action in a palette's or sheet's foot: its words only, lit under
+// the pointer, with its key (`combo`, None for an action with none) in its
+// tooltip rather than drawn beside it.
+pub fn quiet_action(
+    id: impl Into<ElementId>,
+    label: &'static str,
+    combo: Option<String>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let keys = combo.map(SharedString::from);
+    ghost_sm(id, Role::Button, label, t)
+        .child(label)
+        .tooltip(move |window, cx| {
+            let tip = Tip {
+                text: label.into(),
+                keys: keys.clone(),
+            };
+            tip_view(tip, window, cx)
+        })
+        .tooltip_show_delay(tooltip_delay())
 }
 
 // A medium button, the size of dialogs, popovers and forms.
@@ -665,7 +683,7 @@ pub fn key_button_with(
 ) -> Stateful<Div> {
     let button = button_with(id, label, kind, size, focused, t);
     match key_tip(label, combo) {
-        Some(tip) => button.tooltip(tip).tooltip_show_delay(TOOLTIP_DELAY),
+        Some(tip) => button.tooltip(tip).tooltip_show_delay(tooltip_delay()),
         None => button,
     }
 }
@@ -687,7 +705,7 @@ pub fn dialog_description(text: impl Into<SharedString>, t: &Tokens) -> Div {
 }
 
 // The top of every sheet and palette that isn't a search: its icon and
-// title, 48 px tall like a palette's search row, so they all start the same
+// title, 44 px tall like a palette's search row, so they all start the same
 // way. Add what goes on the right (a path, a filter, hints) as a further
 // child.
 pub fn sheet_header(
@@ -765,7 +783,7 @@ pub fn sheet_header_named(
         .child(icon(path, ICON_LG, t.text_muted))
         .child(sheet_title(title.clone(), t).id(id).when(cut, |el| {
             el.tooltip(tooltip(title, None))
-                .tooltip_show_delay(TOOLTIP_DELAY)
+                .tooltip_show_delay(tooltip_delay())
         }))
 }
 
@@ -1503,7 +1521,7 @@ pub fn switch_row(
         .aria_toggled(toggled)
         .hover(move |s| s.bg(hover));
     match key.and_then(|key| key_tip(name, key)) {
-        Some(tip) => row.tooltip(tip).tooltip_show_delay(TOOLTIP_DELAY),
+        Some(tip) => row.tooltip(tip).tooltip_show_delay(tooltip_delay()),
         None => row,
     }
 }
@@ -1651,10 +1669,25 @@ pub fn tooltip(
     keys: Option<&'static str>,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
-    move |_, cx| {
+    move |window, cx| {
         let text = text.clone();
         let keys = keys.map(SharedString::from);
-        cx.new(|_| Tip { text, keys }).into()
+        tip_view(Tip { text, keys }, window, cx)
+    }
+}
+
+// A tooltip with a key worked out when it was drawn.
+pub fn tooltip_keyed(
+    text: impl Into<SharedString>,
+    combo: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let (text, keys) = (text.into(), combo.into());
+    move |window, cx| {
+        let tip = Tip {
+            text: text.clone(),
+            keys: Some(keys.clone()),
+        };
+        tip_view(tip, window, cx)
     }
 }
 
@@ -1682,11 +1715,71 @@ fn looked_up_tooltip(
     look_up: fn(&str) -> Option<String>,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
-    move |_, cx| {
+    move |window, cx| {
         let text = text.clone();
         let keys = look_up(id).map(SharedString::from);
-        cx.new(|_| Tip { text, keys }).into()
+        tip_view(Tip { text, keys }, window, cx)
     }
+}
+
+// How long the pointer rests on a control before its tooltip shows: none
+// while another tooltip is up or for TOOLTIP_WARM after the last one went,
+// else TOOLTIP_DELAY. gpui reads it when the control is drawn, and every
+// tooltip that opens or closes draws the window again, so it is current.
+pub fn tooltip_delay() -> Duration {
+    if TIPS.with(|tips| tips.get().warm(Instant::now())) {
+        Duration::ZERO
+    } else {
+        TOOLTIP_DELAY
+    }
+}
+
+// How many tooltips are up, and when the last one went.
+#[derive(Clone, Copy, Default, Debug)]
+struct Tips {
+    open: usize,
+    closed: Option<Instant>,
+}
+
+impl Tips {
+    fn warm(self, now: Instant) -> bool {
+        self.open > 0
+            || self
+                .closed
+                .is_some_and(|at| now.saturating_duration_since(at) < TOOLTIP_WARM)
+    }
+}
+
+thread_local! {
+    static TIPS: Cell<Tips> = Cell::new(Tips::default());
+}
+
+// A tooltip's view, counted while it is up. When it goes, the window is
+// drawn once more as the warm spell ends, so the controls drawn during it
+// stop opening theirs at once; nothing else waits on a clock.
+fn tip_view<V: Render>(tip: V, window: &mut Window, cx: &mut App) -> AnyView {
+    let view = cx.new(|_| tip);
+    TIPS.with(|tips| {
+        let mut now = tips.get();
+        now.open += 1;
+        tips.set(now);
+    });
+    let handle = window.window_handle();
+    cx.observe_release(&view, move |_, cx| {
+        TIPS.with(|tips| {
+            let mut now = tips.get();
+            now.open = now.open.saturating_sub(1);
+            now.closed = Some(Instant::now());
+            tips.set(now);
+        });
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(TOOLTIP_WARM).await;
+            handle.update(cx, |_, window, _| window.refresh()).ok();
+        })
+        .detach();
+    })
+    .detach();
+    view.into()
 }
 
 struct Tip {
@@ -1702,9 +1795,9 @@ pub fn list_tooltip(
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
     let items: Vec<SharedString> = items.into_iter().map(SharedString::from).collect();
-    move |_, cx| {
+    move |window, cx| {
         let (text, items) = (text.clone(), items.clone());
-        cx.new(|_| ListTip { text, items }).into()
+        tip_view(ListTip { text, items }, window, cx)
     }
 }
 
@@ -1713,54 +1806,64 @@ struct ListTip {
     items: Vec<SharedString>,
 }
 
-impl Render for ListTip {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<ListTip>) -> impl IntoElement {
-        let t = theme::tokens(cx);
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(S4))
-            .px(px(S8))
-            .py(px(S6))
-            .rounded(px(R_SM))
-            .bg(t.overlay)
-            .shadow(t.shadow(Elevation::Popover))
-            .font_family(cx.theme().font_family.clone())
-            .typ(Type::Small)
-            .text_color(t.text_secondary)
-            .child(self.text.clone())
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .typ(Type::Mono)
-                    .text_color(t.text_muted)
-                    .whitespace_nowrap()
-                    .children(self.items.iter().cloned()),
-            )
-    }
+// gpui hangs a tooltip from the pointer's tip; the box starts TOOLTIP_DROP
+// below it, clear of the arrow. Where it would run off the window's foot,
+// gpui puts it above the pointer instead, and the room is then above the
+// box, where it covers nothing.
+fn tip_place(tip: Div) -> Div {
+    div().pt(px(TOOLTIP_DROP)).child(tip)
 }
 
 // A small floating surface like a menu's, not an inverted block, so a dark
 // theme doesn't flash near-white under the pointer. The popover shadow's
-// edge ring keeps it apart from the surface under it.
+// edge ring keeps it apart from the surface under it. Its text is the full
+// text color, as a menu's lines are.
+fn tip_surface(t: &Tokens, cx: &App) -> Div {
+    div()
+        .px(px(S8))
+        .py(px(S4))
+        .rounded(px(R_SM))
+        .bg(t.overlay)
+        .shadow(t.shadow(Elevation::Popover))
+        .font_family(cx.theme().font_family.clone())
+        .typ(Type::Small)
+        .text_color(t.text_primary)
+}
+
+impl Render for ListTip {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<ListTip>) -> impl IntoElement {
+        let t = theme::tokens(cx);
+        tip_place(
+            tip_surface(t, cx)
+                .flex()
+                .flex_col()
+                .gap(px(S4))
+                .py(px(S6))
+                .child(self.text.clone())
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .typ(Type::Mono)
+                        .text_color(t.text_muted)
+                        .whitespace_nowrap()
+                        .children(self.items.iter().cloned()),
+                ),
+        )
+    }
+}
+
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Tip>) -> impl IntoElement {
         let t = theme::tokens(cx);
-        div()
-            .flex()
-            .items_center()
-            .gap(px(S8))
-            .px(px(S8))
-            .py(px(S4))
-            .rounded(px(R_SM))
-            .bg(t.overlay)
-            .shadow(t.shadow(Elevation::Popover))
-            .font_family(cx.theme().font_family.clone())
-            .typ(Type::Small)
-            .text_color(t.text_secondary)
-            .child(self.text.clone())
-            .when_some(self.keys.clone(), |el, combo| el.child(keycap(&combo, t)))
+        tip_place(
+            tip_surface(t, cx)
+                .flex()
+                .items_center()
+                .gap(px(S8))
+                .child(self.text.clone())
+                .when_some(self.keys.clone(), |el, combo| el.child(keycap(&combo, t))),
+        )
     }
 }
 
@@ -1948,12 +2051,14 @@ pub fn step_button(
 #[cfg(test)]
 mod tests {
     use super::{
-        Named, Size, button_order, cap_keys, icon_face, key_joiner, key_tip, middle, split_keys,
-        start, title_cut,
+        Named, Size, Tips, button_order, cap_keys, icon_face, key_joiner, key_tip, middle,
+        split_keys, start, title_cut,
     };
+    use crate::ui::style::TOOLTIP_WARM;
     use crate::ui::style::px;
     use crate::ui::style::{H_INPUT, ICON, ICON_LG, ICON_SM, Type};
     use gpui_kit::{Element, InteractiveElement, Role, accesskit, div};
+    use std::time::{Duration, Instant};
 
     // What an element would hand the accessibility tree: its role and the
     // node gpui fills in. The tree itself can't be read in a test, since
@@ -2094,5 +2199,25 @@ mod tests {
     fn a_button_without_a_key_has_no_key_tooltip() {
         assert!(key_tip("Save", "").is_none());
         assert!(key_tip("Save", "enter").is_some());
+    }
+
+    #[test]
+    fn tooltips_open_at_once_only_while_one_is_up_or_just_went() {
+        let now = Instant::now();
+        assert!(!Tips::default().warm(now), "the first waits");
+        let up = Tips {
+            open: 1,
+            closed: None,
+        };
+        assert!(up.warm(now), "the next one, from a tooltip that is up");
+        let just = Tips {
+            open: 0,
+            closed: Some(now),
+        };
+        assert!(just.warm(now + TOOLTIP_WARM - Duration::from_millis(1)));
+        assert!(
+            !just.warm(now + TOOLTIP_WARM),
+            "cold again once the spell ends"
+        );
     }
 }
