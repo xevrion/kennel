@@ -157,8 +157,20 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 44] = [
+const TABS: [Line; 46] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
+    // The dialog's field and run choice no longer spell these out over
+    // themselves, so they are here.
+    Line::new(
+        "There, recent folders and sets, or the rest of a path",
+        Keys::Fixed(&["tab"]),
+        TEXT,
+    ),
+    Line::new(
+        "There, what the tab runs",
+        Keys::Fixed(&["up", "down"]),
+        TEXT,
+    ),
     Line::new(
         "New tab in a Git worktree",
         Keys::Then("new-tab", "toggle-worktree"),
@@ -1110,6 +1122,7 @@ mod tests {
         assert_eq!(
             found("folder"),
             [
+                "There, recent folders and sets, or the rest of a path",
                 "Open the tab's folder in your editor",
                 "Go to a tab or folder by name",
                 "New folder"
@@ -1117,7 +1130,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 77);
+        assert_eq!(found("  ").len(), 79);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
         assert_eq!(found("stuck"), ["Reset a terminal a program left stuck"]);
@@ -1132,8 +1145,13 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 79] = [
+        let before: [(&str, &[&str]); 81] = [
             ("New tab", &["alt+n"]),
+            (
+                "There, recent folders and sets, or the rest of a path",
+                &["tab"],
+            ),
+            ("There, what the tab runs", &["up", "down"]),
             ("New tab in a Git worktree", &["alt+n then alt+b"]),
             (
                 "Race one task across agents, each in its own worktree",

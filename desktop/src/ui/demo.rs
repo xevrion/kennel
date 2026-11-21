@@ -77,6 +77,10 @@ impl Workspace {
                 }
             }
             "complete" => self.complete_new_tab(window, cx),
+            // The dialog's "Change" buttons: the sidebar folder the tab
+            // goes in, and the account it runs on, each one step round.
+            "new-tab-place" => self.next_new_tab_place(window, cx),
+            "new-tab-account" => self.next_new_tab_account(window, cx),
             "worktree" => {
                 if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
                     dialog.toggle_worktree(window, cx);
@@ -181,6 +185,8 @@ impl Workspace {
             // Its "Commit by session" button: the plan, not the commits
             // (who-enter after it makes them).
             "who-commits" => self.plan_commits(window, cx),
+            // Its plan's "Sign off each commit" box, ticked or cleared.
+            "signoff" => self.toggle_signoff(cx),
             // A file dropped on the open "Who wrote this?".
             "who-drop" => {
                 let cwd = self

@@ -886,12 +886,11 @@ commit once it lands and is tried on a real screen.
       and lists (`controls::row`, the sidebar's and tab rows, the
       palettes', library's, timeline's, who wrote this's, accounts',
       elsewhere's, help's and the new tab dialog's lists). Still open:
-      footer and field `hint()`s (the composer, the hand
-      off brief, the key palette, the new tab dialog's folder field, the
-      sleeping tab card's actions), the usage popover's "Sleep idle tabs"
-      line (it ends in a cap where menu lines end in grey key text, and keeps
-      its pointer and press), and the wells still on `bg_inset` (quick
-      look, cards' log, pick up, confirm's quote, spots, workspaces,
+      footer and field `hint()`s (the composer, the hand off brief, the
+      key palette, the sleeping tab card's actions; the new tab dialog's
+      went in uis-newtab-who and the peek card's in uis-mini-peek-help),
+      and the wells still on `bg_inset` (quick look, cards' log, pick up,
+      confirm's quote, spots, workspaces,
       race). The plan's Ghost "active = knob + Inset" state isn't built,
       since nothing calls for it yet. `icon_button_sized` has no caller
       outside controls.rs now. Owner's call: Danger stays solid for the
@@ -986,8 +985,7 @@ commit once it lands and is tried on a real screen.
       ui-wp7: the second line stays mono 12 apart from its memory figure and
       timer (Caption); the plan wants 11 sans with mono only for path and
       branch. Section labels use `Type::Small` + medium, and the mini window
-      keeps two-line rows. Still open: the usage popover's "Sleep idle tabs"
-      row keeps a keycap inside it; the getting-started disclosure and "Show
+      keeps two-line rows. Still open: the getting-started disclosure and "Show
       getting started again" keep the hand cursor and press fill that "More
       agents" lost; and `controls::switch_row` keeps both as a whole-row
       control.
@@ -1163,6 +1161,42 @@ commit once it lands and is tried on a real screen.
       many fonts installed, which the headless window has none of), and a
       new tabs run with enough agents to wrap. Only "Default" is in the
       font list headlessly, so stepping through more lines is untested.
+- [ ] **Native look, the new tab dialog, who wrote this, commit by session
+      and usage (ui-newtab-who)**: check on a real screen (unit and
+      headless tested only; no window was opened). The new tab dialog's
+      field labels carry no key hints: the run row's cells name
+      `select-tab-N` in their tooltips, and All keys has "There, recent
+      folders and sets, or the rest of a path" (`tab`) and "There, what
+      the tab runs" (`up` / `down`). The cells are all `Type::Control`;
+      a missing program, "More agents" with nothing more and a missing
+      agent in its list are at 0.5 opacity. "More agents" ends in its
+      count (Caption), is `lift`ed while open, 12 px chevron. The folder
+      and "More agents" lists' rows have `R_XS` corners in the 8 px
+      popover, "N more" at `H_SECTION` in Caption. Who wrote this: the drop
+      preview is a 2 px inset accent ring over the wash (the old
+      `border_color` drew nothing, having no width), the picked group's
+      heading has `enter` in its tooltip instead of a keycap, ages and
+      counts in Caption, the side's headings are `section_label`s, removed
+      rows with a session are `ringed` buttons, the reading page is shared
+      with commit by session (`who_wrote::reading`). Commit by session:
+      commits on `raised` cards (`R_CARD`, `Elevation::Raised`), title
+      `Type::Title`, "Committing…" is `key_button_off`, the sign-off box
+      0.5 while committing. Usage popover: `popover_surface` with its own
+      4 px padding, blocks 8 px in, menu separators between, "Last N
+      days…", the running tabs and "Sleep idle tabs" as `H_MENU_LINE`
+      lines with `R_XS` corners, the last ending in `key_text`. The meter's
+      bars are the default 4 px and its hover is `track`. New KENNEL_DEMO
+      steps: `new-tab-place`, `new-tab-account` (the dialog's "Change"
+      buttons) and `signoff` (commit by session's box). Look at, in
+      kennel's theme, kennel black and a light theme: `new-tab`,
+      `new-tab,more`, `new-tab,more,more-filter=zzz`, `new-tab,folder=~/`
+      and its list, `new-tab,worktree`, `new-tab,new-tab-place`, `who`,
+      `who,who-file=PATH:LINE` and `down`, a file dragged over it,
+      `who-commits` and `signoff`, `usage` with `limits=42:91` and
+      `share=0:12:3`, and the meter. Judge whether the raised commit cards
+      read on the overlay (raised is darker than the overlay in the dark,
+      as the settings cards are) and whether the popover's 24 px lines on
+      a Mac feel right beside its 12 px bars.
 - [ ] **Islands and the title bar's drag (ui-wp5)**: check on a real
       screen (unit and headless tested only; a Mac build was type-checked
       and its tests run, nothing drawn). The panes sit on a radius 10
@@ -1252,9 +1286,8 @@ commit once it lands and is tried on a real screen.
       ages), `picker,inside,query=the`, `library`, `library,library-more`,
       `library,library-usage` while it reads and once read, and a `file:`
       query. Judge whether the 24 px preview buttons read as clickable
-      enough, and the round ends on the 4 px day bars at 1x. Not touched
-      here: the usage popover (`usage.rs`), whose "Sleep idle tabs" line
-      still ends in a keycap.
+      enough, and the round ends on the 4 px day bars at 1x. The usage
+      popover's "Sleep idle tabs" keycap went in uis-newtab-who.
 - [ ] Check the UI revamp on the real screen: motion feel on a real GPU,
       the real esc key in dialogs, toast hover, theme switching while a busy
       tab redraws.

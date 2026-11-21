@@ -19,8 +19,8 @@ use kennel::platform;
 use kennel::text::{age, fit, mask_secrets};
 
 use super::controls::{
-    Kind, Named, Size, Tone, badge, button_sized, divider, empty_state, hint, icon, icon_button,
-    lift, middle, progress, quoted, ringed, start, tooltip, tooltip_delay,
+    Kind, Named, Size, Tone, badge, button_sized, divider, empty_state, icon, icon_button, lift,
+    middle, progress, quoted, ringed, section_label, start, tooltip, tooltip_delay,
 };
 use super::marks;
 use super::overlay::{
@@ -29,8 +29,8 @@ use super::overlay::{
 use super::style::px;
 use super::style::text_width;
 use super::style::{
-    H_ICON_BUTTON, H_LIST_ROW, H_SEARCH, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8, S12, S16,
-    Type, TypeExt, W_SHEET,
+    H_ICON_BUTTON, H_LIST_ROW, H_SEARCH, ICON_LG, ICON_SM, INSET_X, R_BAR, R_LG, R_SM, S2, S4, S6,
+    S8, S12, S16, Type, TypeExt, W_EMPTY_LINE, W_SHEET,
 };
 use super::switcher::{fuzzy, fuzzy_marks};
 use super::theme::{self, MONO_12, Tokens};
@@ -57,8 +57,9 @@ const ROW: f32 = 22.;
 const FILE_ROW: f32 = H_LIST_ROW;
 // The sessions that worked on the file, beside the lines.
 const SIDE: f32 = 260.;
-// The line numbers' column.
+// The line numbers' column, and the line down the left of a group.
 const GUTTER: f32 = 52.;
+const EDGE: f32 = S2;
 // Files the finder lists at once, and reads from a project at most; its
 // list is this many rows tall, fewest and most, and scrolls past that.
 const SHOWN: usize = 200;
@@ -925,6 +926,8 @@ impl Workspace {
         let looking =
             committing || matches!(&self.overlay, Some(Overlay::Who(v)) if v.look.is_some());
         // The finder is as tall as its list; a file's lines take the page.
+        // The page itself always fills the sheet, so a file held over it
+        // anywhere is taken, and the ring runs round the sheet's whole edge.
         let body = if committing {
             self.render_commits(&t, cx)
         } else if looking {
@@ -932,15 +935,19 @@ impl Workspace {
         } else {
             self.who_finder(&t, cx)
         };
-        let (accent, tint) = (t.accent, t.accent_soft);
+        // A file held over the page: the accent's soft wash and a ring of it
+        // just inside the sheet's edge, drawn as a shadow so nothing moves.
+        // overflow_hidden clips to a rectangle only, so the page takes the
+        // sheet's own corners or the wash and ring would show past them.
+        let (tint, ring) = (t.accent_soft, drop_ring(&t));
         div()
             .id("who")
             .flex()
             .flex_col()
             .w(width)
-            .when(looking, |el| el.h(height))
-            .max_h(height)
-            .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(tint).border_color(accent))
+            .h(height)
+            .rounded(px(R_LG))
+            .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(tint).shadow(ring.clone()))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.who_dropped(paths.paths(), window, cx)
             }))
@@ -1031,7 +1038,7 @@ impl Workspace {
             n => format!("{n} files"),
         };
         let commit = view.root.is_some().then(|| {
-            button_sized("who-commits", "Commit by session", Kind::Ghost, Size::Md, t)
+            button_sized("who-commits", "Commit by session", Kind::Ghost, Size::Sm, t)
                 .tooltip(tooltip(
                     "Split the changes not committed yet into one commit per session",
                     None,
@@ -1293,6 +1300,8 @@ impl Workspace {
                 };
                 let group = &found.groups[g];
                 let picked = look.picked == Some(g);
+                // The run of lines a session wrote has a thin line down its
+                // left, in the accent for the group that is picked.
                 let edge = if picked { t.accent } else { t.border_subtle };
                 let base = div()
                     .id(("who-row", ix))
@@ -1310,7 +1319,8 @@ impl Workspace {
                             .left(px(S4))
                             .top_0()
                             .bottom_0()
-                            .w(px(2.))
+                            .w(px(EDGE))
+                            .rounded(px(R_BAR))
                             .bg(edge),
                     );
                 let el = match row {
@@ -1338,7 +1348,7 @@ impl Workspace {
                                 )
                                 .child(
                                     div()
-                                        .typ(Type::Small)
+                                        .typ(Type::Caption)
                                         .text_color(t.text_muted)
                                         .child(ago(who.at, now)),
                                 )
@@ -1359,7 +1369,10 @@ impl Workspace {
                                         .text_color(t.text_muted)
                                         .child(lines),
                                 )
-                                .when(picked, |el| el.child(hint("enter", "Open", &t)))
+                                // enter opens the picked group, so only
+                                // its tooltip names it.
+                                .tooltip(tooltip("Open this session", picked.then_some("enter")))
+                                .tooltip_show_delay(tooltip_delay())
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.who_open_group(g, window, cx)
                                 }))
@@ -1500,7 +1513,7 @@ impl Workspace {
                     .child(
                         div()
                             .pl(px(ICON_SM + S6))
-                            .typ(Type::Small)
+                            .typ(Type::Caption)
                             .text_color(t.text_muted)
                             .child(format!("{edits} · {}", ago(who.at, now))),
                     )
@@ -1515,7 +1528,7 @@ impl Workspace {
         let empty = rows.is_empty().then(|| {
             div()
                 .px(px(S8))
-                .typ(Type::Small)
+                .typ(Type::Prose)
                 .text_color(t.text_muted)
                 .child("None that kennel can see")
         });
@@ -1547,14 +1560,7 @@ impl Workspace {
                     .overflow_y_scroll()
                     .track_scroll(&look.side)
                     .children(unread)
-                    .child(
-                        div()
-                            .px(px(S8))
-                            .pb(px(S6))
-                            .typ(Type::Label)
-                            .text_color(t.text_muted)
-                            .child("Sessions that worked on this file"),
-                    )
+                    .child(section_label("Sessions that worked on this file", t).pl(px(S8)))
                     .children(rows)
                     .children(empty)
                     .children(self.who_removed(found, look, t, cx)),
@@ -1612,7 +1618,7 @@ impl Workspace {
                     )
                     .child(
                         div()
-                            .typ(Type::Small)
+                            .typ(Type::Caption)
                             .text_color(t.text_muted)
                             .child(format!("kennel isn't sure which session {verb} them")),
                     )
@@ -1626,7 +1632,9 @@ impl Workspace {
             let agent = who.resume.provider.label();
             let prompt = who.prompt.clone();
             let when = ago(who.at, now);
-            row.hover(move |s| s.bg(hover))
+            let name = format!("Open {}", who.resume.title);
+            ringed(row, Role::Button, name, t)
+                .hover(move |s| s.bg(hover))
                 .child(
                     div()
                         .flex()
@@ -1648,7 +1656,7 @@ impl Workspace {
                 .child(
                     div()
                         .pl(px(ICON_SM + S6))
-                        .typ(Type::Small)
+                        .typ(Type::Caption)
                         .text_color(t.text_muted)
                         .child(match &prompt {
                             Some(p) => format!("{when} · {} · \"{p}\"", sure(gone.confidence)),
@@ -1675,22 +1683,17 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .pt(px(S12))
-                .child(
-                    div()
-                        .px(px(S8))
-                        .pb(px(S6))
-                        .typ(Type::Label)
-                        .text_color(t.text_muted)
-                        .child(label),
-                )
+                .child(section_label(label, t).pl(px(S8)))
                 .children(rows)
                 .into_any_element(),
         )
     }
 }
 
-// The page while the transcripts are read: how many of how many, on a bar.
-fn reading(far: &Progress, t: &Tokens) -> AnyElement {
+// The page while the transcripts are read: how many of how many, on a bar,
+// laid out like an empty state so the page doesn't jump when it fills.
+// Commit by session shows the same while it works out its plan.
+pub(super) fn reading(far: &Progress, t: &Tokens) -> AnyElement {
     let (read, total) = far.get();
     let (text, fraction) = match total {
         0 => ("Finding the sessions that worked here…".to_string(), 0.),
@@ -1706,15 +1709,44 @@ fn reading(far: &Progress, t: &Tokens) -> AnyElement {
         .items_center()
         .justify_center()
         .gap(px(S8))
+        .px(px(S16))
         .child(marks::spinner(t.text_muted).size(px(ICON_LG)))
-        .child(div().typ(Type::Body).text_color(t.text_primary).child(text))
-        .child(div().w(px(240.)).child(progress(fraction, Tone::Accent, t)))
         .child(
-            div().typ(Type::Small).text_color(t.text_muted).child(
-                "The first time in a project takes longest; after that only what's new is read",
-            ),
+            div()
+                .mt(px(S4))
+                .typ(Type::Heading)
+                .text_color(t.text_primary)
+                .child(text),
+        )
+        .child(
+            div()
+                .w_full()
+                .max_w(px(W_EMPTY_LINE))
+                .child(progress(fraction, Tone::Accent, t)),
+        )
+        .child(
+            div()
+                .max_w(px(W_EMPTY_LINE))
+                .text_center()
+                .typ(Type::Prose)
+                .text_color(t.text_muted)
+                .child(
+                    "The first time in a project takes longest; after that only what's new is read",
+                ),
         )
         .into_any_element()
+}
+
+// The ring a file held over the page draws just inside its edge: 2 px of
+// the accent, drawn inside, round where the page is (render_who).
+fn drop_ring(t: &Tokens) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: t.accent,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(S2),
+        inset: true,
+    }]
 }
 
 // The tab whose session is `session` now.
