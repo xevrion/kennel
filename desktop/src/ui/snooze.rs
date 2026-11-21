@@ -10,8 +10,7 @@ use gpui_kit::*;
 
 use super::controls::{tooltip, tooltip_delay};
 use super::style::px;
-use super::style::{S8, Type, TypeExt};
-use super::theme::MONO_12;
+use super::style::{S8, Type, TypeExt, small_width};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{SnoozeSelected, SnoozeTab};
 use crate::app::Tab;
@@ -167,7 +166,7 @@ impl Workspace {
     pub(super) fn row_snooze(&self, tab: &Tab, muted: Hsla) -> Option<(Stateful<Div>, Pixels)> {
         let until = self.kennel.nudges.snoozed(tab.id, SystemTime::now())?;
         let label = format!("snoozed {}", till(until, true));
-        let width = px(MONO_12 * label.chars().count() as f32 + S8);
+        let width = px(small_width(&label) + S8);
         let tip = keys::fill("Snoozed[. {snooze-tab} steps to the next snooze, then off]");
         let mark = div()
             .id(("row-snooze", tab.id))

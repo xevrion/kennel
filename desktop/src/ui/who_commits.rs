@@ -321,6 +321,7 @@ impl Workspace {
                     .child(
                         div()
                             .flex_none()
+                            .typ(Type::Caption)
                             .text_color(t.text_muted)
                             .child(cli::count(f)),
                     )

@@ -754,8 +754,9 @@ The first release. Everything below is new.
   how long a tab has worked or waited, a tab's share of its 5-hour window, the selection count,
   the find bar's count of matches, the "lines up" badge on a scrolled terminal, an image
   preview's size, a saved project's tab count and the settings' size readouts among them.
-  Keycaps and badges are in it too; mono is kept for paths, branches, ids, commands and code
-  with its line numbers. A saved prompt, and the lines of a
+  Keycaps and badges are in it too; mono is kept for paths, branches, ids, commands, code
+  with its line numbers, and a tab row's second line apart from its memory figure and timer.
+  A saved prompt, and the lines of a
   session shown in the picker and the library, read in the interface font.
 - Icons are drawn with thinner lines, 1.5 px on their 24 px grid instead of 2, so they sit
   beside 12 px text as the system's own symbols do.
