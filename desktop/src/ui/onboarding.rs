@@ -36,6 +36,7 @@ use super::style::{
     CLOSE, DROP_TOAST, H_ROW, ICON, ICON_SM, LOCATE, OPEN, R_CARD, R_SM, R_XS, RISE_TOAST, S2, S4,
     S6, S8, S12, STAGGER, Type, TypeExt, design, stroke,
 };
+use super::style::{TICK, TICK_DAMPING};
 use super::theme::{self, Elevation, Tokens};
 use super::timeline::ICON as TIMELINE_ICON;
 use super::workspace::{Overlay, SidebarMode, Workspace};
@@ -46,9 +47,6 @@ use crate::assets;
 use crate::keys;
 use crate::prefs::{ListState, Onboarding};
 
-// A tick pops in on a spring that overshoots a little, then settles.
-const TICK: f32 = 0.22;
-const TICK_DAMPING: f32 = 0.62;
 // The light behind an item's key after the mouse did what the key does, at
 // most a few times per item in a run.
 const ECHO: Duration = LOCATE;

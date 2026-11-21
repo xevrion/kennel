@@ -18,8 +18,8 @@ use super::workspace::SidebarMode;
 // Seconds of response, critically damped. Closing is quicker than opening,
 // and a fade is quicker still. EASE_IN is how far above its place a new row
 // starts.
-use super::style::EASE_IN;
 pub use super::style::{CLOSE, FADE, OPEN};
+use super::style::{EASE_IN, SLIDE};
 
 // How a row that was not drawn last frame arrives.
 #[derive(Clone)]
@@ -46,8 +46,12 @@ struct Glide<K> {
     offset: Spring,
     opacity: Spring,
     placed: bool,
-    // The header this row comes out from under, until it rests.
+    // The header this row comes out from under, until it rests, or goes
+    // back under while its folder folds.
     under: Option<K>,
+    // Its folder folded: no longer laid out, it slides up under `under`
+    // and fades, and is forgotten once there.
+    leaving: bool,
 }
 
 // Rows glide FLIP style: each frame every row says where it rests, and one
@@ -71,10 +75,12 @@ impl<K: Eq + Hash + Clone> Flip<K> {
         for glide in self.rows.values_mut() {
             glide.offset.step_px(dt);
             glide.opacity.step(dt);
-            if glide.offset.is_settled() {
+            if glide.offset.is_settled() && !glide.leaving {
                 glide.under = None;
             }
         }
+        self.rows
+            .retain(|_, g| !(g.leaving && g.offset.is_settled()));
     }
 
     fn moving(&self) -> bool {
@@ -87,6 +93,7 @@ impl<K: Eq + Hash + Clone> Flip<K> {
     // don't all ease in again when it is.
     pub fn pause(&mut self) {
         self.still = true;
+        self.rows.retain(|_, g| !g.leaving);
     }
 
     // A dragged row let go at `top` glides to its new place from there, not
@@ -127,8 +134,17 @@ impl<K: Eq + Hash + Clone> Flip<K> {
                 opacity,
                 placed: false,
                 under,
+                leaving: false,
             }
         });
+        // Its folder opened again while it was going under: it turns back
+        // from where it is, still clipped below the header until it rests.
+        if glide.leaving {
+            glide.leaving = false;
+            glide.offset.set_target(0.0);
+            glide.offset.set_response(OPEN, 1.0);
+            glide.opacity.set_target(1.0);
+        }
         if glide.top != top {
             match response {
                 // Velocity carries on, so a row moved again mid glide turns
@@ -145,10 +161,66 @@ impl<K: Eq + Hash + Clone> Flip<K> {
         top + glide.offset.value
     }
 
-    // Rows not placed since the last finish are gone.
+    // Rows not placed this frame that a fold took away, before finish:
+    // each one `under` names a header for (placed this frame) slides up
+    // under it and fades, the unfold played backwards. The rest just go.
+    // Only while things move: the caller passes nothing under calm.
+    pub fn fold_away(&mut self, under: impl Fn(&K) -> Option<K>) {
+        if self.still {
+            return;
+        }
+        let going: Vec<(K, K)> = (self.rows.iter())
+            .filter(|(_, g)| !g.placed && !g.leaving)
+            .filter_map(|(key, _)| Some((key.clone(), under(key)?)))
+            .filter(|(_, header)| self.rows.get(header).is_some_and(|h| h.placed))
+            .collect();
+        for (key, header) in going {
+            let Some(glide) = self.rows.get_mut(&key) else {
+                continue;
+            };
+            glide.leaving = true;
+            glide.under = Some(header);
+            glide.offset.set_response(CLOSE, 1.0);
+            glide.opacity.set_response(FADE, 1.0);
+            glide.opacity.set_target(0.0);
+        }
+    }
+
+    // Rows not placed since the last finish are gone, but for the ones
+    // going under a header, which head for its top as it rests now.
     pub fn finish(&mut self) {
-        self.rows.retain(|_, g| std::mem::take(&mut g.placed));
+        self.rows
+            .retain(|_, g| std::mem::take(&mut g.placed) || g.leaving);
+        let aims: Vec<(K, Option<f32>)> = (self.rows.iter())
+            .filter(|(_, g)| g.leaving)
+            .map(|(key, g)| {
+                let header = g.under.as_ref().and_then(|h| self.rows.get(h));
+                (key.clone(), header.map(|h| h.top - g.top))
+            })
+            .collect();
+        for (key, aim) in aims {
+            match aim {
+                Some(aim) => {
+                    if let Some(glide) = self.rows.get_mut(&key) {
+                        glide.offset.set_target(aim);
+                    }
+                }
+                // Its header went too: nothing to go under.
+                None => {
+                    self.rows.remove(&key);
+                }
+            }
+        }
         self.still = false;
+    }
+
+    // The rows sliding away under a header, with where they rested, to be
+    // drawn under the headers until they are gone.
+    pub fn leaving(&self) -> Vec<(K, f32)> {
+        (self.rows.iter())
+            .filter(|(_, g)| g.leaving)
+            .map(|(key, g)| (key.clone(), g.top))
+            .collect()
     }
 
     // The line a row coming out from under a header is clipped at: the
@@ -193,6 +265,9 @@ pub struct Motion {
     // Each tab's shape at the last layout, to catch the moment one starts
     // waiting on you.
     shapes: HashMap<u64, Shape>,
+    // A drag's drop line in the list: its top and how far in it starts,
+    // in design px, gliding from gap to gap as the pointer moves.
+    line: Option<[Spring; 2]>,
     // What the sidebar was asked for last frame, see `slide`.
     pinned: Option<Option<bool>>,
     last: Option<Instant>,
@@ -228,6 +303,7 @@ impl Motion {
             shut: HashSet::new(),
             asleep: Spring::new(0.0, FADE, 1.0),
             shapes: HashMap::new(),
+            line: None,
             pinned: None,
             last: None,
             slow: slow.unwrap_or(1.0),
@@ -252,7 +328,17 @@ impl Motion {
         for chevron in self.chevrons.values_mut() {
             chevron.step(dt);
         }
+        for spring in self.line.iter_mut().flatten() {
+            spring.step_px(dt);
+        }
         dt
+    }
+
+    // Steps everything by `dt`, as a frame `dt` after the last one would.
+    #[cfg(test)]
+    fn tick_by(&mut self, dt: f32) {
+        self.last = Some(Instant::now() - std::time::Duration::from_secs_f32(dt));
+        self.tick();
     }
 
     // Asks for the next frame while anything still moves.
@@ -262,6 +348,7 @@ impl Motion {
             || self.elsewhere.moving()
             || !self.asleep.is_settled()
             || self.chevrons.values().any(|c| !c.is_settled())
+            || self.line.iter().flatten().any(|s| !s.is_settled())
     }
 
     // Nothing in the window moves any more: the next motion starts a new
@@ -334,6 +421,31 @@ impl Motion {
             })
             .map(|(id, _)| *id)
             .collect()
+    }
+
+    // The drop line heads for `to` (top and indent, in design px), or goes
+    // with None. A line that shows up is just there; one already shown
+    // glides to the next gap, quickly, so it never trails the pointer.
+    // Calm jumps it.
+    pub fn aim_line(&mut self, to: Option<(f32, f32)>, calm: bool) {
+        let Some((top, indent)) = to else {
+            self.line = None;
+            return;
+        };
+        let line = self
+            .line
+            .get_or_insert_with(|| [top, indent].map(|v| Spring::new(v, SLIDE, 1.0)));
+        for (spring, value) in line.iter_mut().zip([top, indent]) {
+            spring.set_target(value);
+            if calm {
+                spring.snap();
+            }
+        }
+    }
+
+    // Where the drop line is drawn this frame: its top and indent.
+    pub fn line(&self) -> Option<(f32, f32)> {
+        self.line.map(|[top, indent]| (top.value, indent.value))
     }
 
     pub fn chevron(&self, folder: &str) -> Option<f32> {
@@ -498,6 +610,122 @@ mod tests {
         flip.finish();
         assert_eq!(flip.at(&2).0, 0.0);
         assert_eq!(flip.clip(&2, 28.0), None);
+    }
+
+    // Folder 1's header at 4, its tabs 2 and 3 under it, tab 4 after.
+    fn folder_open(flip: &mut Flip<u32>) {
+        lay_out(flip, &[(1, 4.0), (2, 36.0), (3, 84.0), (4, 132.0)], GO);
+    }
+
+    fn fold(flip: &mut Flip<u32>, response: Option<f32>) {
+        flip.place(1, 4.0, Enter::Ease, response);
+        flip.place(4, 36.0, Enter::Ease, response);
+        if response.is_some() {
+            flip.fold_away(|key| [2, 3].contains(key).then_some(1));
+        }
+        flip.finish();
+    }
+
+    #[test]
+    fn folded_rows_slide_under_the_header_and_are_forgotten() {
+        const HEADER: f32 = 28.0;
+        const ROW: f32 = 44.0;
+        let mut flip = Flip::new();
+        folder_open(&mut flip);
+        fold(&mut flip, Some(CLOSE));
+        let mut going: Vec<u32> = flip.leaving().into_iter().map(|(k, _)| k).collect();
+        going.sort();
+        assert_eq!(going, [2, 3]);
+        // They start where they rested.
+        assert_eq!(flip.at(&2), (0.0, 1.0));
+        let mut frames = 0;
+        while flip.moving() {
+            for (key, top) in flip.leaving() {
+                let drawn = top + flip.at(&key).0;
+                let clip = flip.clip(&key, HEADER).expect("clipped while going");
+                assert_eq!(clip, 4.0 + HEADER);
+                // Never shown above the header's bottom, and heading up.
+                assert!(drawn + cut(drawn, ROW, clip) >= clip - 1e-3);
+                assert!(drawn <= top + 1e-3);
+            }
+            flip.step(1.0 / 60.0);
+            flip.place(1, 4.0, Enter::Ease, GO);
+            flip.place(4, 36.0, Enter::Ease, GO);
+            flip.finish();
+            frames += 1;
+            assert!(frames < 60, "still going after a second");
+        }
+        assert!(flip.leaving().is_empty());
+        // Gone for good: unfolding again eases them in from under it.
+        flip.place(1, 4.0, Enter::Ease, GO);
+        flip.place(2, 36.0, Enter::Under(1), GO);
+        flip.finish();
+        assert_eq!(flip.at(&2), (-32.0, 0.0));
+    }
+
+    #[test]
+    fn unfolding_mid_fold_turns_the_rows_back_from_where_they_are() {
+        let mut flip = Flip::new();
+        folder_open(&mut flip);
+        fold(&mut flip, Some(CLOSE));
+        flip.step(0.05);
+        let drawn = 84.0 + flip.at(&3).0;
+        assert!(drawn < 84.0);
+        lay_out(&mut flip, &[(1, 4.0), (2, 36.0), (3, 84.0), (4, 132.0)], GO);
+        assert!(flip.leaving().is_empty());
+        assert!((84.0 + flip.at(&3).0 - drawn).abs() < 1e-3);
+        settle(&mut flip);
+        assert_eq!(flip.at(&3), (0.0, 1.0));
+        assert_eq!(flip.clip(&3, 28.0), None);
+    }
+
+    #[test]
+    fn calm_folds_and_hidden_lists_drop_the_rows_at_once() {
+        let mut flip = Flip::new();
+        folder_open(&mut flip);
+        fold(&mut flip, None);
+        assert!(flip.leaving().is_empty());
+        let mut flip = Flip::new();
+        folder_open(&mut flip);
+        fold(&mut flip, Some(CLOSE));
+        flip.pause();
+        assert!(flip.leaving().is_empty());
+        // A row with no header placed this frame just goes.
+        let mut flip = Flip::new();
+        folder_open(&mut flip);
+        flip.place(4, 4.0, Enter::Ease, GO);
+        flip.fold_away(|key| [2, 3].contains(key).then_some(1));
+        flip.finish();
+        assert!(flip.leaving().is_empty());
+    }
+
+    #[test]
+    fn the_drop_line_shows_in_place_then_glides_between_gaps() {
+        let mut m = Motion::new(false);
+        m.aim_line(Some((40., 0.)), false);
+        assert_eq!(m.line(), Some((40., 0.)));
+        assert!(!m.moving());
+        // The pointer moves on a gap, into a folder's tabs.
+        m.aim_line(Some((88., 14.)), false);
+        assert_eq!(m.line(), Some((40., 0.)));
+        assert!(m.moving());
+        let mut t = 0.;
+        while m.moving() {
+            m.tick_by(1. / 60.);
+            m.aim_line(Some((88., 14.)), false);
+            t += 1. / 60.;
+            assert!(t < 0.5, "the line trails the pointer");
+        }
+        assert_eq!(m.line(), Some((88., 14.)));
+        // Over a folder's header (no line) it goes, and comes back in place.
+        m.aim_line(None, false);
+        assert_eq!(m.line(), None);
+        m.aim_line(Some((140., 0.)), false);
+        assert_eq!(m.line(), Some((140., 0.)));
+        // Calm jumps.
+        m.aim_line(Some((4., 0.)), true);
+        assert_eq!(m.line(), Some((4., 0.)));
+        assert!(!m.moving());
     }
 
     #[test]

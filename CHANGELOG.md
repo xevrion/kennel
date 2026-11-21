@@ -453,7 +453,9 @@ The first release. Everything below is new.
   hides the folders in it too, its count includes them, and an inner folder starts from the
   outer one's environment. "Delete folder, keep its tabs" keeps its tabs and folders where it
   was, and the toast's Undo brings the folder back with its environment.
-  Unfolding one slides its tabs out from under the header, never drawn over or above it.
+  Unfolding one slides its tabs out from under the header, never drawn over or above it, and
+  folding one slides them back up under it as the rows below close up; with reduced motion
+  they come and go at once.
 - Project sets: a folder's menu has "Save tabs as a set…", which asks only for a name and
   keeps what each tab runs, its folder under the folder they share, its name, note, brake and
   pin, and the folder's environment, in `sets.json`. The new tab dialog lists sets under
@@ -696,6 +698,8 @@ The first release. Everything below is new.
   quick look, the find bar, the keyboard hints, the peek card and the new tab dialog's folder
   and "More agents" lists open and close in the same frame, as the system's own do, with no
   fade, rise or slide. Toasts still rise in, and the sidebar, folders and rows still glide.
+- Dragging a tab or folder in the sidebar, the line where it will land glides from gap to gap
+  as you move, in step with the pointer, and jumps there with reduced motion on.
 - A segmented choice (theme mode, new tabs run, the library's views and agents, the new tab
   dialog's run choice) slides its lifted knob to what you pick in a short glide, the choices
   beside it staying where they are, and snaps there with reduce motion on. One with more

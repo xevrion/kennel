@@ -251,9 +251,11 @@ pub const MEMORY_WORTH_SHOWING: u64 = 300 * 1024 * 1024;
 // dialogs, palettes, sheets, the find bar and tooltips have none: they open
 // and close in one frame, as a desktop's own do, and so do hover and
 // selection. What does move, in spring responses in seconds, critically
-// damped: the sidebar, row glides and chevrons opening and closing; a new
-// row or line fading in; toasts fading and rising in; every fade out; the
-// switch knob's short slide.
+// damped: the sidebar, row glides, a folder's rows coming out from under
+// its header and going back under it, and chevrons opening and closing; a
+// new row or line fading in; toasts fading and rising in; every fade out;
+// the switch knob's and a segmented thumb's short slide, and a drag's drop
+// line gliding from gap to gap. Under reduced motion each one cuts.
 pub const OPEN: f32 = 0.26;
 pub const CLOSE: f32 = 0.2;
 pub const FADE: f32 = 0.14;
@@ -261,6 +263,10 @@ pub const ENTER: f32 = 0.2;
 pub const RISE: f32 = 0.24;
 pub const EXIT: f32 = 0.1;
 pub const KNOB: f32 = 0.16;
+// The getting started list's tick pops in on a spring that overshoots a
+// little, then settles: the one bounce in the app, for a lesson learned.
+pub const TICK: f32 = 0.22;
+pub const TICK_DAMPING: f32 = 0.62;
 // A segmented control's thumb gliding to a new choice: short, as the switch
 // knob's, so it is there before the pointer leaves.
 pub const SLIDE: f32 = KNOB;

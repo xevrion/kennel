@@ -326,21 +326,21 @@ impl Workspace {
                 )
             });
         let mut out = vec![lifted.into_any_element()];
+        // Where the drop line glides to its gap (Motion::aim_line). Drawn
+        // over the lifted row, which often covers the slot's edge.
         let line = match drop {
-            Some(Drop::Tab { line, indent, .. } | Drop::Folder { line, indent, .. }) => {
-                Some((*line, *indent))
+            Some(Drop::Tab { .. } | Drop::Folder { .. } | Drop::Pinned { .. }) => {
+                self.motion.line()
             }
-            Some(Drop::Pinned { line, .. }) => Some((*line, 0.)),
             _ => None,
         };
-        // Drawn over the lifted row, which often covers the slot's edge.
         if let Some((line_y, indent)) = line {
             out.push(
                 div()
                     .absolute()
                     .left(px(LIST_LEFT + indent))
                     .right(px(LIST_RIGHT))
-                    .top(line_y)
+                    .top(px(line_y))
                     .h(px(LINE))
                     .rounded(px(1.))
                     .bg(t.accent)
