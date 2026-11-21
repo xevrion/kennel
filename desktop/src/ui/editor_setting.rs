@@ -12,12 +12,11 @@ use gpui_kit::*;
 
 use super::controls::{bare_input, chip, chip_lit, input_frame};
 use super::style::px;
-use super::style::{S4, Type, TypeExt};
+use super::style::{S6, S8, S12, Type, TypeExt, W_SETTING_FIELD};
 use super::theme::Tokens;
 use super::workspace::Workspace;
 use crate::open_file;
 
-const FIELD_W: f32 = 300.;
 // desktop.json is written this long after the last keystroke, not on each.
 const SAVE_AFTER: Duration = Duration::from_millis(400);
 
@@ -77,8 +76,8 @@ impl Workspace {
         div()
             .flex()
             .flex_col()
-            .gap(px(S4))
-            .w(px(FIELD_W))
+            .gap(px(S8))
+            .w(px(W_SETTING_FIELD))
             .child(input_frame(t, focused).w_full().child(bare_input(
                 &field.input,
                 "Editor command",
@@ -88,12 +87,13 @@ impl Workspace {
             .when(broken, |el| {
                 el.child(
                     div()
+                        .px(px(S12))
                         .typ(Type::Small)
-                        .text_color(t.text_muted)
+                        .text_color(t.warn_text)
                         .child("Unclosed quote, so not used yet"),
                 )
             })
-            .child(div().flex().flex_wrap().gap(px(S4)).children(chips))
+            .child(div().flex().flex_wrap().gap(px(S6)).children(chips))
             .into_any_element()
     }
 

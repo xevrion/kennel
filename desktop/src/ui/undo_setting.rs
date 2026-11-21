@@ -9,14 +9,13 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 
 use super::controls::{Kind, Size, bare_input, button_off, button_sized, input_frame};
-use super::style::Type;
 use super::style::px;
+use super::style::{Type, W_SETTING_FIELD};
 use super::theme::Tokens;
 use super::timeline::bytes;
 use super::workspace::Workspace;
 use crate::app::Confirm;
 
-const FIELD_W: f32 = 300.;
 // desktop.json is written this long after the last keystroke, not on each.
 const SAVE_AFTER: Duration = Duration::from_millis(400);
 
@@ -77,7 +76,7 @@ impl Workspace {
         };
         let focused = field.input.focus_handle(cx).is_focused(window);
         div()
-            .w(px(FIELD_W))
+            .w(px(W_SETTING_FIELD))
             .child(input_frame(t, focused).w_full().child(bare_input(
                 &field.input,
                 "Folders undo leaves out",

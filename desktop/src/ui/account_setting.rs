@@ -19,14 +19,15 @@ use kennel::provider::Provider;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, bare_input, button_sized, chip, chip_lit, icon_button, input_frame, start, tooltip,
-    tooltip_delay,
+    Kind, Size, Tone, badge, bare_input, button_sized, chip, chip_lit, icon_button, input_frame,
+    start, tooltip, tooltip_delay,
 };
+use super::settings::{item_detail, item_row, setting_words};
 use super::style::px;
 use super::style::{
-    H_INPUT_INNER, H_SETTING_ROW, ICON_SM, R_LG, R_XS, S2, S6, S8, S10, S12, S24, Type, TypeExt,
+    H_INPUT_INNER, ICON, ICON_LG, ICON_SM, R_LG, S2, S6, S8, S10, S12, S24, Type, TypeExt,
 };
-use super::theme::Tokens;
+use super::theme::{Elevation, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::app::{AccountRow, Confirm, Keep};
 use crate::assets;
@@ -515,26 +516,23 @@ impl Workspace {
         } else {
             self.account_usage(row)
         };
+        // Its name with "New tabs" beside it on the one new tabs run on,
+        // its folders as paths, then what uses it and how much is left.
         let name_el = div()
             .flex()
+            .min_w_0()
             .items_center()
             .gap(px(S6))
             .child(
                 div()
+                    .min_w_0()
+                    .truncate()
                     .typ(Type::Body)
                     .text_color(t.text_primary)
                     .child(fit(&row.name, 30)),
             )
             .when(row.new_tabs, |el| {
-                el.child(
-                    div()
-                        .px(px(S6))
-                        .rounded(px(R_XS))
-                        .bg(t.accent_soft)
-                        .typ(Type::Small)
-                        .text_color(t.accent_text)
-                        .child("New tabs"),
-                )
+                el.child(badge("New tabs", Tone::Accent, t))
             });
         let details = div()
             .flex()
@@ -544,13 +542,7 @@ impl Workspace {
             .gap(px(S2))
             .child(name_el)
             .child(account_dirs(i, &folders, t))
-            .child(
-                div()
-                    .truncate()
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child(format!("{uses} · {state}")),
-            );
+            .child(item_detail(format!("{uses} · {state}"), false, t));
         let what = format!("Rename {}", row.name);
         let renamed = row.clone();
         let rename = icon_button(("account-rename", i), assets::PENCIL, &what, t)
@@ -609,20 +601,15 @@ impl Workspace {
                 .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, _, _, cx| this.forget_account_row(&gone, cx)))
         });
-        div()
-            .id(("account-setting", i))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(S10))
-            .min_h(px(H_SETTING_ROW))
-            .py(px(S10))
-            .when(i > 0, |el| el.border_t_1().border_color(t.divider))
-            .child(super::controls::icon(
-                assets::USER,
-                ICON_SM,
-                t.text_secondary,
-            ))
+        item_row(("account-setting", i), row.name.clone(), false, t)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .justify_center()
+                    .w(px(ICON_LG))
+                    .child(super::controls::icon(assets::USER, ICON, t.text_secondary)),
+            )
             .child(details)
             .children(for_new)
             .child(open)
@@ -655,25 +642,15 @@ impl Workspace {
             .flex()
             .flex_col()
             .flex_none()
-            .gap(px(S8))
+            .gap(px(S10))
             .py(px(S10))
             .border_t_1()
             .border_color(t.divider)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(S2))
-                    .child(
-                        div()
-                            .typ(Type::Body)
-                            .text_color(t.text_primary)
-                            .child("Found on this computer"),
-                    )
-                    .child(div().typ(Type::Small).text_color(t.text_muted).child(
-                        "Account folders that have held sessions. kennel read only their names",
-                    )),
-            )
+            .child(setting_words(
+                "Found on this computer",
+                "Account folders that have held sessions. kennel read only their names".into(),
+                t,
+            ))
             .child(div().flex().flex_wrap().gap(px(S8)).children(chips))
             .into_any_element()
     }
@@ -689,7 +666,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .flex_none()
-            .gap(px(S8))
+            .gap(px(S10))
             .py(px(S10))
             .border_t_1()
             .border_color(t.divider);
@@ -711,8 +688,11 @@ impl Workspace {
                 this.open_account_form(None, String::new(), window, cx)
             }));
             return base
-                .child(div().typ(Type::Small).text_color(t.text_muted).child(
-                    "A second Claude plan or Codex login, by name. You sign in inside its tab",
+                .child(setting_words(
+                    "Add an account",
+                    "A second Claude plan or Codex login, by name. You sign in inside its tab"
+                        .into(),
+                    t,
                 ))
                 .child(div().flex().child(add))
                 .into_any_element();
@@ -913,9 +893,8 @@ impl Workspace {
                 .gap(px(S8))
                 .p(px(S12))
                 .rounded(px(R_LG))
-                .bg(t.overlay)
-                .border_1()
-                .border_color(t.border)
+                .bg(t.raised)
+                .shadow(t.shadow(Elevation::Raised))
                 .child(
                     div()
                         .typ(Type::Body)

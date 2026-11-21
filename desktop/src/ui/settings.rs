@@ -27,7 +27,7 @@ use super::style::{
     R_CARD, R_LG, R_MD, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET, design,
 };
 use super::swatch::mini_window;
-use super::theme::{self, Tokens};
+use super::theme::{self, Elevation, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::assets;
 use crate::brake;
@@ -146,6 +146,21 @@ impl Section {
             Section::Accounts => "Accounts",
             Section::Keys => "Keys",
             Section::About => "About",
+        }
+    }
+
+    // Its mark in the nav. Every row has one, so the labels share an edge.
+    fn icon(self) -> &'static str {
+        match self {
+            Section::Appearance => "icons/palette.svg",
+            Section::Terminal => "icons/square-terminal.svg",
+            Section::Tabs => "icons/panel-left.svg",
+            Section::Background => "icons/bell.svg",
+            Section::Undo => assets::HISTORY,
+            Section::Agents => "icons/bot.svg",
+            Section::Accounts => assets::USER,
+            Section::Keys => assets::KEYBOARD,
+            Section::About => "icons/info.svg",
         }
     }
 }
@@ -892,8 +907,16 @@ struct Blocks {
 // held until the next block shows whether it was the last.
 struct Page<'a> {
     blocks: Vec<AnyElement>,
-    held: Option<(AnyElement, bool)>,
+    held: Option<Held>,
     t: &'a Tokens,
+}
+
+// A card's row not pushed yet: whether it is the card's first, and whether
+// the card is a list (the keys), whose rows light under the pointer.
+struct Held {
+    el: AnyElement,
+    first: bool,
+    list: bool,
 }
 
 impl<'a> Page<'a> {
@@ -911,14 +934,7 @@ impl<'a> Page<'a> {
     }
 
     fn row(&mut self, el: AnyElement) {
-        let first = match self.held.take() {
-            Some((before, first)) => {
-                self.blocks.push(card_part(before, first, false, self.t));
-                false
-            }
-            None => true,
-        };
-        self.held = Some((el, first));
+        self.add(el, false);
     }
 
     fn rows(&mut self, els: impl IntoIterator<Item = AnyElement>) {
@@ -927,19 +943,42 @@ impl<'a> Page<'a> {
         }
     }
 
-    // A block outside any card: a heading, a gallery, the list of keys.
+    // A row of a list card, which runs to the card's sides so its fill
+    // under the pointer has room round the words.
+    fn list_row(&mut self, el: AnyElement) {
+        self.add(el, true);
+    }
+
+    fn add(&mut self, el: AnyElement, list: bool) {
+        let first = match self.held.take() {
+            Some(before) => {
+                self.blocks.push(card_part(before, false, self.t));
+                false
+            }
+            None => true,
+        };
+        self.held = Some(Held { el, first, list });
+    }
+
+    // The place the next row or block takes, leaving a held row held.
+    fn next_at(&self) -> usize {
+        self.blocks.len() + usize::from(self.held.is_some())
+    }
+
+    // A block outside any card: a heading, a gallery, the words over the
+    // list of keys.
     fn push(&mut self, el: AnyElement) {
         self.close();
         self.blocks.push(el);
     }
 
     fn close(&mut self) {
-        if let Some((el, first)) = self.held.take() {
-            self.blocks.push(card_part(el, first, true, self.t));
+        if let Some(held) = self.held.take() {
+            self.blocks.push(card_part(held, true, self.t));
         }
     }
 
-    // Where the next block goes.
+    // Where the next block goes, once the card before it is closed.
     fn len(&mut self) -> usize {
         self.close();
         self.blocks.len()
@@ -953,18 +992,31 @@ impl<'a> Page<'a> {
 
 // One row of a settings card: the raised plane and the card's edge on its
 // sides, 12 px in so a row's own line above it is inset on both sides; the
-// first row carries the card's top and the last its foot.
-fn card_part(el: AnyElement, first: bool, last: bool, t: &Tokens) -> AnyElement {
+// first row carries the card's top and the last its foot, with the raised
+// plane's drops under it, as a whole card would cast them. A list's rows
+// are 4 px in, with 4 px over the first and under the last, so a lit row's
+// fill sits inside the card's corners.
+fn card_part(held: Held, last: bool, t: &Tokens) -> AnyElement {
+    let Held { el, first, list } = held;
+    let drops: Vec<BoxShadow> = t
+        .shadow(Elevation::Raised)
+        .into_iter()
+        .filter(|s| !s.inset && s.blur_radius > px(0.))
+        .collect();
     div()
         .flex_none()
         .flex()
         .flex_col()
-        .px(px(INSET_X))
+        .px(px(if list { S4 } else { INSET_X }))
         .bg(t.raised)
         .border_x_1()
         .border_color(t.edge)
         .when(first, |el| el.border_t_1().rounded_t(px(R_CARD)))
-        .when(last, |el| el.border_b_1().rounded_b(px(R_CARD)))
+        .when(first && list, |el| el.pt(px(S4)))
+        .when(last, |el| {
+            el.border_b_1().rounded_b(px(R_CARD)).shadow(drops)
+        })
+        .when(last && list, |el| el.pb(px(S4)))
         .child(el)
         .into_any_element()
 }
@@ -1549,17 +1601,34 @@ impl Workspace {
         let nav_rows = Section::ALL.map(|section| {
             let selected = !empty && section == current;
             let found = present.contains(&section);
-            // The picked section keeps its weight, like the sidebar's open
-            // row: its lifted fill says it, and the label doesn't shift.
+            // At rest a section reads in the quiet tone and lifts to the
+            // primary one under the pointer and where you are; one the
+            // filter left nothing of is disabled. The picked section keeps
+            // its weight, like the sidebar's open row: its lifted fill says
+            // it, and the label doesn't shift.
+            let group = SharedString::from(format!("settings-nav-{}", section as usize));
+            let (text, mark) = match (found, selected) {
+                (false, _) => (t.text_disabled, t.text_disabled),
+                (true, true) => (t.text_primary, t.text_primary),
+                (true, false) => (t.text_secondary, t.text_muted),
+            };
+            let lit = t.text_primary;
             row(("settings-nav", section as usize), selected, NAV_ROW, &t)
+                .group(group.clone())
+                .gap(px(S8))
                 .px(px(S12))
                 .typ(Type::Small)
-                .text_color(if found {
-                    t.text_primary
-                } else {
-                    t.text_disabled
-                })
-                .child(section.label())
+                .text_color(text)
+                .child(icon(section.icon(), ICON, mark).when(found, |el| {
+                    el.group_hover(group.clone(), move |s| s.text_color(lit))
+                }))
+                .child(
+                    div()
+                        .when(found, |el| {
+                            el.group_hover(group.clone(), move |s| s.text_color(lit))
+                        })
+                        .child(section.label()),
+                )
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.settings_nav(section, window, cx)),
                 )
@@ -1833,8 +1902,8 @@ impl Workspace {
                         let row = keys_row(words, error, control, t);
                         blocks.push(stop(row, "keys-stop", &keys_stop, "Keys").into_any_element());
                         for (line, el) in self.key_lines(&actions, gallery_focused, t, cx) {
-                            key_rows.push((line, blocks.len()));
-                            blocks.push(el);
+                            key_rows.push((line, blocks.next_at()));
+                            blocks.list_row(el);
                         }
                     }
                     setting => {
@@ -1910,18 +1979,21 @@ impl Workspace {
     }
 
     fn section_heading(&self, section: Section, first: bool, t: &Tokens) -> AnyElement {
+        // A group's title over its card, in the quiet tone and in line with
+        // the words on the card. Room above, inside the heading, so one
+        // scrolled to the top still has some; the first sits level with the
+        // nav's title.
         let heading = div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(S6))
-            // Room above, inside the heading, so one scrolled to the top
-            // still has some.
-            .when(!first, |el| el.mt(px(S24)))
-            .pt(px(S16))
+            .px(px(INSET_X))
+            .when(first, |el| el.pt(px(S8)))
+            .when(!first, |el| el.mt(px(S16)).pt(px(S16)))
             .pb(px(S8))
             .typ(Type::Heading)
-            .text_color(t.text_primary)
+            .text_color(t.text_secondary)
             .child(section.label());
         if section != Section::Agents {
             return heading.into_any_element();
@@ -1936,7 +2008,7 @@ impl Workspace {
                     .id("agents-file")
                     .flex()
                     .items_center()
-                    .child(icon("icons/info.svg", ICON, t.text_muted))
+                    .child(icon("icons/info.svg", ICON_SM, t.text_muted))
                     .tooltip(tooltip(
                         format!("Saved in {file}. Edits there show up here"),
                         None,
@@ -2368,8 +2440,10 @@ impl Workspace {
             Setting::Prompts => self.add_prompt_control(t, cx),
             Setting::UndoCovers => self.clear_copies_control(t, cx),
             Setting::Footprint => self.footprint_control(t, cx),
+            // A version is read, not typed: the interface's figures.
             Setting::Version => div()
-                .typ(Type::Mono)
+                .typ(Type::Body)
+                .tabular_nums()
                 .text_color(t.text_secondary)
                 .child(env!("CARGO_PKG_VERSION"))
                 .into_any_element(),
@@ -2388,13 +2462,10 @@ impl Workspace {
     fn set_rows(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
         let home = &self.kennel.home;
         if self.kennel.sets.is_empty() {
-            let none = div()
-                .flex_none()
-                .pb(px(S10))
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .child("No sets yet. A folder's menu saves its tabs as one");
-            return vec![none.into_any_element()];
+            return vec![item_none(
+                "No sets yet. A folder's menu saves its tabs as one",
+                t,
+            )];
         }
         self.kennel
             .sets
@@ -2417,38 +2488,30 @@ impl Workspace {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.ask_delete_set(name.clone(), window, cx)
                     }));
+                // How many tabs in words, then where it was saved from as
+                // a path.
                 let tabs = super::sets::tab_count(set);
-                let what = match sets::root_dir(set, home) {
-                    Some(root) => format!("{tabs}  ·  {}", tilde(&root, home)),
-                    None => tabs,
-                };
-                div()
-                    .id(("set-row", i))
-                    .named_group(set.name.clone())
+                let detail = div()
                     .flex()
-                    .flex_none()
+                    .min_w_0()
                     .items_center()
-                    .gap(px(S10))
-                    .min_h(px(H_SETTING_ROW))
-                    .py(px(S10))
-                    .border_t_1()
-                    .border_color(t.divider)
-                    .child(
+                    .gap(px(S6))
+                    .child(item_detail(tabs, false, t).flex_none())
+                    .children(sets::root_dir(set, home).map(|root| {
                         div()
-                            .flex_none()
-                            .typ(Type::Body)
-                            .text_color(t.text_primary)
-                            .child(set.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
+                            .flex()
                             .min_w_0()
-                            .truncate()
-                            .typ(Type::Mono)
-                            .text_color(t.text_muted)
-                            .child(what),
-                    )
+                            .items_center()
+                            .gap(px(S6))
+                            .child(item_detail("·", false, t).flex_none())
+                            .child(item_detail(tilde(&root, home), true, t))
+                    }));
+                item_row(("set-row", i), set.name.clone(), false, t)
+                    .child(item_words(
+                        set.name.clone(),
+                        Some(detail.into_any_element()),
+                        t,
+                    ))
                     .child(rename)
                     .child(delete)
                     .into_any_element()
@@ -2767,7 +2830,11 @@ impl Workspace {
         } else {
             format!("{name} · used in {} mode", side(dark))
         };
-        setting_row(entry.label, description, div().into_any_element(), first, t)
+        // Off the cards, in line with the words on them, with room from the
+        // gallery above it rather than a line.
+        setting_row(entry.label, description, div().into_any_element(), true, t)
+            .px(px(INSET_X))
+            .when(!first, |el| el.mt(px(S8)))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2819,16 +2886,9 @@ impl Workspace {
                     this.pick_theme(id, window, cx);
                 }))
             }))
-            // Gaps in a short last row, as wide as a card with its edge and
-            // padding, so the cards there are no wider than the rest.
-            .children((cards.len()..columns).map(|_| {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .p(px(S4))
-                    .border_1()
-                    .border_color(transparent_black())
-            }))
+            // Gaps in a short last row, as wide as a card with its padding,
+            // so the cards there are no wider than the rest.
+            .children((cards.len()..columns).map(|_| div().flex_1().min_w_0().p(px(S4))))
     }
 
     // Your agents, each with a remove button, then the presets not added
@@ -2855,33 +2915,20 @@ impl Workspace {
                     None => command.clone(),
                 };
                 let program = Program::Agent(agent.name.clone());
-                div()
-                    .id(("agent-row", i))
-                    .named_group(agent.name.clone())
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(S10))
-                    .min_h(px(H_SETTING_ROW))
-                    .py(px(S10))
-                    .when(i > 0, |el| el.border_t_1().border_color(t.divider))
-                    .child(marks::program(&program, agents, t.text_secondary))
+                item_row(("agent-row", i), agent.name.clone(), i == 0, t)
                     .child(
                         div()
+                            .flex()
                             .flex_none()
-                            .typ(Type::Body)
-                            .text_color(t.text_primary)
-                            .child(agent.name.clone()),
+                            .justify_center()
+                            .w(px(ICON_LG))
+                            .child(marks::program(&program, agents, t.text_secondary)),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .typ(Type::Mono)
-                            .text_color(t.text_muted)
-                            .child(commands),
-                    )
+                    .child(item_words(
+                        agent.name.clone(),
+                        Some(item_detail(commands, true, t).into_any_element()),
+                        t,
+                    ))
                     .child(remove)
                     .into_any_element()
             })
@@ -2908,6 +2955,8 @@ impl Workspace {
         )
         .on_click(cx.listener(|this, _, window, cx| this.open_agent_form(window, cx)));
         let none = agents.is_empty();
+        // Read like a setting's row, its choices under its words.
+        let label = if none { "Add an agent" } else { "Add another" };
         rows.push(
             div()
                 .flex()
@@ -2916,23 +2965,11 @@ impl Workspace {
                 .gap(px(S10))
                 .py(px(S10))
                 .when(!none, |el| el.border_t_1().border_color(t.divider))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(S2))
-                        .child(
-                            div()
-                                .typ(Type::Body)
-                                .text_color(t.text_primary)
-                                .child(if none { "Add an agent" } else { "Add another" }),
-                        )
-                        .child(
-                            div().typ(Type::Small).text_color(t.text_muted).child(
-                                "Any coding CLI runs in a tab: a preset, or your own command",
-                            ),
-                        ),
-                )
+                .child(setting_words(
+                    label,
+                    "Any coding CLI runs in a tab: a preset, or your own command".into(),
+                    t,
+                ))
                 .child(
                     div()
                         .flex()
@@ -3079,7 +3116,6 @@ fn setting_row(
     first: bool,
     t: &Tokens,
 ) -> Div {
-    let description: SharedString = description.into();
     div()
         .flex()
         .flex_none()
@@ -3088,25 +3124,102 @@ fn setting_row(
         .min_h(px(H_SETTING_ROW))
         .py(px(S10))
         .when(!first, |el| el.border_t_1().border_color(t.divider))
+        .child(setting_words(label, description.into(), t).flex_1())
+        .child(control)
+}
+
+// A setting's label over what it does, the label in the primary tone and
+// the words under it quieter, wrapping as they need.
+pub(super) fn setting_words(label: &'static str, description: SharedString, t: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .gap(px(S2))
         .child(
             div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .gap(px(S2))
-                .child(
-                    div()
-                        .typ(Type::Body)
-                        .text_color(t.text_primary)
-                        .child(label),
-                )
-                // Keys named in it are drawn as keycaps.
-                .when(!description.is_empty(), |el| {
-                    el.child(prose(&description, Type::Prose, t.text_muted, t))
-                }),
+                .typ(Type::Body)
+                .text_color(t.text_primary)
+                .child(label),
         )
-        .child(control)
+        // Keys named in it are drawn as keycaps.
+        .when(!description.is_empty(), |el| {
+            el.child(prose(&description, Type::Prose, t.text_muted, t))
+        })
+}
+
+// A row in a setting's card for one of its things (an agent, a set, a
+// saved prompt, an account): the caller's mark, words and buttons on one
+// line, under a line inset like the card's other rows, none on the card's
+// first. `name` is what a screen reader calls the group.
+pub(super) fn item_row(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    first: bool,
+    t: &Tokens,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .named_group(name)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S8))
+        .min_h(px(H_SETTING_ROW))
+        .py(px(S8))
+        .when(!first, |el| el.border_t_1().border_color(t.divider))
+}
+
+// An item_row's words: its name over a line about it, which a narrow
+// sheet cuts off at its end.
+pub(super) fn item_words(
+    name: impl Into<SharedString>,
+    detail: Option<AnyElement>,
+    t: &Tokens,
+) -> Div {
+    let name: SharedString = name.into();
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .gap(px(S2))
+        .child(
+            div()
+                .truncate()
+                .typ(Type::Body)
+                .text_color(t.text_primary)
+                .child(name),
+        )
+        .children(detail)
+}
+
+// A line about an item in the quiet tone: sans words, or with `mono` a
+// path or a command.
+pub(super) fn item_detail(text: impl Into<SharedString>, mono: bool, t: &Tokens) -> Div {
+    let text: SharedString = text.into();
+    div()
+        .min_w_0()
+        .truncate()
+        .typ(if mono { Type::Mono } else { Type::Small })
+        .text_color(t.text_muted)
+        .child(text)
+}
+
+// What a list in a card says while it has nothing in it, as one of its
+// rows would sit.
+pub(super) fn item_none(text: &'static str, t: &Tokens) -> AnyElement {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .min_h(px(H_SETTING_ROW))
+        .border_t_1()
+        .border_color(t.divider)
+        .typ(Type::Small)
+        .text_color(t.text_muted)
+        .child(text)
+        .into_any_element()
 }
 
 // A row tab stops at on its way to the theme cards or the list of keys
@@ -3119,8 +3232,9 @@ fn stop(row: Div, id: &'static str, handle: &FocusHandle, label: &'static str) -
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
-// The words over the list of keys, with reset all beside them. The heading
-// above already says "keys", so there is no label. They turn red when
+// The words over the list of keys, with reset all beside them, off the
+// card and in line with the words on it. The heading above already says
+// "keys", so there is no label. They turn red when
 // saving a key failed, since that is said nowhere else.
 fn keys_row(words: String, error: bool, control: AnyElement, t: &Tokens) -> Div {
     let color = if error { t.danger_text } else { t.text_muted };
@@ -3128,14 +3242,15 @@ fn keys_row(words: String, error: bool, control: AnyElement, t: &Tokens) -> Div 
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(S16))
+        .gap(px(S24))
         .min_h(px(H_BUTTON_MD))
+        .px(px(INSET_X))
         .pb(px(S8))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(prose(&words, Type::Small, color, t)),
+                .child(prose(&words, Type::Prose, color, t)),
         )
         .child(control)
 }
@@ -3160,7 +3275,9 @@ fn theme_card(
     note: String,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (strong, hover) = (t.border_strong, t.hover);
+    // Raised off the page like the settings' cards, with the same edge,
+    // and a shade lighter under the pointer.
+    let hover = t.raised.blend(t.hover);
     div()
         .id(SharedString::from(p.id))
         .relative()
@@ -3170,9 +3287,9 @@ fn theme_card(
         .min_w_0()
         .p(px(S4))
         .rounded(px(R_MD))
-        .border_1()
-        .border_color(t.border)
-        .hover(move |s| s.border_color(strong).bg(hover))
+        .bg(t.raised)
+        .shadow(t.shadow(Elevation::Raised))
+        .hover(move |s| s.bg(hover))
         // The window drawn once and reused (ThemePreview), under an edge in
         // plain black or white, so a theme as light or as dark as the sheet
         // still has one.

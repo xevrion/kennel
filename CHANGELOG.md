@@ -754,9 +754,18 @@ The first release. Everything below is new.
   and sheets' top row is 44 px, and the palettes and the workspaces and accounts lists hang a
   tenth of the way down the window. The workspaces list's foot says how many there are.
 - Settings lie on the sidebar's color, with each run of settings in a section on a raised card
-  with 8 px corners, a line between its rows inset from both sides. A row is 44 px at least,
-  with 24 px between its words and its control. The section list marks where you are by
-  lifting that row, with no bar beside it.
+  with 8 px corners and a short shadow under it, a line between its rows inset from both
+  sides. A row is 44 px at least, with 24 px between its words and its control. A section's
+  title is 13 px medium in a quieter tone, in line with the words on its cards. The section
+  list gives each section an icon, rests in the quieter tone, lifts a section to the full text
+  color under the pointer, and marks where you are by lifting that row, with no bar beside
+  it. Your agents, saved prompts, project sets and accounts are rows of their card, each name
+  over a line about it (the command it runs, how many tabs and the folder, what uses the
+  account), and "New tabs" on an account is a badge. The list of keys is a card of its own
+  whose lines light under the pointer, and an action waiting for its new key says so in an
+  accent badge. Theme cards, and the welcome's card for accounts found on a first run, are
+  raised the same way instead of drawn with a border. The version is in the interface's
+  figures, and the editor field's note about an unclosed quote is in the warning color.
 - A toast has 12 px corners and padding, and its close button sits inside its top right
   corner, level with its first line, keeping its place while it is hidden, so showing it under
   the pointer moves nothing.

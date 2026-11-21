@@ -12,14 +12,14 @@ use kennel::term::Activity;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Named, Size, bare_input, button_sized, icon_button, input_frame, key_button, switch_row,
+    Kind, Size, bare_input, button_sized, icon_button, input_frame, key_button, switch_row,
     tooltip, tooltip_delay,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, prose};
 use super::menu::Menu;
-use super::settings::Section;
+use super::settings::{Section, item_detail, item_none, item_row, item_words};
 use super::style::px;
-use super::style::{H_INPUT_INNER, H_SETTING_ROW, S8, S10, S20, Type, TypeExt};
+use super::style::{H_INPUT_INNER, S8, S20, Type};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::SavedPrompts;
@@ -249,13 +249,7 @@ impl Workspace {
     // button to change it and one to delete it.
     pub(super) fn prompt_rows(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
         if self.prefs.prompts.is_empty() {
-            let none = div()
-                .flex_none()
-                .pb(px(S10))
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .child("No saved prompts");
-            return vec![none.into_any_element()];
+            return vec![item_none("No saved prompts", t)];
         }
         self.prefs
             .prompts
@@ -274,34 +268,10 @@ impl Workspace {
                     .tooltip(tooltip(delete, None))
                     .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, _, cx| this.delete_prompt(i, cx)));
-                div()
-                    .id(("prompt-row", i))
-                    .named_group(said(&prompt.text))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(S10))
-                    .min_h(px(H_SETTING_ROW))
-                    .py(px(S10))
-                    .border_t_1()
-                    .border_color(t.divider)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .typ(Type::Small)
-                            .text_color(t.text_primary)
-                            .child(one_line(&prompt.text)),
-                    )
+                item_row(("prompt-row", i), said(&prompt.text), false, t)
+                    .child(item_words(one_line(&prompt.text), None, t))
                     .when(prompt.send, |el| {
-                        el.child(
-                            div()
-                                .flex_none()
-                                .typ(Type::Small)
-                                .text_color(t.text_muted)
-                                .child(SENDS),
-                        )
+                        el.child(item_detail(SENDS, false, t).flex_none())
                     })
                     .child(edit)
                     .child(delete)
