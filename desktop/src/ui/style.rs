@@ -150,6 +150,11 @@ pub const H_FOLDER_ROW: f32 = 28.;
 // A palette's or sheet's list row: one line of 12 px text.
 pub const H_LIST_ROW: f32 = 28.;
 pub const H_HIT_ROW: f32 = 54.;
+// Undo's timeline: a copy's row, two lines as tall as a two-line tab row;
+// the column of copies; and the dot each copy has on its time axis.
+pub const H_MOMENT_ROW: f32 = H_TAB_ROW;
+pub const W_MOMENTS: f32 = 300.;
+pub const MOMENT_DOT: f32 = 6.;
 pub const H_MENU_ITEM: f32 = 28.;
 // A line of a menu: as tall as the system's own menus' lines.
 pub const H_MENU_LINE: f32 = crate::platform::window::MENU_LINE;
@@ -186,7 +191,7 @@ pub const H_POPUP_LIST: f32 = 320.;
 // pick up, new tab); the palettes (picker, switcher, inbox); and the sheets
 // (help, settings, timeline, race, who wrote this, the library). Every sheet
 // shares one frame: it starts TOP_SHEET of the window's height down, and
-// one that fills it (settings, the library, who wrote this) is H_SHEET tall
+// one that fills it (settings, the library, who wrote this, the timeline) is H_SHEET tall
 // at most and SHEET_VIEWPORT of the window in a short one. So going from
 // one to another that it links to, the top edge stays where it was.
 pub const W_DIALOG: f32 = 448.;
