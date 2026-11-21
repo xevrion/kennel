@@ -41,7 +41,7 @@ use super::settings::SettingsPage;
 use super::sidebar::{DragTab, FOOTER, ResizeSidebar, SidebarState};
 use super::snooze::Reminder;
 use super::style::px;
-use super::style::{MIN_PANE, Type, TypeExt, design, hairline};
+use super::style::{ISLAND_GAP, MIN_PANE, Type, TypeExt, design};
 use super::switcher::Switcher;
 use super::tab_row::Rename;
 use super::tabs::WakeKey;
@@ -321,6 +321,9 @@ pub struct Workspace {
     // under them (platform::window::title_inset), as of this render.
     pub(super) title_inset: Pixels,
     pub(super) caption: Caption,
+    // A press on the title bar waiting for the pointer to move
+    // (chrome::TitlePress).
+    pub(super) title_press: super::chrome::TitlePress,
     ticker: Option<Task<()>>,
     looking: Option<Task<()>>,
     spin: Option<Task<()>>,
@@ -511,6 +514,7 @@ impl Workspace {
             more_button: Default::default(),
             title_inset: crate::platform::window::title_inset(window),
             caption: Caption::default(),
+            title_press: Default::default(),
             ticker: None,
             looking: None,
             spin: None,
@@ -1243,19 +1247,23 @@ impl Render for Workspace {
             .flex()
             .size_full()
             .overflow_hidden()
-            .bg(t.bg_pane)
+            // The chrome: the sidebar lies flat on it and the panes' island
+            // stands on it (chrome::island).
+            .bg(t.bg_chrome)
             .font_family(cx.theme().font_family.clone())
             .typ(Type::Body)
             .text_color(t.text_primary)
             .on_drag_move(
                 cx.listener(|this, e: &DragMoveEvent<ResizeSidebar>, window, cx| {
                     // Docked, it stops where the pane would get too narrow,
-                    // instead of jumping out of the window mid-drag.
+                    // instead of jumping out of the window mid-drag. Its
+                    // handle is the gap after it, held at its middle.
                     let docked = this.sidebar_mode(window) == SidebarMode::Docked;
-                    let room = (design(window.viewport_size().width) - MIN_PANE - 1.).floor();
-                    let most = docked.then_some(room);
-                    this.sidebar
-                        .resize_to(design(e.event.position.x - e.bounds.left()), most);
+                    let room = design(window.viewport_size().width) - super::chrome::across(None);
+                    let most = docked.then_some((room - MIN_PANE).floor());
+                    let at = design(e.event.position.x - e.bounds.left());
+                    let grip = if docked { ISLAND_GAP / 2. } else { 0. };
+                    this.sidebar.resize_to(at - grip, most);
                     cx.notify();
                 }),
             )
@@ -1305,18 +1313,28 @@ impl Render for Workspace {
                 .max_w(window.viewport_size().width - px(16.))
                 .child(stack)
         });
-        // Over the panes, right of a docked sidebar.
-        let glance_left = match drawn {
-            SidebarMode::Docked => px(self.sidebar.width) + hairline(),
-            _ => px(0.),
-        };
+        // Over the panes' island, right of a docked sidebar.
+        let beside = (drawn == SidebarMode::Docked).then_some(self.sidebar.width);
+        let glance_left = px(super::chrome::island_left(beside));
         self.forget_hidden_row(drawn != SidebarMode::Hidden, cx);
         let glance = self.render_glance(glance_left, window, cx);
         let root = self.watch_lessons(root, window, cx);
+        let root = super::chrome::watch_title_press(root, cx);
+        let panes = self.render_panes(mode, pane_width, window, cx);
+        let csd = matches!(window.window_decorations(), Decorations::Client { .. });
+        let title_bar = csd || self.title_inset > Pixels::ZERO;
+        let island = super::chrome::island(
+            panes,
+            drawn == SidebarMode::Docked,
+            pane_width,
+            title_bar,
+            &t,
+            cx,
+        );
         let content = self
             .register_actions(root, cx)
             .children(docked)
-            .child(self.render_panes(mode, pane_width, window, cx))
+            .child(island)
             .children(floating)
             .children(glance)
             .children(self.render_held_chip(&t))
@@ -1681,9 +1699,9 @@ impl Workspace {
 }
 
 // Docks only when the window is wide and the pane still keeps MIN_PANE
-// beside the sidebar (and its hairline), in design pixels.
+// beside the sidebar (and the island's gaps), in design pixels.
 fn docks(window: f32, sidebar: f32) -> bool {
-    window >= AUTO_SIDEBAR && window - sidebar - 1. >= MIN_PANE
+    window >= AUTO_SIDEBAR && window - super::chrome::across(Some(sidebar)) >= MIN_PANE
 }
 
 #[cfg(test)]

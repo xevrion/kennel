@@ -8,6 +8,7 @@ use kennel::paths::tilde;
 use kennel::text::{columns, fit};
 
 use super::cards::{CARD as CARD_W, WELCOME_HEIGHT, card_height, missing_program};
+use super::chrome::{across, moves_window};
 use super::controls::{
     Kind, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, caption_button, icon, icon_button,
     key_button, popover_surface, ringed, start, tooltip, tooltip_delay,
@@ -19,12 +20,13 @@ use super::panes::{DragPane, Frame, MAP_ROOM};
 use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, MEMORY_WORTH_SHOWING,
-    R_XS, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, hairline, stroke, text_width,
+    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, ISLAND_GAP,
+    MEMORY_WORTH_SHOWING, R_PANE, R_XS, S2, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, stroke,
+    text_width,
 };
 use super::tab_row::{Renaming, account_tip};
 use super::tabs::{HeldKey, held_key, offers_start_now};
-use super::theme::{self, MONO_11, MONO_12, Tokens, UI_13};
+use super::theme::{self, MONO_11, Tokens, UI_12};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{CARD, WakeTab};
 use crate::app::{Run, Status, Tab};
@@ -38,6 +40,9 @@ const HEADER: f32 = H_PANE_HEADER;
 const NAME_MAX: f32 = 360.;
 // An icon button with its hit area, as the header lays them out.
 const BUTTON: f32 = H_ICON_BUTTON + 4.;
+// Between the header's buttons: their hit areas nearly touch, as a
+// toolbar's do.
+const BUTTONS_GAP: f32 = S2;
 // The window buttons' 24 px faces sit S6 apart, as GNOME's do; their hit
 // areas reach 2 px past each face, so the areas themselves are closer.
 const WINDOW_BUTTON_GAP: f32 = S6 - (BUTTON - H_ICON_BUTTON);
@@ -152,6 +157,7 @@ impl Workspace {
             })
             .min_w_0()
             .h_full()
+            .rounded(px(R_PANE))
             .bg(t.bg_pane)
             // A workspace with no tabs has a header with no tab in it.
             .child(self.render_header(
@@ -276,6 +282,7 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
+            .rounded(px(R_PANE))
             .when(shown, |el| {
                 el.bg(tint).border(stroke(2.)).border_color(accent)
             })
@@ -344,8 +351,10 @@ impl Workspace {
         // sidebar's header while it is docked and in this one otherwise. A
         // floating sidebar covers them here, but the name stays clear of
         // them as it slides away.
+        // The header starts ISLAND_GAP into the window, on the island.
         let lights = (mode != SidebarMode::Docked && corner).then_some(self.title_inset);
-        let lights = lights.filter(|inset| *inset > Pixels::ZERO);
+        let lights = (lights.filter(|inset| *inset > Pixels::ZERO))
+            .map(|inset| (inset - px(ISLAND_GAP)).max(Pixels::ZERO));
         // With nothing of the system's above it, the header is the title bar.
         let title_bar = frame.top && (csd || self.title_inset > Pixels::ZERO);
         // The buttons kennel draws under client decorations: those the
@@ -377,8 +386,8 @@ impl Workspace {
                 None => el.pl(px(if hidden { S6 } else { INSET_X })),
             })
             .pr(px(S8))
-            // With no tab the header is only a title bar over the welcome.
-            .when(tab.is_some(), |el| el.border_b_1().border_color(t.divider))
+            // No line under it: the header and what it heads are one
+            // island (chrome::island).
             // A floating sidebar's header has them over this copy, which
             // keeps only their room, so tab doesn't reach buttons it can't
             // see and the name doesn't move as the sidebar comes and goes.
@@ -408,10 +417,14 @@ impl Workspace {
                 let split = self.kennel.places() > 1;
                 // Everything but the heading: the buttons and, without
                 // server decorations, the window's own.
-                // Three of them (tab_buttons), S4 apart.
+                // Three of them (tab_buttons), S2 apart.
                 let taken = 3. * BUTTON
-                    + 2. * S4
-                    + if split { BUTTON + S4 + MAP_ROOM } else { 0. }
+                    + 2. * BUTTONS_GAP
+                    + if split {
+                        BUTTON + BUTTONS_GAP + MAP_ROOM
+                    } else {
+                        0.
+                    }
                     + if end.is_empty() {
                         0.
                     } else {
@@ -492,16 +505,7 @@ impl Workspace {
                 !title_bar && tab.is_some() && self.kennel.places() > 1,
                 |el| el.on_drag(DragPane(id), |_, _, _, cx| cx.new(|_| Ghost)),
             )
-            .when(title_bar, |el| {
-                el.window_control_area(WindowControlArea::Drag)
-                    .on_mouse_down(MouseButton::Left, |e, window, _| {
-                        if e.click_count == 2 {
-                            crate::platform::window::double_click_title(window, e.position);
-                        } else {
-                            window.start_window_move();
-                        }
-                    })
-            })
+            .when(title_bar, |el| moves_window(el, cx))
             // A right click on a title bar kennel draws opens the window
             // menu the compositor's own bars have (move, resize, always on
             // top). Where the system draws the bar, it has that menu. The
@@ -551,14 +555,11 @@ impl Workspace {
 
     // The pane area: everything the panes share.
     pub(super) fn area_width(&self, mode: SidebarMode, window: &Window) -> Pixels {
-        // The sidebar and its 1 px divider, and the margin of a frame kennel
-        // draws itself.
-        let sidebar = match mode {
-            SidebarMode::Docked => px(self.sidebar.width) + hairline(),
-            _ => px(0.),
-        };
+        // The docked sidebar, the island's gaps (chrome::island) and the
+        // margin of a frame kennel draws itself.
+        let docked = (mode == SidebarMode::Docked).then_some(self.sidebar.width);
         let margin = crate::platform::window::margins(window);
-        window.viewport_size().width - margin.left - margin.right - sidebar
+        window.viewport_size().width - margin.left - margin.right - px(across(docked))
     }
 
     // Sleep or wake, more, and in a split the pane's close. The focused
@@ -632,7 +633,7 @@ impl Workspace {
         div()
             .flex()
             .flex_none()
-            .gap(px(S4))
+            .gap(px(BUTTONS_GAP))
             .child(editor)
             .child(toggle.tooltip_show_delay(tooltip_delay()))
             .child(more)
@@ -684,6 +685,7 @@ impl Workspace {
             .justify_center()
             .gap(px(S12))
             .px(px(S24))
+            .rounded(px(R_PANE))
             .bg(t.bg_pane)
             .typ(Type::Small)
             .text_color(t.text_muted)
@@ -759,6 +761,7 @@ impl Workspace {
                         .items_center()
                         .justify_center()
                         .gap(px(S8))
+                        .rounded(px(R_PANE))
                         .bg(t.bg_pane)
                         .typ(Type::Small)
                         .text_color(t.text_muted)
@@ -846,7 +849,7 @@ fn tab_heading(
     };
     let memory_width = memory
         .as_ref()
-        .map_or(px(0.), |m| px(MONO_12) * m.len() as f32 + px(S8));
+        .map_or(px(0.), |m| px(text_width(m, UI_12) + S8));
     // The account stays whole: it says which plan the tab spends.
     let account = account.map(|(name, tip)| (fit(&name, ACCOUNT_CHARS), tip));
     let account_width = account
@@ -858,7 +861,7 @@ fn tab_heading(
     let (note, note_width) = note.and_then(|n| n.fit(note_room)).unzip();
     let note_width = note_width.map_or(px(0.), |w| w + px(S8));
     let path_room = room - name_width - px(S8) - note_width - says_width - memory_width;
-    let path_chars = (path_room / px(MONO_12)).floor().max(0.) as usize;
+    let path_chars = (path_room / px(UI_12)).floor().max(0.) as usize;
     let shown = start(&path, path_chars);
     let shortened = shown != path;
     let status = match says {
@@ -881,7 +884,8 @@ fn tab_heading(
         .flex_none()
         .max_w(px(NAME_MAX))
         .truncate()
-        .typ(Type::BodyStrong)
+        .typ(Type::Small)
+        .font_weight(FontWeight::MEDIUM)
         .text_color(if front {
             t.text_primary
         } else {
@@ -904,7 +908,7 @@ fn tab_heading(
     // The path keeps its width while it says "copied", so nothing after it
     // moves; the words sit over it. Only `~` is narrower than the check,
     // and grows by a few px to fit it.
-    let word = px(MONO_12) * shown.chars().count() as f32 >= px(COPIED_W);
+    let word = px(text_width(&shown, UI_12)) >= px(COPIED_W);
     let (hover, pressed) = (t.hover, t.pressed);
     let copy = ringed(div().id("pane-path"), Role::Button, "Copy path", t)
         .relative()
@@ -914,7 +918,7 @@ fn tab_heading(
         .px(px(PATH_PAD))
         .mx(px(-PATH_PAD))
         .rounded(px(R_XS))
-        .typ(Type::Mono)
+        .typ(Type::Small)
         .text_color(if copied {
             transparent_black()
         } else {
@@ -938,14 +942,9 @@ fn tab_heading(
         .child(shown)
         .when(copied, |el| {
             el.min_w(px(CHECK + 2. * PATH_PAD)).child(
-                // A px up: the sans words sit lower in their line than
-                // the mono path did, off the name's baseline.
                 div()
                     .absolute()
-                    .left_0()
-                    .right_0()
-                    .top(px(-1.))
-                    .bottom(px(1.))
+                    .inset_0()
                     .px(px(PATH_PAD))
                     .flex()
                     .items_center()
@@ -956,7 +955,7 @@ fn tab_heading(
                     .when(word, |el| el.child("Copied")),
             )
         });
-    // Name and path in sans and mono, on one baseline.
+    // Name and path on one baseline.
     let place = div()
         .flex()
         .min_w_0()
@@ -1009,7 +1008,7 @@ fn tab_heading(
         .children(memory.map(|memory| {
             div()
                 .flex_none()
-                .typ(Type::Mono)
+                .typ(Type::Small)
                 .text_color(t.text_muted)
                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                 .child(memory)
@@ -1068,7 +1067,7 @@ pub(super) fn window_buttons_width(count: usize) -> f32 {
 // name counted at its drawn width (text_width), so the path beside it is
 // not pushed out, and never past NAME_MAX.
 fn name_width(name: &str) -> f32 {
-    text_width(name, UI_13).min(NAME_MAX)
+    text_width(name, UI_12).min(NAME_MAX)
 }
 
 // The header's account chip, in design px: its name in the monospace
@@ -1079,7 +1078,7 @@ fn account_width(name: &str) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{NAME_MAX, UI_13, account_width, name_width};
+    use super::{NAME_MAX, UI_12, account_width, name_width};
 
     #[test]
     fn a_cjk_account_takes_the_room_it_is_drawn_in() {
@@ -1088,10 +1087,10 @@ mod tests {
 
     #[test]
     fn a_cjk_tab_name_takes_the_room_it_is_drawn_in() {
-        assert_eq!(name_width("api"), 3. * UI_13);
+        assert_eq!(name_width("api"), 3. * UI_12);
         // Six wide characters draw as wide as twelve Latin ones.
         assert_eq!(name_width("日本語のタブ"), name_width("abcdefghijkl"));
-        assert_eq!(name_width("ship 🚀"), 7. * UI_13);
+        assert_eq!(name_width("ship 🚀"), 7. * UI_12);
         assert_eq!(name_width(&"名".repeat(100)), NAME_MAX);
     }
 }

@@ -23,7 +23,7 @@ use super::marks::{self, Shape};
 use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
-    ICON_SM, R_MD, S2, S4, S6, S8, S12, S24, Type, TypeExt, design, hairline, stroke,
+    ICON_SM, R_MD, R_PANE, S2, S4, S6, S8, S12, S24, Type, TypeExt, design, hairline, stroke,
 };
 use super::switcher::Switcher;
 use super::theme::{self, Elevation, Tokens};
@@ -133,7 +133,7 @@ impl Workspace {
         let margin = crate::platform::window::margins(window);
         Frame {
             w: self.area_width(mode, window),
-            h: window.viewport_size().height - margin.top - margin.bottom,
+            h: window.viewport_size().height - margin.top - margin.bottom - px(super::chrome::DOWN),
             left: true,
             right: true,
             top: true,
@@ -206,6 +206,11 @@ impl Workspace {
                     .opacity(shown)
                     .flex()
                     .size_full()
+                    // Round as the island is, so its corners stay round
+                    // under this fill. The same goes for every fill of the
+                    // pane's plane that can reach them, which GPUI can't
+                    // clip to a curve.
+                    .rounded(px(R_PANE))
                     .bg(t.bg_pane)
                     .children(panes)
                     .children(preview)
@@ -326,6 +331,7 @@ impl Workspace {
                 .top(px(at.y))
                 .w(px(at.w))
                 .h(px(at.h))
+                .rounded(px(R_PANE))
                 .border(stroke(1.))
                 .border_color(color)
         });
@@ -395,7 +401,13 @@ impl Workspace {
                 .absolute()
                 .inset_0()
                 .opacity(shown)
-                .child(div().absolute().inset_0().bg(t.bg_scrim))
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(R_PANE))
+                        .bg(t.bg_scrim),
+                )
                 .children(cards),
         )
     }
@@ -615,6 +627,7 @@ impl Workspace {
             .flex_none()
             .w(frame.w)
             .h_full()
+            .rounded(px(R_PANE))
             .bg(t.bg_pane)
             .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 let close = this.panes.closes.borrow().get(&id).copied();
