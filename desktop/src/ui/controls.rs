@@ -1330,8 +1330,10 @@ pub fn track_well(well: Div, t: &Tokens) -> Div {
 
 // The segmented control: its segments side by side, wrapping onto more rows
 // when they run out of room, with one thumb that glides to the chosen one.
-// Wrapped (as last laid out), the well keeps a pill's corners on each row's
-// ends rather than going round as a whole, which would cut into its rows.
+// Wrapped (as last laid out), the well is one rounded rectangle with a
+// single row's pill radius on its corners, rather than going round as a
+// whole, which would cut into its rows. Its sides between the rows, and a
+// shorter last row's end, stay straight.
 pub fn segmented(items: impl IntoIterator<Item = Stateful<Div>>, slide: &Slide, t: &Tokens) -> Div {
     let well = div().flex().flex_wrap().flex_none().min_h(px(H_SEGMENTED));
     let wrapped = wraps(slide.laid.borrow().get(&slide.key).map(Vec::as_slice));
@@ -2181,8 +2183,8 @@ mod tests {
         (el.a11y_role(), node)
     }
 
-    // A row of segments is a pill; one that wrapped keeps pill ends on each
-    // of its rows.
+    // A row of segments is a pill; one that wrapped is a rounded rectangle
+    // with a single row's pill radius on its corners.
     #[test]
     fn a_segmented_control_knows_when_it_wrapped() {
         let at = |x: f32, y: f32| Rect {

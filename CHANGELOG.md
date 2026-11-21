@@ -699,8 +699,8 @@ The first release. Everything below is new.
 - A segmented choice (theme mode, new tabs run, the library's views and agents, the new tab
   dialog's run choice) slides its lifted knob to what you pick in a short glide, the choices
   beside it staying where they are, and snaps there with reduce motion on. One with more
-  choices than fit on a line, like new tabs run with many agents, wraps onto more rows with
-  round ends on each row instead of one long oval.
+  choices than fit on a line, like new tabs run with many agents, wraps onto more rows in a
+  well with one row's round corners instead of one long oval.
 - Buttons, fields, segments, chips and badges are pills, and buttons come in four heights
   (20, 24, 28 and 32 px): 28 in dialogs, popovers and forms, 24 in the sidebar, the pane's
   header and chips, 32 on the pane's cards. Their labels are medium weight, 12 px, and 13 px

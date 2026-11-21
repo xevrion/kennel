@@ -19,6 +19,8 @@ mod spots;
 pub use find::{FIND_CONTEXT, OpenFind, ToggleFindCase, ToggleFindRegex};
 pub use hints::{Picked, ShowHints};
 pub use input::{PlainClick, link_click, link_held, plain_click};
+#[cfg(test)]
+pub use metrics::offer_for_test;
 pub use metrics::{Look, family, monospace_families, own_family, pick_family, set_family};
 pub use spots::{CLICK_WAIT, LinkContext, Target, on_own_thread};
 

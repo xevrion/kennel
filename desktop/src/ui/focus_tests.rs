@@ -435,10 +435,11 @@ fn the_font_list_opens_on_its_button_and_esc_enter_and_tab_close_it() {
 }
 
 // Pressed with the pointer, the font's button gives the keys to the pane:
-// down and up stay on its list instead of reaching the theme cards or the
-// filter's caret, and esc closes only the list.
+// down and up step through its list instead of reaching the theme cards or
+// the filter's caret, stopping at its ends, and esc closes only the list.
 #[test]
 fn the_font_list_pressed_by_the_pointer_keeps_the_arrows() {
+    crate::terminal::offer_for_test(&["Test Mono", "Test Code"]);
     let mut h = Headless::new();
     h.steps("settings");
     assert_eq!(h.focused(), "field:filter");
@@ -448,16 +449,37 @@ fn the_font_list_pressed_by_the_pointer_keeps_the_arrows() {
     assert_eq!(font_list(&mut h), Some(0));
     assert_ne!(h.focused(), "field:filter");
     h.press("down");
+    assert_eq!(font_list(&mut h), Some(1));
+    h.press("down");
+    h.press("down");
+    assert_eq!(font_list(&mut h), Some(2));
     h.press("up");
+    assert_eq!(font_list(&mut h), Some(1));
     let cards = h.read(|this, _, _| match &this.overlay {
         Some(Overlay::Settings(page)) => page.cursor,
         _ => Some("closed"),
     });
     assert_eq!(cards, None);
-    assert_eq!(font_list(&mut h), Some(0));
     h.press("escape");
     assert_eq!(font_list(&mut h), None);
     assert!(is_open(&mut h));
+}
+
+// Space on a list the pointer opened uses the lit line, as enter does.
+#[test]
+fn space_uses_the_lit_font_on_a_list_the_pointer_opened() {
+    crate::terminal::offer_for_test(&["Test Mono", "Test Code"]);
+    let mut h = Headless::new();
+    h.steps("settings");
+    h.window
+        .update(|this, window, cx| this.press_popup(0, window, cx));
+    h.window.draw();
+    h.press("down");
+    h.press("space");
+    assert_eq!(font_list(&mut h), None);
+    assert!(is_open(&mut h));
+    let family = h.read(|this, _, _| this.prefs.font_family.clone());
+    assert_eq!(family, "Test Mono");
 }
 
 // A filter that leaves the font's row out takes its open list with it, so

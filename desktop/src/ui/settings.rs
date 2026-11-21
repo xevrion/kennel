@@ -1003,7 +1003,9 @@ impl<'a> Page<'a> {
 // One row of a settings card: the raised plane and the card's edge on its
 // sides, 12 px in so a row's own line above it is inset on both sides; the
 // first row carries the card's top and the last its foot, with the raised
-// plane's drops under it, as a whole card would cast them. A list's rows
+// plane's drops under it. Those drops are pulled in by their blur, so they
+// show only below the foot: cast from the last row alone at full size they
+// would halo its sides and the row above, which no other row has. A list's rows
 // are 4 px in, with 4 px over the first and under the last, so a lit row's
 // fill sits inside the card's corners.
 fn card_part(held: Held, last: bool, t: &Tokens) -> AnyElement {
@@ -1012,6 +1014,10 @@ fn card_part(held: Held, last: bool, t: &Tokens) -> AnyElement {
         .shadow(Elevation::Raised)
         .into_iter()
         .filter(|s| !s.inset && s.blur_radius > px(0.))
+        .map(|s| BoxShadow {
+            spread_radius: s.spread_radius - s.blur_radius,
+            ..s
+        })
         .collect();
     div()
         .flex_none()
@@ -1762,6 +1768,16 @@ impl Workspace {
                                 _ => 0,
                             };
                             if step != 0 && this.popup_step(step, cx) {
+                                return cx.stop_propagation();
+                            }
+                            // Space uses the lit line, as enter does. Only
+                            // while the pane itself has the keys (the list
+                            // opened by the pointer): on the button, space is
+                            // its keyboard click, which does the same.
+                            if key == "space"
+                                && this.settings_pane_focused(window)
+                                && this.popup_enter(cx)
+                            {
                                 return cx.stop_propagation();
                             }
                             if this.key_list_key(key, cx) {
@@ -2890,6 +2906,11 @@ impl Workspace {
         // components' own monospace text.
         theme::push_mono(cx);
         cx.refresh_windows();
+    }
+
+    // Whether the keys are on the pane itself rather than a control in it.
+    fn settings_pane_focused(&self, window: &Window) -> bool {
+        matches!(&self.overlay, Some(Overlay::Settings(page)) if page.gallery.is_focused(window))
     }
 
     // Enter while the list is open, and whether it was.

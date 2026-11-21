@@ -1022,8 +1022,9 @@ commit once it lands and is tried on a real screen.
       `text_secondary` and lifts to primary under the pointer and where you
       are; section titles are 13 px medium in `text_secondary`, inset 12 in
       line with the words on the cards, the first level with the nav's
-      title. A card's last row casts the raised stack's drops
-      (`settings::card_part`); the list of keys is a list card
+      title. A card's last row casts the raised stack's drops, pulled in
+      by their blur so they show only under the card's foot, not beside
+      its last row (`settings::card_part`); the list of keys is a list card
       (`Page::list_row`, rows 4 px in with 4 px corners) and a key being
       recorded shows an accent badge. Agents, saved prompts, sets and
       accounts are `settings::item_row`s, name over a detail line (sans,
@@ -1033,11 +1034,13 @@ commit once it lands and is tried on a real screen.
       is a pop-up button (`controls::popup_button`, `popup_list`,
       `popup_line`; `W_POPUP` 200, `H_POPUP_LIST` 320) whose list opens on
       the press, with a press catcher over the sheet while it is open, and
-      a wrapped segmented control keeps pill ends on each row. Demo steps:
+      a wrapped segmented control is one rounded rectangle with a row's
+      pill radius on its corners. Demo steps:
       `font-list`, `font-list=down|up|enter|esc`. Look at, in kennel's
       theme, kennel black, nord and a light theme: `settings` (the nav's
       icons at 14 px against the 16 px header icon; the card shadows on
-      kennel black and on a white light theme; whether the quieter section
+      kennel black and on a white light theme, and whether the pulled-in
+      foot shadow is still enough to lift the card; whether the quieter section
       titles still read as titles), `settings-at=keys` with
       `key-list,key-list=enter` (the list card and the badge),
       `settings-at=agents` and `settings-at=accounts` (two-line rows with
