@@ -2055,6 +2055,24 @@ pub fn chip_sm(
     .hover(move |s| s.bg(hover))
 }
 
+// A raised pill a surface lays out itself, like the workspace button in
+// the sidebar's foot: the raised plane, its shadow joined to the keyboard's
+// ring, and the hover a secondary button has.
+pub fn raised_pill(
+    id: impl Into<ElementId>,
+    role: Role,
+    label: impl Into<SharedString>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let hover = t.raised.blend(t.hover);
+    let (shadow, with_keys) = raised_shadow(t);
+    keyable(div().id(id), role, label, move |s| s.shadow(with_keys))
+        .rounded_full()
+        .bg(t.raised)
+        .shadow(shadow)
+        .hover(move |s| s.bg(hover))
+}
+
 // A raised control's shadow, and the same with the keyboard's ring.
 fn raised_shadow(t: &Tokens) -> (Vec<BoxShadow>, Vec<BoxShadow>) {
     let shadow = t.shadow(Elevation::Raised);

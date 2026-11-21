@@ -839,9 +839,8 @@ The first release. Everything below is new.
   palette's rows, the mouse's lines read like the keys' lines, and the path to keys.json is in
   mono.
 - The saved prompt and watch dialogs set their explanation under the title like every other
-  dialog, and "Stop
-  watching" keeps to the left, apart from "Cancel" and "Save". The text a watch waits for is
-  typed in the interface font. In Settings › Agents a saved prompt's edit and delete buttons
+  dialog, and "Stop watching" keeps to the left, apart from "Cancel" and "Save". The text a
+  watch waits for is typed in the interface font. In Settings › Agents a saved prompt's edit and delete buttons
   sit side by side at the end of its line, and "No saved prompts" has a line of its own.
 - The window dims the same behind every dialog, palette and sheet, behind the sidebar when it
   opens over a narrow window and behind quick look: more in dark themes, less in light ones.
@@ -863,8 +862,8 @@ The first release. Everything below is new.
   preview's size, a saved project's tab count and the settings' size readouts among them.
   Keycaps and badges are in it too; mono is kept for paths, branches, ids, commands, code
   with its line numbers, and a tab row's second line apart from its memory figure and timer.
-  A saved prompt, and the lines of a
-  session shown in the picker and the library, read in the interface font.
+  A saved prompt, and the lines of a session shown in the picker and the library, read in the
+  interface font.
 - Icons are drawn with thinner lines, 1.5 px on their 24 px grid instead of 2, so they sit
   beside 12 px text as the system's own symbols do.
 - A tab's row in the sidebar is one line, 32 px tall, with how long it has waited or worked and
@@ -877,8 +876,8 @@ The first release. Everything below is new.
   stays an arrow over rows and a press no longer darkens them; on the sidebar a row under the
   pointer shows its buttons, and brightens its second line, instead of filling. The jump field
   in the sidebar's foot is a pill drawn like the field it opens and names its key in its
-  tooltip, and the line between the sidebar and the
-  panes shows only under the pointer, and in the accent while you drag it. In Tokyo Night Day,
+  tooltip, and the line between the sidebar and the panes shows only under the pointer, and in
+  the accent while you drag it. In Tokyo Night Day,
   Everforest Light and Solarized Light the text is a little darker, so the open tab's name
   reads on its row.
 - The welcome is there in one frame instead of rising in three steps, and its recent sessions
