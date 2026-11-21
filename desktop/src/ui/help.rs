@@ -6,11 +6,11 @@ use gpui_kit::*;
 use kennel::paths::tilde;
 
 use super::controls::{
-    chord, empty_state, filter_field, hint, keycap, lift, quoted, section_label, sheet_header,
+    chord, empty_state, filter_field, keycap, lift, quoted, section_label, sheet_header,
     sheet_header_noted,
 };
 use super::style::px;
-use super::style::{H_MENU_ITEM, INSET_X, R_SM, S2, S4, S6, S12, S16, S32, Type, TypeExt};
+use super::style::{H_LIST_ROW, INSET_X, R_SM, S2, S4, S6, S12, S16, S32, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::toasts;
 use super::workspace::Workspace;
@@ -22,6 +22,9 @@ const ICON_KEYS: &str = "icons/keyboard.svg";
 
 // What a line shows, muted, for a key keys.json took away.
 const NO_KEY: &str = "No key";
+
+// After the title, where there is room for it.
+const NOTE: &str = "Everything kennel does from the keyboard";
 
 // A line's keys, by the ids in keys.rs, so a key changed in keys.json shows
 // here too.
@@ -557,8 +560,8 @@ fn console_tip(system: platform::System) -> Option<&'static str> {
 
 // Below this window width the two columns stack and the sheet scrolls.
 const TWO_COLUMNS: f32 = 760.;
-// A line is a menu item's height, so a key sheet line and a menu line match.
-const ROW: f32 = H_MENU_ITEM;
+// A line is a palette row's height, so the sheet reads like the other lists.
+const ROW: f32 = H_LIST_ROW;
 // The share of a line its keys may take before they wrap.
 const KEYS_MAX: f32 = 0.6;
 // The fade over the bottom of the sheet, hinting at more below when the
@@ -665,33 +668,18 @@ impl Workspace {
         let field = filter_field(&filter, "Filter keys", focused, &t)
             .flex_none()
             .w(px(FILTER_WIDTH));
-        // One meaning per key: esc clears a filter before it closes, and
-        // enter shows only while there is a line for it to run. Hidden, it
-        // keeps its width, so the field never shifts under your typing.
-        let esc = if query.is_empty() { "Close" } else { "Clear" };
         // The sheet's own padding is S12; the header reaches past it to the
-        // sheet's edges so it starts where every other sheet's does.
-        // Beside the filter in a narrow window the note would only show cut
-        // off; the title says enough there.
+        // sheet's edges so it starts where every other sheet's does. enter
+        // and esc mean what they do in every palette (enter runs the line
+        // you are on, esc clears the filter, then closes), so the header
+        // spells out neither. Beside the filter in a narrow window the note
+        // would only show cut off; the title says enough there.
         let header = if wide {
-            sheet_header_noted(
-                ICON_KEYS,
-                "All keys",
-                "Everything kennel does from the keyboard",
-                &t,
-            )
+            sheet_header_noted(ICON_KEYS, "All keys", NOTE, &t)
         } else {
             sheet_header(ICON_KEYS, "All keys", &t).child(div().flex_1())
         };
-        let title = header.mx(px(-S12)).pr(px(S16)).child(field).child(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(S16))
-                .child(hint("enter", "Run", &t).when(selected.is_none(), |el| el.opacity(0.)))
-                .child(hint("esc", esc, &t)),
-        );
+        let title = header.mx(px(-S12)).pr(px(S16)).child(field);
         let groups: Vec<Option<Div>> = GROUPS
             .iter()
             .enumerate()
@@ -933,7 +921,12 @@ impl Workspace {
             .typ(Type::Small)
             .text_color(t.text_muted)
             .child("Keys are yours to change, in Settings › Keys or in")
-            .child(div().text_color(t.text_secondary).child(file))
+            .child(
+                div()
+                    .typ(Type::Mono)
+                    .text_color(t.text_secondary)
+                    .child(file),
+            )
     }
 
     // Reads keys.json again if it changed, and says what it did: which
@@ -1010,21 +1003,23 @@ fn column(wide: bool) -> Div {
     }
 }
 
+// What the mouse does, a line each like the keys' lines, in their words'
+// tone. They wrap where the column is narrow, and the line grows with them.
 fn mouse_lines(lines: Vec<String>, t: &Tokens) -> Div {
     div()
         .flex()
         .flex_col()
         .child(section_label("Mouse", t))
-        .child(
+        .children(lines.into_iter().map(|line| {
             div()
                 .flex()
-                .flex_col()
-                .gap(px(S2))
+                .items_center()
+                .min_h(px(ROW))
                 .px(px(INSET_X))
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .children(lines),
-        )
+                .typ(Type::Body)
+                .text_color(t.text_secondary)
+                .child(line)
+        }))
 }
 
 // The filter's words, lowercase. A plus between keys reads as a space, so

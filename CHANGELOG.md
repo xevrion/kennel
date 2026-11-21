@@ -769,6 +769,9 @@ The first release. Everything below is new.
   under it says in words how to go to the tab ("Click or press enter to go to it", with the
   peek key for the next while you hold it), with no keycaps and no line above it. A tab with
   no screen to show says so on the same color.
+- All keys no longer spells out `enter` and `esc` in its header, its lines are 28 px like a
+  palette's rows, the mouse's lines read like the keys' lines, and the path to keys.json is in
+  mono.
 - The window dims the same behind every dialog, palette and sheet, behind the sidebar when it
   opens over a narrow window and behind quick look: more in dark themes, less in light ones.
   Menus, popovers, dialogs, the palettes, tooltips, toasts and a dragged tab have no drawn
