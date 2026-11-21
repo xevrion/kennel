@@ -869,6 +869,12 @@ commit once it lands and is tried on a real screen.
       Judge the island's edge in kennel black, where chrome and pane are
       only a step apart, and whether the floating sidebar over a narrow
       window should also sit on the chrome instead of over the island.
+      The pane header's name is 12 px medium, its path and memory in the
+      sans at 12 (their room estimated at `UI_12` a character), and its
+      buttons 2 px apart: check that a long path shortens before it
+      reaches the status, and that the faces' spacing reads as one group
+      once the controls package's square 24 px icon buttons land (the
+      header's `BUTTON` still counts a 28 px hit area).
 - [ ] Check the UI revamp on the real screen: motion feel on a real GPU,
       the real esc key in dialogs, toast hover, theme switching while a busy
       tab redraws.

@@ -774,6 +774,8 @@ The first release. Everything below is new.
   and the one between the sidebar and the pane are gone: the gap between them is where you
   drag to resize the sidebar, and shows a line only under the pointer. The gap above the
   island moves the window, as the headers do.
+- The pane's header sets the tab's name at 12 px in medium weight and its path and memory in
+  the interface's own type instead of monospace, and its buttons sit closer together.
 - Where the desktop leaves the window's frame to kennel, as GNOME on Wayland does, kennel
   draws one: a short, soft shadow and a one-pixel edge, with every edge and corner resizing the window
   and none while it is maximized or tiled. Its window buttons are round, follow the desktop's
