@@ -24,22 +24,22 @@ use kennel::share::{self, History, Project};
 use kennel::text::{age, days_from_civil};
 
 use super::controls::{
-    Kind, Named, Slide, Tone, action_tooltip, badge, badge_button, chip_sm, divider, empty_state,
-    ghost_sm, icon, key_button, lift, quiet_action, quoted, ringed, segment, segmented, start,
-    tooltip, tooltip_delay,
+    Kind, Named, Size, Slide, Tone, action_tooltip, badge, badge_button, chip_sm, divider,
+    empty_state, ghost_sm, icon, key_button, lift, quiet_action, quoted, ringed, segment,
+    segmented, start, tooltip, tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::fx::SlideKey;
 use super::marks::{self, FOLDER_GONE, SessionTag, Shape};
 use super::overlay::{
-    LIST_PAD, MARK, MARK_GAP, emphasized, modal_width, palette_footer, search_row, sheet_height,
-    word_marks,
+    LIST_PAD, MARK, MARK_GAP, busy_line, emphasized, loading_state, modal_width, palette_footer,
+    search_row, sheet_height, word_marks,
 };
 use super::picker;
 use super::style::px;
 use super::style::{
-    BUSY_DELAY, H_DAY_BAR, H_HIT_ROW, H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8,
-    S10, S12, S16, S24, Type, W_DAY_BAR, W_SHEET,
+    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_DAY_BAR, H_HIT_ROW, H_LIST_ROW, ICON_SM, INSET_X, R_BAR,
+    R_SM, S2, S4, S6, S8, S12, S16, S24, Type, W_DAY_BAR, W_SHEET,
 };
 use super::style::{TypeExt, small_width, text_width};
 use super::theme::{self, MONO_11, MONO_12, Tokens, UI_12};
@@ -1950,56 +1950,19 @@ impl Workspace {
         };
         let query = query.trim();
         if self.sessions.is_none() {
-            return div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .child(marks::spinner(t.text_muted).size(px(ICON_LG)))
-                .child(
-                    div()
-                        .mt(px(S8))
-                        .typ(Type::Body)
-                        .text_color(t.text_primary)
-                        .child("Looking for sessions…"),
-                )
-                .child(
-                    div()
-                        .mt(px(S2))
-                        .typ(Type::Small)
-                        .text_color(t.text_muted)
-                        .child("Claude and Codex keep them on this machine"),
-                )
+            return loading_state(picker::LOOKING, Some(picker::LOOKING_LINE), t)
                 .into_any_element();
         }
         if let Some(reading) = library.reading_file() {
-            return div()
-                .flex()
-                .items_center()
-                .gap(px(S8))
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .child(marks::spinner(t.text_muted))
-                .child(reading)
-                .into_any_element();
+            return busy_line(reading, true, t).into_any_element();
         }
         let inside_icon = IconName::FileText.path();
         let narrowed = library.folder.is_some() || library.agent.is_some();
         if library.view == View::Usage && !library.inside {
             let days = library.usage.days;
             if library.usage.history.is_none() {
-                return div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .child(marks::spinner(t.text_muted).size(px(ICON_LG)))
-                    .child(
-                        div()
-                            .mt(px(S8))
-                            .typ(Type::Body)
-                            .text_color(t.text_primary)
-                            .child(format!("Reading the last {days} days of token counts…")),
-                    )
-                    .into_any_element();
+                let title = format!("Reading the last {days} days of token counts…");
+                return loading_state(title, None, t).into_any_element();
             }
             if query.is_empty() && !narrowed {
                 return empty_state(
@@ -2223,8 +2186,12 @@ impl Workspace {
         let Some(Overlay::Library(library)) = &mut self.overlay else {
             return Empty.into_any_element();
         };
-        if let Some(Line::More { folder, count, .. }) = library.lines.get(library.selected) {
-            return more_detail(folder, *count, &self.kennel.home, width, t).into_any_element();
+        let at = library.selected;
+        if let Some(Line::More { folder, count, .. }) = library.lines.get(at) {
+            let all = key_button("library-more", "Show all", "enter", Kind::Primary, t)
+                .on_click(cx.listener(move |this, _, _, cx| this.library_more(at, cx)));
+            return more_detail(folder, *count, &self.kennel.home, width, all, t)
+                .into_any_element();
         }
         let Some(s) = library.selected_session().and_then(|i| list.get(i)) else {
             return div().w(width).into_any_element();
@@ -2303,7 +2270,7 @@ impl Workspace {
         // Fork, continue elsewhere, copy answer, copy id and copy path,
         // quieter than opening it. A fork and a new tab need the folder too.
         let fork = s.provider == Provider::Claude && !gone;
-        let mut more = self.session_buttons(fork, "library", t, cx);
+        let mut more = self.session_buttons(fork, "library", Size::Md, t, cx);
         if !gone && s.provider != Provider::Shell {
             more.insert(usize::from(fork), self.hand_off_button(t, cx));
         }
@@ -2322,7 +2289,9 @@ impl Workspace {
             .flex_wrap()
             .items_center()
             .gap(px(S4))
-            .ml(px(-S10))
+            // Their faces hang past the column, so the first one's words
+            // line up with the title's.
+            .ml(px(-Size::Md.ladder().pad))
             .children(more);
         let chain = self.chain_links(s, list, t, cx);
         let known = self.shelf.get(s).cloned();
@@ -2336,15 +2305,8 @@ impl Workspace {
                 .into_any_element(),
             ],
             Some(Known::Big) | None => vec![
-                div()
+                busy_line("Reading the transcript…", true, t)
                     .mt(px(S24))
-                    .flex()
-                    .items_center()
-                    .gap(px(S8))
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child(marks::spinner(t.text_muted))
-                    .child("Reading the transcript…")
                     .into_any_element(),
             ],
         };
@@ -2624,7 +2586,8 @@ impl Workspace {
     // spaces); library-days, library-folder and library-inside flip what
     // their keys flip; library-usage goes to the usage view, and
     // library-usage=14 to its last 14 days; library-agent=claude, codex or all picks the agent;
-    // library-down=N moves the selection; library-open is enter and
+    // library-down=N moves the selection, and library-more puts it on the
+    // first project's "N more" line; library-open is enter and
     // library-esc is esc. pick-up offers what was worked on in the last
     // three days, whatever the settings and the day; pick-up-all and
     // pick-up-pick answer it as enter and p do; pick-up-key=e presses e.
@@ -2660,6 +2623,16 @@ impl Workspace {
             "library-down" => {
                 if let Some(Overlay::Library(library)) = &mut self.overlay {
                     library.step(arg.parse().unwrap_or(1));
+                }
+            }
+            "library-more" => {
+                if let Some(Overlay::Library(library)) = &mut self.overlay
+                    && let Some(at) =
+                        (library.lines.iter()).position(|line| matches!(line, Line::More { .. }))
+                {
+                    library.keep = None;
+                    library.chosen = true;
+                    library.select(at);
                 }
             }
             "library-open" => {
@@ -2760,8 +2733,16 @@ fn more_row(count: usize, name: &str, selected: bool, t: &Tokens) -> Div {
 }
 
 // The detail pane while a project's "more" line is selected: what enter
-// does there, in place of a session's details.
-fn more_detail(folder: &Path, count: usize, home: &Path, width: Pixels, t: &Tokens) -> Div {
+// does there, in place of a session's details, and `all`, the button that
+// does it, where a session's "Open" would be.
+fn more_detail(
+    folder: &Path,
+    count: usize,
+    home: &Path,
+    width: Pixels,
+    all: Stateful<Div>,
+    t: &Tokens,
+) -> Div {
     let older = match count {
         1 => "1 older session".to_string(),
         n => format!("{n} older sessions"),
@@ -2793,7 +2774,15 @@ fn more_detail(folder: &Path, count: usize, home: &Path, width: Pixels, t: &Toke
                     t,
                 )),
         )
-        .child(note(&format!("{older} here. enter lists every one"), t).mt(px(S16)))
+        .child(
+            div()
+                .mt(px(S16))
+                .flex()
+                .items_center()
+                .gap(px(S12))
+                .child(all)
+                .child(note(&format!("{older} in this project"), t)),
+        )
 }
 
 // A group's heading: a folder's name with its path, or a day, and how many
@@ -2834,7 +2823,6 @@ fn heading(title: &str, path: Option<&str>, count: usize, list_width: Pixels, t:
             div()
                 .flex_none()
                 .typ(Type::Caption)
-                .font_weight(FontWeight::NORMAL)
                 .text_color(t.text_muted)
                 .child(count),
         )
@@ -2860,6 +2848,8 @@ fn spent_heading(title: &str, path: Option<&str>, share: f64, days: &[f64], t: &
                 .flex_none()
                 .w(px(W_DAY_BAR))
                 .h(px(H_DAY_BAR))
+                .rounded(px(R_BAR))
+                .overflow_hidden()
                 .bg(t.divider)
                 .child(
                     div()
@@ -2934,14 +2924,12 @@ fn usage_strip(usage: &Usage, slide: &Slide, t: &Tokens, cx: &mut Context<Worksp
         .iter()
         .flat_map(|h| h.unread.iter())
         .map(|skipped| note(&skipped.message(), t));
-    div()
+    let strip = div()
         .flex()
         .flex_col()
         .gap(px(S4))
         .px(px(LIST_PAD + INSET_X))
         .py(px(S8))
-        .border_b_1()
-        .border_color(t.divider)
         .child(
             div()
                 .flex()
@@ -2958,7 +2946,8 @@ fn usage_strip(usage: &Usage, slide: &Slide, t: &Tokens, cx: &mut Context<Worksp
                         .child(spend::ESTIMATED),
                 ),
         )
-        .children(unread)
+        .children(unread);
+    div().flex_none().child(strip).child(divider(false, t))
 }
 
 // A label over one part of the detail pane, with a count when it has one.
@@ -2969,15 +2958,15 @@ fn section(title: &'static str, count: Option<usize>, t: &Tokens) -> Div {
         .flex()
         .items_baseline()
         .gap(px(S6))
-        .typ(Type::Label)
+        .typ(Type::Small)
+        .font_weight(FontWeight::MEDIUM)
         .text_color(t.text_muted)
         .child(title)
-        .children(count.filter(|n| *n > 0).map(|n| {
-            div()
-                .typ(Type::Caption)
-                .font_weight(FontWeight::NORMAL)
-                .child(n.to_string())
-        }))
+        .children(
+            count
+                .filter(|n| *n > 0)
+                .map(|n| div().typ(Type::Caption).child(n.to_string())),
+        )
 }
 
 fn note(text: &str, t: &Tokens) -> Div {
@@ -2994,7 +2983,7 @@ fn counted(what: &str, times: usize, t: &Tokens) -> Div {
         .flex()
         .items_center()
         .gap(px(S8))
-        .h(px(22.))
+        .h(px(H_CTRL_SM))
         .child(
             div()
                 .flex_1()
@@ -3085,7 +3074,7 @@ impl Row<'_> {
             .items_center()
             .gap(px(MARK_GAP))
             .w_full()
-            .h(px(20.))
+            .h(px(H_BADGE))
             .child(
                 div()
                     .flex()

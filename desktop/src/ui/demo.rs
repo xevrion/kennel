@@ -116,6 +116,13 @@ impl Workspace {
                 self.demo_race(name, window, cx)
             }
             "picker" => self.open_picker(window, cx),
+            // picker-down=N moves the picker's highlight N rows, as the
+            // arrow keys do, so the preview shows another session.
+            "picker-down" => {
+                if let Some(Overlay::Picker(picker)) = &mut self.overlay {
+                    picker.step(arg.parse().unwrap_or(1));
+                }
+            }
             // The session library as its key opens it, to see a sheet's
             // width and the scrim behind it.
             "library" => self.open_library(&crate::actions::OpenLibrary, window, cx),

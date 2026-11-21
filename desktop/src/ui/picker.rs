@@ -29,13 +29,12 @@ use super::controls::{
 use super::filters::{FileLookup, Owner, TITLES};
 use super::marks::{self, SessionTag, Shape};
 use super::overlay::{
-    LIST_PAD, MARK, MARK_GAP, ROW_X, emphasized, palette_empty, palette_footer, palette_list,
-    picker_width, search_row, word_marks,
+    LIST_PAD, MARK, MARK_GAP, ROW_X, busy_line, emphasized, loading_state, palette_empty,
+    palette_footer, palette_list, picker_width, search_row, word_marks,
 };
 use super::style::px;
 use super::style::{
-    BUSY_DELAY, H_BUTTON_MD, H_HIT_ROW, H_LIST_ROW, ICON_LG, INSET_X, R_SM, S2, S4, S8, Type,
-    TypeExt,
+    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_HIT_ROW, H_LIST_ROW, INSET_X, R_SM, S2, S4, S8, Type, TypeExt,
 };
 use super::theme::{self, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -55,7 +54,7 @@ const MAX_HIT_ROWS: usize = 6;
 // and the last four messages, a line each.
 const PREVIEW_LINES: usize = 1 + facts::LAST;
 const PREVIEW_LINE: f32 = 18.;
-const PREVIEW: f32 = H_BUTTON_MD
+const PREVIEW: f32 = H_CTRL_SM
     + S4
     + PREVIEW_LINES as f32 * PREVIEW_LINE
     + (PREVIEW_LINES - 1) as f32 * S2
@@ -75,6 +74,10 @@ const DEBOUNCE: Duration = Duration::from_millis(120);
 const PER_TAB: usize = 3;
 const IN_TABS: usize = 30;
 const INSIDE: &str = "Search what was said and what your tabs printed";
+// What the picker and the library say before the first scan has listed
+// anything.
+pub(super) const LOOKING: &str = "Looking for sessions…";
+pub(super) const LOOKING_LINE: &str = "Claude and Codex keep them on this machine";
 
 // One row of the picker. The headings only show when there are closed tabs
 // to list, and the selection steps over them.
@@ -1023,13 +1026,14 @@ impl Workspace {
         }))
     }
 
-    // Fork, copy answer, copy id and copy path, as buttons for the mouse,
-    // each with its key in its tooltip. Fork only when `fork`: claude is the one agent
-    // kennel forks.
+    // Fork, copy answer, copy id and copy path, as quiet buttons for the
+    // mouse at `size`, each with its key in its tooltip. Fork only when
+    // `fork`: claude is the one agent kennel forks.
     pub(super) fn session_buttons(
         &self,
         fork: bool,
         prefix: &'static str,
+        size: Size,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Vec<AnyElement> {
@@ -1038,7 +1042,7 @@ impl Workspace {
                 SharedString::from(format!("{prefix}-{id}")),
                 label,
                 Kind::Ghost,
-                Size::Md,
+                size,
                 t,
             )
             .tooltip(action_tooltip(tip, key))
@@ -1171,7 +1175,10 @@ impl Workspace {
             }
         };
         let buttons = session
-            .map(|s| self.session_buttons(s.provider == Provider::Claude, "picker", t, cx))
+            .map(|s| {
+                let fork = s.provider == Provider::Claude;
+                self.session_buttons(fork, "picker", Size::Sm, t, cx)
+            })
             .unwrap_or_default();
         div()
             .flex_none()
@@ -1190,12 +1197,16 @@ impl Workspace {
                             .flex()
                             .flex_none()
                             .items_center()
-                            .gap(px(S4))
-                            .h(px(H_BUTTON_MD))
+                            .gap(px(S2))
+                            .h(px(H_CTRL_SM))
+                            // The quiet buttons' faces hang past the column,
+                            // so the last one's words end where the ages do.
+                            .mr(px(-Size::Sm.ladder().pad))
                             .child(
                                 div()
                                     .flex_1()
-                                    .typ(Type::Label)
+                                    .typ(Type::Small)
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(t.text_muted)
                                     .child("Where it stopped"),
                             )
@@ -1264,17 +1275,7 @@ impl Workspace {
             _ => End::All,
         };
         let query = query.trim();
-        let busy = |what: String, spins: bool| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(S8))
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .when(spins, |el| el.child(marks::spinner(t.text_muted)))
-                .child(what)
-                .into_any_element()
-        };
+        let busy = |what: String, spins: bool| busy_line(what, spins, t).into_any_element();
         // Only gpui-kit's bundled icons load, so a page of text stands for
         // what was said.
         let inside_icon = IconName::FileText.path();
@@ -1289,28 +1290,7 @@ impl Workspace {
         {
             busy(reading, true)
         } else if self.sessions.is_none() {
-            // The empty state's look, with the spinner in the icon's place.
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .text_center()
-                .child(marks::spinner(t.text_muted).size(px(ICON_LG)))
-                .child(
-                    div()
-                        .mt(px(S8))
-                        .typ(Type::Body)
-                        .text_color(t.text_primary)
-                        .child("Looking for sessions…"),
-                )
-                .child(
-                    div()
-                        .mt(px(S2))
-                        .typ(Type::Small)
-                        .text_color(t.text_muted)
-                        .child("Claude and Codex keep them on this machine"),
-                )
-                .into_any_element()
+            loading_state(LOOKING, Some(LOOKING_LINE), t).into_any_element()
         } else if inside && said.trim().is_empty() {
             let line = "Type a word from a conversation or from what a tab printed";
             empty_state(inside_icon, "Search inside every session", line, t).into_any_element()
@@ -1619,7 +1599,7 @@ impl Row<'_> {
             .items_center()
             .gap(px(MARK_GAP))
             .w_full()
-            .h(px(20.))
+            .h(px(H_BADGE))
             .child(
                 div()
                     .flex()
