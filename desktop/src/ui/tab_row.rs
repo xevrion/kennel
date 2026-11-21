@@ -26,10 +26,10 @@ use super::sidebar::{
 };
 use super::style::px;
 use super::style::{
-    H_TAB_ROW, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type, TypeExt, stroke,
-    text_width,
+    H_TAB_ROW, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, S20, Type, TypeExt,
+    small_width, stroke, text_width,
 };
-use super::theme::{self, Elevation, MONO_11, MONO_12, Tokens, UI_12, UI_13};
+use super::theme::{self, Elevation, MONO_12, Tokens, UI_12, UI_13};
 use super::watch::{WATCH_MARK, watch_mark};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
@@ -391,10 +391,11 @@ impl Workspace {
             .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
             .filter(|_| !runaway.as_ref().is_some_and(|(.., memory)| *memory))
             .map(procs::size);
-        // Everything on the second line is the path's size, so it all sits
-        // on one baseline.
+        // The marks on the second line are the path's mono; the memory
+        // figure and the timer are figures in the sans (Caption), centered
+        // on the path's line.
         let room_of = |m: &String| px(MONO_12) * m.chars().count() as f32 + px(S8);
-        let memory_room = memory.as_ref().map_or(px(0.), room_of);
+        let memory_room = memory.as_ref().map_or(px(0.), |m| px(small_width(m) + S8));
         // A port its dev server listens on (ports.rs) comes first, since it
         // says what the tab is, like the path.
         let port = self.port_mark(tab, cx);
@@ -671,7 +672,9 @@ impl Workspace {
                             .children(note),
                     )
                     .children(port.map(|(_, mark)| mark.ml(px(S8))))
-                    .children(memory.map(|m| div().flex_none().ml(px(S8)).child(m)))
+                    .children(
+                        memory.map(|m| div().flex_none().ml(px(S8)).typ(Type::Caption).child(m)),
+                    )
                     .children(changes)
                     .children(runaway)
                     .children(prompt.map(|m| div().flex_none().ml(px(S8)).child(m)))
@@ -1033,7 +1036,7 @@ fn folder_name_room(
     summary: bool,
     race: Option<&str>,
 ) -> f32 {
-    let badge = MONO_11 * count.len() as f32 + 2. * S6;
+    let badge = small_width(count) + 2. * S6;
     let summary = if summary { marks::GLYPH + S8 } else { 0. };
     let race = race.map_or(0., |tally| text_width(tally, UI_12) + S8);
     sidebar

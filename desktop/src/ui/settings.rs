@@ -2626,7 +2626,8 @@ impl Workspace {
                     .w(px(READOUT))
                     .flex()
                     .justify_center()
-                    .typ(Type::Mono)
+                    .typ(Type::Body)
+                    .tabular_nums()
                     .text_color(t.text_primary)
                     .child(value),
             )

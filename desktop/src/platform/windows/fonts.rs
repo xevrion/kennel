@@ -16,7 +16,7 @@ pub const EMOJI_FAMILY: &str = "Segoe UI Emoji";
 pub const BUNDLED: &[&[u8]] = &[];
 
 // The interface in the font Windows draws its own windows in (Segoe UI),
-// with Segoe UI by name in case the system's answer has no weights.
+// as gpui names it: the system's message font, with its own weights.
 pub fn ui_families() -> Vec<&'static str> {
-    vec![crate::platform::SYSTEM_UI, "Segoe UI"]
+    vec![crate::platform::SYSTEM_UI]
 }

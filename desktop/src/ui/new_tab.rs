@@ -717,7 +717,7 @@ impl NewTab {
 
     // Floats under the field, so the dialog keeps its height whatever it
     // lists. The rows are mono like the field; `used` says what each
-    // folder already holds.
+    // folder already holds, a count in the sans.
     fn render_list(
         &self,
         listed: &Listed,
@@ -907,7 +907,7 @@ fn list_row(row: Row, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> 
         .children(used.map(|used| {
             div()
                 .flex_none()
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(t.text_muted)
                 .child(used)
         }))

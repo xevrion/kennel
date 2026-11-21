@@ -308,7 +308,7 @@ impl Mini {
         let share = row.share.as_ref().map(|(text, braked)| {
             div()
                 .flex_none()
-                .typ(Type::MonoSmall)
+                .typ(Type::Caption)
                 .text_color(if *braked { t.warn_text } else { t.text_muted })
                 .child(text.clone())
         });

@@ -853,9 +853,13 @@ commit once it lands and is tried on a real screen.
       kennel's own Lucide copies are 1.5 too. Look at: SF Pro at 12 on a
       Mac at 1x and 2x, Segoe UI on Windows, GNOME and KDE; whether the
       1.5 strokes are too faint at 12 px on a 1x screen; that tabular
-      figures hold the awake count and the palette tallies still. Left to
-      the packages that own them: the tab row's second line still mono
-      (ui-wp3), icon sizes per button size (ui-wp2), and the width
+      figures hold the awake count and the palette tallies still. Badges,
+      counts and the 11 px figures are sized before layout by
+      `style::small_width` (capitals, M and W, and figures counted at what
+      SF Pro Medium draws, so they never cut late); check it holds for
+      Segoe UI and the Linux sans. Left to the packages that own them: the
+      tab row's second line still mono apart from its memory figure and
+      timer (ui-wp3), icon sizes per button size (ui-wp2), and the width
       estimates in tab_row.rs and pane.rs still at UI_13 for names now
       12 px (they cut a little early, never late).
 - [ ] Check the UI revamp on the real screen: motion feel on a real GPU,

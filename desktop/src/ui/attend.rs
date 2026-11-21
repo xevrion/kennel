@@ -5,8 +5,8 @@ use kennel::term::Activity;
 
 use super::controls::{TOOLTIP_DELAY, Tone, badge, tooltip};
 use super::style::px;
-use super::style::{R_XS, S4, S8, Type, TypeExt};
-use super::theme::{MONO_11, MONO_12, Tokens};
+use super::style::{R_XS, S4, S8, Type, TypeExt, small_width};
+use super::theme::Tokens;
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::Tab;
@@ -219,7 +219,7 @@ impl Workspace {
         }
         let now = Instant::now();
         let label = attention::timer(tab.activity, now.saturating_duration_since(tab.changed))?;
-        let chars = label.chars().count() as f32;
+        let label_width = small_width(&label);
         let waiting = matches!(tab.activity, Activity::Blocked);
         let doing = if waiting { "Waiting on you" } else { "Working" };
         // Worked out only when the tooltip shows: rows redraw with every
@@ -239,10 +239,10 @@ impl Workspace {
                 .h(px(line))
                 .px(px(S4))
                 .rounded(px(R_XS));
-            (pill, px(MONO_11 * chars + 2. * S4 + S8))
+            (pill, px(label_width + 2. * S4 + S8))
         } else {
-            let text = div().typ(Type::Mono).text_color(muted).child(label);
-            (text, px(MONO_12 * chars + S8))
+            let text = div().typ(Type::Caption).text_color(muted).child(label);
+            (text, px(label_width + S8))
         };
         let timer = face
             .id(("row-timer", tab.id))

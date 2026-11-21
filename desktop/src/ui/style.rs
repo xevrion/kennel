@@ -408,9 +408,27 @@ pub fn text_width(text: &str, avg: f32) -> f32 {
     avg * text.chars().map(advance).sum::<usize>() as f32
 }
 
+// About how wide `text` is drawn in the sans at 11 px (Label, Caption),
+// before layout. Capitals and figures are wider than the average a name of
+// lowercase letters gives, so each kind of character counts at its own
+// width, and a badge or count sized with it is not cut short.
+pub fn small_width(text: &str) -> f32 {
+    use super::theme::{CAPS_11, FIGURE_11, UI_11, WIDEST_11};
+    text.chars()
+        .map(|c| match c {
+            // CJK and emoji are about a square.
+            c if advance(c) > 1 => WIDEST_11,
+            'M' | 'W' | 'm' | 'w' | '%' => WIDEST_11,
+            c if c.is_ascii_digit() || c == '+' || c == '~' => FIGURE_11,
+            c if c.is_uppercase() => CAPS_11,
+            _ => UI_11,
+        })
+        .sum()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{FontWeight, Type, stroke_at, text_width};
+    use super::{FontWeight, Type, small_width, stroke_at, text_width};
 
     #[test]
     fn wide_scripts_and_emoji_count_twice_in_an_estimated_width() {
@@ -422,6 +440,21 @@ mod tests {
         assert_eq!(text_width("ＡＢ", 7.), 28.);
         // Punctuation and arrows above Latin are narrow.
         assert_eq!(text_width("a…b—c “d” →", 7.), 77.);
+    }
+
+    #[test]
+    fn capitals_and_figures_count_wider_at_11_px() {
+        // What SF Pro Medium draws at 11 px: "Folder gone" 63.9, "99+"
+        // 21.5 and "~42%" 32.2.
+        assert!(small_width("Folder gone") >= 63.9);
+        assert!(small_width("99+") >= 21.5);
+        assert!(small_width("~42%") >= 32.2);
+        assert!(small_width("WORK") >= 34.2);
+        assert!(small_width("412 MB") >= 41.8);
+        assert!(small_width("1h 20m") >= 41.2);
+        assert!(small_width("MMMM") > small_width("mono"));
+        assert!(small_width("WORK") > small_width("work"));
+        assert_eq!(small_width("日本"), small_width("MW"));
     }
 
     #[test]

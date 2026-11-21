@@ -41,7 +41,7 @@ use super::style::{
     BUSY_DELAY, H_DAY_BAR, H_HIT_ROW, H_LIST_ROW, ICON_LG, ICON_SM, INSET_X, R_SM, S2, S4, S6, S8,
     S10, S12, S16, S24, Type, W_DAY_BAR, W_SHEET,
 };
-use super::style::{TypeExt, text_width};
+use super::style::{TypeExt, small_width, text_width};
 use super::theme::{self, MONO_11, MONO_12, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{ByDay, NextAgent, NextSpan, ThisFolder};
@@ -2745,7 +2745,7 @@ impl Workspace {
 // the title, after the agent's mark and name and a "Folder gone" badge.
 fn meta_path_chars(width: Pixels, agent: &str, gone: bool) -> usize {
     let badge = match gone {
-        true => MONO_11 * FOLDER_GONE.len() as f32 + 2. * S6 + S6,
+        true => small_width(FOLDER_GONE) + 2. * S6 + S6,
         false => 0.,
     };
     let room = width
@@ -2851,7 +2851,7 @@ fn heading(title: &str, path: Option<&str>, count: usize, list_width: Pixels, t:
     let room = list_width
         - px(2. * (LIST_PAD + INSET_X))
         - px(text_width(title, 7.) + S8)
-        - px(MONO_11 * count.chars().count() as f32 + S8);
+        - px(small_width(&count) + S8);
     let chars = (room / px(MONO_11)).floor().max(0.) as usize;
     div()
         .flex()

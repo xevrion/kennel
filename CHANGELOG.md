@@ -728,8 +728,10 @@ The first release. Everything below is new.
   dialog titles and headings are medium 13 px instead of semibold 15 and 13, the welcome line
   and the settings title 15 px instead of 20, and a palette's search text 13 px instead of 15.
 - Ages, counts, sizes, times and percentages are set in the interface font with figures of one
-  width, so they still hold still as they change, and keycaps and badges are in it too; mono
-  is kept for paths, branches, ids, commands and code. A saved prompt, and the lines of a
+  width, so they still hold still as they change: the memory figure in a tab's header and row,
+  how long a tab has worked or waited, a tab's share of its 5-hour window, the selection count
+  and the settings' size readouts among them. Keycaps and badges are in it too; mono is kept
+  for paths, branches, ids, commands and code. A saved prompt, and the lines of a
   session shown in the picker and the library, read in the interface font.
 - Icons are drawn with thinner lines, 1.5 px on their 24 px grid instead of 2, so they sit
   beside 12 px text as the system's own symbols do.

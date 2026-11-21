@@ -172,6 +172,16 @@ pub const MONO_11: f32 = 6.6;
 pub const UI_13: f32 = 7.;
 pub const UI_12: f32 = 6.5;
 
+// The sans at 11 px (Label, Caption), measured in SF Pro Medium, the widest
+// of the three systems' fonts: lowercase on average, a capital on average,
+// the widest letters (M, W, m, w) and a tabular figure. Text that has to fit
+// whole is sized with them by style::small_width, so a name of capitals or
+// figures is not cut late.
+pub const UI_11: f32 = 6.1;
+pub const CAPS_11: f32 = 7.8;
+pub const WIDEST_11: f32 = 11.;
+pub const FIGURE_11: f32 = 7.2;
+
 // How far a surface sits above the pane: cards and secondary buttons, then
 // menus, popovers and tooltips, then dialogs and the palettes. Inset is the
 // other way: a knob lifted out of the track it sits in.
