@@ -460,16 +460,18 @@ pub fn chord(combos: &[&str], t: &Tokens) -> Div {
     row
 }
 
-// A keycap and what it does, for footers, empty states and cards.
+// A key and what it does, beside a field or under an empty state: quiet
+// text, the key a step brighter, never a keycap (those are for tooltips
+// and the key sheet).
 pub fn hint(combo: &str, label: &'static str, t: &Tokens) -> Div {
     div()
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(S6))
+        .gap(px(S4))
         .typ(Type::Small)
         .text_color(t.text_muted)
-        .child(keycap(combo, t))
+        .child(key_text(combo, t.text_secondary))
         .child(label)
 }
 

@@ -13,7 +13,7 @@ use gpui_kit::*;
 use kennel::text::fit;
 
 use super::controls::{
-    action_tooltip, divider, icon, icon_button, keycap, lift, segment, segmented, sheet_header,
+    action_tooltip, divider, icon, icon_button, key_text, lift, segment, segmented, sheet_header,
     tooltip, tooltip_delay,
 };
 use super::fx::SlideKey;
@@ -1001,7 +1001,8 @@ impl Workspace {
         let space = &self.kennel.spaces[s];
         let count = self.kennel.space_count(s);
         let here = s == self.kennel.space;
-        let number = (s < 9).then(|| keycap(&(s + 1).to_string(), t));
+        // The number that jumps to it, as quiet text the way a menu names a key.
+        let number = (s < 9).then(|| key_text(&(s + 1).to_string(), t.text_muted));
         let group = SharedString::from(format!("space-row-{s}"));
         let last = self.kennel.spaces.len() < 2;
         div()

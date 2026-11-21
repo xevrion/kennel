@@ -157,7 +157,7 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 46] = [
+const TABS: [Line; 47] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     // The dialog's field and run choice no longer spell these out over
     // themselves, so they are here.
@@ -202,6 +202,12 @@ const TABS: [Line; 46] = [
         "Send a message when the agent is free",
         Keys::Main(&["queue-message"]),
         RUNS,
+    ),
+    // The composer's foot no longer spells these out, so they are here.
+    Line::new(
+        "There, send or queue it, and a new line",
+        Keys::Fixed(&["enter", "shift+enter"]),
+        TEXT,
     ),
     Line::on_tab(
         "Continue the session in another agent or account",
@@ -1130,7 +1136,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 79);
+        assert_eq!(found("  ").len(), 80);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
         assert_eq!(found("stuck"), ["Reset a terminal a program left stuck"]);
@@ -1145,7 +1151,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 81] = [
+        let before: [(&str, &[&str]); 82] = [
             ("New tab", &["alt+n"]),
             (
                 "There, recent folders and sets, or the rest of a path",
@@ -1162,6 +1168,10 @@ mod tests {
             ("New tab that starts on a task", &["alt+n then alt+t"]),
             ("New tab running another agent", &["alt+n then alt+m"]),
             ("Send a message when the agent is free", &["alt+a"]),
+            (
+                "There, send or queue it, and a new line",
+                &["enter", "shift+enter"],
+            ),
             (
                 "Continue the session in another agent or account",
                 &["alt+shift+n"],

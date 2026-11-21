@@ -9,8 +9,8 @@ use kennel::term::Activity;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, action_tooltip, area_frame, button_sized, chip, chip_lit, hint, popover_surface,
-    tooltip_delay,
+    Kind, Size, action_tooltip, area_frame, button_sized, chip, chip_lit, key_button_with,
+    popover_surface, tooltip_delay,
 };
 use super::style::px;
 use super::style::{H_BUTTON_MD, H_SEGMENT, S2, S8, S10, S12, S16, Type, TypeExt};
@@ -25,7 +25,7 @@ use crate::{resume_at, usage};
 
 // The composer's widest, so a line of text stays easy to read.
 const WIDTH: f32 = 640.;
-// Below this pane width the footer drops its shift+enter hint.
+// Below this pane width the footer drops its Close button.
 const NARROW: f32 = 560.;
 
 // "Send when the agent is free" (queue.rs): the messages, and the composer
@@ -419,12 +419,34 @@ impl Workspace {
                     .child(says),
             )
             .children(remove)
-            // Narrow, the status line needs the room more.
+            // Narrow, the status line needs the room more than Close does:
+            // esc still closes.
             .when(pane > px(NARROW), |el| {
-                el.child(hint("shift+enter", "New line", &t))
+                el.child(
+                    key_button_with(
+                        "composer-close",
+                        "Close",
+                        "esc",
+                        Kind::Ghost,
+                        Size::Md,
+                        false,
+                        &t,
+                    )
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(CloseComposer), cx)),
+                )
             })
-            .child(hint("enter", action, &t))
-            .child(hint("esc", "Close", &t));
+            .child(
+                key_button_with(
+                    "composer-send",
+                    action,
+                    "enter",
+                    Kind::Primary,
+                    Size::Md,
+                    false,
+                    &t,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.submit_composer(window, cx))),
+            );
         let card = popover_surface(&t)
             .id("composer")
             .key_context(COMPOSER)

@@ -719,11 +719,21 @@ The first release. Everything below is new.
   like "Nothing to clear" or "Clearing…" while undo's copies are deleted, is drawn at half
   strength and doesn't change under the pointer, and the tooltips in the library and "who
   wrote this" wait as long as every other one before they show.
-- A button's key is in its tooltip, not drawn inside it: "Cancel", "Save", "Open a session"
-  and the rest name the key that presses them when you point at them, and so do the new tab
-  dialog's race and worktree switches, its "More agents" row and the pane's "Every session".
-  Menus still end their lines with their keys, and tooltips and All keys draw them as small
-  caps with no border, one per key (`⇧`, `⌘`, `T`), in the interface's own type.
+- Keys are in tooltips, menus and All keys, never drawn inside a button or a footer:
+  "Cancel", "Save", "Open a session" and the rest name the key that presses them when you
+  point at them, and so do the new tab dialog's race and worktree switches, its "More agents"
+  row and the pane's "Every session". Dialogs, the palettes, settings and the composer no
+  longer spell out keys along their foot. The composer's foot has a Send (or Queue) button
+  with `enter` in its tooltip and, on a pane wide enough, Close with `esc`. A palette's foot
+  keeps its count and the actions it has no other place for, like what `tab` flips the search
+  to and the library, which are plain buttons with their key in the tooltip, and the quick
+  switcher's "Needs you" count keeps `alt+u` in its tooltip. Where a key is still said in
+  place, beside a field ("shift+enter New line", the new tab dialog's "Jump here"), under an
+  empty quick switcher ("New tab") and as the workspaces list's numbers, it is quiet text with
+  the key a step brighter. Menus end their lines with their keys, and tooltips and All keys
+  draw them as small caps with no border, one per key (`⇧`, `⌘`, `T`), in the interface's own
+  type; All keys lists every one, now with the inbox's `s` and `r`, a race's `enter` and `k`,
+  and `left` and `right` between images.
 - Fields are 28 px pills on a plane of their own, set off by the same ring of light; a field
   with the keys gets a one-pixel ring in the focus color, with no glow and nothing round it
   moving. The keyboard's ring round buttons and switches hugs them, 2 px with no gap, and
@@ -746,12 +756,6 @@ The first release. Everything below is new.
   system's own menus are. Its lines are 24 px tall on a Mac and 28 px elsewhere, in 12 px text
   with 4 px corners, and a menu is 224 px wide at least (176 px for a submenu), growing up to
   480 px for a long line. The pointer stays an arrow over a menu, and a line shows no press.
-- Dialogs, the palettes and settings no longer spell out keys in their footers: a button's key
-  shows in its tooltip, a menu shows each line's, and All keys lists every one, now with the
-  inbox's `s` and `r`, a race's `enter` and `k`, and `left` and `right` between images. A
-  palette's foot keeps its count and the actions it has no other place for, like what `tab`
-  flips the search to and the library, which are plain buttons with their key in the tooltip.
-  The quick switcher's "Needs you" count keeps `alt+u` in its tooltip.
 - Dialogs have 16 px round what they hold, a little less under their buttons. The palettes'
   and sheets' top row is 44 px, and the palettes and the workspaces and accounts lists hang a
   tenth of the way down the window. The workspaces list's foot says how many there are.
