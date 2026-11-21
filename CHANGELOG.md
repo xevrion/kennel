@@ -760,6 +760,11 @@ The first release. Everything below is new.
 - A toast has 12 px corners and padding, and its close button sits inside its top right
   corner, level with its first line, keeping its place while it is hidden, so showing it under
   the pointer moves nothing.
+- The mini window's rows are 40 px instead of 48, each with its status mark in the sidebar's
+  12 px slot, the tab's name in 12 px and what it waits on or does under it in 11 px, and the
+  header and the list share one plane with no line between them. With nothing to list it
+  says "All quiet" once, in the middle of the window, instead of in the header too. A waiting
+  tab's warm wash stays under the pointer's fill.
 - The window dims the same behind every dialog, palette and sheet, behind the sidebar when it
   opens over a narrow window and behind quick look: more in dark themes, less in light ones.
   Menus, popovers, dialogs, the palettes, tooltips, toasts and a dragged tab have no drawn
