@@ -824,7 +824,7 @@ impl Workspace {
             "timeline-undo-turn",
             "Undo this turn…",
             Kind::Secondary,
-            Size::Lg,
+            Size::Md,
             t,
         )
         .on_click(cx.listener(|this, _, _, cx| this.plan_turn(cx)));

@@ -13,7 +13,7 @@ use kennel::sets;
 use super::controls::{
     Kind, Named, Size, Slide, TOOLTIP_DELAY, accent_bar, button_sized, chip, empty_state,
     filter_field, focus_ring, focus_ring_at, hint, hint_button, icon, icon_button, quoted, row,
-    segment, segmented, sheet_header, step_button, switch, tooltip,
+    segment, segmented, sheet_header, step_button, switch, tooltip, track_well,
 };
 use super::forms::prose;
 use super::fx::SlideKey;
@@ -24,7 +24,7 @@ use super::palettes::{self, PALETTES, Palette};
 use super::style::px;
 use super::style::{
     H_BUTTON_MD, H_MENU_ITEM, H_SEGMENTED, H_SETTING_ROW, ICON, ICON_LG, ICON_SM, ICON_XS, R_LG,
-    R_MD, R_SEGMENT, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET, design,
+    R_MD, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET, design,
 };
 use super::swatch::mini_window;
 use super::theme::{self, Tokens};
@@ -2610,16 +2610,8 @@ impl Workspace {
         let id = what as usize;
         let smaller = button(("step-smaller", id), assets::MINUS.into(), -1, smaller);
         let bigger = button(("step-bigger", id), IconName::Plus.path(), 1, bigger);
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
+        track_well(div().flex().flex_none().items_center(), t)
             .h(px(H_SEGMENTED))
-            .p(px(S2))
-            .rounded(px(R_SEGMENT))
-            .bg(t.bg_inset)
-            .border_1()
-            .border_color(t.divider)
             .child(smaller)
             .child(
                 div()

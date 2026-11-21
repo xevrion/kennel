@@ -27,8 +27,8 @@ use super::hand_off::{HandOff, Places};
 use super::marks;
 use super::style::px;
 use super::style::{
-    H_INPUT, H_INPUT_INNER, H_MENU_ITEM, ICON, ICON_SM, R_SEGMENT, R_SM, S2, S4, S6, S8, S16, S20,
-    Type, TypeExt,
+    H_INPUT, H_INPUT_INNER, H_MENU_ITEM, ICON, ICON_SM, R_SM, S2, S4, S6, S8, S16, S20, Type,
+    TypeExt,
 };
 use super::tabs::dialog_folder;
 use super::theme::{self, Tokens, mono};
@@ -1778,12 +1778,7 @@ impl Workspace {
             .collect();
         // The segmented control's well and sliding thumb, in equal cells.
         let well = div().grid().grid_cols(columns);
-        slid(well, cells, slide, t)
-            .gap(px(S2))
-            .rounded(px(R_SEGMENT))
-            .bg(t.bg_inset)
-            .border_1()
-            .border_color(t.divider)
+        slid(well, cells, slide, t).gap(px(S2))
     }
 }
 

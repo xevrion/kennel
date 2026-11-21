@@ -15,7 +15,7 @@ use super::controls::{
 use super::forms::prose;
 use super::style::px;
 use super::style::{
-    H_ICON_BUTTON, H_KEYCAP, H_LIST_ROW, R_SM, R_XS, S2, S4, S6, S8, S12, Type, TypeExt,
+    H_ICON_BUTTON, H_KEYCAP, H_LIST_ROW, R_PILL, R_SM, R_XS, S2, S4, S6, S8, S12, Type, TypeExt,
 };
 use super::theme::Tokens;
 use super::workspace::{Overlay, Workspace};
@@ -529,7 +529,7 @@ impl Workspace {
                     },
                 )),
             )
-            .when(lit, |el| el.child(focus_ring(R_SM, t)))
+            .when(lit, |el| el.child(focus_ring(R_PILL, t)))
             .into_any_element()
     }
 

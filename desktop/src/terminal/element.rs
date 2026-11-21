@@ -11,13 +11,13 @@ use super::find::Hit;
 use super::layout::{self, BgRect, BlockCell, CursorLayout, Segment};
 use super::metrics::{Geometry, PAD_X, PAD_Y};
 use crate::ui::style::px;
-use crate::ui::style::{H_KEYCAP, S2, S6, S12, Type, hairline};
+use crate::ui::style::{H_BADGE, S2, S6, S12, Type, hairline};
 use crate::ui::theme;
 
 const CURSOR_STROKE: f32 = 2.;
 // "340 lines up" is a pill like the badges elsewhere (controls::badge):
-// keycap height, round ends, in the small mono size.
-const BADGE_HEIGHT: f32 = H_KEYCAP;
+// a badge's height, round ends, in the small mono size.
+const BADGE_HEIGHT: f32 = H_BADGE;
 
 // The overlay scrollbar: a 6 px thumb 2 px in from the right edge, shown
 // while the view scrolls and a moment after, or while the pointer is within

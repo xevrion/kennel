@@ -105,22 +105,41 @@ pub const R_SM: f32 = 6.;
 pub const R_SEGMENT: f32 = 8.;
 pub const R_MD: f32 = 10.;
 pub const R_LG: f32 = 12.;
+// Menus and popovers, a step under a dialog's 12.
+pub const R_POPOVER: f32 = 8.;
+// A field that holds more than one line: a pill would cut its corners off.
+pub const R_AREA: f32 = 8.;
+// A keycap inside a tooltip's 4 px padding, concentric with its 6 px corners,
+// and the box of a checkbox.
+pub const R_KEYCAP: f32 = 2.;
+pub const R_CHECK: f32 = 3.;
+// Buttons, fields, segments, chips and badges are pills: a radius past half
+// of any of their heights. For a ring drawn round one (controls::focus_ring).
+pub const R_PILL: f32 = 999.;
 
-// Control heights.
-pub const H_BUTTON: f32 = 32.;
-pub const H_BUTTON_MD: f32 = 28.;
-pub const H_ICON_BUTTON: f32 = 24.;
-pub const H_INPUT: f32 = 32.;
+// Control heights: the four steps of a button (controls::Size), the
+// smallest for a toggle inside a field, the small one for chrome (the
+// sidebar, the pane's header, chips), the medium one in dialogs, popovers,
+// rows and forms, and the large one on the pane's cards.
+pub const H_CTRL_XS: f32 = 20.;
+pub const H_CTRL_SM: f32 = 24.;
+pub const H_CTRL_MD: f32 = 28.;
+pub const H_CTRL_LG: f32 = 32.;
+// The old names of the large and medium steps, until every caller says which.
+pub const H_BUTTON: f32 = H_CTRL_LG;
+pub const H_BUTTON_MD: f32 = H_CTRL_MD;
+pub const H_ICON_BUTTON: f32 = H_CTRL_SM;
+// A field is as tall as a medium button, so the two sit side by side.
+pub const H_INPUT: f32 = H_CTRL_MD;
 // A field's text inside its frame's 1 px edge.
 pub const H_INPUT_INNER: f32 = H_INPUT - 2.;
 pub const H_SEARCH: f32 = 48.;
-pub const H_KEYCAP: f32 = 18.;
+pub const H_KEYCAP: f32 = 16.;
 // A toggle inside a 28 px field, as find's "Aa": 4 px clear of its edge.
-pub const H_FIELD_TOGGLE: f32 = 20.;
-// A badge is as tall as a keycap, so the two line up side by side.
-pub const H_BADGE: f32 = H_KEYCAP;
-pub const H_SEGMENTED: f32 = 28.;
-pub const H_SEGMENT: f32 = 24.;
+pub const H_FIELD_TOGGLE: f32 = H_CTRL_XS;
+pub const H_BADGE: f32 = 20.;
+pub const H_SEGMENTED: f32 = H_CTRL_MD;
+pub const H_SEGMENT: f32 = H_CTRL_SM;
 pub const H_TAB_ROW: f32 = 48.;
 pub const H_FOLDER_ROW: f32 = 28.;
 pub const H_LIST_ROW: f32 = 36.;
@@ -142,11 +161,9 @@ pub const H_QUOTED: f32 = 160.;
 // width. A day is a thin column, so thirty of them still fit by a name.
 pub const H_DAY_BAR: f32 = 14.;
 pub const W_DAY_BAR: f32 = 4.;
-pub const SWITCH_W: f32 = 32.;
-pub const SWITCH_H: f32 = 18.;
-pub const SWITCH_KNOB: f32 = 14.;
-// How much wider the knob grows while the switch is pressed.
-pub const SWITCH_PRESS: f32 = 2.;
+pub const SWITCH_W: f32 = 28.;
+pub const SWITCH_H: f32 = 16.;
+pub const SWITCH_KNOB: f32 = 12.;
 // Where a row's text starts, everywhere a row meets an edge.
 pub const INSET_X: f32 = 12.;
 // Overlay widths, three in all: dialogs (confirm, an agent, environment,
@@ -219,8 +236,9 @@ pub const KNOB: f32 = 0.16;
 // lands and only finishes arriving after.
 pub const QUICK: f32 = 0.16;
 pub const QUICK_FROM: f32 = 0.6;
-// A segmented control's thumb gliding to a new choice.
-pub const SLIDE: f32 = 0.22;
+// A segmented control's thumb gliding to a new choice: short, as the switch
+// knob's, so it is there before the pointer leaves.
+pub const SLIDE: f32 = KNOB;
 // Hover and press fills change in the frame the pointer arrives or presses,
 // on every control alike: gpui draws them with no transition, and a fade on
 // each would ask for frames whenever the pointer moved. What the pointer
@@ -276,8 +294,10 @@ pub enum Type {
     Heading,
     // Names, menu items, labels, dialog text.
     Body,
-    // The active row, button labels, the chosen segment.
+    // The active row, a large button's label.
     BodyStrong,
+    // Button, segment and chip labels.
+    Control,
     // Hints, tooltips, footers: one line.
     Small,
     // Text that wraps (a setting's description, a toast's second sentence,
@@ -302,6 +322,7 @@ impl Type {
             Type::Heading => (13., 18., FontWeight::SEMIBOLD),
             Type::Body => (13., 18., FontWeight::NORMAL),
             Type::BodyStrong => (13., 18., FontWeight::MEDIUM),
+            Type::Control => (12., 16., FontWeight::MEDIUM),
             Type::Small => (12., 16., FontWeight::NORMAL),
             Type::Prose => (12., 18., FontWeight::NORMAL),
             Type::Search => (15., 20., FontWeight::NORMAL),
@@ -447,6 +468,7 @@ mod tests {
             Type::Heading,
             Type::Body,
             Type::BodyStrong,
+            Type::Control,
             Type::Small,
             Type::Prose,
             Type::Search,

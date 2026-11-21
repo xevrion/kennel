@@ -1001,7 +1001,7 @@ impl Workspace {
                 "race-tidy",
                 "Remove the other worktrees…",
                 Kind::Secondary,
-                Size::Lg,
+                Size::Md,
                 t,
             )
             .on_click(cx.listener(|this, _, _, cx| this.open_tidy(None, cx)))

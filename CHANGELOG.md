@@ -696,17 +696,32 @@ The first release. Everything below is new.
   and the usage popover drop a few pixels into place, and the tab menu's submenu slides out
   of it. Nothing moves once they are open, and with reduced motion they come and go at once.
 - A segmented choice (theme mode, new tabs run, the library's views and agents, the new tab
-  dialog's run choice) slides its raised thumb to what you pick, the choices beside it
-  staying where they are, and snaps there with reduce motion on.
-- More of what you click answers a press: a switch changes shade under the pointer and
-  stretches its knob while you press it, then the knob travels when you let go, its track
-  taking the accent as it goes, and segments,
-  inbox, timeline and "who wrote this" rows, session cards, toast actions and their close
-  button, the search scope badges and the new tab dialog's worktree row all show a press, and
-  a checkbox's border lights while the pointer is anywhere on its row. A button that can't be
-  used now, like "Nothing to clear" or "Clearing…" while undo's copies are deleted, no longer
-  changes under the pointer, and the tooltips in the library and "who wrote this" wait as
-  long as every other one before they show.
+  dialog's run choice) slides its lifted knob to what you pick in a short glide, the choices
+  beside it staying where they are, and snaps there with reduce motion on.
+- Buttons, fields, segments, chips and badges are pills, and buttons come in four heights
+  (20, 24, 28 and 32 px): 28 in dialogs, popovers and forms, 24 in the sidebar, the pane's
+  header and chips, 32 on the pane's cards. Their labels are 12 px medium. A secondary button
+  is raised off the surface by a ring of light instead of a drawn border, a quiet button's
+  label lifts to the full text color under the pointer, and a danger button stays soft under
+  the pointer, a step deeper, instead of turning solid. Icon buttons are round, with a 12 px
+  icon that lights with their face. The arrow stays the arrow over buttons, icon buttons,
+  switches, segments, chips, badges and checkboxes, as over the system's own, and pressing one
+  draws no flash of its own: what it does shows. A button or switch that can't be used now,
+  like "Nothing to clear" or "Clearing…" while undo's copies are deleted, is drawn at half
+  strength and doesn't change under the pointer, and the tooltips in the library and "who
+  wrote this" wait as long as every other one before they show.
+- A button's key is in its tooltip, not drawn inside it: "Cancel", "Save", "Open a session"
+  and the rest name the key that presses them when you point at them, and so do the new tab
+  dialog's race and worktree switches. Menus still end their lines with their keys, and
+  tooltips and All keys draw them as small caps with no border, one per key (`⇧`, `⌘`, `T`),
+  in the interface's own type.
+- Fields are 28 px pills on a plane of their own, set off by the same ring of light; a field
+  with the keys gets a one-pixel ring in the focus color, with no glow and nothing round it
+  moving. The keyboard's ring round buttons and switches hugs them, 2 px with no gap, and
+  round an icon button it hugs the round face. A switch is 28 by 16 px with a 12 px knob that
+  slides when you click and no longer stretches while you press, its track taking the accent
+  as it goes, and a checkbox is 16 px, its border firming while the pointer is anywhere on
+  its row. Menus and popovers have 8 px corners.
 - Icons keep one size for each kind of place: 14 px in buttons, rows and fields, 12 px for
   chevrons and beside small text, 16 px leading a header or a toast, and 24 px over an empty
   list, with more room before its title. A menu's submenu arrow is 12 px like every chevron.

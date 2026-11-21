@@ -392,7 +392,7 @@ The workspace's variables and account name live in `tabs.json` on the workspace,
 
 ## Your own keys
 
-kennel's keys are yours to change. In Settings › Keys every action is listed with the keys it has now: click one, or `tab` to the list, pick one with `up` / `down` and press `enter`, then press its new key. `esc` cancels. A key another action has says which, and `enter` swaps the two (that one gets the old key, where it can have it); a key that would get in a tab's way, like `ctrl+c`, says how, and `enter` uses it anyway. `backspace`, or the arrow at the end of its line, puts an action back on its own keys, and "Reset all" does that for every one once you press it a second time. A change saves at once, and All keys, tooltips, buttons and hints show the new key straight away.
+kennel's keys are yours to change. In Settings › Keys every action is listed with the keys it has now: click one, or `tab` to the list, pick one with `up` / `down` and press `enter`, then press its new key. `esc` cancels. A key another action has says which, and `enter` swaps the two (that one gets the old key, where it can have it); a key that would get in a tab's way, like `ctrl+c`, says how, and `enter` uses it anyway. `backspace`, or the arrow at the end of its line, puts an action back on its own keys, and "Reset all" does that for every one once you press it a second time. A change saves at once, and All keys, menus, tooltips and hints show the new key straight away.
 
 Settings writes `keys.json`, in kennel's state folder next to `desktop.json` (`~/.local/state/kennel/keys.json`, or `$KENNEL_STATE_DIR/keys.json`). It is small enough to write by hand too, and settings keeps what you wrote, changing only the actions you change there; it leaves a file with a mistake in it alone until you fix it:
 
@@ -412,7 +412,7 @@ Settings writes `keys.json`, in kennel's state folder next to `desktop.json` (`~
 - A key you give one action is taken from any other that had it, which a toast mentions. Two entries asking for the same key leave it with the first.
 - A key that works while a terminal or a dialog's text field has focus needs `ctrl` or `alt` (or is a function key, or `shift+insert`), or it would take your typing. Only `wake-tab` and `retry-tab`, on a tab's card, can be a plain key. A key claude, codex or your shell already use (`ctrl+r`, `alt+b`), or a function key htop and mc use, works, with a note that the tab won't get it any more.
 - Mistakes are told in a toast and skip only their own entry. A file that isn't valid JSON is ignored whole, and kennel's own keys apply until it reads.
-- kennel reads the file again when its window comes to the front and when settings opens, so a change shows without a restart. All keys (`alt+/`), tooltips, buttons and hints all show your keys.
+- kennel reads the file again when its window comes to the front and when settings opens, so a change shows without a restart. All keys (`alt+/`), menus, tooltips and hints all show your keys.
 
 Keys inside a dialog, a menu, the find bar or a confirm (arrows, `enter`, `esc`, `tab`, `y` / `n`) stay as they are.
 

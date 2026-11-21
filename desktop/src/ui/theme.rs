@@ -95,6 +95,9 @@ pub struct Tokens {
     pub danger: Hsla,
     pub danger_text: Hsla,
     pub danger_soft: Hsla,
+    // A danger button under the pointer: the soft fill a step deeper, never
+    // solid, so pointing at it doesn't look like it already acted.
+    pub danger_hover: Hsla,
     pub danger_fg: Hsla,
     // A sleeping tab's name and second line, dimmed by color, never opacity.
     pub asleep_text: Hsla,
@@ -123,10 +126,9 @@ pub struct Tokens {
     pub switch_off: Hsla,
     pub switch_off_hover: Hsla,
     pub switch_off_edge: Hsla,
-    // A switch's knob and the shadow under it: white in every theme, as
-    // the systems' are, its shadow setting it off a pale accent.
+    // A switch's knob: white in every theme, as the systems' are, the
+    // raised shadow (Elevation::Raised) setting it off a pale accent.
     pub switch_knob: Hsla,
-    pub switch_knob_shadow: Hsla,
     // The edge around a theme's preview in settings: faint white or black,
     // not the theme's own, so a theme as light or as dark as the sheet
     // still has one.
@@ -593,6 +595,14 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     let (ok, ok_text, ok_soft) = status(p.ok);
     let (warn, warn_text, warn_soft) = status(p.warn);
     let (danger, danger_text, danger_soft) = status(p.danger);
+    // A danger button's label sits on its own soft fill, a step deeper under
+    // the pointer, and still reads there.
+    let danger_hover = danger.opacity(0.20);
+    let danger_faces: Vec<Hsla> = [danger_soft, danger_hover]
+        .iter()
+        .flat_map(|&fill| reading.iter().map(move |&s| over(fill, s)))
+        .collect();
+    let danger_text = ensure(danger_text, &danger_faces, 4.5, dark);
     // A waiting row's wash is lighter on dark, where the pale warn lifts
     // the row more than it warms it.
     let warn_wash = warn.opacity(pick(0.04, 0.06));
@@ -721,6 +731,7 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         danger,
         danger_text,
         danger_soft,
+        danger_hover,
         danger_fg,
         asleep_text: ensure(mix(chrome, fg, 0.55), &[chrome], 3., dark),
         asleep_muted: ensure(mix(chrome, text_muted, 0.6), &[chrome], 2.5, dark),
@@ -741,7 +752,6 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         switch_off_hover: text_primary.opacity(0.28),
         switch_off_edge: text_primary.opacity(0.3),
         switch_knob: white(),
-        switch_knob_shadow: black().opacity(0.3),
         preview_edge: if dark { white() } else { black() }.opacity(0.1),
         shadow: if dark {
             black()
@@ -847,6 +857,12 @@ mod tests {
                 check(what, c, &reading, 4.5);
             }
             check("accent_fg", t.accent_fg, &[t.accent, t.accent_hover], 4.5);
+            // A danger button's label, at rest and under the pointer, on
+            // every surface a button sits on.
+            for fill in [t.danger_soft, t.danger_hover] {
+                let faces: Vec<Hsla> = reading.iter().map(|&s| over(fill, s)).collect();
+                check("danger_text on its button", t.danger_text, &faces, 4.5);
+            }
             // The knob's shadow does the rest on a pale accent.
             check("switch_knob", t.switch_knob, &[t.accent], 1.5);
             check("danger_fg", t.danger_fg, &[t.danger], 4.5);

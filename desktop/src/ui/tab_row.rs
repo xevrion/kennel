@@ -14,7 +14,7 @@ use kennel::text::{columns, fit, short_path};
 
 use super::controls::{
     TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, accent_bar, action_tooltip, badge, bare_input,
-    focus_glow, icon, icon_button, keycap, tooltip,
+    field_shadow, icon, icon_button, keycap, tooltip,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
@@ -1089,10 +1089,10 @@ pub(super) fn rename_input(
         .px(px(RENAME_X))
         .ml(px(-(RENAME_X + 1.)))
         .rounded(px(R_SM))
-        .bg(t.bg_inset)
+        .bg(t.field)
         .border_1()
-        .border_color(t.accent)
-        .shadow(focus_glow(t))
+        .border_color(transparent_black())
+        .shadow(field_shadow(true, t))
         .font_weight(weight)
         .child(bare_input(input, "Name", ty, line))
         .into_any_element()

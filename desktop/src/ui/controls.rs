@@ -11,11 +11,11 @@ use gpui_kit::*;
 use super::fx::{self, Laid, Rect, SlideKey};
 use super::style::px;
 use super::style::{
-    H_ACCENT_BAR, H_BADGE, H_BUTTON, H_BUTTON_MD, H_FIELD_TOGGLE, H_FOOTER_ACTIONS, H_ICON_BUTTON,
-    H_INPUT, H_KEYCAP, H_SEARCH, H_SECTION, H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG,
-    ICON_XS, R_BAR, R_LG, R_MD, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12, S16, SWITCH_H,
-    SWITCH_KNOB, SWITCH_PRESS, SWITCH_W, Type, TypeExt, W_ACCENT_BAR, W_EMPTY_LINE, design,
-    hairline,
+    H_ACCENT_BAR, H_BADGE, H_CTRL_LG, H_CTRL_MD, H_CTRL_SM, H_CTRL_XS, H_FIELD_TOGGLE,
+    H_FOOTER_ACTIONS, H_ICON_BUTTON, H_INPUT, H_INPUT_INNER, H_KEYCAP, H_SEARCH, H_SECTION,
+    H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_SM, ICON_XS, R_AREA, R_BAR, R_CHECK,
+    R_KEYCAP, R_LG, R_POPOVER, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12, S16, SWITCH_H,
+    SWITCH_KNOB, SWITCH_W, Type, TypeExt, W_ACCENT_BAR, W_EMPTY_LINE, design, hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::theme::{self, Elevation, Tokens};
@@ -24,8 +24,10 @@ use crate::keys;
 use kennel::text::fit;
 
 // What a button is for. Primary is the one filled action of a surface;
-// Secondary sits beside it with an edge; Ghost is everything quiet; Danger
-// stays soft until you point at it or it has the keyboard.
+// Secondary sits beside it, raised off the surface by its edge; Ghost is
+// everything quiet, its label lifting to the full text color under the
+// pointer; Danger stays soft, a step deeper under the pointer, and goes solid
+// only as the answer enter gives (the confirm dialog's).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Primary,
@@ -34,11 +36,45 @@ pub enum Kind {
     Danger,
 }
 
-// Large in dialog footers and cards, medium in rows, popovers and toasts.
+// The four steps every button, icon button, chip and field toggle comes in:
+// extra small inside a field, small in chrome (the sidebar, the pane's
+// header, chips), medium in dialogs, popovers, rows and forms, and large on
+// the pane's cards.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Size {
-    Lg,
+    Xs,
+    Sm,
     Md,
+    Lg,
+}
+
+// One step's height, padding each side, gap between icon and label, label
+// type and icon size.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Ladder {
+    pub height: f32,
+    pub pad: f32,
+    pub gap: f32,
+    pub text: Type,
+    pub icon: f32,
+}
+
+impl Size {
+    pub fn ladder(self) -> Ladder {
+        let (height, pad, gap, text, icon) = match self {
+            Size::Xs => (H_CTRL_XS, S6, S4, Type::Label, ICON_SM),
+            Size::Sm => (H_CTRL_SM, S8, S4, Type::Control, ICON_SM),
+            Size::Md => (H_CTRL_MD, S10, S6, Type::Control, ICON),
+            Size::Lg => (H_CTRL_LG, S12, S8, Type::BodyStrong, ICON_LG),
+        };
+        Ladder {
+            height,
+            pad,
+            gap,
+            text,
+            icon,
+        }
+    }
 }
 
 // The color a badge or a progress bar speaks in.
@@ -80,22 +116,35 @@ impl Tone {
 const BUTTON: &str = "button";
 const ICON_BUTTON: &str = "icon-button";
 
-// The keyboard's ring, 2 px outside the control. On a filled accent
-// button a 2 px gap in the button's text color comes first, so the ring
-// never melts into the fill (theme.rs tests both against every theme).
-pub fn ring(gap: Option<Hsla>, t: &Tokens) -> Vec<BoxShadow> {
-    let spread = |color: Hsla, by: f32| BoxShadow {
+// A ring `by` px wide hugging an element's edge, outside it or, `inside`,
+// within it.
+fn spread(color: Hsla, by: f32, inside: bool) -> BoxShadow {
+    BoxShadow {
         color,
         offset: point(px(0.), px(0.)),
         blur_radius: px(0.),
         spread_radius: px(by),
-        inset: false,
-    };
+        inset: inside,
+    }
+}
+
+// The keyboard's ring: 2 px hugging the control, with no gap. Round a
+// filled accent control, which the ring's own color would melt into, its
+// first pixel is a line in the control's text color, so 2 px of ring still
+// stand out past it (theme.rs tests both against every theme).
+pub fn ring(gap: Option<Hsla>, t: &Tokens) -> Vec<BoxShadow> {
     // Drawn in order, so the gap goes last, over the inside of the ring.
     match gap {
-        Some(gap) => vec![spread(t.focus_ring, S4), spread(gap, S2)],
-        None => vec![spread(t.focus_ring, S2)],
+        Some(gap) => vec![spread(t.focus_ring, S2 + 1., false), spread(gap, 1., false)],
+        None => vec![spread(t.focus_ring, S2, false)],
     }
+}
+
+// The same ring drawn inside an element, for a control whose face sits
+// 2 px in from where it takes the pointer (icon_button): the ring fills
+// that margin, so it hugs the face as the ring above hugs a button.
+fn ring_inside(t: &Tokens) -> Vec<BoxShadow> {
+    vec![spread(t.focus_ring, S2, true)]
 }
 
 // Makes a clickable element something the keys can reach: a tab stop with
@@ -171,47 +220,54 @@ pub fn bare_input(state: &Entity<InputState>, label: &str, role: Type, height: f
     Styled::h(input, px(height))
 }
 
-// A filter at the top of a sheet's list (the keys, settings): a field as
-// tall as a medium button, with the search icon.
+// A filter at the top of a sheet's list (the keys, settings): a field with
+// the search icon.
 pub fn filter_field(state: &Entity<InputState>, label: &str, focused: bool, t: &Tokens) -> Div {
     input_frame(t, focused)
-        .h(px(H_BUTTON_MD))
-        .child(icon(IconName::Search.path(), ICON, t.text_muted))
-        .child(div().flex_1().min_w_0().child(bare_input(
-            state,
-            label,
-            Type::Body,
-            H_BUTTON_MD - 4.,
-        )))
+        .child(icon(IconName::Search.path(), ICON_SM, t.text_muted))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(bare_input(state, label, Type::Body, H_INPUT_INNER)),
+        )
 }
 
-// A soft ring outside a focused field's accent border.
-pub fn focus_glow(t: &Tokens) -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        color: t.accent.opacity(0.25),
-        offset: point(px(0.), px(0.)),
-        blur_radius: px(0.),
-        spread_radius: px(3.),
-        inset: false,
-    }]
+// A field's edge: raised off the surface by the edge ring, and focused, a
+// one-pixel ring of the focus color hugging it. No glow and no border swap,
+// so nothing round it moves or changes size.
+pub fn field_shadow(focused: bool, t: &Tokens) -> Vec<BoxShadow> {
+    let mut layers = t.shadow(Elevation::Raised);
+    if focused {
+        layers.push(spread(t.focus_ring, 1., false));
+    }
+    layers
 }
 
-// The frame around a bare_input: an inset well that takes the accent when
-// focused. Its text is Body.
+// The frame around a bare_input: a pill on the field plane with the edge of
+// anything raised. Its 1 px border is clear, there for a caller to color
+// (danger, for a value that won't do) without the text moving. Its text is
+// Body.
 pub fn input_frame(t: &Tokens, focused: bool) -> Div {
     div()
         .flex()
         .items_center()
         .gap(px(S6))
         .h(px(H_INPUT))
-        .px(px(S10))
-        .rounded(px(R_SM))
-        .bg(t.bg_inset)
+        .px(px(S12))
+        .rounded_full()
+        .bg(t.field)
         .border_1()
-        .border_color(if focused { t.accent } else { t.border_strong })
-        .when(focused, |el| el.shadow(focus_glow(t)))
+        .border_color(transparent_black())
+        .shadow(field_shadow(focused, t))
         .typ(Type::Body)
         .text_color(t.text_primary)
+}
+
+// An input_frame for text over more than one line (the composer, a brief):
+// as tall as its text, with corners a pill would cut off.
+pub fn area_frame(t: &Tokens, focused: bool) -> Div {
+    input_frame(t, focused).h_auto().rounded(px(R_AREA))
 }
 
 // The keys in a combo: "alt+shift+k" is alt, shift, k, and a Mac's "⇧⌘
@@ -241,51 +297,66 @@ fn key_face(key: &str, color: Hsla) -> AnyElement {
     }
 }
 
-// The one keycap style: a single box per combo, its keys apart by 4 px. No
-// combo, as for an action keys.json took every key from, draws nothing.
-fn cap(combo: &str, border: Option<Hsla>, fill: Option<Hsla>, text: Hsla) -> Div {
-    if combo.is_empty() {
-        return div();
+// The keys a combo draws as caps, one each: "alt+shift+k" is alt, shift
+// and k, and a Mac's "⇧⌘K" is ⇧, ⌘ and K, in the order keys.rs writes them.
+fn cap_keys(combo: &str) -> Vec<&str> {
+    let mut keys = Vec::new();
+    for part in split_keys(combo) {
+        if part.chars().count() > 1 && part.chars().all(|c| "⌃⌥⇧⌘".contains(c)) {
+            keys.extend(part.char_indices().map(|(i, c)| &part[i..i + c.len_utf8()]));
+        } else {
+            keys.push(part);
+        }
     }
+    keys
+}
+
+// One keycap: a small fill and no border, at least as wide as it is tall,
+// its key in the label type.
+fn cap_face(key: AnyElement, fill: Option<Hsla>, text: Hsla, role: Type) -> Div {
     div()
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(S4))
+        .justify_center()
         .h(px(H_KEYCAP))
+        .min_w(px(H_KEYCAP))
         .px(px(S4))
-        .rounded(px(R_XS))
-        .when_some(border, |el, border| el.border_1().border_color(border))
+        .rounded(px(R_KEYCAP))
         .when_some(fill, |el, fill| el.bg(fill))
-        .typ(Type::MonoSmall)
+        .typ(role)
         .text_color(text)
-        .children(split_keys(combo).into_iter().map(|key| key_face(key, text)))
+        .child(key)
 }
 
-// "alt+shift+k" draws one cap reading alt shift k.
-pub fn keycap(combo: &str, t: &Tokens) -> Div {
-    cap(
-        combo,
-        Some(t.border),
-        Some(t.text_primary.opacity(0.05)),
-        t.text_secondary,
+// The one keycap style: a cap per key, 4 px apart. No combo, as for an
+// action keys.json took every key from, draws nothing.
+fn cap(combo: &str, fill: Option<Hsla>, text: Hsla) -> Div {
+    let row = div().flex().flex_none().items_center().gap(px(S4));
+    if combo.is_empty() {
+        return row;
+    }
+    row.children(
+        cap_keys(combo)
+            .into_iter()
+            .map(|key| cap_face(key_face(key, text), fill, text, Type::Label)),
     )
+}
+
+// "alt+shift+k" draws three caps: alt, shift and k.
+pub fn keycap(combo: &str, t: &Tokens) -> Div {
+    cap(combo, Some(t.hover), t.text_secondary)
 }
 
 // The keycap of something that can't be used now: no face, dimmed like its
 // label.
 pub fn keycap_disabled(combo: &str, t: &Tokens) -> Div {
-    cap(combo, None, None, t.text_disabled)
+    cap(combo, None, t.text_disabled)
 }
 
 // The same as keycap; most call sites read better as keys.
 pub fn keys(combo: &str, t: &Tokens) -> Div {
     keycap(combo, t)
-}
-
-// The keycap drawn on a filled button, in the button's own text color.
-pub fn keycap_on(combo: &str, fg: Hsla) -> Div {
-    cap(combo, Some(fg.opacity(0.25)), None, fg.opacity(0.7))
 }
 
 // A combo as plain text, the way native menus show keys at a line's right
@@ -319,10 +390,16 @@ fn key_joiner(combo: &str) -> &'static str {
     }
 }
 
-// A keyboard hint's label over a terminal's text: filled with the accent,
-// so the text under it never shows through.
+// A keyboard hint's label over a terminal's text: one cap filled with the
+// accent, so the text under it never shows through, its letters in mono
+// like the grid they sit on.
 pub fn keycap_label(label: &str, t: &Tokens) -> Div {
-    cap(label, Some(t.accent), Some(t.accent), t.accent_fg)
+    cap_face(
+        label.to_string().into_any_element(),
+        Some(t.accent),
+        t.accent_fg,
+        Type::MonoSmall,
+    )
 }
 
 // Keys pressed one after another: alt+n then alt+b.
@@ -355,8 +432,8 @@ pub fn hint(combo: &str, label: &'static str, t: &Tokens) -> Div {
         .child(label)
 }
 
-// A key hint that is also a button: it lights under the pointer and when
-// pressed like a ghost button. `hint` is the hint as drawn, so a footer can
+// A key hint that is also a button: it lights under the pointer like a
+// ghost button. `hint` is the hint as drawn, so a footer can
 // set it on a taller row (settings' nav) or hang its fill past it
 // (`bleed`).
 pub fn hint_button(
@@ -365,12 +442,10 @@ pub fn hint_button(
     label: impl Into<SharedString>,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (hover, pressed) = (t.hover, t.pressed);
+    let hover = t.hover;
     ringed(hint.id(id), Role::Button, label, t)
         .rounded(px(R_SM))
-        .cursor_pointer()
         .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
 }
 
 // A hint_button in a palette's footer, its fill reaching past the hint
@@ -394,8 +469,9 @@ pub fn action_hint(id: &str, label: &'static str, t: &Tokens) -> Option<Div> {
     keys::first(id).map(|key| hint(&key, label, t))
 }
 
+// A medium button, the size of dialogs, popovers and forms.
 pub fn button(id: impl Into<ElementId>, label: &str, kind: Kind, t: &Tokens) -> Stateful<Div> {
-    button_with(id, label, kind, Size::Lg, false, t)
+    button_with(id, label, kind, Size::Md, false, t)
 }
 
 pub fn button_sized(
@@ -409,7 +485,7 @@ pub fn button_sized(
 }
 
 // `focused` is keyboard focus the caller tracks (the confirm dialog's
-// choice): a danger button goes solid for it, as it does under the pointer.
+// choice): a danger button goes solid for it, as the answer enter gives.
 pub fn button_with(
     id: impl Into<ElementId>,
     label: &str,
@@ -421,8 +497,8 @@ pub fn button_with(
     button_in(id, label, kind, size, focused, true, t)
 }
 
-// A button that does nothing now, like "Nothing to clear": its label dimmed,
-// and no hover, press or pointer, so it never looks like it would answer.
+// A button that does nothing now, like "Nothing to clear": the whole button
+// at half strength, and no hover, so it never looks like it would answer.
 pub fn button_off(
     id: impl Into<ElementId>,
     label: &str,
@@ -433,6 +509,59 @@ pub fn button_off(
     button_in(id, label, kind, size, false, false, t)
 }
 
+// How a kind of button is drawn: its fill, label and shadow at rest, and its
+// fill and label under the pointer.
+struct Face {
+    fill: Option<Hsla>,
+    text: Hsla,
+    shadow: Vec<BoxShadow>,
+    hover: Hsla,
+    hover_text: Hsla,
+}
+
+fn face(kind: Kind, solid: bool, t: &Tokens) -> Face {
+    match kind {
+        Kind::Primary => Face {
+            fill: Some(t.accent),
+            text: t.accent_fg,
+            shadow: Vec::new(),
+            hover: t.accent_hover,
+            hover_text: t.accent_fg,
+        },
+        Kind::Secondary => Face {
+            fill: Some(t.raised),
+            text: t.text_primary,
+            shadow: t.shadow(Elevation::Raised),
+            hover: t.raised.blend(t.hover),
+            hover_text: t.text_primary,
+        },
+        Kind::Ghost => Face {
+            fill: None,
+            text: t.text_muted,
+            shadow: Vec::new(),
+            hover: t.track,
+            hover_text: t.text_primary,
+        },
+        Kind::Danger if solid => Face {
+            fill: Some(t.danger),
+            text: t.danger_fg,
+            shadow: Vec::new(),
+            hover: t.danger,
+            hover_text: t.danger_fg,
+        },
+        Kind::Danger => Face {
+            fill: Some(t.danger_soft),
+            text: t.danger_text,
+            shadow: Vec::new(),
+            hover: t.danger_hover,
+            hover_text: t.danger_text,
+        },
+    }
+}
+
+// A pill on the size ladder. The arrow stays the arrow over it, as over the
+// system's own buttons, and a press draws nothing of its own: the click
+// shows in what it does.
 fn button_in(
     id: impl Into<ElementId>,
     label: &str,
@@ -442,112 +571,79 @@ fn button_in(
     enabled: bool,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (height, pad) = match size {
-        Size::Lg => (H_BUTTON, S12),
-        Size::Md => (H_BUTTON_MD, S10),
-    };
-    let solid_danger = kind == Kind::Danger && focused;
-    // Rest fill, text, edge; then hover fill, hover edge, pressed fill.
-    let (bg, fg, edge, hover, hover_edge, pressed) = match kind {
-        Kind::Primary => (
-            Some(t.accent),
-            t.accent_fg,
-            None,
-            t.accent_hover,
-            None,
-            t.accent_pressed,
-        ),
-        Kind::Secondary => (
-            Some(t.text_primary.opacity(0.04)),
-            t.text_primary,
-            Some(t.border),
-            t.hover,
-            Some(t.border_strong),
-            t.pressed,
-        ),
-        Kind::Ghost => (None, t.text_secondary, None, t.hover, None, t.pressed),
-        Kind::Danger if solid_danger => (
-            Some(t.danger),
-            t.danger_fg,
-            Some(t.danger),
-            t.danger,
-            Some(t.danger),
-            t.danger,
-        ),
-        Kind::Danger => (
-            Some(t.danger_soft),
-            t.danger_text,
-            Some(t.danger.opacity(0.35)),
-            t.danger,
-            Some(t.danger),
-            t.danger,
-        ),
-    };
-    let hover_fg = if kind == Kind::Danger {
-        t.danger_fg
-    } else {
-        fg
-    };
-    let gap = (kind == Kind::Primary).then_some(t.accent_fg);
-    // With the keys on it a danger button goes solid, as under the pointer.
-    let (shadow, danger, danger_fg) = (ring(gap, t), t.danger, t.danger_fg);
-    let focused = move |s: StyleRefinement| {
-        let s = s.shadow(shadow);
-        if kind == Kind::Danger {
-            s.bg(danger).text_color(danger_fg).border_color(danger)
-        } else {
-            s
-        }
-    };
+    let step = size.ladder();
+    let solid = kind == Kind::Danger && focused;
+    let face = face(kind, solid, t);
+    // The ring follows the face's own layers, so a raised button keeps its
+    // edge with the keys on it.
+    let gap = (kind == Kind::Primary || solid).then_some(face.text);
+    let mut with_keys = ring(gap, t);
+    with_keys.extend(face.shadow.iter().cloned());
     let el = div().id(id);
     let el = if enabled {
-        keyable(el, Role::Button, label.to_string(), focused)
+        keyable(el, Role::Button, label.to_string(), move |s| {
+            s.shadow(with_keys)
+        })
     } else {
         el
     };
+    let (hover, hover_text) = (face.hover, face.hover_text);
     el.group(BUTTON)
         .relative()
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
-        .gap(px(S8))
-        .h(px(height))
-        .px(px(pad))
-        .rounded(px(R_SM))
-        .typ(Type::BodyStrong)
-        .text_color(if enabled { fg } else { t.text_disabled })
-        .when_some(bg, |el, bg| el.bg(bg))
-        .when_some(edge, |el, edge| el.border_1().border_color(edge))
+        .gap(px(step.gap))
+        .h(px(step.height))
+        .px(px(step.pad))
+        .rounded_full()
+        .typ(step.text)
+        .text_color(face.text)
+        .when_some(face.fill, |el, fill| el.bg(fill))
+        .shadow(face.shadow)
         .when(enabled, |el| {
-            el.cursor_pointer()
-                .hover(move |s| {
-                    let s = s.bg(hover).text_color(hover_fg);
-                    match hover_edge {
-                        Some(edge) => s.border_color(edge),
-                        None => s,
-                    }
-                })
-                .active(move |s| s.bg(pressed))
+            el.hover(move |s| s.bg(hover).text_color(hover_text))
         })
+        .when(!enabled, |el| el.opacity(0.5))
         .child(label.to_string())
 }
 
-// key_button_with for an answer that can't be given yet: dimmed with its
-// key, and no fill under the pointer, so it never looks like it would act.
+// A button's tooltip naming the key that also presses it: the label, then
+// the key. A key that keys.json took away leaves none.
+fn key_tip(
+    label: &str,
+    combo: &str,
+) -> Option<impl Fn(&mut Window, &mut App) -> AnyView + 'static> {
+    if combo.is_empty() {
+        return None;
+    }
+    let (text, keys) = (
+        SharedString::from(label.to_string()),
+        SharedString::from(combo.to_string()),
+    );
+    Some(move |_: &mut Window, cx: &mut App| {
+        let (text, keys) = (text.clone(), Some(keys.clone()));
+        cx.new(|_| Tip { text, keys }).into()
+    })
+}
+
+// key_button_with for an answer that can't be given yet: at half strength
+// like any button that can't be used. Its key is left out: the caller's
+// tooltip says why it waits.
 pub fn key_button_off(
     id: impl Into<ElementId>,
     label: &str,
-    combo: &str,
+    _combo: &str,
     kind: Kind,
     size: Size,
     t: &Tokens,
 ) -> Stateful<Div> {
-    button_in(id, label, kind, size, false, false, t).child(keycap_disabled(combo, t))
+    button_in(id, label, kind, size, false, false, t)
 }
 
-// A button with the key that also triggers it, after its label. Filled
-// buttons draw the key in their own text color.
+// A button with a key that also presses it, which its tooltip names: keys
+// show in tooltips and menus, never inside the button.
 pub fn key_button(
     id: impl Into<ElementId>,
     label: &str,
@@ -555,7 +651,7 @@ pub fn key_button(
     kind: Kind,
     t: &Tokens,
 ) -> Stateful<Div> {
-    key_button_with(id, label, combo, kind, Size::Lg, false, t)
+    key_button_with(id, label, combo, kind, Size::Md, false, t)
 }
 
 pub fn key_button_with(
@@ -567,20 +663,11 @@ pub fn key_button_with(
     focused: bool,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let cap = match kind {
-        Kind::Primary => keycap_on(combo, t.accent_fg),
-        Kind::Danger if focused => keycap_on(combo, t.danger_fg),
-        // Soft until hovered, then solid: the cap follows the button.
-        Kind::Danger => {
-            let solid = t.danger_fg;
-            keycap_on(combo, t.danger_text).group_hover(BUTTON, move |s| {
-                s.text_color(solid.opacity(0.7))
-                    .border_color(solid.opacity(0.25))
-            })
-        }
-        Kind::Secondary | Kind::Ghost => keycap(combo, t),
-    };
-    button_with(id, label, kind, size, focused, t).child(cap)
+    let button = button_with(id, label, kind, size, focused, t);
+    match key_tip(label, combo) {
+        Some(tip) => button.tooltip(tip).tooltip_show_delay(TOOLTIP_DELAY),
+        None => button,
+    }
 }
 
 // Dialog titles carry themselves with size and weight, not color.
@@ -755,10 +842,11 @@ pub fn accent_bar(row_height: f32, t: &Tokens) -> Div {
         .bg(t.marker)
 }
 
-// The keyboard focus ring: a 2 px ring with a 2 px gap between it and the
-// element it surrounds, so it sits 4 px out.
+// The keyboard focus ring drawn over an element with corners of `radius`
+// (R_PILL round a button): 2 px hugging its edge, with no gap, as ring()
+// draws it.
 pub fn focus_ring(radius: f32, t: &Tokens) -> Div {
-    focus_ring_at(radius, S4, t.focus_ring)
+    focus_ring_at(radius, S2, t.focus_ring)
 }
 
 // A ring of the same shape `gap` out from an element with corners of
@@ -776,19 +864,32 @@ pub fn focus_ring_at(radius: f32, gap: f32, color: Hsla) -> Div {
         .border_color(color)
 }
 
-// A 24 px button with a 14 px icon, inside a 28 px hit area. `label` is
-// what a screen reader calls it, as its tooltip would.
+// A round button with only an icon: a small step's 24 px face and 12 px
+// icon (icon_button_sized for the others) inside a hit area 2 px bigger
+// each way, so a near miss still lands. Quiet at rest, its face fills and
+// its icon lifts to the full text color under the pointer, together. `label`
+// is what a screen reader calls it, as its tooltip would.
 pub fn icon_button(
     id: impl Into<ElementId>,
     path: impl Into<SharedString>,
     label: &str,
     t: &Tokens,
 ) -> Stateful<Div> {
-    icon_button_tinted(id, path, label, t.text_secondary, t)
+    icon_button_in(id, path, label, Size::Sm, t.text_muted, t)
+}
+
+pub fn icon_button_sized(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    label: &str,
+    size: Size,
+    t: &Tokens,
+) -> Stateful<Div> {
+    icon_button_in(id, path, label, size, t.text_muted, t)
 }
 
 // The same with the icon in `rest` until the pointer comes, like the
-// sidebar header's in text_muted while the window is in the background.
+// sidebar header's while the window is in the background.
 pub fn icon_button_tinted(
     id: impl Into<ElementId>,
     path: impl Into<SharedString>,
@@ -796,40 +897,58 @@ pub fn icon_button_tinted(
     rest: Hsla,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
-    // The ring goes round the hit area, 2 px clear of the face and with
-    // corners that follow its.
-    ringed(div().id(id), Role::Button, label.to_string(), t)
-        .rounded(px(R_SM + S2))
-        .group(ICON_BUTTON)
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(H_ICON_BUTTON + 4.))
-        .p(px(S2))
-        .cursor_pointer()
-        // A press on the button is not also a press on what holds it, such
-        // as the header that drags the window.
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(
-            div()
-                .id("face")
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(H_ICON_BUTTON))
-                .rounded(px(R_SM))
-                .group_hover(ICON_BUTTON, move |s| s.bg(hover))
-                .group_active(ICON_BUTTON, move |s| s.bg(pressed))
-                .child(icon(path, ICON, rest).group_hover(ICON_BUTTON, move |s| s.text_color(lit))),
-        )
+    icon_button_in(id, path, label, Size::Sm, rest, t)
+}
+
+// An icon button's face is square: as wide as its step is tall.
+fn icon_face(size: Size) -> (f32, f32) {
+    let step = size.ladder();
+    (step.height, step.icon)
+}
+
+fn icon_button_in(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    label: &str,
+    size: Size,
+    rest: Hsla,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (face, glyph) = icon_face(size);
+    let (hover, lit) = (t.track, t.text_primary);
+    // The ring fills the hit area's margin, so it hugs the face.
+    let shadow = ring_inside(t);
+    keyable(div().id(id), Role::Button, label.to_string(), move |s| {
+        s.shadow(shadow)
+    })
+    .rounded_full()
+    .group(ICON_BUTTON)
+    .flex()
+    .flex_none()
+    .items_center()
+    .justify_center()
+    .size(px(face + 2. * S2))
+    .p(px(S2))
+    // A press on the button is not also a press on what holds it, such
+    // as the header that drags the window.
+    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    .child(
+        div()
+            .id("face")
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(face))
+            .rounded_full()
+            .group_hover(ICON_BUTTON, move |s| s.bg(hover))
+            .child(icon(path, glyph, rest).group_hover(ICON_BUTTON, move |s| s.text_color(lit))),
+    )
 }
 
 // A small button inside a field that turns a way of reading it on and off,
-// as find's "Aa" for matching case. `glyph` is its face, in mono; `label`
-// is what a screen reader and its tooltip call it. Lit in the accent while
-// on, quiet while off until the pointer comes.
+// as find's "Aa" for matching case: the extra small step. `glyph` is its
+// face, in mono; `label` is what a screen reader and its tooltip call it.
+// Lit in the accent while on, quiet while off until the pointer comes.
 pub fn field_toggle(
     id: impl Into<ElementId>,
     glyph: &'static str,
@@ -837,7 +956,7 @@ pub fn field_toggle(
     on: bool,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
+    let (hover, lit) = (t.track, t.text_primary);
     let toggled = if on { Toggled::True } else { Toggled::False };
     ringed(div().id(id), Role::Button, label.to_string(), t)
         .aria_toggled(toggled)
@@ -846,24 +965,21 @@ pub fn field_toggle(
         .items_center()
         .justify_center()
         .size(px(H_FIELD_TOGGLE))
-        .rounded(px(R_XS))
+        .rounded_full()
         .typ(Type::MonoSmall)
-        .cursor_pointer()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .when(on, |el| el.bg(t.accent_soft).text_color(t.accent_text))
         .when(!on, |el| {
             el.text_color(t.text_muted)
                 .hover(move |s| s.bg(hover).text_color(lit))
         })
-        .active(move |s| s.bg(pressed))
         .child(glyph)
 }
 
 // A window button kennel draws where the compositor leaves them to it: a
 // 24 px circle with a faint fill even at rest, as the desktop's own are on
 // GNOME, in the 28 px hit area of an icon button. The keys reach it like
-// any button; the hit area is round so the ring follows the face, and its
-// 2 px spread fits in the 2 px between buttons, where nothing is drawn.
+// any button, and its ring fills the hit area's margin round the face.
 pub fn caption_button(
     id: impl Into<ElementId>,
     path: impl Into<SharedString>,
@@ -871,15 +987,16 @@ pub fn caption_button(
     t: &Tokens,
 ) -> Stateful<Div> {
     let rest = t.fill_rest;
-    let (hover, pressed, lit) = (rest.blend(t.hover), rest.blend(t.pressed), t.text_primary);
-    ringed(div().id(id), Role::Button, label, t)
+    let (hover, lit) = (rest.blend(t.hover), t.text_primary);
+    let shadow = ring_inside(t);
+    keyable(div().id(id), Role::Button, label, move |s| s.shadow(shadow))
         .group(ICON_BUTTON)
         .rounded_full()
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(H_ICON_BUTTON + 4.))
+        .size(px(H_ICON_BUTTON + 2. * S2))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
         .child(
@@ -892,7 +1009,6 @@ pub fn caption_button(
                 .rounded_full()
                 .bg(rest)
                 .group_hover(ICON_BUTTON, move |s| s.bg(hover))
-                .group_active(ICON_BUTTON, move |s| s.bg(pressed))
                 .child(
                     icon(path, ICON, t.text_secondary)
                         .group_hover(ICON_BUTTON, move |s| s.text_color(lit)),
@@ -981,7 +1097,7 @@ pub fn popover_surface(t: &Tokens) -> Div {
         .flex()
         .flex_col()
         .p(px(S4))
-        .rounded(px(R_MD))
+        .rounded(px(R_POPOVER))
         .bg(t.overlay)
         .shadow(t.shadow(Elevation::Popover))
         .overflow_hidden()
@@ -1005,6 +1121,8 @@ pub fn badge(text: impl Into<SharedString>, tone: Tone, t: &Tokens) -> Div {
     badge_face(tone, t).child(text)
 }
 
+// A pill in the tone's soft fill with its text in the tone, in the label
+// type: a count or a tag is words, not machine text.
 fn badge_face(tone: Tone, t: &Tokens) -> Div {
     let (fill, fg) = tone.colors(t);
     div()
@@ -1012,18 +1130,18 @@ fn badge_face(tone: Tone, t: &Tokens) -> Div {
         .flex_none()
         .items_center()
         .h(px(H_BADGE))
-        .px(px(S6))
+        .px(px(S8))
         .rounded_full()
         .bg(fill)
-        .typ(Type::MonoSmall)
+        .typ(Type::Label)
         .text_color(fg)
 }
 
 const BADGE: &str = "badge";
 
-// A badge that takes a click, like a palette's search scope. Hover and
-// press lay the usual fills over the tone's own, so every tone answers the
-// pointer the same way.
+// A badge that takes a click, like a palette's search scope. Hover lays the
+// usual fill over the tone's own, so every tone answers the pointer the
+// same way.
 pub fn badge_button(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,
@@ -1031,19 +1149,17 @@ pub fn badge_button(
     t: &Tokens,
 ) -> Stateful<Div> {
     let text: SharedString = text.into();
-    let (hover, pressed) = (t.hover, t.pressed);
+    let hover = t.hover;
     ringed(badge_face(tone, t).id(id), Role::Button, text.clone(), t)
         .group(BADGE)
         .relative()
-        .cursor_pointer()
         .child(
             div()
                 .id("face")
                 .absolute()
                 .inset_0()
                 .rounded_full()
-                .group_hover(BADGE, move |s| s.bg(hover))
-                .group_active(BADGE, move |s| s.bg(pressed)),
+                .group_hover(BADGE, move |s| s.bg(hover)),
         )
         .child(div().relative().child(text))
 }
@@ -1058,21 +1174,19 @@ pub fn drop_badge(
     tone: Tone,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (hover, pressed) = (t.hover, t.pressed);
+    let hover = t.hover;
     let (_, fg) = tone.colors(t);
     ringed(badge_face(tone, t).id(id), Role::Button, label.into(), t)
         .group(BADGE)
         .relative()
         .gap(px(S4))
-        .cursor_pointer()
         .child(
             div()
                 .id("face")
                 .absolute()
                 .inset_0()
                 .rounded_full()
-                .group_hover(BADGE, move |s| s.bg(hover))
-                .group_active(BADGE, move |s| s.bg(pressed)),
+                .group_hover(BADGE, move |s| s.bg(hover)),
         )
         .child(div().relative().child(text.into()))
         .child(icon(IconName::Close.path(), ICON_XS, fg).relative())
@@ -1168,31 +1282,40 @@ pub struct Slide {
     pub me: EntityId,
 }
 
+// The recessed groove a segmented control, a stepper or the new tab
+// dialog's run choice sits in: the track plane, 2 px round what it holds,
+// a pill unless the caller gives it corners (a grid of choices).
+pub fn track_well(well: Div, t: &Tokens) -> Div {
+    well.p(px(S2)).rounded_full().bg(t.track)
+}
+
 // The segmented control: its segments side by side, wrapping onto more rows
 // when they run out of room, with one thumb that glides to the chosen one.
 pub fn segmented(items: impl IntoIterator<Item = Stateful<Div>>, slide: &Slide, t: &Tokens) -> Div {
-    slid(
-        div().flex().flex_wrap().flex_none().min_h(px(H_SEGMENTED)),
-        items,
-        slide,
-        t,
-    )
-    .gap(px(S2))
-    .rounded(px(R_SEGMENT))
-    .bg(t.bg_inset)
-    .border_1()
-    .border_color(t.divider)
+    let well = div().flex().flex_wrap().flex_none().min_h(px(H_SEGMENTED));
+    slid_in(well, items, slide, true, t).gap(px(S2))
 }
 
-// Fills `well`, a 2 px padded box (a row, or a grid like the new tab
-// dialog's run choice), with segments and the thumb under the chosen one.
+// Fills `well`, a grid like the new tab dialog's run choice, with segments
+// and the thumb under the chosen one, in a track_well with the corners the
+// caller gives it. The thumb's corners are a segment's, R_SM.
 pub fn slid(
     well: Div,
     items: impl IntoIterator<Item = Stateful<Div>>,
     slide: &Slide,
     t: &Tokens,
 ) -> Div {
-    let lifted = shadowed(t.bg_elevated, t);
+    slid_in(well, items, slide, false, t)
+}
+
+fn slid_in(
+    well: Div,
+    items: impl IntoIterator<Item = Stateful<Div>>,
+    slide: &Slide,
+    pill: bool,
+    t: &Tokens,
+) -> Div {
+    let lifted = knob(pill, t);
     // Before the first layout there is nowhere to glide from, so the
     // chosen segment is lifted where it stands, as the thumb would draw it.
     let items = items.into_iter().enumerate().map(|(i, item)| {
@@ -1203,20 +1326,20 @@ pub fn slid(
         }
     });
     let thumb = slide.at.map(|at| {
-        shadowed(t.bg_elevated, t)(
+        knob(pill, t)(
             div()
                 .absolute()
                 .left(px(S2 + at.x))
                 .top(px(S2 + at.y))
                 .w(px(at.w))
-                .h(px(at.h))
-                .rounded(px(R_SM)),
+                .h(px(at.h)),
         )
     });
     let drawn = thumb.is_some();
     let (key, laid, me) = (slide.key, slide.laid.clone(), slide.me);
-    well.relative()
-        .p(px(S2))
+    track_well(well, t)
+        .when(!pill, |el| el.rounded(px(R_SEGMENT)))
+        .relative()
         .children(thumb)
         .children(items)
         .on_children_prepainted(move |bounds, window, _| {
@@ -1239,16 +1362,25 @@ pub fn slid(
         })
 }
 
-// The chosen segment's raised surface.
-fn shadowed<E: Styled>(fill: Hsla, t: &Tokens) -> impl Fn(E) -> E {
-    let shadow = t.shadow(Elevation::Raised);
-    move |el| el.bg(fill).shadow(shadow.clone())
+// The chosen segment's knob, lifted out of the track: the knob plane with
+// its edge and the shade along its foot. A pill in a pill well, a segment's
+// corners in a grid.
+fn knob<E: Styled>(pill: bool, t: &Tokens) -> impl Fn(E) -> E {
+    let (fill, shadow) = (t.knob, t.shadow(Elevation::Inset));
+    move |el| {
+        let el = el.bg(fill).shadow(shadow.clone());
+        if pill {
+            el.rounded_full()
+        } else {
+            el.rounded(px(R_SM))
+        }
+    }
 }
 
-// One segment. The chosen one reads in the primary text over the thumb;
-// the others show a fill under the pointer and a stronger one when pressed.
-// Every segment keeps one weight: a bolder chosen one would be wider, and
-// picking would move the segments beside it under the gliding thumb.
+// One segment, the small step. The chosen one reads in the primary text
+// over the knob; the others show a fill under the pointer. Every segment
+// keeps one weight: a bolder chosen one would be wider, and picking would
+// move the segments beside it under the gliding knob.
 pub fn segment(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -1256,7 +1388,7 @@ pub fn segment(
     chosen: bool,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (hover, pressed, lit) = (t.hover, t.pressed, t.text_primary);
+    let (hover, lit) = (t.hover, t.text_primary);
     let label: SharedString = label.into();
     let toggled = if chosen {
         Toggled::True
@@ -1270,15 +1402,13 @@ pub fn segment(
         .items_center()
         .justify_center()
         .gap(px(S6))
-        .px(px(S10))
-        .rounded(px(R_SM))
-        .typ(Type::Small)
-        .cursor_pointer()
+        .px(px(S12))
+        .rounded_full()
+        .typ(Type::Control)
         .when(chosen, |el| el.text_color(t.text_primary))
         .when(!chosen, |el| {
             el.text_color(t.text_muted)
                 .hover(move |s| s.bg(hover).text_color(lit))
-                .active(move |s| s.bg(pressed).text_color(lit))
         })
         .children(mark)
         .child(label)
@@ -1288,13 +1418,14 @@ const SWITCH: &str = "switch";
 
 // An on/off switch. `knob` is where its knob is, 0 off to 1 on (a spring in
 // Fx::knob, or `on` as a number to just be there). Under the pointer its
-// track changes shade, and pressed, its knob stretches towards where it
-// will go; it travels there when the press lets go.
-// A switch that can't be used (`enabled` false) does neither, and the
-// keys pass it by. `label` names the setting it turns on and off.
-// A switch as a whole row in a form: its words, the key that flips it when
-// it has one, and the switch, with the row as what the keys stop at and
-// the pointer lights. Padded out past the column's edges, so its fill has
+// track changes shade; the knob travels when the click lands, a short slide
+// as the system's own switches make, and a press alone moves nothing.
+// A switch that can't be used (`enabled` false) is at half strength, takes
+// no pointer and the keys pass it by. `label` names the setting it turns on
+// and off.
+// A switch as a whole row in a form: its words and the switch, with the row
+// as what the keys stop at and the pointer lights. The key that flips it,
+// when it has one, is in the row's tooltip. Padded out past the column's edges, so its fill has
 // room around the label and the switch while the label stays in line with
 // the fields above; the 6 px it pulls out sits inside dialog_body's 20 px
 // padding, and nothing between clips, so the fill is never cut off. Not
@@ -1328,13 +1459,6 @@ pub fn switch_row(
             t.text_disabled
         })
         .child(div().flex_1().child(words))
-        .children(key.map(|key| {
-            if usable {
-                keycap(key, t)
-            } else {
-                keycap_disabled(key, t)
-            }
-        }))
         // The row is what the keys stop at, so the switch in it is not.
         .child(
             switch(
@@ -1345,19 +1469,20 @@ pub fn switch_row(
                 usable,
                 t,
             )
-            .tab_stop(false)
-            .when(!usable, |el| el.opacity(0.4)),
+            .tab_stop(false),
         );
     if !usable {
         return row;
     }
-    let (hover, pressed) = (t.hover, t.pressed);
+    let hover = t.hover;
     let toggled = if on { Toggled::True } else { Toggled::False };
-    ringed(row, Role::Switch, name.to_string(), t)
+    let row = ringed(row, Role::Switch, name.to_string(), t)
         .aria_toggled(toggled)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
+        .hover(move |s| s.bg(hover));
+    match key.and_then(|key| key_tip(name, key)) {
+        Some(tip) => row.tooltip(tip).tooltip_show_delay(TOOLTIP_DELAY),
+        None => row,
+    }
 }
 
 pub fn switch(
@@ -1382,11 +1507,10 @@ pub fn switch(
     };
     let travel = SWITCH_W - 2. * S2 - SWITCH_KNOB;
     let (track_hover, off_hover) = (t.accent_hover, t.switch_off_hover);
-    // Pressed, the knob is wider and travels less, so it stays in the track.
-    let pressed_at = knob * (travel - SWITCH_PRESS);
     let el = div().id(id);
     let el = if enabled {
-        // Mostly on, the track is the accent, so the ring keeps a gap from it.
+        // Mostly on, the track is the accent, so the ring keeps a line
+        // apart from it.
         let mut shadow = ring((knob > 0.5).then_some(t.accent_fg), t);
         shadow.push(off_edge.clone());
         let toggled = if on { Toggled::True } else { Toggled::False };
@@ -1408,9 +1532,8 @@ pub fn switch(
         .rounded_full()
         .bg(t.switch_off)
         .shadow(vec![off_edge])
-        .when(enabled, |el| {
-            el.cursor_pointer().hover(move |s| s.bg(off_hover))
-        })
+        .when(enabled, |el| el.hover(move |s| s.bg(off_hover)))
+        .when(!enabled, |el| el.opacity(0.5))
         .child(
             div()
                 .absolute()
@@ -1429,22 +1552,10 @@ pub fn switch(
             div()
                 .id("knob")
                 .ml(px(knob * travel))
-                .when(enabled, |el| {
-                    el.group_active(SWITCH, move |s| {
-                        s.ml(px(pressed_at)).w(px(SWITCH_KNOB + SWITCH_PRESS))
-                    })
-                })
-                .h(px(SWITCH_KNOB))
-                .w(px(SWITCH_KNOB))
+                .size(px(SWITCH_KNOB))
                 .rounded_full()
                 .bg(t.switch_knob)
-                .shadow(vec![BoxShadow {
-                    color: t.switch_knob_shadow,
-                    offset: point(px(0.), px(1.)),
-                    blur_radius: px(2.),
-                    spread_radius: px(0.),
-                    inset: false,
-                }]),
+                .shadow(t.shadow(Elevation::Raised)),
         )
 }
 
@@ -1459,23 +1570,23 @@ pub fn grabbing(window: &mut Window, cx: &mut App) {
 }
 
 // The group a row that ticks a checkbox joins (check_row), so the box
-// lights under the pointer anywhere on the row and deepens as it is pressed.
+// lights under the pointer anywhere on the row.
 pub const CHECK: &str = "check";
 
 // A box to tick, filled with the accent once ticked. The row it sits in
-// takes the click, so its label can be clicked too; in the CHECK group it
-// answers the pointer.
+// takes the click, so its label can be clicked too; in the CHECK group its
+// edge firms to the text color under the pointer.
 pub fn checkbox(on: bool, t: &Tokens) -> Stateful<Div> {
     let check = icon("icons/check.svg", ICON_XS, t.accent_fg);
-    let (lit, pressed, accent_hover) = (t.text_muted, t.pressed, t.accent_hover);
+    let (lit, accent_hover) = (t.text_secondary, t.accent_hover);
     div()
         .id("checkbox")
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(14.))
-        .rounded(px(R_XS))
+        .size(px(H_KEYCAP))
+        .rounded(px(R_CHECK))
         .border_1()
         .when(on, |el| {
             el.bg(t.accent)
@@ -1486,10 +1597,9 @@ pub fn checkbox(on: bool, t: &Tokens) -> Stateful<Div> {
                 .child(check)
         })
         .when(!on, |el| {
-            el.bg(t.bg_inset)
+            el.bg(t.field)
                 .border_color(t.border_strong)
                 .group_hover(CHECK, move |s| s.border_color(lit))
-                .group_active(CHECK, move |s| s.bg(pressed).border_color(lit))
         })
 }
 
@@ -1509,7 +1619,7 @@ pub fn check_row(
         .flex()
         .items_center()
         .gap(px(S8))
-        .when(enabled, |el| el.group(CHECK).cursor_pointer())
+        .when(enabled, |el| el.group(CHECK))
         .child(checkbox(on, t))
 }
 
@@ -1691,47 +1801,67 @@ pub fn chip_lit(id: impl Into<ElementId>, label: String, t: &Tokens) -> Stateful
 }
 
 // A small quiet button whose content varies (a count, a keycap and a word,
-// a link's words and title): 24 px tall, in the small type, lit under the
-// pointer and when pressed. Callers add the children, the margins and what
-// a click does. `label` is what a screen reader calls it.
+// a link's words and title): a pill on the small step, in the small type,
+// lit under the pointer. Callers add the children, the margins and what a
+// click does. `label` is what a screen reader calls it.
 pub fn ghost_sm(
     id: impl Into<ElementId>,
     role: Role,
     label: impl Into<SharedString>,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (hover, pressed) = (t.hover, t.pressed);
+    let hover = t.hover;
+    let step = Size::Sm.ladder();
     ringed(div().id(id), role, label, t)
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(S4))
-        .h(px(H_ICON_BUTTON))
+        .gap(px(step.gap))
+        .h(px(step.height))
         .px(px(S6))
-        .rounded(px(R_SM))
+        .rounded_full()
         .typ(Type::Small)
         .text_color(t.text_secondary)
-        .cursor_pointer()
         .hover(move |s| s.bg(hover))
-        .active(move |s| s.bg(pressed))
 }
 
 // A chip at ghost_sm's size, for one that sits in a row of small controls,
-// like the library's folder filter. Its edge firms under the pointer as a
-// chip's does.
+// like the library's folder filter: raised like a secondary button.
 pub fn chip_sm(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (hover, strong) = (t.hover, t.border_strong);
-    ghost_sm(id, Role::Button, label, t)
-        .px(px(S8))
-        .border_1()
-        .border_color(t.border)
-        .hover(move |s| s.bg(hover).border_color(strong))
+    let hover = t.raised.blend(t.hover);
+    let step = Size::Sm.ladder();
+    let (shadow, with_keys) = raised_shadow(t);
+    keyable(div().id(id), Role::Button, label, move |s| {
+        s.shadow(with_keys)
+    })
+    .flex()
+    .flex_none()
+    .items_center()
+    .gap(px(step.gap))
+    .h(px(step.height))
+    .px(px(step.pad))
+    .rounded_full()
+    .bg(t.raised)
+    .shadow(shadow)
+    .typ(Type::Small)
+    .text_color(t.text_secondary)
+    .hover(move |s| s.bg(hover))
 }
 
+// A raised control's shadow, and the same with the keyboard's ring.
+fn raised_shadow(t: &Tokens) -> (Vec<BoxShadow>, Vec<BoxShadow>) {
+    let shadow = t.shadow(Elevation::Raised);
+    let mut with_keys = ring(None, t);
+    with_keys.extend(shadow.iter().cloned());
+    (shadow, with_keys)
+}
+
+// A chip is a pill on the small step: raised like a secondary button, or
+// in the accent's soft fill when lit.
 fn chip_in(
     id: impl Into<ElementId>,
     label: String,
@@ -1739,36 +1869,35 @@ fn chip_in(
     lit: bool,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (fill, fg, edge, hover, strong) = if lit {
-        let soft = t.accent_soft;
-        let edge = t.accent.opacity(0.35);
-        (Some(soft), t.accent_text, edge, soft, t.accent.opacity(0.6))
+    let step = Size::Sm.ladder();
+    let (raised, with_keys) = raised_shadow(t);
+    let (fill, fg, shadow, hover) = if lit {
+        (t.accent_soft, t.accent_text, Vec::new(), t.picked_hover)
     } else {
-        (None, t.text_secondary, t.border, t.hover, t.border_strong)
+        (t.raised, t.text_secondary, raised, t.raised.blend(t.hover))
     };
-    let pressed = t.pressed;
-    ringed(div().id(id), Role::Button, label.clone(), t)
-        .flex()
-        .items_center()
-        .gap(px(S6))
-        .h(px(H_BUTTON_MD))
-        .px(px(S10))
-        .rounded(px(R_SM))
-        .border_1()
-        .border_color(edge)
-        .when_some(fill, |el, fill| el.bg(fill))
-        .typ(Type::Small)
-        .text_color(fg)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover).border_color(strong))
-        .active(move |s| s.bg(pressed))
-        .children(mark)
-        .child(label)
+    let with_keys = if lit { ring(None, t) } else { with_keys };
+    keyable(div().id(id), Role::Button, label.clone(), move |s| {
+        s.shadow(with_keys)
+    })
+    .flex()
+    .items_center()
+    .gap(px(step.gap))
+    .h(px(step.height))
+    .px(px(step.pad))
+    .rounded_full()
+    .bg(fill)
+    .shadow(shadow)
+    .typ(Type::Small)
+    .text_color(fg)
+    .hover(move |s| s.bg(hover))
+    .children(mark)
+    .child(label)
 }
 
-// One step of a stepper, a segment tall, inside a well like a segmented
-// control's: the terminal font's minus and plus. `label` says what a step
-// does, for screen readers ("Smaller").
+// One step of a stepper, a segment tall, inside a track_well like a
+// segmented control's: the terminal font's minus and plus. `label` says
+// what a step does, for screen readers ("Smaller").
 pub fn step_button(
     id: impl Into<ElementId>,
     path: impl Into<SharedString>,
@@ -1776,12 +1905,7 @@ pub fn step_button(
     enabled: bool,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (hover, pressed) = (t.hover, t.pressed);
-    let color = if enabled {
-        t.text_secondary
-    } else {
-        t.text_disabled
-    };
+    let hover = t.hover;
     let el = div().id(id);
     let el = if enabled {
         ringed(el, Role::Button, label.to_string(), t)
@@ -1792,19 +1916,20 @@ pub fn step_button(
         .items_center()
         .justify_center()
         .size(px(H_SEGMENT))
-        .rounded(px(R_SM))
-        .when(enabled, |el| {
-            el.cursor_pointer()
-                .hover(move |s| s.bg(hover))
-                .active(move |s| s.bg(pressed))
-        })
-        .child(icon(path, ICON, color))
+        .rounded_full()
+        .when(enabled, |el| el.hover(move |s| s.bg(hover)))
+        .when(!enabled, |el| el.opacity(0.5))
+        .child(icon(path, ICON_SM, t.text_secondary))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Named, button_order, key_joiner, middle, split_keys, start, title_cut};
+    use super::{
+        Named, Size, button_order, cap_keys, icon_face, key_joiner, key_tip, middle, split_keys,
+        start, title_cut,
+    };
     use crate::ui::style::px;
+    use crate::ui::style::{H_INPUT, ICON, ICON_LG, ICON_SM, Type};
     use gpui_kit::{Element, InteractiveElement, Role, accesskit, div};
 
     // What an element would hand the accessibility tree: its role and the
@@ -1898,5 +2023,53 @@ mod tests {
         assert_eq!(split_keys("⇧⌘ down"), ["⇧⌘", "down"]);
         assert_eq!(split_keys("⌘1–9"), ["⌘", "1–9"]);
         assert_eq!(split_keys("↩"), ["↩"]);
+    }
+
+    #[test]
+    fn buttons_come_in_four_steps() {
+        let steps = [Size::Xs, Size::Sm, Size::Md, Size::Lg].map(|size| {
+            let step = size.ladder();
+            (step.height, step.pad, step.gap, step.text, step.icon)
+        });
+        assert_eq!(
+            steps,
+            [
+                (20., 6., 4., Type::Label, ICON_SM),
+                (24., 8., 4., Type::Control, ICON_SM),
+                (28., 10., 6., Type::Control, ICON),
+                (32., 12., 8., Type::BodyStrong, ICON_LG),
+            ]
+        );
+        // The label sizes the steps name: 11, 12, 12 and 13.
+        let sizes = steps.map(|(_, _, _, text, _)| text.metrics().0);
+        assert_eq!(sizes, [11., 12., 12., 13.]);
+        // A field sits beside a medium button at its height.
+        assert_eq!(H_INPUT, Size::Md.ladder().height);
+    }
+
+    #[test]
+    fn an_icon_button_is_as_wide_as_it_is_tall() {
+        for size in [Size::Xs, Size::Sm, Size::Md, Size::Lg] {
+            let (face, glyph) = icon_face(size);
+            assert_eq!(face, size.ladder().height, "{size:?}");
+            assert!(glyph < face, "{size:?}");
+        }
+    }
+
+    #[test]
+    fn a_keycap_holds_one_key() {
+        assert_eq!(cap_keys("alt+shift+k"), ["alt", "shift", "k"]);
+        assert_eq!(cap_keys("⇧⌘T"), ["⇧", "⌘", "T"]);
+        assert_eq!(cap_keys("⌃⌥⇧⌘ down"), ["⌃", "⌥", "⇧", "⌘", "down"]);
+        assert_eq!(cap_keys("⌘+"), ["⌘", "+"]);
+        assert_eq!(cap_keys("enter"), ["enter"]);
+        assert_eq!(cap_keys("↩"), ["↩"]);
+        assert!(cap_keys("").is_empty());
+    }
+
+    #[test]
+    fn a_button_without_a_key_has_no_key_tooltip() {
+        assert!(key_tip("Save", "").is_none());
+        assert!(key_tip("Save", "enter").is_some());
     }
 }

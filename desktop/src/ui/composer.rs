@@ -9,7 +9,7 @@ use kennel::term::Activity;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, TOOLTIP_DELAY, action_tooltip, button_sized, chip, chip_lit, hint, input_frame,
+    Kind, Size, TOOLTIP_DELAY, action_tooltip, area_frame, button_sized, chip, chip_lit, hint,
     popover_surface,
 };
 use super::style::px;
@@ -391,17 +391,13 @@ impl Workspace {
         // Grown to hold its lines, like the folder environment's field: the
         // textarea keeps a 10 px inset of its own.
         let focused = composer.input.focus_handle(cx).is_focused(window);
-        let field = input_frame(&t, focused)
-            .h_auto()
-            .px(px(S2))
-            .py(px(0.))
-            .child(
-                Textarea::new(&composer.input)
-                    .appearance(false)
-                    .px_0()
-                    .py_0()
-                    .typ(Type::Body),
-            );
+        let field = area_frame(&t, focused).px(px(S2)).py(px(0.)).child(
+            Textarea::new(&composer.input)
+                .appearance(false)
+                .px_0()
+                .py_0()
+                .typ(Type::Body),
+        );
         let remove = queued.then(|| {
             button_sized("composer-remove", "Remove", Kind::Ghost, Size::Md, &t).on_click(
                 cx.listener(move |this, _, window, cx| this.remove_queued(id, window, cx)),

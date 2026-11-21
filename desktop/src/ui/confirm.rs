@@ -10,7 +10,7 @@ use super::controls::{Kind, Size, focus_ring, key_button_off, key_button_with, t
 use super::forms::{dialog_body, dialog_footer, prose};
 use super::marks::Shape;
 use super::style::px;
-use super::style::{H_QUOTED, R_SM, S6, S8, Type, TypeExt};
+use super::style::{H_QUOTED, R_PILL, R_SM, S6, S8, Type, TypeExt};
 use super::theme;
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Kennel, Tab};
@@ -537,10 +537,10 @@ impl Workspace {
         // The answer enter gives wears the strong face whether or not a key
         // was pressed; the ring joins it only for the keyboard.
         let faces = Faces::of(yes_focused, window.last_input_was_keyboard());
-        let no = key_button_with("confirm-no", copy.no, "n", faces.no, Size::Lg, false, &t)
+        let no = key_button_with("confirm-no", copy.no, "n", faces.no, Size::Md, false, &t)
             .tab_stop(false)
             .when(faces.ring == Some(false), |el| {
-                el.child(focus_ring(R_SM, &t))
+                el.child(focus_ring(R_PILL, &t))
             })
             .on_click(cx.listener(|this, _, window, cx| this.choose(false, window, cx)));
         // Held, yes is drawn off, saying why, and one frame is asked for
@@ -560,7 +560,7 @@ impl Workspace {
             dialog.wake = Some((until, task));
         }
         let yes = if held {
-            key_button_off("confirm-yes", copy.yes, "y", Kind::Danger, Size::Lg, &t).tooltip(
+            key_button_off("confirm-yes", copy.yes, "y", Kind::Danger, Size::Md, &t).tooltip(
                 tooltip("Wait a moment: this was asked from outside kennel", None),
             )
         } else {
@@ -569,7 +569,7 @@ impl Workspace {
                 copy.yes,
                 "y",
                 Kind::Danger,
-                Size::Lg,
+                Size::Md,
                 faces.yes_strong,
                 &t,
             )
@@ -577,7 +577,7 @@ impl Workspace {
         let yes = yes
             .tab_stop(false)
             .when(faces.ring == Some(true), |el| {
-                el.child(focus_ring(R_SM, &t))
+                el.child(focus_ring(R_PILL, &t))
             })
             .on_click(cx.listener(|this, _, window, cx| this.choose(true, window, cx)));
         // Every line as written, blank ones too, scrolled when long, with

@@ -10,7 +10,7 @@ use kennel::text::{age, fit};
 use super::app_mark;
 use super::controls::{
     Kind, Named, Size, TOOLTIP_DELAY, Tone, accent_bar, action_hint, badge, button_sized, ghost_sm,
-    icon, key_button, keycap, middle, row, section_label, start, tooltip,
+    icon, key_button_with, keycap, middle, row, section_label, start, tooltip,
 };
 use super::marks::{self, Shape};
 use super::settings::Section;
@@ -78,6 +78,18 @@ pub struct Welcome {
     // A frame went by before the recent sessions were known, so they fade
     // in when they come.
     waited: bool,
+}
+
+// The buttons of a card in the pane are the large step: the one thing the
+// pane offers, with room round it. Their keys are in their tooltips.
+fn card_button(
+    id: impl Into<ElementId>,
+    label: &str,
+    combo: &str,
+    kind: Kind,
+    t: &Tokens,
+) -> Stateful<Div> {
+    key_button_with(id, label, combo, kind, Size::Lg, false, t)
 }
 
 impl Welcome {
@@ -182,13 +194,13 @@ impl Workspace {
         let resume = (self.kennel.resume_account(id))
             .map(|other| format!("Resume on {}", fit(&other.name, 20)));
         let wake = match (back, &resume) {
-            (true, _) => key_button("card-wake", "Move back", &keys::key(key), kind, &t)
+            (true, _) => card_button("card-wake", "Move back", &keys::key(key), kind, &t)
                 .on_click(cx.listener(move |this, _, window, cx| this.move_back(id, window, cx))),
-            (false, Some(label)) => key_button("card-wake", label, &keys::key(key), kind, &t)
+            (false, Some(label)) => card_button("card-wake", label, &keys::key(key), kind, &t)
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.resume_on_own(id, window, cx)),
                 ),
-            (false, None) => key_button("card-wake", action, &keys::key(key), kind, &t)
+            (false, None) => card_button("card-wake", action, &keys::key(key), kind, &t)
                 .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx))),
         };
         let stay = resume.filter(|_| back).map(|label| {
@@ -198,10 +210,10 @@ impl Workspace {
         });
         let start_over = moved.is_some().then(|| {
             let key = keys::key("retry-tab");
-            key_button("card-new", "New session", &key, Kind::Secondary, &t)
+            card_button("card-new", "New session", &key, Kind::Secondary, &t)
                 .on_click(cx.listener(move |this, _, window, cx| this.start_over(id, window, cx)))
         });
-        let close = key_button(
+        let close = card_button(
             "card-close",
             "Close tab",
             &keys::key("close-tab"),
@@ -211,7 +223,7 @@ impl Workspace {
         .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
         let setup = missing.is_some().then(|| {
             let key = keys::key("wake-tab");
-            key_button("card-agents", "Set up agents", &key, Kind::Primary, &t)
+            card_button("card-agents", "Set up agents", &key, Kind::Primary, &t)
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)))
         });
         // The meta line's room for the path, from average advances: the
@@ -501,7 +513,7 @@ impl Workspace {
                     el.child(div().mt(px(S12)).child(add_agent(cx, Size::Md)))
                 })
         });
-        let new = key_button(
+        let new = card_button(
             "empty-new",
             "New tab",
             &keys::key("new-tab"),
@@ -515,7 +527,7 @@ impl Workspace {
         }));
         let open_key = keys::key("open-session");
         let open = offer_open.then(|| {
-            key_button(
+            card_button(
                 "empty-open",
                 "Open a session",
                 &open_key,
