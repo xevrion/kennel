@@ -1009,8 +1009,9 @@ commit once it lands and is tried on a real screen.
       read names `text_secondary`, the chosen row's age `text_secondary`,
       the news dot's size and inset named, and "Mark all read"
       (`quiet_action`, `r` in its tooltip) in the foot while anything is
-      new. Tooltips: `W_TOOLTIP` 320, text wraps, the key stays on the first
-      line. New KENNEL_DEMO steps `toast-busy=TEXT` and `toast-warn=TEXT`.
+      new. Tooltips: `W_TOOLTIP` 320, text wraps, the row is laid out from
+      the top (`items_start`) and the keycap centered on the first 16 px
+      line, so the key stays on the first line. New KENNEL_DEMO steps `toast-busy=TEXT` and `toast-warn=TEXT`.
       Look at, in kennel's theme, kennel black and a light theme:
       `toast=Copied_path`, `error=Couldn't_save_your_tabs:_the_disk_is_full`
       with the pointer on it and after `copy-toast`, `slept=...`,
