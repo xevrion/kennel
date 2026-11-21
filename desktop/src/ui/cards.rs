@@ -1,4 +1,4 @@
-use std::time::{Instant, SystemTime};
+use std::time::SystemTime;
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -9,17 +9,18 @@ use kennel::text::{age, fit};
 
 use super::app_mark;
 use super::controls::{
-    Kind, Named, Size, Tone, action_hint, action_tooltip, badge, button_sized, ghost_sm, icon,
-    key_button_with, keycap, middle, row, section_label, start, tooltip, tooltip_delay,
+    Kind, Named, Size, Tone, action_tooltip, badge, button_sized, ghost_sm, icon, key_button_with,
+    middle, quiet_action, row, section_label, start, tooltip, tooltip_delay, tooltip_keyed,
 };
 use super::marks::{self, Shape};
 use super::settings::Section;
 use super::style::px;
 use super::style::{
-    H_LIST_ROW, ICON_SM, R_LG, R_MD, S2, S4, S6, S8, S10, S12, S16, S24, S32, Type, TypeExt,
+    H_LIST_ROW, ICON, ICON_EMPTY, ICON_SM, R_LG, R_MD, S2, S4, S6, S8, S12, S16, S24, S32, Type,
+    TypeExt, W_EMPTY_LINE,
 };
 use super::theme::{self, Elevation, MONO_12, Tokens};
-use super::workspace::{SidebarMode, Workspace};
+use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{RetryTab, WakeTab};
 use crate::app::{Status, Tab};
 use crate::keys;
@@ -32,12 +33,12 @@ const CARD_MIN: f32 = 320.;
 const WELCOME: f32 = 440.;
 const WELCOME_WIDE: f32 = 480.;
 // Their heights, near enough for the pane to place them before layout: the
-// welcome from its mark to a full recent list and the keys under it, with
-// the line saying what kennel found, a card, and what the last output's
-// well adds: its gap and padding, then a line at a time.
+// welcome from its mark to a full recent list, with the line saying what
+// kennel found, a card, and what the last output's well adds: its gap and
+// padding, then a line at a time.
 const FOUND_GAP: f32 = S8;
 const FOUND_LINE: f32 = 16.;
-pub(super) const WELCOME_HEIGHT: f32 = 550. + FOUND_GAP + FOUND_LINE;
+pub(super) const WELCOME_HEIGHT: f32 = 514. + FOUND_GAP + FOUND_LINE;
 const CARD_HEIGHT: f32 = 180.;
 const CARD_WELL: f32 = 42.;
 const CARD_LINE: f32 = 16.;
@@ -48,10 +49,6 @@ const GLYPH: f32 = marks::GLYPH;
 // says how many there are in all.
 const RECENT: usize = 5;
 const COUNT_FROM: usize = 6;
-// The note under the agents when none is found.
-const NO_AGENTS: f32 = 360.;
-// How far each of the welcome's chunks rises into place the first time.
-const WELCOME_RISE: f32 = 6.;
 // Lines of an exited program's last output a card shows.
 const LAST_LINES: usize = 8;
 // The age column on a recent session's row.
@@ -60,8 +57,8 @@ const AGE: f32 = 40.;
 // The mark's size on the welcome.
 const MARK_SIZE: f32 = 40.;
 
-// What the welcome keeps while it shows: which agents are installed, the
-// recent session the arrow keys are on, and whether its entrance played.
+// What the welcome keeps while it shows: which agents are installed and the
+// recent session the arrow keys are on.
 #[derive(Default)]
 pub struct Welcome {
     // claude, then codex, once the check off the UI thread is back.
@@ -74,10 +71,13 @@ pub struct Welcome {
     // "Open a session" was on screen, so it stays (offers_open).
     open_shown: bool,
     selected: Option<usize>,
-    played: bool,
     // A frame went by before the recent sessions were known, so they fade
     // in when they come.
     waited: bool,
+    // What the welcome-agents demo step says the check found, which every
+    // real check that comes back after it gives way to.
+    #[cfg(debug_assertions)]
+    pretend: Option<[bool; 2]>,
 }
 
 // The buttons of a card in the pane are the large step: the one thing the
@@ -93,15 +93,6 @@ fn card_button(
 }
 
 impl Welcome {
-    // Only a window that opens with no tabs plays the entrance; closing
-    // the last tab with alt+w lands the welcome at once.
-    pub fn new(has_tabs: bool) -> Welcome {
-        Welcome {
-            played: has_tabs,
-            ..Welcome::default()
-        }
-    }
-
     // Looks for the agents again the next time the welcome draws. A check
     // that is already out runs once more after it, so its answer, from
     // before, is never the last word.
@@ -129,7 +120,21 @@ impl Welcome {
 
     fn checked(&mut self, found: [bool; 2]) {
         self.agents = Some(found);
+        #[cfg(debug_assertions)]
+        if let Some(pretend) = self.pretend {
+            self.agents = Some(pretend);
+        }
         self.checking = false;
+    }
+
+    // The welcome-agents demo step: the check answers this from now on,
+    // and the welcome shows what it would have with this answer from its
+    // first frame.
+    #[cfg(debug_assertions)]
+    pub fn pretend(&mut self, found: [bool; 2]) {
+        self.pretend = Some(found);
+        self.agents = Some(found);
+        self.open_shown = false;
     }
 }
 
@@ -407,10 +412,12 @@ impl Workspace {
     }
 
     // The window with no tabs: what kennel is, whether it can find your
-    // agents, the two ways in with the key to all the others, and the
-    // sessions you could pick up again. Its first showing arrives in three
-    // steps. What comes back later from the disk only fills in or adds
-    // below, so nothing above it moves.
+    // agents, the two ways in, and the sessions you could pick up again.
+    // It is there in one frame, as a native window's content is. What
+    // comes back later from the disk only fills in or adds below, so
+    // nothing above it moves. A workspace with nothing in it while others
+    // have tabs is an empty state instead: which one this is and how tabs
+    // get here, with the same ways in and no first-run news.
     pub(super) fn render_empty(
         &mut self,
         mode: SidebarMode,
@@ -438,19 +445,18 @@ impl Workspace {
         let scanned = self.sessions.as_deref().map(<[Session]>::len);
         let agent = self.welcome.agents.is_some_and(|f| f[0] || f[1]);
         let recent = match below(listed, scanned, agent) {
-            Below::Recent => self
-                .render_recent(width, &t, cx)
-                .map(|list| div().w_full().child(list).child(recent_keys(&t))),
+            Below::Recent => self.render_recent(width, &t, cx),
             Below::NoSessions => Some(self.render_no_sessions(&t)),
             Below::Nothing => None,
         };
+        let first_run = self.kennel.tabs.is_empty();
         let providers = self
             .sessions
             .as_deref()
             .map(|s| s.iter().map(|s| s.provider));
-        let found_line = found(self.welcome.agents.is_some(), providers);
-        // A list the welcome's first frame already has arrives with its
-        // chunk; one the scan brings later fades in by itself.
+        let found_line = found(self.welcome.agents.is_some(), providers).filter(|_| first_run);
+        // A list the welcome's first frame already has is just there; one
+        // the scan brings later fades in where it lands.
         let arrived = recent.is_some() || found_line.is_some();
         if arrived && !self.fx.recent.shown() {
             let snap = self.calm(cx) || !self.welcome.waited;
@@ -461,14 +467,7 @@ impl Workspace {
         }
         let recent = recent.map(|list| list.opacity(self.fx.recent.opacity()));
         let found_opacity = found_opacity(found_line.is_some(), self.fx.recent.opacity());
-        let now = Instant::now();
-        let chunk = |index: u32, el: Div| {
-            let (opacity, below) = self.fx.welcome_chunk(index, WELCOME_RISE, now);
-            el.relative().top(px(below)).opacity(opacity)
-        };
         let found = self.welcome.agents;
-        let agents = [("claude", 0), ("codex", 1)]
-            .map(|(name, i)| agent_badge(name, found.map(|f| f[i]), &t));
         // Neither agent on PATH and none of your own: say what kennel needs
         // and where to add one, instead of leaving only a shell.
         let none_found = found == Some([false, false]) && self.kennel.agents.is_empty();
@@ -478,9 +477,7 @@ impl Workspace {
         let dead_end = none_found || below(listed, scanned, agent) == Below::NoSessions;
         let pending = found.is_none() || scanned.is_none();
         let offer_open = offers_open(self.welcome.open_shown, dead_end, pending);
-        if offer_open && self.fx.welcome_chunk(1, WELCOME_RISE, Instant::now()).0 > 0. {
-            self.welcome.open_shown = true;
-        }
+        self.welcome.open_shown |= offer_open;
         let add_agent = |cx: &mut Context<Workspace>, size: Size| {
             button_sized("empty-agents", "Add an agent", Kind::Secondary, size, &t).on_click(
                 cx.listener(|this, _, window, cx| {
@@ -499,11 +496,11 @@ impl Workspace {
                 .items_center()
                 .child(
                     div()
-                        .mt(px(S8))
-                        .max_w(px(NO_AGENTS))
+                        .mt(px(S12))
+                        .max_w(px(W_EMPTY_LINE))
                         .text_center()
-                        .typ(Type::Small)
-                        .text_color(t.text_secondary)
+                        .typ(Type::Prose)
+                        .text_color(t.text_muted)
                         .child(
                             "kennel runs the agents installed on your PATH. Install Claude Code \
                              or Codex, or add your own.",
@@ -540,62 +537,18 @@ impl Workspace {
                 }
             }))
         });
-        // A workspace with nothing in it yet, while others have tabs, says
-        // which one this is and how tabs get here.
-        let (title, line) = match self.kennel.tabs.is_empty() {
-            true => (
-                "kennel".to_string(),
-                "A quiet home for your coding agents".to_string(),
-            ),
-            false => super::workspaces::empty_words(&self.kennel),
+        // The way to every other key: a quiet word, its key in its tooltip.
+        let all_keys = quiet_action("empty-help", "All keys", keys::first("help"), &t).on_click(
+            cx.listener(|this, _, window, cx| {
+                if this.overlay.is_none() {
+                    this.open_overlay(Overlay::Help, window, cx);
+                }
+            }),
+        );
+        let header = match first_run {
+            true => self.welcome_header(width, found_line, found_opacity, window, &t),
+            false => empty_space_header(&self.kennel, &t),
         };
-        let header = div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .child(
-                img(app_mark::mark(MARK_SIZE, window.scale_factor()))
-                    .size(px(MARK_SIZE))
-                    .flex_none(),
-            )
-            .child(
-                div()
-                    .mt(px(S12))
-                    .typ(Type::Display)
-                    .text_color(t.text_primary)
-                    .child(title),
-            )
-            .child(
-                div()
-                    .mt(px(S4))
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child(line),
-            )
-            // Its room is kept while the scan runs, so nothing below moves
-            // when it fills in.
-            .child(
-                div()
-                    .mt(px(FOUND_GAP))
-                    .h(px(FOUND_LINE))
-                    .max_w(width)
-                    .truncate()
-                    .typ(Type::Small)
-                    .text_color(t.text_secondary)
-                    .opacity(found_opacity)
-                    .children(found_line),
-            )
-            // Held in place, unseen, while the check runs.
-            .child(
-                div()
-                    .mt(px(S24))
-                    .flex()
-                    .gap(px(S8))
-                    .when(found.is_none(), |el| el.opacity(0.))
-                    .children(agents),
-            )
-            .children(no_agents);
-        // The buttons carry their own keys; the hint is for the rest.
         let actions = div()
             .mt(px(S24))
             .flex()
@@ -611,41 +564,82 @@ impl Workspace {
                     .children(open)
                     .children(add_in_actions),
             )
-            .child(
-                div()
-                    .mt(px(S16))
-                    .flex()
-                    .justify_center()
-                    .gap(px(S16))
-                    // Without its button, the key to the picker is still taught.
-                    .when(!offer_open, |el| {
-                        el.children(action_hint("open-session", "Open a session", &t))
-                    })
-                    .children(action_hint("help", "All keys", &t)),
-            );
+            .child(div().mt(px(S12)).child(all_keys));
         div()
             .flex()
             .flex_col()
             .flex_none()
             .items_center()
             .w(width)
-            .child(chunk(0, header))
-            .child(chunk(1, actions))
-            .child(chunk(2, div().w_full().children(recent)))
+            .child(header.children(no_agents))
+            .child(actions)
+            .child(div().w_full().children(recent))
             .children(self.accounts_found_card(&t, cx))
             .into_any_element()
     }
 
+    // The first run's top: the mark, the name and what it is, the line
+    // saying what kennel found on this computer, and which agents are on
+    // PATH. The found line and the badges keep their room, unseen, while
+    // the scan and the check run, so nothing below moves when they fill in.
+    fn welcome_header(
+        &self,
+        width: Pixels,
+        found_line: Option<String>,
+        found_opacity: f32,
+        window: &Window,
+        t: &Tokens,
+    ) -> Div {
+        let found = self.welcome.agents;
+        let agents = [("claude", 0), ("codex", 1)]
+            .map(|(name, i)| agent_badge(name, found.map(|f| f[i]), t));
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(
+                img(app_mark::mark(MARK_SIZE, window.scale_factor()))
+                    .size(px(MARK_SIZE))
+                    .flex_none(),
+            )
+            .child(
+                div()
+                    .mt(px(S12))
+                    .typ(Type::Display)
+                    .text_color(t.text_primary)
+                    .child("kennel"),
+            )
+            .child(
+                div()
+                    .mt(px(S4))
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child("A quiet home for your coding agents"),
+            )
+            .child(
+                div()
+                    .mt(px(FOUND_GAP))
+                    .h(px(FOUND_LINE))
+                    .max_w(width)
+                    .truncate()
+                    .typ(Type::Small)
+                    .text_color(t.text_secondary)
+                    .opacity(found_opacity)
+                    .children(found_line),
+            )
+            .child(
+                div()
+                    .mt(px(S16))
+                    .flex()
+                    .gap(px(S6))
+                    .when(found.is_none(), |el| el.opacity(0.))
+                    .children(agents),
+            )
+    }
+
     // The welcome's one-time work, started from its first frame and never
-    // holding it up: the entrance, the agent check and the session scan.
+    // holding it up: the agent check and the session scan.
     fn prepare_welcome(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
-        if !self.welcome.played {
-            self.welcome.played = true;
-            if !self.calm(cx) {
-                self.fx.welcome = Some(Instant::now());
-                window.request_animation_frame();
-            }
-        }
         if self.welcome.start_check() {
             // The commands the agents are set up with, which may be paths.
             let commands = ["claude", "codex"].map(|name| {
@@ -698,24 +692,27 @@ impl Workspace {
     }
 
     // The recent sessions in rows like the picker's. Nothing at all while
-    // they aren't known or when there are none.
+    // they aren't known or when there are none. A row's tooltip has its
+    // whole title, which the row may cut, and the key that reopens it.
     fn render_recent(&self, width: Pixels, t: &Tokens, cx: &mut Context<Workspace>) -> Option<Div> {
         let list = self.recent();
         if list.is_empty() {
             return None;
         }
         let now = SystemTime::now();
-        // Title and path share what the list's padding and border, the
+        // Title and path share what the card's padding, the row's, the
         // mark, the gaps and the age leave.
-        let text = width - px(2. * (S6 + 1.) + 2. * S12 + 14. + 3. * S10 + AGE);
+        let text = width - px(2. * S6 + 2. * S12 + ICON + 3. * S8 + AGE);
         let path_chars = ((text * 0.45) / px(MONO_12)).floor().max(6.) as usize;
+        let reopen = keys::first("wake-tab");
         let rows = list.into_iter().enumerate().map(|(i, session)| {
             let selected = self.welcome.selected == Some(i);
             let path = tilde(&session.cwd, &self.kennel.home);
-            row(("recent", i), selected, H_LIST_ROW, t)
+            let label = self.kennel.label(session).to_string();
+            let row = row(("recent", i), selected, H_LIST_ROW, t)
                 .w_full()
                 .px(px(S12))
-                .gap(px(S10))
+                .gap(px(S8))
                 .child(marks::provider(session.provider, t.text_muted))
                 .child(
                     div()
@@ -724,7 +721,7 @@ impl Workspace {
                         .truncate()
                         .typ(Type::Body)
                         .text_color(t.text_primary)
-                        .child(self.kennel.label(session).to_string()),
+                        .child(label.clone()),
                 )
                 .child(
                     div()
@@ -742,7 +739,12 @@ impl Workspace {
                         .text_color(t.text_muted)
                         .child(age(session.modified, now)),
                 )
-                .on_click(cx.listener(move |this, _, window, cx| this.open_recent(i, window, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.open_recent(i, window, cx)));
+            match &reopen {
+                Some(key) => row.tooltip(tooltip_keyed(label, key.clone())),
+                None => row.tooltip(tooltip(label, None)),
+            }
+            .tooltip_show_delay(tooltip_delay())
         });
         // With more on disk than the list shows, the way to all of them.
         let total = self.reopenable().count();
@@ -767,26 +769,10 @@ impl Workspace {
                         .child(div().tabular_nums().child(total.to_string())),
                 )
         });
-        // Raised a step off the pane, padded like the palette's list so the
-        // rows' corners sit concentric inside it.
+        // The count's last digit lines up with the ages below.
         Some(
-            div()
-                .mt(px(S32))
-                .flex()
-                .flex_col()
-                .w_full()
-                .p(px(S6))
-                .gap(px(S2))
-                .rounded(px(R_LG))
-                .bg(t.raised)
-                .shadow(t.shadow(Elevation::Raised))
-                // The count's last digit lines up with the ages below.
-                .child(
-                    section_label("Recent", t)
-                        .h(px(24.))
-                        .pr(px(S6))
-                        .children(all),
-                )
+            recent_card(t)
+                .child(section_label("Recent", t).pr(px(S6)).children(all))
                 .child(
                     div()
                         .id("recent-list")
@@ -800,28 +786,33 @@ impl Workspace {
     }
 
     // In the recent sessions' place once the scan found none on disk (see
-    // `below`): where they will come from.
+    // `below`): the same card, saying where they will come from, so the
+    // welcome keeps its shape from the first run to the next.
     fn render_no_sessions(&self, t: &Tokens) -> Div {
-        div()
-            .mt(px(S32))
-            .w_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .text_center()
-            .child(
-                div()
-                    .typ(Type::Body)
-                    .text_color(t.text_primary)
-                    .child(super::picker::NO_SESSIONS),
-            )
-            .child(
-                div()
-                    .mt(px(S2))
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child("Once you've worked in one, it shows up here, ready to reopen"),
-            )
+        recent_card(t).child(section_label("Recent", t)).child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .px(px(S16))
+                .pt(px(S8))
+                .pb(px(S16))
+                .text_center()
+                .child(
+                    div()
+                        .typ(Type::BodyStrong)
+                        .text_color(t.text_primary)
+                        .child(super::picker::NO_SESSIONS),
+                )
+                .child(
+                    div()
+                        .mt(px(S2))
+                        .max_w(px(W_EMPTY_LINE))
+                        .typ(Type::Prose)
+                        .text_color(t.text_muted)
+                        .child("Once you've worked in one, it shows up here, ready to reopen"),
+                ),
+        )
     }
 
     // A recent session from the welcome opens like one from the picker: in
@@ -868,31 +859,47 @@ impl Workspace {
     }
 }
 
-// Under the recent sessions: the arrows choose one and enter reopens it.
-fn recent_keys(t: &Tokens) -> Div {
+// The card the recent sessions sit on: raised a step off the pane, padded
+// like the palette's list so the rows' corners sit concentric inside it.
+fn recent_card(t: &Tokens) -> Div {
     div()
-        .mt(px(S12))
+        .mt(px(S32))
         .flex()
-        .justify_center()
+        .flex_col()
+        .w_full()
+        .p(px(S6))
+        .gap(px(S2))
+        .rounded(px(R_LG))
+        .bg(t.raised)
+        .shadow(t.shadow(Elevation::Raised))
+}
+
+// A workspace with no tabs while others have some: the empty state's
+// shape, under the workspaces' own icon, naming this one and how tabs get
+// here.
+fn empty_space_header(kennel: &crate::app::Kennel, t: &Tokens) -> Div {
+    let (title, line) = super::workspaces::empty_words(kennel);
+    div()
+        .flex()
+        .flex_col()
         .items_center()
-        .gap(px(S16))
+        .text_center()
+        .child(icon(super::workspaces::ICON, ICON_EMPTY, t.text_muted))
         .child(
             div()
-                .flex()
-                .items_center()
-                .gap(px(S6))
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(S4))
-                        .child(keycap("up", t))
-                        .child(keycap("down", t)),
-                )
-                .child("Choose"),
+                .mt(px(S12))
+                .typ(Type::Title)
+                .text_color(t.text_primary)
+                .child(title),
         )
-        .children(action_hint("wake-tab", "Reopen", t))
+        .child(
+            div()
+                .mt(px(S4))
+                .max_w(px(W_EMPTY_LINE))
+                .typ(Type::Prose)
+                .text_color(t.text_muted)
+                .child(line),
+        )
 }
 
 // What the welcome shows under its title: the recent sessions once there
@@ -1079,9 +1086,53 @@ mod tests {
     }
     use kennel::provider::Provider;
 
+    use crate::ui::headless::Headless;
+
+    // The welcome in a window that never reaches a screen, after these
+    // demo steps: whether it offered "Open a session", and how many
+    // recent sessions it lists.
+    fn welcome_after(steps: &str) -> (bool, usize) {
+        let mut h = Headless::new();
+        h.steps(steps);
+        h.read(|this, _, _| (this.welcome.open_shown, this.recent().len()))
+    }
+
+    #[test]
+    fn the_welcome_lists_five_recent_sessions_and_offers_the_picker_for_the_rest() {
+        assert_eq!(
+            welcome_after("welcome-agents=both,welcome-sessions=8"),
+            (true, 5)
+        );
+        // Only claude on PATH: codex's sessions could only fail to start.
+        assert_eq!(
+            welcome_after("welcome-agents=claude,welcome-sessions=3"),
+            (true, 2)
+        );
+    }
+
+    #[test]
+    fn with_no_agent_or_no_session_the_welcome_leads_nowhere_it_cant_go() {
+        assert_eq!(
+            welcome_after("welcome-agents=none,welcome-sessions=0"),
+            (false, 0)
+        );
+        assert_eq!(
+            welcome_after("welcome-agents=both,welcome-sessions=0"),
+            (false, 0)
+        );
+    }
+
+    #[test]
+    fn a_real_check_never_undoes_the_demos_answer() {
+        let mut welcome = Welcome::default();
+        welcome.pretend([false, false]);
+        welcome.checked([true, true]);
+        assert_eq!(welcome.agents, Some([false, false]));
+    }
+
     #[test]
     fn the_welcome_looks_for_agents_again_when_asked() {
-        let mut welcome = Welcome::new(false);
+        let mut welcome = Welcome::default();
         assert!(welcome.start_check());
         assert!(!welcome.start_check(), "one check at a time");
         welcome.checked([false, true]);

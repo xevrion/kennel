@@ -187,6 +187,24 @@ impl Workspace {
             // Reads the session list again under an open picker, as opening
             // it does, to see rows follow their sessions when the order moves.
             "rescan" => self.scan(cx),
+            // The welcome's states without installing or removing anything:
+            // welcome-agents=none, claude, codex or both answers the check
+            // for agents on PATH as if it found those, and
+            // welcome-sessions=N makes the scan find N made-up sessions
+            // (0 for a computer with none yet).
+            "welcome-agents" => {
+                let found = match arg {
+                    "none" => [false, false],
+                    "claude" => [true, false],
+                    "codex" => [false, true],
+                    _ => [true, true],
+                };
+                self.welcome.pretend(found);
+            }
+            "welcome-sessions" => {
+                let count = arg.parse().unwrap_or(0);
+                self.sessions = Some(made_up_sessions(count));
+            }
             "switcher" => self.open_switcher(window, cx),
             "switch" => {
                 if let Some(Overlay::Switcher(switcher)) = &self.overlay {
@@ -1690,6 +1708,38 @@ fn fake_elsewhere() -> Vec<super::elsewhere::Seen> {
             turn: Some(kennel::turn::Turn::Done),
         },
     ]
+}
+
+// `count` sessions of both agents in a few folders, newest first, an hour
+// apart, for the welcome's recent list.
+fn made_up_sessions(count: usize) -> Vec<Session> {
+    const TITLES: [&str; 6] = [
+        "fix missing sessions after import",
+        "add retry to the upload worker",
+        "why does the build cache miss on CI",
+        "rename the billing tables",
+        "write tests for the date parser",
+        "move settings into one file",
+    ];
+    const FOLDERS: [&str; 3] = ["/tmp/api", "/tmp/web", "/tmp/infra"];
+    let now = SystemTime::now();
+    (0..count)
+        .map(|i| {
+            let provider = if i % 3 == 2 {
+                Provider::Codex
+            } else {
+                Provider::Claude
+            };
+            Session {
+                provider,
+                id: format!("00000000-0000-4000-8000-{i:012}"),
+                cwd: FOLDERS[i % FOLDERS.len()].into(),
+                title: TITLES[i % TITLES.len()].into(),
+                modified: now - std::time::Duration::from_secs(3600 * i as u64),
+                ..fake_session()
+            }
+        })
+        .collect()
 }
 
 fn fake_session() -> Session {

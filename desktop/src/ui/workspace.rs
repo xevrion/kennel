@@ -411,7 +411,7 @@ impl Workspace {
         let closed = cx.on_window_closed(move |cx, id| {
             let _ = entity.update(cx, |this, cx| this.window_closed(id, cx));
         });
-        let welcome = Welcome::new(!kennel.tabs.is_empty());
+        let welcome = Welcome::default();
         let keeper = Keeper::start(kennel.state_dir().to_path_buf());
         let kept = Self::listen_for_copies(keeper.kept.clone(), cx);
         let window_place = Saved::from_prefs(&prefs);
