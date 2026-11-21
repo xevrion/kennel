@@ -101,12 +101,36 @@ pub fn ring(gap: Option<Hsla>, t: &Tokens) -> Vec<BoxShadow> {
     }
 }
 
+// Whether the window being built is the one the keys go to. Each window's
+// root view sets it as it renders, before anything in it is built (on the
+// one UI thread, so each window's frame sees its own): a control's ring and
+// a field's focused edge then show only in the key window, as the system's
+// own do, and behind another app the keys' place shows nothing.
+thread_local! {
+    static KEY_WINDOW: Cell<bool> = const { Cell::new(true) };
+}
+
+pub fn set_key_window(active: bool) {
+    KEY_WINDOW.set(active);
+}
+
+pub fn in_key_window() -> bool {
+    KEY_WINDOW.get()
+}
+
+// Whether a ring a control draws for itself shows now: the keyboard was
+// the last thing used (focus_visible's own test) and the window has the
+// keys.
+pub fn ring_shows(window: &Window) -> bool {
+    window.last_input_was_keyboard() && in_key_window()
+}
+
 // Makes a clickable element something the keys can reach: a tab stop with
-// the ring while the keyboard brought it there, a name and role for screen
-// readers, and enter and space as a click (GPUI's own). A click with the
-// mouse leaves the keys where they were, in the terminal or the field, as
-// it always did. `focused` styles it then, with ring() and whatever else
-// it shows for the keys.
+// the ring while the keyboard brought it there and the window has the keys,
+// a name and role for screen readers, and enter and space as a click
+// (GPUI's own). A click with the mouse leaves the keys where they were, in
+// the terminal or the field, as it always did. `focused` styles it then,
+// with ring() and whatever else it shows for the keys.
 pub fn keyable(
     el: Stateful<Div>,
     role: Role,
@@ -119,7 +143,7 @@ pub fn keyable(
         .key_context(control_context(&label))
         .role(role)
         .aria_label(label)
-        .focus_visible(focused)
+        .when(in_key_window(), |el| el.focus_visible(focused))
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
@@ -200,8 +224,9 @@ pub fn focus_glow(t: &Tokens) -> Vec<BoxShadow> {
 }
 
 // The frame around a bare_input: an inset well that takes the accent when
-// focused. Its text is Body.
+// focused, in the key window only. Its text is Body.
 pub fn input_frame(t: &Tokens, focused: bool) -> Div {
+    let focused = focused && in_key_window();
     div()
         .flex()
         .items_center()

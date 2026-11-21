@@ -386,6 +386,7 @@ impl Mini {
 impl Render for Mini {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Mini>) -> impl IntoElement {
         super::style::fit_rem(window);
+        super::controls::set_key_window(window.is_window_active());
         let calm = motion::calm(window, cx);
         self.sync_spin(calm, cx);
         // The main window sets this for its own frame; the mini window,

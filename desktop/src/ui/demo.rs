@@ -1054,7 +1054,8 @@ impl Workspace {
                 }
             }
             // background draws the window as if another app were in front:
-            // the sidebar's open row bar, picked edges and header go quiet.
+            // the sidebar's open row bar, picked edges and header go quiet,
+            // and the focus ring and a field's lit edge hide.
             "background" => BACKGROUND.store(true, std::sync::atomic::Ordering::Relaxed),
             // Closes the open overlay the way esc does.
             "dismiss" => self.close_overlay(window, cx),

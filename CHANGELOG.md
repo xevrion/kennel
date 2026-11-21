@@ -989,7 +989,8 @@ The first release. Everything below is new.
   `ctrl+f6` (`cmd+f6` on a Mac) takes the keys from the terminal to the window's buttons and
   back. Settings goes down the page control by control, with `down` from its search field
   to the themes. A solid focus ring, tested for contrast on every theme, shows where the
-  keys are once you use the keyboard.
+  keys are once you use the keyboard, only while kennel's window is in front: behind another
+  app the keys stay where they were with no ring or lit field showing it.
 - Buttons, switches and choices have names and roles for screen readers, not yet tried with
   one.
 - A tab whose program crashed says "Exited with code N" in the sidebar's tooltip and the

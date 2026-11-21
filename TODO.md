@@ -868,8 +868,28 @@ commit once it lands and is tried on a real screen.
       black) and on a white light theme. Not done here: group labels in
       menus (no menu has groups that need one); anchoring a tooltip to its
       control's bounds, which gpui-pre 0.3.9 can't (it places tooltips at
-      the pointer); instant menus and dialogs and focus rings (WP6); the
-      pane cards', composer's and peek's key hints (other packages).
+      the pointer); the pane cards', composer's and peek's key hints
+      (other packages).
+- [ ] **Instant surfaces and key window rings (ui-wp6)**: check on a real
+      screen (unit and headless tested only). Menus, submenus, the usage
+      popover, dialogs, palettes, sheets, quick look, the find bar, the
+      keyboard hints, the filter chips, the new tab dialog's folder and
+      "More agents" lists and the peek card open and close in one frame:
+      their fades, rises, drops and the submenu's slide are gone, with
+      the code that drew them on their way out (`fx::Presence::instant`
+      for the peek, no presence for the rest). Toasts, the new output
+      pill, the welcome, the sidebar, folders, the workspace slide, the
+      split's ring and the switch knob still move. Focus rings and a
+      field's lit edge show only in the key window
+      (`controls::set_key_window`, set by each window's root as it
+      renders, the demo's `background` step included). Look at
+      `settings,press=tab*2` with the window in front and then behind
+      another app (the ring goes, the keys stay); `menu`, `picker`,
+      `new-tab`, `settings`, `find=...` and `find-close` for an abrupt
+      close; and the theme cards, now cached from the first frame. The
+      switch's press stretch is the controls package's (ui-wp2), which
+      already drops it. Judge whether a close that cuts at once reads as
+      abrupt anywhere (the plan allows one 0.1 s fade at most).
 - [ ] **Islands and the title bar's drag (ui-wp5)**: check on a real
       screen (unit and headless tested only; a Mac build was type-checked
       and its tests run, nothing drawn). The panes sit on a radius 10
