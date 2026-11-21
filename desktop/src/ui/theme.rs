@@ -73,8 +73,8 @@ pub struct Tokens {
     // The status color of a tab whose agent is working: the accent, unless
     // it would read as waiting or as an error.
     pub working: Hsla,
-    // "You are here": the bar beside the open row or the keyboard's pick,
-    // and the ring on a row you jumped to. The accent, unless the accent is
+    // "You are here": the keyboard's pick and the ring on a row you jumped
+    // to. The accent, unless the accent is
     // the waiting color (kennel's porchlight), which is kept for waiting.
     pub marker: Hsla,
     // The pip on a tab whose finished turn you haven't seen, kept off the

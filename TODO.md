@@ -839,42 +839,48 @@ commit once it lands and is tried on a real screen.
       callers, then drop the two aliases. The reference script that
       `tokens_match_the_reference_script` names needs the new planes in
       its text floors too.
-- [ ] **Native look, rows and the sidebar (ui-wp3)**: check on a real
-      screen (unit tested only; no window was opened). Sidebar tab rows are
-      one line, 32 px (`H_TAB_ROW_ONE`), by default; `two_line_rows` in
-      `desktop.json` (Settings › Tabs › "Show a second line on tab rows")
-      brings back the 48 px rows. On one line the end of the row holds the
-      runaway mark, "queued" or a limit stop, "Braked", the uncommitted dot,
-      the timer and the program's mark (the share, note, "Cut off" and what
-      a waiting agent asks are second-line only); the row keeps 50 px there
-      for the sleep and close buttons, which swap in on hover (no gradient,
-      nothing covers the name). The open row and every list's chosen row are `controls::lift`
-      (selected fill + `Elevation::Inset`) instead of `accent_bar`, which is
-      gone. `selected_focused` is not used: in nord the name on it falls to
-      4.38:1 and kennel's dark themes' muted words to 2.4:1, so the tint
-      waits for a token that keeps the floors; picked rows still carry the
-      accent. `text_primary` now also reads on the selected fill over the
-      chrome, pane and overlay (Tokyo Night Day, Everforest Light and
-      Solarized Light came out a little darker). `H_ROW` and `H_LIST_ROW`
-      are 28, `H_SECTION` 24 with 12 px medium labels, sidebar rows 2 px
-      apart and groups 12. Sidebar rows and folders fill nothing under the
-      pointer; content rows keep the hover fill but lost `.active` and the
-      hand cursor, the timeline's, the new tab dialog's folder and "More
-      agents" lists, the usage popover's and the lessons' rows included (the
-      race dialog's lane stepper is a button, so it keeps both for WP2/WP4). The footer's jump field lost its keycap (the key is in
-      its tooltip), the sidebar divider is invisible at rest, strong on
-      hover and accent while dragged, and status glyphs, chevrons and the
-      asleep ring sit in a 12 px slot. Look at, in kennel's theme, nord and
-      a light theme, window in front and behind (`background`): the sidebar
-      with a few tabs, `two-line-rows`, `select=1` (picked rows beside the
-      lifted open row), `drag-to=t2:4:20`, `rename`, a note edit on a one-
-      line row, `picker`, `settings`, `inbox`, `help`, `who`, `library`,
-      `timeline`, `new-tab` with its folder list open, the usage popover.
-      Judge whether the lifted pill reads on kennel black and whether 28 px
-      palette rows feel cramped with badges. Left for WP7 to reconcile: the
-      second line is still mono 12 (the plan wants 11 sans with mono only
-      for path and branch), section labels use `Type::Small` + medium until
-      a `Control` role exists, and the mini window keeps two-line rows.
+- [ ] **Native look, rows and the sidebar (ui-wp3)**: check on a real screen
+      (unit tested only; no window was opened). Sidebar tab rows are one line,
+      32 px (`H_TAB_ROW_ONE`), by default; `two_line_rows` in `desktop.json`
+      (Settings › Tabs › "Show a second line on tab rows") brings back the 48 px
+      rows. On one line the end of the row holds the runaway mark, "queued" or a
+      limit stop, "Braked", the uncommitted dot, the timer and the program's
+      mark (the share, note, "Cut off" and what a waiting agent asks are
+      second-line only); the row keeps 50 px there for the sleep and close
+      buttons, which swap in on hover (no gradient, nothing covers the name).
+      The open row and every list's chosen row are `controls::lift` (selected
+      fill + `Elevation::Inset`) instead of `accent_bar`, which is gone.
+      `selected_focused` is not used: in nord the name on it falls to 4.38:1 and
+      kennel's dark themes' muted words to 2.4:1, so the tint waits for a token
+      that keeps the floors; picked rows still carry the accent. `text_primary`
+      now also reads on the selected fill over the chrome, pane and overlay
+      (Tokyo Night Day, Everforest Light and Solarized Light came out a little
+      darker). `H_ROW` and `H_LIST_ROW` are 28, `H_SECTION` 24 with 12 px medium
+      labels, sidebar rows 2 px apart and groups 12. Sidebar rows and folders
+      fill nothing under the pointer; content rows keep the hover fill but lost
+      `.active` and the hand cursor, the timeline's, the new tab dialog's folder
+      and "More agents" lists, the usage popover's and the lessons' rows
+      included (the race dialog's lane stepper is a button, so it keeps both for
+      WP2/WP4). The footer's jump field lost its keycap (the key is in its
+      tooltip), the sidebar divider is invisible at rest, strong on hover and
+      accent while dragged, and status glyphs, chevrons and the asleep ring sit
+      in a 12 px slot. Look at, in kennel's theme, nord and a light theme,
+      window in front and behind (`background`): the sidebar with a few tabs,
+      `two-line-rows`, `select=1` (picked rows beside the lifted open row),
+      `drag-to=t2:4:20`, `rename`, a note edit on a one- line row, `picker`,
+      `settings`, `inbox`, `help`, `who`, `library`, `timeline`, `new-tab` with
+      its folder list open, the usage popover, and the theme cards in Settings ›
+      Appearance and the onboarding theme picker (their mini sidebar lifts its
+      open row too). Judge whether the lifted pill reads on kennel black and
+      whether 28 px palette rows feel cramped with badges. Left for WP7 to
+      reconcile: the second line is still mono 12 (the plan wants 11 sans with
+      mono only for path and branch), section labels use `Type::Small` + medium
+      until a `Control` role exists, and the mini window keeps two-line rows.
+      Left for WP4: two keycaps still sit inside buttons, the new tab dialog's
+      "More agents" toggle and the usage popover's "Sleep idle tabs" row; the
+      getting-started disclosure and "Show getting started again" keep the hand
+      cursor and press fill that "More agents" lost; and `controls::switch_row`
+      keeps both as a whole-row control.
 - [ ] **Native look, menus, dialogs, palettes, settings, toasts, tooltips
       (ui-wp4)**: check on a real screen (unit tested only; no screenshot
       was taken on this branch). Menus: a highlighted line is a solid

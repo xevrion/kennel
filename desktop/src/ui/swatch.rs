@@ -8,6 +8,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::color::hex;
+use super::controls::lift;
 use super::palettes::Palette;
 use super::style::px;
 use super::style::{R_SM, hairline};
@@ -60,18 +61,7 @@ pub fn mini_window(p: &Palette, t: &Tokens, width: f32, height: f32) -> Div {
                 .h(px(10.))
                 .px(px(4.))
                 .rounded(px(2.))
-                .when(selected, |el| {
-                    el.bg(t.selected).child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .top(px(3.))
-                            .w(px(2.))
-                            .h(px(4.))
-                            .rounded(px(1.))
-                            .bg(t.accent),
-                    )
-                })
+                .when(selected, |el| lift(el, t))
                 .child(div().flex_none().size(px(4.)).rounded_full().bg(dot))
                 .child(bar(relative(length).into(), text))
         }));
