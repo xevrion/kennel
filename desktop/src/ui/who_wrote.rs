@@ -29,8 +29,8 @@ use super::overlay::{
 use super::style::px;
 use super::style::text_width;
 use super::style::{
-    H_ICON_BUTTON, H_LIST_ROW, H_SEARCH, ICON_LG, ICON_SM, INSET_X, R_BAR, R_SM, S2, S4, S6, S8,
-    S12, S16, Type, TypeExt, W_EMPTY_LINE, W_SHEET,
+    H_ICON_BUTTON, H_LIST_ROW, H_SEARCH, ICON_LG, ICON_SM, INSET_X, R_BAR, R_LG, R_SM, S2, S4, S6,
+    S8, S12, S16, Type, TypeExt, W_EMPTY_LINE, W_SHEET,
 };
 use super::switcher::{fuzzy, fuzzy_marks};
 use super::theme::{self, MONO_12, Tokens};
@@ -926,6 +926,8 @@ impl Workspace {
         let looking =
             committing || matches!(&self.overlay, Some(Overlay::Who(v)) if v.look.is_some());
         // The finder is as tall as its list; a file's lines take the page.
+        // The page itself always fills the sheet, so a file held over it
+        // anywhere is taken, and the ring runs round the sheet's whole edge.
         let body = if committing {
             self.render_commits(&t, cx)
         } else if looking {
@@ -935,14 +937,16 @@ impl Workspace {
         };
         // A file held over the page: the accent's soft wash and a ring of it
         // just inside the sheet's edge, drawn as a shadow so nothing moves.
+        // overflow_hidden clips to a rectangle only, so the page takes the
+        // sheet's own corners or the wash and ring would show past them.
         let (tint, ring) = (t.accent_soft, drop_ring(&t));
         div()
             .id("who")
             .flex()
             .flex_col()
             .w(width)
-            .when(looking, |el| el.h(height))
-            .max_h(height)
+            .h(height)
+            .rounded(px(R_LG))
             .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(tint).shadow(ring.clone()))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.who_dropped(paths.paths(), window, cx)
@@ -1734,7 +1738,7 @@ pub(super) fn reading(far: &Progress, t: &Tokens) -> AnyElement {
 }
 
 // The ring a file held over the page draws just inside its edge: 2 px of
-// the accent, drawn inside so it hugs the sheet's corners.
+// the accent, drawn inside, round where the page is (render_who).
 fn drop_ring(t: &Tokens) -> Vec<BoxShadow> {
     vec![BoxShadow {
         color: t.accent,

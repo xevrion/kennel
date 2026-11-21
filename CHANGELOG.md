@@ -765,8 +765,8 @@ The first release. Everything below is new.
   list is open, and its chevron is 12 px; that list and the folder list have rows with 4 px
   corners inside the 8 px panel, their "N more" line in 11 px figures, and an agent that
   isn't installed is at half strength.
-- "Who wrote this?" draws a 2 px ring of the accent inside its edge, over the accent's wash,
-  while a file is held over it. A group's heading names `enter` in its tooltip while it is
+- "Who wrote this?" draws a 2 px ring of the accent inside its edge, round at the sheet's
+  corners, over the accent's wash across the whole sheet, while a file is held over it. A group's heading names `enter` in its tooltip while it is
   the picked one instead of showing a key on the row, its age is in 11 px figures, and the
   line down a group's left has round ends. The side's headings ("Sessions that worked on this
   file", "Removed or changed here") are 12 px medium like every list's, ages and edit counts
