@@ -77,6 +77,10 @@ impl Workspace {
                 }
             }
             "complete" => self.complete_new_tab(window, cx),
+            // The dialog's "Change" buttons: the sidebar folder the tab
+            // goes in, and the account it runs on, each one step round.
+            "new-tab-place" => self.next_new_tab_place(window, cx),
+            "new-tab-account" => self.next_new_tab_account(window, cx),
             "worktree" => {
                 if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
                     dialog.toggle_worktree(window, cx);

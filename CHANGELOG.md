@@ -757,6 +757,14 @@ The first release. Everything below is new.
   with 8 px corners, a line between its rows inset from both sides. A row is 44 px at least,
   with 24 px between its words and its control. The section list marks where you are by
   lifting that row, with no bar beside it.
+- The new tab dialog no longer spells out keys over its fields: each choice in the run row
+  names the key that picks it (`ctrl+1` to `ctrl+4`) in its tooltip, and All keys lists `tab`
+  for recent folders, sets and the rest of a path, and `up` and `down` for what the tab runs.
+  The run row's choices keep one weight, so picking one moves nothing, and one that isn't
+  installed is at half strength. "More agents" ends in how many there are, is lifted while its
+  list is open, and its chevron is 12 px; that list and the folder list have rows with 4 px
+  corners inside the 8 px panel, their "N more" line in 11 px figures, and an agent that
+  isn't installed is at half strength.
 - A toast has 12 px corners and padding, and its close button sits inside its top right
   corner, level with its first line, keeping its place while it is hidden, so showing it under
   the pointer moves nothing.
