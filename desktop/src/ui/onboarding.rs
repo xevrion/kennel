@@ -66,8 +66,6 @@ const TIP_GAP: Duration = Duration::from_secs(180);
 const TIP_READ: Duration = Duration::from_millis(1500);
 // "all set" shows this long before the list goes.
 const ALL_SET_HOLD: Duration = Duration::from_millis(1200);
-// On a new install the list arrives after the welcome's three chunks.
-const ENTRANCE: Duration = Duration::from_millis(2 * STAGGER.as_millis() as u64 + 300);
 // The folders tip comes with this many tabs; the switcher tip with this
 // many, once alt+j or alt+k has gone round a few times in a short while.
 const FOLDER_TABS: usize = 5;
@@ -727,8 +725,8 @@ pub struct Guide {
     // open for the rest of the run.
     squeezed: bool,
     kept_open: bool,
-    // Whether the list has come in yet this run. Only the first window of
-    // a new install plays its entrance; later it is just there.
+    // Whether the list has come in yet this run. In the first window it is
+    // just there; shown again later, it fades and rises in.
     entered: bool,
     // Ticks popping in, and ticks earned under a dialog, which wait for it
     // to close so they are seen.
@@ -1300,16 +1298,12 @@ impl Workspace {
         }
         let showing = self.prefs.onboarding.list == ListState::Showing;
         let folded = self.prefs.onboarding.folded || self.onboarding.squeezed;
-        let welcome = self.fx.welcome;
         let g = &mut self.onboarding;
         if showing && !g.corner.shown() {
             if !g.entered {
-                // A new install's first window: after the welcome's chunks.
-                match welcome {
-                    Some(at) if now < at + ENTRANCE => return,
-                    Some(_) => g.corner.show(calm),
-                    None => g.corner.show(true),
-                }
+                // The first window of a run: it is just there, with the
+                // welcome or the tabs it opens with.
+                g.corner.show(true);
                 g.size = Spring::new(1., OPEN, 1.);
                 g.entered = true;
             } else {
@@ -1420,8 +1414,7 @@ impl Workspace {
     }
 
     // One timer for the earliest wait: "all set" ending, a tip being read
-    // or its life running out, the gap before a waiting tip, the list's
-    // entrance.
+    // or its life running out, the gap before a waiting tip.
     fn wake_for(&mut self, now: Instant, cx: &mut Context<Workspace>) {
         let g = &self.onboarding;
         let showing = self.prefs.onboarding.list == ListState::Showing;
@@ -1435,10 +1428,6 @@ impl Workspace {
             unread.map(|s| now + TIP_READ.saturating_sub(s.had(now))),
             tip.map(|s| now + s.left(now)),
             g.pending.as_ref().and(g.last_tip).map(|at| at + TIP_GAP),
-            self.fx
-                .welcome
-                .filter(|_| showing && !g.entered)
-                .map(|at| at + ENTRANCE),
         ];
         let at = waits.into_iter().flatten().filter(|at| *at > now).min();
         if at == g.wake_at {

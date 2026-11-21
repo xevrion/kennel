@@ -24,9 +24,10 @@ use super::controls::{
 };
 use super::style::px;
 use super::style::{
-    H_INPUT_INNER, H_SETTING_ROW, ICON_SM, R_LG, R_XS, S2, S6, S8, S10, S12, S24, Type, TypeExt,
+    H_INPUT_INNER, H_SETTING_ROW, ICON_SM, R_LG, R_XS, S2, S4, S6, S8, S10, S12, S16, S24, Type,
+    TypeExt,
 };
-use super::theme::Tokens;
+use super::theme::{Elevation, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::app::{AccountRow, Confirm, Keep};
 use crate::assets;
@@ -904,31 +905,45 @@ impl Workspace {
         );
         let later = button_sized("found-later", "Not now", Kind::Ghost, Size::Md, t)
             .on_click(cx.listener(|this, _, _, cx| this.found_seen(cx)));
+        // Raised off the pane like the recent sessions above it: what was
+        // found and what kennel does with it, the accounts, then the two
+        // answers at its foot.
         Some(
             div()
                 .mt(px(S24))
                 .w_full()
                 .flex()
                 .flex_col()
-                .gap(px(S8))
-                .p(px(S12))
+                .gap(px(S12))
+                .p(px(S16))
                 .rounded(px(R_LG))
-                .bg(t.overlay)
-                .border_1()
-                .border_color(t.border)
+                .bg(t.raised)
+                .shadow(t.shadow(Elevation::Raised))
                 .child(
                     div()
-                        .typ(Type::Body)
-                        .text_color(t.text_primary)
-                        .child(found_words(&found)),
+                        .flex()
+                        .flex_col()
+                        .gap(px(S2))
+                        .child(
+                            div()
+                                .typ(Type::BodyStrong)
+                                .text_color(t.text_primary)
+                                .child(found_words(&found)),
+                        )
+                        .child(div().typ(Type::Prose).text_color(t.text_muted).child(
+                            "Each is a folder of its own. kennel reads only the names, and you can \
+                             rename them in Settings › Accounts",
+                        )),
                 )
+                .child(div().flex().flex_col().gap(px(S4)).children(lines))
                 .child(
-                    div().typ(Type::Small).text_color(t.text_muted).child(
-                        "Each is a folder of its own. kennel reads only the names, and you can rename them in Settings › Accounts",
-                    ),
-                )
-                .children(lines)
-                .child(div().flex().justify_end().gap(px(S8)).child(later).child(add)),
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(S8))
+                        .child(later)
+                        .child(add),
+                ),
         )
     }
 }

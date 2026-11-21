@@ -1,7 +1,7 @@
 // Motion outside the sidebar: the surfaces that fade and rise in and out
 // (toasts, new output, what a scan brings in), the switch knobs, and the few
-// moments that play once (a tab starting to wait on you, a jump to a row,
-// the first welcome). Menus, popovers, dialogs, palettes and sheets don't
+// moments that play once (a tab starting to wait on you, a jump to a row).
+// The welcome, menus, popovers, dialogs, palettes and sheets don't
 // move at all: they open and close in one frame, as a desktop's own do.
 // Like motion.rs, nothing here asks for a frame once it has settled, and
 // calm (reduced motion, software rendering) snaps everything.
@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::Task;
 
 use super::spring::Spring;
-use super::style::{ENTER, EXIT, KNOB, LOCATE, PULSE, PULSES, RISE, SLIDE, STAGGER};
+use super::style::{ENTER, EXIT, KNOB, LOCATE, PULSE, PULSES, RISE, SLIDE};
 
 // A tab's id, as in Tab::id.
 pub type TabId = u64;
@@ -25,8 +25,6 @@ const STILL_HALO: Duration = Duration::from_secs(2);
 // The halo at its brightest, and held still under calm.
 const HALO_ALPHA: f32 = 0.4;
 const STILL_ALPHA: f32 = 0.25;
-// The welcome's three chunks have all arrived by then.
-const WELCOME: Duration = Duration::from_millis(2 * STAGGER.as_millis() as u64 + 450);
 // How far the "new output" pill rises into place.
 const NEW_OUTPUT_RISE: f32 = 4.;
 
@@ -277,8 +275,6 @@ pub struct Fx {
     pub pulses: HashMap<TabId, Instant>,
     // The row the switcher jumped to, while its ring fades.
     pub locate: Option<(TabId, Instant)>,
-    // When the first-run welcome appeared, while its chunks arrive.
-    pub welcome: Option<Instant>,
     // The welcome's recent sessions, when the scan brings them after the
     // welcome is already up: they fade in where they land.
     pub recent: Presence,
@@ -316,7 +312,6 @@ impl Fx {
             laid: Laid::default(),
             pulses: HashMap::new(),
             locate: None,
-            welcome: None,
             recent: Presence::new(0., 0.),
             calm: false,
             copied: None,
@@ -465,9 +460,6 @@ impl Fx {
         self.locate = self
             .locate
             .filter(|(_, at)| !calm && now.duration_since(*at) < LOCATE);
-        self.welcome = self
-            .welcome
-            .filter(|at| !calm && now.duration_since(*at) < WELCOME);
         self.new_output.step(dt);
         for spring in self.ring.iter_mut().flatten() {
             spring.step_px(dt);
@@ -492,7 +484,6 @@ impl Fx {
             // ends (still_halo_ends).
             || (!self.calm && !self.pulses.is_empty())
             || self.locate.is_some()
-            || self.welcome.is_some()
             || self.new_output.moving()
             || self.ring.iter().flatten().any(|s| !s.is_settled())
             || self.cards_moving()
@@ -600,23 +591,6 @@ impl Fx {
         let (id, at) = self.locate?;
         let t = now.duration_since(at).as_secs_f32() / LOCATE.as_secs_f32();
         (id == tab && t < 1.).then(|| (1. - t).powi(3))
-    }
-
-    // The welcome's chunk `index` (0, 1, 2): its opacity and how many px
-    // below its place it is drawn. Fully there once the welcome is over.
-    pub fn welcome_chunk(&self, index: u32, rise: f32, now: Instant) -> (f32, f32) {
-        let Some(at) = self.welcome else {
-            return (1., 0.);
-        };
-        let t = now.duration_since(at).saturating_sub(STAGGER * index);
-        // The same curve a critically damped spring with ENTER's response
-        // starting at rest follows.
-        let arrived = |response: f32| {
-            let omega = std::f32::consts::TAU / response;
-            let x = omega * t.as_secs_f32();
-            1. - (1. + x) * (-x).exp()
-        };
-        (arrived(ENTER), rise * (1. - arrived(RISE)))
     }
 }
 
@@ -991,33 +965,16 @@ mod tests {
         let start = Instant::now();
         fx.pulse(1, start);
         fx.locate = Some((1, start));
-        fx.welcome = Some(start);
         fx.step(0., start, true);
         assert_eq!(fx.halo(1, start + PULSE / 4), Some(STILL_ALPHA));
         // Still, so it asks for no frames while it shows, only for the one
         // that ends it.
         assert!(!fx.moving());
         assert_eq!(fx.still_halo_ends(), Some(start + STILL_HALO));
-        assert!(fx.locate.is_none() && fx.welcome.is_none());
-        assert_eq!(fx.welcome_chunk(2, 6., start), (1., 0.));
+        assert!(fx.locate.is_none());
         fx.step(0., start + STILL_HALO, true);
         assert!(!fx.moving());
         assert_eq!(fx.still_halo_ends(), None);
-    }
-
-    #[test]
-    fn the_welcome_arrives_in_order() {
-        let mut fx = Fx::new();
-        let start = Instant::now();
-        fx.welcome = Some(start);
-        let soon = start + Duration::from_millis(80);
-        let (first, _) = fx.welcome_chunk(0, 6., soon);
-        let (last, below) = fx.welcome_chunk(2, 6., soon);
-        assert!(first > last && last == 0. && below == 6.);
-        let (done, offset) = fx.welcome_chunk(2, 6., start + WELCOME);
-        assert!(done > 0.99 && offset < 0.1, "{done} {offset}");
-        fx.step(FRAME, start + WELCOME, false);
-        assert!(fx.welcome.is_none());
     }
 
     #[test]

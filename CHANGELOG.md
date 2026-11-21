@@ -797,6 +797,14 @@ The first release. Everything below is new.
   panes shows only under the pointer, and in the accent while you drag it. In Tokyo Night Day,
   Everforest Light and Solarized Light the text is a little darker, so the open tab's name
   reads on its row.
+- The welcome is there in one frame instead of rising in three steps, and its recent sessions
+  sit on a raised card that, until there are some, says there are none yet in the same place.
+  "All keys" under its buttons is a quiet button that opens the key sheet, with its key in
+  its tooltip, in place of a row of keycaps, and the keycaps under the recent sessions are
+  gone: a recent row's tooltip has its whole title and the key that reopens it. A workspace
+  with no tabs while others have some shows the workspaces' icon, its name and how tabs get
+  there, without the mark and what kennel found on this computer. The card offering the
+  accounts found is raised like the recent sessions instead of outlined.
 - Fewer status marks share the waiting color. In themes whose accent is the waiting color, like
   kennel's own, the ring on a row you jumped to is in the text color, and the dot for a turn
   you haven't seen is in the working color. A running tab's dot is gray instead of green, and a
