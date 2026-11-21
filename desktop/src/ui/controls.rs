@@ -1330,9 +1330,19 @@ pub fn track_well(well: Div, t: &Tokens) -> Div {
 
 // The segmented control: its segments side by side, wrapping onto more rows
 // when they run out of room, with one thumb that glides to the chosen one.
+// Wrapped (as last laid out), the well keeps a pill's corners on each row's
+// ends rather than going round as a whole, which would cut into its rows.
 pub fn segmented(items: impl IntoIterator<Item = Stateful<Div>>, slide: &Slide, t: &Tokens) -> Div {
     let well = div().flex().flex_wrap().flex_none().min_h(px(H_SEGMENTED));
-    slid_in(well, items, slide, true, t).gap(px(S2))
+    let wrapped = wraps(slide.laid.borrow().get(&slide.key).map(Vec::as_slice));
+    slid_in(well, items, slide, true, t)
+        .gap(px(S2))
+        .when(wrapped, |el| el.rounded(px(H_SEGMENT / 2. + S2)))
+}
+
+// Whether segments laid out at `rects` took more than one row.
+fn wraps(rects: Option<&[Rect]>) -> bool {
+    rects.is_some_and(|rects| rects.iter().any(|r| r.y > 0.5))
 }
 
 // Fills `well`, a grid like the new tab dialog's run choice, with segments
@@ -2152,8 +2162,8 @@ pub fn step_button(
 #[cfg(test)]
 mod tests {
     use super::{
-        Kind, Named, Size, Tips, button_order, cap_keys, icon_face, key_joiner, key_tip, middle,
-        ring_needs_line, split_keys, start, title_cut,
+        Kind, Named, Rect, Size, Tips, button_order, cap_keys, icon_face, key_joiner, key_tip,
+        middle, ring_needs_line, split_keys, start, title_cut, wraps,
     };
     use crate::ui::style::TOOLTIP_WARM;
     use crate::ui::style::px;
@@ -2169,6 +2179,21 @@ mod tests {
         let mut node = accesskit::Node::new(Role::Unknown);
         el.write_a11y_info(&mut node);
         (el.a11y_role(), node)
+    }
+
+    // A row of segments is a pill; one that wrapped keeps pill ends on each
+    // of its rows.
+    #[test]
+    fn a_segmented_control_knows_when_it_wrapped() {
+        let at = |x: f32, y: f32| Rect {
+            x,
+            y,
+            w: 40.,
+            h: 24.,
+        };
+        assert!(!wraps(None));
+        assert!(!wraps(Some(&[at(0., 0.), at(42., 0.)])));
+        assert!(wraps(Some(&[at(0., 0.), at(42., 0.), at(0., 26.)])));
     }
 
     #[test]
