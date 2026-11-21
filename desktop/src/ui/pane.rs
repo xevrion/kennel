@@ -8,6 +8,7 @@ use kennel::paths::tilde;
 use kennel::text::{columns, fit};
 
 use super::cards::{CARD as CARD_W, WELCOME_HEIGHT, card_height, missing_program};
+use super::chrome::{across, moves_window};
 use super::controls::{
     Kind, TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, caption_button, icon,
     icon_button, key_button, popover_surface, ringed, start, tooltip,
@@ -19,8 +20,9 @@ use super::panes::{DragPane, Frame, MAP_ROOM};
 use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, MEMORY_WORTH_SHOWING,
-    R_XS, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, hairline, stroke, text_width,
+    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, ISLAND_GAP,
+    MEMORY_WORTH_SHOWING, R_PANE, R_XS, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt, stroke,
+    text_width,
 };
 use super::tab_row::{Renaming, account_tip};
 use super::tabs::{HeldKey, held_key, offers_start_now};
@@ -152,6 +154,7 @@ impl Workspace {
             })
             .min_w_0()
             .h_full()
+            .rounded(px(R_PANE))
             .bg(t.bg_pane)
             // A workspace with no tabs has a header with no tab in it.
             .child(self.render_header(
@@ -276,6 +279,7 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
+            .rounded(px(R_PANE))
             .when(shown, |el| {
                 el.bg(tint).border(stroke(2.)).border_color(accent)
             })
@@ -344,8 +348,10 @@ impl Workspace {
         // sidebar's header while it is docked and in this one otherwise. A
         // floating sidebar covers them here, but the name stays clear of
         // them as it slides away.
+        // The header starts ISLAND_GAP into the window, on the island.
         let lights = (mode != SidebarMode::Docked && corner).then_some(self.title_inset);
-        let lights = lights.filter(|inset| *inset > Pixels::ZERO);
+        let lights = (lights.filter(|inset| *inset > Pixels::ZERO))
+            .map(|inset| (inset - px(ISLAND_GAP)).max(Pixels::ZERO));
         // With nothing of the system's above it, the header is the title bar.
         let title_bar = frame.top && (csd || self.title_inset > Pixels::ZERO);
         // The buttons kennel draws under client decorations: those the
@@ -377,8 +383,8 @@ impl Workspace {
                 None => el.pl(px(if hidden { S6 } else { INSET_X })),
             })
             .pr(px(S8))
-            // With no tab the header is only a title bar over the welcome.
-            .when(tab.is_some(), |el| el.border_b_1().border_color(t.divider))
+            // No line under it: the header and what it heads are one
+            // island (chrome::island).
             // A floating sidebar's header has them over this copy, which
             // keeps only their room, so tab doesn't reach buttons it can't
             // see and the name doesn't move as the sidebar comes and goes.
@@ -492,16 +498,7 @@ impl Workspace {
                 !title_bar && tab.is_some() && self.kennel.places() > 1,
                 |el| el.on_drag(DragPane(id), |_, _, _, cx| cx.new(|_| Ghost)),
             )
-            .when(title_bar, |el| {
-                el.window_control_area(WindowControlArea::Drag)
-                    .on_mouse_down(MouseButton::Left, |e, window, _| {
-                        if e.click_count == 2 {
-                            crate::platform::window::double_click_title(window, e.position);
-                        } else {
-                            window.start_window_move();
-                        }
-                    })
-            })
+            .when(title_bar, |el| moves_window(el, cx))
             // A right click on a title bar kennel draws opens the window
             // menu the compositor's own bars have (move, resize, always on
             // top). Where the system draws the bar, it has that menu. The
@@ -551,14 +548,11 @@ impl Workspace {
 
     // The pane area: everything the panes share.
     pub(super) fn area_width(&self, mode: SidebarMode, window: &Window) -> Pixels {
-        // The sidebar and its 1 px divider, and the margin of a frame kennel
-        // draws itself.
-        let sidebar = match mode {
-            SidebarMode::Docked => px(self.sidebar.width) + hairline(),
-            _ => px(0.),
-        };
+        // The docked sidebar, the island's gaps (chrome::island) and the
+        // margin of a frame kennel draws itself.
+        let docked = (mode == SidebarMode::Docked).then_some(self.sidebar.width);
         let margin = crate::platform::window::margins(window);
-        window.viewport_size().width - margin.left - margin.right - sidebar
+        window.viewport_size().width - margin.left - margin.right - px(across(docked))
     }
 
     // Sleep or wake, more, and in a split the pane's close. The focused
@@ -684,6 +678,7 @@ impl Workspace {
             .justify_center()
             .gap(px(S12))
             .px(px(S24))
+            .rounded(px(R_PANE))
             .bg(t.bg_pane)
             .typ(Type::Small)
             .text_color(t.text_muted)
@@ -759,6 +754,7 @@ impl Workspace {
                         .items_center()
                         .justify_center()
                         .gap(px(S8))
+                        .rounded(px(R_PANE))
                         .bg(t.bg_pane)
                         .typ(Type::Small)
                         .text_color(t.text_muted)

@@ -735,8 +735,9 @@ The first release. Everything below is new.
   a dialog's title, has more room between its lines. The new tab dialog's folders are set in
   the same mono size as every other path.
 - Dragging the empty part of the sidebar's header, or the "kennel" in it, moves the window,
-  as a title bar does, and a double click there does what one on a title bar does. While
-  another app is in front, that name and the header's buttons turn gray.
+  as a title bar does, and a double click there does what one on a title bar does. The window
+  moves once the pointer does, so a click there is only a click. While another app is in
+  front, that name and the header's buttons turn gray.
 - The window opens where you left it, on the display it was on, and full screen or maximized
   again if it was. When that display is unplugged, or too little of the window would be on
   it to drag, it opens in the middle of the main display; on X11, where several monitors
@@ -745,7 +746,9 @@ The first release. Everything below is new.
 - On a Mac the window has one 40 px bar in the theme's colors: the traffic lights sit in the
   sidebar's header, in place of the "kennel" there, instead of in a separate strip in the
   system's light or dark above it. With the sidebar hidden, the pane's header makes room for
-  them and moves the window too.
+  them and moves the window too. kennel moves the window itself from that bar's empty parts,
+  so a click on a tab row or a button near the top of the window goes straight to it, never
+  held to see whether it is a double click and never taken for the start of a drag.
 - On a Mac the menu bar has File, View and Help menus too, and find in Edit and bring all to
   front in Window. File lists open session, the library and close window; View quick
   switch, the inbox, the timeline, split and zoom pane and the interface size; Window the
@@ -766,6 +769,11 @@ The first release. Everything below is new.
 - On Windows 11 the window's one-pixel edge takes the theme's border color instead of the
   system's gray or accent, and the title bar's text turns gray while another window is in
   front, as the system's own do.
+- The panes sit on a rounded island, 6 px clear of the window's edges and of the sidebar,
+  which lies flat on the chrome beside it, in every theme. The line under the pane's header
+  and the one between the sidebar and the pane are gone: the gap between them is where you
+  drag to resize the sidebar, and shows a line only under the pointer. The gap above the
+  island moves the window, as the headers do.
 - Where the desktop leaves the window's frame to kennel, as GNOME on Wayland does, kennel
   draws one: a short, soft shadow and a one-pixel edge, with every edge and corner resizing the window
   and none while it is maximized or tiled. Its window buttons are round, follow the desktop's

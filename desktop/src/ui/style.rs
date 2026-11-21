@@ -105,6 +105,11 @@ pub const R_SM: f32 = 6.;
 pub const R_SEGMENT: f32 = 8.;
 pub const R_MD: f32 = 10.;
 pub const R_LG: f32 = 12.;
+// The pane area is an island on the window's chrome: this much of the
+// chrome shows round it (and between it and the docked sidebar, where the
+// gap is the sidebar's resize handle), and its corners round this much.
+pub const ISLAND_GAP: f32 = 6.;
+pub const R_PANE: f32 = R_MD;
 
 // Control heights.
 pub const H_BUTTON: f32 = 32.;
