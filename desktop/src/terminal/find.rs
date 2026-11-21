@@ -23,7 +23,7 @@ use crate::ui::controls::{
 };
 use crate::ui::motion;
 use crate::ui::style::px;
-use crate::ui::style::{H_ICON_BUTTON, ICON, S2, S8, S12, Type, TypeExt};
+use crate::ui::style::{H_ICON_BUTTON, H_INPUT, ICON_SM, S2, S8, S10, S12, Type, TypeExt};
 use crate::ui::theme;
 
 pub const FIND_CONTEXT: &str = "Find";
@@ -433,7 +433,7 @@ impl TerminalView {
                     .items_center()
                     .justify_center()
                     .size(px(H_ICON_BUTTON + 4.))
-                    .child(icon(path, ICON, t.text_disabled));
+                    .child(icon(path, ICON_SM, t.text_disabled));
             }
             icon_button(id, path, label, &t)
                 .tooltip(tooltip(label, Some(keys)))
@@ -477,17 +477,16 @@ impl TerminalView {
             .h(px(36.))
             .p(px(3.))
             .child(
-                // The accent edge says it has focus; the glow would crowd
-                // the bar's own edge 4 px away.
+                // A field like every other, with its edge and, focused, its
+                // one-pixel ring, which clears the bar's own edge 4 px away.
                 input_frame(&t, focused)
-                    .shadow(Vec::new())
                     .relative()
                     .left(px(shake.unwrap_or(0.)))
                     .w(px(FIELD))
-                    .h(px(28.))
-                    .pl(px(S8))
+                    .h(px(H_INPUT))
+                    .pl(px(S10))
                     .pr(px(S2))
-                    .child(icon(IconName::Search.path(), ICON, t.text_muted))
+                    .child(icon(IconName::Search.path(), ICON_SM, t.text_muted))
                     .child(div().flex_1().min_w_0().child(bare_input(
                         &find.input,
                         "Find",
