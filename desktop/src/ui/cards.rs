@@ -1053,8 +1053,6 @@ fn last_output(last_lines: &[String], t: &Tokens) -> Option<AnyElement> {
             .p(px(S12))
             .rounded(px(R_MD))
             .bg(t.bg_inset)
-            .border_1()
-            .border_color(t.divider)
             .typ(Type::Mono)
             .text_color(t.text_secondary)
             .children(

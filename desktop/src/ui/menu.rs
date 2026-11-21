@@ -2103,7 +2103,7 @@ fn keep_clear(window: &Window) -> Edges<Pixels> {
 }
 
 fn clear_of(margin: Edges<Pixels>) -> Edges<Pixels> {
-    let gap = px(8.);
+    let gap = px(S8);
     Edges {
         top: margin.top + gap,
         right: margin.right + gap,

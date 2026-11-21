@@ -18,8 +18,8 @@ use super::motion::{self, CLOSE, Enter, OPEN};
 use super::pane::{window_buttons, window_buttons_width};
 use super::style::px;
 use super::style::{
-    H_FOLDER_ROW, H_PANE_HEADER, H_TAB_ROW, H_TAB_ROW_ONE, ICON, ICON_SM, ISLAND_GAP, R_SM, S2, S4,
-    S6, S8, S10, S12, Type, TypeExt, design, hairline,
+    H_FOLDER_ROW, H_INPUT, H_PANE_HEADER, H_TAB_ROW, H_TAB_ROW_ONE, ICON, ICON_SM, ISLAND_GAP,
+    R_SM, S2, S4, S6, S8, S10, S12, Type, TypeExt, design, hairline,
 };
 use super::tab_row::{Renaming, status_slot};
 use super::theme::{self, Elevation, Tokens, UI_12};
@@ -1421,7 +1421,7 @@ impl Workspace {
     // One row: a field that jumps to a tab (the switcher), then sessions,
     // settings and the keys. New tab lives in the header.
     fn render_sidebar_footer(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
-        let (hover, edge) = (t.hover, t.border);
+        let lit = t.text_secondary;
         // With no tray to quit from, quitting gets a button here too, and
         // the jump field gives up the room for it.
         let quit = (!self.tray).then(|| quit_button(t, cx));
@@ -1437,15 +1437,16 @@ impl Workspace {
             .min_w_0()
             .items_center()
             .gap(px(S6))
-            .h(px(28.))
+            .h(px(H_INPUT))
             // The search icon centers on the rows' glyphs above it.
-            .pl(px(ROW_X - 3.))
-            .pr(px(5.))
-            .rounded(px(R_SM))
-            .bg(t.text_primary.opacity(0.04))
-            .border_1()
-            .border_color(t.divider)
-            .hover(move |s| s.bg(hover).border_color(edge))
+            .pl(px(ROW_X - S2))
+            .pr(px(S8))
+            // Drawn as a field, which is what it opens: a pill on the field
+            // plane with the edge ring, its words lifting under the pointer.
+            .rounded_full()
+            .bg(t.field)
+            .shadow(t.shadow(Elevation::Raised))
+            .group("footer-jump")
             .tooltip(action_tooltip("Jump to a tab", "quick-switch"))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
@@ -1461,6 +1462,7 @@ impl Workspace {
                     .truncate()
                     .typ(Type::Small)
                     .text_color(t.text_muted)
+                    .group_hover("footer-jump", move |s| s.text_color(lit))
                     .child(label),
             );
         // The mouse's way to every session: the library, where a click
@@ -1520,7 +1522,7 @@ impl Workspace {
         // The line, in the middle of the handle.
         let line = div()
             .absolute()
-            .left(px(3.))
+            .left(px(ISLAND_GAP / 2.))
             .w(hairline())
             .when(dragging, |el| el.bg(t.accent))
             .when(!dragging, |el| {
@@ -1547,7 +1549,7 @@ impl Workspace {
                     .top_0()
                     .bottom_0()
                     .map(|el| match floating {
-                        true => el.left(px(-3.)),
+                        true => el.left(px(-ISLAND_GAP / 2.)),
                         false => el.left_0(),
                     })
                     .w(gap)

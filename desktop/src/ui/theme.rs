@@ -28,7 +28,8 @@ pub struct Tokens {
     // The old plane of everything that floats, until every caller names
     // raised, field or overlay.
     pub bg_elevated: Hsla,
-    // The old input well, until every field moves to field.
+    // A recessed well, sunk below its surface by its fill alone: quoted
+    // text in a question, a card's last lines, quick look's picture.
     pub bg_inset: Hsla,
     // The planes above the pane, each a fixed step more of the text color in
     // the dark (5, 6, 8 and 20%) and near white in the light: cards and
@@ -105,7 +106,8 @@ pub struct Tokens {
     pub hover: Hsla,
     pub pressed: Hsla,
     // The faint face of a window button kennel draws, even at rest, as the
-    // desktop's own are on GNOME; hover and press lie over it.
+    // desktop's own are on GNOME, and of a neutral badge; hover and press
+    // lie over it.
     pub fill_rest: Hsla,
     pub selected: Hsla,
     // The selected fill while its list has the keys in the front window:

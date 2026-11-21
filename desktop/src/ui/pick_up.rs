@@ -376,8 +376,6 @@ impl Workspace {
                     .p(px(S2))
                     .rounded(px(R_MD))
                     .bg(t.bg_inset)
-                    .border_1()
-                    .border_color(t.divider)
                     .children(rows),
             )
             .children((more > 0).then(|| more_line(more, &t)))

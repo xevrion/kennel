@@ -621,8 +621,6 @@ impl Workspace {
                 .p(px(S8))
                 .rounded(px(R_SM))
                 .bg(t.bg_inset)
-                .border_1()
-                .border_color(t.border_subtle)
                 .typ(Type::Mono)
                 .text_color(t.text_primary)
                 .children(text.split('\n').map(|line| {

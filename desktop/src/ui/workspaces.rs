@@ -23,7 +23,7 @@ use super::sidebar::DragTab;
 use super::style::px;
 use super::style::{H_LIST_ROW, H_SEGMENTED, INSET_X, R_SM, S2, S4, S6, S8, S10, Type};
 use super::style::{ICON_SM, TypeExt, design, text_width};
-use super::theme::{self, Tokens, UI_12};
+use super::theme::{self, Elevation, Tokens, UI_12};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{
     DeleteWorkspace, NewWorkspace, NextWorkspace, PickWorkspace, PrevWorkspace, RenameWorkspace,
@@ -915,7 +915,7 @@ impl Workspace {
                 unseen: a.unseen + c.unseen,
                 ..a
             });
-        let hover = t.hover;
+        let hover = t.raised.blend(t.hover);
         let label = format!("Workspace {name}. Every workspace");
         super::controls::ringed(div().id("space-button"), Role::Button, label, t)
             .flex()
@@ -925,10 +925,11 @@ impl Workspace {
             .gap(px(S6))
             .h(px(H_SEGMENTED))
             .px(px(S8))
-            .rounded(px(R_SM))
-            .border_1()
-            .border_color(t.divider)
-            .bg(t.bg_inset)
+            // A pop-up button, as Settings' font choice is: a raised pill
+            // with the edge ring.
+            .rounded_full()
+            .bg(t.raised)
+            .shadow(t.shadow(Elevation::Raised))
             .hover(move |s| s.bg(hover))
             .tooltip(action_tooltip("Every workspace", "workspaces"))
             .tooltip_show_delay(tooltip_delay())
@@ -1039,7 +1040,7 @@ impl Workspace {
                             .truncate()
                             .typ(Type::Body)
                             .text_color(t.text_primary)
-                            .when(here, |el| el.font_weight(FontWeight::SEMIBOLD))
+                            .when(here, |el| el.font_weight(FontWeight::MEDIUM))
                             .child(space.name.clone()),
                     )
                     .child(

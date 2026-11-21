@@ -6,10 +6,11 @@ use kennel::folders::{self, env_text, parse_env};
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, bare_input, dialog_description, dialog_title, input_frame, key_button, keycap, start,
+    Kind, bare_input, dialog_description, dialog_title, input_frame, input_frame_failed,
+    key_button, keycap, start,
 };
 use super::style::px;
-use super::style::{H_INPUT_INNER, S2, S4, S6, S8, S12, S16, Type, TypeExt};
+use super::style::{H_INPUT_INNER, R_AREA, S2, S4, S6, S8, S12, S16, Type, TypeExt};
 use super::theme::{self, Tokens, mono};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::ENV;
@@ -367,11 +368,11 @@ impl Workspace {
         // The input frame, grown to hold lines. The textarea keeps a 10 px
         // inset of its own inside it, which makes the 10 and 12 around the
         // text.
-        let field = input_frame(&t, focused && !failed)
+        let field = input_frame_failed(&t, focused, failed)
             .h_auto()
+            .rounded(px(R_AREA))
             .px(px(S2))
             .py(px(0.))
-            .when(failed, |el| el.border_color(t.danger))
             .typ(Type::Mono)
             .child(
                 Textarea::new(&form.input)
@@ -379,7 +380,7 @@ impl Workspace {
                     .appearance(false)
                     .px_0()
                     .py_0()
-                    .text_size(px(12.)),
+                    .typ(Type::Mono),
             );
         // The name the account goes by on the folder's tabs, which matters
         // only once the variables point claude or codex elsewhere.

@@ -20,7 +20,7 @@ use kennel::text::fit;
 
 use super::controls::{
     Kind, Size, Slide, Tone, badge, bare_input, button_off, button_sized, icon, icon_button,
-    icon_button_slot, input_frame, segment, segmented, start, tooltip, tooltip_delay,
+    icon_button_slot, input_frame_failed, segment, segmented, start, tooltip, tooltip_delay,
 };
 use super::fx::SlideKey;
 use super::settings::{item_detail, item_row, setting_words};
@@ -834,9 +834,8 @@ impl Workspace {
         } else {
             "Add an account"
         };
-        let field = input_frame(t, focused)
+        let field = input_frame_failed(t, focused, error.is_some())
             .w_full()
-            .when(error.is_some(), |el| el.border_color(t.danger))
             .child(bare_input(
                 &form.input,
                 "Account name",

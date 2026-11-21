@@ -95,7 +95,7 @@ impl Tone {
     // Fill and text.
     fn colors(self, t: &Tokens) -> (Hsla, Hsla) {
         match self {
-            Tone::Neutral => (t.text_primary.opacity(0.08), t.text_secondary),
+            Tone::Neutral => (t.fill_rest, t.text_secondary),
             Tone::Accent => (t.accent_soft, t.accent_text),
             Tone::Ok => (t.ok_soft, t.ok_text),
             Tone::Warn => (t.warn_soft, t.warn_text),
@@ -1298,7 +1298,8 @@ pub fn progress(fraction: f32, tone: Tone, t: &Tokens) -> Div {
         .w_full()
         .h(px(S4))
         .rounded(px(R_BAR))
-        .bg(t.text_primary.opacity(0.08))
+        // The recessed groove a value fills, like a segment's.
+        .bg(t.track)
         .overflow_hidden()
         .child(
             div()

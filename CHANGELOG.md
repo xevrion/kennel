@@ -740,7 +740,11 @@ The first release. Everything below is new.
   round an icon button it hugs the round face. A switch is 28 by 16 px with a 12 px knob that
   slides when you click and no longer stretches while you press, its track taking the accent
   as it goes, and a checkbox is 16 px, its border firming while the pointer is anywhere on
-  its row. Menus and popovers have 8 px corners.
+  its row. Menus and popovers have 8 px corners. A field that won't take what is in it (the
+  new tab dialog's folder and branch, an account's or a project set's name, a folder's
+  environment, a saved prompt or a watch) gets a one-pixel red ring in place of the focus
+  ring, instead of a red border. Quoted text in a question, a card's last lines and the list
+  of sessions to pick up sit in a recessed well with no drawn border.
 - Icons keep one size for each kind of place: 12 px in the two smaller buttons, icon
   buttons and the filter and find fields, for chevrons and beside small text; 14 px in medium
   buttons, rows and menus and leading a toast; 16 px in large buttons and leading a header; and 24 px
@@ -758,7 +762,9 @@ The first release. Everything below is new.
   480 px for a long line. The pointer stays an arrow over a menu, and a line shows no press.
 - Dialogs have 16 px round what they hold, a little less under their buttons. The palettes'
   and sheets' top row is 44 px, and the palettes and the workspaces and accounts lists hang a
-  tenth of the way down the window. The workspaces list's foot says how many there are.
+  tenth of the way down the window. The workspaces list's foot says how many there are, and
+  the workspace on screen is in medium rather than semibold. In a sidebar too narrow for every
+  workspace's name, the button that stands in for them is a raised pill, as a pop-up button is.
 - The session picker and the library say they are looking for sessions, and the usage view
   that it is reading token counts, with the spinner where an empty list's icon is and the
   words in the same type and place, so nothing moves when the read finds nothing. The
@@ -805,7 +811,7 @@ The first release. Everything below is new.
   an account picks Claude, Codex or Both with a segmented choice, and its main button waits
   at half strength until the name can be an account's: one no other account goes by and whose
   folder no other uses (and a new one, when renaming), with what's in the way said under the
-  field as you type. Enter on a name that won't do edges the field in red and says why in red.
+  field as you type. Enter on a name that won't do rings the field in red and says why in red.
 - The account list of a workspace or folder marks the account in use with a check at the end
   of its row instead of bolder words and "In use", sets each account's folders in mono, and
   keeps "Add account…" and "Another account…" below a line, each with an icon, the second
@@ -833,7 +839,7 @@ The first release. Everything below is new.
   palette's rows, the mouse's lines read like the keys' lines, and the path to keys.json is in
   mono.
 - The saved prompt and watch dialogs set their explanation under the title like every other
-  dialog, a field that won't do gets a red ring in place of its red border, and "Stop
+  dialog, and "Stop
   watching" keeps to the left, apart from "Cancel" and "Save". The text a watch waits for is
   typed in the interface font. In Settings › Agents a saved prompt's edit and delete buttons
   sit side by side at the end of its line, and "No saved prompts" has a line of its own.
@@ -870,7 +876,8 @@ The first release. Everything below is new.
   24 px in 12 px medium, and sidebar rows sit 2 px apart with 12 px between groups. The pointer
   stays an arrow over rows and a press no longer darkens them; on the sidebar a row under the
   pointer shows its buttons, and brightens its second line, instead of filling. The jump field
-  in the sidebar's foot names its key in its tooltip, and the line between the sidebar and the
+  in the sidebar's foot is a pill drawn like the field it opens and names its key in its
+  tooltip, and the line between the sidebar and the
   panes shows only under the pointer, and in the accent while you drag it. In Tokyo Night Day,
   Everforest Light and Solarized Light the text is a little darker, so the open tab's name
   reads on its row.

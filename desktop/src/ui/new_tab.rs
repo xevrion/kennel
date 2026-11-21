@@ -18,8 +18,8 @@ use kennel::text::fit;
 
 use super::controls::{
     Kind, Size, Slide, action_tooltip, bare_input, button_sized, divider, icon, icon_button,
-    input_frame, key_button, lift, popover_surface, ringed, section_label, slid, switch_row,
-    tooltip, tooltip_delay, tooltip_keyed,
+    input_frame, input_frame_failed, key_button, lift, popover_surface, ringed, section_label,
+    slid, switch_row, tooltip, tooltip_delay, tooltip_keyed,
 };
 use super::forms::{dialog_body, dialog_footer, field_error, field_label};
 use super::fx::SlideKey;
@@ -1477,8 +1477,7 @@ impl Workspace {
             .tooltip(tooltip("Choose a folder", None))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| this.browse(window, cx)));
-        let field = input_frame(&t, focused && error.is_none())
-            .when(error.is_some(), |el| el.border_color(t.danger))
+        let field = input_frame_failed(&t, focused, error.is_some())
             .font_family(mono())
             .child(div().flex_1().min_w_0().child(bare_input(
                 &dialog.input,
@@ -2311,8 +2310,7 @@ fn worktree_section(
             (format!("A new branch from {from}, in {at}"), false)
         }
     };
-    let field = input_frame(t, focused && !bad)
-        .when(bad, |el| el.border_color(t.danger))
+    let field = input_frame_failed(t, focused, bad)
         .font_family(mono())
         .child(div().flex_1().min_w_0().child(bare_input(
             &dialog.branch,
