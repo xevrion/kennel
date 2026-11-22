@@ -51,6 +51,12 @@ impl Spring {
         self.damping = 2.0 * damping_ratio * omega;
     }
 
+    /// Sets it moving at `velocity` from where it is, as a flick does: a
+    /// scroll bounce starts at its rest with the speed it hit the edge at.
+    pub fn launch(&mut self, velocity: f32) {
+        self.velocity = velocity;
+    }
+
     /// Jumps to the target and stops there.
     pub fn snap(&mut self) {
         self.value = self.target;

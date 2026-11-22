@@ -228,6 +228,8 @@ pub struct RaceView {
     reading: u64,
     pub mode: Mode,
     scroll: UniformListScrollHandle,
+    lanes: ScrollHandle,
+    files: ScrollHandle,
 }
 
 pub enum Mode {
@@ -856,6 +858,8 @@ impl Workspace {
             reading: 0,
             mode: Mode::Lanes,
             scroll: UniformListScrollHandle::new(),
+            lanes: ScrollHandle::new(),
+            files: ScrollHandle::new(),
         };
         self.open_overlay(Overlay::Race(Box::new(view)), window, cx);
         self.read_race(cx);
@@ -1025,9 +1029,12 @@ impl Workspace {
         div()
             .flex()
             .flex_col()
-            .child(
+            .child(super::scroll::elastic(
+                "race-lanes-band",
+                &view.lanes,
                 div()
                     .id("race-lanes")
+                    .track_scroll(&view.lanes)
                     .list_box("Lanes")
                     .flex()
                     .flex_col()
@@ -1036,7 +1043,7 @@ impl Workspace {
                     .h(px(BODY_H))
                     .overflow_y_scroll()
                     .children(rows),
-            )
+            ))
             .child(divider(false, t))
             .child(footer)
     }
@@ -1168,7 +1175,7 @@ impl Workspace {
                 div()
                     .relative()
                     .size_full()
-                    .child(list)
+                    .child(super::scroll::elastic("race-band-1", &view.scroll, list))
                     .vertical_scrollbar(&view.scroll)
                     .into_any_element()
             }
@@ -1195,9 +1202,12 @@ impl Workspace {
                 div()
                     .flex()
                     .h(px(BODY_H))
-                    .child(
+                    .child(super::scroll::elastic(
+                        "race-files-band",
+                        &view.files,
                         div()
                             .id("race-files")
+                            .track_scroll(&view.files)
                             .list_box("Files")
                             .flex()
                             .flex_col()
@@ -1207,7 +1217,7 @@ impl Workspace {
                             .p(px(LIST_PAD))
                             .overflow_y_scroll()
                             .children(rows),
-                    )
+                    ))
                     .child(divider(true, t))
                     .child(div().flex_1().min_w_0().overflow_hidden().child(shown)),
             )

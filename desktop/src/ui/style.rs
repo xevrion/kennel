@@ -304,6 +304,16 @@ pub const KNOB: f32 = 0.16;
 // little, then settles: the one bounce in the app, for a lesson learned.
 pub const TICK: f32 = 0.22;
 pub const TICK_DAMPING: f32 = 0.62;
+// Scrolling, as the system's does (ui/scroll.rs). A trackpad pulling a
+// list past its end meets more resistance the further it goes, BAND of
+// the way at first and never more than the list's own height; let go, or
+// hit the end with momentum, and it springs back in BOUNCE, critically
+// damped, from no faster than BOUNCE_SPEED pixels a second. A wheel's
+// notch glides there instead of jumping, most of the way in three GLIDEs.
+pub const BAND: f32 = 0.55;
+pub const BOUNCE: f32 = 0.4;
+pub const BOUNCE_SPEED: f32 = 3000.;
+pub const GLIDE: f32 = 0.045;
 // A segmented control's thumb gliding to a new choice: short, as the switch
 // knob's, so it is there before the pointer leaves.
 pub const SLIDE: f32 = KNOB;

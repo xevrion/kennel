@@ -840,7 +840,11 @@ impl Workspace {
             .flex_none()
             .w(px(W_MOMENTS))
             .h_full()
-            .child(rows)
+            .child(super::scroll::elastic(
+                "timeline-band-5",
+                &timeline.moments,
+                rows,
+            ))
             .vertical_scrollbar(&timeline.moments);
         let right = match &timeline.preview {
             None => self.timeline_files(timeline, t, cx),
@@ -918,7 +922,11 @@ impl Workspace {
                 .relative()
                 .flex_1()
                 .min_h_0()
-                .child(list)
+                .child(super::scroll::elastic(
+                    "timeline-band-6",
+                    &timeline.files,
+                    list,
+                ))
                 .vertical_scrollbar(&timeline.files)
                 .into_any_element()
         };
@@ -1231,7 +1239,11 @@ impl Workspace {
             .relative()
             .flex_1()
             .min_h_0()
-            .child(list)
+            .child(super::scroll::elastic(
+                "timeline-band-7",
+                &timeline.planned,
+                list,
+            ))
             .vertical_scrollbar(&timeline.planned)
     }
 

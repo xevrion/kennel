@@ -45,12 +45,14 @@ const STRIP_X: f32 = S8;
 pub struct SpaceList {
     // A workspace by its place, or the list's length for "New workspace".
     selected: usize,
+    scroll: ScrollHandle,
 }
 
 impl SpaceList {
     fn new(kennel: &Kennel) -> SpaceList {
         SpaceList {
             selected: kennel.space,
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -402,6 +404,9 @@ impl Workspace {
         let Some(was) = was else {
             return;
         };
+        if let Some(now) = k.spaces.get(k.space) {
+            self.sidebar.switch_list(&was, &now.id);
+        }
         let side = match k.spaces.iter().position(|s| s.id == was) {
             Some(old) if old > k.space => -1.,
             _ => 1.,
@@ -963,16 +968,22 @@ impl Workspace {
             .min_h_0()
             .child(sheet_header(ICON, "Workspaces", &t).pr(px(ROW_X)))
             .child(
-                div().flex_none().child(divider(false, &t)).child(
-                    div()
-                        .id("spaces-list")
-                        .flex()
-                        .flex_col()
-                        .p(px(LIST_PAD))
-                        .max_h(px(ROW * 10.))
-                        .overflow_y_scroll()
-                        .children(rows),
-                ),
+                div()
+                    .flex_none()
+                    .child(divider(false, &t))
+                    .child(super::scroll::elastic(
+                        "spaces-band",
+                        &list.scroll,
+                        div()
+                            .id("spaces-list")
+                            .track_scroll(&list.scroll)
+                            .flex()
+                            .flex_col()
+                            .p(px(LIST_PAD))
+                            .max_h(px(ROW * 10.))
+                            .overflow_y_scroll()
+                            .children(rows),
+                    )),
             )
             // Its keys (n, r, a, delete, shift with an arrow) are on the key
             // sheet and the rows' buttons; the foot says how many there are.

@@ -1872,7 +1872,11 @@ impl Workspace {
                         .w(list_width)
                         .h_full()
                         .p(px(LIST_PAD))
-                        .child(list)
+                        .child(super::scroll::elastic(
+                            "library-band-4",
+                            &library.scroll,
+                            list,
+                        ))
                         .vertical_scrollbar(&library.scroll),
                 )
                 .child(divider(true, &t))
@@ -2411,7 +2415,9 @@ impl Workspace {
             .w(width)
             .h_full()
             .bg(t.bg_chrome)
-            .child(
+            .child(super::scroll::elastic(
+                "library-detail-band",
+                &scroll,
                 div()
                     .id("library-detail")
                     .size_full()
@@ -2428,7 +2434,7 @@ impl Workspace {
                     .child(more)
                     .children(chain)
                     .children(said),
-            )
+            ))
             .vertical_scrollbar(&scroll)
             .into_any_element()
     }

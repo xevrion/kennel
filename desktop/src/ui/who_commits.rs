@@ -506,7 +506,7 @@ fn scrolled(list: Stateful<Div>, scroll: &ScrollHandle) -> Div {
         .relative()
         .flex_1()
         .min_h_0()
-        .child(list)
+        .child(super::scroll::elastic("commits-band", scroll, list))
         .vertical_scrollbar(scroll)
 }
 

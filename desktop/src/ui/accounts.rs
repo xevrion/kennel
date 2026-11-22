@@ -33,6 +33,7 @@ pub struct AccountList {
     // A row by its place, rows.len() for "Add account…", or one more for
     // "Another account…".
     pub selected: usize,
+    scroll: ScrollHandle,
 }
 
 impl AccountList {
@@ -51,6 +52,7 @@ impl AccountList {
             rows,
             current,
             selected,
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -801,18 +803,24 @@ impl Workspace {
             .min_h_0()
             .child(sheet_header(crate::assets::USER, title, &t).pr(px(ROW_X)))
             .child(
-                div().flex_none().child(divider(false, &t)).child(
-                    div()
-                        .id("accounts-list")
-                        .list_box("Accounts")
-                        .flex()
-                        .flex_col()
-                        .gap(px(S2))
-                        .p(px(LIST_PAD))
-                        .max_h(px(ROW * 10.))
-                        .overflow_y_scroll()
-                        .children(rows),
-                ),
+                div()
+                    .flex_none()
+                    .child(divider(false, &t))
+                    .child(super::scroll::elastic(
+                        "accounts-band",
+                        &list.scroll,
+                        div()
+                            .id("accounts-list")
+                            .track_scroll(&list.scroll)
+                            .list_box("Accounts")
+                            .flex()
+                            .flex_col()
+                            .gap(px(S2))
+                            .p(px(LIST_PAD))
+                            .max_h(px(ROW * 10.))
+                            .overflow_y_scroll()
+                            .children(rows),
+                    )),
             )
             .child(palette_footer_with(
                 div()

@@ -431,7 +431,11 @@ pub(super) fn palette_list(
             .list_box(name)
             .relative()
             .p(px(LIST_PAD))
-            .child(list.track_scroll(scroll).h(px(height)))
+            .child(super::scroll::elastic(
+                "palette-band",
+                scroll,
+                list.track_scroll(scroll).h(px(height)),
+            ))
             .vertical_scrollbar(scroll),
     )
 }

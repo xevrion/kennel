@@ -265,7 +265,9 @@ impl Workspace {
                 div()
                     .relative()
                     .p(px(LIST_PAD))
-                    .child(
+                    .child(super::scroll::elastic(
+                        "inbox-list-band",
+                        &scroll,
                         div()
                             .id("inbox-list")
                             .list_box("Inbox")
@@ -275,7 +277,7 @@ impl Workspace {
                             .overflow_y_scroll()
                             .track_scroll(&scroll)
                             .children(rows),
-                    )
+                    ))
                     .vertical_scrollbar(&scroll),
             )
         };

@@ -804,7 +804,7 @@ impl Workspace {
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
-                .child(list)
+                .child(super::scroll::elastic("keys-band", &self.help_scroll, list))
                 .vertical_scrollbar(&self.help_scroll)
                 .into_any_element()
         } else {

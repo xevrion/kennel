@@ -72,6 +72,7 @@ mod receipts;
 mod resume;
 mod runaway;
 mod screens;
+pub mod scroll;
 mod selection;
 mod sets;
 mod settings;

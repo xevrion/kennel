@@ -1813,7 +1813,9 @@ impl Workspace {
                 .flex_1()
                 .min_h_0()
                 .w_full()
-                .child(
+                .child(super::scroll::elastic(
+                    "settings-band",
+                    &scroll,
                     div()
                         .id("settings-pane")
                         .track_focus(&gallery)
@@ -1877,7 +1879,7 @@ impl Workspace {
                                 .key_context(block_context(at))
                                 .child(block)
                         })),
-                )
+                ))
                 .vertical_scrollbar(&scroll)
                 .into_any_element()
         };
