@@ -45,7 +45,7 @@ use crate::terminal;
 // The page: a nav down the left on the sidebar's plane, the settings
 // scrolling on the island beside it in one column, centred, no wider than
 // COLUMN, PAGE_X in from the island's sides.
-const NAV: f32 = 240.;
+pub(super) const NAV: f32 = 240.;
 const NAV_ROW: f32 = H_LIST_ROW;
 const COLUMN: f32 = 800.;
 const PAGE_X: f32 = S32;
@@ -727,6 +727,17 @@ impl SettingsPage {
                 if let Some(Overlay::Settings(page)) = &mut this.overlay {
                     page.jumped = None;
                     page.scroll.set_offset(point(px(0.), px(0.)));
+                    // The gallery heading names the card under the pointer
+                    // only while the filter still shows it.
+                    let query = page.query(cx);
+                    let shown = |id| {
+                        galleries(false, &query)
+                            .iter()
+                            .any(|(_, cards)| cards.iter().any(|p| p.id == id))
+                    };
+                    if page.hovered.is_some_and(|id| !shown(id)) {
+                        page.hovered = None;
+                    }
                 }
                 cx.notify();
             }
@@ -1568,7 +1579,17 @@ impl Workspace {
 
     // What enter and backspace do on the key the arrow keys are on, beside
     // reset all over the list. Reset all's own offer is its button.
-    fn key_actions(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
+    fn key_actions(
+        &self,
+        gallery_focused: bool,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Vec<AnyElement> {
+        // Only while the list has the keys, so they never name a line
+        // scrolled out of sight.
+        if !gallery_focused {
+            return Vec::new();
+        }
         self.key_footer()
             .into_iter()
             .filter(|(_, _, click)| !matches!(click, FooterClick::ResetAll))
@@ -1896,7 +1917,7 @@ impl Workspace {
             .size_full()
             .bg(t.bg_chrome)
             .child(nav)
-            .child(super::chrome::island(page, true, None, title_bar, &t, cx))
+            .child(super::chrome::island(page, false, None, title_bar, &t, cx))
             .children(catcher)
             .into_any_element()
     }
@@ -2031,7 +2052,7 @@ impl Workspace {
                             .flex_none()
                             .items_center()
                             .gap(px(S8))
-                            .children(self.key_actions(t, cx))
+                            .children(self.key_actions(gallery_focused, t, cx))
                             .child(self.reset_all_control(gallery_focused, t, cx))
                             .into_any_element();
                         if key_changer::lines(&actions).first() == Some(&KeyLine::ResetAll) {

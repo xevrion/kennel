@@ -24,7 +24,8 @@ The first release. Everything below is new.
   or under them. "Done" sits at the page's top right, "Browse themes" and "Keep" beside the theme
   gallery they act on, and "Show in Finder" ("Open in File Explorer" on Windows, "Open folder"
   on Linux) in About › Settings folder, which says where your settings are saved. The scrollbar runs down the whole
-  page. Section titles are 16 px, rows are 60 px tall, and the nav's rows 36.
+  page. Section titles are 16 px, rows are 60 px tall, and the nav's rows 36. Toasts still show
+  while it is open, at the foot of its sections.
 - Settings' rows name their keys in their own grey words instead of keycaps, and a theme card no
   longer opens a tooltip over the cards beside it: its gallery's heading names the card under
   the pointer, who made it and its license. The accent swatches are larger and sit far enough
