@@ -367,6 +367,26 @@ checked 2026-10-20)
 Open as of 2026-11-18, most urgent first. Each moves to "Done" with its
 commit once it lands and is tried on a real screen.
 
+- [ ] **Native feel, the hard parts** (M), after the makeover rounds:
+      - Scrolling that feels like the system's: momentum and elastic
+        bounce from the trackpad in every list, sheet and the terminal's
+        scrollback, smooth line-by-line wheel scrolling, scroll position
+        kept per list, no jump when content above loads. Check against a
+        native app on a Mac with a trackpad and a mouse wheel.
+      - IME: composing text (Chinese, Japanese, Korean, accents by long
+        press) in every field and in the terminal, with the uncommitted
+        text drawn at the cursor and the candidate window placed under it;
+        tried with the system's Pinyin, Kotoeri and 2-Set Korean inputs.
+      - Accessibility end to end: VoiceOver, Narrator and Orca read every
+        surface in order (the names landed; the tree and focus order need
+        a real screen reader pass).
+      - Static content drawn once and kept (the sidebar's quiet rows, the
+        key list, theme cards), so redraws stay cheap as tab counts grow;
+        measure frame time with 100 tabs.
+      - Effects GPUI's renderer is weak at (gradients, blend modes, blur)
+        stay out of the design; vibrancy only if it can use the system's
+        own material through the platform module.
+
 - [ ] **The makeover on a real screen, first look (2026-11-22)** (M, bugs):
       from a screenshot of the 511120ab build on a Mac, Settings ›
       Appearance in kennel black:
