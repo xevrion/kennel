@@ -419,6 +419,14 @@ commit once it lands and is tried on a real screen.
         1280x800 and 1512x949, the traffic lights over its nav, the page
         with kennel's own window buttons on Linux, four theme cards a row
         at 800 px, 16 px section titles and 60 px rows on every theme.
+      - [x] The quick switcher floats over the terminal with no backdrop,
+        names each folder twice (a heading row and a chip on every tab),
+        highlights with a flat grey bar, ends rows in mono paths of every
+        length ("~" alone on one) and a loose "Current". Palettes have a
+        firmer edge and deeper shadow now, the keys' row is lit in the
+        accent, a folder is named once, paths are quiet and only shown
+        when they tell rows apart, and "Current" is a tag (sc-palette).
+        Still to look at on the screen: the lit row in every theme.
       Also still open: tab rows can't be dragged.
 
 - [ ] **UI consistency pass on a real screen** (S): built on

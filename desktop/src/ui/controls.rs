@@ -873,6 +873,45 @@ pub fn lift<E: Styled>(el: E, t: &Tokens) -> E {
     el.bg(t.selected).shadow(t.shadow(Elevation::Inset))
 }
 
+// The row the keys are on in a palette (the quick switcher, the session
+// picker, the inbox): the accent, solid, with its text in accent_fg, as a
+// desktop's own lists mark the line enter takes. A palette is one list the
+// keys drive, so its row can be loud where lift stays neutral in a list
+// that sits among other content. What a lit row draws in a color of its own
+// (a mark, a path, a tag) takes on_lit's color in its place.
+pub fn lit<E: Styled>(el: E, t: &Tokens) -> E {
+    el.bg(t.accent).text_color(t.accent_fg)
+}
+
+// The color for text or a mark in tone `rest`, on a row that may be lit.
+pub fn on_lit(lit: bool, rest: Hsla, t: &Tokens) -> Hsla {
+    if lit { t.accent_fg } else { rest }
+}
+
+// A small quiet word after a name, "Current" or a folder's name: the label
+// type in the secondary tone on the faint fill, or accent_fg on a faint
+// wash of itself once the row is lit.
+pub fn quiet_tag(text: impl Into<SharedString>, lit: bool, t: &Tokens) -> Div {
+    let text: SharedString = text.into();
+    let (fill, fg) = match lit {
+        true => (t.accent_fg.opacity(0.18), t.accent_fg),
+        false => (t.fill_rest, t.text_secondary),
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(H_BADGE))
+        .px(px(S8))
+        .rounded_full()
+        .bg(fill)
+        .typ(Type::Label)
+        .text_color(fg)
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .child(text)
+}
+
 // The keyboard focus ring drawn over an element with corners of `radius`
 // (R_PILL round a button): 2 px hugging its edge, with no gap, as ring()
 // draws it round an unfilled face. Round a filled button, button_ring.

@@ -150,6 +150,10 @@ pub const H_FOLDER_ROW: f32 = 32.;
 // A palette's or sheet's list row: one line of 14 px text.
 pub const H_LIST_ROW: f32 = 36.;
 pub const H_HIT_ROW: f32 = 60.;
+// A row of a palette the keys drive (the quick switcher, the session
+// picker): a little taller than a sheet's, so the accent bar on the row
+// the keys are on has room round its 14 px line.
+pub const H_PALETTE_ROW: f32 = 40.;
 // Undo's timeline: a copy's row, two lines as tall as a two-line tab row;
 // the column of copies; and the dot each copy has on its time axis.
 pub const H_MOMENT_ROW: f32 = H_TAB_ROW;

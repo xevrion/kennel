@@ -16,6 +16,15 @@ The first release. Everything below is new.
   areas there. Rows grow to match (36 px for one line, 52 for two), the sidebar starts 300 px
   wide, and icons are drawn with a firmer stroke. Text comes in two tones, bright and grey,
   instead of three greys that ran together.
+- Dialogs, sheets and palettes stand off the window as layers, with a firmer edge round them
+  and a deeper shadow, so they read over a black terminal too. In the quick switcher, the
+  session picker and the inbox the row the keys are on is lit in the theme's accent with its words in the accent's text
+  color, and rows are 40 px with 16 px marks. In the quick switcher a folder is named once:
+  as the heading over its tabs with nothing typed, or as a small tag on a tab found by a
+  search. Paths there show only when they tell two tabs of one name apart, and in the picker
+  only when the sessions listed worked in more than one folder; both set them in the
+  interface font, cut in the middle, and never show the home folder alone. "Current" is a
+  small tag, and the counts in a palette's foot are set smaller.
 - A tab's row shows its program's mark only while the sidebar holds more than one program, so a
   list of claude tabs no longer ends every row in the same glyph.
 - Tab rows say less and lead more: the status slot stays empty for a tab that is just running

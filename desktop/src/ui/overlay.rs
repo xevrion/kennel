@@ -11,8 +11,8 @@ use super::controls::{Named, bare_input, divider, icon, modal_surface};
 use super::marks;
 use super::style::px;
 use super::style::{
-    H_FOOTER, H_SEARCH, H_SHEET, ICON_EMPTY, ICON_LG, ICON_SM, INSET_X, S2, S6, S8, S10, S12, S16,
-    SHEET_VIEWPORT, TOP_PALETTE, TOP_SHEET, Type, TypeExt, W_CONFIRM, W_DIALOG, W_EMPTY_LINE,
+    H_FOOTER, H_SEARCH, H_SHEET, ICON, ICON_EMPTY, ICON_LG, ICON_SM, INSET_X, S2, S6, S8, S10, S12,
+    S16, SHEET_VIEWPORT, TOP_PALETTE, TOP_SHEET, Type, TypeExt, W_CONFIRM, W_DIALOG, W_EMPTY_LINE,
     W_PALETTE, W_SHEET,
 };
 use super::theme::{self, Tokens};
@@ -40,13 +40,13 @@ pub(super) const LIST_PAD: f32 = S6;
 // Where a row's mark sits in from the palette's edge, and the footer's text.
 pub(super) const ROW_X: f32 = LIST_PAD + INSET_X;
 // A row's mark (provider or status), and the gap after it to the title.
-pub(super) const MARK: f32 = 14.;
+pub(super) const MARK: f32 = ICON;
 pub(super) const MARK_GAP: f32 = S10;
 // The search icon sits 16 px in. With the same gap after it as after a
-// row's mark, the query starts where the titles under it do: 16 + 16 + 10
-// = 6 + 12 + 14 + 10.
+// row's mark, the query starts where the titles under it do: 16 + 18 + 10
+// = 6 + 12 + 16 + 10.
 pub(super) const SEARCH_X: f32 = S16;
-const SEARCH_ICON: f32 = 16.;
+const SEARCH_ICON: f32 = ICON_LG;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -520,7 +520,8 @@ pub(super) fn busy_line(text: impl Into<SharedString>, spins: bool, t: &Tokens) 
         .child(slot())
 }
 
-// The palette's foot: how many rows there are on the left, and on the right
+// The palette's foot: how many rows there are on the left, in the caption
+// type so it stays under the rows, and on the right
 // the few actions that have no other place (each a quiet_action, its key in
 // its tooltip). The keys that work on the rows are on the key sheet and in
 // the rows' menus, not spelled out here.
@@ -534,7 +535,7 @@ pub(super) fn palette_footer(
         .flex()
         .items_baseline()
         .whitespace_nowrap()
-        .typ(Type::Small)
+        .typ(Type::Caption)
         .text_color(t.text_muted)
         .children(digit_runs(&count).into_iter().map(|(run, digits)| {
             div()

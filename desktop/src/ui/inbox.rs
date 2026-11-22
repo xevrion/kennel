@@ -5,14 +5,14 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    Named, action_tooltip, divider, empty_state, icon, icon_button_tinted, lift, quiet_action,
-    ringed, section_label, sheet_header, tooltip, tooltip_delay,
+    Named, action_tooltip, divider, empty_state, icon, icon_button_tinted, lit, on_lit,
+    quiet_action, ringed, section_label, sheet_header, tooltip, tooltip_delay,
 };
 use super::marks::{self, Shape};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty, palette_footer_with};
 use super::sidebar::DEFAULT_WIDTH;
 use super::style::px;
-use super::style::{H_ICON_BUTTON, H_LIST_ROW, H_SECTION, INSET_X, R_SM, S2, S4, S8};
+use super::style::{H_ICON_BUTTON, H_PALETTE_ROW, H_SECTION, INSET_X, R_SM, S2, S4, S8};
 use super::style::{ICON_LG, ICON_SM, S6, Type, TypeExt, small_width};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -21,7 +21,7 @@ use crate::attention::{Event, What, ago};
 use crate::clock::clock;
 use crate::keys;
 
-const ROW: f32 = H_LIST_ROW;
+const ROW: f32 = H_PALETTE_ROW;
 // Rows in view before the list scrolls.
 const MAX_ROWS: f32 = 10.;
 // The age column at a row's right end, wide enough for "1h 5m".
@@ -321,12 +321,9 @@ impl Workspace {
         } else {
             (FontWeight::MEDIUM, t.text_primary, t.text_secondary)
         };
-        // The chosen row's age lifts with it, as its words do.
-        let aged = if selected {
-            t.text_secondary
-        } else {
-            t.text_muted
-        };
+        // The chosen row is lit in the accent, its words all in accent_fg.
+        let on = |rest: Hsla| on_lit(selected, rest, t);
+        let (named, said, aged) = (on(named), on(said), on(t.text_muted));
         let label = event.label() + &self.snooze_note(event.tab).unwrap_or_default();
         let age = ago(now.saturating_duration_since(event.at));
         let at = format!("At {}", clock(event.wall, wall_now));
@@ -343,14 +340,17 @@ impl Workspace {
             .h(px(ROW))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .when(selected, |el| lift(el, t))
+            .when(selected, |el| lit(el, t))
             .child(
                 div()
                     .flex()
                     .flex_none()
                     .justify_center()
                     .w(px(MARK))
-                    .child(glyph(event.what, t)),
+                    .child(match selected {
+                        true => lit_glyph(event.what, t),
+                        false => glyph(event.what, t),
+                    }),
             )
             .child(
                 div()
@@ -557,6 +557,22 @@ fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
 // The same vocabulary as the sidebar: the waiting ring, the exit crosses,
 // the asleep ring; a finish gets a check, a brake a pause, a watch the eye
 // its row had.
+// The same shapes all in accent_fg, on the lit row.
+fn lit_glyph(what: What, t: &Tokens) -> AnyElement {
+    let ink = t.accent_fg;
+    match what {
+        What::Finished => icon("icons/check.svg", ICON_SM, ink).into_any_element(),
+        What::Waiting => marks::status_on(Shape::Waiting, ink, t),
+        What::Failed => marks::status_on(Shape::Exited, ink, t),
+        What::Exited(0) => marks::status_on(Shape::Ended, ink, t),
+        What::Exited(_) => marks::status_on(Shape::Exited, ink, t),
+        What::Slept(_) => marks::status_on(Shape::Sleeping, ink, t),
+        What::Braked { .. } => icon("icons/pause.svg", ICON_SM, ink).into_any_element(),
+        What::CutOff => icon("icons/circle-alert.svg", ICON_SM, ink).into_any_element(),
+        What::Printed => icon(super::watch::EYE, ICON_SM, ink).into_any_element(),
+    }
+}
+
 fn glyph(what: What, t: &Tokens) -> AnyElement {
     match what {
         What::Finished => icon("icons/check.svg", ICON_SM, t.ok).into_any_element(),

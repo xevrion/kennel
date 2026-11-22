@@ -222,7 +222,13 @@ impl Tokens {
             shadow(self.shadow.opacity(alpha), y, blur, spread)
         };
         let inset = |s: BoxShadow| BoxShadow { inset: true, ..s };
-        let edge = shadow(self.edge, 0., 0., 1.);
+        // A dialog or a palette takes the float border's stronger ring: over
+        // a black terminal no scrim or drop shows, and the ring alone has to
+        // say it is a layer.
+        let edge = match level {
+            Elevation::Modal => shadow(self.border_float, 0., 0., 1.),
+            _ => shadow(self.edge, 0., 0., 1.),
+        };
         if self.dark {
             let rim = inset(edge);
             match level {
@@ -242,9 +248,9 @@ impl Tokens {
                 ],
                 Elevation::Modal => vec![
                     rim,
-                    ink(0., 0., 1., 0.20),
-                    ink(2., 6., 0., 0.18),
-                    ink(16., 40., -10., 0.34),
+                    ink(0., 0., 1., 0.32),
+                    ink(4., 12., 0., 0.24),
+                    ink(24., 56., -8., 0.48),
                 ],
             }
         } else {
@@ -1012,12 +1018,16 @@ mod tests {
                 assert_eq!(edge.blur_radius, super::px(0.), "{id} {level:?}");
                 assert_eq!(edge.spread_radius, super::px(1.), "{id} {level:?}");
                 assert_eq!(edge.offset, super::point(super::px(0.), super::px(0.)));
-                assert!(edge.color == t.edge, "{id} {level:?}: not the edge color");
+                let ring = match level {
+                    Elevation::Modal => t.border_float,
+                    _ => t.edge,
+                };
+                assert!(edge.color == ring, "{id} {level:?}: not the edge color");
                 let inside = t.dark || level == Elevation::Inset;
                 assert_eq!(edge.inset, inside, "{id} {level:?}");
                 // The old white rim is gone: nothing but the edge is light.
                 for layer in &stack[1..] {
-                    assert!(layer.color != t.edge, "{id} {level:?}: two edges");
+                    assert!(layer.color != ring, "{id} {level:?}: two edges");
                 }
                 // The outer layers alone keep everything but the inset ones.
                 let outer = t.outer_shadow(level);
@@ -1151,6 +1161,19 @@ mod tests {
             let edge = t.window_edge();
             assert!(edge.a > 0.999, "{}: {}", p.id, edge.a);
             assert_ne!(rgb_of(edge), rgb_of(t.bg_chrome), "{}", p.id);
+        }
+    }
+
+    // A palette's lit row is the accent with every word on it in accent_fg,
+    // a tag's faint wash of accent_fg included, and its mark, path and
+    // tags all read there.
+    #[test]
+    fn a_lit_palette_row_reads_in_every_theme() {
+        for p in PALETTES {
+            let t = derive(p, None);
+            let wash = over(t.accent_fg.opacity(0.18), t.accent);
+            let ratio = contrast(t.accent_fg, wash);
+            assert!(ratio >= 3.0, "{}: tag on a lit row {ratio:.2}", p.id);
         }
     }
 
