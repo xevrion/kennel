@@ -395,6 +395,15 @@ commit once it lands and is tried on a real screen.
         at 300 px, a 1.75 stroke, and two text tones. Still to look at on
         the screen: every sheet and dialog at 1280x800, and a desktop.json
         that saved the old 264 px sidebar keeps it.
+      - [x] Grey names, grey glyphs and grey count pills, so nothing leads,
+        and a dot on every running row. Rows show a status only when it
+        says something (working, waiting, exited, unseen), folder names are
+        bright with a quiet figure for a count, the sidebar's count leads
+        with "2 waiting" or "3 working", and the pane header is a trail
+        "folder / tab" with no running dot and memory only from 1 GB
+        (sc-sidebar). Still to look at on the screen: whether an empty
+        status slot reads as aligned or as a hole, and an age on the
+        second line, which would need the row to redraw as time passes.
       - The selected accent swatch's ring crowds its neighbour.
       Also still open: tab rows can't be dragged.
 

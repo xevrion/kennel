@@ -18,6 +18,14 @@ The first release. Everything below is new.
   instead of three greys that ran together.
 - A tab's row shows its program's mark only while the sidebar holds more than one program, so a
   list of claude tabs no longer ends every row in the same glyph.
+- Tab rows say less and lead more: the status slot stays empty for a tab that is just running
+  or asleep, so the spinner, the amber waiting ring, the exited cross and the unseen dot stand
+  out; folder names are as bright as tab names, with their count as plain quiet figures rather
+  than a pill; and the count at the top of the sidebar says how many tabs wait on you (in
+  amber) or are working before it falls back to how many are awake.
+- The pane's header reads as a trail, "folder / tab", then the path. It no longer shows a dot
+  for a tab that is just running, and shows memory only from 1 GB on; from 300 MB the path's
+  tooltip says it.
 - Settings' theme cards no longer draw over the "Light theme" and "Terminal" headings under them.
 - The find bar fits a narrow pane: in a split pane its field gets narrower instead of the bar
   running past the pane's left edge.
