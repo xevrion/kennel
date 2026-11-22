@@ -1359,11 +1359,7 @@ impl Workspace {
         // row listed worked in one folder, as under file: or a folder's
         // name typed.
         let varied = paths.iter().any(|p| *p != paths[0]);
-        let longest = paths
-            .iter()
-            .map(|path| path.chars().count().min(path_chars))
-            .max()
-            .unwrap_or(0);
+        let longest = path_column(&paths, varied, path_chars);
         let path_width = path_width.min(px((UI_AVG * longest as f32).ceil()));
         let path = |cwd: &Path| quiet_path(&tilde(cwd, home), varied, path_chars);
         // Every row of a list stands as tall, headings too.
@@ -1623,18 +1619,22 @@ impl Row<'_> {
                     .child(self.mark),
             )
             .child(title)
-            .child(
-                div()
-                    .flex_none()
-                    .w(self.path_width)
-                    .flex()
-                    .justify_end()
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .typ(Type::Small)
-                    .text_color(on(t.text_secondary))
-                    .child(self.path),
-            )
+            // No column at all when no row shows a path, so the titles
+            // get its room and its gap back.
+            .when(self.path_width > px(0.), |line| {
+                line.child(
+                    div()
+                        .flex_none()
+                        .w(self.path_width)
+                        .flex()
+                        .justify_end()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .typ(Type::Small)
+                        .text_color(on(t.text_secondary))
+                        .child(self.path),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -1683,6 +1683,20 @@ impl Row<'_> {
 
 // A row's path, cut in the middle so both its root and its last folder
 // show: nothing when the rows all share one, or for the home folder alone.
+/// The chars the path column needs: none when the paths don't tell the
+/// rows apart, and "~", which shows as nothing, never counts.
+fn path_column(paths: &[String], varied: bool, chars: usize) -> usize {
+    match varied {
+        false => 0,
+        true => paths
+            .iter()
+            .filter(|path| *path != "~")
+            .map(|path| path.chars().count().min(chars))
+            .max()
+            .unwrap_or(0),
+    }
+}
+
 fn quiet_path(path: &str, varied: bool, chars: usize) -> String {
     match varied && path != "~" {
         true => middle(path, chars),
@@ -2146,7 +2160,7 @@ mod tests {
 mod search_tests {
     use super::{
         End, Hit, add_hits, follow, grouped, inside_items, lines_in_tabs, no_sessions_line,
-        printed_in, sessions_count,
+        path_column, printed_in, sessions_count,
     };
 
     #[test]
@@ -2312,5 +2326,23 @@ mod search_tests {
         assert_eq!(grouped(1_234_567), "1,234,567");
         assert_eq!(lines_in_tabs(1), "1 line in your tabs");
         assert_eq!(lines_in_tabs(30), "30 lines in your tabs");
+    }
+
+    #[test]
+    fn path_column_is_empty_when_paths_tell_nothing_apart() {
+        let paths = |list: &[&str]| list.iter().map(|p| p.to_string()).collect::<Vec<_>>();
+        // One folder for every row: no column at all.
+        assert_eq!(
+            path_column(&paths(&["~/code/api", "~/code/api"]), false, 40),
+            0
+        );
+        // "~" shows as nothing, so it never widens the column.
+        assert_eq!(path_column(&paths(&["~", "~/a"]), true, 40), 3);
+        assert_eq!(path_column(&paths(&["~", "~"]), true, 40), 0);
+        // A long path takes no more than the column's share.
+        assert_eq!(
+            path_column(&paths(&["~/a", "~/a/very/long/path"]), true, 6),
+            6
+        );
     }
 }
