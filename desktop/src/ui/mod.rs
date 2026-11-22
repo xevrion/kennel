@@ -41,6 +41,8 @@ mod hand_off;
 #[cfg(test)]
 mod headless;
 mod help;
+#[cfg(test)]
+mod ime_tests;
 mod inbox;
 mod key_changer;
 mod keyboard;
