@@ -1791,10 +1791,13 @@ impl Workspace {
                         }))
                         .children(blocks.into_iter().enumerate().map(|(at, block)| {
                             // Tab, landing on a control in this block, scrolls
-                            // to it (settings_tab).
+                            // to it (settings_tab). Never shrunk to fit the
+                            // sheet: a squeezed block let the theme cards
+                            // spill over the heading under them.
                             div()
                                 .flex()
                                 .flex_col()
+                                .flex_none()
                                 .key_context(block_context(at))
                                 .child(block)
                         })),
