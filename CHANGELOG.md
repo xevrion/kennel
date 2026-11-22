@@ -26,6 +26,13 @@ The first release. Everything below is new.
   only when the sessions listed worked in more than one folder; both set them in the
   interface font, cut in the middle, and never show the home folder alone. "Current" is a
   small tag, and the counts in a palette's foot are set smaller.
+- The session library has a toolbar: the search with "Search inside" beside it, then the
+  view (Projects, By day, Usage, and the usage view's days) on the left and the agent on the
+  right; its foot is only the count. A project's heading is its name, with its path in the
+  interface font only when two projects share a name. A row starts with its agent's mark only
+  while the list holds more than one agent's sessions, rows are 40 px with 13 px figures, and
+  the selected session's actions are "Open", "Fork" and "Continue in…" as buttons, with
+  "Copy" answer, id and path as one group under them.
 - Dialogs, sheets and palettes dim the window behind them more deeply, so the terminal's text
   sits back under them in every theme. Menus, popovers and toasts take the same firm edge as
   dialogs and a deeper shadow.

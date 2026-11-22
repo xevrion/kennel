@@ -458,19 +458,24 @@ impl Workspace {
     }
 
     // Beside Fork on the library's session panel.
-    pub(super) fn hand_off_button(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
-        button_sized("library-hand-off", "Continue in…", Kind::Ghost, Size::Md, t)
-            .tooltip(action_tooltip(
-                "Continue in another agent or account",
-                "hand-off",
-            ))
-            .tooltip_show_delay(tooltip_delay())
-            .on_click(cx.listener(|this, _, window, cx| {
-                if let Some(session) = this.highlighted_session() {
-                    this.hand_off_session(&session, window, cx);
-                }
-            }))
-            .into_any_element()
+    pub(super) fn hand_off_button(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
+        button_sized(
+            "library-hand-off",
+            "Continue in…",
+            Kind::Secondary,
+            Size::Md,
+            t,
+        )
+        .tooltip(action_tooltip(
+            "Continue in another agent or account",
+            "hand-off",
+        ))
+        .tooltip_show_delay(tooltip_delay())
+        .on_click(cx.listener(|this, _, window, cx| {
+            if let Some(session) = this.highlighted_session() {
+                this.hand_off_session(&session, window, cx);
+            }
+        }))
     }
 
     // Debug builds' demo step hand-off=codex: the dialog for the active

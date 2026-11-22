@@ -140,7 +140,9 @@ fn the_folder_field_completes_and_the_task_field_moves_on() {
 fn the_pickers_search_field_switches_search_inside_and_shift_tab_leaves() {
     for (steps, last) in [
         ("picker", "control:Library"),
-        ("library", "control:Search inside"),
+        // The library's search inside is by its field, and its agent
+        // choice ends the toolbar under it.
+        ("library", "control:Codex"),
     ] {
         let mut h = Headless::new();
         h.steps(steps);

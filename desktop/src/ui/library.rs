@@ -24,25 +24,25 @@ use kennel::share::{self, History, Project};
 use kennel::text::{age, days_from_civil};
 
 use super::controls::{
-    Kind, Named, Size, Slide, Tone, action_tooltip, badge, badge_button, chip_sm, divider,
-    empty_state, ghost_sm, icon, key_button, lift, quiet_action, quoted, ringed, segment,
-    segmented, start, tooltip, tooltip_delay,
+    Kind, Named, Size, Slide, Tone, action_tooltip, badge, button_group, button_sized, chip_sm,
+    divider, empty_state, ghost_sm, group_part, icon, key_button, lift, quoted, ringed,
+    scope_toggle, segment, segmented, start, tooltip, tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::fx::SlideKey;
 use super::marks::{self, FOLDER_GONE, SessionTag, Shape};
 use super::overlay::{
-    LIST_PAD, MARK, MARK_GAP, busy_line, emphasized, loading_state, modal_width, palette_footer,
-    search_row, sheet_height, word_marks,
+    LIST_PAD, MARK, MARK_GAP, ROW_X, busy_line, emphasized, loading_state, modal_width,
+    palette_footer, search_row, sheet_height, word_marks,
 };
 use super::picker;
 use super::style::px;
 use super::style::{
-    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_DAY_BAR, H_HIT_ROW, H_LIST_ROW, ICON_SM, INSET_X, R_BAR,
+    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_DAY_BAR, H_HIT_ROW, H_PALETTE_ROW, ICON_SM, INSET_X, R_BAR,
     R_SM, S2, S4, S6, S8, S12, S16, S24, Type, W_DAY_BAR, W_SHEET,
 };
 use super::style::{TypeExt, small_width, text_width};
-use super::theme::{self, MONO_AVG, MONO_SMALL_AVG, Tokens, UI_AVG};
+use super::theme::{self, MONO_AVG, Tokens, UI_AVG};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{ByDay, NextAgent, NextSpan, ThisFolder};
 use crate::clock::{MONTHS, clock};
@@ -62,7 +62,8 @@ use crate::spend::{self, project_of};
 // The page's width; its height and where it sits are every sheet's
 // (overlay.rs, sheet_height).
 pub(super) const WIDTH: f32 = W_SHEET;
-const ROW: f32 = H_LIST_ROW;
+// A session's row, as tall as a palette's, so the 14 px title has air.
+const ROW: f32 = H_PALETTE_ROW;
 const HIT_ROW: f32 = H_HIT_ROW;
 // The detail pane's share of the page, and its narrowest and widest.
 const DETAIL_SHARE: f32 = 0.38;
@@ -71,9 +72,9 @@ const DETAIL_MAX: f32 = 420.;
 // The columns at a row's right end: its length, its age, and in the day
 // view its folder.
 const LENGTH: f32 = 136.;
-const AGE: f32 = 36.;
+const AGE: f32 = 40.;
 // The day view's "14:03", "tue" or "oct 12".
-const AGE_DAYS: f32 = 48.;
+const AGE_DAYS: f32 = 52.;
 const FOLDER: f32 = 132.;
 // Below this list width the length column gives way to the title.
 const LENGTH_FROM: f32 = 520.;
@@ -745,7 +746,43 @@ fn arrange<'a>(
             });
         }
     }
+    named_once(&mut lines);
     lines
+}
+
+// A heading names its project by its folder's name alone; its path stays
+// only where two headings share a name (two folders called "app"), to
+// tell them apart. Two accounts of one agent keep their folders the same
+// way. In the usage view a project's name need only be its own under its
+// account's heading.
+fn named_once(lines: &mut [Line]) {
+    // A heading's title by the account it is under (0 for any Heading).
+    let keys = |lines: &[Line]| -> Vec<Option<(usize, String)>> {
+        let mut section = 0;
+        lines
+            .iter()
+            .map(|line| match line {
+                Line::Heading { title, .. } => {
+                    section += 1;
+                    Some((0, title.clone()))
+                }
+                Line::Spent { title, .. } => Some((section, title.clone())),
+                Line::Session(_) | Line::More { .. } => None,
+            })
+            .collect()
+    };
+    let keys = keys(lines);
+    let mut seen: HashMap<&(usize, String), usize> = HashMap::new();
+    for key in keys.iter().flatten() {
+        *seen.entry(key).or_default() += 1;
+    }
+    for (line, key) in lines.iter_mut().zip(&keys) {
+        if let Line::Heading { path, .. } | Line::Spent { path, .. } = line
+            && key.as_ref().and_then(|k| seen.get(k)) == Some(&1)
+        {
+            *path = None;
+        }
+    }
 }
 
 // A listed session's figures in the usage view: its share of its account's
@@ -855,6 +892,7 @@ fn arrange_usage(
             }
         }
     }
+    named_once(&mut lines);
     (lines, rows)
 }
 
@@ -1809,8 +1847,9 @@ impl Workspace {
         let Some(Overlay::Library(library)) = &self.overlay else {
             return Empty.into_any_element();
         };
-        let header = self.library_header(library, busy, &slides, &t, cx);
-        let strip = days_slide.map(|slide| usage_strip(&library.usage, &slide, &t, cx));
+        let header = self.library_header(library, busy, &t, cx);
+        let toolbar = self.library_toolbar(library, &slides, days_slide.as_ref(), &t, cx);
+        let strip = days_slide.map(|_| usage_strip(&library.usage, &t));
         let body = if let Some(detail) = detail {
             let list = uniform_list(
                 "library",
@@ -1848,7 +1887,7 @@ impl Workspace {
                 .child(self.library_empty(&query, &t))
                 .into_any_element()
         };
-        let footer = self.library_footer(&query, &t, cx);
+        let footer = self.library_footer(&query, &t);
         let content = div()
             .flex()
             .flex_col()
@@ -1856,6 +1895,7 @@ impl Workspace {
             .h(height)
             .child(header)
             .children(chips)
+            .child(toolbar)
             .child(divider(false, &t))
             .children(strip)
             .child(body)
@@ -1863,23 +1903,16 @@ impl Workspace {
         self.library_keys(content, cx).into_any_element()
     }
 
+    // The page's top: the search, and by it what it narrows to and what it
+    // searches, titles or what was said inside.
     fn library_header(
         &self,
         library: &Library,
         busy: bool,
-        [views_slide, agents_slide]: &[Slide; 2],
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Div {
         let spinner = busy.then(|| marks::spinner(t.text_muted).into_any_element());
-        // The scope while searching inside, a click away from titles again.
-        let inside = library.inside.then(|| {
-            badge_button("library-scope", "Inside", Tone::Accent, t)
-                .tooltip(tooltip("Search titles", Some("tab")))
-                .tooltip_show_delay(tooltip_delay())
-                .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)))
-                .into_any_element()
-        });
         // Narrowed to a project: its name, a click away from every project.
         let folder = library.folder.as_ref().map(|folder| {
             let name = folder.file_name().map_or_else(
@@ -1896,6 +1929,38 @@ impl Workspace {
                 .on_click(cx.listener(|this, _, _, cx| this.library_folder(cx)))
                 .into_any_element()
         });
+        // What the field searches, by the field: lit while it searches what
+        // was said, a click (or tab) back to titles.
+        let tip = if library.inside {
+            "Search titles and folders again"
+        } else {
+            INSIDE
+        };
+        let inside = scope_toggle(
+            "library-scope",
+            IconName::FileText.path(),
+            "Search inside",
+            library.inside,
+            t,
+        )
+        .tooltip(tooltip(tip, Some("tab")))
+        .tooltip_show_delay(tooltip_delay())
+        .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)))
+        .into_any_element();
+        let right = spinner.into_iter().chain(folder).chain([inside]);
+        search_row(&library.query, "Search sessions", right, t)
+    }
+
+    // Under the search: how the list is grouped (and in the usage view how
+    // far back it goes) on the left, which agent's sessions on the right.
+    fn library_toolbar(
+        &self,
+        library: &Library,
+        [views_slide, agents_slide]: &[Slide; 2],
+        days_slide: Option<&Slide>,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Div {
         let view = library.view;
         let views = segmented(
             VIEWS.map(|(v, label)| {
@@ -1932,15 +1997,29 @@ impl Workspace {
             t,
         );
         // Searching inside lists matches newest first, in no groups, so the
-        // view's switch gives way to the scope.
-        let views = (!library.inside).then(|| views.into_any_element());
-        let right = spinner
-            .into_iter()
-            .chain(folder)
-            .chain(inside)
-            .chain(views)
-            .chain([agents.into_any_element()]);
-        search_row(&library.query, "Search sessions", right, t)
+        // view's switch gives way to a line that says so.
+        let left = if library.inside {
+            div()
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child("Matches in every project, newest first")
+                .into_any_element()
+        } else {
+            views.into_any_element()
+        };
+        let days = days_slide.map(|slide| days_choice(&library.usage, slide, t, cx));
+        div()
+            .flex()
+            .flex_none()
+            .flex_wrap()
+            .items_center()
+            .gap(px(S8))
+            .px(px(ROW_X))
+            .pb(px(S12))
+            .child(left)
+            .children(days)
+            .child(div().flex_1())
+            .child(agents)
     }
 
     // What the page says with nothing to list: why, and what to do next.
@@ -2062,6 +2141,13 @@ impl Workspace {
         let folders = library.view == View::Days || inside;
         let folder_chars = ((FOLDER - S8) / MONO_AVG).floor() as usize;
         let today = local_day(now);
+        // A row starts with its agent's mark only while the list can hold
+        // more than one agent's sessions: otherwise the same mark down every
+        // row says nothing.
+        let mixed = library.agent.is_none()
+            && list
+                .first()
+                .is_some_and(|first| list.iter().any(|s| s.provider != first.provider));
         range
             .filter_map(|ix| {
                 let line = library.lines.get(ix)?;
@@ -2088,7 +2174,7 @@ impl Workspace {
                     Line::More { folder, count, .. } => {
                         let name = folder_name(folder, home);
                         return Some(
-                            more_row(*count, &name, selected, &t)
+                            more_row(*count, &name, mixed, selected, &t)
                                 .id(("library-row", ix))
                                 .option(selected)
                                 .on_click(
@@ -2123,7 +2209,7 @@ impl Workspace {
                 let facts = self.shelf.facts(s);
                 let row = Row {
                     label: self.kennel.label(s).to_string(),
-                    provider: s.provider,
+                    provider: mixed.then_some(s.provider),
                     folder: folder.map(|name| start(&name, folder_chars)),
                     // Beside its share, the model calls it made in the same
                     // days, not the turns of its whole life.
@@ -2267,32 +2353,41 @@ impl Workspace {
                 .child(marks::status(Shape::of(tab), t))
                 .child(Shape::describe(tab))
         });
-        // Fork, continue elsewhere, copy answer, copy id and copy path,
-        // quieter than opening it. A fork and a new tab need the folder too.
-        let fork = s.provider == Provider::Claude && !gone;
-        let mut more = self.session_buttons(fork, "library", Size::Md, t, cx);
-        if !gone && s.provider != Provider::Shell {
-            more.insert(usize::from(fork), self.hand_off_button(t, cx));
-        }
+        // Beside opening it, the other ways to go on from it: a fork (a
+        // claude session's) and continuing in another agent or account,
+        // both needing the folder. Under them, what can be copied, as one
+        // group.
+        let fork = (s.provider == Provider::Claude && !gone).then(|| {
+            button_sized("library-fork", "Fork", Kind::Secondary, Size::Md, t)
+                .tooltip(action_tooltip("Fork into a new tab", "session-fork"))
+                .tooltip_show_delay(tooltip_delay())
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if let Some(session) = this.highlighted_session() {
+                        this.ask_fork(session, window, cx);
+                    }
+                }))
+        });
+        let hand_off =
+            (!gone && s.provider != Provider::Shell).then(|| self.hand_off_button(t, cx));
         let actions = div()
             .mt(px(S16))
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(S12))
+            .gap(px(S8))
             .children(button)
-            .children(gone_note)
-            .children(state);
+            .children(fork)
+            .children(hand_off)
+            .children(gone_note);
+        let copies = self.library_copies(t, cx);
         let more = div()
-            .mt(px(S8))
+            .mt(px(S12))
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(S4))
-            // Their faces hang past the column, so the first one's words
-            // line up with the title's.
-            .ml(px(-Size::Md.ladder().pad))
-            .children(more);
+            .gap(px(S12))
+            .child(copies)
+            .children(state);
         let chain = self.chain_links(s, list, t, cx);
         let known = self.shelf.get(s).cloned();
         let said = match known {
@@ -2336,6 +2431,62 @@ impl Workspace {
             )
             .vertical_scrollbar(&scroll)
             .into_any_element()
+    }
+
+    // The selected session's copies, one group: the agent's last answer,
+    // the session's id and its transcript's path, each with its key in its
+    // tooltip.
+    fn library_copies(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+        let part = |id: &'static str, label: &'static str, text: &'static str, key| {
+            group_part(id, label, text, t)
+                .tooltip(action_tooltip(label, key))
+                .tooltip_show_delay(tooltip_delay())
+        };
+        let answer = part(
+            "library-copy-answer",
+            "Copy the agent's last answer",
+            "Answer",
+            "copy-answer",
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(session) = this.highlighted_session() {
+                this.copy_session_answer(&session, cx);
+            }
+        }));
+        let id = part(
+            "library-copy-id",
+            "Copy the session id",
+            "Id",
+            "session-copy-id",
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(session) = this.highlighted_session() {
+                this.copy_session_id(&session, cx);
+            }
+        }));
+        let path = part(
+            "library-copy-path",
+            "Copy the transcript's path",
+            "Path",
+            "session-copy-path",
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(session) = this.highlighted_session() {
+                this.copy_transcript_path(&session, cx);
+            }
+        }));
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(S8))
+            .child(
+                div()
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child("Copy"),
+            )
+            .child(button_group([answer, id, path], t))
     }
 
     // "Continued from" the session before its /clear and "Continued in" the
@@ -2553,7 +2704,7 @@ impl Workspace {
     }
 
     // The foot: how many sessions are listed, and the keys that work here.
-    fn library_footer(&self, query: &str, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+    fn library_footer(&self, query: &str, t: &Tokens) -> Div {
         let Some(Overlay::Library(library)) = &self.overlay else {
             return div();
         };
@@ -2567,16 +2718,10 @@ impl Workspace {
             let found = library.inside.then_some(library.end);
             listed_count(&library.lines, library.view, found, narrowed, list.len())
         };
-        let flip = if library.inside {
-            "Search titles"
-        } else {
-            "Search inside"
-        };
-        // Only what tab flips the search to, as a button with tab in its
-        // tooltip: the view, project and agent keys are on the key sheet.
-        let mode = quiet_action("library-mode", flip, Some("tab".into()), t)
-            .on_click(cx.listener(|this, _, window, cx| this.library_inside(window, cx)));
-        palette_footer(count, [mode.into_any_element()], t)
+        // What tab flips the search to sits by the search, and the view,
+        // project and agent keys are on the key sheet, so the foot is only
+        // the count.
+        palette_footer(count, iter::empty(), t)
     }
 }
 
@@ -2697,7 +2842,7 @@ fn shortened_path(id: &'static str, path: &str, chars: usize, t: &Tokens) -> Sta
         .id(id)
         .min_w_0()
         .truncate()
-        .typ(Type::Mono)
+        .typ(Type::Small)
         .text_color(t.text_muted)
         .child(shown)
         .when(cut, |el| {
@@ -2713,7 +2858,7 @@ fn row_hover(selected: bool, t: &Tokens) -> Hsla {
 
 // The older sessions a project holds past its newest few; enter or a click
 // lists them all.
-fn more_row(count: usize, name: &str, selected: bool, t: &Tokens) -> Div {
+fn more_row(count: usize, name: &str, marked: bool, selected: bool, t: &Tokens) -> Div {
     let hover = row_hover(selected, t);
     div()
         .relative()
@@ -2723,7 +2868,7 @@ fn more_row(count: usize, name: &str, selected: bool, t: &Tokens) -> Div {
         .w_full()
         .h(px(ROW))
         .px(px(INSET_X))
-        .pl(px(INSET_X + MARK + MARK_GAP))
+        .when(marked, |el| el.pl(px(INSET_X + MARK + MARK_GAP)))
         .rounded(px(R_SM))
         .hover(move |s| s.bg(hover))
         .typ(Type::Small)
@@ -2793,7 +2938,7 @@ fn heading(title: &str, path: Option<&str>, count: usize, list_width: Pixels, t:
         - px(2. * (LIST_PAD + INSET_X))
         - px(text_width(title, UI_AVG) + S8)
         - px(small_width(&count) + S8);
-    let chars = (room / px(MONO_SMALL_AVG)).floor().max(0.) as usize;
+    let chars = (room / px(UI_AVG)).floor().max(0.) as usize;
     div()
         .flex()
         .items_end()
@@ -2809,23 +2954,27 @@ fn heading(title: &str, path: Option<&str>, count: usize, list_width: Pixels, t:
                 .text_color(t.text_primary)
                 .child(title.to_string()),
         )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .typ(Type::MonoSmall)
-                .font_weight(FontWeight::NORMAL)
-                .text_color(t.text_muted)
-                .children(path.map(|p| start(p, chars))),
-        )
+        .child(quiet_path(path.map(|p| start(p, chars)), t))
         .child(
             div()
                 .flex_none()
-                .typ(Type::Caption)
+                .typ(Type::Small)
+                .tabular_nums()
                 .text_color(t.text_muted)
                 .child(count),
         )
+}
+
+// The path a heading keeps when its name is shared: in the interface's
+// small type, grey, cut at its end if it must be.
+fn quiet_path(path: Option<String>, t: &Tokens) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .typ(Type::Small)
+        .text_color(t.text_muted)
+        .children(path)
 }
 
 // A project's heading in the usage view: its name and path, a thin bar for
@@ -2876,16 +3025,7 @@ fn spent_heading(title: &str, path: Option<&str>, share: f64, days: &[f64], t: &
                 .text_color(t.text_primary)
                 .child(title.to_string()),
         )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .typ(Type::MonoSmall)
-                .font_weight(FontWeight::NORMAL)
-                .text_color(t.text_muted)
-                .children(path.map(String::from)),
-        )
+        .child(quiet_path(path.map(String::from), t))
         .child(bars)
         .child(
             div()
@@ -2893,17 +3033,17 @@ fn spent_heading(title: &str, path: Option<&str>, share: f64, days: &[f64], t: &
                 .flex_none()
                 .justify_end()
                 .w(px(SHARE))
-                .typ(Type::Caption)
+                .typ(Type::Small)
+                .tabular_nums()
                 .text_color(t.text_primary)
                 .child(spend::percent(share)),
         )
 }
 
-// Over the usage view's list: how far back it goes, what its figures are,
-// and the sessions in formats kennel can't count yet.
-fn usage_strip(usage: &Usage, slide: &Slide, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
+// The usage view's choice of how far back it goes, in the toolbar.
+fn days_choice(usage: &Usage, slide: &Slide, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
     let days = usage.days;
-    let choice = segmented(
+    segmented(
         USAGE_DAYS.map(|d| {
             segment(
                 ("usage-days", d as usize),
@@ -2918,7 +3058,12 @@ fn usage_strip(usage: &Usage, slide: &Slide, t: &Tokens, cx: &mut Context<Worksp
         }),
         slide,
         t,
-    );
+    )
+}
+
+// Over the usage view's list: what its figures are, and the sessions in
+// formats kennel can't count yet.
+fn usage_strip(usage: &Usage, t: &Tokens) -> Div {
     let unread = usage
         .history
         .iter()
@@ -2928,24 +3073,9 @@ fn usage_strip(usage: &Usage, slide: &Slide, t: &Tokens, cx: &mut Context<Worksp
         .flex()
         .flex_col()
         .gap(px(S4))
-        .px(px(LIST_PAD + INSET_X))
+        .px(px(ROW_X))
         .py(px(S8))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(S12))
-                .child(choice)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .typ(Type::Small)
-                        .text_color(t.text_muted)
-                        .child(spend::ESTIMATED),
-                ),
-        )
+        .child(note(spend::ESTIMATED, t))
         .children(unread);
     div().flex_none().child(strip).child(divider(false, t))
 }
@@ -3004,7 +3134,8 @@ fn counted(what: &str, times: usize, t: &Tokens) -> Div {
 
 struct Row<'a> {
     label: String,
-    provider: Provider,
+    // Its agent's mark, when the list holds more than one agent's.
+    provider: Option<Provider>,
     // In the day view and when searching inside, where no heading names it.
     folder: Option<String>,
     // None where the list is too narrow for it; empty until read.
@@ -3064,25 +3195,32 @@ impl Row<'_> {
                 .justify_end()
                 .w(px(width))
                 .truncate()
-                .typ(Type::Caption)
+                .typ(Type::Small)
+                .tabular_nums()
                 .text_color(t.text_muted)
                 .child(text)
         };
+        let indent = if self.provider.is_some() {
+            MARK + MARK_GAP
+        } else {
+            0.
+        };
+        let mark = self.provider.map(|provider| {
+            div()
+                .flex()
+                .flex_none()
+                .justify_center()
+                .w(px(MARK))
+                .mr(px(MARK_GAP))
+                .child(marks::provider(provider, t.text_muted))
+        });
         let line = div()
             .flex()
             .items_center()
-            .gap(px(MARK_GAP))
+            .gap(px(S12))
             .w_full()
             .h(px(H_BADGE))
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .justify_center()
-                    .w(px(MARK))
-                    .child(marks::provider(self.provider, t.text_muted)),
-            )
-            .child(title)
+            .child(div().flex().flex_1().min_w_0().children(mark).child(title))
             .children(self.folder.map(|f| column(FOLDER, f).justify_start()))
             .children(self.length.map(|l| column(LENGTH, l)))
             .children(
@@ -3099,7 +3237,7 @@ impl Row<'_> {
             };
             div()
                 .w_full()
-                .pl(px(MARK + MARK_GAP))
+                .pl(px(indent))
                 .truncate()
                 .typ(Type::Small)
                 .text_color(t.text_secondary)
@@ -3129,8 +3267,8 @@ impl Row<'_> {
 mod tests {
     use super::{
         Known, Line, ROW_READ_CAP, SHELVED, Shelf, Spent, View, Want, arrange, arrange_usage,
-        count_sessions, day_title, length, listed_count, meta_path_chars, project_of, short_file,
-        stamp, stepped, whole_title, within, worked,
+        count_sessions, day_title, length, listed_count, meta_path_chars, named_once, project_of,
+        short_file, stamp, stepped, whole_title, within, worked,
     };
     use crate::ui::style::px;
     use kennel::share::{Account, History, Used};
@@ -3212,7 +3350,7 @@ mod tests {
         assert_eq!(
             lines,
             [
-                heading("api", Some("~/api"), 3),
+                heading("api", None, 3),
                 Line::Session(0),
                 Line::More {
                     folder: "/home/me/api".into(),
@@ -3220,7 +3358,7 @@ mod tests {
                     next: 2,
                 },
                 // Never a line for just one more.
-                heading("web", Some("~/web"), 2),
+                heading("web", None, 2),
                 Line::Session(1),
                 Line::Session(3),
             ]
@@ -3328,11 +3466,11 @@ mod tests {
         assert_eq!(
             lines,
             [
-                heading("api", Some("~/api"), 3),
+                heading("api", None, 3),
                 Line::Session(0),
                 Line::Session(2),
                 Line::Session(4),
-                heading("web", Some("~/web"), 2),
+                heading("web", None, 2),
                 Line::Session(1),
                 Line::Session(3),
             ]
@@ -3347,7 +3485,7 @@ mod tests {
             None,
             home,
         );
-        assert_eq!(lines, [heading("web", Some("~/web"), 1), Line::Session(3)]);
+        assert_eq!(lines, [heading("web", None, 1), Line::Session(3)]);
     }
 
     #[test]
@@ -3538,7 +3676,7 @@ mod tests {
     fn spent(title: &str, share: f64, days: [f64; 3], count: usize) -> Line {
         Line::Spent {
             title: title.into(),
-            path: Some(format!("~/{title}")),
+            path: None,
             share,
             days: days.to_vec(),
             count,
@@ -3651,7 +3789,7 @@ mod tests {
         let (lines, _) = arrange_usage(&history, place, |_| true, false, project, None, home);
         // Claude's shares are what they were alone; codex's api is all of
         // codex's, with no row since the list doesn't have it.
-        assert_eq!(lines[0], heading("Claude", Some("~/.claude"), 5));
+        assert_eq!(lines[0], heading("Claude", None, 5));
         assert_eq!(
             lines[1],
             spent("api", 60. / 95. * 100., [5. / 35., 1., 20. / 35.], 3)
@@ -3659,10 +3797,52 @@ mod tests {
         assert_eq!(
             lines[lines.len() - 2..],
             [
-                heading("Codex", Some("~/.codex"), 1),
+                heading("Codex", None, 1),
                 spent("api", 100., [0., 0., 1.], 1),
             ]
         );
+    }
+
+    #[test]
+    fn a_heading_keeps_its_path_only_when_its_name_is_shared() {
+        let home = Path::new("/home/me");
+        let list = [
+            session("a", "/home/me/work/app", 0),
+            session("b", "/home/me/play/app", 1),
+            session("c", "/home/me/web", 2),
+        ];
+        let lines = arrange(&list, |_| true, View::Projects, days_ago, same, None, home);
+        assert_eq!(
+            lines,
+            [
+                heading("app", Some("~/work/app"), 1),
+                Line::Session(0),
+                heading("app", Some("~/play/app"), 1),
+                Line::Session(1),
+                heading("web", None, 1),
+                Line::Session(2),
+            ]
+        );
+        // Two accounts of one agent are told apart by their folders, and a
+        // project is named once under each account's heading.
+        let api = || Line::Spent {
+            title: "api".into(),
+            path: Some("~/api".into()),
+            share: 100.,
+            days: vec![1.],
+            count: 1,
+        };
+        let mut lines = vec![
+            heading("Claude", Some("~/.claude"), 1),
+            api(),
+            heading("Claude", Some("~/.claude-work"), 1),
+            api(),
+        ];
+        named_once(&mut lines);
+        assert_eq!(lines[0], heading("Claude", Some("~/.claude"), 1));
+        assert_eq!(lines[2], heading("Claude", Some("~/.claude-work"), 1));
+        assert!(matches!(&lines[1], Line::Spent { path: None, .. }));
+        assert!(matches!(&lines[3], Line::Spent { path: None, .. }));
     }
 
     #[test]
