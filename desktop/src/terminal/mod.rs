@@ -961,6 +961,11 @@ impl TerminalView {
             if this.drag.is_some() && !this.focus.is_focused(window) {
                 this.end_drag(cx);
             }
+            // A composition left here would hold back the keys the input
+            // method passes on once the pane is back (ime.rs, abandon).
+            if !this.focus.is_focused(window) {
+                this.composition.abandon();
+            }
             cx.notify();
         };
         self.watching_focus = Some((

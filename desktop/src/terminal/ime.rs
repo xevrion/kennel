@@ -58,6 +58,22 @@ impl Composition {
         self.selected = 0..0;
     }
 
+    // The pane lost the keys mid-composition (another tab, the switcher or
+    // a dialog opened by a key). gpui doesn't tell the input method when
+    // focus moves inside the window, so it composes on into whatever has
+    // the keys now; text left here would keep holding back the keys it
+    // passes on (enter, backspace, ctrl+c) once the pane is back. It is
+    // dropped, never sent: the program sees only what was committed.
+    pub(super) fn abandon(&mut self) {
+        self.clear();
+    }
+
+    // While something is composing, keys the input method passes on stay
+    // away from the program.
+    pub(super) fn holds_keys(&self) -> bool {
+        !self.is_empty()
+    }
+
     fn marked(&self) -> Option<Range<usize>> {
         (!self.is_empty()).then(|| 0..utf16_len(&self.text))
     }
@@ -192,7 +208,7 @@ impl TerminalView {
     // doesn't use, say) stay away from the program, which would act on
     // them at a cursor the composition is drawn over.
     pub(super) fn composing(&self) -> bool {
-        !self.composition.is_empty()
+        self.composition.holds_keys()
     }
 }
 
@@ -245,6 +261,25 @@ mod tests {
         fn shows(&self) -> &str {
             self.composition.text()
         }
+    }
+
+    #[test]
+    fn leaving_the_pane_mid_composition_drops_it_and_frees_the_keys() {
+        let mut ime = Ime::default();
+        ime.mark("ni", None);
+        assert!(ime.composition.holds_keys());
+        // What the pane's blur does.
+        ime.composition.abandon();
+        assert_eq!(ime.composition.marked(), None);
+        assert!(
+            !ime.composition.holds_keys(),
+            "enter and ctrl+c reach the program again"
+        );
+        assert_eq!(ime.shows(), "");
+        assert_eq!(ime.sent, "", "nothing half composed is sent");
+        // The input method may still commit what it carried on composing.
+        ime.mark("nihao", None).commit("你好");
+        assert_eq!(ime.sent, "你好");
     }
 
     #[test]

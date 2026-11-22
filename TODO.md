@@ -1114,6 +1114,10 @@ commit once it lands and is tried on a real screen.
       or ibus) and Windows (Microsoft Pinyin, IME pad). A composition that
       runs past the grid's right edge is drawn on one line past it, not
       wrapped.
+      Check too: `cmd+1` to another tab mid-composition and back drops
+      the composition and enter and `ctrl+c` work at once; `ctrl+c` pressed
+      while composing, which the input method passes on without
+      committing, is held back.
 - [ ] **The native look, left to do** (no screen needed): drop
       `Tokens::bg_elevated`, which nothing outside theme.rs's tests reads
       now; give the reference script that `tokens_match_the_reference_script`
