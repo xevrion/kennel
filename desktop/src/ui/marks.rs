@@ -95,6 +95,13 @@ fn explained(label: &str, shape: Shape, source: Option<Source>) -> String {
     }
 }
 
+// Whether a list row shows its status at all. Running and asleep are
+// what most tabs are most of the time, and a mark on each of thirty rows
+// says nothing: the slot stays empty, and the name's tone says asleep.
+pub fn worth_showing(shape: Shape) -> bool {
+    !matches!(shape, Shape::Running | Shape::Sleeping)
+}
+
 // The box every status glyph sits in, so rows line up whatever the shape.
 pub const GLYPH: f32 = 10.;
 // The halo behind a glyph that just started waiting on you.
@@ -181,6 +188,18 @@ fn ring(size: f32, color: Hsla) -> Div {
         .rounded_full()
         .border(stroke(1.5))
         .border_color(color)
+}
+
+// A finished turn you have not looked at yet, in a row's status slot when
+// its status is a quiet one: the same 6 px pip, in the glyph's box.
+pub fn unseen_glyph(t: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(GLYPH))
+        .child(dot(6., t.unseen))
 }
 
 // A finished turn you have not looked at yet: a 6 px pip where the row's

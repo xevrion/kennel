@@ -26,8 +26,8 @@ use super::sidebar::{
 };
 use super::style::px;
 use super::style::{
-    ICON, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, Type, TypeExt, small_width, stroke,
-    text_width,
+    H_BADGE, ICON, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, Type, TypeExt, small_width,
+    stroke, text_width,
 };
 use super::theme::{self, Elevation, MONO_AVG, Tokens, UI_AVG};
 use super::watch::{WATCH_MARK, watch_mark};
@@ -583,7 +583,11 @@ impl Workspace {
         // the actions take while you point at the row, the active one too,
         // so they swap in for it and the name is never covered.
         let mixed = mixes_programs(&self.kennel.tabs);
-        let mark_room = match digit.is_some() || tab.unseen || mixed {
+        // A finished turn you haven't seen takes the status slot when the
+        // status is a quiet one, and the end of the line otherwise.
+        let unseen_lead = tab.unseen && !marks::worth_showing(shape);
+        let unseen_end = tab.unseen && !unseen_lead;
+        let mark_room = match digit.is_some() || unseen_end || mixed {
             true => px(ICON + S8),
             false => px(0.),
         };
@@ -631,13 +635,13 @@ impl Workspace {
             Some(input) => rename_input(input, Type::Body, name_weight(tab), &t),
             None => name_label(tab, text, name_room, marked),
         };
-        // Finished while you were elsewhere: the unseen pip takes the
-        // provider mark's place. The mark shows only while the list mixes
+        // Finished while you were elsewhere, with a status that shows: the
+        // unseen pip takes the provider mark's place. The mark shows only while the list mixes
         // programs: on a list of nothing but claude tabs it says nothing,
         // and thirty of them were only noise.
         let mark = match digit {
             Some(n) => Some(keycap(&n.to_string(), &t)),
-            None if tab.unseen => Some(marks::unseen(&t)),
+            None if unseen_end => Some(marks::unseen(&t)),
             None if mixed => Some(marks::tab(&tab.spec, &self.kennel.agents, muted)),
             None => None,
         };
@@ -651,7 +655,11 @@ impl Workspace {
             .flex_none()
             .p(px(S4))
             .m(px(-S4))
-            .child(status_slot(marks::status_with(shape, halo, &t)))
+            .child(status_slot(match shape {
+                _ if unseen_lead => marks::unseen_glyph(&t).into_any_element(),
+                shape if marks::worth_showing(shape) => marks::status_with(shape, halo, &t),
+                _ => div().into_any_element(),
+            }))
             .tooltip(tooltip(Shape::explain(tab), None))
             .tooltip_show_delay(TOOLTIP_DELAY_STATUS);
         // While another app is in front the marks that say where you are
@@ -945,10 +953,12 @@ impl Workspace {
                 })
                 .typ(Type::Heading)
                 .font_weight(weight)
-                .text_color(if unseen {
-                    t.text_primary
-                } else {
+                // The header leads its tabs, so its name is as bright as
+                // theirs; a folder of sleeping tabs goes quiet with them.
+                .text_color(if self.kennel.folder_asleep(&folder.id) && !unseen {
                     t.text_secondary
+                } else {
+                    t.text_primary
                 })
                 .child(folder.name.clone())
                 .into_any_element(),
@@ -1019,12 +1029,21 @@ impl Workspace {
             };
             badge((tabs.len() + joining).to_string(), Tone::Accent, &t)
         } else {
-            // Every tab in it sleeps out of sight: the count says they are
-            // there, quieter.
-            badge(tabs.len().to_string(), Tone::Neutral, &t)
-                .when(self.kennel.folder_asleep(&folder.id), |el| {
-                    el.text_color(t.asleep_muted)
+            // A plain figure after the name, quiet text rather than a pill:
+            // the name leads. Every tab in it asleep makes it quieter still.
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .h(px(H_BADGE))
+                .px(px(S4))
+                .typ(Type::Caption)
+                .text_color(if self.kennel.folder_asleep(&folder.id) {
+                    t.asleep_muted
+                } else {
+                    t.text_muted
                 })
+                .child(tabs.len().to_string())
                 .when(!lifted, |el| {
                     el.group_hover(group.clone(), |s| s.invisible())
                 })
@@ -1045,7 +1064,11 @@ impl Workspace {
             .bg(fill)
             .child(chevron)
             .child(name)
-            .children(summary.map(|shape| marks::status_with(shape, halo, &t)))
+            .children(
+                summary
+                    .filter(|shape| marks::worth_showing(*shape))
+                    .map(|shape| marks::status_with(shape, halo, &t)),
+            )
             .children(race.map(|tally| {
                 div()
                     .flex_none()
@@ -1100,7 +1123,7 @@ fn folder_name_room(
     summary: bool,
     race: Option<&str>,
 ) -> f32 {
-    let badge = small_width(count) + 2. * S6;
+    let badge = small_width(count) + 2. * S4;
     let summary = if summary { marks::GLYPH + S8 } else { 0. };
     let race = race.map_or(0., |tally| text_width(tally, UI_AVG) + S8);
     sidebar
