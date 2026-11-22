@@ -23,7 +23,9 @@ use super::controls::{
 };
 use super::marks;
 use super::style::px;
-use super::style::{H_SEARCH, ICON_SM, R_CARD, R_XS, S2, S4, S6, S8, S12, S16, Type, TypeExt};
+use super::style::{
+    DISABLED, H_SEARCH, ICON_SM, R_CARD, R_XS, S2, S4, S6, S8, S12, S16, Type, TypeExt,
+};
 use super::theme::{Elevation, Tokens};
 use super::who_wrote;
 use super::workspace::{Overlay, Workspace};
@@ -436,7 +438,7 @@ impl Workspace {
             })
             // While the commits are made it can't change: half strength,
             // as any control that can't be used is.
-            .when(signoff.is_none(), |el| el.opacity(0.5));
+            .when(signoff.is_none(), |el| el.opacity(DISABLED));
         div()
             .px(px(S12))
             .pt(px(S8))

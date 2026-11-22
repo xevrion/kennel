@@ -13,11 +13,12 @@ use std::time::{Duration, Instant};
 use super::fx::{self, Laid, Rect, SlideKey};
 use super::style::px;
 use super::style::{
-    H_BADGE, H_CTRL_LG, H_CTRL_MD, H_CTRL_SM, H_CTRL_XS, H_FIELD_TOGGLE, H_FOOTER_ACTIONS,
-    H_ICON_BUTTON, H_INPUT, H_INPUT_INNER, H_KEYCAP, H_MENU_LINE, H_POPUP_LIST, H_SEARCH,
-    H_SECTION, H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_SM, ICON_XS, R_AREA, R_BAR,
-    R_CHECK, R_KEYCAP, R_LG, R_PILL, R_POPOVER, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12,
-    S16, SWITCH_H, SWITCH_KNOB, SWITCH_W, Type, TypeExt, W_EMPTY_LINE, design, hairline,
+    DISABLED, H_BADGE, H_CTRL_LG, H_CTRL_MD, H_CTRL_SM, H_CTRL_XS, H_FIELD_TOGGLE,
+    H_FOOTER_ACTIONS, H_ICON_BUTTON, H_INPUT, H_INPUT_INNER, H_KEYCAP, H_MENU_LINE, H_POPUP_LIST,
+    H_SEARCH, H_SECTION, H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_SM, ICON_XS,
+    R_AREA, R_BAR, R_CHECK, R_KEYCAP, R_LG, R_PILL, R_POPOVER, R_SEGMENT, R_SM, R_XS, S2, S4, S6,
+    S8, S10, S12, S16, SWITCH_H, SWITCH_KNOB, SWITCH_W, Type, TypeExt, W_EMPTY_LINE, design,
+    hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::style::{TOOLTIP_DROP, TOOLTIP_WARM, W_TOOLTIP};
@@ -606,7 +607,13 @@ fn button_in(
 ) -> Stateful<Div> {
     let step = size.ladder();
     let solid = kind == Kind::Danger && focused;
-    let face = face(kind, solid, t);
+    // A main or danger button that can't be used yet is the plain button at
+    // half strength: half of the accent or the red over the surface reads
+    // as a muddy color of its own rather than as off.
+    let face = match (enabled, kind) {
+        (false, Kind::Primary | Kind::Danger) => face(Kind::Secondary, false, t),
+        _ => face(kind, solid, t),
+    };
     // The ring follows the face's own layers, so a raised button keeps its
     // edge with the keys on it.
     let gap = (kind == Kind::Primary || solid).then_some(face.text);
@@ -638,7 +645,7 @@ fn button_in(
         .when(enabled, |el| {
             el.hover(move |s| s.bg(hover).text_color(hover_text))
         })
-        .when(!enabled, |el| el.opacity(0.5))
+        .when(!enabled, |el| el.opacity(DISABLED))
         .child(label.to_string())
 }
 
@@ -1623,12 +1630,14 @@ pub fn switch_row(
         .mx(px(-S6))
         .rounded(px(R_SM))
         .typ(Type::Body)
-        .text_color(if usable {
-            t.text_primary
-        } else {
-            t.text_disabled
-        })
-        .child(div().flex_1().child(words))
+        .text_color(t.text_primary)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .when(!usable, |el| el.opacity(DISABLED))
+                .child(words),
+        )
         // The row is what the keys stop at, so the switch in it is not.
         .child(
             switch(
@@ -1703,7 +1712,7 @@ pub fn switch(
         .bg(t.switch_off)
         .shadow(vec![off_edge])
         .when(enabled, |el| el.hover(move |s| s.bg(off_hover)))
-        .when(!enabled, |el| el.opacity(0.5))
+        .when(!enabled, |el| el.opacity(DISABLED))
         .child(
             div()
                 .absolute()
@@ -2305,7 +2314,7 @@ pub fn step_button(
         .size(px(H_SEGMENT))
         .rounded_full()
         .when(enabled, |el| el.hover(move |s| s.bg(hover)))
-        .when(!enabled, |el| el.opacity(0.5))
+        .when(!enabled, |el| el.opacity(DISABLED))
         .child(icon(path, ICON_SM, t.text_secondary))
 }
 

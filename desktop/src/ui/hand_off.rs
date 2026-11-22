@@ -21,7 +21,7 @@ use super::controls::{
 use super::forms::field_label;
 use super::new_tab::NewTab;
 use super::style::px;
-use super::style::{H_KEYCAP, S2, S6, S16, Type, TypeExt};
+use super::style::{DISABLED, H_KEYCAP, S2, S6, S16, Type, TypeExt};
 use super::theme::Tokens;
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
@@ -616,7 +616,7 @@ pub(super) fn brief_section(
     let field = area_frame(t, focused)
         .px(px(S2))
         .py(px(0.))
-        .when(!usable, |el| el.opacity(0.5))
+        .when(!usable, |el| el.opacity(DISABLED))
         .child(
             Textarea::new(&handoff.brief)
                 .aria_label("Task")

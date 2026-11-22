@@ -24,9 +24,9 @@ use super::palettes::{self, PALETTES, Palette};
 use super::pane::window_buttons;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_CTRL_MD, H_LIST_ROW, H_PANE_HEADER, H_SEGMENTED, H_SETTING_ROW, ICON, ICON_LG,
-    ICON_SM, ICON_XS, INSET_X, ISLAND_GAP, R_CARD, R_MD, R_PANE, R_SM, S2, S4, S6, S8, S10, S12,
-    S16, S20, S24, S32, S40, Type, TypeExt, W_POPUP, design,
+    DISABLED, H_BUTTON_MD, H_CTRL_MD, H_LIST_ROW, H_PANE_HEADER, H_SEGMENTED, H_SETTING_ROW, ICON,
+    ICON_LG, ICON_SM, ICON_XS, INSET_X, ISLAND_GAP, R_CARD, R_MD, R_PANE, R_SM, S2, S4, S6, S8,
+    S10, S12, S16, S20, S24, S32, S40, Type, TypeExt, W_POPUP, design,
 };
 use super::swatch::mini_window;
 use super::theme::{self, Elevation, Tokens};
@@ -1673,10 +1673,9 @@ impl Workspace {
             // its weight, like the sidebar's open row: its lifted fill says
             // it, and the label doesn't shift.
             let group = SharedString::from(format!("settings-nav-{}", section as usize));
-            let (text, mark) = match (found, selected) {
-                (false, _) => (t.text_disabled, t.text_disabled),
-                (true, true) => (t.text_primary, t.text_primary),
-                (true, false) => (t.text_secondary, t.text_secondary),
+            let (text, mark) = match selected {
+                true => (t.text_primary, t.text_primary),
+                false => (t.text_secondary, t.text_secondary),
             };
             let lit = t.text_primary;
             row(("settings-nav", section as usize), selected, NAV_ROW, &t)
@@ -1685,6 +1684,7 @@ impl Workspace {
                 .px(px(S10))
                 .typ(Type::Body)
                 .text_color(text)
+                .when(!found, |el| el.opacity(DISABLED))
                 .child(icon(section.icon(), ICON, mark).when(found, |el| {
                     el.group_hover(group.clone(), move |s| s.text_color(lit))
                 }))

@@ -249,6 +249,10 @@ pub const ICON_XS: f32 = 12.;
 pub const ICON_LG: f32 = 18.;
 pub const ICON_EMPTY: f32 = 32.;
 
+// A control that can't be used yet is the control itself at this strength,
+// never a tint of its own: a button, a switch, a menu line, a box.
+pub const DISABLED: f32 = 0.5;
+
 // A tab's memory is worth a place on its row from this much on.
 pub const MEMORY_WORTH_SHOWING: u64 = 300 * 1024 * 1024;
 // The pane's header names it from this much on; below, its path's tooltip

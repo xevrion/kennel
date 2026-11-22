@@ -27,8 +27,8 @@ use super::hand_off::{HandOff, Places};
 use super::marks;
 use super::style::px;
 use super::style::{
-    H_INPUT, H_INPUT_INNER, H_MENU_ITEM, H_SECTION, ICON_SM, R_SM, R_XS, S2, S4, S6, S8, S16, Type,
-    TypeExt,
+    DISABLED, H_INPUT, H_INPUT_INNER, H_MENU_ITEM, H_SECTION, ICON_SM, R_SM, R_XS, S2, S4, S6, S8,
+    S16, Type, TypeExt,
 };
 use super::tabs::dialog_folder;
 use super::theme::{self, Tokens, mono};
@@ -1846,7 +1846,7 @@ fn program_thumb(
         .child(marks::program(&program, agents, color))
         .child(div().min_w_0().truncate().child(label))
         .when(!there, |el| {
-            el.opacity(0.5)
+            el.opacity(DISABLED)
                 .tooltip(tooltip(missing, None))
                 .tooltip_show_delay(tooltip_delay())
         })
@@ -1925,7 +1925,7 @@ fn more_button(
         );
     if !usable {
         return row
-            .opacity(0.5)
+            .opacity(DISABLED)
             .tooltip(tooltip("No other agent CLI is on your PATH", None))
             .tooltip_show_delay(tooltip_delay());
     }
@@ -2053,7 +2053,7 @@ fn more_row(
         .when(selected, |el| lift(el, t))
         // One that isn't installed is at half strength, like any control
         // that can't be used, and says so on the right.
-        .when(!there, |el| el.opacity(0.5))
+        .when(!there, |el| el.opacity(DISABLED))
         .child(marks::program(&program, offered, color))
         .child(
             div()

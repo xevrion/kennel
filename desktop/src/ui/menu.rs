@@ -15,7 +15,7 @@ use super::controls::{icon, key_text, popover_surface};
 use super::forms::EnvFor;
 use super::prompts::SENDS;
 use super::style::px;
-use super::style::{H_MENU_LINE, ICON, ICON_SM, R_XS, S4, S8, Type, TypeExt, hairline};
+use super::style::{DISABLED, H_MENU_LINE, ICON, ICON_SM, R_XS, S4, S8, Type, TypeExt, hairline};
 use super::tab_row::Renaming;
 use super::theme::{self, Tokens};
 use super::toasts::{Act, Note};
@@ -2198,7 +2198,9 @@ fn draw_line(
     };
     let (text, mark, quiet) = match (line.enabled, item.danger(), lit) {
         (false, ..) if item.says_where() => (t.text_secondary, t.text_secondary, t.text_muted),
-        (false, ..) => (t.text_disabled, t.text_disabled, t.text_disabled),
+        // A line that can't be used is the line itself at half strength
+        // (the whole line's opacity below), never a grey of its own.
+        (false, ..) => (t.text_primary, t.text_muted, t.text_muted),
         (true, _, true) => (on_fill, on_fill, on_fill),
         (true, true, false) => (t.danger_text, t.danger_text, t.text_muted),
         (true, false, false) => (t.text_primary, t.text_muted, t.text_muted),
@@ -2247,7 +2249,7 @@ fn draw_line(
                 div()
                     .flex_none()
                     .typ(Type::Small)
-                    .text_color(t.text_disabled)
+                    .text_color(t.text_muted)
                     .child(line.why_off),
             )
         })
@@ -2258,7 +2260,9 @@ fn draw_line(
             el.child(icon("icons/chevron-right.svg", ICON_SM, quiet))
         });
     if !line.enabled {
-        return el.into_any_element();
+        return el
+            .when(!item.says_where(), |el| el.opacity(DISABLED))
+            .into_any_element();
     }
     el.on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
         let Some(Overlay::Menu(menu)) = &mut this.overlay else {

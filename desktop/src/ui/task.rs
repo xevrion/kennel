@@ -13,7 +13,7 @@ use super::controls::{action_hint, bare_input, input_frame};
 use super::forms::field_label;
 use super::new_tab::NewTab;
 use super::style::px;
-use super::style::{H_INPUT_INNER, H_KEYCAP, S6, S16, Type, TypeExt};
+use super::style::{DISABLED, H_INPUT_INNER, H_KEYCAP, S6, S16, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::FocusTask;
@@ -169,14 +169,14 @@ pub(super) fn section(
     };
     let field =
         input_frame(t, focused)
-            .when(!usable, |el| el.opacity(0.5))
+            .when(!usable, |el| el.opacity(DISABLED))
             .child(div().flex_1().min_w_0().child(
                 bare_input(&dialog.task, "Task", Type::Body, H_INPUT_INNER).disabled(!usable),
             ));
     // Greyed like the field, while the reason beside it stays readable.
     let label = field_label(if racing { "Task" } else { "Task, optional" }, t)
         .mb_0()
-        .when(!usable, |el| el.opacity(0.5));
+        .when(!usable, |el| el.opacity(DISABLED));
     // As tall as the keycap either way, so the dialog keeps its height as
     // the program changes.
     let row = div()

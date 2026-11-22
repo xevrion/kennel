@@ -32,8 +32,8 @@ use super::new_tab::NewTab;
 use super::overlay::{LIST_PAD, MARK_GAP, modal_width};
 use super::style::px;
 use super::style::{
-    H_BADGE, H_FOOTER_ACTIONS, H_LIST_ROW, H_ROW, ICON as ICON_MD, ICON_SM, INSET_X, R_SM, S2, S4,
-    S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET,
+    DISABLED, H_BADGE, H_FOOTER_ACTIONS, H_LIST_ROW, H_ROW, ICON as ICON_MD, ICON_SM, INSET_X,
+    R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET,
 };
 use super::theme::{self, Tokens};
 use super::toasts::{Act, Note};
@@ -951,8 +951,7 @@ impl Workspace {
                 .flex_1()
                 .min_w_0()
                 .text_right()
-                .whitespace_nowrap()
-                .overflow_hidden()
+                .truncate()
                 .typ(Type::Mono)
                 .text_color(t.text_muted)
                 .child(start(&tilde(&record.home, &home), 48)),
@@ -1384,7 +1383,7 @@ impl Workspace {
                     let hover = lit(i == form.selected, t);
                     el.group(CHECK).hover(move |s| s.bg(hover))
                 })
-                .child(checkbox(row.ticked, t).when(!tickable, |el| el.opacity(0.5)))
+                .child(checkbox(row.ticked, t).when(!tickable, |el| el.opacity(DISABLED)))
                 .child(
                     div()
                         .flex_1()

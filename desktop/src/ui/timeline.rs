@@ -28,8 +28,8 @@ use super::marks;
 use super::overlay::modal_width;
 use super::style::px;
 use super::style::{
-    H_CTRL_SM, H_KEYCAP, H_LIST_ROW, H_MOMENT_ROW, H_ROW, ICON_LG, ICON_SM, MOMENT_DOT, R_SM, S2,
-    S4, S6, S8, S10, S12, S16, Type, W_MOMENTS,
+    DISABLED, H_CTRL_SM, H_KEYCAP, H_LIST_ROW, H_MOMENT_ROW, H_ROW, ICON_LG, ICON_SM, MOMENT_DOT,
+    R_SM, S2, S4, S6, S8, S10, S12, S16, Type, W_MOMENTS,
 };
 use super::style::{TypeExt, W_SHEET, hairline, stroke};
 use super::theme::{self, MONO_AVG, Tokens};
@@ -776,8 +776,7 @@ impl Workspace {
                 .flex_1()
                 .min_w_0()
                 .text_right()
-                .whitespace_nowrap()
-                .overflow_hidden()
+                .truncate()
                 .typ(Type::Small)
                 .text_color(t.text_muted)
                 .child(start(&folder, 48)),
@@ -1592,9 +1591,13 @@ fn moment_row(
                 .min_w_0()
                 .justify_center()
                 .gap(px(S2))
+                // Held to the column's width, so a long name ends in an
+                // ellipsis before the divider, never clipped mid-word.
                 .child(
                     div()
                         .flex()
+                        .w_full()
+                        .min_w_0()
                         .items_baseline()
                         .gap(px(S8))
                         .child(
@@ -1683,7 +1686,7 @@ fn file_row(row: FileRow, path: &str, t: &Tokens, cx: &mut Context<Workspace>) -
                 .child(checkbox(on, t))
         })
         .when(!pickable, |el| {
-            el.child(checkbox(false, t).opacity(0.5))
+            el.child(checkbox(false, t).opacity(DISABLED))
                 .tooltip(tooltip(kept_tip(), None))
                 .tooltip_show_delay(tooltip_delay())
         })
@@ -1691,8 +1694,7 @@ fn file_row(row: FileRow, path: &str, t: &Tokens, cx: &mut Context<Workspace>) -
             div()
                 .flex_1()
                 .min_w_0()
-                .whitespace_nowrap()
-                .overflow_hidden()
+                .truncate()
                 .typ(Type::Mono)
                 .text_color(text)
                 .child(start(path, chars)),
@@ -1755,8 +1757,7 @@ fn plan_row(path: &str, note: Option<After>, chars: usize, t: &Tokens) -> Div {
         .child(
             div()
                 .flex_none()
-                .whitespace_nowrap()
-                .overflow_hidden()
+                .truncate()
                 .typ(Type::Mono)
                 .text_color(t.text_primary)
                 .child(start(path, path_room)),
