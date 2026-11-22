@@ -2711,6 +2711,20 @@ Kept from the original PRD, so new ideas stay small:
       headless stack that fans out and loses its front one to a swipe;
       KENNEL_DEMO has `toast-stack`, `toast-fan` and `toast-swipe=PX`. Not
       yet seen on a real screen (see the screenshot list above).
+- [x] **A calmer, more visual settings page** (M, 2026-11-22,
+      `feature-visual`). Every setting row leads with an icon in a tile and
+      says what it does in one short line; the rest is behind an info mark's
+      tooltip (the README keeps the long explanations). Section headings
+      carry their nav icon in the accent's soft tile, the cursor choices draw
+      each shape, and the second line switch shows a tab row with and
+      without it. Agents and accounts use the same tiles, sets and saved
+      prompts start under their setting's label. Empty states ring their
+      well, and the timeline with undo off has a "Turn on undo" button. Seven
+      icons that never loaded (snooze, reset terminal, workspaces, saved
+      prompts, the key sheet's, the timeline's branch) are carried now, and a
+      test checks every icon path in the source loads. Not looked at on a
+      screen yet. The info mark's tooltip is hover only, so the keyboard doesn't
+      reach it.
 
 - [x] **Tests that fail under heavy load** (S, 2026-11-21,
       `fix-load-flaky-tests`). `state::tests::lock_is_exclusive` and

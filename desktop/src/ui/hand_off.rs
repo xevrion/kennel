@@ -16,12 +16,12 @@ use kennel::text::fit;
 use kennel::{facts, turn};
 
 use super::controls::{
-    Kind, Size, action_tooltip, area_frame, button_sized, chip, chip_lit, hint, tooltip_delay,
+    Kind, Size, action_tooltip, area_frame, button_sized, chip, chip_lit, hint, icon, tooltip_delay,
 };
 use super::forms::field_label;
 use super::new_tab::NewTab;
 use super::style::px;
-use super::style::{DISABLED, FIELD_GAP, H_KEYCAP, S2, S6, Type, TypeExt};
+use super::style::{DISABLED, FIELD_GAP, H_KEYCAP, ICON_XS, S2, S6, Type, TypeExt};
 use super::theme::Tokens;
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
@@ -630,11 +630,22 @@ pub(super) fn brief_section(
                 .py_0()
                 .typ(Type::Body),
         );
+    // What masking covers, with a mark so it reads as a note on the field
+    // rather than more of its text.
     let note = div()
+        .flex()
+        .items_start()
+        .gap(px(S6))
         .mt(px(S6))
         .typ(Type::Small)
         .text_color(t.text_muted)
-        .child("Keys and passwords are masked in this text only. The transcript it names is not, and the new agent can read it");
+        .child(
+            div()
+                .flex_none()
+                .pt(px(S2))
+                .child(icon("icons/eye-off.svg", ICON_XS, t.text_muted)),
+        )
+        .child("Keys and passwords are masked here only. The new agent can still read the transcript it names");
     div()
         .flex()
         .flex_col()

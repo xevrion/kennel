@@ -26,6 +26,18 @@ The first release. Everything below is new.
   the pointer. Three toasts show at once instead of two. Timers still wait while the pointer
   is on the stack, the keys are on a toast or the window is in the background, and reduced
   motion fans, folds and dismisses without moving.
+- Empty places (the inbox, the timeline, search with no results) draw their icon inside a
+  ringed well, and a timeline with undo off says so with a button that turns it on.
+- The hand off dialog's note on masking reads as a short line under the task, with a mark.
+- Settings' cards line up: agents and accounts sit in the same icon tiles as the rows above
+  them, and sets and saved prompts start under the label they belong to.
+- Settings reads at a glance: every row leads with its own icon and says what it does in
+  one short line, with the rest behind an info mark's tooltip; each section's heading carries
+  its icon; the cursor choices show each cursor's shape, and the second line switch shows a
+  tab row with and without it.
+- Icons that were left blank now show: the snooze and reset terminal items in a tab's menu,
+  the saved prompts and workspaces marks, the key sheet's mark and the branch in the timeline
+  and in commit by session's empty state.
 - Settings' theme galleries show every row of cards; the rows after the first no longer
   collapse under the heading below them.
 - Tooltips wait before they show again: one only opens at once when another closed a moment

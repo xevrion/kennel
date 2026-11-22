@@ -17,7 +17,7 @@ use super::controls::{
 };
 use super::forms::{dialog_body, dialog_button, dialog_footer, field_error};
 use super::menu::{MENU_WIDTH, Menu};
-use super::settings::{Section, item_detail, item_none, item_row, item_words};
+use super::settings::{Section, UNDER_LABEL, item_detail, item_none, item_row, item_words};
 use super::style::px;
 use super::style::{FIELD_GAP, H_INPUT_INNER, H_PANE_HEADER, S2, S8, S24, Type};
 use super::theme::{self, Tokens};
@@ -275,6 +275,7 @@ impl Workspace {
                     .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(move |this, _, _, cx| this.delete_prompt(i, cx)));
                 item_row(("prompt-row", i), said(&prompt.text), false, t)
+                    .pl(px(UNDER_LABEL))
                     .child(item_words(one_line(&prompt.text), None, t))
                     .when(prompt.send, |el| {
                         el.child(item_detail(SENDS, false, t).flex_none())
