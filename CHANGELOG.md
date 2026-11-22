@@ -45,7 +45,7 @@ The first release. Everything below is new.
   while it is open, at the foot of its sections.
 - Settings' rows name their keys in their own grey words instead of keycaps, and a theme card no
   longer opens a tooltip over the cards beside it: its gallery's heading names the card under
-  the pointer, who made it and its license. The accent swatches are larger and sit far enough
+  the pointer, who made it and its license, on one line that never moves the cards. The accent swatches are larger and sit far enough
   apart that the chosen one's ring never touches the next. Theme cards are taller, with
   their names at 14 px.
 - The find bar fits a narrow pane: in a split pane its field gets narrower instead of the bar
