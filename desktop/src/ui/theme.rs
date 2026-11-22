@@ -577,7 +577,9 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     // The primary text reads on a knob too: a chosen segment's label; and
     // on a chosen row, lifted out of the sidebar, the pane or a palette
     // (controls::lift), where a pale theme's fill would leave it short.
-    let selected = a(0.11, 0.12);
+    // In the light a chosen row needs more of the ink than in the dark to
+    // stand out of a pale sidebar as clearly: 12% read as a faint grey pill.
+    let selected = a(0.11, 0.17);
     let chosen = [chrome, pane, overlay].map(|plane| over(selected, plane));
     let text_primary = ensure(
         fg,
@@ -638,7 +640,7 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     // A waiting row's wash is lighter on dark, where the pale warn lifts
     // the row more than it warms it.
     let warn_wash = warn.opacity(pick(0.04, 0.06));
-    let (hover, selected_hover) = (a(0.06, 0.05), a(0.15, 0.15));
+    let (hover, selected_hover) = (a(0.06, 0.05), a(0.15, 0.21));
     let picked_hover = accent.opacity(pick(0.15, 0.12));
     // Every fill a waiting row can have under the pill: plain, washed and
     // hovered, open and hovered, picked and hovered.
@@ -928,11 +930,11 @@ mod tests {
             }
             check("selection_fg", term.selection_fg, &[term.selection_bg], 4.5);
             check("selection_bg", term.selection_bg, &[term.background], 1.5);
-            // The selected row still shows on the chrome.
-            assert!(
-                contrast(over(t.selected, t.bg_chrome), t.bg_chrome) > 1.1,
-                "{id}"
-            );
+            // The selected row still shows on the chrome, and in a light
+            // theme clearly, not as a faint grey pill.
+            let chosen = contrast(over(t.selected, t.bg_chrome), t.bg_chrome);
+            assert!(chosen > 1.1, "{id}");
+            assert!(t.dark || chosen > 1.2, "{id}: selected row {chosen:.2}");
             // A picked row's edge shows on the chrome, and on the open
             // row's fill when the open tab is picked too.
             let open = over(t.selected, t.bg_chrome);
