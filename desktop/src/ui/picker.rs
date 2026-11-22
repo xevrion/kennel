@@ -24,8 +24,8 @@ use kennel::text::age;
 
 use super::controls::{
     Kind, Named, Size, Tone, action_tooltip, badge, badge_button, button_sized, divider,
-    empty_state, grouped, lit, middle, on_lit, quiet_action, quoted, section_label, tooltip,
-    tooltip_delay,
+    empty_state, grouped, lit, middle, on_lit, quiet_action, quiet_tag, quoted, section_label,
+    tooltip, tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::marks::{self, SessionTag, Shape};
@@ -1579,13 +1579,18 @@ impl Row<'_> {
             true => tag.render_lit(t),
             false => tag.render(t),
         });
+        // On the lit row the warning's amber would sit on the accent, which
+        // is amber or orange in several themes, so it goes quiet there.
         let unknown = self.unknown.then(|| {
-            badge("Unknown", Tone::Warn, t)
-                .id("unknown")
-                .tooltip(tooltip(
-                    "kennel can't fully read this session, so it may have edited the file",
-                    None,
-                ))
+            match self.selected {
+                true => quiet_tag("Unknown", true, t),
+                false => badge("Unknown", Tone::Warn, t),
+            }
+            .id("unknown")
+            .tooltip(tooltip(
+                "kennel can't fully read this session, so it may have edited the file",
+                None,
+            ))
         });
         let marks = word_marks(&self.label, self.words);
         let title = div()
@@ -1645,15 +1650,9 @@ impl Row<'_> {
                     .text_color(on(t.text_muted))
                     .child(self.age),
             );
-        // The words around the match, under the title; the match itself in
-        // the text color on a soft highlight.
+        // The words around the match, under the title, and the match itself.
         let snippet = self.hit.map(|hit| {
-            let found = HighlightStyle {
-                color: Some(t.text_primary),
-                font_weight: Some(FontWeight::SEMIBOLD),
-                background_color: Some(t.warn_soft),
-                ..Default::default()
-            };
+            let found = found_style(self.selected, t);
             div()
                 .w_full()
                 .pl(px(MARK + MARK_GAP))
@@ -1681,8 +1680,18 @@ impl Row<'_> {
     }
 }
 
-// A row's path, cut in the middle so both its root and its last folder
-// show: nothing when the rows all share one, or for the home folder alone.
+// The word search inside found, in a snippet: the text color on a soft
+// highlight, or on the lit row accent_fg in bold alone, since text_primary
+// on warn_soft over the accent can't be read in most themes.
+pub(crate) fn found_style(lit: bool, t: &Tokens) -> HighlightStyle {
+    HighlightStyle {
+        color: Some(on_lit(lit, t.text_primary, t)),
+        font_weight: Some(FontWeight::SEMIBOLD),
+        background_color: (!lit).then_some(t.warn_soft),
+        ..Default::default()
+    }
+}
+
 /// The chars the path column needs: none when the paths don't tell the
 /// rows apart, and "~", which shows as nothing, never counts.
 fn path_column(paths: &[String], varied: bool, chars: usize) -> usize {
@@ -1697,6 +1706,8 @@ fn path_column(paths: &[String], varied: bool, chars: usize) -> usize {
     }
 }
 
+// A row's path, cut in the middle so both its root and its last folder
+// show: nothing when the rows all share one, or for the home folder alone.
 fn quiet_path(path: &str, varied: bool, chars: usize) -> String {
     match varied && path != "~" {
         true => middle(path, chars),
