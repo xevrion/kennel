@@ -2020,11 +2020,11 @@ impl Workspace {
                                 .into_any_element()
                         };
                         blocks.push(header);
-                        for (r, chunk) in cards.chunks(columns).enumerate() {
+                        for chunk in cards.chunks(columns) {
                             for p in chunk {
                                 card_rows.push((p.id, blocks.len()));
                             }
-                            let row = self.card_row(chunk, columns, r == 0, gallery_focused, t, cx);
+                            let row = self.card_row(chunk, columns, gallery_focused, t, cx);
                             blocks.push(row.into_any_element());
                         }
                         first = false;
@@ -3200,7 +3200,6 @@ impl Workspace {
         &self,
         cards: &[&'static Palette],
         columns: usize,
-        first: bool,
         gallery_focused: bool,
         t: &Tokens,
         cx: &mut Context<Workspace>,
@@ -3216,9 +3215,10 @@ impl Workspace {
             // Room for the rings, which sit up to 8 px outside the cards,
             // inside the row: a row scrolled into sight shows its rings
             // whole. The margins take the room back, so the cards still line
-            // up with the rows above and sit 12 apart.
+            // up with the rows above and sit 12 apart. No negative margin
+            // above a row: one collapsed the row's height in the layout, so
+            // every row after the first was drawn over the heading below.
             .mx(px(-S8))
-            .when(!first, |el| el.mt(px(-S4)))
             .p(px(S8))
             .children(cards.iter().map(|&p| {
                 let id = p.id;

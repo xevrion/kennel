@@ -10,6 +10,8 @@ The first release. Everything below is new.
 
 ### Added
 
+- Settings' theme galleries show every row of cards; the rows after the first no longer
+  collapse under the heading below them.
 - Tooltips wait before they show again: one only opens at once when another closed a moment
   ago, as moving along a toolbar does, instead of every tooltip opening on the first hover.
 - Clicking a folder quickly to open and close it folds and unfolds it each time instead of
