@@ -33,6 +33,11 @@ The first release. Everything below is new.
   while the list holds more than one agent's sessions, rows are 40 px with 13 px figures, and
   the selected session's actions are "Open", "Fork" and "Continue in…" as buttons, with
   "Copy" answer, id and path as one group under them.
+- The usage popover is calmer and larger: each account's block leads with its name, then a
+  6 px bar for each limit with its percentage beside its name and when it resets under it.
+  How old the figures are is said once, at the popover's foot, instead of under every
+  account. Opened from the meter at the sidebar's foot it rises from just above the meter,
+  and the meter's names and figures are 13 px, its figures bright.
 - Dialogs, sheets and palettes dim the window behind them more deeply, so the terminal's text
   sits back under them in every theme. Menus, popovers and toasts take the same firm edge as
   dialogs and a deeper shadow.

@@ -258,7 +258,7 @@ impl Workspace {
         let kind = Kind::of(open);
         let content = match kind {
             // Popovers: no scrim, no dialog frame.
-            Kind::Usage => return Some(self.render_usage(cx)),
+            Kind::Usage => return Some(self.render_usage(window, cx)),
             Kind::Menu => return Some(self.render_menu(window, cx)),
             _ => self.overlay_content(kind, window, cx),
         };
