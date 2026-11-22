@@ -222,11 +222,11 @@ impl Tokens {
             shadow(self.shadow.opacity(alpha), y, blur, spread)
         };
         let inset = |s: BoxShadow| BoxShadow { inset: true, ..s };
-        // A dialog or a palette takes the float border's stronger ring: over
-        // a black terminal no scrim or drop shows, and the ring alone has to
-        // say it is a layer.
+        // What floats (a dialog, a palette, a menu, a popover) takes the
+        // float border's stronger ring: over a black terminal no drop shows,
+        // and the ring alone has to say it is a layer.
         let edge = match level {
-            Elevation::Modal => shadow(self.border_float, 0., 0., 1.),
+            Elevation::Modal | Elevation::Popover => shadow(self.border_float, 0., 0., 1.),
             _ => shadow(self.edge, 0., 0., 1.),
         };
         if self.dark {
@@ -242,9 +242,9 @@ impl Tokens {
                 Elevation::Inset => vec![rim, inset(ink(-1., 0., 0., 0.25))],
                 Elevation::Popover => vec![
                     rim,
-                    ink(0., 0., 1., 0.18),
-                    ink(1., 3., 0., 0.16),
-                    ink(6., 18., -4., 0.26),
+                    ink(0., 0., 1., 0.36),
+                    ink(2., 6., 0., 0.24),
+                    ink(10., 28., -4., 0.40),
                 ],
                 Elevation::Modal => vec![
                     rim,
@@ -259,9 +259,9 @@ impl Tokens {
                 Elevation::Inset => vec![inset(edge), inset(ink(-1., 0., 0., 0.05))],
                 Elevation::Popover => vec![
                     edge,
-                    ink(2., 4., 0., 0.04),
-                    ink(8., 16., -4., 0.08),
-                    ink(16., 32., -8., 0.06),
+                    ink(2., 4., 0., 0.06),
+                    ink(8., 20., -4., 0.12),
+                    ink(18., 40., -8., 0.10),
                 ],
                 Elevation::Modal => vec![
                     edge,
@@ -708,12 +708,14 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         knob,
         track: text_primary.opacity(pick(0.06, 0.07)),
         edge: text_primary.opacity(pick(0.07, 0.08)),
-        // One dim under everything that floats over the window: the edge
-        // stacks lift a palette off it, so it needs no lighter one.
+        // One dim under everything modal that floats over the window,
+        // deep enough that the terminal's text behind a dialog or a palette
+        // reads as set back, even on a black theme where the dim can't
+        // darken the background itself, only what is drawn on it.
         bg_scrim: if dark {
-            black().opacity(0.40)
+            black().opacity(0.56)
         } else {
-            mix(fg, black(), 0.5).opacity(0.16)
+            mix(fg, black(), 0.5).opacity(0.26)
         },
         divider: a(0.08, 0.10),
         border_subtle: a(0.08, 0.10),
@@ -1019,7 +1021,7 @@ mod tests {
                 assert_eq!(edge.spread_radius, super::px(1.), "{id} {level:?}");
                 assert_eq!(edge.offset, super::point(super::px(0.), super::px(0.)));
                 let ring = match level {
-                    Elevation::Modal => t.border_float,
+                    Elevation::Modal | Elevation::Popover => t.border_float,
                     _ => t.edge,
                 };
                 assert!(edge.color == ring, "{id} {level:?}: not the edge color");
@@ -1057,9 +1059,9 @@ mod tests {
                 assert!(rgb_of(t.knob) == rgb_of(t.bg_pane), "{id}");
             }
             let (edge, track, scrim) = if t.dark {
-                (0.07, 0.06, 0.40)
+                (0.07, 0.06, 0.56)
             } else {
-                (0.08, 0.07, 0.16)
+                (0.08, 0.07, 0.26)
             };
             assert!((t.edge.a - edge).abs() < 1e-4, "{id}: edge {}", t.edge.a);
             assert!(
