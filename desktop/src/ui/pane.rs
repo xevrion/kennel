@@ -10,7 +10,7 @@ use kennel::text::fit;
 use super::cards::{CARD as CARD_W, WELCOME_HEIGHT, card_height, missing_program};
 use super::chrome::{across, moves_window};
 use super::controls::{
-    Kind, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, caption_button, icon, icon_button,
+    Kind, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, caption_button, icon, icon_button_bar,
     key_button, popover_surface, ringed, start, tooltip, tooltip_delay,
 };
 use super::marks::{self, Shape};
@@ -26,7 +26,7 @@ use super::style::{
 };
 use super::tab_row::{Renaming, account_tip};
 use super::tabs::{HeldKey, held_key, offers_start_now};
-use super::theme::{self, Tokens, UI_12};
+use super::theme::{self, Tokens, UI_AVG};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{CARD, WakeTab};
 use crate::app::{Run, Status, Tab};
@@ -398,7 +398,7 @@ impl Workspace {
             })
             .when(hidden, |el| {
                 el.child(
-                    icon_button(
+                    icon_button_bar(
                         "show-sidebar",
                         IconName::PanelLeftOpen.path(),
                         "Show sidebar",
@@ -573,7 +573,7 @@ impl Workspace {
     ) -> Div {
         let id = tab.id;
         let close = split.then(|| {
-            icon_button("pane-close", "icons/close.svg", "Close pane", t)
+            icon_button_bar("pane-close", "icons/close.svg", "Close pane", t)
                 .tooltip(action_tooltip(
                     "Close pane, the tab keeps running",
                     "close-pane",
@@ -584,7 +584,7 @@ impl Workspace {
                 )
         });
         let toggle = if tab.awake() {
-            icon_button("pane-sleep", "icons/moon.svg", "Sleep", t)
+            icon_button_bar("pane-sleep", "icons/moon.svg", "Sleep", t)
                 .tooltip(action_tooltip("Sleep", "sleep-tab"))
                 .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx)))
         } else {
@@ -593,11 +593,11 @@ impl Workspace {
                 Status::Failed(message) if missing_program(message).is_some() => "retry-tab",
                 _ => "wake-tab",
             };
-            icon_button("pane-wake", IconName::Play.path(), "Wake", t)
+            icon_button_bar("pane-wake", IconName::Play.path(), "Wake", t)
                 .tooltip(action_tooltip("Wake", key))
                 .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)))
         };
-        let more = icon_button("pane-more", IconName::Ellipsis.path(), "More", t)
+        let more = icon_button_bar("pane-more", IconName::Ellipsis.path(), "More", t)
             .tooltip(tooltip("More", None))
             .tooltip_show_delay(tooltip_delay())
             // On the press, as a native pull-down opens, so a drag to a line
@@ -619,7 +619,7 @@ impl Workspace {
                 let menu = this.more_menu(id, focused, e.position());
                 this.open_overlay(Overlay::Menu(menu), window, cx);
             }));
-        let editor = icon_button("pane-editor", assets::CODE, "Open in editor", t)
+        let editor = icon_button_bar("pane-editor", assets::CODE, "Open in editor", t)
             .tooltip(action_tooltip("Open in editor", "open-in-editor"))
             .tooltip_show_delay(tooltip_delay())
             .on_click(
@@ -857,7 +857,7 @@ fn tab_heading(
     let (note, note_width) = note.and_then(|n| n.fit(note_room)).unzip();
     let note_width = note_width.map_or(px(0.), |w| w + px(S8));
     let path_room = room - name_width - px(S8) - note_width - says_width - memory_width;
-    let path_chars = (path_room / px(UI_12)).floor().max(0.) as usize;
+    let path_chars = (path_room / px(UI_AVG)).floor().max(0.) as usize;
     let shown = start(&path, path_chars);
     let shortened = shown != path;
     let status = match says {
@@ -904,7 +904,7 @@ fn tab_heading(
     // The path keeps its width while it says "copied", so nothing after it
     // moves; the words sit over it. Only `~` is narrower than the check,
     // and grows by a few px to fit it.
-    let word = px(text_width(&shown, UI_12)) >= px(COPIED_W);
+    let word = px(text_width(&shown, UI_AVG)) >= px(COPIED_W);
     let hover = t.hover;
     let copy = ringed(div().id("pane-path"), Role::Button, "Copy path", t)
         .relative()
@@ -1060,7 +1060,7 @@ pub(super) fn window_buttons_width(count: usize) -> f32 {
 // name counted at its drawn width (text_width), so the path beside it is
 // not pushed out, and never past NAME_MAX.
 fn name_width(name: &str) -> f32 {
-    text_width(name, UI_12).min(NAME_MAX)
+    text_width(name, UI_AVG).min(NAME_MAX)
 }
 
 // The header's account chip, in design px: the name `fit` cut it to, in
@@ -1071,7 +1071,7 @@ fn account_width(name: &str) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{NAME_MAX, UI_12, account_width, name_width};
+    use super::{NAME_MAX, UI_AVG, account_width, name_width};
 
     #[test]
     fn a_cjk_account_takes_the_room_it_is_drawn_in() {
@@ -1082,10 +1082,10 @@ mod tests {
 
     #[test]
     fn a_cjk_tab_name_takes_the_room_it_is_drawn_in() {
-        assert_eq!(name_width("api"), 3. * UI_12);
+        assert_eq!(name_width("api"), 3. * UI_AVG);
         // Six wide characters draw as wide as twelve Latin ones.
         assert_eq!(name_width("日本語のタブ"), name_width("abcdefghijkl"));
-        assert_eq!(name_width("ship 🚀"), 7. * UI_12);
+        assert_eq!(name_width("ship 🚀"), 7. * UI_AVG);
         assert_eq!(name_width(&"名".repeat(100)), NAME_MAX);
     }
 }

@@ -33,7 +33,7 @@ use super::style::{
     S8, S12, S16, Type, TypeExt, W_EMPTY_LINE, W_SHEET,
 };
 use super::switcher::{fuzzy, fuzzy_marks};
-use super::theme::{self, MONO_12, Tokens};
+use super::theme::{self, MONO_AVG, Tokens};
 use super::toasts::{Act, Note};
 use super::who_commits::Commits;
 use super::workspace::{Overlay, Workspace};
@@ -1175,7 +1175,7 @@ impl Workspace {
                 .as_ref()
                 .map_or(px(0.), |s| px(text_width(s, 6.5) + S8));
         let path = tilde(&look.file, home);
-        let chars = (room / px(MONO_12)).floor().max(0.) as usize;
+        let chars = (room / px(MONO_AVG)).floor().max(0.) as usize;
         let place = place_shown(&path, look.line, chars);
         let full = place_shown(&path, look.line, usize::MAX);
         let shortened = place != full;
@@ -1288,7 +1288,7 @@ impl Workspace {
             return Vec::new();
         };
         let now = SystemTime::now();
-        let code_chars = (f32::from(list_width - px(GUTTER + 3. * S12)) / f32::from(px(MONO_12)))
+        let code_chars = (f32::from(list_width - px(GUTTER + 3. * S12)) / f32::from(px(MONO_AVG)))
             .floor()
             .max(8.) as usize;
         range

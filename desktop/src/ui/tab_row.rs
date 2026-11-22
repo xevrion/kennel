@@ -29,7 +29,7 @@ use super::style::{
     ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, Type, TypeExt, small_width, stroke,
     text_width,
 };
-use super::theme::{self, Elevation, MONO_12, Tokens, UI_12};
+use super::theme::{self, Elevation, MONO_AVG, Tokens, UI_AVG};
 use super::watch::{WATCH_MARK, watch_mark};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
@@ -411,7 +411,7 @@ impl Workspace {
         // The marks on the second line are the path's mono; the memory
         // figure and the timer are figures in the sans (Caption), centered
         // on the path's line.
-        let room_of = |m: &String| px(MONO_12) * m.chars().count() as f32 + px(S8);
+        let room_of = |m: &String| px(MONO_AVG) * m.chars().count() as f32 + px(S8);
         let memory_room = memory.as_ref().map_or(px(0.), |m| px(small_width(m) + S8));
         // A port its dev server listens on (ports.rs) comes first, since it
         // says what the tab is, like the path.
@@ -469,7 +469,7 @@ impl Workspace {
             let label = count.label()?;
             let free = row_room - memory_room - timer_room - room_of(&label);
             let fits =
-                two_lines && (free / px(MONO_12)).floor() >= (MIN_PATH + BRANCH_EXTRA) as f32;
+                two_lines && (free / px(MONO_AVG)).floor() >= (MIN_PATH + BRANCH_EXTRA) as f32;
             if !fits && !count.dirty() {
                 return None;
             }
@@ -493,7 +493,7 @@ impl Workspace {
         });
         let (changes, changes_room) = changes.map_or((None, px(0.)), |(m, r)| (Some(m), r));
         let line_chars =
-            ((row_room - memory_room - timer_room - changes_room) / px(MONO_12)).floor() as usize;
+            ((row_room - memory_room - timer_room - changes_room) / px(MONO_AVG)).floor() as usize;
         // A tab on another account than kennel's own says which first, so
         // two tabs in one project on two accounts read apart. It goes on a
         // sidebar too narrow to leave the branch or path some room.
@@ -912,7 +912,7 @@ impl Workspace {
             summary.is_some(),
             race.as_deref(),
         );
-        let clipped = !lifted && !highlight && name_clipped(&folder.name, UI_12, px(room));
+        let clipped = !lifted && !highlight && name_clipped(&folder.name, UI_AVG, px(room));
         let name = match self.renaming(&Renaming::Folder(id.clone())) {
             Some(input) => rename_input(input, Type::Small, weight, &t),
             None => div()
@@ -1083,7 +1083,7 @@ fn folder_name_room(
 ) -> f32 {
     let badge = small_width(count) + 2. * S6;
     let summary = if summary { marks::GLYPH + S8 } else { 0. };
-    let race = race.map_or(0., |tally| text_width(tally, UI_12) + S8);
+    let race = race.map_or(0., |tally| text_width(tally, UI_AVG) + S8);
     sidebar
         - LIST_LEFT
         - LIST_RIGHT
@@ -1099,7 +1099,7 @@ fn folder_name_room(
 fn name_label(tab: &Tab, color: Hsla, room: Pixels, marked: bool) -> AnyElement {
     let weight = name_weight(tab);
     let name = tab.name();
-    let clipped = name_clipped(&name, UI_12, room);
+    let clipped = name_clipped(&name, UI_AVG, room);
     div()
         .id(("row-name", tab.id))
         // A pinned or watched tab's marks follow the name and take the rest.
@@ -1148,7 +1148,7 @@ pub(super) fn rename_input(
 
 #[cfg(test)]
 mod tests {
-    use super::{ACCOUNT_CHARS, UI_12, folder_name_room, name_clipped, split_line};
+    use super::{ACCOUNT_CHARS, UI_AVG, folder_name_room, name_clipped, split_line};
 
     // A nested folder in a narrow sidebar, with a race's tally, leaves its
     // name little room: two long names that differ only at the end offer
@@ -1159,8 +1159,8 @@ mod tests {
         let narrow = folder_name_room(200., 12., "12", true, Some("2 of 3 done"));
         assert!(narrow < wide);
         let name = "client-acme-backend-v2";
-        assert!(!name_clipped(name, UI_12, px(wide)));
-        assert!(name_clipped(name, UI_12, px(narrow)));
+        assert!(!name_clipped(name, UI_AVG, px(wide)));
+        assert!(name_clipped(name, UI_AVG, px(narrow)));
     }
     use crate::ui::style::px;
     use kennel::text::{columns, fit};
@@ -1183,11 +1183,11 @@ mod tests {
     #[test]
     fn a_cjk_or_emoji_name_cut_short_offers_its_full_name() {
         let room = px(100.);
-        assert!(!name_clipped("api-refactors", UI_12, room));
-        assert!(name_clipped("api-refactors-two", UI_12, room));
-        assert!(name_clipped("日本語のタブ名前", UI_12, room));
-        assert!(!name_clipped("日本語のタブ", UI_12, room));
-        assert!(name_clipped("🚀🚀🚀🚀🚀🚀🚀🚀", UI_12, room));
+        assert!(!name_clipped("api-refactors", UI_AVG, room));
+        assert!(name_clipped("api-refactors-two", UI_AVG, room));
+        assert!(name_clipped("日本語のタブ名前", UI_AVG, room));
+        assert!(!name_clipped("日本語のタブ", UI_AVG, room));
+        assert!(name_clipped("🚀🚀🚀🚀🚀🚀🚀🚀", UI_AVG, room));
     }
 
     #[test]

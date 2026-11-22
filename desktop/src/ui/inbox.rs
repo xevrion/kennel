@@ -13,7 +13,7 @@ use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty, palette_foo
 use super::sidebar::DEFAULT_WIDTH;
 use super::style::px;
 use super::style::{H_ICON_BUTTON, H_LIST_ROW, H_SECTION, INSET_X, R_SM, S2, S4, S8};
-use super::style::{ICON_SM, S6, Type, TypeExt, small_width};
+use super::style::{ICON_LG, ICON_SM, S6, Type, TypeExt, small_width};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{MarkAllRead, ShowInbox};
@@ -481,7 +481,7 @@ impl Workspace {
                     .text_color(t.accent_text)
                     .group_hover("sidebar-inbox", move |s| s.bg(hover))
                     .child(
-                        icon(INBOX_ICON, ICON_SM, t.accent_text)
+                        icon(INBOX_ICON, ICON_LG, t.accent_text)
                             .group_hover("sidebar-inbox", move |s| s.text_color(lit)),
                     )
                     .child(div().typ(Type::Caption).child(count)),
@@ -502,12 +502,12 @@ pub(super) fn inbox_button_width(unread: usize, sidebar_width: f32) -> f32 {
     if unread == 0 || sidebar_width < COUNT_FROM {
         return H_ICON_BUTTON + S4;
     }
-    2. * S2 + COUNT_INSET + ICON_SM + S4 + small_width(&unread_label(unread)) + S8
+    2. * S2 + COUNT_INSET + ICON_LG + S4 + small_width(&unread_label(unread)) + S8
 }
 
 // The icon's inset from the left of the face with a count, the same as in
 // the round button without one, so the icon stays put when an item arrives.
-const COUNT_INSET: f32 = (H_ICON_BUTTON - ICON_SM) / 2.;
+const COUNT_INSET: f32 = (H_ICON_BUTTON - ICON_LG) / 2.;
 
 // The inbox with nothing in it: what will be, and the key that goes to the
 // tab that needs you.
@@ -579,11 +579,11 @@ mod tests {
 
     #[test]
     fn the_inbox_button_is_wider_only_while_it_shows_a_number() {
-        assert_eq!(inbox_button_width(0, COUNT_FROM), 28.);
-        assert_eq!(inbox_button_width(5, COUNT_FROM - 1.), 28.);
-        // 2 + 6 + 12 + 4 + the figures (7.2 each, 99+ past 99) + 8 + 2.
-        assert!((inbox_button_width(5, COUNT_FROM) - 41.2).abs() < 0.01);
-        assert!((inbox_button_width(140, COUNT_FROM) - 55.6).abs() < 0.01);
+        assert_eq!(inbox_button_width(0, COUNT_FROM), 32.);
+        assert_eq!(inbox_button_width(5, COUNT_FROM - 1.), 32.);
+        // 2 + 5 + 18 + 4 + the figures (7.9 each, 99+ past 99) + 8 + 2.
+        assert!((inbox_button_width(5, COUNT_FROM) - 46.9).abs() < 0.01);
+        assert!((inbox_button_width(140, COUNT_FROM) - 62.7).abs() < 0.01);
     }
 
     fn event(serial: u64) -> Event {

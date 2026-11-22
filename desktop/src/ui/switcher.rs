@@ -21,7 +21,7 @@ use super::overlay::{
 use super::sidebar::Row;
 use super::style::px;
 use super::style::{H_LIST_ROW, INSET_X, R_SM, S6, S8, S12, Type, TypeExt};
-use super::theme::{self, MONO_12, Tokens};
+use super::theme::{self, MONO_AVG, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::keys;
 
@@ -378,7 +378,7 @@ impl Workspace {
         };
         let row_width = switcher_width(window) - px(2. * (LIST_PAD + INSET_X));
         let path_width = row_width * PATH_SHARE;
-        let path_chars = (path_width / px(MONO_12)).floor().max(6.) as usize;
+        let path_chars = (path_width / px(MONO_AVG)).floor().max(6.) as usize;
         let query = switcher.query.read(cx).value().to_lowercase();
         let words: Vec<&str> = query.split_whitespace().collect();
         range

@@ -36,7 +36,7 @@ use super::style::px;
 use super::style::{
     BUSY_DELAY, H_BADGE, H_CTRL_SM, H_HIT_ROW, H_LIST_ROW, INSET_X, R_SM, S2, S4, S8, Type, TypeExt,
 };
-use super::theme::{self, MONO_12, Tokens};
+use super::theme::{self, MONO_AVG, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{CopyAnswer, CopySessionId, CopyTranscriptPath, ForkSession, HandOffSession};
 use crate::app::{Kennel, Status, Tab};
@@ -1329,7 +1329,7 @@ impl Workspace {
         // list's, in mono chars.
         let row_width = picker_width(window) - px(2. * (LIST_PAD + INSET_X));
         let path_width = row_width * PATH_SHARE;
-        let path_chars = (path_width / px(MONO_12)).floor().max(6.) as usize;
+        let path_chars = (path_width / px(MONO_AVG)).floor().max(6.) as usize;
         // Searching titles, the words typed show in bold where they matched.
         let words: Vec<String> = match picker.inside {
             true => Vec::new(),
@@ -1355,7 +1355,7 @@ impl Workspace {
             .map(|path| path.chars().count().min(path_chars))
             .max()
             .unwrap_or(0);
-        let path_width = path_width.min(px((MONO_12 * longest as f32).ceil()));
+        let path_width = path_width.min(px((MONO_AVG * longest as f32).ceil()));
         // Every row of a list stands as tall, headings too.
         let height = if picker.inside { HIT_ROW } else { ROW };
         range

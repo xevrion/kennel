@@ -30,8 +30,8 @@ pub const FIND_CONTEXT: &str = "Find";
 
 // The query field's width, its two toggles in it, and the counter's:
 // "1,000 of 1,000+" in mono.
-const FIELD: f32 = 264.;
-const COUNTER: f32 = 120.;
+const FIELD: f32 = 280.;
+const COUNTER: f32 = 136.;
 
 // The shake when enter finds nothing, in seconds: how long it lasts, how
 // fast it dies down and one full swing, and how far it swings at most.
@@ -836,7 +836,7 @@ mod tests {
         assert_eq!(FIND_LIMIT, 1_000);
         assert_eq!(count(Some(FIND_LIMIT - 1), FIND_LIMIT), "1 of 1,000+");
         assert_eq!(count(Some(0), FIND_LIMIT), "1,000 of 1,000+");
-        // The longest count fits the counter's width, in the 11 px caption.
+        // The longest count fits the counter's width, in the 12 px caption.
         assert!(small_width(&count(Some(0), FIND_LIMIT)) + 8. <= super::COUNTER);
         // And so does what it says when the query can't be searched for.
         for regex in [false, true] {

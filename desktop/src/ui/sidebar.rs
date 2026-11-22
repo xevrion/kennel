@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    action_tooltip, ghost_sm, icon, icon_button, icon_button_tinted, last_key_tooltip, ringed,
+    action_tooltip, ghost_sm, icon, icon_button_bar, icon_button_tinted, last_key_tooltip, ringed,
     tooltip_delay,
 };
 use super::elsewhere;
@@ -18,11 +18,11 @@ use super::motion::{self, CLOSE, Enter, OPEN};
 use super::pane::{window_buttons, window_buttons_width};
 use super::style::px;
 use super::style::{
-    H_FOLDER_ROW, H_INPUT, H_PANE_HEADER, H_TAB_ROW, H_TAB_ROW_ONE, ICON, ICON_SM, ISLAND_GAP,
-    R_SM, S2, S4, S6, S8, S10, S12, Type, TypeExt, design, hairline,
+    H_FOLDER_ROW, H_ICON_BUTTON, H_INPUT, H_PANE_HEADER, H_TAB_ROW, H_TAB_ROW_ONE, ICON, ICON_SM,
+    ISLAND_GAP, R_SM, S2, S4, S6, S8, S10, S12, Type, TypeExt, design, hairline,
 };
 use super::tab_row::{Renaming, status_slot};
-use super::theme::{self, Elevation, Tokens, UI_12};
+use super::theme::{self, Elevation, Tokens, UI_AVG};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{LIST, Quit};
 use crate::app::{AccountChange, Confirm, Tab};
@@ -31,9 +31,9 @@ use kennel::folders::{self, FolderAt, Group, Slot, Top};
 
 // The sidebar's widths, like every size here, are design pixels: px() puts
 // them on screen at the interface size.
-pub const DEFAULT_WIDTH: f32 = 264.;
-const MIN_WIDTH: f32 = 200.;
-const MAX_WIDTH: f32 = 420.;
+pub const DEFAULT_WIDTH: f32 = 300.;
+const MIN_WIDTH: f32 = 220.;
+const MAX_WIDTH: f32 = 440.;
 pub const FOLDER_ROW: f32 = H_FOLDER_ROW;
 pub const ROW_GAP: f32 = S2;
 // Added to the gap where a new group starts, which indent alone does not
@@ -58,24 +58,24 @@ pub const ROW_X: f32 = S12;
 const EDGE_X: f32 = S8 + ROW_X;
 // The drop line's thickness.
 pub const LINE: f32 = 2.;
-const CUE: f32 = 24.;
+const CUE: f32 = 28.;
 // The "3 asleep" line under the list while sleeping tabs are hidden.
-const ASLEEP: f32 = 24.;
+const ASLEEP: f32 = 28.;
 // The footer's one row: the jump field and three icon buttons (four without
-// a tray), 8 px padding. Toasts sit just above it.
-pub const FOOTER: f32 = 44.;
+// a tray), 32 px hit areas with 8 px padding. Toasts sit just above it.
+pub const FOOTER: f32 = 48.;
 // The jump field says "jump to a tab" from this width on and just "jump"
 // under it, so its words never get cut; its key is in its tooltip, as
 // every button's is. The quit button takes QUIT_ROOM from it.
-const JUMP_WORDS_FROM: f32 = 230.;
+const JUMP_WORDS_FROM: f32 = 260.;
 // The quit button's hit area, which the footer adds without a tray.
-const QUIT_ROOM: f32 = 28.;
+const QUIT_ROOM: f32 = HEADER_BUTTON;
 // About how wide "kennel" is in the header's type. Window buttons kennel
 // draws at the header's start, or the Mac's traffic lights, take its place.
-const WORDMARK: f32 = 42.;
+const WORDMARK: f32 = 50.;
 // An icon button's hit area, what the header gives up first when what sits
 // at its start leaves it no room.
-const HEADER_BUTTON: f32 = 28.;
+const HEADER_BUTTON: f32 = H_ICON_BUTTON + 2. * S2;
 // How far the room for the Mac's lights shrinks when the header runs out of
 // room: to the end of the third light and a little clear space after it.
 const LIGHTS_SHRINK: f32 = 0.85;
@@ -124,12 +124,12 @@ fn count_room(digits: usize) -> f32 {
     if digits == 0 {
         return 0.;
     }
-    S2 + 2. * S6 + theme::FIGURE_11 * digits as f32
+    S2 + 2. * S6 + theme::FIGURE_LABEL * digits as f32
 }
 
 // "awake" or "selected" after the count's digits.
 fn word_room(word: &str) -> f32 {
-    S4 + UI_12 * word.len() as f32
+    S4 + UI_AVG * word.len() as f32
 }
 
 // When everything doesn't fit, the word goes first, then the new folder
@@ -1553,7 +1553,7 @@ impl Workspace {
             );
         // The mouse's way to every session: the library, where a click
         // shows what one did before it opens.
-        let sessions = icon_button("footer-sessions", assets::HISTORY, "Your sessions", t)
+        let sessions = icon_button_bar("footer-sessions", assets::HISTORY, "Your sessions", t)
             .tooltip(action_tooltip("Your sessions", "library"))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
@@ -1561,7 +1561,7 @@ impl Workspace {
                     this.open_library(&crate::actions::OpenLibrary, window, cx);
                 }
             }));
-        let settings = icon_button("footer-settings", IconName::Settings.path(), "Settings", t)
+        let settings = icon_button_bar("footer-settings", IconName::Settings.path(), "Settings", t)
             .tooltip(action_tooltip("Settings", "settings"))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
@@ -1569,7 +1569,7 @@ impl Workspace {
                     this.open_settings(window, cx);
                 }
             }));
-        let keys = icon_button("footer-keys", assets::KEYBOARD, "All keys", t)
+        let keys = icon_button_bar("footer-keys", assets::KEYBOARD, "All keys", t)
             .tooltip(action_tooltip("All keys", "help"))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
@@ -1689,7 +1689,7 @@ fn drag_area(id: &'static str, cx: &mut Context<Workspace>) -> Stateful<Div> {
 }
 
 fn quit_button(t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
-    icon_button("footer-quit", assets::POWER, "Quit kennel", t)
+    icon_button_bar("footer-quit", assets::POWER, "Quit kennel", t)
         .tooltip(last_key_tooltip("Quit kennel", "quit"))
         .tooltip_show_delay(tooltip_delay())
         .on_click(cx.listener(|this, _, window, cx| this.quit(&Quit, window, cx)))
@@ -1741,8 +1741,8 @@ mod tests {
     // gaps add up to 12 px between groups.
     #[test]
     fn rows_are_one_line_unless_asked_for_two() {
-        assert_eq!(super::row_height(false), 32.);
-        assert_eq!(super::row_height(true), 48.);
+        assert_eq!(super::row_height(false), 36.);
+        assert_eq!(super::row_height(true), 52.);
         assert_eq!(super::ROW_GAP + super::GROUP_GAP, 12.);
     }
 
@@ -1796,15 +1796,15 @@ mod tests {
     #[test]
     fn the_room_at_the_start_is_what_sits_there() {
         // 20 px in, then "kennel".
-        assert_eq!(start_room(0., 0), 62.);
+        assert_eq!(start_room(0., 0), 70.);
         // 6 px in, the buttons 2 px apart, 8 px after them.
-        assert_eq!(start_room(0., 1), 42.);
-        assert_eq!(start_room(0., 2), 72.);
-        assert_eq!(start_room(0., 3), 102.);
+        assert_eq!(start_room(0., 1), 46.);
+        assert_eq!(start_room(0., 2), 80.);
+        assert_eq!(start_room(0., 3), 114.);
         assert_eq!(lights(100), 68.);
         assert_eq!(start_room(lights(100), 0), 68.);
         assert_eq!(count_room(0), 0.);
-        assert!((count_room(2) - 28.4).abs() < 0.01);
+        assert!((count_room(2) - 29.8).abs() < 0.01);
     }
 
     #[test]
@@ -1844,34 +1844,35 @@ mod tests {
 
     #[test]
     fn on_a_mac_the_lights_make_the_new_folder_button_go_first() {
-        let two = room(start_room(lights(100), 0), Some((12, "awake")), 28.);
-        // 68 + 28.4 + four buttons + 6.
-        assert!(!header_fit(214., two).new_folder);
-        assert!(header_fit(215., two).new_folder);
+        let two = room(start_room(lights(100), 0), Some((12, "awake")), 32.);
+        // 68 + 29.8 + four buttons + 6.
+        assert!(!header_fit(231., two).new_folder);
+        assert!(header_fit(232., two).new_folder);
         assert!(header_fit(MIN_WIDTH, two).count);
-        let one = room(start_room(lights(100), 0), Some((3, "awake")), 28.);
-        assert!(!header_fit(207., one).new_folder);
-        assert!(header_fit(208., one).new_folder);
-        // At 80% the lights take 85 design px, and the count goes too.
-        let small = room(start_room(lights(80), 0), Some((12, "awake")), 28.);
-        assert!(!header_fit(MIN_WIDTH, small).count);
+        let one = room(start_room(lights(100), 0), Some((3, "awake")), 32.);
+        assert!(!header_fit(223., one).new_folder);
+        assert!(header_fit(224., one).new_folder);
+        // At 80% the lights take 85 design px, and the count goes under 217 px.
+        let small = room(start_room(lights(80), 0), Some((12, "awake")), 32.);
+        assert!(!header_fit(216., small).count);
+        assert!(header_fit(217., small).count);
         assert!(header_fit(DEFAULT_WIDTH, small).new_folder);
     }
 
     #[test]
     fn three_window_buttons_at_the_start_give_up_the_word_then_a_button_then_the_count() {
-        let three = room(start_room(0., 3), Some((12, "awake")), 28.);
-        assert!(header_fit(285., three).word);
-        assert!(!header_fit(284., three).word);
-        assert!(header_fit(249., three).new_folder);
-        assert!(!header_fit(248., three).new_folder);
-        assert!(header_fit(221., three).count);
-        assert!(!header_fit(220., three).count);
+        let three = room(start_room(0., 3), Some((12, "awake")), 32.);
+        assert!(header_fit(320., three).word);
+        assert!(!header_fit(319., three).word);
+        assert!(header_fit(278., three).new_folder);
+        assert!(!header_fit(277., three).new_folder);
+        assert!(header_fit(246., three).count);
+        assert!(!header_fit(245., three).count);
     }
 
     #[test]
     fn with_the_wordmark_the_default_width_shows_everything() {
-        let wordmark = room(start_room(0., 0), Some((12, "awake")), 28.);
+        let wordmark = room(start_room(0., 0), Some((12, "awake")), 32.);
         assert_eq!(
             header_fit(DEFAULT_WIDTH, wordmark),
             HeaderFit {
@@ -1880,7 +1881,7 @@ mod tests {
                 new_folder: true
             }
         );
-        // 62 + 28.4 + four buttons + 6 is more than the narrowest sidebar.
+        // 70 + 29.8 + four buttons + 6 is more than the narrowest sidebar.
         assert_eq!(
             header_fit(MIN_WIDTH, wordmark),
             HeaderFit {
@@ -1889,7 +1890,7 @@ mod tests {
                 new_folder: false
             }
         );
-        let none = room(start_room(0., 0), None, 28.);
+        let none = room(start_room(0., 0), None, 32.);
         assert!(header_fit(MIN_WIDTH, none).new_folder);
     }
 }
