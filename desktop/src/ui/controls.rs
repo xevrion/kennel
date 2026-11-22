@@ -283,7 +283,7 @@ pub fn input_frame(t: &Tokens, focused: bool) -> Div {
         .gap(px(S6))
         .h(px(H_INPUT))
         .px(px(S12))
-        .rounded_full()
+        .rounded(px(R_SM))
         .bg(t.field)
         .border_1()
         .border_color(transparent_black())
@@ -732,7 +732,7 @@ fn button_in(
         .gap(px(step.gap))
         .h(px(step.height))
         .px(px(step.pad))
-        .rounded_full()
+        .rounded(px(R_SM))
         .typ(step.text)
         .text_color(face.text)
         .when_some(face.fill, |el, fill| el.bg(fill))
@@ -1020,7 +1020,7 @@ pub fn quiet_tag(text: impl Into<SharedString>, lit: bool, t: &Tokens) -> Div {
 }
 
 // The keyboard focus ring drawn over an element with corners of `radius`
-// (R_PILL round a button): 2 px hugging its edge, with no gap, as ring()
+// (R_SM round a button): 2 px hugging its edge, with no gap, as ring()
 // draws it round an unfilled face. Round a filled button, button_ring.
 pub fn focus_ring(radius: f32, t: &Tokens) -> Div {
     focus_ring_at(radius, S2, t.focus_ring)
@@ -1050,15 +1050,15 @@ pub fn button_ring(kind: Kind, focused: bool, t: &Tokens) -> Div {
     let solid = kind == Kind::Danger && focused;
     let face = face(kind, solid, t);
     if !ring_needs_line(kind, focused) {
-        return focus_ring(R_PILL, t);
+        return focus_ring(R_SM, t);
     }
     // An absolute child sits inside its parent's border, so the line hugs
     // the face and the ring sits 1 px out from it, as ring()'s shadows do.
-    focus_ring_at(R_PILL, S2 + 1., t.focus_ring).child(
+    focus_ring_at(R_SM, S2 + 1., t.focus_ring).child(
         div()
             .absolute()
             .inset_0()
-            .rounded_full()
+            .rounded(px(R_SM))
             .border_1()
             .border_color(face.text),
     )
@@ -1215,7 +1215,7 @@ fn icon_button_face(
     keyable(div().id(id), Role::Button, label.to_string(), move |s| {
         s.shadow(shadow)
     })
-    .rounded_full()
+    .rounded(px(R_SM))
     .group(ICON_BUTTON)
     .flex()
     .flex_none()
@@ -1233,7 +1233,7 @@ fn icon_button_face(
             .items_center()
             .justify_center()
             .size(px(face))
-            .rounded_full()
+            .rounded(px(R_SM))
             .group_hover(ICON_BUTTON, move |s| s.bg(hover))
             .child(icon(path, glyph, rest).group_hover(ICON_BUTTON, move |s| s.text_color(lit))),
     )
@@ -1259,7 +1259,7 @@ pub fn field_toggle(
         .items_center()
         .justify_center()
         .size(px(H_FIELD_TOGGLE))
-        .rounded_full()
+        .rounded(px(R_SM))
         .typ(Type::MonoSmall)
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .when(on, |el| el.bg(t.accent_soft).text_color(t.accent_text))
@@ -1285,7 +1285,7 @@ pub fn caption_button(
     let shadow = ring_inside(t);
     keyable(div().id(id), Role::Button, label, move |s| s.shadow(shadow))
         .group(ICON_BUTTON)
-        .rounded_full()
+        .rounded(px(R_SM))
         .flex()
         .flex_none()
         .items_center()
@@ -1300,7 +1300,7 @@ pub fn caption_button(
                 .items_center()
                 .justify_center()
                 .size(px(H_ICON_BUTTON))
-                .rounded_full()
+                .rounded(px(R_SM))
                 .bg(rest)
                 .group_hover(ICON_BUTTON, move |s| s.bg(hover))
                 .child(
@@ -1621,7 +1621,7 @@ pub struct Slide {
 // dialog's run choice sits in: the track plane, 2 px round what it holds,
 // a pill unless the caller gives it corners (a grid of choices).
 pub fn track_well(well: Div, t: &Tokens) -> Div {
-    well.p(px(S2)).rounded_full().bg(t.track)
+    well.p(px(S2)).rounded(px(R_SEGMENT)).bg(t.track)
 }
 
 // The segmented control: its segments side by side, wrapping onto more rows
@@ -1712,15 +1712,12 @@ fn slid_in(
 // The chosen segment's knob, lifted out of the track: the knob plane with
 // its edge and the shade along its foot. A pill in a pill well, a segment's
 // corners in a grid.
-fn knob<E: Styled>(pill: bool, t: &Tokens) -> impl Fn(E) -> E {
+fn knob<E: Styled>(_pill: bool, t: &Tokens) -> impl Fn(E) -> E {
     let (fill, shadow) = (t.knob, t.shadow(Elevation::Inset));
     move |el| {
-        let el = el.bg(fill).shadow(shadow.clone());
-        if pill {
-            el.rounded_full()
-        } else {
-            el.rounded(px(R_SM))
-        }
+        // Inside a well with S2 of padding, so its corner is the well's
+        // R_SEGMENT less that, the same R_SM a grid's cell has.
+        el.bg(fill).shadow(shadow.clone()).rounded(px(R_SM))
     }
 }
 
@@ -1750,7 +1747,7 @@ pub fn segment(
         .justify_center()
         .gap(px(S6))
         .px(px(S12))
-        .rounded_full()
+        .rounded(px(R_SM))
         .typ(Type::Control)
         .when(chosen, |el| el.text_color(t.text_primary))
         .when(!chosen, |el| {
@@ -2042,19 +2039,19 @@ pub fn tooltip_delay() -> Duration {
     }
 }
 
-// How many tooltips are up, and when the last one went.
+// When the last tooltip went. Only that warms the next one: counting the
+// tooltips that are up kept the count above zero whenever a tooltip's view
+// was built and never shown or dropped late, and then every tooltip in the
+// app opened at once, on the first hover.
 #[derive(Clone, Copy, Default, Debug)]
 struct Tips {
-    open: usize,
     closed: Option<Instant>,
 }
 
 impl Tips {
     fn warm(self, now: Instant) -> bool {
-        self.open > 0
-            || self
-                .closed
-                .is_some_and(|at| now.saturating_duration_since(at) < TOOLTIP_WARM)
+        self.closed
+            .is_some_and(|at| now.saturating_duration_since(at) < TOOLTIP_WARM)
     }
 }
 
@@ -2062,23 +2059,17 @@ thread_local! {
     static TIPS: Cell<Tips> = Cell::new(Tips::default());
 }
 
-// A tooltip's view, counted while it is up. When it goes, the window is
+// A tooltip's view. When it goes, the window is
 // drawn once more as the warm spell ends, so the controls drawn during it
 // stop opening theirs at once; nothing else waits on a clock.
 fn tip_view<V: Render>(tip: V, window: &mut Window, cx: &mut App) -> AnyView {
     let view = cx.new(|_| tip);
-    TIPS.with(|tips| {
-        let mut now = tips.get();
-        now.open += 1;
-        tips.set(now);
-    });
     let handle = window.window_handle();
     cx.observe_release(&view, move |_, cx| {
         TIPS.with(|tips| {
-            let mut now = tips.get();
-            now.open = now.open.saturating_sub(1);
-            now.closed = Some(Instant::now());
-            tips.set(now);
+            tips.set(Tips {
+                closed: Some(Instant::now()),
+            });
         });
         cx.spawn(async move |cx| {
             cx.background_executor().timer(TOOLTIP_WARM).await;
@@ -2264,7 +2255,7 @@ pub fn ghost_sm(
         .gap(px(step.gap))
         .h(px(step.height))
         .px(px(S6))
-        .rounded_full()
+        .rounded(px(R_SM))
         .typ(Type::Small)
         .text_color(t.text_secondary)
         .hover(move |s| s.bg(hover))
@@ -2296,7 +2287,7 @@ pub fn scope_toggle(
         .gap(px(step.gap))
         .h(px(step.height))
         .px(px(step.pad))
-        .rounded_full()
+        .rounded(px(R_SM))
         .typ(step.text)
         .text_color(fg)
         .when_some(fill, |el, fill| el.bg(fill))
@@ -2317,7 +2308,7 @@ pub fn button_group(parts: impl IntoIterator<Item = Stateful<Div>>, t: &Tokens) 
         .flex_none()
         .items_center()
         .p(px(S2))
-        .rounded_full()
+        .rounded(px(R_SEGMENT))
         .bg(t.raised)
         .shadow(t.shadow(Elevation::Raised));
     for (n, part) in parts.into_iter().enumerate() {
@@ -2347,7 +2338,7 @@ pub fn group_part(
         .items_center()
         .h(px(step.height))
         .px(px(step.pad))
-        .rounded_full()
+        .rounded(px(R_SM))
         .typ(step.text)
         .text_color(t.text_secondary)
         .hover(move |s| s.bg(hover).text_color(lit))
@@ -2393,7 +2384,7 @@ pub fn raised_pill(
     let hover = t.raised.blend(t.hover);
     let (shadow, with_keys) = raised_shadow(t);
     keyable(div().id(id), role, label, move |s| s.shadow(with_keys))
-        .rounded_full()
+        .rounded(px(R_SM))
         .bg(t.raised)
         .shadow(shadow)
         .hover(move |s| s.bg(hover))
@@ -2472,7 +2463,7 @@ pub fn popup_button(
     .h(px(step.height))
     .pl(px(S12))
     .pr(px(S8))
-    .rounded_full()
+    .rounded(px(R_SM))
     .bg(if open { hover } else { t.raised })
     .shadow(shadow)
     .typ(Type::Body)
@@ -2566,7 +2557,7 @@ pub fn step_button(
         .items_center()
         .justify_center()
         .size(px(H_SEGMENT))
-        .rounded_full()
+        .rounded(px(R_SM))
         .when(enabled, |el| el.hover(move |s| s.bg(hover)))
         .when(!enabled, |el| el.opacity(DISABLED))
         .child(icon(path, ICON_SM, t.text_secondary))
@@ -2599,7 +2590,7 @@ pub fn cycle_button(
     .h(px(step.height))
     .pl(px(step.pad))
     .pr(px(S8))
-    .rounded_full()
+    .rounded(px(R_SM))
     .bg(t.raised)
     .shadow(shadow)
     .typ(step.text)
@@ -2847,18 +2838,10 @@ mod tests {
     }
 
     #[test]
-    fn tooltips_open_at_once_only_while_one_is_up_or_just_went() {
+    fn tooltips_open_at_once_only_just_after_one_went() {
         let now = Instant::now();
         assert!(!Tips::default().warm(now), "the first waits");
-        let up = Tips {
-            open: 1,
-            closed: None,
-        };
-        assert!(up.warm(now), "the next one, from a tooltip that is up");
-        let just = Tips {
-            open: 0,
-            closed: Some(now),
-        };
+        let just = Tips { closed: Some(now) };
         assert!(just.warm(now + TOOLTIP_WARM - Duration::from_millis(1)));
         assert!(
             !just.warm(now + TOOLTIP_WARM),

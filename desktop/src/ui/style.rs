@@ -112,8 +112,9 @@ pub const R_AREA: f32 = 8.;
 pub const R_KEYCAP: f32 = R_XS;
 // The box of a checkbox.
 pub const R_CHECK: f32 = 3.;
-// Buttons, fields, segments, chips and badges are pills: a radius past half
-// of any of their heights. For a ring drawn round one (controls::focus_ring).
+// Chips, badges, counts and progress bars are pills: a radius past half of
+// any of their heights. Buttons, fields and segments are rounded rectangles
+// (R_SM), as on the desktop; pills read as a phone's controls.
 pub const R_PILL: f32 = 999.;
 // The pane area is an island on the window's chrome: this much of the
 // chrome shows round it (and between it and the docked sidebar, where the

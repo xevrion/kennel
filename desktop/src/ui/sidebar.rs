@@ -1594,9 +1594,9 @@ impl Workspace {
             // The search icon centers on the rows' glyphs above it.
             .pl(px(ROW_X - S2))
             .pr(px(S8))
-            // Drawn as a field, which is what it opens: a pill on the field
+            // Drawn as a field, which is what it opens: on the field
             // plane with the edge ring, its words lifting under the pointer.
-            .rounded_full()
+            .rounded(px(R_SM))
             .bg(t.field)
             .shadow(t.shadow(Elevation::Raised))
             .group("footer-jump")

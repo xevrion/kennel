@@ -460,7 +460,7 @@ impl Workspace {
         let count = unread_label(unread);
         let (hover, lit) = (t.track, t.text_primary);
         ringed(div().id("sidebar-inbox"), Role::Button, what.clone(), t)
-            .rounded_full()
+            .rounded(px(R_SM))
             .flex()
             .flex_none()
             .p(px(S2))

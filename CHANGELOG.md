@@ -10,6 +10,8 @@ The first release. Everything below is new.
 
 ### Added
 
+- Tooltips wait before they show again: one only opens at once when another closed a moment
+  ago, as moving along a toolbar does, instead of every tooltip opening on the first hover.
 - Clicking a folder quickly to open and close it folds and unfolds it each time instead of
   starting a rename; rename a folder from its menu.
 - Scrolling behaves more like the system's. On a trackpad that says when the fingers come
@@ -815,7 +817,8 @@ The first release. Everything below is new.
   beside it staying where they are, and snaps there with reduce motion on. One with more
   choices than fit on a line, like new tabs run with many agents, wraps onto more rows in a
   well with one row's round corners instead of one long oval.
-- Buttons, fields, segments, chips and badges are pills, and buttons come in four heights
+- Buttons, fields and segments are rounded rectangles (6 px corners) and chips and badges
+  pills, and buttons come in four heights
   (20, 24, 28 and 32 px): 28 in dialogs, popovers and forms, 24 in the sidebar, the pane's
   header and chips, 32 on the pane's cards. Their labels are medium weight, 12 px, and 13 px
   on the cards. A secondary button
@@ -848,7 +851,7 @@ The first release. Everything below is new.
   draw each key as one small chip with no border (`⇧⌘T`), in the interface's own
   type; All keys lists every one, now with the inbox's `s` and `r`, a race's `enter` and `k`,
   and `left` and `right` between images.
-- Fields are 28 px pills on a plane of their own, set off by the same ring of light; a field
+- Fields are 28 px rounded rectangles on a plane of their own, set off by the same ring of light; a field
   with the keys gets a one-pixel ring in the focus color, with no glow and nothing round it
   moving. The keyboard's ring round buttons and switches hugs them, 2 px with no gap, and
   round an icon button it hugs the round face. A switch is 36 by 20 px with a 16 px knob that
@@ -878,7 +881,7 @@ The first release. Everything below is new.
   and sheets' top row is 44 px, and the palettes and the workspaces and accounts lists hang a
   tenth of the way down the window. The workspaces list's foot says how many there are, and
   the workspace on screen is in medium rather than semibold. In a sidebar too narrow for every
-  workspace's name, the button that stands in for them is a raised pill, as a pop-up button is.
+  workspace's name, the button that stands in for them is raised, as a pop-up button is.
 - The session picker and the library say they are looking for sessions, and the usage view
   that it is reading token counts, with the spinner where an empty list's icon is and the
   words in the same type and place, so nothing moves when the read finds nothing. The
