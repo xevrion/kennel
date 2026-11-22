@@ -1165,8 +1165,8 @@ mod tests {
     }
 
     // A palette's lit row is the accent with every word on it in accent_fg,
-    // a tag's faint wash of accent_fg included, and its mark, path and
-    // tags all read there.
+    // a tag's faint wash of accent_fg and a found word included, and its
+    // mark, path, tags and found word all read there.
     #[test]
     fn a_lit_palette_row_reads_in_every_theme() {
         for p in PALETTES {
@@ -1174,6 +1174,12 @@ mod tests {
             let wash = over(t.accent_fg.opacity(0.18), t.accent);
             let ratio = contrast(t.accent_fg, wash);
             assert!(ratio >= 3.0, "{}: tag on a lit row {ratio:.2}", p.id);
+            // The word search inside found, in a lit row's snippet.
+            let found = crate::ui::picker::found_style(true, &t);
+            assert!(found.background_color.is_none(), "{}", p.id);
+            let ink = found.color.expect("a found word has a color");
+            let ratio = contrast(ink, t.accent);
+            assert!(ratio >= 4.5, "{}: found word on a lit row {ratio:.2}", p.id);
         }
     }
 

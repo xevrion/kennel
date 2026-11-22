@@ -554,10 +554,7 @@ fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
     row
 }
 
-// The same vocabulary as the sidebar: the waiting ring, the exit crosses,
-// the asleep ring; a finish gets a check, a brake a pause, a watch the eye
-// its row had.
-// The same shapes all in accent_fg, on the lit row.
+// The same shapes as `glyph`, all in accent_fg, on the lit row.
 fn lit_glyph(what: What, t: &Tokens) -> AnyElement {
     let ink = t.accent_fg;
     match what {
@@ -573,6 +570,9 @@ fn lit_glyph(what: What, t: &Tokens) -> AnyElement {
     }
 }
 
+// The same vocabulary as the sidebar: the waiting ring, the exit crosses,
+// the asleep ring; a finish gets a check, a brake a pause, a watch the eye
+// its row had.
 fn glyph(what: What, t: &Tokens) -> AnyElement {
     match what {
         What::Finished => icon("icons/check.svg", ICON_SM, t.ok).into_any_element(),
