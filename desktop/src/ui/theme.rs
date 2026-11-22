@@ -6,7 +6,8 @@ use gpui_kit::*;
 use kennel::term::{Colors, Rgb};
 
 use super::color::{
-    best_on, black, chroma, contrast, ensure, hex, hue_dist, mix, oklab, over, white,
+    best_on, black, chroma, contrast, ensure, from_oklab, hex, hue_dist, lightness, mix, oklab,
+    over, white,
 };
 use super::palettes::{self, PALETTES, Palette};
 use super::style::px;
@@ -31,8 +32,9 @@ pub struct Tokens {
     // A recessed well, sunk below its surface by its fill alone: quoted
     // text in a question, a card's last lines, quick look's picture.
     pub bg_inset: Hsla,
-    // The planes above the pane, each a fixed step more of the text color in
-    // the dark (5, 6, 8 and 20%) and near white in the light: cards and
+    // The planes above the pane, each a step more of the text color in the
+    // dark (5, 6, 8 and 20%, or more where that wouldn't show: see Step)
+    // and near white in the light: cards and
     // secondary buttons, input fields, menus with dialogs and tooltips, and
     // the lifted knob of a segment or a chosen row.
     pub raised: Hsla,
@@ -45,6 +47,12 @@ pub struct Tokens {
     // The one-pixel ring of light round anything raised or floating, drawn
     // as a shadow (see shadow), so floating surfaces need no CSS border.
     pub edge: Hsla,
+    // The island takes the rim outside it as its edge: a pane as black as
+    // the chrome round it has no plane of its own to show it.
+    pub outside_rim: bool,
+    // How much darker than drawn the drops of every shadow are: more than 1
+    // in a pale light theme, whose cards can't stand off by their fill.
+    pub shadow_gain: f32,
     // Under a dialog, a palette, the sidebar floating over a narrow window
     // and quick look.
     pub bg_scrim: Hsla,
@@ -219,7 +227,12 @@ impl Tokens {
     // Never more than four layers: wide stacked blurs band in GPUI.
     pub fn shadow(&self, level: Elevation) -> Vec<BoxShadow> {
         let ink = |y: f32, blur: f32, spread: f32, alpha: f32| {
-            shadow(self.shadow.opacity(alpha), y, blur, spread)
+            shadow(
+                self.shadow.opacity(alpha * self.shadow_gain),
+                y,
+                blur,
+                spread,
+            )
         };
         let inset = |s: BoxShadow| BoxShadow { inset: true, ..s };
         // What floats (a dialog, a palette, a menu, a popover) takes the
@@ -275,9 +288,17 @@ impl Tokens {
 
     // Only the layers outside the surface: for a surface whose inside is
     // covered edge to edge (the sidebar floating over the pane) or that
-    // draws its own edge (a file chip).
+    // draws its own edge (a file chip). Where the island would melt into
+    // the chrome (outside_rim), the dark rim moves outside instead of going,
+    // since no drop shows on black.
     pub fn outer_shadow(&self, level: Elevation) -> Vec<BoxShadow> {
         let mut layers = self.shadow(level);
+        if self.outside_rim {
+            // The dark ring just outside would lie over it.
+            layers[0].inset = false;
+            let rim = layers[0].color;
+            layers.retain(|s| s.color == rim || s.blur_radius > px(0.));
+        }
         layers.retain(|s| !s.inset);
         layers
     }
@@ -524,6 +545,86 @@ pub fn light() -> Tokens {
     derived(THEME_LIGHT).clone()
 }
 
+// How far a plane has to stand off the one under it to read as a layer of
+// its own, both as WCAG's contrast ratio, whose flare term weighs a step near
+// black as faintly as it shows on a screen, and as lightness as it looks
+// (color::lightness). The floors are kennel's own theme's steps, rounded
+// down, so every theme reads at least as clearly as it does.
+#[derive(Clone, Copy, Debug)]
+pub struct Step {
+    pub ratio: f32,
+    pub lightness: f32,
+}
+
+const fn step(ratio: f32, lightness: f32) -> Step {
+    Step { ratio, lightness }
+}
+
+// In the dark, over the lighter of the pane and the chrome: cards, fields,
+// menus and dialogs; a knob over a menu; a field off a card, a menu off a
+// field; and a recessed well below its plane.
+pub const RAISED: Step = step(1.085, 0.028);
+pub const FIELD: Step = step(1.10, 0.034);
+pub const OVERLAY: Step = step(1.14, 0.045);
+pub const KNOB: Step = step(1.25, 0.06);
+pub const APART: Step = step(1.015, 0.005);
+pub const OVER_FIELD: Step = step(1.03, 0.01);
+pub const INSET: Step = step(1.05, 0.02);
+// Contrast ratios for the fills of the text color laid over a plane, dark
+// then light: a hovered row, a chosen one, a segmented control's groove,
+// the ring round what is raised and the stronger one round what floats.
+pub const HOVER: (f32, f32) = (1.12, 1.07);
+pub const SELECTED: (f32, f32) = (1.25, 1.25);
+pub const TRACK: (f32, f32) = (1.12, 1.09);
+pub const EDGE: (f32, f32) = (1.15, 1.14);
+pub const FLOAT_EDGE: (f32, f32) = (1.30, 1.22);
+// A light theme whose cards stand less than this off its pane is pale: its
+// edge is held to PALE_EDGE and its drops are PALE_SHADOW times as dark.
+pub const PALE_FILL: f32 = 1.04;
+pub const PALE_EDGE: f32 = 1.20;
+const PALE_SHADOW: f32 = 1.4;
+// A dark pane less than this off the chrome round it (kennel black) shows
+// its island by the rim alone.
+pub const ISLAND_STEP: f32 = 1.03;
+
+pub fn stands_off(c: Hsla, under: Hsla, step: Step) -> bool {
+    contrast(c, under) >= step.ratio - 1e-3
+        && (lightness(c) - lightness(under)).abs() >= step.lightness - 1e-3
+}
+
+// Moves a plane's lightness, keeping its hue, away from the planes under it
+// (up when `lighter`, down otherwise) until it stands `step` off each.
+fn lift(c: Hsla, under: &[Hsla], step: Step, lighter: bool) -> Hsla {
+    let [mut l, a, b] = oklab(c);
+    let mut out = c;
+    for _ in 0..400 {
+        if under.iter().all(|&u| stands_off(out, u, step)) {
+            break;
+        }
+        l += if lighter { 0.002 } else { -0.002 };
+        if !(0. ..=1.).contains(&l) {
+            break;
+        }
+        out = from_oklab([l, a, b]);
+    }
+    out
+}
+
+// `ink` at `share`, or at as much more of it as it takes, laid over each of
+// the planes, to stand `ratio` off every one.
+fn share_over(ink: Hsla, share: f32, planes: &[Hsla], ratio: f32) -> Hsla {
+    let shows = |a: f32| {
+        planes
+            .iter()
+            .all(|&p| contrast(over(ink.opacity(a), p), p) >= ratio - 1e-3)
+    };
+    let mut a = share;
+    while a < 0.6 && !shows(a) {
+        a += 0.005;
+    }
+    ink.opacity(a)
+}
+
 // Every token from a palette's few colors. Surfaces come from mixing the
 // foreground into the background, text and status colors are pushed lighter
 // or darker until they read on every surface they sit on, and the rest is
@@ -543,7 +644,7 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     let [bg_l, bg_a, bg_b] = oklab(bg);
     let step = oklab(alt)[0] - bg_l;
     let chrome = if step.abs() < 0.012 {
-        super::color::from_oklab([bg_l - 0.025, bg_a, bg_b])
+        from_oklab([bg_l - 0.025, bg_a, bg_b])
     } else if step.abs() > 0.05 {
         mix(bg, alt, 0.05 / step.abs())
     } else {
@@ -558,19 +659,46 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     } else {
         chrome
     };
-    let (elevated, inset) = if dark {
-        let elevated = mix(base, fg, 0.06);
-        (elevated, mix(elevated, black(), 0.18))
-    } else {
-        let elevated = mix(bg, white(), 0.7);
-        (elevated, mix(elevated, fg, 0.04))
-    };
+    // A share of the text color is only a starting point: on a black or a
+    // dim pane it barely registers, so each plane is lifted further until
+    // it stands at least its step (see STEPS) off the planes under it.
     let (raised, field, overlay, knob) = if dark {
         let step = |share: f32| mix(base, fg, share);
-        (step(0.05), step(0.06), step(0.08), step(0.20))
+        let raised = lift(step(0.05), &[base], RAISED, true);
+        let field = lift(
+            lift(step(0.06), &[base], FIELD, true),
+            &[raised],
+            APART,
+            true,
+        );
+        let overlay = lift(
+            lift(step(0.08), &[base], OVERLAY, true),
+            &[field],
+            OVER_FIELD,
+            true,
+        );
+        (
+            raised,
+            field,
+            overlay,
+            lift(step(0.20), &[overlay], KNOB, true),
+        )
     } else {
+        let elevated = mix(bg, white(), 0.7);
         (elevated, elevated, elevated, pane)
     };
+    // A recessed well, sunk a step below the plane it sits in.
+    let elevated = field;
+    let inset = if dark {
+        mix(elevated, black(), 0.18)
+    } else {
+        mix(elevated, fg, 0.04)
+    };
+    let inset = lift(inset, &[elevated], INSET, false);
+    // A pale theme's cards are as white as its pane, or nearly, so their
+    // fill can't lift them: the edge and the shadows round them take more
+    // of the ink instead.
+    let pale = !dark && contrast(raised, pane) < PALE_FILL;
     let surfaces = [chrome, pane, elevated, raised, field, overlay];
     let reading = [pane, elevated, raised, field, overlay];
 
@@ -579,7 +707,8 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     // (controls::lift), where a pale theme's fill would leave it short.
     // In the light a chosen row needs more of the ink than in the dark to
     // stand out of a pale sidebar as clearly: 12% read as a faint grey pill.
-    let selected = a(0.11, 0.17);
+    let rows = [chrome, pane, overlay];
+    let selected = share_over(fg, pick(0.11, 0.17), &rows, pick(SELECTED.0, SELECTED.1));
     let chosen = [chrome, pane, overlay].map(|plane| over(selected, plane));
     let text_primary = ensure(
         fg,
@@ -640,7 +769,8 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     // A waiting row's wash is lighter on dark, where the pale warn lifts
     // the row more than it warms it.
     let warn_wash = warn.opacity(pick(0.04, 0.06));
-    let (hover, selected_hover) = (a(0.06, 0.05), a(0.15, 0.21));
+    let hover = share_over(fg, pick(0.06, 0.05), &rows, pick(HOVER.0, HOVER.1));
+    let selected_hover = fg.opacity(selected.a + 0.04);
     let picked_hover = accent.opacity(pick(0.15, 0.12));
     // Every fill a waiting row can have under the pill: plain, washed and
     // hovered, open and hovered, picked and hovered.
@@ -697,6 +827,41 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     };
     let term_fg = hex(p.term.foreground);
 
+    // The ring round what is raised: in the dark it is drawn inside, so it
+    // has to show on the planes it outlines; in the light outside, on the
+    // planes under it, more so where the fill can't help (pale). What
+    // floats takes the stronger float ring, held to a higher floor.
+    // A black theme's pane is as black as the chrome round it, so the
+    // island takes the rim outside as its edge (outer_shadow), and the
+    // ring has to show on the chrome too.
+    let outside_rim = dark && contrast(pane, chrome) < ISLAND_STEP;
+    let rimmed: Vec<Hsla> = if dark {
+        let mut planes = vec![raised, field, overlay];
+        if outside_rim {
+            planes.push(chrome);
+        }
+        planes
+    } else {
+        vec![chrome, pane]
+    };
+    let edge_floor = match (dark, pale) {
+        (true, _) => EDGE.0,
+        (false, false) => EDGE.1,
+        (false, true) => PALE_EDGE,
+    };
+    let edge = share_over(text_primary, pick(0.07, 0.08), &rimmed, edge_floor);
+    let float_on = if dark {
+        vec![overlay]
+    } else {
+        vec![chrome, pane]
+    };
+    let border_float = share_over(
+        fg,
+        pick(0.14, 0.16),
+        &float_on,
+        pick(FLOAT_EDGE.0, FLOAT_EDGE.1),
+    );
+
     Tokens {
         id: p.id,
         dark,
@@ -708,8 +873,16 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         field,
         overlay,
         knob,
-        track: text_primary.opacity(pick(0.06, 0.07)),
-        edge: text_primary.opacity(pick(0.07, 0.08)),
+        track: share_over(
+            text_primary,
+            pick(0.06, 0.07),
+            &[pane, raised],
+            pick(TRACK.0, TRACK.1),
+        ),
+        edge,
+        border_float,
+        outside_rim,
+        shadow_gain: if pale { PALE_SHADOW } else { 1. },
         // One dim under everything modal that floats over the window,
         // deep enough that the terminal's text behind a dialog or a palette
         // reads as set back, even on a black theme where the dim can't
@@ -723,7 +896,6 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         border_subtle: a(0.08, 0.10),
         border: a(0.12, 0.15),
         border_strong: a(0.20, 0.25),
-        border_float: a(0.14, 0.16),
         text_primary,
         text_secondary,
         text_muted,
@@ -772,7 +944,7 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         asleep_text: ensure(mix(chrome, fg, 0.55), &[chrome], 3., dark),
         asleep_muted: ensure(mix(chrome, text_muted, 0.6), &[chrome], 2.5, dark),
         hover,
-        pressed: a(0.10, 0.08),
+        pressed: fg.opacity(hover.a + pick(0.04, 0.03)),
         fill_rest: text_primary.opacity(0.08),
         selected,
         selected_focused: laid_over(accent.opacity(0.18), selected),
@@ -1040,10 +1212,16 @@ mod tests {
                 for layer in &stack[1..] {
                     assert!(layer.color != ring, "{id} {level:?}: two edges");
                 }
-                // The outer layers alone keep everything but the inset ones.
+                // The outer layers alone keep everything but the inset ones,
+                // and the rim too, moved outside, where it is the island's
+                // only edge.
                 let outer = t.outer_shadow(level);
                 assert!(outer.iter().all(|s| !s.inset));
-                assert_eq!(outer.len(), stack.iter().filter(|s| !s.inset).count());
+                if t.outside_rim {
+                    assert!(outer[0].color == ring, "{id} {level:?}: no rim outside");
+                } else {
+                    assert_eq!(outer.len(), stack.iter().filter(|s| !s.inset).count());
+                }
             }
         }
     }
@@ -1067,22 +1245,154 @@ mod tests {
                 assert!(rgb_of(t.raised) == rgb_of(t.overlay), "{id}");
                 assert!(rgb_of(t.knob) == rgb_of(t.bg_pane), "{id}");
             }
+            // The edge and the track start from the shares the design was
+            // drawn with and only ever take more (the_planes_stand_apart).
             let (edge, track, scrim) = if t.dark {
                 (0.07, 0.06, 0.56)
             } else {
                 (0.08, 0.07, 0.26)
             };
-            assert!((t.edge.a - edge).abs() < 1e-4, "{id}: edge {}", t.edge.a);
-            assert!(
-                (t.track.a - track).abs() < 1e-4,
-                "{id}: track {}",
-                t.track.a
-            );
+            assert!(t.edge.a >= edge - 1e-4, "{id}: edge {}", t.edge.a);
+            assert!(t.track.a >= track - 1e-4, "{id}: track {}", t.track.a);
             assert!((t.bg_scrim.a - scrim).abs() < 1e-4, "{id}: scrim");
             // The edge shows round an overlay on the pane, inside or out.
             let ring = over(t.edge, if t.dark { t.overlay } else { t.bg_pane });
             let under = if t.dark { t.overlay } else { t.bg_pane };
             assert!(contrast(ring, under) > 1.04, "{id}: edge melts");
+        }
+    }
+
+    // Every plane stands a visible step off the one under it, in every
+    // theme: by lightness as it looks and by contrast, the floors kennel's
+    // own theme meets. In the dark each plane is lifted until it does; in a
+    // light theme a card can't be whiter than a white pane, so a pale one's
+    // edge and shadows take over.
+    #[test]
+    fn the_planes_stand_apart_in_every_theme() {
+        use super::{
+            APART, EDGE, FIELD, FLOAT_EDGE, HOVER, INSET, KNOB, OVER_FIELD, OVERLAY, PALE_EDGE,
+            PALE_FILL, RAISED, SELECTED, Step, TRACK, stands_off,
+        };
+        for p in PALETTES {
+            let t = derive(p, None);
+            let id = p.id;
+            let l = super::super::color::lightness;
+            let step = |what: &str, c: Hsla, under: Hsla, floor: Step| {
+                assert!(
+                    stands_off(c, under, floor),
+                    "{id}: {what} {:.3}:1, {:.3} lighter, wants {floor:?}",
+                    contrast(c, under),
+                    l(c) - l(under),
+                );
+            };
+            let fill = |what: &str, ink: Hsla, planes: &[Hsla], floor: f32| {
+                for &plane in planes {
+                    let ratio = contrast(over(ink, plane), plane);
+                    assert!(ratio >= floor - 1e-3, "{id}: {what} {ratio:.3} < {floor}");
+                }
+            };
+            let pick = |(dark, light): (f32, f32)| if t.dark { dark } else { light };
+            let base = if l(t.bg_pane) >= l(t.bg_chrome) {
+                t.bg_pane
+            } else {
+                t.bg_chrome
+            };
+            if t.dark {
+                step("raised", t.raised, base, RAISED);
+                step("field", t.field, base, FIELD);
+                step("field on a card", t.field, t.raised, APART);
+                step("overlay", t.overlay, base, OVERLAY);
+                step("overlay over a field", t.overlay, t.field, OVER_FIELD);
+                step("knob", t.knob, t.overlay, KNOB);
+                // The rim, drawn inside, shows on what it outlines, and the
+                // lit plane with it stands off the pane under it.
+                fill("edge", t.edge, &[t.raised, t.field, t.overlay], EDGE.0);
+                for plane in [t.raised, t.overlay] {
+                    let rim = over(t.edge, plane);
+                    assert!(contrast(rim, base) >= EDGE.0, "{id}: rim on the pane");
+                }
+                fill("float edge", t.border_float, &[t.overlay], FLOAT_EDGE.0);
+            } else {
+                let pale = contrast(t.raised, t.bg_pane) < PALE_FILL;
+                let floor = if pale { PALE_EDGE } else { EDGE.1 };
+                // Outside, on the planes under it, and against the card it
+                // goes round.
+                fill("edge", t.edge, &[t.bg_chrome, t.bg_pane], floor);
+                let ring = over(t.edge, t.bg_pane);
+                assert!(contrast(ring, t.raised) >= floor, "{id}: edge on its card");
+                fill(
+                    "float edge",
+                    t.border_float,
+                    &[t.bg_chrome, t.bg_pane],
+                    FLOAT_EDGE.1,
+                );
+                assert!(
+                    !pale || t.shadow_gain > 1.,
+                    "{id}: pale without deeper drops"
+                );
+            }
+            step("well", t.bg_inset, t.bg_elevated, INSET);
+            let rows = [t.bg_chrome, t.bg_pane, t.overlay];
+            fill("hover", t.hover, &rows, pick(HOVER));
+            fill("selected", t.selected, &rows, pick(SELECTED));
+            fill("track", t.track, &[t.bg_pane, t.raised], pick(TRACK));
+            // Each state over a row deepens the one before it.
+            assert!(t.pressed.a > t.hover.a && t.selected_hover.a > t.selected.a);
+            // The island shows on the chrome: by its own plane, or by the
+            // rim moved outside when the two are the same black.
+            if t.outside_rim {
+                let ring = over(t.edge, t.bg_chrome);
+                assert!(contrast(ring, t.bg_chrome) >= EDGE.0, "{id}: island");
+                let outer = t.outer_shadow(super::Elevation::Raised);
+                assert!(!outer[0].inset && outer[0].color == t.edge, "{id}");
+            } else {
+                assert!(contrast(t.bg_pane, t.bg_chrome) >= 1.03, "{id}: island");
+            }
+        }
+    }
+
+    // The planes of every theme, for looking over by eye:
+    // cargo test -p kennel-desktop plane_table -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn plane_table() {
+        let hex = |c: Hsla| {
+            let [r, g, b] = rgb_of(c);
+            format!("#{r:02x}{g:02x}{b:02x}")
+        };
+        for p in PALETTES {
+            let t = derive(p, None);
+            let row = [
+                ("chrome", t.bg_chrome),
+                ("pane", t.bg_pane),
+                ("raised", t.raised),
+                ("field", t.field),
+                ("overlay", t.overlay),
+                ("knob", t.knob),
+                ("inset", t.bg_inset),
+                ("hover", over(t.hover, t.bg_chrome)),
+                ("selected", over(t.selected, t.bg_chrome)),
+                (
+                    "edge",
+                    over(t.edge, if t.dark { t.overlay } else { t.bg_pane }),
+                ),
+                ("float", over(t.border_float, t.overlay)),
+            ];
+            let cells: Vec<String> = row
+                .iter()
+                .map(|(k, c)| format!("{k}={}", hex(*c)))
+                .collect();
+            println!(
+                "{:<20} {} a: hover {:.3} sel {:.3} edge {:.3} float {:.3} gain {} rim_out {}",
+                p.id,
+                cells.join(" "),
+                t.hover.a,
+                t.selected.a,
+                t.edge.a,
+                t.border_float.a,
+                t.shadow_gain,
+                t.outside_rim
+            );
         }
     }
 

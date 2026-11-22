@@ -50,6 +50,18 @@ pub fn oklab(c: Hsla) -> [f32; 3] {
     ]
 }
 
+// Lightness as it looks, from 0 to 1: OKLab's with the toe okhsl puts on
+// it, since plain OKLab calls the darkest greys further apart than they
+// look on a screen.
+pub fn lightness(c: Hsla) -> f32 {
+    const K1: f32 = 0.206;
+    const K2: f32 = 0.03;
+    const K3: f32 = (1. + K1) / (1. + K2);
+    let x = oklab(c)[0];
+    let y = K3 * x - K1;
+    0.5 * (y + (y * y + 4. * K2 * K3 * x).sqrt())
+}
+
 // Opaque; out of gamut channels are clipped.
 pub fn from_oklab([lightness, a, b]: [f32; 3]) -> Hsla {
     let l = lightness + 0.396_337_78 * a + 0.215_803_76 * b;
