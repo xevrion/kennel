@@ -246,6 +246,10 @@ pub const ICON_EMPTY: f32 = 32.;
 
 // A tab's memory is worth a place on its row from this much on.
 pub const MEMORY_WORTH_SHOWING: u64 = 300 * 1024 * 1024;
+// The pane's header names it from this much on; below, its path's tooltip
+// says it. An agent CLI often holds a few hundred MB at rest, which the
+// header said all the time.
+pub const MEMORY_HIGH: u64 = 1024 * 1024 * 1024;
 
 // Motion is for news and for what moves under your hand. Menus, popovers,
 // dialogs, palettes, sheets, the find bar and tooltips have none: they open

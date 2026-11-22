@@ -20,7 +20,7 @@ use super::panes::{DragPane, Frame, MAP_ROOM};
 use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, ISLAND_GAP,
+    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, ISLAND_GAP, MEMORY_HIGH,
     MEMORY_WORTH_SHOWING, R_PANE, R_XS, S2, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt,
     small_width, stroke, text_width,
 };
@@ -38,6 +38,11 @@ use crate::undo::Wait;
 
 const HEADER: f32 = H_PANE_HEADER;
 const NAME_MAX: f32 = 360.;
+// The most of the header a tab's folder takes, before the name: the trail
+// "folder / tab" leads with where the tab is, and the name stays readable.
+const CRUMB_MAX: f32 = 180.;
+// The slash between them, about one character, with a gap on either side.
+const CRUMB_SLASH: f32 = 6. + 2. * S6;
 // An icon button with its hit area, as the header lays them out.
 const BUTTON: f32 = H_ICON_BUTTON + 4.;
 // Between the header's buttons: their hit areas nearly touch, as a
@@ -437,7 +442,10 @@ impl Workspace {
                 let room = frame.w - px(INSET_X + S8 + S8 + taken) - lights.unwrap_or_default();
                 let memory = (self.memory(tab, cx))
                     .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
-                    .map(procs::size);
+                    .map(|bytes| (procs::size(bytes), bytes >= MEMORY_HIGH));
+                let folder = (tab.spec.folder.as_deref())
+                    .and_then(|id| self.kennel.folder(id))
+                    .map(|f| f.name.clone());
                 let usage = self.tab_usage(tab);
                 let copied = self.fx.copied.as_ref().is_some_and(|(id, _)| *id == tab.id);
                 let note = self.header_note(tab, mode, t);
@@ -447,6 +455,7 @@ impl Workspace {
                 });
                 let place = Place {
                     room,
+                    folder,
                     memory,
                     usage,
                     copied,
@@ -788,8 +797,9 @@ fn says(tab: &Tab, t: &Tokens) -> Says {
     }
     match (Shape::of(tab), &tab.status) {
         (_, Status::Failed(_)) => Says::Word("Couldn't start", t.danger_text),
-        (Shape::Running, _) if tab.spec.is_shell() => Says::Nothing,
-        (Shape::Running, _) => Says::Dot,
+        // Running is what a tab is most of the time; the header says
+        // nothing about it, so a word there always means something.
+        (Shape::Running, _) => Says::Nothing,
         (Shape::Waiting, _) => Says::Word("Waiting on you", t.warn_text),
         (Shape::Exited, _) => Says::Word("Exited", t.danger_text),
         (shape, _) => Says::Word(shape.label(), t.text_secondary),
@@ -799,7 +809,11 @@ fn says(tab: &Tab, t: &Tokens) -> Says {
 // What the heading has to fit and say besides the tab itself.
 struct Place {
     room: Pixels,
-    memory: Option<String>,
+    // The sidebar folder the tab is in, first in the trail.
+    folder: Option<String>,
+    // The figure, and whether it is high enough to show beside the name
+    // rather than only in the path's tooltip.
+    memory: Option<(String, bool)>,
     usage: Option<String>,
     // The path was just copied: the header says so where it was.
     copied: bool,
@@ -827,6 +841,7 @@ fn tab_heading(
 ) -> Div {
     let Place {
         room,
+        folder,
         memory,
         usage,
         copied,
@@ -845,13 +860,22 @@ fn tab_heading(
         Says::Dot => px(10. + S8 + S4),
         Says::Word(word, _) => px(10. + S6 + text_width(word, 7.1) + S8 + S4),
     };
+    // Below MEMORY_HIGH the figure goes in the path's tooltip only.
+    let (memory, quiet_memory) = match memory {
+        Some((m, true)) => (Some(m), None),
+        Some((m, false)) => (None, Some(m)),
+        None => (None, None),
+    };
     let memory_width = memory.as_ref().map_or(px(0.), |m| px(small_width(m) + S8));
+    let crumb_width = folder.as_ref().map_or(px(0.), |f| {
+        px(text_width(f, UI_AVG).min(CRUMB_MAX) + CRUMB_SLASH)
+    });
     // The account stays whole: it says which plan the tab spends.
     let account = account.map(|(name, tip)| (fit(&name, ACCOUNT_CHARS), tip));
     let account_width = account
         .as_ref()
         .map_or(px(0.), |(name, _)| px(account_width(name)));
-    let name_width = name_width + account_width;
+    let name_width = name_width + account_width + crumb_width;
     // In a narrow pane the note gives way too, after the path.
     let note_room = room - name_width - px(S8) - says_width - memory_width - px(S8);
     let (note, note_width) = note.and_then(|n| n.fit(note_room)).unzip();
@@ -921,10 +945,16 @@ fn tab_heading(
         })
         .hover(move |s| s.bg(hover))
         .tooltip(tooltip(
-            if shortened {
-                format!("Copy {path}")
-            } else {
-                "Copy path".to_string()
+            {
+                let copy = if shortened {
+                    format!("Copy {path}")
+                } else {
+                    "Copy path".to_string()
+                };
+                match &quiet_memory {
+                    Some(m) => format!("{copy} · {m} in memory"),
+                    None => copy,
+                }
             },
             None,
         ))
@@ -948,12 +978,30 @@ fn tab_heading(
                     .when(word, |el| el.child("Copied")),
             )
         });
-    // Name and path on one baseline.
+    // The trail: the tab's folder, a slash, then the tab, which leads.
+    let crumb = folder.map(|folder| {
+        div()
+            .flex()
+            .flex_none()
+            .items_baseline()
+            .gap(px(S6))
+            .typ(Type::Body)
+            .child(
+                div()
+                    .max_w(px(CRUMB_MAX))
+                    .truncate()
+                    .text_color(t.text_secondary)
+                    .child(folder),
+            )
+            .child(div().text_color(t.text_muted).child("/"))
+    });
+    // Folder, name and path on one baseline.
     let place = div()
         .flex()
         .min_w_0()
         .items_baseline()
         .gap(px(S8))
+        .children(crumb)
         .child(title)
         .children(account.map(|(name, tip)| {
             // A click opens the account menu (ui/account_menu.rs).
