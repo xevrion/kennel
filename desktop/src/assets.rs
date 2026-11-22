@@ -136,12 +136,13 @@ pub fn pick_terminal_family(wanted: &str, installed: &mut Installed) {
 
 pub struct Assets;
 
-// Lucide draws its icons with a 2 px stroke on a 24 px grid, which at the
-// 12 and 14 px kennel shows them is heavier than the system's own symbols
-// beside 12 px text. The same 1.5 as kennel's own, so every icon is one
-// weight; an icon drawn in fills has no stroke to change.
+// Lucide draws its icons with a 2 px stroke on a 24 px grid. At the 16 and
+// 18 px kennel shows them that is a shade heavier than the system's own
+// symbols beside 14 px text, and 1.5 read thin and faint, so 1.75: about
+// 1.2 px at 16, the same as kennel's own on the 24 px grid, so every icon
+// is one weight. An icon drawn in fills has no stroke to change.
 const LUCIDE_STROKE: &str = r#"stroke-width="2""#;
-const STROKE: &str = r#"stroke-width="1.5""#;
+const STROKE: &str = r#"stroke-width="1.75""#;
 
 fn thin(svg: Cow<'static, [u8]>) -> Cow<'static, [u8]> {
     match std::str::from_utf8(&svg) {
@@ -177,7 +178,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_icon_is_stroked_one_and_a_half() {
+    fn every_icon_is_stroked_alike() {
         // gpui-kit's, as they load.
         for path in [
             "icons/search.svg",

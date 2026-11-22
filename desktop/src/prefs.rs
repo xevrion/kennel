@@ -695,7 +695,7 @@ fn lenient_remind<'de, D: serde::Deserializer<'de>>(
 impl Default for Prefs {
     fn default() -> Prefs {
         Prefs {
-            sidebar_width: 264.,
+            sidebar_width: 300.,
             sidebar: None,
             window_width: 1280.,
             window_height: 800.,

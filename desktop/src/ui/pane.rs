@@ -10,7 +10,7 @@ use kennel::text::fit;
 use super::cards::{CARD as CARD_W, WELCOME_HEIGHT, card_height, missing_program};
 use super::chrome::{across, moves_window};
 use super::controls::{
-    Kind, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, caption_button, icon, icon_button,
+    Kind, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, caption_button, icon, icon_button_bar,
     key_button, popover_surface, ringed, start, tooltip, tooltip_delay,
 };
 use super::marks::{self, Shape};
@@ -20,13 +20,13 @@ use super::panes::{DragPane, Frame, MAP_ROOM};
 use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, ISLAND_GAP,
+    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, ISLAND_GAP, MEMORY_HIGH,
     MEMORY_WORTH_SHOWING, R_PANE, R_XS, S2, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt,
     small_width, stroke, text_width,
 };
 use super::tab_row::{Renaming, account_tip};
 use super::tabs::{HeldKey, held_key, offers_start_now};
-use super::theme::{self, Tokens, UI_12};
+use super::theme::{self, Tokens, UI_AVG};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{CARD, WakeTab};
 use crate::app::{Run, Status, Tab};
@@ -38,6 +38,15 @@ use crate::undo::Wait;
 
 const HEADER: f32 = H_PANE_HEADER;
 const NAME_MAX: f32 = 360.;
+// The most of the header a tab's folder takes, before the name: the trail
+// "folder / tab" leads with where the tab is, and the name stays readable.
+const CRUMB_MAX: f32 = 180.;
+// The slash between them, about one character, with a gap on either side.
+const CRUMB_SLASH: f32 = 6. + 2. * S6;
+// The least the path keeps beside the trail, about eight characters: when
+// the pane is narrower, the folder goes before the name or path would run
+// under the header's buttons.
+const CRUMB_PATH_MIN: f32 = 8. * UI_AVG;
 // An icon button with its hit area, as the header lays them out.
 const BUTTON: f32 = H_ICON_BUTTON + 4.;
 // Between the header's buttons: their hit areas nearly touch, as a
@@ -57,7 +66,7 @@ pub(super) const HOLD_SAYS: Duration = Duration::from_millis(1500);
 const COPIED: Duration = Duration::from_millis(1200);
 // The width of the check and "copied". A path narrower than that says it
 // with the check alone, so the path keeps its width.
-const COPIED_W: f32 = 56.;
+const COPIED_W: f32 = 62.;
 const CHECK: f32 = ICON_SM;
 // The path's hover fill reaches this far past its text on either side,
 // pulled back by as much so the text stays where it was.
@@ -398,7 +407,7 @@ impl Workspace {
             })
             .when(hidden, |el| {
                 el.child(
-                    icon_button(
+                    icon_button_bar(
                         "show-sidebar",
                         IconName::PanelLeftOpen.path(),
                         "Show sidebar",
@@ -437,7 +446,10 @@ impl Workspace {
                 let room = frame.w - px(INSET_X + S8 + S8 + taken) - lights.unwrap_or_default();
                 let memory = (self.memory(tab, cx))
                     .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
-                    .map(procs::size);
+                    .map(|bytes| (procs::size(bytes), bytes >= MEMORY_HIGH));
+                let folder = (tab.spec.folder.as_deref())
+                    .and_then(|id| self.kennel.folder(id))
+                    .map(|f| f.name.clone());
                 let usage = self.tab_usage(tab);
                 let copied = self.fx.copied.as_ref().is_some_and(|(id, _)| *id == tab.id);
                 let note = self.header_note(tab, mode, t);
@@ -447,6 +459,7 @@ impl Workspace {
                 });
                 let place = Place {
                     room,
+                    folder,
                     memory,
                     usage,
                     copied,
@@ -573,7 +586,7 @@ impl Workspace {
     ) -> Div {
         let id = tab.id;
         let close = split.then(|| {
-            icon_button("pane-close", "icons/close.svg", "Close pane", t)
+            icon_button_bar("pane-close", "icons/close.svg", "Close pane", t)
                 .tooltip(action_tooltip(
                     "Close pane, the tab keeps running",
                     "close-pane",
@@ -584,7 +597,7 @@ impl Workspace {
                 )
         });
         let toggle = if tab.awake() {
-            icon_button("pane-sleep", "icons/moon.svg", "Sleep", t)
+            icon_button_bar("pane-sleep", "icons/moon.svg", "Sleep", t)
                 .tooltip(action_tooltip("Sleep", "sleep-tab"))
                 .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx)))
         } else {
@@ -593,11 +606,11 @@ impl Workspace {
                 Status::Failed(message) if missing_program(message).is_some() => "retry-tab",
                 _ => "wake-tab",
             };
-            icon_button("pane-wake", IconName::Play.path(), "Wake", t)
+            icon_button_bar("pane-wake", IconName::Play.path(), "Wake", t)
                 .tooltip(action_tooltip("Wake", key))
                 .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)))
         };
-        let more = icon_button("pane-more", IconName::Ellipsis.path(), "More", t)
+        let more = icon_button_bar("pane-more", IconName::Ellipsis.path(), "More", t)
             .tooltip(tooltip("More", None))
             .tooltip_show_delay(tooltip_delay())
             // On the press, as a native pull-down opens, so a drag to a line
@@ -619,7 +632,7 @@ impl Workspace {
                 let menu = this.more_menu(id, focused, e.position());
                 this.open_overlay(Overlay::Menu(menu), window, cx);
             }));
-        let editor = icon_button("pane-editor", assets::CODE, "Open in editor", t)
+        let editor = icon_button_bar("pane-editor", assets::CODE, "Open in editor", t)
             .tooltip(action_tooltip("Open in editor", "open-in-editor"))
             .tooltip_show_delay(tooltip_delay())
             .on_click(
@@ -788,8 +801,9 @@ fn says(tab: &Tab, t: &Tokens) -> Says {
     }
     match (Shape::of(tab), &tab.status) {
         (_, Status::Failed(_)) => Says::Word("Couldn't start", t.danger_text),
-        (Shape::Running, _) if tab.spec.is_shell() => Says::Nothing,
-        (Shape::Running, _) => Says::Dot,
+        // Running is what a tab is most of the time; the header says
+        // nothing about it, so a word there always means something.
+        (Shape::Running, _) => Says::Nothing,
         (Shape::Waiting, _) => Says::Word("Waiting on you", t.warn_text),
         (Shape::Exited, _) => Says::Word("Exited", t.danger_text),
         (shape, _) => Says::Word(shape.label(), t.text_secondary),
@@ -799,7 +813,11 @@ fn says(tab: &Tab, t: &Tokens) -> Says {
 // What the heading has to fit and say besides the tab itself.
 struct Place {
     room: Pixels,
-    memory: Option<String>,
+    // The sidebar folder the tab is in, first in the trail.
+    folder: Option<String>,
+    // The figure, and whether it is high enough to show beside the name
+    // rather than only in the path's tooltip.
+    memory: Option<(String, bool)>,
     usage: Option<String>,
     // The path was just copied: the header says so where it was.
     copied: bool,
@@ -827,6 +845,7 @@ fn tab_heading(
 ) -> Div {
     let Place {
         room,
+        folder,
         memory,
         usage,
         copied,
@@ -843,7 +862,13 @@ fn tab_heading(
     let says_width = match &says {
         Says::Nothing => px(0.),
         Says::Dot => px(10. + S8 + S4),
-        Says::Word(word, _) => px(10. + S6 + text_width(word, 6.5) + S8 + S4),
+        Says::Word(word, _) => px(10. + S6 + text_width(word, 7.1) + S8 + S4),
+    };
+    // Below MEMORY_HIGH the figure goes in the path's tooltip only.
+    let (memory, quiet_memory) = match memory {
+        Some((m, true)) => (Some(m), None),
+        Some((m, false)) => (None, Some(m)),
+        None => (None, None),
     };
     let memory_width = memory.as_ref().map_or(px(0.), |m| px(small_width(m) + S8));
     // The account stays whole: it says which plan the tab spends.
@@ -851,13 +876,18 @@ fn tab_heading(
     let account_width = account
         .as_ref()
         .map_or(px(0.), |(name, _)| px(account_width(name)));
-    let name_width = name_width + account_width;
+    // In a narrow pane the folder goes first, so the trail never runs
+    // under the header's buttons.
+    let rest = name_width + account_width + px(S8) + says_width + memory_width;
+    let folder = folder.filter(|f| keeps_crumb(room, rest, f));
+    let crumb_width = folder.as_ref().map_or(px(0.), |f| px(crumb_width(f)));
+    let name_width = name_width + account_width + crumb_width;
     // In a narrow pane the note gives way too, after the path.
     let note_room = room - name_width - px(S8) - says_width - memory_width - px(S8);
     let (note, note_width) = note.and_then(|n| n.fit(note_room)).unzip();
     let note_width = note_width.map_or(px(0.), |w| w + px(S8));
     let path_room = room - name_width - px(S8) - note_width - says_width - memory_width;
-    let path_chars = (path_room / px(UI_12)).floor().max(0.) as usize;
+    let path_chars = (path_room / px(UI_AVG)).floor().max(0.) as usize;
     let shown = start(&path, path_chars);
     let shortened = shown != path;
     let status = match says {
@@ -880,8 +910,7 @@ fn tab_heading(
         .flex_none()
         .max_w(px(NAME_MAX))
         .truncate()
-        .typ(Type::Small)
-        .font_weight(FontWeight::MEDIUM)
+        .typ(Type::BodyStrong)
         .text_color(if front {
             t.text_primary
         } else {
@@ -904,7 +933,7 @@ fn tab_heading(
     // The path keeps its width while it says "copied", so nothing after it
     // moves; the words sit over it. Only `~` is narrower than the check,
     // and grows by a few px to fit it.
-    let word = px(text_width(&shown, UI_12)) >= px(COPIED_W);
+    let word = px(text_width(&shown, UI_AVG)) >= px(COPIED_W);
     let hover = t.hover;
     let copy = ringed(div().id("pane-path"), Role::Button, "Copy path", t)
         .relative()
@@ -922,10 +951,16 @@ fn tab_heading(
         })
         .hover(move |s| s.bg(hover))
         .tooltip(tooltip(
-            if shortened {
-                format!("Copy {path}")
-            } else {
-                "Copy path".to_string()
+            {
+                let copy = if shortened {
+                    format!("Copy {path}")
+                } else {
+                    "Copy path".to_string()
+                };
+                match &quiet_memory {
+                    Some(m) => format!("{copy} · {m} in memory"),
+                    None => copy,
+                }
             },
             None,
         ))
@@ -949,12 +984,30 @@ fn tab_heading(
                     .when(word, |el| el.child("Copied")),
             )
         });
-    // Name and path on one baseline.
+    // The trail: the tab's folder, a slash, then the tab, which leads.
+    let crumb = folder.map(|folder| {
+        div()
+            .flex()
+            .flex_none()
+            .items_baseline()
+            .gap(px(S6))
+            .typ(Type::Body)
+            .child(
+                div()
+                    .max_w(px(CRUMB_MAX))
+                    .truncate()
+                    .text_color(t.text_secondary)
+                    .child(folder),
+            )
+            .child(div().text_color(t.text_muted).child("/"))
+    });
+    // Folder, name and path on one baseline.
     let place = div()
         .flex()
         .min_w_0()
         .items_baseline()
         .gap(px(S8))
+        .children(crumb)
         .child(title)
         .children(account.map(|(name, tip)| {
             // A click opens the account menu (ui/account_menu.rs).
@@ -1060,7 +1113,18 @@ pub(super) fn window_buttons_width(count: usize) -> f32 {
 // name counted at its drawn width (text_width), so the path beside it is
 // not pushed out, and never past NAME_MAX.
 fn name_width(name: &str) -> f32 {
-    text_width(name, UI_12).min(NAME_MAX)
+    text_width(name, UI_AVG).min(NAME_MAX)
+}
+
+// The trail's folder and slash, in design px.
+fn crumb_width(folder: &str) -> f32 {
+    text_width(folder, UI_AVG).min(CRUMB_MAX) + CRUMB_SLASH
+}
+
+// Whether the header keeps the folder before the name: only while the
+// name, what follows it (`rest`) and a short path still fit in `room`.
+fn keeps_crumb(room: Pixels, rest: Pixels, folder: &str) -> bool {
+    room - rest >= px(crumb_width(folder) + CRUMB_PATH_MIN)
 }
 
 // The header's account chip, in design px: the name `fit` cut it to, in
@@ -1071,7 +1135,22 @@ fn account_width(name: &str) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{NAME_MAX, UI_12, account_width, name_width};
+    use super::{NAME_MAX, UI_AVG, account_width, keeps_crumb, name_width};
+    use gpui::px;
+
+    #[test]
+    fn the_folder_gives_way_before_the_name_in_a_narrow_pane() {
+        let name = px(name_width("a long tab name for the api"));
+        // A wide pane keeps "folder / tab".
+        assert!(keeps_crumb(px(900.), name, "kennel"));
+        // About the room a split pane near its narrowest leaves.
+        assert!(!keeps_crumb(px(320.), name, "a folder with a long name"));
+        // The folder is capped, so a long one costs no more than CRUMB_MAX.
+        assert_eq!(
+            keeps_crumb(px(600.), name, &"f".repeat(200)),
+            keeps_crumb(px(600.), name, &"f".repeat(400)),
+        );
+    }
 
     #[test]
     fn a_cjk_account_takes_the_room_it_is_drawn_in() {
@@ -1082,10 +1161,10 @@ mod tests {
 
     #[test]
     fn a_cjk_tab_name_takes_the_room_it_is_drawn_in() {
-        assert_eq!(name_width("api"), 3. * UI_12);
+        assert_eq!(name_width("api"), 3. * UI_AVG);
         // Six wide characters draw as wide as twelve Latin ones.
         assert_eq!(name_width("日本語のタブ"), name_width("abcdefghijkl"));
-        assert_eq!(name_width("ship 🚀"), 7. * UI_12);
+        assert_eq!(name_width("ship 🚀"), 7. * UI_AVG);
         assert_eq!(name_width(&"名".repeat(100)), NAME_MAX);
     }
 }

@@ -123,10 +123,10 @@ pub const R_PANE: f32 = R_MD;
 // smallest for a toggle inside a field, the small one for chrome (the
 // sidebar, the pane's header, chips), the medium one in dialogs, popovers,
 // rows and forms, and the large one on the pane's cards.
-pub const H_CTRL_XS: f32 = 20.;
-pub const H_CTRL_SM: f32 = 24.;
-pub const H_CTRL_MD: f32 = 28.;
-pub const H_CTRL_LG: f32 = 32.;
+pub const H_CTRL_XS: f32 = 22.;
+pub const H_CTRL_SM: f32 = 28.;
+pub const H_CTRL_MD: f32 = 32.;
+pub const H_CTRL_LG: f32 = 36.;
 // The old names of the large and medium steps, until every caller says which.
 pub const H_BUTTON: f32 = H_CTRL_LG;
 pub const H_BUTTON_MD: f32 = H_CTRL_MD;
@@ -135,51 +135,56 @@ pub const H_ICON_BUTTON: f32 = H_CTRL_SM;
 pub const H_INPUT: f32 = H_CTRL_MD;
 // A field's text inside its frame's 1 px edge.
 pub const H_INPUT_INNER: f32 = H_INPUT - 2.;
-pub const H_SEARCH: f32 = 44.;
-pub const H_KEYCAP: f32 = 16.;
-// A toggle inside a 28 px field, as find's "Aa": 4 px clear of its edge.
+pub const H_SEARCH: f32 = 48.;
+pub const H_KEYCAP: f32 = 18.;
+// A toggle inside a 32 px field, as find's "Aa": 5 px clear of its edge.
 pub const H_FIELD_TOGGLE: f32 = H_CTRL_XS;
 pub const H_BADGE: f32 = 20.;
 pub const H_SEGMENTED: f32 = H_CTRL_MD;
 pub const H_SEGMENT: f32 = H_CTRL_SM;
 // A sidebar tab row: one line, or two with Settings › Tabs › "Show a
 // second line on tab rows" (the mini window's rows always have two).
-pub const H_TAB_ROW_ONE: f32 = 32.;
-pub const H_TAB_ROW: f32 = 48.;
-pub const H_FOLDER_ROW: f32 = 28.;
-// A palette's or sheet's list row: one line of 12 px text.
-pub const H_LIST_ROW: f32 = 28.;
-pub const H_HIT_ROW: f32 = 54.;
+pub const H_TAB_ROW_ONE: f32 = 36.;
+pub const H_TAB_ROW: f32 = 52.;
+pub const H_FOLDER_ROW: f32 = 32.;
+// A palette's or sheet's list row: one line of 14 px text.
+pub const H_LIST_ROW: f32 = 36.;
+pub const H_HIT_ROW: f32 = 60.;
+// A row of a palette the keys drive (the quick switcher, the session
+// picker): a little taller than a sheet's, so the accent bar on the row
+// the keys are on has room round its 14 px line.
+pub const H_PALETTE_ROW: f32 = 40.;
 // Undo's timeline: a copy's row, two lines as tall as a two-line tab row;
 // the column of copies; and the dot each copy has on its time axis.
 pub const H_MOMENT_ROW: f32 = H_TAB_ROW;
 pub const W_MOMENTS: f32 = 300.;
 pub const MOMENT_DOT: f32 = 6.;
-pub const H_MENU_ITEM: f32 = 28.;
+pub const H_MENU_ITEM: f32 = 32.;
 // A line of a menu: as tall as the system's own menus' lines.
 pub const H_MENU_LINE: f32 = crate::platform::window::MENU_LINE;
-pub const H_SETTING_ROW: f32 = 44.;
+// A settings row: a 14 px label over a 13 px line, with room round both.
+pub const H_SETTING_ROW: f32 = 60.;
 // The corners of a card of settings rows, a step under a dialog's.
-pub const R_CARD: f32 = 8.;
-pub const H_SECTION: f32 = 24.;
+pub const R_CARD: f32 = 10.;
+pub const H_SECTION: f32 = 28.;
 // A list row's height in controls::row, unless the caller passes its own.
-pub const H_ROW: f32 = 28.;
-pub const H_PANE_HEADER: f32 = 40.;
-// A one-line toast: its 16 px line with 12 px above and below.
-pub const H_TOAST: f32 = 40.;
+pub const H_ROW: f32 = 34.;
+pub const H_PANE_HEADER: f32 = 44.;
+// A one-line toast: its 20 px line with 12 px above and below.
+pub const H_TOAST: f32 = 44.;
 // The bottom of a palette or list sheet with its key hints, and the taller
 // one of a sheet whose footer holds buttons.
-pub const H_FOOTER: f32 = 36.;
-pub const H_FOOTER_ACTIONS: f32 = 52.;
+pub const H_FOOTER: f32 = 40.;
+pub const H_FOOTER_ACTIONS: f32 = 56.;
 // The most a question shows of quoted text, a tab's task, before it scrolls.
 pub const H_QUOTED: f32 = 160.;
 // One day's bar in the library's usage view: its track's height and
 // width. A day is a thin column, so thirty of them still fit by a name.
 pub const H_DAY_BAR: f32 = 14.;
 pub const W_DAY_BAR: f32 = 4.;
-pub const SWITCH_W: f32 = 28.;
-pub const SWITCH_H: f32 = 16.;
-pub const SWITCH_KNOB: f32 = 12.;
+pub const SWITCH_W: f32 = 32.;
+pub const SWITCH_H: f32 = 18.;
+pub const SWITCH_KNOB: f32 = 14.;
 // Where a row's text starts, everywhere a row meets an edge.
 pub const INSET_X: f32 = 12.;
 // A settings row's field (the editor's command, what undo leaves out) and
@@ -195,10 +200,10 @@ pub const H_POPUP_LIST: f32 = 320.;
 // one that fills it (settings, the library, who wrote this, the timeline) is H_SHEET tall
 // at most and SHEET_VIEWPORT of the window in a short one. So going from
 // one to another that it links to, the top edge stays where it was.
-pub const W_DIALOG: f32 = 448.;
+pub const W_DIALOG: f32 = 480.;
 // A question with two answers (confirm) is narrower than a dialog of fields.
-pub const W_CONFIRM: f32 = 384.;
-pub const W_PALETTE: f32 = 640.;
+pub const W_CONFIRM: f32 = 416.;
+pub const W_PALETTE: f32 = 680.;
 pub const W_SHEET: f32 = 960.;
 pub const H_SHEET: f32 = 720.;
 // The narrowest pane the docked sidebar leaves: about 60 columns, room for
@@ -211,14 +216,14 @@ pub const TOP_PALETTE: f32 = 0.10;
 pub const SHEET_VIEWPORT: f32 = 0.86;
 // How wide an empty state's line runs before it wraps, and the line of a
 // notice that fills the window (another kennel has the tabs).
-pub const W_EMPTY_LINE: f32 = 320.;
-pub const W_NOTICE_LINE: f32 = 420.;
+pub const W_EMPTY_LINE: f32 = 400.;
+pub const W_NOTICE_LINE: f32 = 480.;
 // The mini window (ui/mini.rs): its width, its header, a row (a name over
-// what it waits on, 12 and 11 px), and room for this many rows before its
+// what it waits on, 14 and 13 px), and room for this many rows before its
 // list scrolls.
-pub const W_MINI: f32 = 300.;
-pub const H_MINI_HEADER: f32 = 32.;
-pub const H_MINI_ROW: f32 = 40.;
+pub const W_MINI: f32 = 320.;
+pub const H_MINI_HEADER: f32 = 36.;
+pub const H_MINI_ROW: f32 = 48.;
 pub const MINI_ROWS: f32 = 5.;
 // A peek at a tab (ui/glance.rs): the share of the pane its card may take
 // each way, and the narrowest it gets however small the screen it shows.
@@ -236,16 +241,20 @@ pub fn mini_height() -> f32 {
 // segments. ICON_SM for chevrons, the close on a chip or a toast, and marks
 // beside small text. ICON_XS inside a keycap, a checkbox or a status glyph,
 // like the spinner's arc. ICON_LG leading
-// a 44 px header or a toast, and the spinner while a list loads. ICON_EMPTY
+// a header, the sidebar's top and bottom bars or a toast, and the spinner while a list loads. ICON_EMPTY
 // over an empty state's title.
-pub const ICON: f32 = 14.;
-pub const ICON_SM: f32 = 12.;
-pub const ICON_XS: f32 = 10.;
-pub const ICON_LG: f32 = 16.;
-pub const ICON_EMPTY: f32 = 24.;
+pub const ICON: f32 = 16.;
+pub const ICON_SM: f32 = 14.;
+pub const ICON_XS: f32 = 12.;
+pub const ICON_LG: f32 = 18.;
+pub const ICON_EMPTY: f32 = 32.;
 
 // A tab's memory is worth a place on its row from this much on.
 pub const MEMORY_WORTH_SHOWING: u64 = 300 * 1024 * 1024;
+// The pane's header names it from this much on; below, its path's tooltip
+// says it. An agent CLI often holds a few hundred MB at rest, which the
+// header said all the time.
+pub const MEMORY_HIGH: u64 = 1024 * 1024 * 1024;
 
 // Motion is for news and for what moves under your hand. Menus, popovers,
 // dialogs, palettes, sheets, the find bar and tooltips have none: they open
@@ -283,9 +292,9 @@ pub const TOOLTIP_DELAY: Duration = Duration::from_millis(800);
 pub const TOOLTIP_WARM: Duration = Duration::from_millis(400);
 // How far below the pointer's tip a tooltip's box starts, so the arrow
 // doesn't cover its first words.
-pub const TOOLTIP_DROP: f32 = 18.;
+pub const TOOLTIP_DROP: f32 = 20.;
 // The widest a tooltip grows before its text wraps.
-pub const W_TOOLTIP: f32 = 320.;
+pub const W_TOOLTIP: f32 = 340.;
 // How long work runs before a spinner says so: a search that is done
 // sooner never shows one.
 pub const BUSY_DELAY: Duration = Duration::from_millis(200);
@@ -318,9 +327,10 @@ pub const AGENT_STARTING_GRACE: Duration = Duration::from_secs(10);
 pub const SPIN_STEP: Duration = Duration::from_millis(75);
 
 // The type roles. Weight and size carry hierarchy before color does, and the
-// color is left to the caller. The interface is set at 12 px, as native
-// desktop apps are, in the system's own font (theme::ui_font); 13 px is kept
-// for titles and what you type into a palette. Mono is for machine text only
+// color is left to the caller. Names and row titles are 14 px, what sits
+// under or beside them 12 to 13 px, section headings 13 px medium, dialog
+// titles 16 px semibold and the rare headline 24 px, in the system's own
+// font (theme::ui_font), so the window reads at arm's length on a laptop. Mono is for machine text only
 // (paths, branches, ids, commands): ages, counts and sizes are sans digits
 // of one width (Caption).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -360,20 +370,20 @@ impl Type {
     // Size, line height and weight.
     pub fn metrics(self) -> (f32, f32, FontWeight) {
         match self {
-            Type::Display => (15., 20., FontWeight::SEMIBOLD),
-            Type::Title => (13., 18., FontWeight::MEDIUM),
+            Type::Display => (24., 30., FontWeight::SEMIBOLD),
+            Type::Title => (16., 22., FontWeight::SEMIBOLD),
             Type::Heading => (13., 18., FontWeight::MEDIUM),
-            Type::Body => (12., 16., FontWeight::NORMAL),
-            Type::BodyStrong => (12., 16., FontWeight::MEDIUM),
-            Type::Control => (12., 16., FontWeight::MEDIUM),
-            Type::Small => (12., 16., FontWeight::NORMAL),
-            Type::Prose => (12., 20., FontWeight::NORMAL),
-            Type::Search => (13., 18., FontWeight::NORMAL),
-            Type::Label => (11., 14., FontWeight::MEDIUM),
-            Type::Caption => (11., 14., FontWeight::NORMAL),
-            Type::Mono => (12., 16., FontWeight::NORMAL),
-            Type::MonoSmall => (11., 14., FontWeight::MEDIUM),
-            Type::Wordmark => (13., 18., FontWeight::MEDIUM),
+            Type::Body => (14., 20., FontWeight::NORMAL),
+            Type::BodyStrong => (14., 20., FontWeight::MEDIUM),
+            Type::Control => (13., 18., FontWeight::MEDIUM),
+            Type::Small => (13., 18., FontWeight::NORMAL),
+            Type::Prose => (13., 20., FontWeight::NORMAL),
+            Type::Search => (15., 20., FontWeight::NORMAL),
+            Type::Label => (12., 16., FontWeight::MEDIUM),
+            Type::Caption => (12., 16., FontWeight::NORMAL),
+            Type::Mono => (12.5, 18., FontWeight::NORMAL),
+            Type::MonoSmall => (12., 16., FontWeight::MEDIUM),
+            Type::Wordmark => (15., 20., FontWeight::MEDIUM),
         }
     }
 
@@ -468,20 +478,20 @@ pub fn text_width(text: &str, avg: f32) -> f32 {
     avg * text.chars().map(advance).sum::<usize>() as f32
 }
 
-// About how wide `text` is drawn in the sans at 11 px (Label, Caption),
+// About how wide `text` is drawn in the sans at 12 px (Label, Caption),
 // before layout. Capitals and figures are wider than the average a name of
 // lowercase letters gives, so each kind of character counts at its own
 // width, and a badge or count sized with it is not cut short.
 pub fn small_width(text: &str) -> f32 {
-    use super::theme::{CAPS_11, FIGURE_11, UI_11, WIDEST_11};
+    use super::theme::{CAPS_LABEL, FIGURE_LABEL, UI_LABEL, WIDEST_LABEL};
     text.chars()
         .map(|c| match c {
             // CJK and emoji are about a square.
-            c if advance(c) > 1 => WIDEST_11,
-            'M' | 'W' | 'm' | 'w' | '%' => WIDEST_11,
-            c if c.is_ascii_digit() || c == '+' || c == '~' => FIGURE_11,
-            c if c.is_uppercase() => CAPS_11,
-            _ => UI_11,
+            c if advance(c) > 1 => WIDEST_LABEL,
+            'M' | 'W' | 'm' | 'w' | '%' => WIDEST_LABEL,
+            c if c.is_ascii_digit() || c == '+' || c == '~' => FIGURE_LABEL,
+            c if c.is_uppercase() => CAPS_LABEL,
+            _ => UI_LABEL,
         })
         .sum()
 }
@@ -503,15 +513,15 @@ mod tests {
     }
 
     #[test]
-    fn capitals_and_figures_count_wider_at_11_px() {
-        // What SF Pro Medium draws at 11 px: "Folder gone" 63.9, "99+"
-        // 21.5 and "~42%" 32.2.
-        assert!(small_width("Folder gone") >= 63.9);
-        assert!(small_width("99+") >= 21.5);
-        assert!(small_width("~42%") >= 32.2);
-        assert!(small_width("WORK") >= 34.2);
-        assert!(small_width("412 MB") >= 41.8);
-        assert!(small_width("1h 20m") >= 41.2);
+    fn capitals_and_figures_count_wider_at_12_px() {
+        // What SF Pro Medium draws at 12 px: "Folder gone" 69.7, "99+"
+        // 23.5 and "~42%" 35.1.
+        assert!(small_width("Folder gone") >= 69.7);
+        assert!(small_width("99+") >= 23.5);
+        assert!(small_width("~42%") >= 35.1);
+        assert!(small_width("WORK") >= 37.3);
+        assert!(small_width("412 MB") >= 45.6);
+        assert!(small_width("1h 20m") >= 44.9);
         assert!(small_width("MMMM") > small_width("mono"));
         assert!(small_width("WORK") > small_width("work"));
         assert_eq!(small_width("日本"), small_width("MW"));
@@ -564,7 +574,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_set_below_eleven_px() {
+    fn nothing_is_set_below_twelve_px() {
         let all = [
             Type::Display,
             Type::Title,
@@ -583,7 +593,7 @@ mod tests {
         ];
         for role in all {
             let (size, line, weight) = role.metrics();
-            assert!(size >= 11. && line > size, "{role:?}");
+            assert!(size >= 12. && line > size, "{role:?}");
             assert!(weight.0 >= FontWeight::NORMAL.0 && weight.0 <= FontWeight::BOLD.0);
         }
     }

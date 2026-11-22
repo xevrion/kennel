@@ -19,7 +19,7 @@ use super::style::{
     H_LIST_ROW, ICON, ICON_EMPTY, ICON_SM, R_LG, R_MD, S2, S4, S6, S8, S12, S16, S24, S32, Type,
     TypeExt, W_EMPTY_LINE,
 };
-use super::theme::{self, Elevation, MONO_12, Tokens};
+use super::theme::{self, Elevation, MONO_AVG, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{RetryTab, WakeTab};
 use crate::app::{Status, Tab};
@@ -238,7 +238,7 @@ impl Workspace {
         let path = tilde(&tab.spec.cwd, &self.kennel.home);
         let words = program.len() + state.0.len() + 6;
         let path_room = width - px(2. * S24 + GLYPH + S8) - px(6.5 * words as f32);
-        let path_chars = (path_room / px(MONO_12)).floor().max(8.) as usize;
+        let path_chars = (path_room / px(MONO_AVG)).floor().max(8.) as usize;
         let shown = start(&path, path_chars);
         let shortened = shown != path;
         let dot = || div().child("·");
@@ -703,7 +703,7 @@ impl Workspace {
         // Title and path share what the card's padding, the row's, the
         // mark, the gaps and the age leave.
         let text = width - px(2. * S6 + 2. * S12 + ICON + 3. * S8 + AGE);
-        let path_chars = ((text * 0.45) / px(MONO_12)).floor().max(6.) as usize;
+        let path_chars = ((text * 0.45) / px(MONO_AVG)).floor().max(6.) as usize;
         let reopen = keys::first("wake-tab");
         let rows = list.into_iter().enumerate().map(|(i, session)| {
             let selected = self.welcome.selected == Some(i);

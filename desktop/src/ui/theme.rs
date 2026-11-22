@@ -168,20 +168,20 @@ pub fn mono() -> SharedString {
 }
 
 // Average advances, close enough to size text before layout: JetBrains Mono
-// at 12 and 11 px, and the sans at 12 px.
-pub const MONO_12: f32 = 7.2;
-pub const MONO_11: f32 = 6.6;
-pub const UI_12: f32 = 6.5;
+// at Mono's 12.5 px and MonoSmall's 12 px, and the sans at Body's 14 px.
+pub const MONO_AVG: f32 = 7.5;
+pub const MONO_SMALL_AVG: f32 = 7.2;
+pub const UI_AVG: f32 = 7.6;
 
-// The sans at 11 px (Label, Caption), measured in SF Pro Medium, the widest
+// The sans at 12 px (Label, Caption), measured in SF Pro Medium, the widest
 // of the three systems' fonts: lowercase on average, a capital on average,
 // the widest letters (M, W, m, w) and a tabular figure. Text that has to fit
 // whole is sized with them by style::small_width, so a name of capitals or
 // figures is not cut late.
-pub const UI_11: f32 = 6.1;
-pub const CAPS_11: f32 = 7.8;
-pub const WIDEST_11: f32 = 11.;
-pub const FIGURE_11: f32 = 7.2;
+pub const UI_LABEL: f32 = 6.7;
+pub const CAPS_LABEL: f32 = 8.5;
+pub const WIDEST_LABEL: f32 = 12.;
+pub const FIGURE_LABEL: f32 = 7.9;
 
 // How far a surface sits above the pane: cards and secondary buttons, then
 // menus, popovers and tooltips, then dialogs and the palettes. Inset is the
@@ -222,7 +222,13 @@ impl Tokens {
             shadow(self.shadow.opacity(alpha), y, blur, spread)
         };
         let inset = |s: BoxShadow| BoxShadow { inset: true, ..s };
-        let edge = shadow(self.edge, 0., 0., 1.);
+        // A dialog or a palette takes the float border's stronger ring: over
+        // a black terminal no scrim or drop shows, and the ring alone has to
+        // say it is a layer.
+        let edge = match level {
+            Elevation::Modal => shadow(self.border_float, 0., 0., 1.),
+            _ => shadow(self.edge, 0., 0., 1.),
+        };
         if self.dark {
             let rim = inset(edge);
             match level {
@@ -242,9 +248,9 @@ impl Tokens {
                 ],
                 Elevation::Modal => vec![
                     rim,
-                    ink(0., 0., 1., 0.20),
-                    ink(2., 6., 0., 0.18),
-                    ink(16., 40., -10., 0.34),
+                    ink(0., 0., 1., 0.32),
+                    ink(4., 12., 0., 0.24),
+                    ink(24., 56., -8., 0.48),
                 ],
             }
         } else {
@@ -585,7 +591,12 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         4.5,
         dark,
     );
-    let text_muted = ensure(mix(text_secondary, pane, 0.25), &surfaces, 4.5, dark);
+    // Content speaks in two tones, primary and secondary, and nothing else:
+    // a third grey between them only made names, glyphs and counts fade
+    // into each other. Muted stays as a name for what sits back (icons at
+    // rest, hints, counts) and is the secondary tone; what can't be used
+    // is text_disabled.
+    let text_muted = text_secondary;
     let text_placeholder = ensure(
         mix(text_secondary, pane, 0.45),
         &[inset, elevated, field],
@@ -1007,12 +1018,16 @@ mod tests {
                 assert_eq!(edge.blur_radius, super::px(0.), "{id} {level:?}");
                 assert_eq!(edge.spread_radius, super::px(1.), "{id} {level:?}");
                 assert_eq!(edge.offset, super::point(super::px(0.), super::px(0.)));
-                assert!(edge.color == t.edge, "{id} {level:?}: not the edge color");
+                let ring = match level {
+                    Elevation::Modal => t.border_float,
+                    _ => t.edge,
+                };
+                assert!(edge.color == ring, "{id} {level:?}: not the edge color");
                 let inside = t.dark || level == Elevation::Inset;
                 assert_eq!(edge.inset, inside, "{id} {level:?}");
                 // The old white rim is gone: nothing but the edge is light.
                 for layer in &stack[1..] {
-                    assert!(layer.color != t.edge, "{id} {level:?}: two edges");
+                    assert!(layer.color != ring, "{id} {level:?}: two edges");
                 }
                 // The outer layers alone keep everything but the inset ones.
                 let outer = t.outer_shadow(level);
@@ -1149,6 +1164,19 @@ mod tests {
         }
     }
 
+    // A palette's lit row is the accent with every word on it in accent_fg,
+    // a tag's faint wash of accent_fg included, and its mark, path and
+    // tags all read there.
+    #[test]
+    fn a_lit_palette_row_reads_in_every_theme() {
+        for p in PALETTES {
+            let t = derive(p, None);
+            let wash = over(t.accent_fg.opacity(0.18), t.accent);
+            let ratio = contrast(t.accent_fg, wash);
+            assert!(ratio >= 3.0, "{}: tag on a lit row {ratio:.2}", p.id);
+        }
+    }
+
     #[test]
     fn the_window_shadow_is_soft_in_every_theme() {
         for p in PALETTES {
@@ -1187,21 +1215,21 @@ mod tests {
             (
                 "kennel-dark",
                 [
-                    "#181825", "#272738", "#1b1c29", "#a6adc8", "#8d92ab", "#6d7187", "#cba6f7",
+                    "#181825", "#272738", "#1b1c29", "#a6adc8", "#a6adc8", "#6d7187", "#cba6f7",
                     "#1e1e2e", "#a6e3a1", "#f9e2af", "#f38ba8", "#cba6f7", "#74798f", "#45475a",
                 ],
             ),
             (
                 "nord",
                 [
-                    "#3a4150", "#424959", "#313642", "#b8bec9", "#b8beca", "#9197a4", "#88c0d0",
+                    "#3a4150", "#424959", "#313642", "#b8bec9", "#b8bec9", "#9197a4", "#88c0d0",
                     "#2e3440", "#a3be8c", "#ebcb8b", "#de7c84", "#88c0d0", "#8d93a1", "#4c566a",
                 ],
             ),
             (
                 "gruvbox-light",
                 [
-                    "#f2e5bc", "#fefbee", "#f5f2e6", "#6e6258", "#6f6453", "#958a73", "#076678",
+                    "#f2e5bc", "#fefbee", "#f5f2e6", "#6e6258", "#6e6258", "#958a73", "#076678",
                     "#ffffff", "#79740e", "#b57614", "#9d0006", "#076678", "#88816f", "#bcc9b2",
                 ],
             ),

@@ -32,7 +32,7 @@ use super::style::{
     S4, S6, S8, S10, S12, S16, Type, W_MOMENTS,
 };
 use super::style::{TypeExt, W_SHEET, hairline, stroke};
-use super::theme::{self, MONO_12, Tokens};
+use super::theme::{self, MONO_AVG, Tokens};
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
 use crate::clock::clock;
@@ -1447,7 +1447,7 @@ fn group_head(label: &'static str, n: usize, color: Hsla, t: &Tokens) -> AnyElem
 fn path_chars(window: &Window, lead: f32) -> usize {
     let column = modal_width(WIDTH, window) - px(W_MOMENTS) - hairline();
     let room = column - px(2. * (LIST_X + ROW_X) + lead);
-    (room / px(MONO_12)).max(8.) as usize
+    (room / px(MONO_AVG)).max(8.) as usize
 }
 
 // The time axis down the list of copies: a hairline through every row's

@@ -1289,12 +1289,17 @@ impl Render for Workspace {
         // the sidebar's footer and usage meter while it shows, else near the
         // window's edge.
         // Over the docked sidebar they keep inside it, clear of the pane.
-        let toast = self.render_toasts(&t, window, cx).map(|stack| {
+        // The Settings page covers the window, so there they go above it,
+        // inside its nav, which has nothing at its foot.
+        let settings = matches!(self.overlay, Some(Overlay::Settings(_)));
+        let mut toast = self.render_toasts(&t, window, cx).map(|stack| {
             let bottom = match drawn {
+                _ if settings => px(TOASTS_FOOT),
                 SidebarMode::Hidden => px(TOASTS_FOOT),
                 _ => px(FOOTER + TOASTS_INSET + self.meter_height()) + self.corner_height(),
             };
             let width = match drawn {
+                _ if settings => px(TOASTS_WIDTH.min(super::settings::NAV - 2. * TOASTS_INSET)),
                 SidebarMode::Docked => px(TOASTS_WIDTH.min(self.sidebar.width - 2. * TOASTS_INSET)),
                 _ => px(TOASTS_WIDTH),
             };
@@ -1331,9 +1336,10 @@ impl Render for Workspace {
             .children(floating)
             .children(glance)
             .children(self.render_held_chip(&t))
-            .children(toast)
+            .children(if settings { None } else { toast.take() })
             .children(self.render_quicklook(window, cx))
-            .children(self.render_overlay(window, cx));
+            .children(self.render_overlay(window, cx))
+            .children(toast);
         // Where the compositor leaves the frame to kennel, a dialog's edge
         // goes round the window, with a short shadow that fits the margin.
         let look = crate::platform::FrameLook {

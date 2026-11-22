@@ -10,6 +10,46 @@ The first release. Everything below is new.
 
 ### Added
 
+- The interface is set larger, to read at arm's length on a laptop: tab names and other row
+  titles are 14 px, what sits beside them 12 to 13 px, dialog titles 16 px, icons 16 px in rows
+  and buttons and 18 px on the pane's header and the sidebar's top and bottom, with 32 px hit
+  areas there. Rows grow to match (36 px for one line, 52 for two), the sidebar starts 300 px
+  wide, and icons are drawn with a firmer stroke. Text comes in two tones, bright and grey,
+  instead of three greys that ran together.
+- Dialogs, sheets and palettes stand off the window as layers, with a firmer edge round them
+  and a deeper shadow, so they read over a black terminal too. In the quick switcher, the
+  session picker and the inbox the row the keys are on is lit in the theme's accent with its words in the accent's text
+  color, and rows are 40 px with 16 px marks. In the quick switcher a folder is named once:
+  as the heading over its tabs with nothing typed, or as a small tag on a tab found by a
+  search. Paths there show only when they tell two tabs of one name apart, and in the picker
+  only when the sessions listed worked in more than one folder; both set them in the
+  interface font, cut in the middle, and never show the home folder alone. "Current" is a
+  small tag, and the counts in a palette's foot are set smaller.
+- A tab's row shows its program's mark only while the sidebar holds more than one program, so a
+  list of claude tabs no longer ends every row in the same glyph.
+- Tab rows say less and lead more: the status slot stays empty for a tab that is just running
+  or asleep, so the spinner, the amber waiting ring, the exited cross and the unseen dot stand
+  out; folder names are as bright as tab names, with their count as plain quiet figures rather
+  than a pill; and the count at the top of the sidebar says how many tabs wait on you (in
+  amber) or are working before it falls back to how many are awake.
+- The pane's header reads as a trail, "folder / tab", then the path, and a narrow pane leaves the folder out. It no longer shows a dot
+  for a tab that is just running, and shows memory only from 1 GB on; from 300 MB the path's
+  tooltip says it.
+- Settings' theme cards no longer draw over the "Light theme" and "Terminal" headings under them.
+- Settings is a page of the window: its sections down the left where the sidebar is, and the
+  settings in one centred column on the pane's island, with nothing of the terminal showing round
+  or under them. "Done" sits at the page's top right, "Browse themes" and "Keep" beside the theme
+  gallery they act on, and "Show in Finder" ("Open in File Explorer" on Windows, "Open folder"
+  on Linux) in About › Settings folder, which says where your settings are saved. The scrollbar runs down the whole
+  page. Section titles are 16 px, rows are 60 px tall, and the nav's rows 36. Toasts still show
+  while it is open, at the foot of its sections.
+- Settings' rows name their keys in their own grey words instead of keycaps, and a theme card no
+  longer opens a tooltip over the cards beside it: its gallery's heading names the card under
+  the pointer, who made it and its license. The accent swatches are larger and sit far enough
+  apart that the chosen one's ring never touches the next. Theme cards are taller, with
+  their names at 14 px.
+- The find bar fits a narrow pane: in a split pane its field gets narrower instead of the bar
+  running past the pane's left edge.
 - A claude tab no longer spins forever after its turn ends because of a background agent
   carried over from before claude started again: one said to work before claude's own
   first turn doesn't count, and one with nothing new for 10 minutes stops counting once

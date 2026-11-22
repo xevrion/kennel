@@ -95,6 +95,13 @@ fn explained(label: &str, shape: Shape, source: Option<Source>) -> String {
     }
 }
 
+// Whether a list row shows its status at all. Running and asleep are
+// what most tabs are most of the time, and a mark on each of thirty rows
+// says nothing: the slot stays empty, and the name's tone says asleep.
+pub fn worth_showing(shape: Shape) -> bool {
+    !matches!(shape, Shape::Running | Shape::Sleeping)
+}
+
 // The box every status glyph sits in, so rows line up whatever the shape.
 pub const GLYPH: f32 = 10.;
 // The halo behind a glyph that just started waiting on you.
@@ -109,21 +116,32 @@ pub fn status(shape: Shape, t: &Tokens) -> AnyElement {
 
 // The glyph with the waiting halo behind it at `halo` alpha, while it plays.
 pub fn status_with(shape: Shape, halo: Option<f32>, t: &Tokens) -> AnyElement {
+    status_in(shape, halo, None, t)
+}
+
+// The same shape all in `ink`: on a row lit in the accent, where the
+// status colors would clash with the fill, the shape alone says it.
+pub fn status_on(shape: Shape, ink: Hsla, t: &Tokens) -> AnyElement {
+    status_in(shape, None, Some(ink), t)
+}
+
+fn status_in(shape: Shape, halo: Option<f32>, ink: Option<Hsla>, t: &Tokens) -> AnyElement {
+    let c = |color: Hsla| ink.unwrap_or(color);
     let glyph = match shape {
-        Shape::Starting => spinner(t.text_muted).into_any_element(),
-        Shape::Working => spinner(t.working).into_any_element(),
+        Shape::Starting => spinner(c(t.text_muted)).into_any_element(),
+        Shape::Working => spinner(c(t.working)).into_any_element(),
         // The shape says running; a quiet color leaves the waiting ring the
         // only saturated mark in a long list.
-        Shape::Running => dot(6., t.text_muted).into_any_element(),
-        Shape::Waiting => ring(GLYPH, t.warn)
+        Shape::Running => dot(6., c(t.text_muted)).into_any_element(),
+        Shape::Waiting => ring(GLYPH, c(t.warn))
             .flex()
             .items_center()
             .justify_center()
-            .child(dot(4., t.warn))
+            .child(dot(4., c(t.warn)))
             .into_any_element(),
-        Shape::Sleeping => ring(8., t.asleep_muted).into_any_element(),
-        Shape::Ended => icon(assets::CROSS, 8., t.text_muted).into_any_element(),
-        Shape::Exited => icon(assets::CROSS, 8., t.danger).into_any_element(),
+        Shape::Sleeping => ring(8., c(t.asleep_muted)).into_any_element(),
+        Shape::Ended => icon(assets::CROSS, 8., c(t.text_muted)).into_any_element(),
+        Shape::Exited => icon(assets::CROSS, 8., c(t.danger)).into_any_element(),
     };
     let inset = (GLYPH - HALO) / 2.;
     div()
@@ -181,6 +199,18 @@ fn ring(size: f32, color: Hsla) -> Div {
         .rounded_full()
         .border(stroke(1.5))
         .border_color(color)
+}
+
+// A finished turn you have not looked at yet, in a row's status slot when
+// its status is a quiet one: the same 6 px pip, in the glyph's box.
+pub fn unseen_glyph(t: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(GLYPH))
+        .child(dot(6., t.unseen))
 }
 
 // A finished turn you have not looked at yet: a 6 px pip where the row's
@@ -337,15 +367,28 @@ impl SessionTag {
     }
 
     pub fn render(self, t: &Tokens) -> Div {
+        self.render_in(None, t)
+    }
+
+    // On a row lit in the accent: everything in accent_fg.
+    pub fn render_lit(self, t: &Tokens) -> Div {
+        self.render_in(Some(t.accent_fg), t)
+    }
+
+    fn render_in(self, ink: Option<Hsla>, t: &Tokens) -> Div {
         let tag = div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(S6))
             .typ(Type::Small)
-            .text_color(self.color(t));
+            .text_color(ink.unwrap_or(self.color(t)));
+        let mark = |shape| match ink {
+            Some(ink) => status_on(shape, ink, t),
+            None => status(shape, t),
+        };
         match self {
-            SessionTag::Open(shape) => tag.child(status(shape, t)).child("Open"),
+            SessionTag::Open(shape) => tag.child(mark(shape)).child("Open"),
             SessionTag::Live => tag.font_weight(FontWeight::MEDIUM).child("Live"),
             SessionTag::Gone => tag.child(FOLDER_GONE),
         }

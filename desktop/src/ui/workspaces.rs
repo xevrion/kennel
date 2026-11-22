@@ -23,7 +23,7 @@ use super::sidebar::DragTab;
 use super::style::px;
 use super::style::{H_LIST_ROW, H_SEGMENTED, INSET_X, R_SM, S2, S4, S6, S8, S10, Type};
 use super::style::{ICON_SM, TypeExt, design, text_width};
-use super::theme::{self, Tokens, UI_12};
+use super::theme::{self, Tokens, UI_AVG};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{
     DeleteWorkspace, NewWorkspace, NextWorkspace, PickWorkspace, PrevWorkspace, RenameWorkspace,
@@ -284,7 +284,7 @@ fn strip_fits(names: &[(&str, bool)], width: f32) -> bool {
         .iter()
         .map(|&(name, account)| {
             let mark = if account { ICON_SM + S4 } else { 0. };
-            text_width(name, UI_12) + 2. * S10 + DOT + S6 + mark
+            text_width(name, UI_AVG) + 2. * S10 + DOT + S6 + mark
         })
         .sum::<f32>()
         + S2 * names.len().saturating_sub(1) as f32;
@@ -1200,7 +1200,7 @@ fn spaces_count(n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        DOT, S2, S6, S10, STRIP_X, SpaceCount, UI_12, count_words, instead_words, strip_fits,
+        DOT, S2, S6, S10, STRIP_X, SpaceCount, UI_AVG, count_words, instead_words, strip_fits,
     };
     use crate::app::{Instead, Kennel, MoveAsked, SpaceTo};
 
@@ -1304,16 +1304,16 @@ mod tests {
         ));
         assert!(!strip_fits(&plain(&["a", "b", "c", "d", "e"]), 600.));
         // The person mark of a workspace on another account takes room too.
-        let room = 2. * STRIP_X + 2. * S2 + 2. * (UI_12 * 7. + 2. * S10 + DOT + S6) + S2;
-        assert!(strip_fits(&plain(&["Personal", "Company"]), room + UI_12));
+        let room = 2. * STRIP_X + 2. * S2 + 2. * (UI_AVG * 7. + 2. * S10 + DOT + S6) + S2;
+        assert!(strip_fits(&plain(&["Personal", "Company"]), room + UI_AVG));
         // CJK names as many characters long draw twice as wide.
         assert!(!strip_fits(
             &plain(&["個人の仕事の場所", "会社の仕事場"]),
-            room + UI_12
+            room + UI_AVG
         ));
         assert!(!strip_fits(
             &[("Personal", false), ("Company", true)],
-            room + UI_12
+            room + UI_AVG
         ));
     }
 }

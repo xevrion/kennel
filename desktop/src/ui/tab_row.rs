@@ -26,10 +26,10 @@ use super::sidebar::{
 };
 use super::style::px;
 use super::style::{
-    ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, Type, TypeExt, small_width, stroke,
-    text_width,
+    H_BADGE, ICON, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, Type, TypeExt, small_width,
+    stroke, text_width,
 };
-use super::theme::{self, Elevation, MONO_12, Tokens, UI_12};
+use super::theme::{self, Elevation, MONO_AVG, Tokens, UI_AVG};
 use super::watch::{WATCH_MARK, watch_mark};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
@@ -44,6 +44,17 @@ pub(super) const LINE_2: f32 = STATUS_SLOT + S8;
 // The box a row's status glyph, a folder's chevron and the sleeping tabs'
 // ring sit centered in, so every first mark lines up down the list.
 pub(super) const STATUS_SLOT: f32 = 12.;
+
+// Whether the tabs run more than one program, the only time a row's
+// program mark tells them apart.
+pub(super) fn mixes_programs(tabs: &[Tab]) -> bool {
+    let Some(first) = tabs.first() else {
+        return false;
+    };
+    let same =
+        |tab: &Tab| tab.spec.provider == first.spec.provider && tab.spec.agent == first.spec.agent;
+    !tabs.iter().all(same)
+}
 
 // A mark centered in the status slot.
 pub(super) fn status_slot(mark: impl IntoElement) -> Div {
@@ -411,7 +422,7 @@ impl Workspace {
         // The marks on the second line are the path's mono; the memory
         // figure and the timer are figures in the sans (Caption), centered
         // on the path's line.
-        let room_of = |m: &String| px(MONO_12) * m.chars().count() as f32 + px(S8);
+        let room_of = |m: &String| px(MONO_AVG) * m.chars().count() as f32 + px(S8);
         let memory_room = memory.as_ref().map_or(px(0.), |m| px(small_width(m) + S8));
         // A port its dev server listens on (ports.rs) comes first, since it
         // says what the tab is, like the path.
@@ -469,7 +480,7 @@ impl Workspace {
             let label = count.label()?;
             let free = row_room - memory_room - timer_room - room_of(&label);
             let fits =
-                two_lines && (free / px(MONO_12)).floor() >= (MIN_PATH + BRANCH_EXTRA) as f32;
+                two_lines && (free / px(MONO_AVG)).floor() >= (MIN_PATH + BRANCH_EXTRA) as f32;
             if !fits && !count.dirty() {
                 return None;
             }
@@ -493,7 +504,7 @@ impl Workspace {
         });
         let (changes, changes_room) = changes.map_or((None, px(0.)), |(m, r)| (Some(m), r));
         let line_chars =
-            ((row_room - memory_room - timer_room - changes_room) / px(MONO_12)).floor() as usize;
+            ((row_room - memory_room - timer_room - changes_room) / px(MONO_AVG)).floor() as usize;
         // A tab on another account than kennel's own says which first, so
         // two tabs in one project on two accounts read apart. It goes on a
         // sidebar too narrow to leave the branch or path some room.
@@ -571,9 +582,18 @@ impl Workspace {
         // Tabs brings back the second line with the rest. It keeps the room
         // the actions take while you point at the row, the active one too,
         // so they swap in for it and the name is never covered.
+        let mixed = mixes_programs(&self.kennel.tabs);
+        // A finished turn you haven't seen takes the status slot when the
+        // status is a quiet one, and the end of the line otherwise.
+        let unseen_lead = tab.unseen && !marks::worth_showing(shape);
+        let unseen_end = tab.unseen && !unseen_lead;
+        let mark_room = match digit.is_some() || unseen_end || mixed {
+            true => px(ICON + S8),
+            false => px(0.),
+        };
         let trailing_room = match two_lines {
-            true => px(22.),
-            false => px(22.) + timer_room + changes_room + one_line_room,
+            true => mark_room,
+            false => mark_room + timer_room + changes_room + one_line_room,
         };
         let trailing_room = match actions {
             Some(_) => trailing_room.max(px(ACTIONS_W)),
@@ -612,15 +632,18 @@ impl Workspace {
             None => name_room,
         };
         let name = match renaming {
-            Some(input) => rename_input(input, Type::Small, name_weight(tab), &t),
+            Some(input) => rename_input(input, Type::Body, name_weight(tab), &t),
             None => name_label(tab, text, name_room, marked),
         };
-        // Finished while you were elsewhere: the unseen pip takes the
-        // provider mark's place.
+        // Finished while you were elsewhere, with a status that shows: the
+        // unseen pip takes the provider mark's place. The mark shows only while the list mixes
+        // programs: on a list of nothing but claude tabs it says nothing,
+        // and thirty of them were only noise.
         let mark = match digit {
-            Some(n) => keycap(&n.to_string(), &t),
-            None if tab.unseen => marks::unseen(&t),
-            None => marks::tab(&tab.spec, &self.kennel.agents, muted),
+            Some(n) => Some(keycap(&n.to_string(), &t)),
+            None if unseen_end => Some(marks::unseen(&t)),
+            None if mixed => Some(marks::tab(&tab.spec, &self.kennel.agents, muted)),
+            None => None,
         };
         let now = Instant::now();
         let halo = self.fx.halo(id, now);
@@ -632,7 +655,11 @@ impl Workspace {
             .flex_none()
             .p(px(S4))
             .m(px(-S4))
-            .child(status_slot(marks::status_with(shape, halo, &t)))
+            .child(status_slot(match shape {
+                _ if unseen_lead => marks::unseen_glyph(&t).into_any_element(),
+                shape if marks::worth_showing(shape) => marks::status_with(shape, halo, &t),
+                _ => div().into_any_element(),
+            }))
             .tooltip(tooltip(Shape::explain(tab), None))
             .tooltip_show_delay(TOOLTIP_DELAY_STATUS);
         // While another app is in front the marks that say where you are
@@ -724,7 +751,7 @@ impl Workspace {
                     .group_hover(group.clone(), |s| s.invisible())
             })
             .children(extras)
-            .child(mark);
+            .children(mark);
         let height = self.row_height();
         let row = div()
             .id(("row", id))
@@ -746,7 +773,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(S8))
-                    .h(px(Type::Small.metrics().1))
+                    .h(px(Type::Body.metrics().1))
                     .child(glyph)
                     .child(name)
                     .children(name_marks)
@@ -909,12 +936,12 @@ impl Workspace {
             self.sidebar.width,
             indent,
             &tabs.len().to_string(),
-            summary.is_some(),
+            summary.is_some_and(marks::worth_showing),
             race.as_deref(),
         );
-        let clipped = !lifted && !highlight && name_clipped(&folder.name, UI_12, px(room));
+        let clipped = !lifted && !highlight && name_clipped(&folder.name, UI_AVG, px(room));
         let name = match self.renaming(&Renaming::Folder(id.clone())) {
-            Some(input) => rename_input(input, Type::Small, weight, &t),
+            Some(input) => rename_input(input, Type::Heading, weight, &t),
             None => div()
                 .id(("folder-name", index))
                 .flex_1()
@@ -924,12 +951,14 @@ impl Workspace {
                     el.tooltip(tooltip(folder.name.clone(), None))
                         .tooltip_show_delay(tooltip_delay())
                 })
-                .typ(Type::Small)
+                .typ(Type::Heading)
                 .font_weight(weight)
-                .text_color(if unseen {
-                    t.text_primary
-                } else {
+                // The header leads its tabs, so its name is as bright as
+                // theirs; a folder of sleeping tabs goes quiet with them.
+                .text_color(if self.kennel.folder_asleep(&folder.id) && !unseen {
                     t.text_secondary
+                } else {
+                    t.text_primary
                 })
                 .child(folder.name.clone())
                 .into_any_element(),
@@ -1000,12 +1029,21 @@ impl Workspace {
             };
             badge((tabs.len() + joining).to_string(), Tone::Accent, &t)
         } else {
-            // Every tab in it sleeps out of sight: the count says they are
-            // there, quieter.
-            badge(tabs.len().to_string(), Tone::Neutral, &t)
-                .when(self.kennel.folder_asleep(&folder.id), |el| {
-                    el.text_color(t.asleep_muted)
+            // A plain figure after the name, quiet text rather than a pill:
+            // the name leads. Every tab in it asleep makes it quieter still.
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .h(px(H_BADGE))
+                .px(px(S4))
+                .typ(Type::Caption)
+                .text_color(if self.kennel.folder_asleep(&folder.id) {
+                    t.asleep_muted
+                } else {
+                    t.text_muted
                 })
+                .child(tabs.len().to_string())
                 .when(!lifted, |el| {
                     el.group_hover(group.clone(), |s| s.invisible())
                 })
@@ -1026,7 +1064,11 @@ impl Workspace {
             .bg(fill)
             .child(chevron)
             .child(name)
-            .children(summary.map(|shape| marks::status_with(shape, halo, &t)))
+            .children(
+                summary
+                    .filter(|shape| marks::worth_showing(*shape))
+                    .map(|shape| marks::status_with(shape, halo, &t)),
+            )
             .children(race.map(|tally| {
                 div()
                     .flex_none()
@@ -1081,9 +1123,9 @@ fn folder_name_room(
     summary: bool,
     race: Option<&str>,
 ) -> f32 {
-    let badge = small_width(count) + 2. * S6;
+    let badge = small_width(count) + 2. * S4;
     let summary = if summary { marks::GLYPH + S8 } else { 0. };
-    let race = race.map_or(0., |tally| text_width(tally, UI_12) + S8);
+    let race = race.map_or(0., |tally| text_width(tally, UI_AVG) + S8);
     sidebar
         - LIST_LEFT
         - LIST_RIGHT
@@ -1099,14 +1141,14 @@ fn folder_name_room(
 fn name_label(tab: &Tab, color: Hsla, room: Pixels, marked: bool) -> AnyElement {
     let weight = name_weight(tab);
     let name = tab.name();
-    let clipped = name_clipped(&name, UI_12, room);
+    let clipped = name_clipped(&name, UI_AVG, room);
     div()
         .id(("row-name", tab.id))
         // A pinned or watched tab's marks follow the name and take the rest.
         .when(!marked, |el| el.flex_1())
         .min_w_0()
         .truncate()
-        .typ(Type::Small)
+        .typ(Type::Body)
         .font_weight(weight)
         .text_color(color)
         .when(clipped, |el| {
@@ -1148,7 +1190,55 @@ pub(super) fn rename_input(
 
 #[cfg(test)]
 mod tests {
-    use super::{ACCOUNT_CHARS, UI_12, folder_name_room, name_clipped, split_line};
+    use super::{
+        ACCOUNT_CHARS, UI_AVG, folder_name_room, mixes_programs, name_clipped, split_line,
+    };
+    use crate::app::Tab;
+    use kennel::provider::Provider;
+
+    fn tab(id: u64, provider: Provider, agent: Option<&str>) -> Tab {
+        let spec = kennel::state::TabSpec {
+            chosen_account: None,
+            name: Some(format!("tab {id}")),
+            cwd: "/tmp".into(),
+            provider,
+            session: None,
+            folder: None,
+            above: None,
+            agent: agent.map(str::to_string),
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+            not_run: None,
+            workspace: None,
+            pane: None,
+            account: None,
+        };
+        Tab::new(id, spec)
+    }
+
+    // A row's program mark shows only while the tabs run more than one.
+    #[test]
+    fn the_program_mark_shows_only_on_a_mixed_list() {
+        assert!(!mixes_programs(&[]));
+        let claude = [
+            tab(1, Provider::Claude, None),
+            tab(2, Provider::Claude, None),
+        ];
+        assert!(!mixes_programs(&claude));
+        let mixed = [
+            tab(1, Provider::Claude, None),
+            tab(2, Provider::Codex, None),
+        ];
+        assert!(mixes_programs(&mixed));
+        let agent = [
+            tab(1, Provider::Claude, None),
+            tab(2, Provider::Claude, Some("mine")),
+        ];
+        assert!(mixes_programs(&agent));
+    }
 
     // A nested folder in a narrow sidebar, with a race's tally, leaves its
     // name little room: two long names that differ only at the end offer
@@ -1159,8 +1249,8 @@ mod tests {
         let narrow = folder_name_room(200., 12., "12", true, Some("2 of 3 done"));
         assert!(narrow < wide);
         let name = "client-acme-backend-v2";
-        assert!(!name_clipped(name, UI_12, px(wide)));
-        assert!(name_clipped(name, UI_12, px(narrow)));
+        assert!(!name_clipped(name, UI_AVG, px(wide)));
+        assert!(name_clipped(name, UI_AVG, px(narrow)));
     }
     use crate::ui::style::px;
     use kennel::text::{columns, fit};
@@ -1183,11 +1273,11 @@ mod tests {
     #[test]
     fn a_cjk_or_emoji_name_cut_short_offers_its_full_name() {
         let room = px(100.);
-        assert!(!name_clipped("api-refactors", UI_12, room));
-        assert!(name_clipped("api-refactors-two", UI_12, room));
-        assert!(name_clipped("日本語のタブ名前", UI_12, room));
-        assert!(!name_clipped("日本語のタブ", UI_12, room));
-        assert!(name_clipped("🚀🚀🚀🚀🚀🚀🚀🚀", UI_12, room));
+        assert!(!name_clipped("api-refactors", UI_AVG, room));
+        assert!(name_clipped("api-refactors-two", UI_AVG, room));
+        assert!(name_clipped("日本語のタブ名前", UI_AVG, room));
+        assert!(!name_clipped("日本語のタブ", UI_AVG, room));
+        assert!(name_clipped("🚀🚀🚀🚀🚀🚀🚀🚀", UI_AVG, room));
     }
 
     #[test]

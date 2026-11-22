@@ -11,8 +11,8 @@ use super::controls::{Named, bare_input, divider, icon, modal_surface};
 use super::marks;
 use super::style::px;
 use super::style::{
-    H_FOOTER, H_SEARCH, H_SHEET, ICON_EMPTY, ICON_LG, ICON_SM, INSET_X, S2, S6, S8, S10, S12, S16,
-    SHEET_VIEWPORT, TOP_PALETTE, TOP_SHEET, Type, TypeExt, W_CONFIRM, W_DIALOG, W_EMPTY_LINE,
+    H_FOOTER, H_SEARCH, H_SHEET, ICON, ICON_EMPTY, ICON_LG, ICON_SM, INSET_X, S2, S6, S8, S10, S12,
+    S16, SHEET_VIEWPORT, TOP_PALETTE, TOP_SHEET, Type, TypeExt, W_CONFIRM, W_DIALOG, W_EMPTY_LINE,
     W_PALETTE, W_SHEET,
 };
 use super::theme::{self, Tokens};
@@ -40,13 +40,13 @@ pub(super) const LIST_PAD: f32 = S6;
 // Where a row's mark sits in from the palette's edge, and the footer's text.
 pub(super) const ROW_X: f32 = LIST_PAD + INSET_X;
 // A row's mark (provider or status), and the gap after it to the title.
-pub(super) const MARK: f32 = 14.;
+pub(super) const MARK: f32 = ICON;
 pub(super) const MARK_GAP: f32 = S10;
 // The search icon sits 16 px in. With the same gap after it as after a
-// row's mark, the query starts where the titles under it do: 16 + 16 + 10
-// = 6 + 12 + 14 + 10.
+// row's mark, the query starts where the titles under it do: 16 + 18 + 10
+// = 6 + 12 + 16 + 10.
 pub(super) const SEARCH_X: f32 = S16;
-const SEARCH_ICON: f32 = 16.;
+const SEARCH_ICON: f32 = ICON_LG;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -79,6 +79,9 @@ struct Frame {
     width: f32,
     top: f32,
     sheet: bool,
+    // A page that takes the whole window, as a desktop's own settings do,
+    // instead of a sheet over the panes with them showing round it.
+    page: bool,
 }
 
 impl Kind {
@@ -150,12 +153,10 @@ impl Kind {
             Kind::Agent | Kind::Env | Kind::SetName | Kind::Watch | Kind::Prompt => {
                 (W_DIALOG, 0.18)
             }
-            Kind::Help
-            | Kind::Settings
-            | Kind::Library
-            | Kind::Who
-            | Kind::Timeline
-            | Kind::Race => (W_SHEET, TOP_SHEET),
+            Kind::Help | Kind::Library | Kind::Who | Kind::Timeline | Kind::Race => {
+                (W_SHEET, TOP_SHEET)
+            }
+            Kind::Settings => (W_SHEET, 0.),
             // The menus that open over a sheet's place start where it does.
             Kind::Menu | Kind::Usage => (W_SHEET, TOP_SHEET),
             Kind::PickUp => (W_DIALOG, 0.18),
@@ -163,10 +164,8 @@ impl Kind {
         Frame {
             width,
             top,
-            sheet: matches!(
-                self,
-                Kind::Settings | Kind::Library | Kind::Who | Kind::Timeline
-            ),
+            sheet: matches!(self, Kind::Library | Kind::Who | Kind::Timeline),
+            page: self == Kind::Settings,
         }
     }
 }
@@ -327,6 +326,30 @@ impl Workspace {
             Some(Overlay::Confirm(dialog)) => (Role::AlertDialog, dialog.title(&self.kennel)),
             _ => (Role::Dialog, kind.name().to_string()),
         };
+        // The page: the whole window on the sidebar's plane, nothing of the
+        // panes showing round or under it.
+        if frame.page {
+            return div()
+                .id("scrim")
+                .absolute()
+                .inset_0()
+                .flex()
+                .bg(t.bg_chrome)
+                .occlude()
+                .child(
+                    div()
+                        .id("dialog")
+                        .role(role)
+                        .aria_label(name)
+                        .key_context(context.as_str())
+                        .track_focus(&root)
+                        .tab_group()
+                        .size_full()
+                        .flex()
+                        .child(content),
+                )
+                .into_any_element();
+        }
         let dialog = modal_surface(&t)
             .id("dialog")
             .role(role)
@@ -497,7 +520,8 @@ pub(super) fn busy_line(text: impl Into<SharedString>, spins: bool, t: &Tokens) 
         .child(slot())
 }
 
-// The palette's foot: how many rows there are on the left, and on the right
+// The palette's foot: how many rows there are on the left, in the caption
+// type so it stays under the rows, and on the right
 // the few actions that have no other place (each a quiet_action, its key in
 // its tooltip). The keys that work on the rows are on the key sheet and in
 // the rows' menus, not spelled out here.
@@ -511,7 +535,7 @@ pub(super) fn palette_footer(
         .flex()
         .items_baseline()
         .whitespace_nowrap()
-        .typ(Type::Small)
+        .typ(Type::Caption)
         .text_color(t.text_muted)
         .children(digit_runs(&count).into_iter().map(|(run, digits)| {
             div()
@@ -622,7 +646,6 @@ mod tests {
     fn every_sheet_starts_at_the_same_top_and_fills_the_same_height() {
         for kind in [
             Kind::Help,
-            Kind::Settings,
             Kind::Library,
             Kind::Who,
             Kind::Timeline,
@@ -632,9 +655,12 @@ mod tests {
             assert_eq!(frame.width, W_SHEET);
             assert_eq!(frame.top, TOP_SHEET);
         }
-        for kind in [Kind::Settings, Kind::Library, Kind::Who, Kind::Timeline] {
+        for kind in [Kind::Library, Kind::Who, Kind::Timeline] {
             assert!(kind.frame().sheet);
         }
+        // Settings is a page of the window, never a sheet over the panes.
+        assert!(Kind::Settings.frame().page);
+        assert!(!Kind::Settings.frame().sheet);
         // Tall, the sheet is H_SHEET; short, it shrinks and stays in the
         // room under its top.
         assert_eq!(sheet_height(size(px(1600.), px(1100.))), px(H_SHEET));

@@ -37,7 +37,7 @@ use super::sidebar::{FOLDER_ROW, GROUP_GAP, LIST_LEFT, LIST_RIGHT, ROW_GAP, ROW_
 use super::style::px;
 use super::style::{R_SM, S6, S8, Type, TypeExt, small_width};
 use super::tab_row::{LINE_2, PAD_RIGHT, status_slot};
-use super::theme::{MONO_12, Tokens};
+use super::theme::{MONO_AVG, Tokens};
 use super::usage::UsageState;
 use super::workspace::{Overlay, Workspace};
 use crate::app::Confirm;
@@ -976,7 +976,7 @@ impl Workspace {
         let (text, muted) = (t.asleep_text, t.asleep_muted);
         let word_room = word.map_or(0., |w| small_width(w) + S8);
         let room = self.sidebar.width - LIST_LEFT - LIST_RIGHT - (ROW_X + PAD_RIGHT + LINE_2);
-        let path_chars = ((room - word_room) / MONO_12).floor().max(4.) as usize;
+        let path_chars = ((room - word_room) / MONO_AVG).floor().max(4.) as usize;
         let two_lines = self.prefs.two_line_rows;
         // On one line, the word follows the title; with two it ends the
         // path's line.

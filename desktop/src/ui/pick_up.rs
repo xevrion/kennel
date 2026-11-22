@@ -12,7 +12,7 @@ use super::library::{View, local_day};
 use super::marks;
 use super::style::px;
 use super::style::{H_LIST_ROW, R_MD, S2, S6, S10, S12, Type, TypeExt};
-use super::theme::{self, MONO_12, Tokens};
+use super::theme::{self, MONO_AVG, Tokens};
 use super::toasts::{Act, Note, Saving};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::PickSessions;
@@ -297,7 +297,7 @@ impl Workspace {
         };
         let now = SystemTime::now();
         let home = &self.kennel.home;
-        let folder_chars = (FOLDER / MONO_12).floor() as usize;
+        let folder_chars = (FOLDER / MONO_AVG).floor() as usize;
         let rows = offer.sessions.iter().map(|s| {
             let folder = s
                 .cwd

@@ -42,7 +42,7 @@ use super::style::{
     R_SM, S2, S4, S6, S8, S12, S16, S24, Type, W_DAY_BAR, W_SHEET,
 };
 use super::style::{TypeExt, small_width, text_width};
-use super::theme::{self, MONO_11, MONO_12, Tokens, UI_12};
+use super::theme::{self, MONO_AVG, MONO_SMALL_AVG, Tokens, UI_AVG};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{ByDay, NextAgent, NextSpan, ThisFolder};
 use crate::clock::{MONTHS, clock};
@@ -2060,7 +2060,7 @@ impl Workspace {
         let by_day = library.view == View::Days && !inside;
         let usage = library.view == View::Usage && !inside;
         let folders = library.view == View::Days || inside;
-        let folder_chars = ((FOLDER - S8) / MONO_12).floor() as usize;
+        let folder_chars = ((FOLDER - S8) / MONO_AVG).floor() as usize;
         let today = local_day(now);
         range
             .filter_map(|ix| {
@@ -2684,7 +2684,7 @@ fn meta_path_chars(width: Pixels, agent: &str, gone: bool) -> usize {
         - px(text_width(agent, 6.5) + S6)
         - px(text_width("·", 6.5) + S6)
         - px(badge);
-    (room / px(MONO_12)).floor().max(0.) as usize
+    (room / px(MONO_AVG)).floor().max(0.) as usize
 }
 
 // A path in `chars` characters, losing its start first as everywhere else
@@ -2770,7 +2770,7 @@ fn more_detail(
                 .child(shortened_path(
                     "library-more-folder",
                     &tilde(folder, home),
-                    (((width - px(2. * S24)) / px(MONO_12)).floor().max(0.)) as usize,
+                    (((width - px(2. * S24)) / px(MONO_AVG)).floor().max(0.)) as usize,
                     t,
                 )),
         )
@@ -2791,9 +2791,9 @@ fn heading(title: &str, path: Option<&str>, count: usize, list_width: Pixels, t:
     let count = count.to_string();
     let room = list_width
         - px(2. * (LIST_PAD + INSET_X))
-        - px(text_width(title, UI_12) + S8)
+        - px(text_width(title, UI_AVG) + S8)
         - px(small_width(&count) + S8);
-    let chars = (room / px(MONO_11)).floor().max(0.) as usize;
+    let chars = (room / px(MONO_SMALL_AVG)).floor().max(0.) as usize;
     div()
         .flex()
         .items_end()

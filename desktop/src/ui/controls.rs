@@ -65,11 +65,10 @@ pub struct Ladder {
 impl Size {
     pub fn ladder(self) -> Ladder {
         let (height, pad, gap, text, icon) = match self {
-            Size::Xs => (H_CTRL_XS, S6, S4, Type::Label, ICON_SM),
-            Size::Sm => (H_CTRL_SM, S8, S4, Type::Control, ICON_SM),
-            Size::Md => (H_CTRL_MD, S10, S6, Type::Control, ICON),
-            // Heading is the 13 px medium face; BodyStrong is 12 now.
-            Size::Lg => (H_CTRL_LG, S12, S8, Type::Heading, ICON_LG),
+            Size::Xs => (H_CTRL_XS, S8, S4, Type::Label, ICON_SM),
+            Size::Sm => (H_CTRL_SM, S10, S6, Type::Control, ICON),
+            Size::Md => (H_CTRL_MD, S12, S6, Type::Control, ICON),
+            Size::Lg => (H_CTRL_LG, S16, S8, Type::BodyStrong, ICON_LG),
         };
         Ladder {
             height,
@@ -874,6 +873,45 @@ pub fn lift<E: Styled>(el: E, t: &Tokens) -> E {
     el.bg(t.selected).shadow(t.shadow(Elevation::Inset))
 }
 
+// The row the keys are on in a palette (the quick switcher, the session
+// picker, the inbox): the accent, solid, with its text in accent_fg, as a
+// desktop's own lists mark the line enter takes. A palette is one list the
+// keys drive, so its row can be loud where lift stays neutral in a list
+// that sits among other content. What a lit row draws in a color of its own
+// (a mark, a path, a tag) takes on_lit's color in its place.
+pub fn lit<E: Styled>(el: E, t: &Tokens) -> E {
+    el.bg(t.accent).text_color(t.accent_fg)
+}
+
+// The color for text or a mark in tone `rest`, on a row that may be lit.
+pub fn on_lit(lit: bool, rest: Hsla, t: &Tokens) -> Hsla {
+    if lit { t.accent_fg } else { rest }
+}
+
+// A small quiet word after a name, "Current" or a folder's name: the label
+// type in the secondary tone on the faint fill, or accent_fg on a faint
+// wash of itself once the row is lit.
+pub fn quiet_tag(text: impl Into<SharedString>, lit: bool, t: &Tokens) -> Div {
+    let text: SharedString = text.into();
+    let (fill, fg) = match lit {
+        true => (t.accent_fg.opacity(0.18), t.accent_fg),
+        false => (t.fill_rest, t.text_secondary),
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(H_BADGE))
+        .px(px(S8))
+        .rounded_full()
+        .bg(fill)
+        .typ(Type::Label)
+        .text_color(fg)
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .child(text)
+}
+
 // The keyboard focus ring drawn over an element with corners of `radius`
 // (R_PILL round a button): 2 px hugging its edge, with no gap, as ring()
 // draws it round an unfilled face. Round a filled button, button_ring.
@@ -924,7 +962,7 @@ fn ring_needs_line(kind: Kind, focused: bool) -> bool {
     kind == Kind::Primary || (kind == Kind::Danger && focused)
 }
 
-// A round button with only an icon: a small step's 24 px face and 12 px
+// A round button with only an icon: a small step's 28 px face and 16 px
 // icon (icon_button_sized for the others) inside a hit area 2 px bigger
 // each way, so a near miss still lands. Quiet at rest, its face fills and
 // its icon lifts to the full text color under the pointer, together. `label`
@@ -948,6 +986,18 @@ pub fn icon_button_sized(
     icon_button_in(id, path, label, size, t.text_muted, t)
 }
 
+// A button on a bar: the pane's header and the sidebar's top and bottom.
+// The small step's face with the bars' 18 px icon, in a 32 px hit area, so
+// the few buttons there read at a glance.
+pub fn icon_button_bar(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    label: &str,
+    t: &Tokens,
+) -> Stateful<Div> {
+    icon_button_tinted(id, path, label, t.text_secondary, t)
+}
+
 // The same with the icon in `rest` until the pointer comes, like the
 // sidebar header's while the window is in the background.
 pub fn icon_button_tinted(
@@ -957,7 +1007,7 @@ pub fn icon_button_tinted(
     rest: Hsla,
     t: &Tokens,
 ) -> Stateful<Div> {
-    icon_button_in(id, path, label, Size::Sm, rest, t)
+    icon_button_glyph(id, path, label, Size::Sm, ICON_LG, rest, t)
 }
 
 // An icon button that keeps its place but shows only while the pointer is
@@ -995,7 +1045,20 @@ fn icon_button_in(
     rest: Hsla,
     t: &Tokens,
 ) -> Stateful<Div> {
-    let (face, glyph) = icon_face(size);
+    let glyph = icon_face(size).1;
+    icon_button_glyph(id, path, label, size, glyph, rest, t)
+}
+
+fn icon_button_glyph(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    label: &str,
+    size: Size,
+    glyph: f32,
+    rest: Hsla,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let face = icon_face(size).0;
     let (hover, lit) = (t.track, t.text_primary);
     // The ring fills the hit area's margin, so it hugs the face.
     let shadow = ring_inside(t);
@@ -2453,15 +2516,17 @@ mod tests {
         assert_eq!(
             steps,
             [
-                (20., 6., 4., Type::Label, ICON_SM),
-                (24., 8., 4., Type::Control, ICON_SM),
+                (22., 8., 4., Type::Label, ICON_SM),
                 (28., 10., 6., Type::Control, ICON),
-                (32., 12., 8., Type::Heading, ICON_LG),
+                (32., 12., 6., Type::Control, ICON),
+                (36., 16., 8., Type::BodyStrong, ICON_LG),
             ]
         );
-        // The label sizes the steps name: 11, 12, 12 and 13.
+        // The label sizes the steps name: 12, 13, 13 and 14.
         let sizes = steps.map(|(_, _, _, text, _)| text.metrics().0);
-        assert_eq!(sizes, [11., 12., 12., 13.]);
+        assert_eq!(sizes, [12., 13., 13., 14.]);
+        // Icons are 16 px in rows and buttons, 18 px on the bars.
+        assert_eq!((ICON, ICON_LG), (16., 18.));
         // A field sits beside a medium button at its height.
         assert_eq!(H_INPUT, Size::Md.ladder().height);
     }
