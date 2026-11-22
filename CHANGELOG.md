@@ -51,11 +51,15 @@ The first release. Everything below is new.
   while the list holds more than one agent's sessions, rows are 40 px with 13 px figures, and
   the selected session's actions are "Open", "Fork" and "Continue in…" as buttons, with
   "Copy" answer, id and path as one group under them.
-- The usage popover is calmer and larger: each account's block leads with its name, then a
-  6 px bar for each limit with its percentage beside its name and when it resets under it.
-  How old the figures are is said once, at the popover's foot, instead of under every
-  account. Opened from the meter at the sidebar's foot it rises from just above the meter,
-  and the meter's names and figures are 13 px, its figures bright.
+- The usage popover is compact: each account leads with its agent's mark and name and, when
+  Codex says which, its plan as a tag on the right, and each limit is one line with its name,
+  a short thick bar, its percentage and the time to its reset ("2d 0h"). Bars are the theme's
+  accent and turn amber from 80% and red from 95%, the percentage with them. The tabs list
+  shows the 5 that used most, with a line for the rest, and how shares are worked out is the
+  tabs heading's tooltip. Memory is one line with "Sleep idle" beside it, and "As of 8 min
+  ago" is said once at the foot, beside "Last 7 days…". Opened from the meter at the
+  sidebar's foot it rises from just above the meter, and the meter's names and figures are
+  13 px, its figures bright.
 - Dialogs, sheets and palettes dim the window behind them more deeply, so the terminal's text
   sits back under them in every theme. Menus, popovers and toasts take the same firm edge as
   dialogs and a deeper shadow.

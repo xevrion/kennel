@@ -490,6 +490,20 @@ commit once it lands and is tried on a real screen.
         13 px names, bright figures (sc-r2-usage). Still to look at on the
         screen: the popover from the meter and from the header, with two
         accounts and with a forecast line.
+      - [x] The usage popover still read as a tall plain list: a heading,
+        a thin grey bar and "Resets in 2 days" on its own line for every
+        limit, nine tabs and a paragraph about estimates. Now each account
+        leads with its agent's mark, its name and the plan as a quiet tag
+        on the right; each limit is one 24 px line (name, a 6 px bar in the
+        accent, warn from 80% and danger from 95% with its figure, the
+        time to the reset as "2d 0h"); the tabs list shows the top 5 with
+        "4 more tabs" for the rest and the estimates note as the heading's
+        tooltip; memory is one line with "Sleep idle"; "As of …" sits once
+        at the foot beside "Last 7 days…"; 332 px wide (usage-redesign).
+        Tested in the unit tests (the color thresholds, the top-5 cut, the
+        short names and times). Still to look at on a real screen: both
+        light and dark themes, two accounts, a forecast line, a long tab
+        name, and whether the accent bars sit well next to amber and red.
       - [x] Every overlay as a layer (sc-r2-base): the scrim under dialogs,
         sheets and palettes is deeper (black at 56% in the dark, was 40;
         the theme's ink at 26% in the light, was 16), popovers, menus and
