@@ -56,8 +56,8 @@ const EMPTY_TOP: f32 = 120.;
 const CARD: f32 = 168.;
 // The page's column holds four of them side by side.
 const _: () = assert!(COLUMN + S12 >= 4. * (CARD + S12));
-const PREVIEW: f32 = 92.;
-const CARD_LABEL: f32 = 28.;
+const PREVIEW: f32 = 104.;
+const CARD_LABEL: f32 = 32.;
 // The accent swatches, and the hover groups their rings answer to. They
 // sit SWATCH_GAP apart, so the chosen one's ring, 4 px out, keeps 16 px
 // from its neighbours.
@@ -3622,7 +3622,7 @@ fn theme_card(
                 .items_center()
                 .h(px(CARD_LABEL))
                 .px(px(S6))
-                .typ(Type::Small)
+                .typ(Type::Body)
                 .when(chosen, |el| el.font_weight(FontWeight::MEDIUM))
                 .text_color(t.text_primary)
                 .child(div().truncate().child(p.name)),
