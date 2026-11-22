@@ -11,11 +11,14 @@ use kennel::provider::Provider;
 
 use super::brake::{ALERT, FIVE, FULL, Shares, WEEKLY, forecast_note};
 use super::controls::{
-    Tone, action_tooltip, divider, icon, key_text, popover_surface, progress, ringed, tooltip,
-    tooltip_delay,
+    Tone, action_tooltip, divider, icon, key_text, popover_surface, progress, progress_bar, ringed,
+    tooltip, tooltip_delay,
 };
+use super::sidebar::FOOTER;
 use super::style::px;
-use super::style::{H_MENU_LINE, ICON_SM, R_SM, R_XS, S2, S4, S6, S8, S12, Type, TypeExt};
+use super::style::{
+    H_BAR, H_MENU_ITEM, ICON, R_SM, R_XS, S2, S4, S6, S8, S12, S16, Type, TypeExt, W_USAGE,
+};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{OVERLAY, ShowUsage};
@@ -30,12 +33,13 @@ use crate::usage::{self, Limit, Limits, Report};
 const CODEX_EVERY: Duration = Duration::from_secs(5 * 60);
 // Live numbers older than this say how old they are, like cached ones do.
 const FRESH: i64 = 5 * 60;
-const WIDTH: f32 = 320.;
 // A share's column in the tabs list ("100%", "Week"), so the figures line
 // up under their headings.
-const W_SHARE: f32 = 40.;
+const W_SHARE: f32 = 44.;
 // Just under the sidebar's header, where the awake count sits.
 const AT: (f32, f32) = (8., 46.);
+// Clear of what opened it: the awake count above, the meter below.
+const GAP: f32 = S4;
 
 // What kennel knows of Claude and Codex usage, by account: the folder
 // claude or codex keeps its config in (see kennel::launch::Roots).
@@ -55,6 +59,9 @@ pub struct UsageState {
     // When each codex account was last asked, and how many asks are out.
     asked: HashMap<PathBuf, Instant>,
     asking: usize,
+    // Whether the meter at the sidebar's foot opened the popover, which
+    // then opens above it; else it hangs under the header.
+    from_meter: bool,
 }
 
 impl UsageState {
@@ -189,6 +196,13 @@ impl Workspace {
     }
 
     pub(super) fn open_usage(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.open_usage_at(false, window, cx);
+    }
+
+    // `meter`: the meter at the sidebar's foot opened it, so it rises from
+    // there instead of hanging from the header.
+    fn open_usage_at(&mut self, meter: bool, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.usage.from_meter = meter;
         self.open_overlay(Overlay::Usage, window, cx);
         self.read_usage(cx);
         // Each tab's share, the weekly window's too while it is open.
@@ -302,12 +316,16 @@ impl Workspace {
 
     // There in the frame it opens and gone in the frame it closes, like a
     // menu.
-    pub(super) fn render_usage(&mut self, cx: &mut Context<Workspace>) -> AnyElement {
+    pub(super) fn render_usage(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         if !matches!(self.overlay, Some(Overlay::Usage)) {
             return Empty.into_any_element();
         }
-        let popover = self.usage_popover(&t, cx);
+        let popover = self.usage_popover(&t, window, cx);
         div()
             .id("usage-catcher")
             .absolute()
@@ -324,8 +342,16 @@ impl Workspace {
     }
 
     // The popover in its place, with the focus and the clicks.
-    fn usage_popover(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+    fn usage_popover(
+        &self,
+        t: &Tokens,
+        window: &Window,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
         let now = usage::now();
+        // Every account's figures shown, for the one line at the foot that
+        // says how old they are.
+        let mut shown: Vec<&Limits> = Vec::new();
         let home = self.kennel.home.clone();
 
         let claude: Vec<(PathBuf, Option<&Limits>)> = self
@@ -348,6 +374,7 @@ impl Workspace {
             .take(if any_claude { usize::MAX } else { 1 })
         {
             let label = named.then(|| tilde(dir, &home));
+            shown.extend(*limits);
             let body = match limits {
                 Some(limits) => limits_rows(limits, self.forecast(dir, now), now, t),
                 None if self.prefs.claude_usage => vec![note(
@@ -367,6 +394,7 @@ impl Workspace {
         let named = self.usage.asked.len() > 1;
         for (dir, limits) in codex {
             let label = named.then(|| tilde(dir, &home));
+            shown.push(limits);
             sections.push(section(
                 "Codex",
                 label,
@@ -388,9 +416,10 @@ impl Workspace {
         sections.push(self.history_link(t, cx));
         sections.push(self.memory_section(t, cx));
 
-        // Laid out like a menu: its blocks 8 px in from the panel's 4 px
-        // padding, with a menu's separator between them, and what can be
-        // clicked as a menu's lines, edge to edge inside the padding.
+        // Its blocks 12 px in from the panel's 4 px padding, with a
+        // menu's separator between them, and what can be clicked as a
+        // menu's lines, edge to edge inside the padding. How old the
+        // figures are is said once, quietly, at the foot.
         let mut blocks: Vec<AnyElement> = Vec::new();
         for (i, section) in sections.into_iter().enumerate() {
             if i > 0 {
@@ -398,7 +427,18 @@ impl Workspace {
             }
             blocks.push(section);
         }
-        let popover = popover_surface(t).w(px(WIDTH)).children(blocks);
+        let foot = as_of_line(shown, now).map(|line| {
+            block()
+                .pt(px(S4))
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child(line)
+                .into_any_element()
+        });
+        let popover = popover_surface(t)
+            .w(px(W_USAGE))
+            .children(blocks)
+            .children(foot);
         let popover = popover
             .id("usage")
             .key_context(OVERLAY)
@@ -406,11 +446,18 @@ impl Workspace {
             .tab_group()
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        // Top left, just under the header, whether it was the awake count
-        // or alt+l that opened it.
-        anchored()
-            .position(point(px(AT.0), px(AT.1)))
-            .snap_to_window_with_margin(px(S8))
+        // Opened from the meter, it rises from just above it, its left
+        // edge on the meter's. Else top left, just under the header,
+        // whether the awake count or the key opened it.
+        let at = if self.usage.from_meter && self.meter_height() > 0. {
+            let top = window.viewport_size().height - px(FOOTER + METER);
+            anchored()
+                .anchor(Anchor::BottomLeft)
+                .position(point(px(S8), top - px(GAP)))
+        } else {
+            anchored().position(point(px(AT.0), px(AT.1 + GAP)))
+        };
+        at.snap_to_window_with_margin(px(S8))
             .child(popover)
             .into_any_element()
     }
@@ -456,10 +503,10 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .justify_center()
-                    .min_h(px(H_MENU_LINE))
-                    .mx(px(-S8))
-                    .px(px(S8))
-                    .py(px(S2))
+                    .min_h(px(H_MENU_ITEM))
+                    .mx(px(-S12))
+                    .px(px(S12))
+                    .py(px(S4))
                     .rounded(px(R_XS))
                     .child(
                         div()
@@ -471,8 +518,8 @@ impl Workspace {
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
-                                    .typ(Type::Small)
-                                    .text_color(t.text_secondary)
+                                    .typ(Type::Body)
+                                    .text_color(t.text_primary)
                                     .child(tab.name()),
                             )
                             .child(share_figure(figure(shares.five), t))
@@ -482,10 +529,10 @@ impl Workspace {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(S4))
+                            .gap(px(S6))
                             .typ(Type::Small)
                             .text_color(t.text_muted)
-                            .child(icon("icons/pause.svg", ICON_SM, t.text_muted))
+                            .child(icon("icons/pause.svg", ICON, t.text_muted))
                             .child(brake)
                     }))
                     .map(|el| {
@@ -505,15 +552,18 @@ impl Workspace {
             "Estimates from each session's tokens. The plans don't publish how they count",
             t,
         ));
+        let column = |name: &str| {
+            share_figure(name.into(), t)
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+        };
         let heading = div()
             .flex()
             .items_center()
             .gap(px(S8))
-            .typ(Type::Label)
-            .text_color(t.text_muted)
-            .child(div().flex_1().child("Tabs"))
-            .child(share_figure("5h".into(), t).text_color(t.text_muted))
-            .child(share_figure("Week".into(), t).text_color(t.text_muted));
+            .child(heading("Tabs", t).flex_1())
+            .child(column("5h"))
+            .child(column("Week"));
         Some(
             block()
                 .gap(px(S2))
@@ -530,10 +580,9 @@ impl Workspace {
         let hover = t.hover;
         let label = format!("Last {} days…", self.shelf.usage_days());
         line("usage-history", t)
-            .gap(px(S4))
-            .text_color(t.text_secondary)
+            .gap(px(S8))
             .child(div().flex_1().child(label.clone()))
-            .child(icon("icons/chevron-right.svg", ICON_SM, t.text_muted))
+            .child(icon("icons/chevron-right.svg", ICON, t.text_muted))
             .map(|el| {
                 ringed(el, Role::Button, label, t)
                     .hover(move |s| s.bg(hover))
@@ -598,15 +647,15 @@ impl Workspace {
                     .flex()
                     .flex_1()
                     .items_center()
-                    .gap(px(S4))
-                    .text_color(t.text_secondary)
+                    .gap(px(S6))
                     .child(name)
-                    .child(icon("icons/chevron-right.svg", ICON_SM, t.text_muted)),
+                    .child(icon("icons/chevron-right.svg", ICON, t.text_muted)),
             )
             .child(
                 div()
-                    .typ(Type::Caption)
-                    .text_color(t.text_primary)
+                    .typ(Type::Small)
+                    .tabular_nums()
+                    .text_color(t.text_secondary)
                     .child(procs::size(agents)),
             )
             .map(|el| {
@@ -625,7 +674,7 @@ impl Workspace {
             div()
                 .flex()
                 .flex_col()
-                .mx(px(-S8))
+                .mx(px(-S12))
                 .child(tabs)
                 .child(sleep)
                 .into_any_element(),
@@ -635,7 +684,7 @@ impl Workspace {
 }
 
 // The meter at the foot of the sidebar: its row's height, padding included.
-pub const METER: f32 = 36.;
+pub const METER: f32 = 48.;
 
 impl Workspace {
     // Whose usage the meter shows: the open tab's account, a shell's or
@@ -709,10 +758,7 @@ impl Workspace {
                 meter_cell(short_name(&limit.name), used, early.is_some(), t)
             })
             .collect();
-        let age = now - limits.as_of;
-        if age > FRESH || (limits.stale && age >= 60) {
-            tip.push(format!("As of {}", usage::ago(limits.as_of, now)));
-        }
+        tip.extend(as_of_line([limits], now));
         // Quiet like the sidebar's other buttons: the track's fill under the
         // pointer, as a ghost button's.
         let hover = t.track;
@@ -721,20 +767,21 @@ impl Workspace {
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(px(S12))
+                .gap(px(S16))
                 .h(px(METER - S4))
                 .mx(px(S8))
                 .mt(px(S4))
-                .px(px(S8))
+                .px(px(S12))
                 .rounded(px(R_SM))
+                .cursor_pointer()
                 .hover(move |s| s.bg(hover))
-                .tooltip(action_tooltip(tip.join(". "), "show-usage"))
-                .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(|this, _, window, cx| {
                     if this.overlay.is_none() {
-                        this.open_usage(window, cx);
+                        this.open_usage_at(true, window, cx);
                     }
                 }))
+                .tooltip(action_tooltip(tip.join(". "), "show-usage"))
+                .tooltip_show_delay(tooltip_delay())
                 .children(cells)
                 .into_any_element(),
         )
@@ -783,33 +830,34 @@ fn meter_cell(name: String, used: f64, early: bool, t: &Tokens) -> AnyElement {
         Tone::Danger => t.danger_text,
         Tone::Warn => t.warn_text,
         _ if early => t.warn_text,
-        _ => t.text_secondary,
+        _ => t.text_primary,
     };
     div()
         .flex()
         .flex_col()
         .flex_1()
         .min_w_0()
-        .gap(px(S4))
+        .gap(px(S6))
         .child(
-            // The sans name and the mono figure sit on one baseline.
+            // The name and its figure on one baseline, the figure leading.
             div()
                 .flex()
                 .items_baseline()
                 .gap(px(S6))
+                .typ(Type::Small)
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .typ(Type::Small)
-                        .text_color(t.text_muted)
+                        .text_color(t.text_secondary)
                         .child(name),
                 )
                 .child(
                     div()
                         .flex_none()
-                        .typ(Type::Caption)
+                        .font_weight(FontWeight::MEDIUM)
+                        .tabular_nums()
                         .text_color(figure)
                         .child(format!("{}%", used.round())),
                 ),
@@ -818,10 +866,10 @@ fn meter_cell(name: String, used: f64, early: bool, t: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
-// One of the popover's blocks: 8 px in from the panel's padding each way,
-// so its words start 12 px from the edge, where a menu's do.
+// One of the popover's blocks: 12 px in from the panel's padding each way,
+// so its words start 16 px from the edge.
 fn block() -> Div {
-    div().flex().flex_col().px(px(S8)).py(px(S8))
+    div().flex().flex_col().px(px(S12)).py(px(S12))
 }
 
 // A line that does something, as a menu's: as tall as one, its words where
@@ -832,8 +880,8 @@ fn line(id: &'static str, t: &Tokens) -> Stateful<Div> {
         .id(id)
         .flex()
         .items_center()
-        .h(px(H_MENU_LINE))
-        .px(px(S8))
+        .h(px(H_MENU_ITEM))
+        .px(px(S12))
         .rounded(px(R_XS))
         .typ(Type::Body)
         .text_color(t.text_primary)
@@ -845,7 +893,16 @@ fn separator(t: &Tokens) -> AnyElement {
     divider(false, t).mx(px(-S4)).my(px(S4)).into_any_element()
 }
 
-// A heading, with whose account and which plan beside it, over its rows.
+// The heading of a block that isn't an account's: "Tabs", "Memory".
+fn heading(name: &'static str, t: &Tokens) -> Div {
+    div()
+        .typ(Type::Heading)
+        .text_color(t.text_secondary)
+        .child(name)
+}
+
+// An account's block: its name leading, whose account and which plan
+// beside it, over its limits. "Tabs" and "Memory" take a quieter heading.
 fn section(
     name: &'static str,
     label: Option<String>,
@@ -858,61 +915,91 @@ fn section(
         .flatten()
         .collect::<Vec<_>>()
         .join(", ");
+    let account = matches!(name, "Claude" | "Codex");
+    let title = if account {
+        div()
+            .typ(Type::BodyStrong)
+            .text_color(t.text_primary)
+            .child(name)
+    } else {
+        heading(name, t)
+    };
     block()
-        .gap(px(S8))
+        .gap(px(S12))
         .child(
             div()
                 .flex()
-                .items_center()
+                .items_baseline()
                 .gap(px(S8))
-                .typ(Type::Label)
-                .text_color(t.text_muted)
-                .child(div().flex_none().child(name))
+                .child(title.flex_none())
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .truncate()
                         .text_right()
+                        .typ(Type::Small)
+                        .text_color(t.text_muted)
                         .child(aside),
                 ),
         )
-        .children(body)
+        // A limit's figure, bar and reset time read as one, apart from the
+        // next limit's.
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(if account { S16 } else { S4 }))
+                .children(body),
+        )
         .into_any_element()
 }
 
 // `forecast` is when the 5-hour window runs out at this pace, and when it
-// resets (brake.rs), said under its bar.
+// resets (brake.rs), said under its bar. How old the figures are is said
+// once for the whole popover (as_of_line), not under each account.
 fn limits_rows(
     limits: &Limits,
     forecast: Option<(i64, i64)>,
     now: i64,
     t: &Tokens,
 ) -> Vec<AnyElement> {
-    let mut rows: Vec<AnyElement> = limits
+    limits
         .limits
         .iter()
         .map(|l| bar(l, forecast.filter(|_| l.name == FIVE), now, t))
-        .collect();
-    // Cached numbers say how old they are once that is a minute or more;
-    // "as of just now" would only be noise.
-    let age = now - limits.as_of;
-    if age > FRESH || (limits.stale && age >= 60) {
-        rows.push(note(&format!("As of {}", usage::ago(limits.as_of, now)), t));
-    }
-    rows
+        .collect()
 }
 
-// "5 h                20%" over a thin bar, and when it starts over under it.
+// Whether figures are old enough to say so: cached ones once they are a
+// minute old, live ones past FRESH. "As of just now" would only be noise.
+fn old(limits: &Limits, now: i64) -> bool {
+    let age = now - limits.as_of;
+    age > FRESH || (limits.stale && age >= 60)
+}
+
+// "Usage as of 12 min ago", by the oldest of the figures shown, or None
+// while they are all new.
+fn as_of_line<'a>(shown: impl IntoIterator<Item = &'a Limits>, now: i64) -> Option<String> {
+    let oldest = shown
+        .into_iter()
+        .filter(|limits| old(limits, now))
+        .map(|limits| limits.as_of)
+        .min()?;
+    Some(format!("Usage as of {}", usage::ago(oldest, now)))
+}
+
+// "5-hour window        42%" over a bar, and when it starts over under it.
 fn bar(limit: &Limit, early: Option<(i64, i64)>, now: i64, t: &Tokens) -> AnyElement {
-    let reset = limit.window.resets_at.filter(|at| *at <= now).is_some();
-    // A window that has started over since says so, not its old figure.
-    let used = if reset {
-        0.
-    } else {
-        limit.window.used.clamp(0., 100.)
-    };
+    let used = shown_used(limit, now);
+    let reset = limit.window.resets_at.is_some_and(|at| at <= now);
     let tone = tone(used);
+    let figure = match tone {
+        Tone::Danger => t.danger_text,
+        Tone::Warn => t.warn_text,
+        _ => t.text_primary,
+    };
+    // A window that has started over since says so, not its old figure.
     let when = match (reset, limit.window.resets_at) {
         (true, _) => Some("Has reset".to_string()),
         (false, Some(at)) => Some(usage::resets(at, now)),
@@ -924,34 +1011,35 @@ fn bar(limit: &Limit, early: Option<(i64, i64)>, now: i64, t: &Tokens) -> AnyEle
         .child(
             div()
                 .flex()
-                .items_center()
+                .items_baseline()
                 .gap(px(S8))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .typ(Type::Small)
+                        .typ(Type::Body)
                         .text_color(t.text_secondary)
-                        .child(limit.name.clone()),
+                        .child(long_name(&limit.name)),
                 )
                 .child(
                     div()
                         .flex_none()
-                        .typ(Type::Caption)
-                        .text_color(t.text_primary)
+                        .typ(Type::BodyStrong)
+                        .tabular_nums()
+                        .text_color(figure)
                         .child(format!("{}%", used.round())),
                 ),
         )
         .child(
             div()
-                .mt(px(S6))
-                .child(progress((used / 100.) as f32, tone, t)),
+                .mt(px(S8))
+                .child(progress_bar((used / 100.) as f32, tone, H_BAR, t)),
         )
         .children(when.map(|when| {
             div()
-                .mt(px(S4))
-                .typ(Type::Caption)
+                .mt(px(S6))
+                .typ(Type::Small)
                 .text_color(t.text_muted)
                 .child(when)
         }))
@@ -971,8 +1059,9 @@ fn share_figure(text: String, t: &Tokens) -> Div {
         .flex_none()
         .w(px(W_SHARE))
         .text_right()
-        .typ(Type::Caption)
-        .text_color(t.text_primary)
+        .typ(Type::Small)
+        .tabular_nums()
+        .text_color(t.text_secondary)
         .child(text)
 }
 
@@ -980,28 +1069,30 @@ fn share_figure(text: String, t: &Tokens) -> Div {
 fn figure(name: &str, value: String, t: &Tokens) -> AnyElement {
     div()
         .flex()
-        .items_center()
+        .items_baseline()
         .gap(px(S8))
         .child(
             div()
                 .flex_1()
-                .typ(Type::Small)
-                .text_color(t.text_secondary)
+                .typ(Type::Body)
+                .text_color(t.text_primary)
                 .child(name.to_string()),
         )
         .child(
             div()
-                .typ(Type::Caption)
-                .text_color(t.text_primary)
+                .typ(Type::Small)
+                .tabular_nums()
+                .text_color(t.text_secondary)
                 .child(value),
         )
         .into_any_element()
 }
 
+// A sentence under a heading: what is missing, or how the figures are
+// counted. It may wrap.
 fn note(text: &str, t: &Tokens) -> AnyElement {
     div()
-        .mt(px(-S2))
-        .typ(Type::Small)
+        .typ(Type::Prose)
         .text_color(t.text_muted)
         .child(text.to_string())
         .into_any_element()
@@ -1014,7 +1105,48 @@ mod tests {
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
 
-    use super::{Report, Tab, UsageState, reports_for};
+    use super::{FRESH, Report, Tab, UsageState, as_of_line, reports_for};
+    use crate::usage::{Limit, Limits, Window};
+
+    fn limits(as_of: i64, stale: bool) -> Limits {
+        Limits {
+            limits: vec![Limit {
+                name: "5 h".into(),
+                window: Window {
+                    used: 42.,
+                    resets_at: None,
+                },
+            }],
+            as_of,
+            plan: None,
+            stale,
+        }
+    }
+
+    #[test]
+    fn the_popover_says_how_old_its_figures_are_once_by_the_oldest() {
+        let now = 10_000;
+        // New live figures and cached ones under a minute old: nothing.
+        assert_eq!(as_of_line([&limits(now - 30, false)], now), None);
+        assert_eq!(as_of_line([&limits(now - 30, true)], now), None);
+        assert_eq!(as_of_line([], now), None);
+        // Cached from a minute on, live only past FRESH.
+        assert_eq!(
+            as_of_line([&limits(now - 120, true)], now).as_deref(),
+            Some("Usage as of 2 min ago")
+        );
+        assert_eq!(as_of_line([&limits(now - 120, false)], now), None);
+        // Two old accounts and a new one: one line, by the oldest.
+        let (a, b, c) = (
+            limits(now - FRESH - 60, false),
+            limits(now - 3 * 3600, true),
+            limits(now, false),
+        );
+        assert_eq!(
+            as_of_line([&a, &b, &c], now).as_deref(),
+            Some("Usage as of 3 h ago")
+        );
+    }
 
     #[test]
     fn a_report_counts_only_for_a_bridged_claude_run_on_its_started_account() {

@@ -96,7 +96,8 @@ pub const S40: f32 = 40.;
 // control around its 6 px thumbs; menus, popovers and toasts; dialogs and the
 // palettes.
 pub const R_XS: f32 = 4.;
-// The ends of thin bars: a progress track and its fill, the list bar.
+// The ends of thin bars: the list bar, a day's bar. Progress bars are
+// round at either end (R_PILL) at any height.
 pub const R_BAR: f32 = 2.;
 pub const R_SM: f32 = 6.;
 pub const R_SEGMENT: f32 = 8.;
@@ -181,6 +182,10 @@ pub const H_QUOTED: f32 = 160.;
 // One day's bar in the library's usage view: its track's height and
 // width. A day is a thin column, so thirty of them still fit by a name.
 pub const H_DAY_BAR: f32 = 14.;
+// A usage limit's bar in the usage popover, where the figure leads its block.
+pub const H_BAR: f32 = 6.;
+// The usage popover: room for an account's name and plan on one line.
+pub const W_USAGE: f32 = 360.;
 pub const W_DAY_BAR: f32 = 4.;
 pub const SWITCH_W: f32 = 32.;
 pub const SWITCH_H: f32 = 18.;

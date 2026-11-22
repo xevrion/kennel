@@ -428,6 +428,17 @@ commit once it lands and is tried on a real screen.
         accent, a folder is named once, paths are quiet and only shown
         when they tell rows apart, and "Current" is a tag (sc-palette).
         Still to look at on the screen: the lit row in every theme.
+      - [x] The usage popover is cramped, says "Resets in … / As of … ago"
+        under every block, has thin bars, and covers the sidebar under the
+        header even when the meter at its foot opened it. Each account now
+        leads with its name (14 px medium), its limits as 14 px names with
+        the figure beside them over 6 px bars (was 4), the reset time once
+        under each; "Usage as of …" once at the foot, by the oldest figures;
+        360 px wide (was 320), 16 px insets (was 12), 32 px lines; opened
+        from the meter it rises from above it. The meter is 48 px (was 36),
+        13 px names, bright figures (sc-r2-usage). Still to look at on the
+        screen: the popover from the meter and from the header, with two
+        accounts and with a forecast line.
       - [x] Every overlay as a layer (sc-r2-base): the scrim under dialogs,
         sheets and palettes is deeper (black at 56% in the dark, was 40;
         the theme's ink at 26% in the light, was 16), popovers, menus and

@@ -16,9 +16,8 @@ use super::style::{
     DISABLED, H_BADGE, H_CTRL_LG, H_CTRL_MD, H_CTRL_SM, H_CTRL_XS, H_FIELD_TOGGLE,
     H_FOOTER_ACTIONS, H_ICON_BUTTON, H_INPUT, H_INPUT_INNER, H_KEYCAP, H_MENU_LINE, H_POPUP_LIST,
     H_SEARCH, H_SECTION, H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_SM, ICON_XS,
-    R_AREA, R_BAR, R_CHECK, R_KEYCAP, R_LG, R_PILL, R_POPOVER, R_SEGMENT, R_SM, R_XS, S2, S4, S6,
-    S8, S10, S12, S16, SWITCH_H, SWITCH_KNOB, SWITCH_W, Type, TypeExt, W_EMPTY_LINE, design,
-    hairline,
+    R_AREA, R_CHECK, R_KEYCAP, R_LG, R_PILL, R_POPOVER, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10,
+    S12, S16, SWITCH_H, SWITCH_KNOB, SWITCH_W, Type, TypeExt, W_EMPTY_LINE, design, hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::style::{TOOLTIP_DROP, TOOLTIP_WARM, W_TOOLTIP};
@@ -1358,6 +1357,12 @@ pub fn drop_badge(
 
 // A thin bar, `fraction` of it filled.
 pub fn progress(fraction: f32, tone: Tone, t: &Tokens) -> Div {
+    progress_bar(fraction, tone, S4, t)
+}
+
+// The same at `height`: H_BAR where a figure leads its block, as a usage
+// limit does in the usage popover.
+pub fn progress_bar(fraction: f32, tone: Tone, height: f32, t: &Tokens) -> Div {
     let fraction = if fraction.is_finite() {
         fraction.clamp(0., 1.)
     } else {
@@ -1366,8 +1371,8 @@ pub fn progress(fraction: f32, tone: Tone, t: &Tokens) -> Div {
     div()
         .flex_none()
         .w_full()
-        .h(px(S4))
-        .rounded(px(R_BAR))
+        .h(px(height))
+        .rounded(px(R_PILL))
         // The recessed groove a value fills, like a segment's.
         .bg(t.track)
         .overflow_hidden()
@@ -1375,7 +1380,7 @@ pub fn progress(fraction: f32, tone: Tone, t: &Tokens) -> Div {
             div()
                 .h_full()
                 .w(relative(fraction))
-                .rounded(px(R_BAR))
+                .rounded(px(R_PILL))
                 .bg(tone.solid(t)),
         )
 }
