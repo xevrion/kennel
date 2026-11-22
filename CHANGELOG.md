@@ -49,6 +49,14 @@ The first release. Everything below is new.
   for a tab that is just running, and shows memory only from 1 GB on; from 300 MB the path's
   tooltip says it.
 - Settings' theme cards no longer draw over the "Light theme" and "Terminal" headings under them.
+- All keys draws each shortcut as one quiet chip ("⇧⌘T", and "⌘T → ⇧⌘B" for keys pressed one
+  after another) instead of a box per key, and arrows under the same modifiers share one chip
+  ("⌥⌘ ← → ↑ ↓"). A line's keys stay on one line at its right, so they read down the column,
+  and its words, now in the bright tone, wrap beside them instead. The groups sit further
+  apart, the filter is wider and has no ring round it, since it has the keys the whole time
+  the sheet is open, and the sheet stacks its two columns in a window under 1000 px wide. The
+  workspaces list's keys take two lines on the sheet: go to one, new, rename and account, then
+  reorder and delete. Tooltips and Settings › Keys show keys in the same chips.
 - Settings is a page of the window: its sections down the left where the sidebar is, and the
   settings in one centred column on the pane's island, with nothing of the terminal showing round
   or under them. "Done" sits at the page's top right, "Browse themes" and "Keep" beside the theme
@@ -788,7 +796,7 @@ The first release. Everything below is new.
   place, beside a field ("shift+enter New line", the new tab dialog's "Jump here"), under an
   empty quick switcher ("New tab") and as the workspaces list's numbers, it is quiet text with
   the key a step brighter. Menus end their lines with their keys, and tooltips and All keys
-  draw them as small caps with no border, one per key (`⇧`, `⌘`, `T`), in the interface's own
+  draw each key as one small chip with no border (`⇧⌘T`), in the interface's own
   type; All keys lists every one, now with the inbox's `s` and `r`, a race's `enter` and `k`,
   and `left` and `right` between images.
 - Fields are 28 px pills on a plane of their own, set off by the same ring of light; a field

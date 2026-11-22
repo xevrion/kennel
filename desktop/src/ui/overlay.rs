@@ -23,7 +23,7 @@ use crate::actions::{
 
 // Every modal keeps this far from the window's sides, and is never narrower
 // than MIN_WIDTH unless the window is.
-const MARGIN: f32 = 64.;
+pub(super) const MARGIN: f32 = 64.;
 const MIN_WIDTH: f32 = 400.;
 // Room left under a modal that grows to fill the window.
 const BOTTOM: f32 = 32.;

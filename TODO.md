@@ -444,6 +444,17 @@ commit once it lands and is tried on a real screen.
         them). Still to look at on the screen: the deeper scrim on every
         theme, the light theme's chosen row, and whether popovers over a
         busy terminal now read as a layer.
+      - [x] All keys splits each key into boxed caps ("⌘ T then ⇧ ⌘ B"), long
+        lines wrap their caps onto a second line out of line with the rest,
+        and the filter wears a heavy orange ring. Each shortcut is one quiet
+        chip now ("⌘T → ⇧⌘B"), arrows under the same modifiers share one
+        ("⌥⌘ ← → ↑ ↓"), a line's keys stay on one line (a test checks every
+        default line fits at the narrowest two-column window, 1000 px, else
+        the columns stack) and its bright words wrap beside them, groups are
+        24 px apart, the workspaces' seven keys are two lines, and the
+        filter is 240 px with no ring (sc-r2-keys). Still to look at on the
+        screen: the chips in tooltips and Settings › Keys, and a Mac's
+        glyph chips at 12 px.
       Also still open: tab rows can't be dragged.
 
 - [ ] **UI consistency pass on a real screen** (S): built on

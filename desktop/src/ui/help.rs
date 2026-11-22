@@ -6,11 +6,11 @@ use gpui_kit::*;
 use kennel::paths::tilde;
 
 use super::controls::{
-    chord, empty_state, filter_field, keycap, lift, quoted, section_label, sheet_header,
-    sheet_header_noted,
+    arrows_chip, chord, empty_state, filter_field, keycap, lift, quoted, section_label,
+    sheet_header, sheet_header_noted,
 };
 use super::style::px;
-use super::style::{H_LIST_ROW, INSET_X, R_SM, S2, S4, S6, S12, S16, S32, Type, TypeExt};
+use super::style::{H_LIST_ROW, INSET_X, R_SM, S2, S4, S6, S12, S16, S24, S32, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::toasts;
 use super::workspace::Workspace;
@@ -370,7 +370,7 @@ const TABS: [Line; 47] = [
 
 const FOLDERS: [Line; 1] = [Line::new("New folder", Keys::Main(&["new-folder"]), RUNS)];
 
-const PANES: [Line; 7] = [
+const PANES: [Line; 8] = [
     Line::on_tab(
         "Split the pane, and pick a tab for the new one",
         Keys::Main(&["split-pane"]),
@@ -407,8 +407,13 @@ const PANES: [Line; 7] = [
         RUNS,
     ),
     Line::new(
-        "In the workspaces: go to one, new, rename, account, reorder, delete",
-        Keys::Fixed(&["1-9", "n", "r", "a", "shift+up", "shift+down", "delete"]),
+        "In the workspaces: go to one, new, rename, account",
+        Keys::Fixed(&["1-9", "n", "r", "a"]),
+        TEXT,
+    ),
+    Line::new(
+        "In the workspaces: reorder, delete",
+        Keys::Fixed(&["shift+up", "shift+down", "delete"]),
         TEXT,
     ),
 ];
@@ -576,17 +581,23 @@ fn console_tip(system: platform::System) -> Option<&'static str> {
     )
 }
 
-// Below this window width the two columns stack and the sheet scrolls.
-const TWO_COLUMNS: f32 = 760.;
+// Below this window width the two columns stack and the sheet scrolls:
+// narrower, a column would leave its longest keys too little room to stay
+// on one line.
+const TWO_COLUMNS: f32 = 1000.;
 // A line is a palette row's height, so the sheet reads like the other lists.
 const ROW: f32 = H_LIST_ROW;
-// The share of a line its keys may take before they wrap.
+// The share of a line its keys may take before they wrap; every default
+// line's fit in a good deal less (lines_keep_their_keys_on_one_line).
 const KEYS_MAX: f32 = 0.6;
 // The fade over the bottom of the sheet, hinting at more below when the
 // window is too short for it.
 const FADE: f32 = 16.;
 // The filter field in the title row.
-const FILTER_WIDTH: f32 = 200.;
+const FILTER_WIDTH: f32 = 240.;
+// Between one group of lines and the next, so each reads as its own
+// section at a glance.
+const GROUP_GAP: f32 = S24;
 // Where a filter that matches nothing says so.
 const EMPTY_HEIGHT: f32 = 120.;
 
@@ -682,8 +693,9 @@ impl Workspace {
         let words = query_words(&query);
         let selected = self.help_selected(cx);
         let has_tab = self.kennel.tab().is_some();
-        let focused = filter.focus_handle(cx).is_focused(window);
-        let field = filter_field(&filter, "Filter keys", focused, &t)
+        // The filter has the keys the whole time the sheet is open, so a
+        // ring round it would say nothing: it stays the quiet field.
+        let field = filter_field(&filter, "Filter keys", false, &t)
             .flex_none()
             .w(px(FILTER_WIDTH));
         // The sheet's own padding is S12; the header reaches past it to the
@@ -733,7 +745,10 @@ impl Workspace {
         // results start where the eye does, and the empty column two keeps
         // column one's width.
         let (first, second) = if filtered {
-            let first = column(wide).gap(px(S16)).children(groups).children(mouse);
+            let first = column(wide)
+                .gap(px(GROUP_GAP))
+                .children(groups)
+                .children(mouse);
             (first, column(wide))
         } else {
             // Where your own keys go, under the tabs while there is room
@@ -745,13 +760,13 @@ impl Workspace {
                 (None, Some(footer))
             };
             let first = column(wide)
-                .gap(px(S16))
+                .gap(px(GROUP_GAP))
                 .children(groups.next())
                 .children(beside);
             (
                 first,
                 column(wide)
-                    .gap(px(S16))
+                    .gap(px(GROUP_GAP))
                     .children(groups)
                     .children(mouse)
                     .children(self.render_replay(&t, cx))
@@ -858,17 +873,26 @@ impl Workspace {
                 .child(NO_KEY)
         };
         let none = shown.is_empty().then(no_key);
-        // However many keys keys.json gives a line, they wrap rather than
-        // cover its words, and the line grows to hold them.
+        // The words' line, which the keys center on.
+        let line_height = Type::Body.metrics().1;
+        // A line's keys stay on one line at its right, a chip each, so they
+        // read down the column; the words beside them wrap instead. Only
+        // more keys than KEYS_MAX holds, from a keys.json, wrap onto a
+        // second line rather than cover the words.
         let keys = div()
             .flex()
             .flex_none()
             .flex_wrap()
             .justify_end()
             .max_w(relative(KEYS_MAX))
+            .min_h(px(line_height))
             .items_center()
-            .gap(px(S6))
-            .children(shown.iter().map(|combo| {
+            .gap(px(S6));
+        // Arrows under the same modifiers share one chip.
+        let combos: Vec<&str> = shown.iter().map(String::as_str).collect();
+        let keys = match arrows_chip(&combos, t) {
+            Some(chip) => keys.child(chip),
+            None => keys.children(shown.iter().map(|combo| {
                 let steps: Vec<&str> = combo.split(" then ").collect();
                 if combo == NO_KEY {
                     no_key().into_any_element()
@@ -877,24 +901,26 @@ impl Workspace {
                 } else {
                     keycap(combo, t).into_any_element()
                 }
-            }))
-            .children(none);
+            })),
+        }
+        .children(none);
+        // The words lead and the keys sit back: what a line does is what
+        // the eye looks for, in the bright tone, and the chips are grey.
         let words = div()
+            .flex_1()
             .min_w_0()
-            .truncate()
             .typ(Type::Body)
-            .text_color(if lit {
-                t.text_primary
-            } else {
-                t.text_secondary
-            });
+            .text_color(t.text_primary);
+        // Laid out from the top, so a line whose words wrap keeps its keys
+        // beside its first line; one line sits centered in ROW.
         let el = div()
             .relative()
             .flex()
-            .items_center()
+            .items_start()
             .justify_between()
             .gap(px(S16))
             .min_h(px(ROW))
+            .py(px((ROW - line_height) / 2.))
             .px(px(INSET_X))
             .rounded(px(R_SM));
         if !line.tryable(has_tab) {
@@ -1083,6 +1109,32 @@ mod tests {
     use crate::keymap_file::Problem;
     use crate::platform::System;
 
+    // Every line's keys, kennel's own, sit on one line beside its words in
+    // the narrowest window that still shows two columns, with room to
+    // spare under KEYS_MAX.
+    #[test]
+    fn lines_keep_their_keys_on_one_line() {
+        use crate::ui::controls::{arrows_chip_width, chip_width};
+        use crate::ui::style::{INSET_X, S6, S12, S16, S32};
+        let sheet = super::TWO_COLUMNS - crate::ui::overlay::MARGIN;
+        let column = (sheet - 2. * S12 - S32) / 2.;
+        let room = (column - 2. * INSET_X - S16) * super::KEYS_MAX;
+        for (_, lines) in GROUPS {
+            for line in lines.iter() {
+                let shown = line.keys.shown();
+                let combos: Vec<&str> = shown.iter().map(String::as_str).collect();
+                let gaps = shown.len().saturating_sub(1) as f32 * S6;
+                let width = arrows_chip_width(&combos)
+                    .unwrap_or_else(|| shown.iter().map(|k| chip_width(k)).sum::<f32>() + gaps);
+                assert!(
+                    width <= room,
+                    "{}: {shown:?} is {width} px, past {room}",
+                    line.action
+                );
+            }
+        }
+    }
+
     #[test]
     fn the_sheet_gives_the_macs_cmd_period_beside_esc() {
         assert_eq!(super::cancel_keys(System::Mac), ["⎋", "⌘."]);
@@ -1136,7 +1188,7 @@ mod tests {
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
-        assert_eq!(found("  ").len(), 80);
+        assert_eq!(found("  ").len(), 81);
         assert!(!found("word").contains(&"Back and forward a word"));
         assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
         assert_eq!(found("stuck"), ["Reset a terminal a program left stuck"]);
@@ -1151,7 +1203,7 @@ mod tests {
             .flat_map(|(_, lines)| lines.iter())
             .map(|line| (line.action, line.keys.shown()))
             .collect();
-        let before: [(&str, &[&str]); 82] = [
+        let before: [(&str, &[&str]); 83] = [
             ("New tab", &["alt+n"]),
             (
                 "There, recent folders and sets, or the rest of a path",
@@ -1278,8 +1330,12 @@ mod tests {
                 &["alt+shift+pgdn", "alt+shift+pgup"],
             ),
             (
-                "In the workspaces: go to one, new, rename, account, reorder, delete",
-                &["1-9", "n", "r", "a", "shift+up", "shift+down", "delete"],
+                "In the workspaces: go to one, new, rename, account",
+                &["1-9", "n", "r", "a"],
+            ),
+            (
+                "In the workspaces: reorder, delete",
+                &["shift+up", "shift+down", "delete"],
             ),
             ("Show or hide the sidebar", &["alt+s"]),
             ("Full screen", &["alt+shift+enter"]),

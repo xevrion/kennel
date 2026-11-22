@@ -106,9 +106,10 @@ pub const R_LG: f32 = 12.;
 pub const R_POPOVER: f32 = 8.;
 // A field that holds more than one line: a pill would cut its corners off.
 pub const R_AREA: f32 = 8.;
-// A keycap inside a tooltip's 4 px padding, concentric with its 6 px corners,
-// and the box of a checkbox.
-pub const R_KEYCAP: f32 = 2.;
+// A key chip: one combo in a soft-cornered chip, rounder than a box but
+// not a pill, so a column of them reads as keys rather than tags.
+pub const R_KEYCAP: f32 = R_XS;
+// The box of a checkbox.
 pub const R_CHECK: f32 = 3.;
 // Buttons, fields, segments, chips and badges are pills: a radius past half
 // of any of their heights. For a ring drawn round one (controls::focus_ring).

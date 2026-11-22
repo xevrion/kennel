@@ -338,58 +338,67 @@ fn key_face(key: &str, color: Hsla) -> AnyElement {
     }
 }
 
-// The keys a combo draws as caps, one each: "alt+shift+k" is alt, shift
-// and k, and a Mac's "⇧⌘K" is ⇧, ⌘ and K, in the order keys.rs writes them.
-fn cap_keys(combo: &str) -> Vec<&str> {
-    let mut keys = Vec::new();
-    for part in split_keys(combo) {
-        if part.chars().count() > 1 && part.chars().all(|c| "⌃⌥⇧⌘".contains(c)) {
-            keys.extend(part.char_indices().map(|(i, c)| &part[i..i + c.len_utf8()]));
-        } else {
-            keys.push(part);
-        }
-    }
-    keys
+// The parts of a combo as it is written in one chip, and what goes between
+// them: "alt+shift+k" is alt, shift and k joined by its pluses, and a Mac's
+// "⇧⌘T" is ⇧⌘ and T with nothing between, one run of glyphs.
+fn combo_parts(combo: &str) -> (Vec<&str>, &'static str) {
+    (split_keys(combo), key_joiner(combo))
 }
 
-// One keycap: a small fill and no border, at least as wide as it is tall,
-// its key in the label type.
+// A combo's keys in one line, in the color given: no box, arrows drawn.
+fn combo_run(combo: &str, color: Hsla) -> Div {
+    let (parts, joiner) = combo_parts(combo);
+    let mut run = div().flex().flex_none().items_center().text_color(color);
+    for (i, part) in parts.into_iter().enumerate() {
+        if i > 0 && !joiner.is_empty() {
+            run = run.child(joiner);
+        }
+        run = run.child(key_face(part, color));
+    }
+    run
+}
+
+// One chip: a small quiet fill and no border, at least as wide as it is
+// tall, its keys in the label type.
 fn cap_face(key: AnyElement, fill: Option<Hsla>, text: Hsla, role: Type) -> Div {
     div()
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
+        .gap(px(S4))
         .h(px(H_KEYCAP))
         .min_w(px(H_KEYCAP))
-        .px(px(S4))
+        .px(px(S6))
         .rounded(px(R_KEYCAP))
+        .whitespace_nowrap()
         .when_some(fill, |el, fill| el.bg(fill))
         .typ(role)
         .text_color(text)
         .child(key)
 }
 
-// The one keycap style: a cap per key, 4 px apart. No combo, as for an
-// action keys.json took every key from, draws nothing.
+// The one key chip: a whole combo in one quiet chip ("⇧⌘T", "ctrl+shift+k"),
+// never a box per key, so a list of them reads as a column of short words.
+// No combo, as for an action keys.json took every key from, draws nothing.
 fn cap(combo: &str, fill: Option<Hsla>, text: Hsla) -> Div {
-    let row = div().flex().flex_none().items_center().gap(px(S4));
     if combo.is_empty() {
-        return row;
+        return div().flex().flex_none();
     }
-    row.children(
-        cap_keys(combo)
-            .into_iter()
-            .map(|key| cap_face(key_face(key, text), fill, text, Type::Label)),
+    cap_face(
+        combo_run(combo, text).into_any_element(),
+        fill,
+        text,
+        Type::Label,
     )
 }
 
-// "alt+shift+k" draws three caps: alt, shift and k.
+// "alt+shift+k" draws one chip with the three keys in it.
 pub fn keycap(combo: &str, t: &Tokens) -> Div {
     cap(combo, Some(t.hover), t.text_secondary)
 }
 
-// The keycap of something that can't be used now: no face, dimmed like its
+// The chip of something that can't be used now: no face, dimmed like its
 // label.
 pub fn keycap_disabled(combo: &str, t: &Tokens) -> Div {
     cap(combo, None, t.text_disabled)
@@ -404,21 +413,7 @@ pub fn keys(combo: &str, t: &Tokens) -> Div {
 // end: no box, Small in text_muted, arrows still drawn. "alt+shift+k" keeps
 // its pluses and a Mac's "⇧⌘K" stays one run of glyphs.
 pub fn key_text(combo: &str, color: Hsla) -> Div {
-    let parts = split_keys(combo);
-    let joiner = key_joiner(combo);
-    let mut text = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .typ(Type::Small)
-        .text_color(color);
-    for (i, part) in parts.into_iter().enumerate() {
-        if i > 0 && !joiner.is_empty() {
-            text = text.child(joiner);
-        }
-        text = text.child(key_face(part, color));
-    }
-    text
+    combo_run(combo, color).typ(Type::Small)
 }
 
 // What goes between a combo's keys when it is written out: the plus it was
@@ -443,21 +438,121 @@ pub fn keycap_label(label: &str, t: &Tokens) -> Div {
     )
 }
 
-// Keys pressed one after another: alt+n then alt+b.
+// Keys pressed one after another, in one chip: "⌘T → ⇧⌘B". The arrow
+// between is a muted glyph, apart from an arrow key, which is drawn in the
+// keys' own tone.
 pub fn chord(combos: &[&str], t: &Tokens) -> Div {
-    let mut row = div().flex().flex_none().items_center().gap(px(S6));
+    let mut run = div().flex().flex_none().items_center().gap(px(S4));
     for (i, combo) in combos.iter().enumerate() {
         if i > 0 {
-            row = row.child(
-                div()
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child("then"),
-            );
+            run = run.child(div().text_color(t.text_muted).child(THEN_ARROW));
         }
-        row = row.child(keycap(combo, t));
+        run = run.child(combo_run(combo, t.text_secondary));
     }
-    row
+    cap_face(
+        run.into_any_element(),
+        Some(t.hover),
+        t.text_secondary,
+        Type::Label,
+    )
+}
+
+// Arrow keys under one set of modifiers, as the panes' alt+shift with each
+// arrow: the modifiers as written once and the arrows after them, or None
+// when the combos differ in more than their arrow.
+fn shared_arrows<'a>(combos: &[&'a str]) -> Option<(String, Vec<&'a str>)> {
+    let arrow = |key: &str| matches!(key, "up" | "down" | "left" | "right");
+    let (first, joiner) = combo_parts(combos.first()?);
+    let (last, mods) = first.split_last()?;
+    if combos.len() < 2 || mods.is_empty() || !arrow(last) {
+        return None;
+    }
+    let mut arrows = Vec::new();
+    for combo in combos {
+        let (parts, own) = combo_parts(combo);
+        let (key, rest) = parts.split_last()?;
+        if own != joiner || rest != mods || !arrow(key) {
+            return None;
+        }
+        arrows.push(*key);
+    }
+    Some((format!("{}{joiner}", mods.join(joiner)), arrows))
+}
+
+// The arrows a line's keys share their modifiers for, in one chip
+// ("⌥⌘ ← → ↑ ↓"), so four keys read as one; None when they don't.
+pub fn arrows_chip(combos: &[&str], t: &Tokens) -> Option<Div> {
+    let (mods, arrows) = shared_arrows(combos)?;
+    let color = t.text_secondary;
+    let run = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S2))
+        .child(mods)
+        .children(arrows.into_iter().map(|key| key_face(key, color)));
+    Some(cap_face(
+        run.into_any_element(),
+        Some(t.hover),
+        color,
+        Type::Label,
+    ))
+}
+
+// What a chord's chip puts between its keys.
+const THEN_ARROW: &str = "→";
+
+// About how wide arrows_chip draws these combos, for the same tests.
+#[cfg(test)]
+pub fn arrows_chip_width(combos: &[&str]) -> Option<f32> {
+    use super::style::small_width;
+    let (mods, arrows) = shared_arrows(combos)?;
+    let mods: f32 = mods
+        .chars()
+        .map(|c| {
+            if c.is_ascii() {
+                small_width(&c.to_string())
+            } else {
+                super::theme::WIDEST_LABEL
+            }
+        })
+        .sum();
+    let n = arrows.len() as f32;
+    Some(mods + n * (ICON_XS + S2) + 2. * S6)
+}
+
+// About how wide a chip is drawn, before layout, for the key sheet's tests:
+// "⌘T then ⇧⌘B" is a chord's one chip. A Mac's glyphs count as the widest
+// letters, and an arrow key as its icon.
+#[cfg(test)]
+pub fn chip_width(shown: &str) -> f32 {
+    use super::style::small_width;
+    use super::theme::WIDEST_LABEL;
+    let run = |combo: &str| -> f32 {
+        let (parts, joiner) = combo_parts(combo);
+        let joins = parts.len().saturating_sub(1) as f32 * small_width(joiner);
+        let keys: f32 = parts
+            .iter()
+            .map(|part| match *part {
+                "up" | "down" | "left" | "right" => ICON_XS,
+                part => part
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii() {
+                            small_width(&c.to_string())
+                        } else {
+                            WIDEST_LABEL
+                        }
+                    })
+                    .sum(),
+            })
+            .sum();
+        joins + keys
+    };
+    let steps: Vec<&str> = shown.split(" then ").collect();
+    let arrows = (steps.len() - 1) as f32 * (small_width(THEN_ARROW) + 2. * S4);
+    let inner = steps.into_iter().map(run).sum::<f32>() + arrows;
+    (inner + 2. * S6).max(H_KEYCAP)
 }
 
 // A key and what it does, beside a field or under an empty state: quiet
@@ -2366,8 +2461,8 @@ pub fn icon_button_slot() -> Div {
 #[cfg(test)]
 mod tests {
     use super::{
-        Kind, Named, Rect, Size, TIP_TYPE, Tips, button_order, cap_keys, icon_face, key_joiner,
-        key_tip, middle, ring_needs_line, split_keys, start, title_cut, wraps,
+        Kind, Named, Rect, Size, TIP_TYPE, Tips, button_order, combo_parts, icon_face, key_joiner,
+        key_tip, middle, ring_needs_line, shared_arrows, split_keys, start, title_cut, wraps,
     };
     use crate::ui::style::TOOLTIP_WARM;
     use crate::ui::style::px;
@@ -2561,14 +2656,29 @@ mod tests {
     }
 
     #[test]
-    fn a_keycap_holds_one_key() {
-        assert_eq!(cap_keys("alt+shift+k"), ["alt", "shift", "k"]);
-        assert_eq!(cap_keys("⇧⌘T"), ["⇧", "⌘", "T"]);
-        assert_eq!(cap_keys("⌃⌥⇧⌘ down"), ["⌃", "⌥", "⇧", "⌘", "down"]);
-        assert_eq!(cap_keys("⌘+"), ["⌘", "+"]);
-        assert_eq!(cap_keys("enter"), ["enter"]);
-        assert_eq!(cap_keys("↩"), ["↩"]);
-        assert!(cap_keys("").is_empty());
+    fn a_chip_holds_a_whole_combo_as_it_is_written() {
+        assert_eq!(combo_parts("alt+shift+k"), (vec!["alt", "shift", "k"], "+"));
+        assert_eq!(combo_parts("⇧⌘T"), (vec!["⇧⌘", "T"], ""));
+        assert_eq!(combo_parts("⌃⌥⇧⌘ down"), (vec!["⌃⌥⇧⌘", "down"], ""));
+        assert_eq!(combo_parts("⌘+"), (vec!["⌘", "+"], ""));
+        assert_eq!(combo_parts("ctrl++"), (vec!["ctrl", "+"], "+"));
+        assert_eq!(combo_parts("enter"), (vec!["enter"], "+"));
+        assert!(combo_parts("").0.is_empty());
+    }
+
+    #[test]
+    fn arrows_under_one_set_of_modifiers_share_a_chip() {
+        let panes = ["alt+shift+left", "alt+shift+right", "alt+shift+up"];
+        let (mods, arrows) = shared_arrows(&panes).expect("shared");
+        assert_eq!(mods, "alt+shift+");
+        assert_eq!(arrows, ["left", "right", "up"]);
+        let (mods, _) = shared_arrows(&["⌥⌘ left", "⌥⌘ right"]).expect("shared");
+        assert_eq!(mods, "⌥⌘");
+        // Another modifier, a letter, a lone combo or a bare arrow don't.
+        assert!(shared_arrows(&["alt+left", "ctrl+right"]).is_none());
+        assert!(shared_arrows(&["alt+j", "alt+k"]).is_none());
+        assert!(shared_arrows(&["alt+left"]).is_none());
+        assert!(shared_arrows(&["left", "right"]).is_none());
     }
 
     #[test]
