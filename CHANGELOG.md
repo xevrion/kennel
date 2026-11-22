@@ -50,6 +50,12 @@ The first release. Everything below is new.
   36 px rows. Empty lists (an empty inbox, a search that found nothing) set their icon in a
   soft round well over a 16 px title and a 14 px line with room round them, and the empty
   inbox no longer puts a key in its sentence.
+- A tab's menu is about a dozen lines in four groups instead of two dozen: the rarer ones wait
+  in submenus ("Session", "Notifications", "View", "Move", "Working folder"), every line
+  with a key shows it on the right, in submenus too, and lines are 14 px with 16 px icons in
+  a menu at least 256 px wide. A folder's menu and a selection's move things from "Move" too.
+  A submenu too tall for the room below rises above its menu as far as the window's top,
+  and one taller than the window scrolls.
 - In light themes the chosen row stands out of the sidebar and lists more clearly.
 - Undo's timeline reads at the new size: the picked copy's name is set heavier, times and
   counts in the list are 13 px, "Copy as Markdown" is a proper button beside the copy's title,
@@ -114,13 +120,13 @@ The first release. Everything below is new.
   its limit and the brake offer to continue on another account with both windows under 50%;
   nothing switches by itself. A session opened on an account no workspace or folder points
   to (one added by name, say), from the picker, the library, `why --open`, a fork,
-  "Earlier sessions", a restart's pick-up or a reopened tab, runs on that account and
+  an earlier session, a restart's pick-up or a reopened tab, runs on that account and
   resumes. A kennel from before this forgets a tab's own account when it saves; such a tab
   then stops at launch with where its session is instead of starting empty, and "Resume on
   work" on its card or in its account menu puts it back on that account. Picking the
   default account starts the tab with `CLAUDE_CONFIG_DIR` unset, so claude keeps its login.
 - Reset terminal, in testing: `ctrl+shift+r` (`option+cmd+r` on a Mac, no key on Windows
-  until keys.json gives it one), "Reset terminal" in a running tab's menu, or Edit › "Reset
+  until keys.json gives it one), "View" › "Reset terminal" in a running tab's menu, or Edit › "Reset
   terminal" on a Mac puts back a terminal a program that crashed left stuck: on the other
   screen, with clicks sent to the program, pastes wrapped, no cursor, box corners for
   letters or odd colors. The program keeps running, nothing is sent to it, and the
@@ -219,14 +225,14 @@ The first release. Everything below is new.
 - A sidebar of named tabs, each running the real `claude`, `codex`, your shell or any other
   agent CLI. Every tab comes back after a restart; claude and codex tabs resume their exact
   session.
-- "Open in editor" in the tab menu, the pane header's `</>` button and `alt+shift+d`
+- "Working folder" › "Open in editor" in the tab menu, the pane header's `</>` button and `alt+shift+d`
   (`alt+cmd+e` on a Mac, `ctrl+shift+home` on Windows) open the tab's folder in your editor
   or IDE. On a Mac, editors installed as apps are found even when their command isn't on
   `PATH`. Settings › Editor lists the editors kennel found to pick one, and a path's menu in
   a tab has "Show in Finder" ("Show in File Explorer" on Windows, "Show in folder" on Linux).
 - Split view, in testing: up to four tabs on screen at once, in up to three columns of one
   pane or two stacked. `ctrl+shift+\` (`cmd+\` on a Mac) splits the pane you are in and
-  picks a tab to show beside it, and the tab menu splits, swaps and closes panes. On Linux
+  picks a tab to show beside it, and the tab menu's "View" splits, swaps and closes panes. On Linux
   `alt+shift` and an arrow moves the keys between panes, `alt+shift+w` closes a pane and
   `alt+shift+f` shows one alone; on a Mac `alt+cmd` and an arrow, `alt+cmd+w` and
   `shift+cmd+enter`; on Windows `ctrl+shift` and an arrow, `ctrl+f4` and `ctrl+f11`. A
@@ -252,8 +258,7 @@ The first release. Everything below is new.
   terminal.
 - Workspaces, in testing: named sets of folders, tabs and a split layout, such as "Client
   work" and "Side project". The tabs you had land in one called "Main", and with only Main
-  nothing new shows. "Move to workspace" in a tab's or folder's menu, or "Move to a new
-  workspace…", makes one; from two on, a strip under the sidebar's header names each, with
+  nothing new shows. "Move" › "New workspace…" in a tab's or folder's menu makes one; from two on, a strip under the sidebar's header names each, with
   an amber dot while a tab there waits on you, and a click on one switches. Switching moves
   the keys at once, and the sidebar's list and the panes of the one coming in slide in from
   its side, each terminal at its final size, so no program redraws; with reduced motion it
@@ -279,7 +284,7 @@ The first release. Everything below is new.
 - A workspace can run claude and codex on an account of its own, like a browser profile:
   the person button on its row in the workspace switcher, or `a` there, picks "default",
   another account kennel knows or "Another account…". Its new tabs start there unless
-  their folder sets one, and the switcher, the strip and "Move to workspace" name it.
+  their folder sets one, and the switcher, the strip and the workspaces under "Move" name it.
   Changing a workspace's account, moving a tab or folder to a workspace on another one and
   deleting a workspace ask first, and keep each claude and codex tab with a session on its
   own account. "Account…" in a folder's menu picks a folder's account the same way. A tab
@@ -313,7 +318,7 @@ The first release. Everything below is new.
   terminal is probably still writing it; until claude has written the fork, waking its tab
   forks again instead of starting an empty session. `alt+shift+c` copies a session's id and
   `alt+shift+p` its transcript's path.
-- "Earlier sessions" in a claude tab's menu lists the sessions it ran before each `/clear`,
+- "Session" in a claude tab's menu lists the sessions it ran before each `/clear`,
   newest first, with their titles, when they ended and how many turns they had. Picking one
   resumes it in a new tab, which stays on it until you type in it, after the same look
   through the running programs as any session no tab has; choosing "Fork instead" forks
@@ -401,7 +406,7 @@ The first release. Everything below is new.
   Windows plays its default beep and flashes the taskbar button, and Linux plays the sound
   theme's through `canberra-gtk-play` and shows a number in docks and panels that read it.
   Nobody has heard the sound or seen the count on a screen yet.
-- Watch a tab for some text: "Notify me when it prints…" in the tab's menu, or
+- Watch a tab for some text: "Notifications" › "Notify me when it prints…" in the tab's menu, or
   `alt+shift+o` (`alt+cmd+o` on macOS, `ctrl+shift+f3` on Windows). kennel reads the tab's
   new output for it, ignoring case, colors and extra spaces, with `*` for anything on the
   same line, and when it shows up you get one notification (a toast when no notification
