@@ -749,9 +749,11 @@ impl Workspace {
         cx.notify();
     }
 
-    // The click that ends a swipe on a toast's button is no click.
-    fn swipe_ate_click(&self, serial: u64) -> bool {
-        self.toasts.swiped == Some(serial)
+    // The click that ends a swipe on a toast's button is no click. A key
+    // press never ended a swipe, so it always acts, even on a toast that
+    // was swiped and sprang back.
+    fn swipe_ate_click(&self, serial: u64, keyboard: bool) -> bool {
+        !keyboard && self.toasts.swiped == Some(serial)
     }
 
     // KENNEL_DEMO's toast-fan: the stack fanned out as under the pointer.
@@ -1182,9 +1184,9 @@ fn render_toast(
         |label: &'static str| button_sized("toast-act", label, Kind::Ghost, Size::Sm, t).my(hang);
     let action = if let Some(act) = &toast.act {
         Some(action_look(act.label()).when(!toast.leaving, |el| {
-            el.on_click(cx.listener(move |this, _, window, cx| {
+            el.on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                 cx.stop_propagation();
-                if !this.swipe_ate_click(serial) {
+                if !this.swipe_ate_click(serial, e.is_keyboard()) {
                     this.act(serial, window, cx);
                 }
             }))
@@ -1210,9 +1212,9 @@ fn render_toast(
         )
     } else if copies {
         Some(action_look("Copy").when(!toast.leaving, |el| {
-            el.on_click(cx.listener(move |this, _, _, cx| {
+            el.on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                if !this.swipe_ate_click(serial) {
+                if !this.swipe_ate_click(serial, e.is_keyboard()) {
                     this.copy_toast(serial, cx);
                 }
             }))
@@ -1237,9 +1239,9 @@ fn render_toast(
     .my(px(-(close_hit - line) / 2.))
     .mr(px(-S4))
     .when(!toast.leaving, |el| {
-        el.on_click(cx.listener(move |this, _, _, cx| {
+        el.on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
             cx.stop_propagation();
-            if !this.swipe_ate_click(serial) {
+            if !this.swipe_ate_click(serial, e.is_keyboard()) {
                 this.dismiss_toast(serial, cx);
             }
         }))
@@ -1415,6 +1417,32 @@ mod tests {
         let mut h = Headless::new();
         h.bring_front();
         h.steps("error=Couldn't_save_your_tabs:_the_disk_is_full");
+        h.steps("toast-focus");
+        assert_eq!(h.focused(), "control:Copy");
+        h.press("tab");
+        assert_eq!(h.focused(), "control:Dismiss");
+        h.press("enter");
+        let leaving = h.read(|this, _, _| this.toasts.list.iter().all(|t| t.leaving));
+        assert!(leaving);
+    }
+
+    // A swipe that springs back leaves the toast's buttons to the keys:
+    // enter on its close button still sends it away.
+    #[test]
+    fn the_keys_still_work_a_toast_after_a_short_swipe() {
+        let mut h = Headless::new();
+        h.bring_front();
+        h.steps("error=Couldn't_save_your_tabs:_the_disk_is_full");
+        let serial = h.read(|this, _, _| this.toasts.list[0].serial);
+        h.window.update(|this, _, cx| {
+            this.press_toast(serial, 100., cx);
+            this.swipe_to(130., true, cx);
+            this.let_go_toast(cx);
+            assert!(this.swipe_ate_click(serial, false));
+            assert!(!this.swipe_ate_click(serial, true));
+        });
+        h.window.draw();
+        assert!(h.read(|this, _, _| this.toasts.list.iter().all(|t| !t.leaving)));
         h.steps("toast-focus");
         assert_eq!(h.focused(), "control:Copy");
         h.press("tab");
@@ -1728,7 +1756,7 @@ mod tests {
             this.press_toast(newest, 100., cx);
             this.swipe_to(100. - SWIPE_TOAST - 10., true, cx);
             this.let_go_toast(cx);
-            assert!(this.swipe_ate_click(newest));
+            assert!(this.swipe_ate_click(newest, false));
         });
         h.window.draw();
         let left = h.read(|this, _, _| {
