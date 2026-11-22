@@ -261,12 +261,22 @@ impl Band {
         }
     }
 
+    // Fingers are on the trackpad, between Started and Ended.
+    pub fn held(&self) -> bool {
+        self.finger
+    }
+
     // Whether the next frame has to be drawn: only while it springs or
     // glides. Held past an end by fingers that don't move, it waits for
     // them.
     pub fn moving(&self) -> bool {
         !self.spring.is_settled() || self.glide != 0.
     }
+}
+
+// The fingers leaving the trackpad, or the system taking the touch.
+pub fn lifts(event: &ScrollWheelEvent) -> bool {
+    matches!(event.touch_phase, TouchPhase::Ended | TouchPhase::Cancelled)
 }
 
 // What a scroller tracks its offset with: a div's ScrollHandle, or the
@@ -297,26 +307,14 @@ pub fn elastic(
 ) -> Elastic {
     Elastic {
         id: id.into(),
-        handle: Some(handle.base()),
-        band: None,
+        handle: handle.base(),
         child: child.into_any_element(),
-    }
-}
-
-// `child` drawn shifted by a band someone else feeds (the terminal).
-pub fn shifted(id: impl Into<ElementId>, band: Rc<RefCell<Band>>, child: AnyElement) -> Elastic {
-    Elastic {
-        id: id.into(),
-        handle: None,
-        band: Some(band),
-        child,
     }
 }
 
 pub struct Elastic {
     id: ElementId,
-    handle: Option<ScrollHandle>,
-    band: Option<Rc<RefCell<Band>>>,
+    handle: ScrollHandle,
     child: AnyElement,
 }
 
@@ -364,13 +362,12 @@ impl Element for Elastic {
         window: &mut Window,
         cx: &mut App,
     ) -> Laid {
-        let band = match (&self.band, id) {
-            (Some(band), _) => band.clone(),
-            (None, Some(id)) => window.with_element_state(id, |kept, _| {
+        let band = match id {
+            Some(id) => window.with_element_state(id, |kept, _| {
                 let band: Rc<RefCell<Band>> = kept.unwrap_or_default();
                 (band.clone(), band)
             }),
-            (None, None) => Rc::default(),
+            None => Rc::default(),
         };
         let calm = motion::calm(window, cx);
         {
@@ -380,9 +377,8 @@ impl Element for Elastic {
                 b.still();
             }
             let take = b.frame(Instant::now());
-            if let Some(handle) = &self.handle
-                && take != 0.
-            {
+            if take != 0. {
+                let handle = &self.handle;
                 let off = handle.offset();
                 let max = f32::from(handle.max_offset().y);
                 let want = f32::from(off.y) + take;
@@ -399,9 +395,7 @@ impl Element for Elastic {
             self.child.prepaint(window, cx)
         });
         let mut b = band.borrow_mut();
-        if let Some(handle) = &self.handle {
-            b.at = f32::from(handle.offset().y);
-        }
+        b.at = f32::from(self.handle.offset().y);
         if b.moving() {
             window.request_animation_frame();
         }
@@ -421,7 +415,8 @@ impl Element for Elastic {
     ) {
         // Registered before the child's, so in the bubble phase it runs
         // after the child's own scroll listener and sees what it did.
-        if let Some(handle) = self.handle.clone() {
+        {
+            let handle = self.handle.clone();
             let (band, hitbox) = (laid.band.clone(), laid.hitbox.clone());
             let view = window.current_view();
             window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
@@ -429,8 +424,7 @@ impl Element for Elastic {
                     return;
                 }
                 let mut b = band.borrow_mut();
-                let lifted = matches!(event.touch_phase, TouchPhase::Ended | TouchPhase::Cancelled)
-                    && b.finger;
+                let lifted = lifts(event) && b.held();
                 if !hitbox.should_handle_scroll(window) && !lifted {
                     return;
                 }
@@ -440,7 +434,13 @@ impl Element for Elastic {
                 let off = handle.offset();
                 let max = f32::from(handle.max_offset().y);
                 let before = b.at.clamp(-max, 0.);
-                let applied = f32::from(off.y) - before;
+                let mut applied = f32::from(off.y) - before;
+                // Once the list is stretched, its own hitbox has moved with
+                // it, and a pointer left in the gap is over nothing gpui
+                // scrolls: the fingers still pull or give back the band.
+                if applied == 0. && b.held() && event.delta.precise() {
+                    applied = f32::from(event.delta.pixel_delta(window.line_height()).y);
+                }
                 let shift = b.shift();
                 let y = if event.delta.precise() {
                     let moved = b.scroll(

@@ -24,9 +24,8 @@ pub use metrics::offer_for_test;
 pub use metrics::{Look, family, monospace_families, own_family, pick_family, set_family};
 pub use spots::{CLICK_WAIT, LinkContext, Target, on_own_thread};
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::term::search::RegexSearch;
@@ -44,7 +43,7 @@ use crate::platform::{self, System};
 use crate::prefs::OptionAsMeta;
 use crate::pty::{Pty, PtyEvent};
 use crate::ui::motion;
-use crate::ui::scroll::{self, Band};
+use crate::ui::scroll::Band;
 use crate::ui::style::px;
 use crate::ui::theme;
 use blink::Blink;
@@ -403,8 +402,9 @@ pub struct TerminalView {
     ime_cell: (u16, u16),
     wheel: mouse::Wheel,
     // The scrollback's stretch past its ends under a trackpad, drawn by
-    // the grid's wrapper, and a wheel's lines still to glide through.
-    band: Rc<RefCell<Band>>,
+    // the grid's cells only (the background and the scrollbar stay put),
+    // and a wheel's lines still to glide through.
+    band: Band,
     glide: i32,
     gliding: Option<Task<()>>,
     drag: Option<mouse::Drag>,
@@ -548,7 +548,7 @@ impl TerminalView {
             preedit: String::new(),
             ime_cell: (0, 0),
             wheel: mouse::Wheel::default(),
-            band: Rc::default(),
+            band: Band::default(),
             glide: 0,
             gliding: None,
             drag: None,
@@ -892,6 +892,21 @@ impl TerminalView {
 
     // Called by the element before it lays out the grid: measures the font,
     // fits the grid to the bounds and resizes the child when that changed.
+    // Steps the band to this frame and returns how far the cells are
+    // drawn from where they scrolled to, asking for the next frame only
+    // while it springs back.
+    fn step_band(&mut self, height: Pixels, window: &mut Window) -> Pixels {
+        self.band.set_extent(f32::from(height));
+        if self.calm {
+            self.band.still();
+        }
+        self.band.frame(Instant::now());
+        if self.band.moving() {
+            window.request_animation_frame();
+        }
+        gpui_kit::px(self.band.shift())
+    }
+
     fn prepare(
         &mut self,
         bounds: Bounds<Pixels>,
@@ -1503,11 +1518,7 @@ impl Render for TerminalView {
             .on_action(cx.listener(TerminalView::delete_to_line_start))
             .on_action(cx.listener(TerminalView::open_find))
             .on_action(cx.listener(TerminalView::show_hints))
-            .child(scroll::shifted(
-                "term-band",
-                self.band.clone(),
-                TermElement::new(cx.entity()).into_any_element(),
-            ));
+            .child(TermElement::new(cx.entity()));
         div()
             .relative()
             .size_full()

@@ -433,7 +433,7 @@ impl TerminalView {
             let h = f32::from(line_h);
             let above = (self.screen.history() - self.screen.scrolled()) as f32 * h;
             let below = self.screen.scrolled() as f32 * h;
-            let mut band = self.band.borrow_mut();
+            let band = &mut self.band;
             let shift = band.shift();
             let moved = band.scroll(
                 f32::from(dy),

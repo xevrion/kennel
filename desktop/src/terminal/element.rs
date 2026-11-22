@@ -11,6 +11,7 @@ use super::blocks;
 use super::find::Hit;
 use super::layout::{self, BgRect, BlockCell, CursorLayout, Segment};
 use super::metrics::{Geometry, PAD_X, PAD_Y};
+use crate::ui::scroll;
 use crate::ui::style;
 use crate::ui::style::px;
 use crate::ui::style::{H_BADGE, R_PANE, S2, S6, S12, Type, hairline};
@@ -156,10 +157,16 @@ impl Element for TermElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Prepaint {
-        let (geometry, thumb) = self.view.update(cx, |view, cx| {
+        let (mut geometry, thumb, shift) = self.view.update(cx, |view, cx| {
             let geometry = view.prepare(bounds, window, cx);
-            (geometry, view.scrollbar(bounds, cx))
+            let shift = view.step_band(bounds.size.height, window);
+            (geometry, view.scrollbar(bounds, cx), shift)
         });
+        // A stretch past the scrollback's ends moves the cells alone: the
+        // background, the scrollbar and the badge keep to the bounds, and
+        // so does the hitbox, so the wheel still lands with the pointer
+        // over the gap the stretch opens.
+        geometry.origin.y += shift;
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         let view = self.view.read(cx);
         let (current, hits): (Vec<Hit>, Vec<Hit>) =
@@ -341,7 +348,9 @@ impl TermElement {
         });
         let (view, hit) = (self.view.clone(), hitbox.clone());
         window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
-            if phase == DispatchPhase::Bubble && hit.is_hovered(window) {
+            // Lifting the fingers lets the band go wherever the pointer is.
+            let lifted = scroll::lifts(event) && view.read(cx).band.held();
+            if phase == DispatchPhase::Bubble && (hit.is_hovered(window) || lifted) {
                 view.update(cx, |view, cx| view.scroll_wheel(event, cx));
             }
         });

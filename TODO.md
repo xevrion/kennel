@@ -382,6 +382,9 @@ commit once it lands and is tried on a real screen.
         wrote, commit by session, race, the inbox, the mini window, the
         workspaces and accounts sheets, and the scrollback outside full
         screen programs. Menus and pop-up lists stay put, as native ones do.
+        In the terminal only the cells move: its background, scrollbar and
+        "lines up" badge stay put, and lifting the fingers lets the band go
+        wherever the pointer is.
       - [x] Each workspace keeps its place in the sidebar's list (in memory).
       - [ ] No jump when content above loads: gpui's lists don't anchor to a
         row, so a list that grows above the view still moves it.
