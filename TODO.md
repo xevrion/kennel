@@ -428,6 +428,20 @@ commit once it lands and is tried on a real screen.
         accent, a folder is named once, paths are quiet and only shown
         when they tell rows apart, and "Current" is a tag (sc-palette).
         Still to look at on the screen: the lit row in every theme.
+      - [x] Every overlay as a layer (sc-r2-base): the scrim under dialogs,
+        sheets and palettes is deeper (black at 56% in the dark, was 40;
+        the theme's ink at 26% in the light, was 16), popovers, menus and
+        toasts take the dialogs' firmer ring and a deeper drop, a control
+        that can't be used is the control at DISABLED (50%) strength (a main
+        or danger button turns plain first, so undo's "Restore
+        everything…" is no longer a muddy orange; menu lines and settings
+        sections fade the same way), the light themes' chosen row is 17% of
+        the ink (was 12; tested at 1.2:1 or more on the chrome, 1.23 to 1.40 across the light themes), every chevron is
+        14 px, and one-line names and paths in rows end in an ellipsis
+        rather than being clipped mid-word (the timeline's list among
+        them). Still to look at on the screen: the deeper scrim on every
+        theme, the light theme's chosen row, and whether popovers over a
+        busy terminal now read as a layer.
       Also still open: tab rows can't be dragged.
 
 - [ ] **UI consistency pass on a real screen** (S): built on

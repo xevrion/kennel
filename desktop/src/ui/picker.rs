@@ -1633,8 +1633,7 @@ impl Row<'_> {
                         .w(self.path_width)
                         .flex()
                         .justify_end()
-                        .whitespace_nowrap()
-                        .overflow_hidden()
+                        .truncate()
                         .typ(Type::Small)
                         .text_color(on(t.text_secondary))
                         .child(self.path),

@@ -35,7 +35,7 @@ use super::motion::{CLOSE, Enter, OPEN};
 // The space above the group is GROUP_GAP, as between the sidebar's own groups.
 use super::sidebar::{FOLDER_ROW, GROUP_GAP, LIST_LEFT, LIST_RIGHT, ROW_GAP, ROW_X};
 use super::style::px;
-use super::style::{R_SM, S6, S8, Type, TypeExt, small_width};
+use super::style::{ICON_SM, R_SM, S6, S8, Type, TypeExt, small_width};
 use super::tab_row::{LINE_2, PAD_RIGHT, status_slot};
 use super::theme::{MONO_AVG, Tokens};
 use super::usage::UsageState;
@@ -943,7 +943,7 @@ impl Workspace {
                 }
             }))
             .child(status_slot(
-                icon(IconName::ChevronRight.path(), 12., t.text_muted)
+                icon(IconName::ChevronRight.path(), ICON_SM, t.text_muted)
                     .with_transformation(Transformation::rotate(radians(turn * FRAC_PI_2))),
             ))
             .child(

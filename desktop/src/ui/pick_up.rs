@@ -323,8 +323,7 @@ impl Workspace {
                     div()
                         .flex_none()
                         .max_w(px(FOLDER))
-                        .whitespace_nowrap()
-                        .overflow_hidden()
+                        .truncate()
                         .typ(Type::Mono)
                         .text_color(t.text_muted)
                         .child(start(&folder, folder_chars)),

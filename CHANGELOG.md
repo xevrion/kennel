@@ -26,6 +26,17 @@ The first release. Everything below is new.
   only when the sessions listed worked in more than one folder; both set them in the
   interface font, cut in the middle, and never show the home folder alone. "Current" is a
   small tag, and the counts in a palette's foot are set smaller.
+- Dialogs, sheets and palettes dim the window behind them more deeply, so the terminal's text
+  sits back under them in every theme. Menus, popovers and toasts take the same firm edge as
+  dialogs and a deeper shadow.
+- Anything that can't be used yet is the control itself at half strength: a main button that
+  waits ("Restore everything…" with nothing to restore) is the plain button, not a muddy tint
+  of the accent, and menu lines and settings sections that are off fade the same way.
+- In light themes the chosen row stands out of the sidebar and lists more clearly.
+- Long names and paths in the undo timeline, races, the session picker, the quick switcher,
+  "Pick up where you left off", the library and the card of a tab that isn't running end in an
+  ellipsis instead of being cut off mid-word, and the sidebar's "Elsewhere" chevron is 14 px
+  like every other.
 - A tab's row shows its program's mark only while the sidebar holds more than one program, so a
   list of claude tabs no longer ends every row in the same glyph.
 - Tab rows say less and lead more: the status slot stays empty for a tab that is just running
