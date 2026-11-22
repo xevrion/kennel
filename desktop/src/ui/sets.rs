@@ -9,8 +9,8 @@ use kennel::provider::Provider;
 use kennel::sets::{self, Set};
 use kennel::text::fit;
 
-use super::controls::{Kind, bare_input, input_frame_failed, key_button};
-use super::forms::{dialog_body, dialog_footer, field_error};
+use super::controls::{Kind, bare_input, input_frame_failed};
+use super::forms::{dialog_body, dialog_button, dialog_footer, field_error};
 use super::new_tab::SetOffer;
 use super::settings::Section;
 use super::style::px;
@@ -439,12 +439,12 @@ impl Workspace {
             .child(
                 dialog_footer()
                     .child(
-                        key_button("set-cancel", no, "esc", Kind::Ghost, &t).on_click(
+                        dialog_button("set-cancel", no, "esc", Kind::Ghost, &t).on_click(
                             cx.listener(|this, _, window, cx| this.cancel_set_form(window, cx)),
                         ),
                     )
                     .child(
-                        key_button("set-save", yes, "enter", Kind::Primary, &t).on_click(
+                        dialog_button("set-save", yes, "enter", Kind::Primary, &t).on_click(
                             cx.listener(|this, _, window, cx| {
                                 if let Some(Overlay::SetName(form)) = this.overlay.take() {
                                     this.submit_set_form(form, window, cx);

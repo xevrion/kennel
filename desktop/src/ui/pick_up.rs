@@ -6,8 +6,8 @@ use kennel::paths::tilde;
 use kennel::sessions::{self, Session};
 use kennel::text::age;
 
-use super::controls::{Kind, key_button, start};
-use super::forms::{dialog_body, dialog_footer};
+use super::controls::{Kind, start};
+use super::forms::{dialog_body, dialog_button, dialog_footer};
 use super::library::{View, local_day};
 use super::marks;
 use super::style::px;
@@ -346,9 +346,9 @@ impl Workspace {
         } else {
             "Open them all".to_string()
         };
-        let open = key_button("pick-up-all", &all, "enter", Kind::Primary, &t)
+        let open = dialog_button("pick-up-all", &all, "enter", Kind::Primary, &t)
             .on_click(cx.listener(|this, _, window, cx| this.pick_up_all(window, cx)));
-        let pick = key_button(
+        let pick = dialog_button(
             "pick-up-pick",
             "Pick in the library",
             "p",
@@ -356,7 +356,7 @@ impl Workspace {
             &t,
         )
         .on_click(cx.listener(|this, _, window, cx| this.pick_up_pick(window, cx)));
-        let later = key_button("pick-up-later", "Not now", "esc", Kind::Ghost, &t)
+        let later = dialog_button("pick-up-later", "Not now", "esc", Kind::Ghost, &t)
             .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)));
         dialog_body("Pick up where you left off", None, &t)
             .child(

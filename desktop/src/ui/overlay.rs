@@ -30,7 +30,7 @@ const BOTTOM: f32 = 32.;
 // In a short window (a laptop at a big interface size) a modal moves up,
 // never past TOP_MIN, to keep this much room for itself, so the new tab
 // dialog's buttons stay in the window.
-const ROOM: f32 = 480.;
+const ROOM: f32 = 540.;
 const TOP_MIN: f32 = S16;
 
 // The palettes (the session picker and the quick switcher) share one

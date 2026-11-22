@@ -32,8 +32,8 @@ use super::new_tab::NewTab;
 use super::overlay::{LIST_PAD, MARK_GAP, modal_width};
 use super::style::px;
 use super::style::{
-    DISABLED, H_BADGE, H_FOOTER_ACTIONS, H_LIST_ROW, H_ROW, ICON as ICON_MD, ICON_SM, INSET_X,
-    R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET,
+    DISABLED, FIELD_GAP, H_BADGE, H_FOOTER_ACTIONS, H_LIST_ROW, H_ROW, ICON as ICON_MD, ICON_SM,
+    INSET_X, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET,
 };
 use super::theme::{self, Tokens};
 use super::toasts::{Act, Note};
@@ -1333,7 +1333,7 @@ impl Workspace {
                         div()
                             .flex()
                             .flex_col()
-                            .child(dialog_title(question).text_color(t.text_primary))
+                            .child(dialog_title(question, t))
                             .child(dialog_description(promise, t)),
                     )
                     .children(
@@ -1445,10 +1445,7 @@ impl Workspace {
                         div()
                             .flex()
                             .flex_col()
-                            .child(
-                                dialog_title("Remove the other worktrees?")
-                                    .text_color(t.text_primary),
-                            )
+                            .child(dialog_title("Remove the other worktrees?", t))
                             .child(dialog_description(promise, t)),
                     )
                     // The rows pull out by their padding, so their boxes
@@ -2161,7 +2158,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap(px(S6))
-                .mt(px(S16))
+                .mt(px(FIELD_GAP))
                 .child(super::forms::field_label("Lanes", t))
                 .children(rows)
                 // Its own width, not the column's.

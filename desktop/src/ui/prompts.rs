@@ -12,14 +12,14 @@ use kennel::term::Activity;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, Size, bare_input, button_sized, icon_button, input_frame_failed, key_button, switch_row,
-    tooltip, tooltip_delay,
+    Kind, Size, bare_input, button_sized, icon_button, input_frame_failed, switch_row, tooltip,
+    tooltip_delay,
 };
-use super::forms::{dialog_body, dialog_footer, field_error};
+use super::forms::{dialog_body, dialog_button, dialog_footer, field_error};
 use super::menu::{MENU_WIDTH, Menu};
 use super::settings::{Section, item_detail, item_none, item_row, item_words};
 use super::style::px;
-use super::style::{H_INPUT_INNER, H_PANE_HEADER, S2, S8, S16, S24, Type};
+use super::style::{FIELD_GAP, H_INPUT_INNER, H_PANE_HEADER, S2, S8, S24, Type};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::SavedPrompts;
@@ -342,18 +342,18 @@ impl Workspace {
             None => "Add a saved prompt",
         };
         dialog_body(title, Some(DESCRIPTION), &t)
-            .child(div().mt(px(S16)).child(field))
+            .child(div().mt(px(FIELD_GAP)).child(field))
             .children(form.error.clone().map(|err| field_error(err, &t)))
             .child(toggle)
             .child(
                 dialog_footer()
                     .child(
-                        key_button("prompt-cancel", "Cancel", "esc", Kind::Ghost, &t).on_click(
+                        dialog_button("prompt-cancel", "Cancel", "esc", Kind::Ghost, &t).on_click(
                             cx.listener(|this, _, window, cx| this.cancel_prompt_form(window, cx)),
                         ),
                     )
                     .child(
-                        key_button("prompt-save", "Save", "enter", Kind::Primary, &t).on_click(
+                        dialog_button("prompt-save", "Save", "enter", Kind::Primary, &t).on_click(
                             cx.listener(|this, _, window, cx| {
                                 if let Some(Overlay::Prompt(form)) = this.overlay.take() {
                                     this.submit_prompt_form(form, window, cx);

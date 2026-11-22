@@ -11,7 +11,7 @@ The first release. Everything below is new.
 ### Added
 
 - The interface is set larger, to read at arm's length on a laptop: tab names and other row
-  titles are 14 px, what sits beside them 12 to 13 px, dialog titles 16 px, icons 16 px in rows
+  titles are 14 px, what sits beside them 12 to 13 px, dialog titles 17 px, icons 16 px in rows
   and buttons and 18 px on the pane's header and the sidebar's top and bottom, with 32 px hit
   areas there. Rows grow to match (36 px for one line, 52 for two), the sidebar starts 300 px
   wide, and icons are drawn with a firmer stroke. Text comes in two tones, bright and grey,
@@ -33,6 +33,14 @@ The first release. Everything below is new.
   waits ("Restore everything…" with nothing to restore) is the plain button, not a muddy tint
   of the accent, and menu lines and settings sections that are off fade the same way. The
   note on a menu line saying why it is off stays readable at full strength.
+- Dialogs and questions have a clear order: a 17 px semibold title in the brightest tone, what
+  they say in 14 px under it, and each field under a quiet 13 px label, with 24 px at the
+  sides, 20 px between fields and 24 px above the buttons, which are never narrower than
+  88 px. The new tab dialog's run choice is 40 px tall with 14 px names, "More agents" shows
+  its count right after its words, the task field's key is in its label's tooltip instead
+  of a "Jump here" beside it, and its switches sit together as one group. A question names
+  keys in its sentence as words, not keycaps. Switches are 36 by 20 px with a 16 px knob, on
+  36 px rows.
 - In light themes the chosen row stands out of the sidebar and lists more clearly.
 - Long names and paths in the undo timeline, races, the session picker, the quick switcher,
   "Pick up where you left off", the library and the card of a tab that isn't running end in an
@@ -785,7 +793,7 @@ The first release. Everything below is new.
   keeps its count and the actions it has no other place for, like what `tab` flips the search
   to and the library, which are plain buttons with their key in the tooltip, and the quick
   switcher's "Needs you" count keeps `alt+u` in its tooltip. Where a key is still said in
-  place, beside a field ("shift+enter New line", the new tab dialog's "Jump here"), under an
+  place, beside a field ("shift+enter New line"), under an
   empty quick switcher ("New tab") and as the workspaces list's numbers, it is quiet text with
   the key a step brighter. Menus end their lines with their keys, and tooltips and All keys
   draw them as small caps with no border, one per key (`⇧`, `⌘`, `T`), in the interface's own
@@ -794,7 +802,7 @@ The first release. Everything below is new.
 - Fields are 28 px pills on a plane of their own, set off by the same ring of light; a field
   with the keys gets a one-pixel ring in the focus color, with no glow and nothing round it
   moving. The keyboard's ring round buttons and switches hugs them, 2 px with no gap, and
-  round an icon button it hugs the round face. A switch is 28 by 16 px with a 12 px knob that
+  round an icon button it hugs the round face. A switch is 36 by 20 px with a 16 px knob that
   slides when you click and no longer stretches while you press, its track taking the accent
   as it goes, and a checkbox is 16 px, its border firming while the pointer is anywhere on
   its row. Menus and popovers have 8 px corners. A field that won't take what is in it (the
@@ -807,8 +815,8 @@ The first release. Everything below is new.
   buttons, rows and menus and leading a toast; 16 px in large buttons and leading a header; and 24 px
   over an empty list, with more room before its title. A menu's submenu arrow is 12 px like
   every chevron.
-- Dialogs, palettes and sheets come in three widths: 448 px for dialogs (384 px for a question
-  with two answers), 640 px for the
+- Dialogs, palettes and sheets come in three widths: 520 px for dialogs (440 px for a question
+  with two answers), 680 px for the
   palettes and the inbox, and 960 px for help, settings, the library, undo's timeline and
   "Who wrote this?". Status rings and the ring on a row you jumped to are a whole number of
   screen pixels thick, so they look the same all the way round at any scale.

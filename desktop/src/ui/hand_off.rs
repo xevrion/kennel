@@ -21,7 +21,7 @@ use super::controls::{
 use super::forms::field_label;
 use super::new_tab::NewTab;
 use super::style::px;
-use super::style::{DISABLED, H_KEYCAP, S2, S6, S16, Type, TypeExt};
+use super::style::{DISABLED, FIELD_GAP, H_KEYCAP, S2, S6, Type, TypeExt};
 use super::theme::Tokens;
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
@@ -581,7 +581,7 @@ pub(super) fn targets_section(
         div()
             .flex()
             .flex_col()
-            .mt(px(S16))
+            .mt(px(FIELD_GAP))
             .child(field_label("Continue in", t))
             .child(div().flex().flex_wrap().gap(px(S6)).children(chips)),
     )
@@ -633,7 +633,7 @@ pub(super) fn brief_section(
     div()
         .flex()
         .flex_col()
-        .mt(px(S16))
+        .mt(px(FIELD_GAP))
         .child(row)
         .child(field)
         .child(note)

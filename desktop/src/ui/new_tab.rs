@@ -18,17 +18,17 @@ use kennel::text::fit;
 
 use super::controls::{
     Kind, Size, Slide, action_tooltip, bare_input, button_sized, divider, icon, icon_button,
-    input_frame, input_frame_failed, key_button, lift, popover_surface, ringed, section_label,
-    slid, switch_row, tooltip, tooltip_delay, tooltip_keyed,
+    input_frame, input_frame_failed, lift, popover_surface, ringed, section_label, slid,
+    switch_row, tooltip, tooltip_delay, tooltip_keyed,
 };
-use super::forms::{dialog_body, dialog_footer, field_error, field_label};
+use super::forms::{dialog_body, dialog_button, dialog_footer, field_error, field_label};
 use super::fx::SlideKey;
 use super::hand_off::{HandOff, Places};
 use super::marks;
 use super::style::px;
 use super::style::{
-    DISABLED, H_INPUT, H_INPUT_INNER, H_MENU_ITEM, H_SECTION, ICON_SM, R_SM, R_XS, S2, S4, S6, S8,
-    S16, Type, TypeExt,
+    DISABLED, FIELD_GAP, H_INPUT, H_INPUT_INNER, H_MENU_ITEM, H_SECTION, ICON_SM, R_SM, R_XS, S2,
+    S4, S6, S8, Type, TypeExt,
 };
 use super::tabs::dialog_folder;
 use super::theme::{self, Tokens, mono};
@@ -48,12 +48,13 @@ const RECENT: usize = 5;
 // The rest are in "More agents". Four keeps a name like "opencode" whole
 // beside its mark.
 const PROGRAM_COLUMNS: usize = 4;
-// The run choice's thumbs, taller than a segmented control's to hold a mark.
-const H_PROGRAM: f32 = 32.;
+// The run choice's thumbs, taller than a segmented control's to hold a
+// mark and a 14 px name with air round them.
+const H_PROGRAM: f32 = 40.;
 // Rows the "More agents" list shows at once, like the folder list, and the
 // height of the row that opens it.
 const MORE_ROWS: usize = 6;
-const H_MORE: f32 = 28.;
+const H_MORE: f32 = 32.;
 
 pub struct NewTab {
     pub input: Entity<InputState>,
@@ -1491,7 +1492,7 @@ impl Workspace {
         let folder = div()
             .flex()
             .flex_col()
-            .mt(px(S16))
+            .mt(px(FIELD_GAP))
             .child(field_label("Folder", &t))
             .child(div().relative().child(field).children(list.map(|list| {
                 deferred(
@@ -1514,7 +1515,7 @@ impl Workspace {
         let run = div()
             .flex()
             .flex_col()
-            .mt(px(S16))
+            .mt(px(FIELD_GAP))
             .child(field_label("Run", &t))
             .child(self.programs(dialog, &offered, &slide, &t, cx))
             .child(
@@ -1565,17 +1566,17 @@ impl Workspace {
         let one_tab = set.is_none();
         let footer = dialog_footer()
             .child(
-                key_button("new-cancel", "Cancel", "esc", Kind::Ghost, &t)
+                dialog_button("new-cancel", "Cancel", "esc", Kind::Ghost, &t)
                     .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
             )
             .child(
-                key_button("new-create", open, "enter", Kind::Primary, &t).on_click(cx.listener(
-                    |this, _, window, cx| {
+                dialog_button("new-create", open, "enter", Kind::Primary, &t).on_click(
+                    cx.listener(|this, _, window, cx| {
                         if let Some(Overlay::NewTab(dialog)) = this.overlay.take() {
                             this.submit_new_tab(dialog, window, cx);
                         }
-                    },
-                )),
+                    }),
+                ),
             );
         // A picked set says what each tab runs and starts on itself.
         dialog_body(title, None, &t)
@@ -1584,8 +1585,16 @@ impl Workspace {
             .when(one_tab && !racing, |el| el.child(run).children(targets))
             .children(lanes)
             .when(one_tab, |el| el.child(task))
-            .children(race_toggle)
-            .children(worktree)
+            .child(
+                // The switches as one group, a field's gap under the task.
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(S4))
+                    .mt(px(FIELD_GAP - S8))
+                    .children(race_toggle)
+                    .children(worktree),
+            )
             .child(footer)
             .on_action(cx.listener(Self::focus_task))
             .on_action(cx.listener(Self::more_agents))
@@ -1738,7 +1747,7 @@ fn wake_note(program: &Program, agents: &[Agent], t: &Tokens) -> Div {
         },
     };
     div()
-        .mt(px(S6))
+        .mt(px(S8))
         .typ(Type::Prose)
         .text_color(t.text_muted)
         .child(text)
@@ -1839,9 +1848,9 @@ fn program_thumb(
         .px(px(S8))
         .items_center()
         .justify_center()
-        .gap(px(S6))
+        .gap(px(S8))
         .rounded(px(R_SM))
-        .typ(Type::Control)
+        .typ(Type::BodyStrong)
         .text_color(color)
         .child(marks::program(&program, agents, color))
         .child(div().min_w_0().truncate().child(label))
@@ -1876,7 +1885,7 @@ fn program_thumb(
 }
 
 // "More agents" under the run choice, a quiet row like a menu's line, with
-// how many there are at its end and its key in its tooltip. Open, it is
+// how many there are after its words and its key in its tooltip. Open, it is
 // lifted like any chosen row. Without other agents it stays at half
 // strength, so the dialog keeps its height.
 fn more_button(
@@ -1904,8 +1913,8 @@ fn more_button(
         .group("more-agents")
         .flex()
         .items_center()
-        .gap(px(S6))
-        .mt(px(S4))
+        .gap(px(S8))
+        .mt(px(S6))
         .h(px(H_MORE))
         .px(px(S8))
         .rounded(px(R_SM))
@@ -1915,11 +1924,13 @@ fn more_button(
         .child(icon(chevron.path(), ICON_SM, rest).when(usable, |el| {
             el.group_hover("more-agents", |s| s.text_color(lit))
         }))
-        .child(div().flex_1().child("More agents"))
+        .child("More agents")
+        // How many, as a quiet figure right after the words it counts.
         .child(
             div()
-                .flex_none()
-                .typ(Type::Caption)
+                .flex_1()
+                .typ(Type::Body)
+                .tabular_nums()
                 .text_color(t.text_muted)
                 .child(count.to_string()),
         );
@@ -2146,7 +2157,7 @@ fn set_section(offer: &SetOffer, t: &Tokens, cx: &mut Context<Workspace>) -> Div
     div()
         .flex()
         .flex_col()
-        .mt(px(S16))
+        .mt(px(FIELD_GAP))
         .child(field_label("Set", t))
         .child(row)
         .child(
@@ -2192,8 +2203,7 @@ fn race_toggle(dialog: &NewTab, knob: f32, t: &Tokens, cx: &mut Context<Workspac
         knob,
         usable,
         t,
-    )
-    .mt(px(S8));
+    );
     let row = if usable {
         row.on_click(cx.listener(|this, _, window, cx| {
             if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
@@ -2273,7 +2283,7 @@ fn worktree_section(
                 .tooltip_show_delay(tooltip_delay())
         })
     };
-    let section = div().flex().flex_col().mt(px(S8)).child(toggle);
+    let section = div().flex().flex_col().child(toggle);
     if !on {
         return section;
     }

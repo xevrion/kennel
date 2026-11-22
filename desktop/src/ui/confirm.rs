@@ -9,10 +9,10 @@ use kennel::text::fit;
 use super::controls::{
     Kind, Size, button_ring, key_button_off, key_button_with, ring_shows, tooltip, tooltip_delay,
 };
-use super::forms::{dialog_body, dialog_footer, prose};
+use super::forms::{dialog_body, dialog_footer, prose_quiet_keys};
 use super::marks::Shape;
 use super::style::px;
-use super::style::{H_QUOTED, R_SM, S6, S8, Type, TypeExt};
+use super::style::{H_QUOTED, R_SM, S6, S8, S10, S12, Type, TypeExt, W_DIALOG_BUTTON};
 use super::theme;
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Kennel, Tab};
@@ -541,6 +541,7 @@ impl Workspace {
         let faces = Faces::of(yes_focused, ring_shows(window));
         let no = key_button_with("confirm-no", copy.no, "n", faces.no, Size::Md, false, &t)
             .tab_stop(false)
+            .min_w(px(W_DIALOG_BUTTON))
             .when(faces.ring == Some(false), |el| {
                 el.child(button_ring(faces.no, false, &t))
             })
@@ -581,6 +582,7 @@ impl Workspace {
         };
         let yes = yes
             .tab_stop(false)
+            .min_w(px(W_DIALOG_BUTTON))
             .when(faces.ring == Some(true), |el| {
                 el.child(button_ring(Kind::Danger, faces.yes_strong, &t))
             })
@@ -615,10 +617,10 @@ impl Workspace {
                 .id("confirm-quoted")
                 .track_scroll(&scroll)
                 .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
-                .mt(px(S8))
+                .mt(px(S12))
                 .max_h(px(H_QUOTED))
                 .overflow_y_scroll()
-                .p(px(S8))
+                .p(px(S10))
                 .rounded(px(R_SM))
                 .bg(t.bg_inset)
                 .typ(Type::Mono)
@@ -639,9 +641,11 @@ impl Workspace {
                 }
             });
         });
+        // The body names keys as words in its own tone: keycaps in a
+        // sentence would outshout the question.
         dialog_body(copy.title, None, &t)
             .child(presses)
-            .child(prose(&copy.body, Type::Prose, t.text_secondary, &t).mt(px(S6)))
+            .child(prose_quiet_keys(&copy.body, Type::Reading, t.text_secondary, &t).mt(px(S8)))
             .children(quoted)
             .children(caption)
             .child(dialog_footer().child(no).child(yes))
