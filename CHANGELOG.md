@@ -18,6 +18,14 @@ The first release. Everything below is new.
   each stand a visible step off what they sit on. kennel black stays black behind the window,
   with dark grey cards and menus and a light edge round the panes, and the palest light
   themes take deeper edges and shadows round their cards.
+- Toasts pile up in one neat stack instead of standing in a column: the newest in front and
+  up to three older ones peeking out above it, each a little narrower and dimmer. Pointing at
+  the stack fans it out to show every toast, and it folds back when the pointer leaves. Swipe
+  a toast toward the window's edge to dismiss it: it follows the pointer, goes once it is far
+  enough out or flicked, and springs back if let go short; the close button shows only under
+  the pointer. Three toasts show at once instead of two. Timers still wait while the pointer
+  is on the stack, the keys are on a toast or the window is in the background, and reduced
+  motion fans, folds and dismisses without moving.
 - Settings' theme galleries show every row of cards; the rows after the first no longer
   collapse under the heading below them.
 - Tooltips wait before they show again: one only opens at once when another closed a moment

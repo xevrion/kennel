@@ -979,8 +979,8 @@ impl Workspace {
         let Some(reread) = keys::reread(cx) else {
             return;
         };
-        // Only two toasts show at once, and the mistakes matter more than
-        // word that the file was read.
+        // Only a few toasts show at once (toasts::MOST), and the mistakes
+        // matter more than word that the file was read.
         if !reread.problems.iter().any(|p| p.error) {
             let file = keymap_file::FILE;
             let text = match reread.changed.as_slice() {
@@ -1448,8 +1448,8 @@ mod tests {
         assert_eq!(keys_of("Jump to a tab"), ["ctrl+1–2", "alt+3", "ctrl+4–9"]);
     }
 
-    // Three errors and two warnings fit the two toasts that show at once,
-    // the first error among them and newest, so it outlasts the warning.
+    // Four errors and two warnings fit the three toasts that show at once,
+    // the errors among them and newest, so they outlast the warning.
     #[test]
     fn mistakes_in_keys_json_fit_the_toasts_on_screen() {
         let problem = |error, text: &str| Problem {
@@ -1462,18 +1462,20 @@ mod tests {
             problem(true, "e2"),
             problem(false, "w2"),
             problem(true, "e3"),
+            problem(true, "e4"),
         ]);
         assert_eq!(
             toasts,
             [
                 (false, "w1 (1 more note like it)".to_string()),
-                (true, "e1 (and 2 more mistakes)".to_string()),
+                (true, "e1".to_string()),
+                (true, "e2 (and 2 more mistakes)".to_string()),
             ]
         );
         let toasts = problem_toasts(&[problem(true, "e1"), problem(true, "e2")]);
         assert_eq!(toasts, [(true, "e1".into()), (true, "e2".into())]);
         let many: Vec<Problem> = (0..6).map(|n| problem(true, &format!("e{n}"))).collect();
-        assert_eq!(problem_toasts(&many)[1].1, "e1 (and 4 more mistakes)");
+        assert_eq!(problem_toasts(&many)[2].1, "e2 (and 3 more mistakes)");
         assert!(problem_toasts(&[]).is_empty());
     }
 
