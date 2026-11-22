@@ -324,7 +324,8 @@ The first release. Everything below is new.
   another terminal included, and says when another terminal may still be writing one whose
   transcript doesn't tell.
   Tested on hand-written transcripts, not yet on a screen or with a real claude or codex.
-- The session library (`alt+shift+g`): every Claude and Codex session by project or by day,
+- The session library (`alt+shift+g`; `shift+cmd+l` on a Mac, where `shift+cmd+o`, which task
+  apps often take for the whole system, opens it too): every Claude and Codex session by project or by day,
   with what the selected one did (its first prompt, where it stopped, the files it changed
   and the commands it ran; a block you pasted into a prompt reads as `[pasted text]`, in
   session titles too, and a message Claude Code wrote in the agent's place, such as its

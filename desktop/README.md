@@ -428,7 +428,7 @@ The actions, with their keys:
 |---|---|---|---|---|
 | `new-tab` | new tab | `alt+n` | `cmd+t`, `cmd+n` | `ctrl+shift+n` |
 | `open-session` | open a session | `alt+g`, `ctrl+shift+p` | `cmd+o` | `ctrl+shift+p` |
-| `library` | the session library | `alt+shift+g` | `shift+cmd+o` | `ctrl+shift+a` |
+| `library` | the session library | `alt+shift+g` | `shift+cmd+l`, `shift+cmd+o` | `ctrl+shift+a` |
 | `who-wrote` | who wrote a line of a file | `alt+shift+y` | `cmd+y` | `ctrl+shift+j` |
 | `copy-answer` | copy the agent's last answer; in the picker and the library, the highlighted session's | `alt+shift+a` | `shift+cmd+y` | `ctrl+shift+insert` |
 | `open-in-editor` | open the tab's folder in your editor | `alt+shift+d` | `alt+cmd+e` | `ctrl+shift+home` |
