@@ -861,16 +861,16 @@ impl Workspace {
         let weak = cx.entity().downgrade();
         let (click, right, drag) = (id.clone(), id.clone(), id);
         self.folder_body(index, highlight, false, cx)
-            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 let target = Renaming::Folder(click.clone());
                 if this.rename.as_ref().is_some_and(|r| r.target == target) {
                     return;
                 }
+                // Every click folds or unfolds, however fast they come:
+                // opening and closing a folder quickly is two clicks, not
+                // a rename. A folder is renamed from its menu.
                 this.commit_rename(cx);
                 this.kennel.toggle_folder(&click);
-                if e.click_count() == 2 {
-                    this.start_rename(target, window, cx);
-                }
                 this.save(cx);
                 cx.notify();
             }))

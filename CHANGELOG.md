@@ -10,6 +10,8 @@ The first release. Everything below is new.
 
 ### Added
 
+- Clicking a folder quickly to open and close it folds and unfolds it each time instead of
+  starting a rename; rename a folder from its menu.
 - Scrolling behaves more like the system's. On a trackpad that says when the fingers come
   down and lift (a Mac's; a Windows precision touchpad's too, not tried there yet), pulling a
   list, a sheet or the terminal's scrollback past its end stretches it, harder the further it
