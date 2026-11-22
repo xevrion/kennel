@@ -367,6 +367,19 @@ checked 2026-10-20)
 Open as of 2026-11-18, most urgent first. Each moves to "Done" with its
 commit once it lands and is tried on a real screen.
 
+- [ ] **Claude's usage goes stale** (S, bug, 2026-11-22): on the owner's Mac
+      the popover said "As of 5 h ago" for Claude while claude was in use,
+      and Refresh changed nothing. Refresh only re-reads
+      `cachedUsageUtilization` in `.claude.json`, which claude rewrites only
+      now and then; the live figures come from a claude tab's status line
+      bridge, so a claude running outside kennel, or a tab whose bridge
+      isn't reporting, never refreshes them. Find out: whether the owner's
+      claude tabs report through the bridge (`statusline/` in the state
+      folder, `usage::Report`), how often claude itself rewrites the cache,
+      and whether the popover should say where its figures come from when
+      they are old ("Start a claude tab in kennel to update"), rather than
+      a Refresh that can't help.
+
 - [ ] **Native feel, the hard parts** (M), after the makeover rounds:
       - Scrolling that feels like the system's: momentum and elastic
         bounce from the trackpad in every list, sheet and the terminal's
