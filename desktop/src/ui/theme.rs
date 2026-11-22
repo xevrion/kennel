@@ -866,6 +866,11 @@ mod tests {
             check("text_primary on a knob", t.text_primary, &[t.knob], 4.5);
             check("text_secondary", t.text_secondary, &main, 4.5);
             check("text_muted", t.text_muted, &main, 4.5);
+            // A menu line that can't be used fades to half strength, but
+            // the note saying why stays muted at full strength on the
+            // popover (menu.rs, draw_line), so it reads as muted text does
+            // everywhere else.
+            check("why a menu line is off", t.text_muted, &[t.overlay], 4.5);
             check(
                 "text_placeholder",
                 t.text_placeholder,

@@ -2199,12 +2199,16 @@ fn draw_line(
     let (text, mark, quiet) = match (line.enabled, item.danger(), lit) {
         (false, ..) if item.says_where() => (t.text_secondary, t.text_secondary, t.text_muted),
         // A line that can't be used is the line itself at half strength
-        // (the whole line's opacity below), never a grey of its own.
+        // (`dim` below), never a grey of its own.
         (false, ..) => (t.text_primary, t.text_muted, t.text_muted),
         (true, _, true) => (on_fill, on_fill, on_fill),
         (true, true, false) => (t.danger_text, t.danger_text, t.text_muted),
         (true, false, false) => (t.text_primary, t.text_muted, t.text_muted),
     };
+    // Everything on a line that can't be used fades but the note saying
+    // why, which stays muted at full strength so it is the line's one
+    // readable reason, not its faintest word.
+    let dim = !line.enabled && !item.says_where();
     let keys = line.keys.as_str();
     let id = if sub { "sub-item" } else { "menu-item" };
     // Read as a line of its menu; the lit one as focused while the keys
@@ -2226,13 +2230,14 @@ fn draw_line(
         .typ(Type::Small)
         .text_color(text)
         .when(lit, |el| el.bg(fill))
-        .child(icon(item.icon(), ICON, mark))
+        .child(icon(item.icon(), ICON, mark).when(dim, |el| el.opacity(DISABLED)))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
                 .pr(px(S8))
+                .when(dim, |el| el.opacity(DISABLED))
                 .child(line.label.clone()),
         )
         .when(!line.detail.is_empty(), |el| {
@@ -2241,6 +2246,7 @@ fn draw_line(
                     .flex_none()
                     .typ(Type::Small)
                     .text_color(quiet)
+                    .when(dim, |el| el.opacity(DISABLED))
                     .child(line.detail.clone()),
             )
         })
@@ -2254,15 +2260,16 @@ fn draw_line(
             )
         })
         .when(!keys.is_empty() && line.why_off.is_empty(), |el| {
-            el.child(key_text(keys, quiet))
+            el.child(key_text(keys, quiet).when(dim, |el| el.opacity(DISABLED)))
         })
         .when(item.opens_sub(), |el| {
-            el.child(icon("icons/chevron-right.svg", ICON_SM, quiet))
+            el.child(
+                icon("icons/chevron-right.svg", ICON_SM, quiet)
+                    .when(dim, |el| el.opacity(DISABLED)),
+            )
         });
     if !line.enabled {
-        return el
-            .when(!item.says_where(), |el| el.opacity(DISABLED))
-            .into_any_element();
+        return el.into_any_element();
     }
     el.on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
         let Some(Overlay::Menu(menu)) = &mut this.overlay else {

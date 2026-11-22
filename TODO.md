@@ -435,9 +435,11 @@ commit once it lands and is tried on a real screen.
         that can't be used is the control at DISABLED (50%) strength (a main
         or danger button turns plain first, so undo's "Restore
         everything…" is no longer a muddy orange; menu lines and settings
-        sections fade the same way), the light themes' chosen row is 17% of
-        the ink (was 12; tested at 1.2:1 or more on the chrome, 1.23 to 1.40 across the light themes), every chevron is
-        14 px, and one-line names and paths in rows end in an ellipsis
+        sections fade the same way, and a menu line's note saying why it is
+        off stays muted at full strength, 4.5:1 or more on the popover),
+        the light themes' chosen row is 17% of the ink (was 12; tested at
+        1.2:1 or more on the chrome, 1.23 to 1.40 across the light
+        themes), every chevron is 14 px, and one-line names and paths in rows end in an ellipsis
         rather than being clipped mid-word (the timeline's list among
         them). Still to look at on the screen: the deeper scrim on every
         theme, the light theme's chosen row, and whether popovers over a

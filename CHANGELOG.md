@@ -31,7 +31,8 @@ The first release. Everything below is new.
   dialogs and a deeper shadow.
 - Anything that can't be used yet is the control itself at half strength: a main button that
   waits ("Restore everything…" with nothing to restore) is the plain button, not a muddy tint
-  of the accent, and menu lines and settings sections that are off fade the same way.
+  of the accent, and menu lines and settings sections that are off fade the same way. The
+  note on a menu line saying why it is off stays readable at full strength.
 - In light themes the chosen row stands out of the sidebar and lists more clearly.
 - Long names and paths in the undo timeline, races, the session picker, the quick switcher,
   "Pick up where you left off", the library and the card of a tab that isn't running end in an
