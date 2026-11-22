@@ -158,9 +158,10 @@ pub const MOMENT_DOT: f32 = 6.;
 pub const H_MENU_ITEM: f32 = 32.;
 // A line of a menu: as tall as the system's own menus' lines.
 pub const H_MENU_LINE: f32 = crate::platform::window::MENU_LINE;
-pub const H_SETTING_ROW: f32 = 52.;
+// A settings row: a 14 px label over a 13 px line, with room round both.
+pub const H_SETTING_ROW: f32 = 60.;
 // The corners of a card of settings rows, a step under a dialog's.
-pub const R_CARD: f32 = 8.;
+pub const R_CARD: f32 = 10.;
 pub const H_SECTION: f32 = 28.;
 // A list row's height in controls::row, unless the caller passes its own.
 pub const H_ROW: f32 = 34.;
