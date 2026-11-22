@@ -23,11 +23,10 @@ use super::controls::{
     icon_button_slot, input_frame_failed, segment, segmented, start, tooltip, tooltip_delay,
 };
 use super::fx::SlideKey;
-use super::settings::{item_detail, item_row, setting_words};
+use super::settings::{item_detail, item_row, mark_tile, setting_words};
 use super::style::px;
 use super::style::{
-    H_INPUT_INNER, H_SETTING_ROW, ICON, ICON_LG, R_LG, S2, S4, S6, S8, S10, S12, S16, S24, Type,
-    TypeExt,
+    H_INPUT_INNER, H_SETTING_ROW, ICON, R_LG, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt,
 };
 use super::theme::{Elevation, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -653,17 +652,7 @@ impl Workspace {
         });
         item_row(("account-setting", i), row.name.clone(), false, t)
             // The mark sits level with the name.
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .self_start()
-                    .items_center()
-                    .justify_center()
-                    .w(px(ICON_LG))
-                    .h(px(LINE))
-                    .child(icon(assets::USER, ICON, t.text_secondary)),
-            )
+            .child(mark_tile(icon(assets::USER, ICON, t.text_secondary), t).self_start())
             .child(details)
             .child(
                 div()
@@ -705,11 +694,15 @@ impl Workspace {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(S24))
+            .gap(px(S12))
             .min_h(px(H_SETTING_ROW))
             .py(px(S10))
             .border_t_1()
             .border_color(t.divider)
+            .child(mark_tile(
+                icon("icons/search.svg", ICON, t.text_secondary),
+                t,
+            ))
             .child(
                 setting_words(
                     "Found on this computer",
@@ -730,14 +723,7 @@ impl Workspace {
             let add = button_sized(("account-found", i), "Add", Kind::Secondary, Size::Md, t)
                 .on_click(cx.listener(move |this, _, _, cx| this.add_found_accounts(&one, cx)));
             item_row(("account-found-row", i), f.name.clone(), false, t)
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .justify_center()
-                        .w(px(ICON_LG))
-                        .child(icon(assets::USER, ICON, t.text_secondary)),
-                )
+                .child(mark_tile(icon(assets::USER, ICON, t.text_secondary), t))
                 .child(
                     div()
                         .flex()
@@ -785,7 +771,8 @@ impl Workspace {
                 }));
             return base
                 .items_center()
-                .gap(px(S24))
+                .gap(px(S12))
+                .child(mark_tile(icon("icons/plus.svg", ICON, t.text_secondary), t))
                 .child(
                     setting_words(
                         "Add an account",
@@ -922,9 +909,6 @@ struct Room {
     new_tabs: bool,
     remove: bool,
 }
-
-// The height of a row's first line, where its mark sits.
-const LINE: f32 = 16.;
 
 // The ids a found row's folders use, clear of the accounts' own.
 fn found_id(i: usize) -> usize {

@@ -10,6 +10,8 @@ The first release. Everything below is new.
 
 ### Added
 
+- Settings' cards line up: agents and accounts sit in the same icon tiles as the rows above
+  them, and sets and saved prompts start under the label they belong to.
 - Settings reads at a glance: every row leads with its own icon and says what it does in
   one short line, with the rest behind an info mark's tooltip; each section's heading carries
   its icon; the cursor choices show each cursor's shape, and the second line switch shows a

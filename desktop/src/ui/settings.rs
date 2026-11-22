@@ -2835,6 +2835,7 @@ impl Workspace {
                             .child(item_detail(tilde(&root, home), true, t))
                     }));
                 item_row(("set-row", i), set.name.clone(), false, t)
+                    .pl(px(UNDER_LABEL))
                     .child(item_words(
                         set.name.clone(),
                         Some(detail.into_any_element()),
@@ -3432,14 +3433,10 @@ impl Workspace {
                 };
                 let program = Program::Agent(agent.name.clone());
                 item_row(("agent-row", i), agent.name.clone(), i == 0, t)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_none()
-                            .justify_center()
-                            .w(px(ICON_LG))
-                            .child(marks::program(&program, agents, t.text_secondary)),
-                    )
+                    .child(mark_tile(
+                        marks::program(&program, agents, t.text_secondary),
+                        t,
+                    ))
                     .child(item_words(
                         agent.name.clone(),
                         Some(item_detail(commands, true, t).into_any_element()),
@@ -3481,17 +3478,25 @@ impl Workspace {
                 .gap(px(S10))
                 .py(px(S10))
                 .when(!none, |el| el.border_t_1().border_color(t.divider))
-                .child(setting_words(
-                    label,
-                    "Any coding CLI runs in a tab: a preset, or your own command".into(),
-                    t,
-                ))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(S12))
+                        .child(mark_tile(icon("icons/plus.svg", ICON, t.text_secondary), t))
+                        .child(setting_words(
+                            label,
+                            "Any coding CLI runs in a tab: a preset, or your own command".into(),
+                            t,
+                        )),
+                )
                 .child(
                     div()
                         .flex()
                         .flex_wrap()
                         .items_center()
                         .gap(px(S8))
+                        .pl(px(UNDER_LABEL))
                         .children(presets)
                         .child(own),
                 )
@@ -3751,7 +3756,12 @@ fn setting_row(words: Words, control: AnyElement, first: bool, t: &Tokens) -> Di
 
 // A setting's mark: its icon in a small tile of the quiet fill, so a page
 // of rows lines up on one edge and each reads at a glance.
-pub(super) fn setting_mark(path: &'static str, t: &Tokens) -> Div {
+fn setting_mark(path: &'static str, t: &Tokens) -> Div {
+    mark_tile(icon(path, ICON, t.text_secondary), t)
+}
+
+// Any mark in a setting's tile: an agent's, an account's.
+pub(super) fn mark_tile(mark: impl IntoElement, t: &Tokens) -> Div {
     div()
         .flex()
         .flex_none()
@@ -3760,8 +3770,12 @@ pub(super) fn setting_mark(path: &'static str, t: &Tokens) -> Div {
         .size(px(H_CTRL_SM))
         .rounded(px(R_SM))
         .bg(t.fill_rest)
-        .child(icon(path, ICON, t.text_secondary))
+        .child(mark)
 }
+
+// How far a card's rows of things (its sets, its saved prompts) start in,
+// under the label of the setting they belong to rather than its mark.
+pub(super) const UNDER_LABEL: f32 = H_CTRL_SM + S12;
 
 // Who made a theme, as the gallery's heading names them: the people or
 // group first in its credit, without the links and notes on where its
@@ -3811,7 +3825,7 @@ pub(super) fn item_row(
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(S8))
+        .gap(px(S12))
         .min_h(px(H_SETTING_ROW))
         .py(px(S8))
         .when(!first, |el| el.border_t_1().border_color(t.divider))
@@ -3860,6 +3874,7 @@ pub(super) fn item_none(text: &'static str, t: &Tokens) -> AnyElement {
         .flex()
         .flex_none()
         .items_center()
+        .pl(px(UNDER_LABEL))
         .min_h(px(H_SETTING_ROW))
         .border_t_1()
         .border_color(t.divider)
