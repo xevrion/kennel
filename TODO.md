@@ -453,7 +453,9 @@ commit once it lands and is tried on a real screen.
         text on the right, submenus too; lines are 14 px with 16 px icons,
         26 px tall on a Mac (was 24), in menus at least 256 px wide (was
         224) and submenus 224 (was 176). The folder's and a selection's
-        menus move things from "Move" too (sc-r2-menus). Still to look at
+        menus move things from "Move" too, and a submenu too tall for the
+        room below rises above its menu to the window's top and scrolls
+        past that (sc-r2-menus). Still to look at
         on the screen: the menu at 1512x949 in kennel black and a light
         theme, and a long "Move" submenu with many folders and workspaces.
       Also still open: tab rows can't be dragged.

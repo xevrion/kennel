@@ -37,6 +37,8 @@ The first release. Everything below is new.
   in submenus ("Session", "Notifications", "View", "Move", "Working folder"), every line
   with a key shows it on the right, in submenus too, and lines are 14 px with 16 px icons in
   a menu at least 256 px wide. A folder's menu and a selection's move things from "Move" too.
+  A submenu too tall for the room below rises above its menu as far as the window's top,
+  and one taller than the window scrolls.
 - In light themes the chosen row stands out of the sidebar and lists more clearly.
 - Long names and paths in the undo timeline, races, the session picker, the quick switcher,
   "Pick up where you left off", the library and the card of a tab that isn't running end in an

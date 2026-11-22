@@ -1327,8 +1327,10 @@ struct MenuLook {
     // and is never wider than `sub_max` px, the room on the side it opens.
     flip: bool,
     sub_max: f32,
-    // The lowest the submenu's bottom may reach, from the menu's top.
+    // The lowest the submenu's bottom may reach, from the menu's top, and
+    // how far above the menu's top its top may rise.
     sub_bottom: f32,
+    sub_ceiling: f32,
 }
 
 // Which side the submenu opens on, and how wide it may be there. The menu
@@ -1394,9 +1396,12 @@ fn menu_top(y: f32, by_bottom: bool, height: f32, window: f32, clear: (f32, f32)
 }
 
 // Where the submenu's top sits from the menu's top: level with its line,
-// moved up when it would run past `bottom`, never above the menu's top.
-fn sub_top(level: f32, height: f32, bottom: f32) -> f32 {
-    level.min(bottom - height).max(0.)
+// moved up when it would run past `bottom`, even above the menu's top, but
+// never more than `ceiling` px above it, where the window's top margin is.
+// One taller than all of that is drawn `bottom + ceiling` px tall and
+// scrolls.
+fn sub_top(level: f32, height: f32, bottom: f32, ceiling: f32) -> f32 {
+    level.min(bottom - height).max(-ceiling)
 }
 
 #[derive(Clone)]
@@ -2083,6 +2088,7 @@ impl Workspace {
             (f32::from(clear.top), f32::from(clear.bottom)),
         );
         let sub_bottom = window_height - f32::from(clear.bottom) - top;
+        let sub_ceiling = (top - f32::from(clear.top)).max(0.);
         let (position, anchor) = (menu.position, menu.anchor);
         let sub = sub.map(|(at, lines)| SubLook { at, lines });
         let look = MenuLook {
@@ -2093,6 +2099,7 @@ impl Workspace {
             flip,
             sub_max,
             sub_bottom,
+            sub_ceiling,
         };
         let menu = draw_menu(&look, &t, cx, sub_bounds)
             .id("menu")
@@ -2188,7 +2195,12 @@ fn draw_menu(
         // Lined up so its first folder sits level with "move to", unless
         // that would run it off the window's bottom.
         let height = surface_height(&sub.lines);
-        let top = sub_top(lines_height(&look.lines[..sub.at]), height, look.sub_bottom);
+        let top = sub_top(
+            lines_height(&look.lines[..sub.at]),
+            height,
+            look.sub_bottom,
+            look.sub_ceiling,
+        );
         let rows: Vec<AnyElement> = sub
             .lines
             .iter()
@@ -2203,6 +2215,8 @@ fn draw_menu(
             .when_some(name, |el, name| el.aria_label(name))
             .min_w(px(SUB_WIDTH.min(look.sub_max)))
             .max_w(px(look.sub_max))
+            .max_h(px(look.sub_bottom + look.sub_ceiling))
+            .overflow_y_scroll()
             .children(rows);
         let overlap = px(-S4);
         let place = div().absolute().top(px(top));
@@ -2564,19 +2578,42 @@ mod tests {
         // moves up only as far as the window's bottom makes it.
         let top = menu_top(700., false, 200., 800., clear);
         let bottom = 800. - clear.1 - top;
-        assert_eq!(sub_top(40., 100., bottom), 40.);
-        assert_eq!(sub_top(150., 100., bottom), 100.);
+        assert_eq!(sub_top(40., 100., bottom, top - clear.0), 40.);
+        assert_eq!(sub_top(150., 100., bottom, top - clear.0), 100.);
         assert_eq!(top + 100. + 100., 800. - clear.1);
         // Measured from the point it was asked for instead, as it was, the
         // submenu would have been pushed to the menu's very top.
-        assert_eq!(sub_top(40., 100., 800. - clear.1 - 700.), 0.);
+        assert_eq!(sub_top(40., 100., 800. - clear.1 - 700., 0.), 0.);
     }
 
     #[test]
     fn a_submenu_near_the_bottom_moves_up_to_fit() {
-        assert_eq!(sub_top(100., 200., 500.), 100.);
-        assert_eq!(sub_top(100., 200., 250.), 50.);
-        assert_eq!(sub_top(100., 400., 250.), 0.);
+        assert_eq!(sub_top(100., 200., 500., 0.), 100.);
+        assert_eq!(sub_top(100., 200., 250., 0.), 50.);
+        assert_eq!(sub_top(100., 400., 250., 0.), 0.);
+    }
+
+    #[test]
+    fn a_tall_submenu_rises_above_the_menu_to_the_windows_top() {
+        // A 949 px window, kept 8 px clear of each edge, and a menu whose
+        // top was put at 590 by a right-click low down.
+        let (window, clear, top) = (949., 8., 590.);
+        let bottom = window - clear - top;
+        let ceiling = top - clear;
+        // A 650 px Move submenu opened from a line 40 px down rises above
+        // the menu's top until its bottom sits at the window's bottom.
+        let sub = sub_top(40., 650., bottom, ceiling);
+        assert!(sub < 0.);
+        assert_eq!(top + sub + 650., window - clear);
+        assert!(top + sub >= clear);
+        // One taller than the window stops at the window's top and is
+        // drawn bottom + ceiling tall, which fits, and scrolls.
+        let sub = sub_top(40., 2000., bottom, ceiling);
+        assert_eq!(top + sub, clear);
+        assert_eq!(top + sub + bottom + ceiling, window - clear);
+        // A menu at the window's top margin has no room above it, so the
+        // submenu keeps to the menu's top as before.
+        assert_eq!(sub_top(40., 650., 300., 0.), 0.);
     }
 
     #[test]
