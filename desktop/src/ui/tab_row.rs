@@ -936,7 +936,7 @@ impl Workspace {
             self.sidebar.width,
             indent,
             &tabs.len().to_string(),
-            summary.is_some(),
+            summary.is_some_and(marks::worth_showing),
             race.as_deref(),
         );
         let clipped = !lifted && !highlight && name_clipped(&folder.name, UI_AVG, px(room));

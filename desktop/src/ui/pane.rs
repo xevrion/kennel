@@ -43,6 +43,10 @@ const NAME_MAX: f32 = 360.;
 const CRUMB_MAX: f32 = 180.;
 // The slash between them, about one character, with a gap on either side.
 const CRUMB_SLASH: f32 = 6. + 2. * S6;
+// The least the path keeps beside the trail, about eight characters: when
+// the pane is narrower, the folder goes before the name or path would run
+// under the header's buttons.
+const CRUMB_PATH_MIN: f32 = 8. * UI_AVG;
 // An icon button with its hit area, as the header lays them out.
 const BUTTON: f32 = H_ICON_BUTTON + 4.;
 // Between the header's buttons: their hit areas nearly touch, as a
@@ -867,14 +871,16 @@ fn tab_heading(
         None => (None, None),
     };
     let memory_width = memory.as_ref().map_or(px(0.), |m| px(small_width(m) + S8));
-    let crumb_width = folder.as_ref().map_or(px(0.), |f| {
-        px(text_width(f, UI_AVG).min(CRUMB_MAX) + CRUMB_SLASH)
-    });
     // The account stays whole: it says which plan the tab spends.
     let account = account.map(|(name, tip)| (fit(&name, ACCOUNT_CHARS), tip));
     let account_width = account
         .as_ref()
         .map_or(px(0.), |(name, _)| px(account_width(name)));
+    // In a narrow pane the folder goes first, so the trail never runs
+    // under the header's buttons.
+    let rest = name_width + account_width + px(S8) + says_width + memory_width;
+    let folder = folder.filter(|f| keeps_crumb(room, rest, f));
+    let crumb_width = folder.as_ref().map_or(px(0.), |f| px(crumb_width(f)));
     let name_width = name_width + account_width + crumb_width;
     // In a narrow pane the note gives way too, after the path.
     let note_room = room - name_width - px(S8) - says_width - memory_width - px(S8);
@@ -1110,6 +1116,17 @@ fn name_width(name: &str) -> f32 {
     text_width(name, UI_AVG).min(NAME_MAX)
 }
 
+// The trail's folder and slash, in design px.
+fn crumb_width(folder: &str) -> f32 {
+    text_width(folder, UI_AVG).min(CRUMB_MAX) + CRUMB_SLASH
+}
+
+// Whether the header keeps the folder before the name: only while the
+// name, what follows it (`rest`) and a short path still fit in `room`.
+fn keeps_crumb(room: Pixels, rest: Pixels, folder: &str) -> bool {
+    room - rest >= px(crumb_width(folder) + CRUMB_PATH_MIN)
+}
+
 // The header's account chip, in design px: the name `fit` cut it to, in
 // the badge's 11 px sans, its padding and the gap after it.
 fn account_width(name: &str) -> f32 {
@@ -1118,7 +1135,22 @@ fn account_width(name: &str) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{NAME_MAX, UI_AVG, account_width, name_width};
+    use super::{NAME_MAX, UI_AVG, account_width, keeps_crumb, name_width};
+    use gpui::px;
+
+    #[test]
+    fn the_folder_gives_way_before_the_name_in_a_narrow_pane() {
+        let name = px(name_width("a long tab name for the api"));
+        // A wide pane keeps "folder / tab".
+        assert!(keeps_crumb(px(900.), name, "kennel"));
+        // About the room a split pane near its narrowest leaves.
+        assert!(!keeps_crumb(px(320.), name, "a folder with a long name"));
+        // The folder is capped, so a long one costs no more than CRUMB_MAX.
+        assert_eq!(
+            keeps_crumb(px(600.), name, &"f".repeat(200)),
+            keeps_crumb(px(600.), name, &"f".repeat(400)),
+        );
+    }
 
     #[test]
     fn a_cjk_account_takes_the_room_it_is_drawn_in() {

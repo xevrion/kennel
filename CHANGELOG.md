@@ -23,7 +23,7 @@ The first release. Everything below is new.
   out; folder names are as bright as tab names, with their count as plain quiet figures rather
   than a pill; and the count at the top of the sidebar says how many tabs wait on you (in
   amber) or are working before it falls back to how many are awake.
-- The pane's header reads as a trail, "folder / tab", then the path. It no longer shows a dot
+- The pane's header reads as a trail, "folder / tab", then the path, and a narrow pane leaves the folder out. It no longer shows a dot
   for a tab that is just running, and shows memory only from 1 GB on; from 300 MB the path's
   tooltip says it.
 - Settings' theme cards no longer draw over the "Light theme" and "Terminal" headings under them.
