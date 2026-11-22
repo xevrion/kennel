@@ -396,6 +396,14 @@ commit once it lands and is tried on a real screen.
         the screen: every sheet and dialog at 1280x800, and a desktop.json
         that saved the old 264 px sidebar keeps it.
       - The selected accent swatch's ring crowds its neighbour.
+      - [x] The quick switcher floats over the terminal with no backdrop,
+        names each folder twice (a heading row and a chip on every tab),
+        highlights with a flat grey bar, ends rows in mono paths of every
+        length ("~" alone on one) and a loose "Current". Palettes have a
+        firmer edge and deeper shadow now, the keys' row is lit in the
+        accent, a folder is named once, paths are quiet and only shown
+        when they tell rows apart, and "Current" is a tag (sc-palette).
+        Still to look at on the screen: the lit row in every theme.
       Also still open: tab rows can't be dragged.
 
 - [ ] **UI consistency pass on a real screen** (S): built on

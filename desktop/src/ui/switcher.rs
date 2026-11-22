@@ -10,8 +10,8 @@ use kennel::paths::tilde;
 use kennel::term::Activity;
 
 use super::controls::{
-    Named, Tone, action_hint, badge, empty_state, icon, lift, quoted, start, tooltip_delay,
-    tooltip_keyed,
+    Named, Tone, action_hint, badge, empty_state, icon, lit, middle, on_lit, quiet_tag, quoted,
+    tooltip_delay, tooltip_keyed,
 };
 use super::marks::{self, Shape};
 use super::overlay::{
@@ -20,17 +20,17 @@ use super::overlay::{
 };
 use super::sidebar::Row;
 use super::style::px;
-use super::style::{H_LIST_ROW, INSET_X, R_SM, S6, S8, S12, Type, TypeExt};
-use super::theme::{self, MONO_AVG, Tokens};
+use super::style::{H_PALETTE_ROW, INSET_X, R_SM, S6, S8, S12, Type, TypeExt};
+use super::theme::{self, Tokens, UI_AVG};
 use super::workspace::{Overlay, Workspace};
 use crate::keys;
 
-const ROW: f32 = H_LIST_ROW;
+const ROW: f32 = H_PALETTE_ROW;
 const MAX_ROWS: usize = 10;
 
 // The switcher with no tabs, above the new tab key.
 pub(super) const NO_TABS_LINE: &str = "Open one to jump between them";
-// The share of a row the path takes, at its right end.
+// The most of a row a path takes, at its right end.
 const PATH_SHARE: f32 = 0.36;
 // A folder tag longer than this ends in an ellipsis.
 const TAG_MAX: f32 = 140.;
@@ -378,17 +378,22 @@ impl Workspace {
         };
         let row_width = switcher_width(window) - px(2. * (LIST_PAD + INSET_X));
         let path_width = row_width * PATH_SHARE;
-        let path_chars = (path_width / px(MONO_AVG)).floor().max(6.) as usize;
+        let path_chars = (path_width / px(UI_AVG)).floor().max(6.) as usize;
         let query = switcher.query.read(cx).value().to_lowercase();
         let words: Vec<&str> = query.split_whitespace().collect();
+        let searching = !words.is_empty();
         range
             .filter_map(|ix| {
                 let row = *switcher.matches.get(ix)?;
                 let selected = ix == switcher.selected;
                 let look = Look {
                     selected,
+                    searching,
+                    under_folder: under_folder(&switcher.matches, ix, |f, i| {
+                        self.folder_holds(f, i)
+                    }),
+                    path: self.telling_path(&switcher.matches, row, path_chars),
                     path_width,
-                    path_chars,
                     words: &words,
                 };
                 let body = self.switcher_row(row, look, &t)?;
@@ -415,15 +420,42 @@ impl Workspace {
             .collect()
     }
 
-    // A tab reads like its sidebar row: status, name, folder, path. A folder
-    // reads as its name and how many tabs it holds.
+    // A tab's path, cut in the middle, when it tells the tab from another
+    // listed under the same name; None when the name says enough, or the
+    // path is the home folder alone.
+    fn telling_path(&self, rows: &[Row], row: Row, chars: usize) -> Option<String> {
+        let Row::Tab(i) = row else {
+            return None;
+        };
+        let home = &self.kennel.home;
+        let tabs = &self.kennel.tabs;
+        let tab = tabs.get(i)?;
+        let path = tilde(&tab.spec.cwd, home);
+        let named = rows.iter().filter_map(|r| match *r {
+            Row::Tab(j) if j != i => tabs.get(j),
+            _ => None,
+        });
+        let twins: Vec<String> = named
+            .filter(|other| other.name() == tab.name())
+            .map(|other| tilde(&other.spec.cwd, home))
+            .collect();
+        telling(&path, &twins).then(|| middle(&path, chars))
+    }
+
+    // A tab reads like its sidebar row: status, name, then its folder as a
+    // quiet tag unless it is listed under its folder's heading, and its
+    // path only when that tells it apart. A folder with nothing typed is
+    // the heading of the tabs under it; found by a search, it is a row of
+    // its own: its name and how many tabs it holds.
     fn switcher_row(&self, row: Row, look: Look, t: &Tokens) -> Option<Div> {
-        let (mark, name, weight, tag, path) = match row {
+        let on = |rest: Hsla| on_lit(look.selected, rest, t);
+        let (mark, name, weight, tag, heading) = match row {
             Row::Tab(i) => {
                 let tab = self.kennel.tabs.get(i)?;
                 let folder = (tab.spec.folder.as_deref())
                     .and_then(|id| self.kennel.folder(id))
-                    .map(|f| f.name.clone());
+                    .map(|f| f.name.clone())
+                    .filter(|_| !look.under_folder);
                 // A tab of another workspace names it first: picking it
                 // goes there.
                 let k = &self.kennel;
@@ -433,27 +465,37 @@ impl Workspace {
                     (Some(space), Some(folder)) => Some(format!("{space} · {folder}")),
                     (space, folder) => space.or(folder),
                 };
-                let tag = words.map(|w| badge(w, Tone::Neutral, t).max_w(px(TAG_MAX)));
-                let path = start(&tilde(&tab.spec.cwd, &self.kennel.home), look.path_chars);
-                let mark = marks::status(Shape::of(tab), t);
-                (mark, tab.name(), Type::Body, tag, Some(path))
+                let tag = words.map(|w| quiet_tag(w, look.selected, t).max_w(px(TAG_MAX)));
+                let shape = Shape::of(tab);
+                let mark = match look.selected {
+                    true => marks::status_on(shape, t.accent_fg, t),
+                    false => marks::status(shape, t),
+                };
+                (mark, tab.name(), Type::Body, tag, false)
             }
             Row::Folder(f) => {
                 let folder = self.kennel.folders.get(f)?;
                 let held = self.kennel.in_folder(&folder.id).count();
-                let mark = icon(IconName::Folder.path(), MARK, t.text_muted).into_any_element();
-                let tag = badge(counted(held, "tab"), Tone::Neutral, t);
-                (mark, folder.name.clone(), Type::BodyStrong, Some(tag), None)
+                let heading = !look.searching;
+                let color = on(t.text_secondary);
+                let mark = icon(IconName::Folder.path(), MARK, color).into_any_element();
+                let tag = div()
+                    .flex_none()
+                    .typ(Type::Caption)
+                    .text_color(on(t.text_muted))
+                    .child(counted(held, "tab"));
+                (
+                    mark,
+                    folder.name.clone(),
+                    Type::BodyStrong,
+                    Some(tag),
+                    heading,
+                )
             }
         };
         // The tab you are on says so, as the picker's open sessions do.
-        let current = (row == Row::Tab(self.kennel.active)).then(|| {
-            div()
-                .flex_none()
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .child("Current")
-        });
+        let current =
+            (row == Row::Tab(self.kennel.active)).then(|| quiet_tag("Current", look.selected, t));
         let marks = join(
             look.words
                 .iter()
@@ -461,6 +503,12 @@ impl Workspace {
                 .flatten()
                 .collect(),
         );
+        // On the accent the matched letters are bold in the row's own color.
+        let found = (!look.selected).then_some(t.accent_text);
+        let name_color = match heading && !look.selected {
+            true => t.text_secondary,
+            false => on(t.text_primary),
+        };
         Some(
             div()
                 .relative()
@@ -471,7 +519,7 @@ impl Workspace {
                 .h(px(ROW))
                 .px(px(INSET_X))
                 .rounded(px(R_SM))
-                .when(look.selected, |el| lift(el, t))
+                .when(look.selected, |el| lit(el, t))
                 .child(
                     div()
                         .flex()
@@ -492,22 +540,20 @@ impl Workspace {
                                 .min_w_0()
                                 .truncate()
                                 .typ(weight)
-                                .text_color(t.text_primary)
-                                .child(emphasized(name, marks, Some(t.accent_text))),
+                                .text_color(name_color)
+                                .child(emphasized(name, marks, found)),
                         )
                         .children(tag.map(|tag| tag.overflow_hidden()))
                         .children(current),
                 )
-                .children(path.map(|path| {
+                .children(look.path.map(|path| {
                     div()
-                        .flex()
                         .flex_none()
-                        .justify_end()
-                        .w(look.path_width)
+                        .max_w(look.path_width)
                         .whitespace_nowrap()
                         .overflow_hidden()
-                        .typ(Type::Mono)
-                        .text_color(t.text_muted)
+                        .typ(Type::Small)
+                        .text_color(on(t.text_secondary))
                         .child(path)
                 })),
         )
@@ -515,13 +561,40 @@ impl Workspace {
 }
 
 // How the rows in view are drawn.
-#[derive(Clone, Copy)]
 struct Look<'a> {
     selected: bool,
+    // Something is typed: folders are rows found, not headings.
+    searching: bool,
+    // The tab is listed under its folder's heading, which names the folder.
+    under_folder: bool,
+    // The path, when it tells the tab apart, already cut to fit.
+    path: Option<String>,
     path_width: Pixels,
-    path_chars: usize,
     // The query's words, lowercase, to set in bold where they matched.
     words: &'a [&'a str],
+}
+
+// Whether row `ix` is a tab listed under its own folder's row: the nearest
+// folder above it, with only tabs between, holds it.
+fn under_folder(rows: &[Row], ix: usize, holds: impl Fn(usize, usize) -> bool) -> bool {
+    let Some(&Row::Tab(tab)) = rows.get(ix) else {
+        return false;
+    };
+    let tabs_between = rows[..ix]
+        .iter()
+        .rev()
+        .take_while(|r| matches!(r, Row::Tab(_)))
+        .count();
+    match ix.checked_sub(tabs_between + 1).map(|at| rows[at]) {
+        Some(Row::Folder(f)) => holds(f, tab),
+        _ => false,
+    }
+}
+
+// A path tells a tab apart when another tab listed under the same name sits
+// somewhere else; the home folder alone, "~", never does.
+fn telling(path: &str, twins: &[String]) -> bool {
+    path != "~" && twins.iter().any(|other| other != path)
 }
 
 // "1 tab", "3 tabs".
@@ -621,7 +694,7 @@ mod tests {
 
     use kennel::term::Activity;
 
-    use super::{Row, fuzzy, fuzzy_marks, ranked, up_order};
+    use super::{Row, fuzzy, fuzzy_marks, ranked, telling, under_folder, up_order};
 
     #[test]
     fn marks_follow_the_fuzzy_letters() {
@@ -710,5 +783,35 @@ mod tests {
             (5, Activity::Blocked, ago(5)),
         ];
         assert_eq!(up_order(&awake), [5, 2, 3, 1, 0, 4]);
+    }
+
+    #[test]
+    fn a_folder_is_named_once() {
+        // Tabs 0 and 1 are in folder 0, tab 2 in folder 1, tab 3 in none.
+        let holds = |f: usize, i: usize| matches!((f, i), (0, 0 | 1) | (1, 2));
+        let rows = [
+            Row::Tab(2),
+            Row::Folder(0),
+            Row::Tab(0),
+            Row::Tab(1),
+            Row::Tab(3),
+            Row::Folder(1),
+        ];
+        // An awake tab listed first has no heading over it.
+        assert!(!under_folder(&rows, 0, holds));
+        assert!(under_folder(&rows, 2, holds));
+        assert!(under_folder(&rows, 3, holds));
+        // A loose tab after a folder's tabs is not in it.
+        assert!(!under_folder(&rows, 4, holds));
+        assert!(!under_folder(&rows, 1, holds));
+    }
+
+    #[test]
+    fn a_path_shows_only_when_it_tells_tabs_apart() {
+        let other = |p: &str| vec![p.to_string()];
+        assert!(!telling("~/Coding/kennel", &[]));
+        assert!(!telling("~/Coding/kennel", &other("~/Coding/kennel")));
+        assert!(telling("~/Coding/kennel", &other("~/Coding/site")));
+        assert!(!telling("~", &other("~/Coding/site")));
     }
 }

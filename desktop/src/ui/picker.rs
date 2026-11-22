@@ -24,7 +24,8 @@ use kennel::text::age;
 
 use super::controls::{
     Kind, Named, Size, Tone, action_tooltip, badge, badge_button, button_sized, divider,
-    empty_state, grouped, lift, quiet_action, quoted, section_label, start, tooltip, tooltip_delay,
+    empty_state, grouped, lit, middle, on_lit, quiet_action, quoted, section_label, tooltip,
+    tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::marks::{self, SessionTag, Shape};
@@ -34,15 +35,16 @@ use super::overlay::{
 };
 use super::style::px;
 use super::style::{
-    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_HIT_ROW, H_LIST_ROW, INSET_X, R_SM, S2, S4, S8, Type, TypeExt,
+    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_HIT_ROW, H_PALETTE_ROW, INSET_X, R_SM, S2, S4, S8, Type,
+    TypeExt,
 };
-use super::theme::{self, MONO_AVG, Tokens};
+use super::theme::{self, Tokens, UI_AVG};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{CopyAnswer, CopySessionId, CopyTranscriptPath, ForkSession, HandOffSession};
 use crate::app::{Kennel, Status, Tab};
 use crate::keys;
 
-const ROW: f32 = H_LIST_ROW;
+const ROW: f32 = H_PALETTE_ROW;
 // With the preview under them, nine rows stand about as tall as the twelve
 // the palette had without it.
 const MAX_ROWS: usize = 9;
@@ -1326,10 +1328,10 @@ impl Workspace {
         };
         let list = self.sessions.as_deref().unwrap_or_default();
         // The path column, a share of the row inside its padding and the
-        // list's, in mono chars.
+        // list's, in the UI font's chars.
         let row_width = picker_width(window) - px(2. * (LIST_PAD + INSET_X));
         let path_width = row_width * PATH_SHARE;
-        let path_chars = (path_width / px(MONO_AVG)).floor().max(6.) as usize;
+        let path_chars = (path_width / px(UI_AVG)).floor().max(6.) as usize;
         // Searching titles, the words typed show in bold where they matched.
         let words: Vec<String> = match picker.inside {
             true => Vec::new(),
@@ -1341,7 +1343,7 @@ impl Workspace {
         // No wider than the longest path listed needs, so short paths leave
         // the titles the room. Measured over every row, not the ones in
         // view, so the column holds still while the list scrolls.
-        let longest = picker
+        let paths: Vec<String> = picker
             .matches
             .iter()
             .filter_map(|&item| match item {
@@ -1352,10 +1354,18 @@ impl Workspace {
                     .map(|tab| tilde(&tab.spec.cwd, home)),
                 Item::Heading(_) => None,
             })
+            .collect();
+        // Paths show only when they tell the rows apart: not when every
+        // row listed worked in one folder, as under file: or a folder's
+        // name typed.
+        let varied = paths.iter().any(|p| *p != paths[0]);
+        let longest = paths
+            .iter()
             .map(|path| path.chars().count().min(path_chars))
             .max()
             .unwrap_or(0);
-        let path_width = path_width.min(px((MONO_AVG * longest as f32).ceil()));
+        let path_width = path_width.min(px((UI_AVG * longest as f32).ceil()));
+        let path = |cwd: &Path| quiet_path(&tilde(cwd, home), varied, path_chars);
         // Every row of a list stands as tall, headings too.
         let height = if picker.inside { HIT_ROW } else { ROW };
         range
@@ -1363,6 +1373,7 @@ impl Workspace {
                 let selected = ix == picker.selected;
                 let item = *picker.matches.get(ix)?;
                 let open = self.open_tab_of(item).map(Shape::of);
+                let muted = on_lit(selected, t.text_muted, &t);
                 let row = match item {
                     Item::Heading(title) => {
                         return Some(heading(title, height, &t).into_any_element());
@@ -1379,9 +1390,9 @@ impl Workspace {
                         };
                         Row {
                             label: format!("{} · {place}", printed.name),
-                            mark: marks::tab(&tab.spec, &self.kennel.agents, t.text_muted)
+                            mark: marks::tab(&tab.spec, &self.kennel.agents, muted)
                                 .into_any_element(),
-                            path: start(&tilde(&tab.spec.cwd, home), path_chars),
+                            path: path(&tab.spec.cwd),
                             path_width,
                             open: None,
                             live: false,
@@ -1396,9 +1407,9 @@ impl Workspace {
                         let closed = self.kennel.closed.get(at)?;
                         Row {
                             label: closed.name(),
-                            mark: marks::tab(&closed.tab, &self.kennel.agents, t.text_muted)
+                            mark: marks::tab(&closed.tab, &self.kennel.agents, muted)
                                 .into_any_element(),
-                            path: start(&tilde(&closed.tab.cwd, home), path_chars),
+                            path: path(&closed.tab.cwd),
                             path_width,
                             open,
                             live: false,
@@ -1413,9 +1424,8 @@ impl Workspace {
                         let session = list.get(i)?;
                         Row {
                             label: self.kennel.label(session).to_string(),
-                            mark: marks::provider(session.provider, t.text_muted)
-                                .into_any_element(),
-                            path: start(&tilde(&session.cwd, home), path_chars),
+                            mark: marks::provider(session.provider, muted).into_any_element(),
+                            path: path(&session.cwd),
                             path_width,
                             open,
                             // Probably still open in another terminal.
@@ -1568,7 +1578,11 @@ struct Row<'a> {
 impl Row<'_> {
     fn render(self, t: &Tokens) -> Div {
         let height = if self.hit.is_some() { HIT_ROW } else { ROW };
-        let tag = SessionTag::of(self.open, self.live, false).map(|tag| tag.render(t));
+        let on = |rest: Hsla| on_lit(self.selected, rest, t);
+        let tag = SessionTag::of(self.open, self.live, false).map(|tag| match self.selected {
+            true => tag.render_lit(t),
+            false => tag.render(t),
+        });
         let unknown = self.unknown.then(|| {
             badge("Unknown", Tone::Warn, t)
                 .id("unknown")
@@ -1589,7 +1603,7 @@ impl Row<'_> {
                     .min_w_0()
                     .truncate()
                     .typ(Type::Body)
-                    .text_color(t.text_primary)
+                    .text_color(on(t.text_primary))
                     .child(emphasized(self.label, marks, None)),
             )
             .children(unknown)
@@ -1613,10 +1627,12 @@ impl Row<'_> {
                 div()
                     .flex_none()
                     .w(self.path_width)
+                    .flex()
+                    .justify_end()
                     .whitespace_nowrap()
                     .overflow_hidden()
-                    .typ(Type::Mono)
-                    .text_color(t.text_muted)
+                    .typ(Type::Small)
+                    .text_color(on(t.text_secondary))
                     .child(self.path),
             )
             .child(
@@ -1626,7 +1642,7 @@ impl Row<'_> {
                     .justify_end()
                     .w(px(AGE))
                     .typ(Type::Caption)
-                    .text_color(t.text_muted)
+                    .text_color(on(t.text_muted))
                     .child(self.age),
             );
         // The words around the match, under the title; the match itself in
@@ -1643,7 +1659,7 @@ impl Row<'_> {
                 .pl(px(MARK + MARK_GAP))
                 .truncate()
                 .typ(Type::Small)
-                .text_color(t.text_secondary)
+                .text_color(on(t.text_secondary))
                 .child(
                     StyledText::new(hit.snippet.clone())
                         .with_highlights([(hit.mark.clone(), found)]),
@@ -1659,9 +1675,18 @@ impl Row<'_> {
             .h(px(height))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .when(self.selected, |el| lift(el, t))
+            .when(self.selected, |el| lit(el, t))
             .child(line)
             .children(snippet)
+    }
+}
+
+// A row's path, cut in the middle so both its root and its last folder
+// show: nothing when the rows all share one, or for the home folder alone.
+fn quiet_path(path: &str, varied: bool, chars: usize) -> String {
+    match varied && path != "~" {
+        true => middle(path, chars),
+        false => String::new(),
     }
 }
 
