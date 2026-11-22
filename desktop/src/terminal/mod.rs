@@ -394,8 +394,8 @@ pub struct TerminalView {
     has_keys: bool,
     calm: bool,
     geometry: Option<Geometry>,
-    // IME composition in progress, drawn at the cursor and not yet sent.
-    preedit: String,
+    // An input method's composition, drawn at the cursor and not yet sent.
+    composition: ime::Composition,
     // Where the IME popup goes. Claude hides the real cursor and draws its
     // own, so this keeps the last place the cursor was visible.
     ime_cell: (u16, u16),
@@ -538,7 +538,7 @@ impl TerminalView {
             has_keys: false,
             calm: false,
             geometry: None,
-            preedit: String::new(),
+            composition: ime::Composition::default(),
             ime_cell: (0, 0),
             wheel: mouse::Wheel::default(),
             drag: None,
@@ -1283,6 +1283,9 @@ impl TerminalView {
         let input::Press::Key(keystroke) = press else {
             return;
         };
+        if self.composing() {
+            return;
+        }
         let modes = self.screen.modes();
         if let Some(pages) = input::scrollback(&keystroke)
             && !modes.alt_screen

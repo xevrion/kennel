@@ -1102,6 +1102,18 @@ commit once it lands and is tried on a real screen.
     `watch` and `watch-bad` on a shell tab, `prompt-add`, `prompt-bad`,
     `settings-at=agents`. The mini window's own frame (1 px edge, 6 px
     corners) on each system, whose corners are the system's.
+- [ ] **Input methods on a real screen (sc-nf-ime)**: composing in a
+      terminal (terminal/ime.rs: the marked text underlined at the cursor,
+      the converting clause underlined 2 px, a caret inside it, candidates
+      at the caret's cells, nothing sent until committed, keys held back
+      while composing, unmarkText commits what stands) and in fields
+      (gpui-component's input, ui/ime_tests.rs) are unit and headless
+      tested only. Type on a Mac with Pinyin, Kotoeri (convert with space,
+      move between clauses), 2-Set Korean and a dead key (option+e, e), in
+      a shell tab, claude's prompt and the switcher; then on Linux (fcitx5
+      or ibus) and Windows (Microsoft Pinyin, IME pad). A composition that
+      runs past the grid's right edge is drawn on one line past it, not
+      wrapped.
 - [ ] **The native look, left to do** (no screen needed): drop
       `Tokens::bg_elevated`, which nothing outside theme.rs's tests reads
       now; give the reference script that `tokens_match_the_reference_script`
