@@ -469,6 +469,16 @@ commit once it lands and is tried on a real screen.
         shift+cmd+l with shift+cmd+o kept (sc-r2-library). Still to look at
         on the screen: the toolbar wrapping in a narrow window, and the copy
         group at the detail pane's 300 px.
+      - [x] Undo's timeline at the new scale (sc-r2-timeline): "Copy as
+        Markdown" floated by the copy's title as bare grey words; it is a
+        small raised button now. The copy's title is 14 px medium (was 13),
+        a copy's time and counts in the list 13 px in figures of one width
+        (were 12), the picked copy's name medium and its time a tone
+        brighter on the lifted fill, and a row is held to the list's width
+        so its name ends in "…". "Nothing changed since" sits with room
+        round it, a little above the middle of the column. Still to look
+        at on the screen: the list at 300 px with long tab names, and the
+        picked row in every theme.
       Also still open: tab rows can't be dragged.
 
 - [ ] **UI consistency pass on a real screen** (S): built on

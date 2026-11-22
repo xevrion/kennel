@@ -41,6 +41,9 @@ The first release. Everything below is new.
   of the accent, and menu lines and settings sections that are off fade the same way. The
   note on a menu line saying why it is off stays readable at full strength.
 - In light themes the chosen row stands out of the sidebar and lists more clearly.
+- Undo's timeline reads at the new size: the picked copy's name is set heavier, times and
+  counts in the list are 13 px, "Copy as Markdown" is a proper button beside the copy's title,
+  and a copy with nothing changed since says so with room round it.
 - Long names and paths in the undo timeline, races, the session picker, the quick switcher,
   "Pick up where you left off", the library and the card of a tab that isn't running end in an
   ellipsis instead of being cut off mid-word, and the sidebar's "Elsewhere" chevron is 14 px

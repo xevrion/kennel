@@ -966,6 +966,8 @@ mod tests {
             ] {
                 let under = over(f, t.overlay);
                 for (what, c) in [
+                    // The picked copy's time.
+                    ("text_secondary", t.text_secondary),
                     ("text_muted", t.text_muted),
                     ("ok_text", t.ok_text),
                     ("danger_text", t.danger_text),
