@@ -264,6 +264,8 @@ pub const ICON_SM: f32 = 14.;
 pub const ICON_XS: f32 = 12.;
 pub const ICON_LG: f32 = 18.;
 pub const ICON_EMPTY: f32 = 32.;
+// The soft round well an empty state's icon sits in.
+pub const EMPTY_WELL: f32 = 64.;
 
 // A control that can't be used yet is the control itself at this strength,
 // never a tint of its own: a button, a switch, a menu line, a box.

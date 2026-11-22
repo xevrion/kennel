@@ -40,7 +40,9 @@ The first release. Everything below is new.
   its count right after its words, the task field's key is in its label's tooltip instead
   of a "Jump here" beside it, and its switches sit together as one group. A question names
   keys in its sentence as words, not keycaps. Switches are 36 by 20 px with a 16 px knob, on
-  36 px rows.
+  36 px rows. Empty lists (an empty inbox, a search that found nothing) set their icon in a
+  soft round well over a 16 px title and a 14 px line with room round them, and the empty
+  inbox no longer puts a key in its sentence.
 - In light themes the chosen row stands out of the sidebar and lists more clearly.
 - Long names and paths in the undo timeline, races, the session picker, the quick switcher,
   "Pick up where you left off", the library and the card of a tab that isn't running end in an
@@ -812,8 +814,8 @@ The first release. Everything below is new.
   of sessions to pick up sit in a recessed well with no drawn border.
 - Icons keep one size for each kind of place: 12 px in the two smaller buttons, icon
   buttons and the filter and find fields, for chevrons and beside small text; 14 px in medium
-  buttons, rows and menus and leading a toast; 16 px in large buttons and leading a header; and 24 px
-  over an empty list, with more room before its title. A menu's submenu arrow is 12 px like
+  buttons, rows and menus and leading a toast; 16 px in large buttons and leading a header; and 32 px
+  in a round well over an empty list, with more room before its title. A menu's submenu arrow is 12 px like
   every chevron.
 - Dialogs, palettes and sheets come in three widths: 520 px for dialogs (440 px for a question
   with two answers), 680 px for the

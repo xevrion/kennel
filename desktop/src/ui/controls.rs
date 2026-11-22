@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use super::fx::{self, Laid, Rect, SlideKey};
 use super::style::px;
 use super::style::{
-    DISABLED, H_BADGE, H_CTRL_LG, H_CTRL_MD, H_CTRL_SM, H_CTRL_XS, H_FIELD_TOGGLE,
+    DISABLED, EMPTY_WELL, H_BADGE, H_CTRL_LG, H_CTRL_MD, H_CTRL_SM, H_CTRL_XS, H_FIELD_TOGGLE,
     H_FOOTER_ACTIONS, H_ICON_BUTTON, H_INPUT, H_INPUT_INNER, H_KEYCAP, H_MENU_LINE, H_POPUP_LIST,
     H_SEARCH, H_SECTION, H_SEGMENT, H_SEGMENTED, H_SWITCH_ROW, ICON, ICON_EMPTY, ICON_LG, ICON_SM,
     ICON_XS, R_AREA, R_BAR, R_CHECK, R_KEYCAP, R_LG, R_PILL, R_POPOVER, R_SEGMENT, R_SM, R_XS, S2,
@@ -1395,8 +1395,10 @@ pub fn quoted(query: &str) -> String {
 
 // What a list or a surface says when it has nothing to show, and what to
 // do next. Add a row of hints, or at most one action, as a further child.
-// The line wraps at W_EMPTY_LINE, so a wide sheet doesn't stretch it into
-// one long row.
+// Its icon sits in a soft round well, the title is 16 px semibold and the
+// line 14 px, with room between them, so an empty place reads as calm and
+// meant, not as a list that failed to draw. The line wraps at W_EMPTY_LINE,
+// so a wide sheet doesn't stretch it into one long row.
 pub fn empty_state(
     path: impl Into<SharedString>,
     title: impl Into<SharedString>,
@@ -1409,23 +1411,42 @@ pub fn empty_state(
         .flex_col()
         .items_center()
         .text_center()
-        .child(icon(path, ICON_EMPTY, t.text_muted))
-        .child(
-            div()
-                .mt(px(S12))
-                .max_w(px(W_EMPTY_LINE))
-                .typ(Type::Heading)
-                .text_color(t.text_primary)
-                .child(title),
-        )
-        .child(
-            div()
-                .mt(px(S2))
-                .max_w(px(W_EMPTY_LINE))
-                .typ(Type::Prose)
-                .text_color(t.text_muted)
-                .child(line),
-        )
+        .child(empty_well(t).child(icon(path, ICON_EMPTY, t.text_muted)))
+        .child(empty_title(title, t))
+        .when(!line.is_empty(), |el| el.child(empty_line(line, t)))
+}
+
+// The round well an empty state's icon sits in, also holding the spinner
+// while a list loads, so the title lands in the same place either way.
+pub fn empty_well(t: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(EMPTY_WELL))
+        .rounded_full()
+        .bg(t.fill_rest)
+}
+
+pub fn empty_title(title: impl Into<SharedString>, t: &Tokens) -> Div {
+    let title: SharedString = title.into();
+    div()
+        .mt(px(S16))
+        .max_w(px(W_EMPTY_LINE))
+        .typ(Type::Title)
+        .text_color(t.text_primary)
+        .child(title)
+}
+
+pub fn empty_line(line: impl Into<SharedString>, t: &Tokens) -> Div {
+    let line: SharedString = line.into();
+    div()
+        .mt(px(S6))
+        .max_w(px(W_EMPTY_LINE))
+        .typ(Type::Reading)
+        .text_color(t.text_secondary)
+        .child(line)
 }
 
 // A 1 px hairline across, or with `vertical`, down.

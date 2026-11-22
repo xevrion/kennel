@@ -19,7 +19,6 @@ use super::workspace::{Overlay, Workspace};
 use crate::actions::{MarkAllRead, ShowInbox};
 use crate::attention::{Event, What, ago};
 use crate::clock::clock;
-use crate::keys;
 
 const ROW: f32 = H_PALETTE_ROW;
 // Rows in view before the list scrolls.
@@ -509,13 +508,10 @@ pub(super) fn inbox_button_width(unread: usize, sidebar_width: f32) -> f32 {
 // the round button without one, so the icon stays put when an item arrives.
 const COUNT_INSET: f32 = (H_ICON_BUTTON - ICON_LG) / 2.;
 
-// The inbox with nothing in it: what will be, and the key that goes to the
-// tab that needs you.
+// The inbox with nothing in it: what will show up. The key that goes to
+// the tab that needs you is in the menus and All keys, not in the sentence.
 pub(super) fn empty_line() -> String {
-    keys::fill(
-        "Finishes, questions and exits from your tabs show up here\
-         [. {needs-you} goes to the tab that needs you]",
-    )
+    "Finishes, questions and exits from your tabs show up here".to_string()
 }
 
 // "3 new · 12 earlier", with the digits one width like the picker's count
@@ -679,12 +675,6 @@ mod tests {
 
     #[test]
     fn an_empty_inbox_reads_without_a_key() {
-        assert_eq!(
-            empty_line(),
-            "Finishes, questions and exits from your tabs show up here. \
-             alt+u goes to the tab that needs you"
-        );
-        crate::keys::set_for_test("needs-you", &[]);
         assert_eq!(
             empty_line(),
             "Finishes, questions and exits from your tabs show up here"

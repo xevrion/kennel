@@ -444,6 +444,27 @@ commit once it lands and is tried on a real screen.
         them). Still to look at on the screen: the deeper scrim on every
         theme, the light theme's chosen row, and whether popovers over a
         busy terminal now read as a layer.
+      - [x] The new tab dialog has no hierarchy (its "New tab" title no larger
+        than its labels, labels small grey, uneven rhythm), a loose "⌥⌘T Jump
+        here" on the task row, "More agents" with its count far right, tiny
+        switches; the quit question is a tiny dialog of small text; the empty
+        inbox is a small sheet with a tiny icon and the key in its sentence
+        (sc-r2-dialogs). Dialog titles are 17 px semibold (Type::Dialog, was
+        16 px Title), what they say 14/21 (Type::Reading, was 13/20 Prose),
+        field labels 13 px medium muted (were 13 px regular secondary), padding
+        24 at the sides and 20 above and below (was 16 and 16/12), 20 between
+        fields (was 16) and 24 above the buttons (was 16), buttons at least 88
+        px wide, dialogs 520 px (was 480) and questions 440 (was 416). The run
+        choice is 40 px (was 32) with 14 px names, "More agents" 32 px (was
+        28) with its count after its words, the task's key in its label's
+        tooltip, the switches one group, switches 36x20 with a 16 px knob (was
+        32x18, 14) on 36 px rows (was 32). Empty states put their 32 px icon
+        in a 64 px well, a 16 px title (was 13) and a 14 px line (was 13), in a
+        280 px space in palettes (was 144); the empty inbox's line has no key.
+        Still to look at on the screen: the new tab dialog at 1280x800 (it is
+        about 520 px tall now; ROOM is 540), the well's fill on every theme,
+        and the agent, environment, set, watch and prompt dialogs at the new
+        rhythm.
       Also still open: tab rows can't be dragged.
 
 - [ ] **UI consistency pass on a real screen** (S): built on
