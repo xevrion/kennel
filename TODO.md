@@ -367,6 +367,29 @@ checked 2026-10-20)
 Open as of 2026-11-18, most urgent first. Each moves to "Done" with its
 commit once it lands and is tried on a real screen.
 
+- [ ] **Native feel: scrolling** (M), the first line of "Native feel, the hard
+      parts" (sc-nf-scroll, ui/scroll.rs):
+      - [x] The momentum is the system's: macOS and Windows send it as more
+        deltas after the fingers lift (gpui on Linux sends no lift and no
+        momentum). A trackpad pulling past an end stretches the list on a
+        rubber band (BAND, never more than its height) and springs back in
+        BOUNCE once the fingers lift; a flick or momentum into an end
+        bounces at the speed it hit, at most BOUNCE_SPEED. A wheel notch
+        glides (GLIDE) in lists and sheets, and the scrollback steps a line
+        or a few a frame. Nothing asks for frames unless it moves, and
+        reduced motion cuts both. Wrapped: the sidebar, settings, all keys,
+        the switcher and picker palettes, the library, the timeline, who
+        wrote, commit by session, race, the inbox, the mini window, the
+        workspaces and accounts sheets, and the scrollback outside full
+        screen programs. Menus and pop-up lists stay put, as native ones do.
+      - [x] Each workspace keeps its place in the sidebar's list (in memory).
+      - [ ] No jump when content above loads: gpui's lists don't anchor to a
+        row, so a list that grows above the view still moves it.
+      - [ ] Try it on a Mac with a trackpad and a mouse wheel against a
+        native app (the band's feel, the bounce off momentum, the wheel's
+        glide), and on a Windows precision touchpad, whose Started and
+        Ended phases should give the stretch too.
+
 - [ ] **The makeover on a real screen, first look (2026-11-22)** (M, bugs):
       from a screenshot of the 511120ab build on a Mac, Settings ›
       Appearance in kennel black:

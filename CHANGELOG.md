@@ -10,6 +10,15 @@ The first release. Everything below is new.
 
 ### Added
 
+- Scrolling behaves more like the system's. On a trackpad that says when the fingers come
+  down and lift (a Mac's; a Windows precision touchpad's too, not tried there yet), pulling a
+  list, a sheet or the terminal's scrollback past its end stretches it, harder the further it
+  goes, and letting go springs it back. A flick or momentum that runs into an end bounces off
+  it, on Linux too. The momentum itself is the system's, as it always was (Linux sends none). A mouse wheel's notch glides there over a few frames instead of jumping,
+  in lists and sheets, and in the scrollback one line at a time. Each workspace's sidebar
+  list keeps its own place, so coming back to one finds it where you left it. Under reduced
+  motion lists stop at their ends and the wheel jumps, as before. Menus and pop-up lists
+  stay put.
 - The interface is set larger, to read at arm's length on a laptop: tab names and other row
   titles are 14 px, what sits beside them 12 to 13 px, dialog titles 17 px, icons 16 px in rows
   and buttons and 18 px on the pane's header and the sidebar's top and bottom, with 32 px hit

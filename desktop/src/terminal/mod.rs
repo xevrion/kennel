@@ -24,8 +24,9 @@ pub use metrics::offer_for_test;
 pub use metrics::{Look, family, monospace_families, own_family, pick_family, set_family};
 pub use spots::{CLICK_WAIT, LinkContext, Target, on_own_thread};
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::term::search::RegexSearch;
@@ -43,6 +44,7 @@ use crate::platform::{self, System};
 use crate::prefs::OptionAsMeta;
 use crate::pty::{Pty, PtyEvent};
 use crate::ui::motion;
+use crate::ui::scroll::{self, Band};
 use crate::ui::style::px;
 use crate::ui::theme;
 use blink::Blink;
@@ -400,6 +402,11 @@ pub struct TerminalView {
     // own, so this keeps the last place the cursor was visible.
     ime_cell: (u16, u16),
     wheel: mouse::Wheel,
+    // The scrollback's stretch past its ends under a trackpad, drawn by
+    // the grid's wrapper, and a wheel's lines still to glide through.
+    band: Rc<RefCell<Band>>,
+    glide: i32,
+    gliding: Option<Task<()>>,
     drag: Option<mouse::Drag>,
     // The button whose press went to the child, so its release does too.
     pressed: Option<u8>,
@@ -541,6 +548,9 @@ impl TerminalView {
             preedit: String::new(),
             ime_cell: (0, 0),
             wheel: mouse::Wheel::default(),
+            band: Rc::default(),
+            glide: 0,
+            gliding: None,
             drag: None,
             pressed: None,
             last_motion: None,
@@ -1493,7 +1503,11 @@ impl Render for TerminalView {
             .on_action(cx.listener(TerminalView::delete_to_line_start))
             .on_action(cx.listener(TerminalView::open_find))
             .on_action(cx.listener(TerminalView::show_hints))
-            .child(TermElement::new(cx.entity()));
+            .child(scroll::shifted(
+                "term-band",
+                self.band.clone(),
+                TermElement::new(cx.entity()).into_any_element(),
+            ));
         div()
             .relative()
             .size_full()

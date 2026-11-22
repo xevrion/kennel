@@ -412,6 +412,11 @@ impl Screen {
         self.term.grid().display_offset()
     }
 
+    // How many lines there are above the screen to scroll back through.
+    pub fn history(&self) -> usize {
+        self.term.grid().history_size()
+    }
+
     // Where the query `find_query` compiled appears in the scrollback and on
     // screen, top to bottom, following lines that wrap. Past FIND_LIMIT the
     // oldest matches are the ones left out: the newest are where you look.
