@@ -19,6 +19,8 @@ The first release. Everything below is new.
 - A tab's row shows its program's mark only while the sidebar holds more than one program, so a
   list of claude tabs no longer ends every row in the same glyph.
 - Settings' theme cards no longer draw over the "Light theme" and "Terminal" headings under them.
+- The find bar fits a narrow pane: in a split pane its field gets narrower instead of the bar
+  running past the pane's left edge.
 - A claude tab no longer spins forever after its turn ends because of a background agent
   carried over from before claude started again: one said to work before claude's own
   first turn doesn't count, and one with nothing new for 10 minutes stops counting once

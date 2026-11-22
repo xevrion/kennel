@@ -23,15 +23,18 @@ use crate::ui::controls::{
 };
 use crate::ui::motion;
 use crate::ui::style::px;
-use crate::ui::style::{H_ICON_BUTTON, H_INPUT, ICON_SM, S2, S8, S10, S12, Type, TypeExt};
+use crate::ui::style::{H_ICON_BUTTON, H_INPUT, ICON_SM, S2, S4, S8, S10, S12, Type, TypeExt};
 use crate::ui::theme;
 
 pub const FIND_CONTEXT: &str = "Find";
 
 // The query field's width, its two toggles in it, and the counter's:
-// "1,000 of 1,000+" in mono.
-const FIELD: f32 = 280.;
-const COUNTER: f32 = 136.;
+// "Regex too complex", the longest it says, in the caption. The field
+// gives up width down to FIELD_MIN in a narrow pane (two side by side in
+// a 1280 px window), so the bar never runs past the pane's left edge.
+const FIELD: f32 = 264.;
+const FIELD_MIN: f32 = 160.;
+const COUNTER: f32 = 132.;
 
 // The shake when enter finds nothing, in seconds: how long it lasts, how
 // fast it dies down and one full swing, and how far it swings at most.
@@ -460,9 +463,7 @@ impl TerminalView {
             .on_click(cx.listener(|this, _, window, cx| this.close_find(&CloseFind, window, cx)));
         let bar = popover_surface(&t)
             .id("find")
-            .absolute()
-            .top(px(S8))
-            .right(px(S12))
+            .min_w_0()
             .key_context(FIND_CONTEXT)
             .occlude()
             .on_action(cx.listener(TerminalView::open_find))
@@ -473,9 +474,9 @@ impl TerminalView {
             .on_action(cx.listener(TerminalView::toggle_regex))
             .flex_row()
             .items_center()
-            // 4 px from the outer edge to the field, counting the border.
-            .h(px(36.))
-            .p(px(3.))
+            // 4 px from the outer edge to the field all round.
+            .h(px(H_INPUT + 2. * S4))
+            .p(px(S4))
             .child(
                 // A field like every other, with its edge and, focused, its
                 // one-pixel ring, which clears the bar's own edge 4 px away.
@@ -483,6 +484,8 @@ impl TerminalView {
                     .relative()
                     .left(px(shake.unwrap_or(0.)))
                     .w(px(FIELD))
+                    .min_w(px(FIELD_MIN))
+                    .flex_shrink(1.)
                     .h(px(H_INPUT))
                     .pl(px(S10))
                     .pr(px(S2))
@@ -517,7 +520,19 @@ impl TerminalView {
             .child(older)
             .child(newer)
             .child(close);
-        Some(bar.into_any_element())
+        // Held between the pane's two side margins and set against the
+        // right one, so a narrow pane squeezes the field instead of letting
+        // the bar spill out on the left.
+        let place = div()
+            .absolute()
+            .top(px(S8))
+            .left(px(S12))
+            .right(px(S12))
+            .flex()
+            .flex_row()
+            .justify_end()
+            .child(bar);
+        Some(place.into_any_element())
     }
 }
 
@@ -832,6 +847,18 @@ mod tests {
     }
 
     #[test]
+    fn the_bar_fits_the_narrowest_pane() {
+        use crate::ui::style::{H_ICON_BUTTON, MIN_PANE, S4, S12};
+        // The field squeezed to its least, the counter, three step and
+        // close buttons and the bar's padding, inside both side margins.
+        let least = super::FIELD_MIN + super::COUNTER + 3. * (H_ICON_BUTTON + 4.) + 2. * S4;
+        assert!(least + 2. * S12 <= MIN_PANE, "{least}");
+        // At full width it still fits the pane two sit in at 1280 px.
+        let full = least - super::FIELD_MIN + super::FIELD;
+        assert!(full + 2. * S12 <= 1280. / 2., "{full}");
+    }
+
+    #[test]
     fn a_full_count_says_it_stopped() {
         assert_eq!(FIND_LIMIT, 1_000);
         assert_eq!(count(Some(FIND_LIMIT - 1), FIND_LIMIT), "1 of 1,000+");
@@ -842,7 +869,8 @@ mod tests {
         for regex in [false, true] {
             let mode = FindMode { case: false, regex };
             for bad in [BadPattern::Invalid, BadPattern::TooComplex] {
-                assert!(small_width(bad_label(bad, mode)) + 8. <= super::COUNTER);
+                let w = small_width(bad_label(bad, mode)) + 8.;
+                assert!(w <= super::COUNTER, "{w}");
             }
         }
     }
