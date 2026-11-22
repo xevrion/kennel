@@ -26,6 +26,13 @@ The first release. Everything below is new.
   only when the sessions listed worked in more than one folder; both set them in the
   interface font, cut in the middle, and never show the home folder alone. "Current" is a
   small tag, and the counts in a palette's foot are set smaller.
+- The session library has a toolbar: the search with "Search inside" beside it, then the
+  view (Projects, By day, Usage, and the usage view's days) on the left and the agent on the
+  right; its foot is only the count. A project's heading is its name, with its path in the
+  interface font only when two projects share a name. A row starts with its agent's mark only
+  while the list holds more than one agent's sessions, rows are 40 px with 13 px figures, and
+  the selected session's actions are "Open", "Fork" and "Continue in…" as buttons, with
+  "Copy" answer, id and path as one group under them.
 - Dialogs, sheets and palettes dim the window behind them more deeply, so the terminal's text
   sits back under them in every theme. Menus, popovers and toasts take the same firm edge as
   dialogs and a deeper shadow.
@@ -332,7 +339,8 @@ The first release. Everything below is new.
   another terminal included, and says when another terminal may still be writing one whose
   transcript doesn't tell.
   Tested on hand-written transcripts, not yet on a screen or with a real claude or codex.
-- The session library (`alt+shift+g`): every Claude and Codex session by project or by day,
+- The session library (`alt+shift+g`; `shift+cmd+l` on a Mac, where `shift+cmd+o`, which task
+  apps often take for the whole system, opens it too): every Claude and Codex session by project or by day,
   with what the selected one did (its first prompt, where it stopped, the files it changed
   and the commands it ran; a block you pasted into a prompt reads as `[pasted text]`, in
   session titles too, and a message Claude Code wrote in the agent's place, such as its

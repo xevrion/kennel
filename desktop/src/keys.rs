@@ -973,7 +973,10 @@ const WINDOWS: Table = &[
 const MAC: Table = &[
     ("new-tab", &["cmd+t", "cmd+n"]),
     ("open-session", &["cmd+o"]),
-    ("library", &["shift+cmd+o"]),
+    // l for library. shift+cmd+o, the bigger cmd+o it was first, is what
+    // task and note apps take for the whole system, so it is the second
+    // key: it still opens the library wherever nothing else took it.
+    ("library", &["shift+cmd+l", "shift+cmd+o"]),
     // y for why.
     ("who-wrote", &["cmd+y"]),
     // Beside cmd+y, which says who wrote a line.

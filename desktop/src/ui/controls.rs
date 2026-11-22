@@ -2195,6 +2195,90 @@ pub fn ghost_sm(
         .hover(move |s| s.bg(hover))
 }
 
+// A toggle with words that sits by a search field and says what the field
+// searches, like the library's "Search inside": quiet at rest, lit in the
+// accent's soft fill while on, and `icon_path` before its words. A click
+// flips it; the caller says what that does.
+pub fn scope_toggle(
+    id: impl Into<ElementId>,
+    icon_path: impl Into<SharedString>,
+    label: &'static str,
+    on: bool,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let toggled = if on { Toggled::True } else { Toggled::False };
+    let (fill, fg, hover) = if on {
+        (Some(t.accent_soft), t.accent_text, t.picked_hover)
+    } else {
+        (None, t.text_secondary, t.hover)
+    };
+    let step = Size::Sm.ladder();
+    ringed(div().id(id), Role::Button, label, t)
+        .aria_toggled(toggled)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(step.gap))
+        .h(px(step.height))
+        .px(px(step.pad))
+        .rounded_full()
+        .typ(step.text)
+        .text_color(fg)
+        .when_some(fill, |el, fill| el.bg(fill))
+        .hover(move |s| s.bg(hover))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(icon(icon_path, step.icon, fg))
+        .child(label)
+}
+
+// A row of buttons joined in one raised pill as tall as a medium button
+// (small parts in its 2 px), with a hairline between them, for a few
+// actions on one thing that belong together (the library's copies of a
+// session): one control to the eye instead of a run of loose words. Each
+// part is a group_part.
+pub fn button_group(parts: impl IntoIterator<Item = Stateful<Div>>, t: &Tokens) -> Div {
+    let mut row = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .p(px(S2))
+        .rounded_full()
+        .bg(t.raised)
+        .shadow(t.shadow(Elevation::Raised));
+    for (n, part) in parts.into_iter().enumerate() {
+        if n > 0 {
+            row = row.child(div().flex_none().w(hairline()).h(px(ICON_SM)).bg(t.divider));
+        }
+        row = row.child(part);
+    }
+    row
+}
+
+// One part of a button_group: `text` on the small step, lit under the
+// pointer, named `label` for screen readers and its tooltip, which can say
+// more than the few words on it ("Copy id" over "Id").
+pub fn group_part(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let text: SharedString = text.into();
+    let (hover, lit) = (t.raised.blend(t.hover), t.text_primary);
+    let step = Size::Sm.ladder();
+    ringed(div().id(id), Role::Button, label, t)
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(step.height))
+        .px(px(step.pad))
+        .rounded_full()
+        .typ(step.text)
+        .text_color(t.text_secondary)
+        .hover(move |s| s.bg(hover).text_color(lit))
+        .child(text)
+}
+
 // A chip at ghost_sm's size, for one that sits in a row of small controls,
 // like the library's folder filter: raised like a secondary button.
 pub fn chip_sm(

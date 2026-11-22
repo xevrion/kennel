@@ -455,6 +455,20 @@ commit once it lands and is tried on a real screen.
         filter is 240 px with no ring (sc-r2-keys). Still to look at on the
         screen: the chips in tooltips and Settings › Keys, and a Mac's
         glyph chips at 12 px.
+      - [x] The library (from the owner's screenshots): its header crammed two
+        segmented groups beside the search, project headings showed mono
+        paths, every row started with claude's mark, the preview's actions
+        were bare words in a wrapped row, "Search inside" floated at the
+        bottom right, and shift+cmd+o clashes with task apps' global key.
+        The search has "Search inside" beside it and a toolbar under it (the
+        view and the usage days left, the agent right), a heading keeps its
+        path only when two projects share a name, the agent mark shows only
+        while the list holds more than one agent's sessions, rows are 40 px
+        with 13 px figures, the preview has "Open", "Fork" and "Continue in…"
+        as buttons and a "Copy" group (answer, id, path), and the Mac key is
+        shift+cmd+l with shift+cmd+o kept (sc-r2-library). Still to look at
+        on the screen: the toolbar wrapping in a narrow window, and the copy
+        group at the detail pane's 300 px.
       Also still open: tab rows can't be dragged.
 
 - [ ] **UI consistency pass on a real screen** (S): built on
