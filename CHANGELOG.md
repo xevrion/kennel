@@ -71,7 +71,9 @@ The first release. Everything below is new.
   ellipsis instead of being cut off mid-word, and the sidebar's "Elsewhere" chevron is 14 px
   like every other.
 - A tab's row shows its program's mark only while the sidebar holds more than one program, so a
-  list of claude tabs no longer ends every row in the same glyph.
+  list of claude tabs no longer ends every row in the same glyph. The session picker does the
+  same: a row starts with its agent's mark only while the rows listed ran more than one, and
+  the quick switcher leaves a tab that is only running without a dot.
 - Tab rows say less and lead more: the status slot stays empty for a tab that is just running
   or asleep, so the spinner, the amber waiting ring, the exited cross and the unseen dot stand
   out; folder names are as bright as tab names, with their count as plain quiet figures rather

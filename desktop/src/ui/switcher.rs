@@ -467,7 +467,11 @@ impl Workspace {
                 };
                 let tag = words.map(|w| quiet_tag(w, look.selected, t).max_w(px(TAG_MAX)));
                 let shape = Shape::of(tab);
+                // A running tab that is only running shows no mark, as in the
+                // sidebar: a dot on every awake row said nothing. Asleep keeps
+                // its ring, since the names here don't dim.
                 let mark = match look.selected {
+                    _ if shape == Shape::Running => Empty.into_any_element(),
                     true => marks::status_on(shape, t.accent_fg, t),
                     false => marks::status(shape, t),
                 };

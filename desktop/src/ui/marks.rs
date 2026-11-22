@@ -14,7 +14,7 @@ use kennel::term::Activity;
 
 use super::controls::icon;
 use super::style::px;
-use super::style::{ICON, ICON_XS, S6, Type, TypeExt, stroke};
+use super::style::{ICON, ICON_SM, ICON_XS, S6, Type, TypeExt, stroke};
 use super::theme::Tokens;
 use crate::app::{Status, Tab};
 use crate::assets;
@@ -288,7 +288,7 @@ pub fn provider(provider: Provider, color: Hsla) -> Svg {
     icon(path, ICON, color)
 }
 
-// What runs in a tab, or would in a new one, in a 14 px box like the
+// What runs in a tab, or would in a new one, in a 16 px box like the
 // provider marks. An agent that is gone from agents.json draws the default.
 pub fn program(program: &Program, agents: &[Agent], color: Hsla) -> Div {
     let mark = match program {
@@ -325,8 +325,8 @@ fn agent(agent: Option<&Agent>, color: Hsla) -> AnyElement {
         "globe" => IconName::Globe,
         glyph => {
             return div()
-                .text_size(px(12.))
-                .line_height(px(14.))
+                .text_size(px(ICON_SM))
+                .line_height(px(ICON))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(color)
                 .child(glyph.to_string())

@@ -397,7 +397,9 @@ commit once it lands and is tried on a real screen.
         (sc-settings).
       - [x] Every sidebar row ends in claude's "✳" title glyph, asleep ones
         too: noise repeated down the whole list. The mark shows only while
-        the tabs run more than one program now (sc-scale).
+        the tabs run more than one program now (sc-scale). The session picker
+        does the same for its rows, and the quick switcher drops the dot of
+        a tab that is only running (ui-scale taste pass).
       - [x] Everything is too small for a real screen: 12 px text, 12 to 14
         px faint icons, one grey for names, glyphs and counts. sc-scale sets
         names at 14 px, meta at 12 to 13, dialog titles at 16, icons at 16
