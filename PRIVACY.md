@@ -343,8 +343,9 @@ belong to Claude and Codex.
   restore, to finish a restore a stopped kennel left halfway, and when you pick "Bring back"
   on a lost branch or stash entry, which runs `git branch` or `git stash store` to add one.
 - **Claude's own settings files**, read only, to find and run your status line command (see
-  "Usage limits" in the [full guide](desktop/README.md)), and the one usage entry Claude Code
-  caches in `.claude.json`.
+  "Usage limits" in the [full guide](desktop/README.md)), and two entries of `.claude.json`:
+  the usage Claude Code caches there and its account's plan name ("Max"), which the usage
+  popover shows. Nothing else of the account (no email, name or token) is read.
 - **What the CLIs report in the terminal**, the escape sequences that say whether an agent is
   working or waiting on you. For an agent or shell that sends none, kennel notes its bells,
   the desktop notifications it asks the terminal for (it counts them and doesn't show or keep

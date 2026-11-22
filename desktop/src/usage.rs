@@ -58,7 +58,8 @@ pub struct Limit {
 pub struct Limits {
     pub limits: Vec<Limit>,
     pub as_of: i64,
-    // Codex says which plan; Claude's status line does not.
+    // Codex says which plan; for Claude it comes from .claude.json (its
+    // account's plan name), since the status line does not.
     pub plan: Option<String>,
     // Read from a cache or an old rollout, not from the CLI just now.
     pub stale: bool,
@@ -86,7 +87,14 @@ impl Limits {
                 limits.push(limit.clone());
             }
         }
-        Limits { limits, ..self }
+        // A report without the plan (Claude's status line) keeps the plan
+        // the account said before.
+        let plan = self.plan.clone().or_else(|| before.plan.clone());
+        Limits {
+            limits,
+            plan,
+            ..self
+        }
     }
 }
 
@@ -201,11 +209,21 @@ pub fn claude_state_file(config: &Path, home: &Path) -> PathBuf {
     }
 }
 
-// Only this one key of .claude.json is kept; serde skips the rest.
+// Only these keys of .claude.json are kept; serde skips the rest: the
+// usage Claude Code last fetched, and its account's plan name ("Max"),
+// nothing else of the account.
 #[derive(Deserialize)]
 struct ClaudeState {
     #[serde(rename = "cachedUsageUtilization")]
     cached: Option<Cached>,
+    #[serde(rename = "oauthAccount")]
+    account: Option<Account>,
+}
+
+#[derive(Deserialize)]
+struct Account {
+    #[serde(rename = "planDisplayName")]
+    plan: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -224,6 +242,10 @@ pub fn read_claude_cache(file: &Path) -> Option<Limits> {
 // an older shape only has five_hour and seven_day.
 fn claude_cache(text: &[u8]) -> Option<Limits> {
     let state: ClaudeState = serde_json::from_slice(text).ok()?;
+    let plan = (state.account)
+        .and_then(|a| a.plan)
+        .map(|p| p.trim().to_string())
+        .filter(|p| !p.is_empty());
     let cached = state.cached?;
     let usage = &cached.utilization;
     let mut limits: Vec<Limit> = usage
@@ -276,7 +298,7 @@ fn claude_cache(text: &[u8]) -> Option<Limits> {
     (!limits.is_empty()).then_some(Limits {
         limits,
         as_of: cached.fetched_at_ms / 1000,
-        plan: None,
+        plan,
         stale: true,
     })
 }
@@ -673,6 +695,27 @@ mod tests {
         assert_eq!((limits.as_of, limits.limits[0].window.resets_at), (5, None));
         assert_eq!(claude_cache(br#"{"numStartups": 3}"#), None);
         assert_eq!(claude_cache(b"{ broken"), None);
+        assert_eq!(limits.plan, None);
+    }
+
+    // The plan's name comes from the account Claude Code signed in with,
+    // only that field of it; a live report without one keeps it.
+    #[test]
+    fn claudes_plan_name_is_read_with_its_usage_and_kept_over_live_reports() {
+        let text = r#"{"oauthAccount":{"planDisplayName":"Max","emailAddress":"x"},
+            "cachedUsageUtilization":{"fetchedAtMs":5000,"utilization":{
+            "five_hour":{"utilization":10,"resets_at":null}}}}"#;
+        let cached = claude_cache(text.as_bytes()).unwrap();
+        assert_eq!(cached.plan.as_deref(), Some("Max"));
+        let blank = r#"{"oauthAccount":{"planDisplayName":"  "},
+            "cachedUsageUtilization":{"fetchedAtMs":5000,"utilization":{
+            "five_hour":{"utilization":10,"resets_at":null}}}}"#;
+        assert_eq!(claude_cache(blank.as_bytes()).unwrap().plan, None);
+        let live = Limits {
+            plan: None,
+            ..cached.clone()
+        };
+        assert_eq!(live.over(Some(&cached)).plan.as_deref(), Some("Max"));
     }
 
     #[test]

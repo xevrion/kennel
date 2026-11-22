@@ -984,6 +984,11 @@ fn account_block(
 
 // "plus" from codex is "Plus plan".
 fn plan_tag(plan: &str) -> String {
+    // Claude names its plans in full already ("Max plan" would not need
+    // another "plan").
+    if plan.to_lowercase().contains("plan") {
+        return plan.trim().to_string();
+    }
     let mut chars = plan.trim().chars();
     match chars.next() {
         Some(first) => format!("{}{} plan", first.to_uppercase(), chars.as_str()),
