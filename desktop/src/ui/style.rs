@@ -184,10 +184,17 @@ pub const H_QUOTED: f32 = 160.;
 // One day's bar in the library's usage view: its track's height and
 // width. A day is a thin column, so thirty of them still fit by a name.
 pub const H_DAY_BAR: f32 = 14.;
-// A usage limit's bar in the usage popover, where the figure leads its block.
+// A usage limit's bar in the usage popover: short and thick, on the line
+// with its name, figure and reset time.
 pub const H_BAR: f32 = 6.;
-// The usage popover: room for an account's name and plan on one line.
-pub const W_USAGE: f32 = 360.;
+// The usage popover: a menu bar panel's width.
+pub const W_USAGE: f32 = 332.;
+// A limit's line in the usage popover, and its columns: the name ("Fable
+// weekly"), the figure ("100%") and the time to its reset ("23h 59m").
+pub const H_LIMIT_ROW: f32 = 24.;
+pub const W_LIMIT_NAME: f32 = 84.;
+pub const W_LIMIT_FIGURE: f32 = 36.;
+pub const W_LIMIT_RESET: f32 = 52.;
 pub const W_DAY_BAR: f32 = 4.;
 // A switch: a 16 px knob in a 20 px track, 2 px clear all round, so it
 // reads beside 14 px text the way a desktop's own does.

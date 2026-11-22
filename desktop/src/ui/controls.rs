@@ -1504,8 +1504,8 @@ pub fn progress(fraction: f32, tone: Tone, t: &Tokens) -> Div {
     progress_bar(fraction, tone, S4, t)
 }
 
-// The same at `height`: H_BAR where a figure leads its block, as a usage
-// limit does in the usage popover.
+// The same at `height`: H_BAR for a usage limit's line in the usage
+// popover.
 pub fn progress_bar(fraction: f32, tone: Tone, height: f32, t: &Tokens) -> Div {
     let fraction = if fraction.is_finite() {
         fraction.clamp(0., 1.)
