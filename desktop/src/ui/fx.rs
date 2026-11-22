@@ -164,18 +164,65 @@ impl Presence {
     }
 }
 
-// A toast's fade and rise, and its slot: how many px above the stack's
-// bottom it sits, which glides as toasts below it come and go. No slot
-// until the toast is first laid out, where it starts in place.
+// A toast's fade and rise, and its place in the stack (toasts.rs): its
+// slot, how many px above the stack's bottom it sits; its depth, 0 in front
+// and one more for each toast in front of it, which narrows and dims it; its
+// height while the one in front cuts it short; and how far it is swiped
+// sideways. Each glides when the stack changes or fans out. No slot until
+// the toast is first laid out, where it starts in place.
 pub struct ToastFx {
     pub serial: u64,
     pub presence: Presence,
     pub slot: Option<Spring>,
+    pub depth: Spring,
+    pub tall: Option<Spring>,
+    pub swipe: Spring,
+    // Swiped away: it slides out instead of fading, and is gone once it
+    // has.
+    pub thrown: bool,
 }
 
 impl ToastFx {
+    pub fn new(serial: u64, presence: Presence) -> ToastFx {
+        ToastFx {
+            serial,
+            presence,
+            slot: None,
+            depth: Spring::new(0., RISE, 1.),
+            tall: None,
+            swipe: Spring::new(0., RISE, 1.),
+            thrown: false,
+        }
+    }
+
     fn moving(&self) -> bool {
-        self.presence.moving() || self.slot.is_some_and(|slot| !slot.is_settled())
+        self.presence.moving()
+            || self.slot.is_some_and(|slot| !slot.is_settled())
+            || !self.depth.is_settled()
+            || self.tall.is_some_and(|tall| !tall.is_settled())
+            || !self.swipe.is_settled()
+    }
+
+    // Still drawn: a thrown toast until it is out, any other while its
+    // presence says so.
+    pub fn visible(&self) -> bool {
+        if self.thrown {
+            !self.swipe.is_settled()
+        } else {
+            self.presence.visible()
+        }
+    }
+
+    fn step(&mut self, dt: f32) {
+        self.presence.step(dt);
+        if let Some(slot) = &mut self.slot {
+            slot.step_px(dt);
+        }
+        self.depth.step(dt);
+        if let Some(tall) = &mut self.tall {
+            tall.step_px(dt);
+        }
+        self.swipe.step_px(dt);
     }
 }
 
@@ -452,12 +499,9 @@ impl Fx {
         self.calm = calm;
         self.recent.step(dt);
         for toast in &mut self.toasts {
-            toast.presence.step(dt);
-            if let Some(slot) = &mut toast.slot {
-                slot.step_px(dt);
-            }
+            toast.step(dt);
         }
-        self.toasts.retain(|toast| toast.presence.visible());
+        self.toasts.retain(ToastFx::visible);
         for knob in self.knobs.values_mut() {
             knob.step(dt);
         }

@@ -342,6 +342,24 @@ pub const TOOLTIP_DELAY_STATUS: Duration = Duration::from_millis(200);
 // and how far above its place a new sidebar row starts.
 pub const RISE_TOAST: f32 = 8.;
 pub const DROP_TOAST: f32 = 4.;
+// Toasts pile up as a stack, the newest in front: each older one behind it
+// peeks PEEK_TOAST px above the one in front, INSET_TOAST px narrower on
+// each side and DIM_TOAST less opaque per step back, PEEKS_TOAST of them at
+// most; any older ones wait out of sight until the pointer fans the stack
+// out, when every toast stands in its own place, S8 apart.
+pub const PEEK_TOAST: f32 = 8.;
+pub const INSET_TOAST: f32 = 6.;
+pub const DIM_TOAST: f32 = 0.18;
+pub const PEEKS_TOAST: usize = 3;
+// A toast swiped toward the window's edge follows the pointer and goes once
+// it is SWIPE_TOAST px out, or flung faster than FLICK_TOAST px a second;
+// the other way it gives no more than PULL_TOAST px, harder the further it
+// goes. A press has to move SLOP_TOAST px before it is a swipe, so a click
+// on the text or a button stays a click.
+pub const SWIPE_TOAST: f32 = 72.;
+pub const FLICK_TOAST: f32 = 500.;
+pub const PULL_TOAST: f32 = 24.;
+pub const SLOP_TOAST: f32 = 4.;
 pub const EASE_IN: f32 = 6.;
 // Switching workspaces: the sidebar's list and the panes of the one coming
 // in start this far to its side, toward where it sits in the strip, and

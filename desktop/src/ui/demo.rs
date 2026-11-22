@@ -1219,6 +1219,20 @@ impl Workspace {
                 self.notice(super::toasts::Note::Warn, text, None, cx);
             }
             "dismiss-toast" => self.dismiss_newest_toast(cx),
+            // toast-stack piles three toasts up, the newest in front;
+            // toast-fan fans the stack out as the pointer over it does, and
+            // toast-swipe=PX holds the newest PX along a swipe (below 0
+            // toward the window's edge).
+            "toast-stack" => {
+                self.done("Saved your tabs again".into(), cx);
+                let ids = self.kennel.tabs.iter().map(|t| t.id).take(2).collect();
+                let act = Some(super::toasts::Act::Wake(ids));
+                let slept = "Slept 2 idle tabs. Freed 1.6 GB".to_string();
+                self.notice(super::toasts::Note::Slept, slept, act, cx);
+                self.toast("Copied ~/code/kennel/src/edits.rs".into(), false, cx);
+            }
+            "toast-fan" => self.fan_toasts(cx),
+            "toast-swipe" => self.swipe_newest_toast(arg.parse().unwrap_or(-48.), cx),
             // As if the window went to the background: toasts stay.
             "away" => self.hold_toasts(true, cx),
             // menu-step=N moves the open menu's highlight N lines; menu-enter

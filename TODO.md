@@ -1100,8 +1100,17 @@ commit once it lands and is tried on a real screen.
     it and after `copy-toast`, `slept=...`, `toast-busy=Removing_worktree`,
     `toast-warn=api_is_using_5_GB`, `toast-focus`, `away-for=15`; whether
     the 14 px icon is big enough beside 12 px text, the medium lead reads as
-    a title, the close cross lines up with the first line, a third toast
+    a title, the close cross lines up with the first line, a fourth toast
     never sends an Undo away and a new toast never flashes in and out.
+    The stack: `toast-stack` (the newest in front, two older ones peeking
+    8 px above it, narrower and dimmer), `toast-stack,toast-fan` (every
+    toast whole, 8 px apart), `toast-stack,toast-swipe=-48` (the front one
+    part way out, fading); with `KENNEL_SLOW=10` the fan and fold halfway.
+    By hand on a real screen: pointing at the stack fans it without a
+    flicker when moving between toasts, a swipe follows the pointer and a
+    flick throws it, a short swipe springs back, a click on Undo after a
+    swipe that came back does nothing, and the shadows of the peeking toasts
+    read as one pile in a light and a dark theme.
     `attend=0:waiting,attend=1:finished,inbox` then `inbox-read`.
   - **Settings.** `settings` (the nav's 14 px icons beside the 16 px header
     icon; the card shadows on kennel black and on a white theme; whether the
@@ -2674,6 +2683,20 @@ Kept from the original PRD, so new ideas stay small:
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
 ## Done
+
+- [x] **Toasts as a stack** (M, 2026-11-22, `feature-toasts`). Toasts pile
+      up with the newest in front and up to `PEEKS_TOAST` older ones peeking
+      above it, narrower and dimmer (`ui/toasts.rs` `stack`, `shade`); the
+      pointer over the stack, a swipe or the keys on a toast fan it out
+      into a column, on springs, cut under reduced motion. A toast swiped
+      toward the edge past `SWIPE_TOAST` or flicked faster than
+      `FLICK_TOAST` slides out (`follow`, `throws`, `Swipe`); short of that
+      it springs back, and the click that ends a swipe is eaten. `MOST` is
+      3. Unit tests cover the folded and fanned places, the shade, the
+      front toast, the swipe's slop, resistance, threshold and flick, and a
+      headless stack that fans out and loses its front one to a swipe;
+      KENNEL_DEMO has `toast-stack`, `toast-fan` and `toast-swipe=PX`. Not
+      yet seen on a real screen (see the screenshot list above).
 
 - [x] **Tests that fail under heavy load** (S, 2026-11-21,
       `fix-load-flaky-tests`). `state::tests::lock_is_exclusive` and

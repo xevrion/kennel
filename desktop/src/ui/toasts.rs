@@ -1,8 +1,8 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -19,7 +19,9 @@ use super::spring::Spring;
 use super::style::design;
 use super::style::px;
 use super::style::{
-    DROP_TOAST, H_TOAST, ICON, ICON_SM, R_LG, RISE, RISE_TOAST, S2, S4, S8, S12, Type, TypeExt,
+    DIM_TOAST, DROP_TOAST, FLICK_TOAST, H_TOAST, ICON, ICON_SM, INSET_TOAST, PEEK_TOAST,
+    PEEKS_TOAST, PULL_TOAST, R_LG, RISE, RISE_TOAST, S2, S4, S8, S12, SLOP_TOAST, SWIPE_TOAST,
+    Type, TypeExt,
 };
 use super::theme::{Elevation, Tokens};
 use super::workspace::Workspace;
@@ -28,10 +30,11 @@ use crate::app::Placing;
 const SHOW_FOR: Duration = Duration::from_secs(4);
 // Errors say what went wrong and where, which takes longer to read.
 const SHOW_ERROR_FOR: Duration = Duration::from_secs(12);
-// Ordinary toasts on screen at once; a third sends one on its way
+// Ordinary toasts on screen at once; a fourth sends one on its way
 // (pushed_out). The offer to continue, which stays, doesn't count against
-// them. Two keep the corner from becoming a feed.
-pub(super) const MOST: usize = 2;
+// them. They pile up as one stack (stack), so three keep the corner from
+// becoming a feed.
+pub(super) const MOST: usize = 3;
 // Hovering a toast shows its close button.
 const TOAST: &str = "toast";
 // The first line's type, which the icon, the action and the close button
@@ -131,7 +134,6 @@ pub struct Toast {
     note: Note,
     act: Option<Act>,
     serial: u64,
-    hovered: bool,
     // Held around the toast, so the keys on its action or close button
     // hold it as the pointer does (render_toasts notes `focused`).
     focus: FocusHandle,
@@ -159,8 +161,9 @@ impl Toast {
         self.act.is_some() || self.note == Note::Error
     }
 
-    fn goes_on_its_own(&self) -> bool {
-        times_out(self.hovered, self.focused, self.leaving, self.stays())
+    // `held`: the pointer is over the stack, or swiping a toast.
+    fn goes_on_its_own(&self, held: bool) -> bool {
+        times_out(held, self.focused, self.leaving, self.stays())
     }
 }
 
@@ -246,19 +249,178 @@ fn same_act(a: Option<&Act>, b: Option<&Act>) -> bool {
     }
 }
 
-// The stack, oldest first, so the newest sits at the bottom where the eye
+// The stack, oldest first, so the newest is drawn in front where the eye
 // already is.
 #[derive(Default)]
 pub struct Toasts {
     list: Vec<Toast>,
     serial: u64,
-    // Each toast's height as last laid out, by serial, which places the
-    // ones above it. Written after layout (render_toasts).
+    // Each toast's height as last laid out whole, by serial, which places
+    // the ones above it once the stack fans out. Written after layout
+    // (render_toasts), and not while the toast in front cuts it short.
     heights: Rc<RefCell<HashMap<u64, f32>>>,
+    // The stack's width as last laid out, how far a swiped toast goes.
+    width: Rc<Cell<f32>>,
+    // The pointer is over the stack, which fans it out and holds every
+    // toast in it.
+    hovered: bool,
+    // A press on a toast, which becomes a swipe once it moves.
+    swipe: Option<Swipe>,
+    // The toast a swipe just let go of: the click that ends the press on
+    // one of its buttons is no click.
+    swiped: Option<u64>,
+    // KENNEL_DEMO's toast-fan: the stack stays fanned out with no pointer.
+    #[cfg(debug_assertions)]
+    fan_held: bool,
     // The window is in the background, so no toast goes on a timer.
     away: bool,
     // What kennel could not save last time it tried (Workspace::saved).
     failing: Vec<Saving>,
+}
+
+// Where a toast stands in the stack: px above its bottom, how far back it
+// is (0 in front, a step for each toast in front of it), and the height the
+// one in front cuts it to, if it does.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Place {
+    y: f32,
+    depth: f32,
+    cut: Option<f32>,
+}
+
+// The stack's places, newest first, given each toast's height in that
+// order. Folded, the newest stands in front and each older one peeks out
+// above it, as tall as it and a step further back, up to PEEKS_TOAST of
+// them; the rest wait behind, out of sight. Fanned out, every toast
+// stands whole in its own place, the newest lowest.
+fn stack(heights: &[f32], fanned: bool) -> Vec<Place> {
+    let front = heights.first().copied().unwrap_or(H_TOAST);
+    let mut y = 0.;
+    let mut places = Vec::with_capacity(heights.len());
+    for (back, &height) in heights.iter().enumerate() {
+        places.push(if fanned || back == 0 {
+            let place = Place {
+                y,
+                depth: 0.,
+                cut: None,
+            };
+            y += height + S8;
+            place
+        } else {
+            Place {
+                y: back.min(PEEKS_TOAST) as f32 * PEEK_TOAST,
+                depth: back.min(PEEKS_TOAST + 1) as f32,
+                cut: Some(front),
+            }
+        });
+    }
+    places
+}
+
+// How tall the stack stands, which is also where the pointer holds it.
+fn stack_height(heights: &[f32], fanned: bool) -> f32 {
+    let Some(&front) = heights.first() else {
+        return 0.;
+    };
+    if fanned {
+        heights.iter().sum::<f32>() + S8 * (heights.len() - 1) as f32
+    } else {
+        front + (heights.len() - 1).min(PEEKS_TOAST) as f32 * PEEK_TOAST
+    }
+}
+
+// How opaque a toast `depth` steps back is drawn: a step dimmer each, and
+// one past the last that peeks fades out of sight.
+fn shade(depth: f32) -> f32 {
+    let peeks = PEEKS_TOAST as f32;
+    if depth <= peeks {
+        1. - DIM_TOAST * depth
+    } else {
+        (1. - DIM_TOAST * peeks) * (peeks + 1. - depth).max(0.)
+    }
+}
+
+// Where a swiped toast is drawn for the pointer `dx` px from where it was
+// pressed. Toward the window's edge it follows the pointer; the other way,
+// where it can't go, it gives a little and more grudgingly the further the
+// pointer goes, never past PULL_TOAST.
+fn follow(dx: f32) -> f32 {
+    if dx <= 0. {
+        dx
+    } else {
+        PULL_TOAST * (1. - (-dx / PULL_TOAST).exp())
+    }
+}
+
+// Whether a swipe let go `offset` px out at `velocity` px a second sends
+// the toast away: far enough out, or flung toward the edge.
+fn throws(offset: f32, velocity: f32) -> bool {
+    offset <= -SWIPE_TOAST || (velocity <= -FLICK_TOAST && offset < -SLOP_TOAST)
+}
+
+// A press on a toast, in design px across the window.
+#[derive(Clone, Copy, Debug)]
+struct Swipe {
+    serial: u64,
+    from: f32,
+    // Where the toast is drawn now, from follow.
+    offset: f32,
+    // Past SLOP_TOAST: a swipe, no longer a click.
+    moved: bool,
+    // The last move's offset and when it came, for the velocity.
+    last: (f32, Instant),
+    velocity: f32,
+}
+
+// A move older than this when the swipe is let go means the pointer had
+// stopped: no flick.
+const STILL: Duration = Duration::from_millis(80);
+
+impl Swipe {
+    fn new(serial: u64, from: f32, now: Instant) -> Swipe {
+        Swipe {
+            serial,
+            from,
+            offset: 0.,
+            moved: false,
+            last: (0., now),
+            velocity: 0.,
+        }
+    }
+
+    fn to(&mut self, x: f32, now: Instant) {
+        let dx = x - self.from;
+        if !self.moved && dx.abs() < SLOP_TOAST {
+            return;
+        }
+        self.moved = true;
+        self.offset = follow(dx);
+        let secs = now.saturating_duration_since(self.last.1).as_secs_f32();
+        if secs > 0. {
+            let now_velocity = (self.offset - self.last.0) / secs;
+            // Smoothed, so one jittery move doesn't read as a flick.
+            self.velocity = 0.6 * now_velocity + 0.4 * self.velocity;
+        }
+        self.last = (self.offset, now);
+    }
+
+    // The velocity when let go at `now`.
+    fn release_velocity(&self, now: Instant) -> f32 {
+        if now.saturating_duration_since(self.last.1) > STILL {
+            0.
+        } else {
+            self.velocity
+        }
+    }
+}
+
+// The serials of the toasts that stand in the stack, newest (the one in
+// front) first, given each as its serial and whether it is on its way out.
+fn standing(list: &[(u64, bool)]) -> Vec<u64> {
+    (list.iter().rev())
+        .filter(|(_, leaving)| !leaving)
+        .map(|(serial, _)| *serial)
+        .collect()
 }
 
 // What kennel writes to its state folder as you go: on a full disk every
@@ -305,6 +467,24 @@ impl Toasts {
     #[cfg(test)]
     pub(super) fn texts(&self) -> Vec<&str> {
         self.list.iter().map(|t| t.text.as_str()).collect()
+    }
+
+    // Under the pointer, or a toast in it pressed: no timer sends one away.
+    fn held(&self) -> bool {
+        self.hovered || self.swipe.is_some()
+    }
+
+    // Every toast stands in its own place: the pointer is over the stack,
+    // a toast in it is being swiped, or the keys are on one, so what they
+    // are on can be read.
+    fn fanned(&self) -> bool {
+        #[cfg(debug_assertions)]
+        if self.fan_held {
+            return true;
+        }
+        self.hovered
+            || self.swipe.is_some_and(|s| s.moved)
+            || (self.list.iter()).any(|t| t.focused && !t.leaving)
     }
 }
 
@@ -407,7 +587,6 @@ impl Workspace {
             note,
             act,
             serial,
-            hovered: false,
             focus: cx.focus_handle(),
             focused: false,
             leaving: false,
@@ -416,11 +595,7 @@ impl Workspace {
         });
         let mut presence = Presence::new(RISE_TOAST, DROP_TOAST);
         presence.show(self.calm(cx));
-        self.fx.toasts.push(ToastFx {
-            serial,
-            presence,
-            slot: None,
-        });
+        self.fx.toasts.push(ToastFx::new(serial, presence));
         let showing: Vec<Showing> = self
             .toasts
             .list
@@ -461,11 +636,151 @@ impl Workspace {
         if away {
             return;
         }
+        let held = self.toasts.held();
         for toast in &mut self.toasts.list {
-            if !toast.leaving && !toast.hovered && !toast.focused {
+            if !toast.leaving && !held && !toast.focused {
                 toast._dismiss = dismiss_later(toast.serial, toast.note, cx);
             }
         }
+    }
+
+    // The pointer came onto the stack or left it. Leaving gives every toast
+    // its full time again, as each was held while it was there.
+    fn hover_stack(&mut self, hovered: bool, cx: &mut Context<Workspace>) {
+        if hovered == self.toasts.hovered {
+            return;
+        }
+        self.toasts.hovered = hovered;
+        if !hovered {
+            self.restart_toasts(cx);
+        }
+        cx.notify();
+    }
+
+    // Each toast not held otherwise starts its time again.
+    fn restart_toasts(&mut self, cx: &mut Context<Workspace>) {
+        if self.toasts.held() {
+            return;
+        }
+        for toast in &mut self.toasts.list {
+            if !toast.leaving && !toast.focused {
+                toast._dismiss = dismiss_later(toast.serial, toast.note, cx);
+            }
+        }
+    }
+
+    // A press on toast `serial` at `x`, which may become a swipe. Drawing
+    // again puts the watch on the pointer (swipe_watch).
+    fn press_toast(&mut self, serial: u64, x: f32, cx: &mut Context<Workspace>) {
+        self.toasts.swiped = None;
+        self.toasts.swipe = Some(Swipe::new(serial, x, Instant::now()));
+        cx.notify();
+    }
+
+    // The pointer moved with the press still down (`held`) to `x`: the
+    // toast follows it. Without the button the press was let go somewhere
+    // its release didn't reach.
+    fn swipe_to(&mut self, x: f32, held: bool, cx: &mut Context<Workspace>) {
+        if !held {
+            self.let_go_toast(cx);
+            return;
+        }
+        let Some(swipe) = &mut self.toasts.swipe else {
+            return;
+        };
+        swipe.to(x, Instant::now());
+        let (serial, offset) = (swipe.serial, swipe.offset);
+        if !swipe.moved {
+            return;
+        }
+        if let Some(fx) = self.fx.toasts.iter_mut().find(|fx| fx.serial == serial) {
+            fx.swipe.set_target(offset);
+            fx.swipe.snap();
+        }
+        // Moving also fans the stack out, as the pointer may now leave it.
+        cx.notify();
+    }
+
+    // The press is let go: far or fast enough out, the toast is thrown the
+    // rest of the way; short of that it springs back into its place.
+    fn let_go_toast(&mut self, cx: &mut Context<Workspace>) {
+        let Some(swipe) = self.toasts.swipe.take() else {
+            return;
+        };
+        if !swipe.moved {
+            self.restart_toasts(cx);
+            return;
+        }
+        self.toasts.swiped = Some(swipe.serial);
+        let velocity = swipe.release_velocity(Instant::now());
+        if throws(swipe.offset, velocity) {
+            self.throw_toast(swipe.serial, velocity, cx);
+        } else {
+            let calm = self.calm(cx);
+            if let Some(fx) = (self.fx.toasts.iter_mut()).find(|fx| fx.serial == swipe.serial) {
+                fx.swipe.set_target(0.);
+                fx.swipe.launch(velocity);
+                if calm {
+                    fx.swipe.snap();
+                }
+            }
+        }
+        self.restart_toasts(cx);
+        cx.notify();
+    }
+
+    // A swiped toast goes on out past the window's edge, from where it was
+    // let go and as fast; under reduced motion it is just gone.
+    fn throw_toast(&mut self, serial: u64, velocity: f32, cx: &mut Context<Workspace>) {
+        let calm = self.calm(cx);
+        let out = -(self.toasts.width.get().max(H_TOAST) + S12);
+        if let Some(toast) = self.toasts.list.iter_mut().find(|t| t.serial == serial) {
+            toast.leaving = true;
+            toast._dismiss = Task::ready(());
+        }
+        if let Some(fx) = self.fx.toasts.iter_mut().find(|fx| fx.serial == serial) {
+            fx.thrown = true;
+            fx.swipe.set_target(out);
+            fx.swipe.launch(velocity.min(0.));
+            if calm {
+                fx.swipe.snap();
+            }
+        }
+        cx.notify();
+    }
+
+    // The click that ends a swipe on a toast's button is no click.
+    fn swipe_ate_click(&self, serial: u64) -> bool {
+        self.toasts.swiped == Some(serial)
+    }
+
+    // KENNEL_DEMO's toast-fan: the stack fanned out as under the pointer.
+    #[cfg(debug_assertions)]
+    pub(super) fn fan_toasts(&mut self, cx: &mut Context<Workspace>) {
+        self.toasts.fan_held = true;
+        cx.notify();
+    }
+
+    // KENNEL_DEMO's toast-swipe=PX: the newest toast held `dx` px along
+    // its swipe, as a pointer would hold it.
+    #[cfg(debug_assertions)]
+    pub(super) fn swipe_newest_toast(&mut self, dx: f32, cx: &mut Context<Workspace>) {
+        let Some(serial) = self
+            .toasts
+            .list
+            .iter()
+            .rev()
+            .find(|t| !t.leaving)
+            .map(|t| t.serial)
+        else {
+            return;
+        };
+        let offset = follow(dx);
+        if let Some(fx) = self.fx.toasts.iter_mut().find(|fx| fx.serial == serial) {
+            fx.swipe.set_target(offset);
+            fx.swipe.snap();
+        }
+        cx.notify();
     }
 
     #[cfg(debug_assertions)]
@@ -605,62 +920,97 @@ impl Workspace {
         cx.notify();
     }
 
-    // The stack, or None with nothing to say. Toasts whose fade out is over
-    // are let go here. Each toast is placed by its slot, from the bottom;
-    // the heights it is placed by are measured once laid out, and a change
-    // draws again so the slots follow.
+    // The stack, or None with nothing to say. Toasts whose way out is over
+    // are let go here. Each toast is placed by its springs (place_toasts);
+    // the heights it is placed by are measured once laid out whole, and a
+    // change draws again so the places follow.
     pub(super) fn render_toasts(
         &mut self,
         t: &Tokens,
         window: &mut Window,
         cx: &mut Context<Workspace>,
-    ) -> Option<Div> {
+    ) -> Option<Stateful<Div>> {
         let fx = &self.fx.toasts;
         self.toasts.list.retain(|toast| {
             !toast.leaving
                 || fx
                     .iter()
-                    .any(|fx| fx.serial == toast.serial && fx.presence.visible())
+                    .any(|fx| fx.serial == toast.serial && fx.visible())
         });
         let serials: Vec<u64> = self.toasts.list.iter().map(|t| t.serial).collect();
         self.toasts
             .heights
             .borrow_mut()
             .retain(|serial, _| serials.contains(serial));
+        let standing = self.toasts.list.iter().any(|t| !t.leaving);
+        if !standing {
+            // No hover ends on a stack that is no longer there.
+            self.toasts.hovered = false;
+            self.toasts.swipe = None;
+        }
         if serials.is_empty() {
             return None;
         }
-        self.place_toasts(window, cx);
         self.note_toast_focus(window, cx);
+        let height = self.place_toasts(window, cx);
+        let width = self.toasts.width.get();
+        let mut whole = Vec::with_capacity(serials.len());
         let toasts: Vec<AnyElement> = self
             .toasts
             .list
             .iter()
             .map(|toast| {
                 let fx = self.fx.toasts.iter().find(|fx| fx.serial == toast.serial);
-                let (opacity, offset) =
-                    fx.map_or((1., 0.), |fx| (fx.presence.opacity(), fx.presence.offset()));
-                let slot = fx.and_then(|fx| fx.slot).map_or(0., |slot| slot.value);
-                render_toast(toast, opacity, slot - offset, t, cx)
+                let look = fx.map_or(Look::FRONT, |fx| Look {
+                    opacity: fx.presence.opacity(),
+                    bottom: fx.slot.map_or(0., |slot| slot.value) - fx.presence.offset(),
+                    depth: fx.depth.value,
+                    height: fx.tall.map(|tall| tall.value),
+                    swipe: fx.swipe.value,
+                });
+                whole.push(look.height.is_none());
+                render_toast(toast, look, width, t, cx)
             })
             .collect();
         let heights = self.toasts.heights.clone();
+        let widths = self.toasts.width.clone();
         let me = cx.entity_id();
+        let watch = self.toasts.swipe.is_some().then(|| swipe_watch(cx));
         Some(
             div()
                 .relative()
                 .w_full()
+                .h(px(height))
                 .children(toasts)
+                .children(watch)
                 .on_children_prepainted(move |bounds, window, _| {
                     let mut known = heights.borrow_mut();
                     let mut changed = false;
-                    for (serial, bounds) in serials.iter().zip(bounds) {
+                    for ((serial, whole), bounds) in serials.iter().zip(&whole).zip(&bounds) {
+                        if !whole {
+                            continue;
+                        }
                         let height = design(bounds.size.height);
                         changed |= known.insert(*serial, height) != Some(height);
+                    }
+                    let width = (bounds.iter().take(serials.len()))
+                        .map(|b| design(b.size.width))
+                        .fold(0., f32::max);
+                    if width > 0. {
+                        widths.set(width);
                     }
                     if changed {
                         window.on_next_frame(move |_, cx| cx.notify(me));
                     }
+                })
+                .id("toasts")
+                // The stack as a whole is under the pointer, gaps and all,
+                // so moving from one toast to the next keeps it fanned out.
+                .when(standing, |el| {
+                    el.occlude()
+                        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                            this.hover_stack(*hovered, cx);
+                        }))
                 }),
         )
     }
@@ -669,52 +1019,134 @@ impl Workspace {
     // change draws one). A toast the keys just left gets its full time
     // again, as one the pointer just left does.
     fn note_toast_focus(&mut self, window: &Window, cx: &mut Context<Workspace>) {
+        let held = self.toasts.held();
         for toast in &mut self.toasts.list {
             let focused = toast.focus.contains_focused(window, cx);
-            if keys_moved(&mut toast.focused, focused, toast.leaving, toast.hovered) {
+            if keys_moved(&mut toast.focused, focused, toast.leaving, held) {
                 toast._dismiss = dismiss_later(toast.serial, toast.note, cx);
             }
         }
     }
 
-    // Each toast's slot: the newest lowest, each one above standing on the
-    // ones below it and a gap. A leaving toast keeps its slot until it has
-    // faded, then the ones above glide down into it.
-    fn place_toasts(&mut self, window: &mut Window, cx: &App) {
+    // Each standing toast's place in the stack (stack): its slot, its depth
+    // and whether the one in front cuts it short, each gliding there. A
+    // leaving toast keeps where it was while it fades or is swiped out, and
+    // the ones behind it move up. Returns how tall the stack stands.
+    fn place_toasts(&mut self, window: &mut Window, cx: &App) -> f32 {
         let calm = self.calm(cx);
+        let fanned = self.toasts.fanned();
         let heights = self.toasts.heights.borrow();
-        let mut y = 0.;
-        for toast in self.toasts.list.iter().rev() {
-            if let Some(fx) = self
-                .fx
-                .toasts
-                .iter_mut()
-                .find(|fx| fx.serial == toast.serial)
-            {
-                let slot = fx.slot.get_or_insert_with(|| Spring::new(y, RISE, 1.));
-                slot.set_target(y);
-                if calm {
-                    slot.snap();
+        let list: Vec<(u64, bool)> = (self.toasts.list.iter())
+            .map(|t| (t.serial, t.leaving))
+            .collect();
+        let standing = standing(&list);
+        let natural: Vec<f32> = (standing.iter())
+            .map(|serial| heights.get(serial).copied().unwrap_or(H_TOAST))
+            .collect();
+        for ((serial, place), natural) in standing.iter().zip(stack(&natural, fanned)).zip(&natural)
+        {
+            let Some(fx) = self.fx.toasts.iter_mut().find(|fx| fx.serial == *serial) else {
+                continue;
+            };
+            let slot = fx
+                .slot
+                .get_or_insert_with(|| Spring::new(place.y, RISE, 1.));
+            slot.set_target(place.y);
+            fx.depth.set_target(place.depth);
+            match place.cut {
+                Some(cut) => {
+                    let tall = fx
+                        .tall
+                        .get_or_insert_with(|| Spring::new(*natural, RISE, 1.));
+                    tall.set_target(cut);
+                }
+                // Whole again once it has grown back.
+                None => {
+                    if let Some(tall) = &mut fx.tall {
+                        tall.set_target(*natural);
+                        if calm || tall.is_settled() {
+                            fx.tall = None;
+                        }
+                    }
                 }
             }
-            y += heights.get(&toast.serial).copied().unwrap_or(H_TOAST) + S8;
+            if calm {
+                slot.snap();
+                fx.depth.snap();
+                if let Some(tall) = &mut fx.tall {
+                    tall.snap();
+                }
+            }
         }
-        let gliding = self
-            .fx
-            .toasts
-            .iter()
-            .any(|fx| fx.slot.is_some_and(|slot| !slot.is_settled()));
-        if gliding {
+        let moving = self.fx.toasts.iter().any(|fx| {
+            fx.slot.is_some_and(|slot| !slot.is_settled())
+                || !fx.depth.is_settled()
+                || fx.tall.is_some_and(|tall| !tall.is_settled())
+                || !fx.swipe.is_settled()
+        });
+        if moving {
             window.request_animation_frame();
         }
+        stack_height(&natural, fanned)
     }
 }
 
-// `bottom` is how many px above the stack's bottom the toast is drawn.
+// How a toast is drawn this frame, from its springs (ToastFx).
+#[derive(Clone, Copy)]
+struct Look {
+    opacity: f32,
+    // Px above the stack's bottom.
+    bottom: f32,
+    depth: f32,
+    // Cut to this height by the toast in front, or None when whole.
+    height: Option<f32>,
+    // Px it is swiped sideways, toward the window's edge below 0.
+    swipe: f32,
+}
+
+impl Look {
+    const FRONT: Look = Look {
+        opacity: 1.,
+        bottom: 0.,
+        depth: 0.,
+        height: None,
+        swipe: 0.,
+    };
+}
+
+// While a toast is pressed, the pointer's moves and its release, wherever
+// they happen: the toast follows the pointer even off the stack.
+fn swipe_watch(cx: &mut Context<Workspace>) -> AnyElement {
+    let this = cx.entity().downgrade();
+    canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            let moves = this.clone();
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture {
+                    let held = e.pressed_button == Some(MouseButton::Left);
+                    let x = design(e.position.x);
+                    let _ = moves.update(cx, |this, cx| this.swipe_to(x, held, cx));
+                }
+            });
+            let ups = this.clone();
+            window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && e.button == MouseButton::Left {
+                    let _ = ups.update(cx, |this, cx| this.let_go_toast(cx));
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
+    .into_any_element()
+}
+
+// `width` is the stack's, how far a swipe has to go to have it gone.
 fn render_toast(
     toast: &Toast,
-    opacity: f32,
-    bottom: f32,
+    look: Look,
+    width: f32,
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
@@ -752,7 +1184,9 @@ fn render_toast(
         Some(action_look(act.label()).when(!toast.leaving, |el| {
             el.on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                this.act(serial, window, cx);
+                if !this.swipe_ate_click(serial) {
+                    this.act(serial, window, cx);
+                }
             }))
         }))
     } else if copies && toast.copied.is_some() {
@@ -778,7 +1212,9 @@ fn render_toast(
         Some(action_look("Copy").when(!toast.leaving, |el| {
             el.on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
-                this.copy_toast(serial, cx);
+                if !this.swipe_ate_click(serial) {
+                    this.copy_toast(serial, cx);
+                }
             }))
         }))
     } else {
@@ -803,7 +1239,9 @@ fn render_toast(
     .when(!toast.leaving, |el| {
         el.on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
-            this.dismiss_toast(serial, cx);
+            if !this.swipe_ate_click(serial) {
+                this.dismiss_toast(serial, cx);
+            }
         }))
     });
     // A toast with more to say leads with a medium first line, as a
@@ -814,23 +1252,20 @@ fn render_toast(
         LEAD
     };
     let lead = prose(first, lead_type, t.text_primary, t).when(has_action, |el| el.truncate());
-    div()
-        .id(("toast", serial))
-        .group(TOAST)
-        .absolute()
-        .left_0()
-        .right_0()
-        .bottom(px(bottom))
-        .opacity(opacity)
+    // Further back it is narrower and dimmer, and what it says fades as it
+    // goes behind the one in front, which covers it anyway. Swiped toward
+    // the edge it fades as it goes.
+    let inset = INSET_TOAST * look.depth;
+    let gone = (look.swipe.min(0.).abs() / width.max(H_TOAST)).min(1.);
+    let opacity = look.opacity * shade(look.depth) * (1. - gone);
+    let says = (1. - look.depth).clamp(0., 1.);
+    let row = div()
         .flex()
-        .flex_none()
         .items_start()
         .gap(px(S8))
         .min_h(px(H_TOAST))
         .p(px(S12))
-        .rounded(px(R_LG))
-        .bg(t.overlay)
-        .shadow(t.shadow(Elevation::Popover))
+        .opacity(says)
         .child(
             div()
                 .flex_none()
@@ -853,29 +1288,42 @@ fn render_toast(
                 .children(rest.map(|rest| prose(rest, Type::Prose, t.text_secondary, t))),
         )
         .children(action)
-        .child(close)
+        .child(close);
+    div()
+        .id(("toast", serial))
+        .group(TOAST)
+        .absolute()
+        .left(px(inset + look.swipe))
+        .right(px(inset - look.swipe))
+        .bottom(px(look.bottom))
+        .opacity(opacity)
+        .flex_none()
+        .rounded(px(R_LG))
+        .bg(t.overlay)
+        .shadow(t.shadow(Elevation::Popover))
+        .when_some(look.height, |el, height| el.h(px(height)).overflow_hidden())
+        .child(row)
         .when(shortened, |el| {
             el.tooltip(tooltip(toast.text.clone(), None))
                 .tooltip_show_delay(tooltip_delay())
         })
         // The toast itself is no button: clicking its text to read it, or
-        // a path, keeps it. The close button, the action and the timer let
-        // it go.
+        // a path, keeps it. The close button, the action, a swipe and the
+        // timer let it go.
         // Tracked only to know when the keys are inside it. A press on its
-        // text keeps the keys where they were instead of taking them.
+        // text keeps the keys where they were instead of taking them, and
+        // may become a swipe once it moves.
         .track_focus(&toast.focus)
-        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-        .when(!toast.leaving, |el| {
-            el.occlude()
-                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                    if let Some(toast) = this.toasts.list.iter_mut().find(|t| t.serial == serial) {
-                        toast.hovered = *hovered;
-                        if !hovered {
-                            toast._dismiss = dismiss_later(serial, toast.note, cx);
-                        }
-                    }
-                }))
-        })
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                window.prevent_default();
+                let leaving = (this.toasts.list.iter()).any(|t| t.serial == serial && t.leaving);
+                if !leaving {
+                    this.press_toast(serial, design(e.position.x), cx);
+                }
+            }),
+        )
         .into_any_element()
 }
 
@@ -921,7 +1369,7 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
                     .toasts
                     .list
                     .iter()
-                    .any(|t| t.serial == serial && t.goes_on_its_own());
+                    .any(|t| t.serial == serial && t.goes_on_its_own(this.toasts.held()));
             if still {
                 this.dismiss_toast(serial, cx);
             }
@@ -931,13 +1379,18 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
     use super::{
-        Act, LEAD, Note, Saving, Showing, keys_moved, merges, pushed_out, save_news, split, stays,
-        times_out,
+        Act, LEAD, Note, Place, Saving, Showing, Swipe, follow, keys_moved, merges, pushed_out,
+        save_news, shade, split, stack, stack_height, standing, stays, throws, times_out,
     };
     use crate::ui::controls::Size;
     use crate::ui::headless::Headless;
-    use crate::ui::style::{H_TOAST, S2, S12};
+    use crate::ui::style::{
+        DIM_TOAST, FLICK_TOAST, H_TOAST, PEEK_TOAST, PEEKS_TOAST, PULL_TOAST, S2, S8, S12,
+        SLOP_TOAST, SWIPE_TOAST,
+    };
 
     // A one-line toast is its line and the padding, and the controls
     // centered on that line hang into the padding without reaching the
@@ -988,8 +1441,11 @@ mod tests {
             stays: false,
             holds: false,
         };
-        assert_eq!(pushed_out(&[busy, word(2), word(3), word(4)]), Some(2));
-        assert_eq!(pushed_out(&[busy, word(2), word(3)]), None);
+        assert_eq!(
+            pushed_out(&[busy, word(2), word(3), word(4), word(5)]),
+            Some(2)
+        );
+        assert_eq!(pushed_out(&[busy, word(2), word(3), word(4)]), None);
     }
 
     // What note_toast_focus does with each frame's look at the keys: the
@@ -1095,52 +1551,194 @@ mod tests {
     #[test]
     fn newer_toasts_never_push_out_the_offer_to_continue() {
         let out = |list: &[(u64, bool, bool)]| pushed_out(&showing(list));
-        assert_eq!(out(&[(1, false, false), (2, false, false)]), None);
-        assert_eq!(
-            out(&[(1, false, false), (2, false, false), (3, false, false)]),
-            Some(1)
-        );
-        // The offer doesn't take a slot: two more fit beside it.
-        assert_eq!(
-            out(&[(1, true, false), (2, false, false), (3, false, false)]),
-            None
-        );
-        assert_eq!(
-            out(&[
-                (1, true, false),
-                (2, false, false),
-                (3, false, false),
-                (4, false, false)
-            ]),
-            Some(2)
-        );
+        let word = |serial| (serial, false, false);
+        assert_eq!(out(&[word(1), word(2), word(3)]), None);
+        assert_eq!(out(&[word(1), word(2), word(3), word(4)]), Some(1));
+        // The offer doesn't take a slot: three more fit beside it.
+        let offer = (1, true, false);
+        assert_eq!(out(&[offer, word(2), word(3), word(4)]), None);
+        assert_eq!(out(&[offer, word(2), word(3), word(4), word(5)]), Some(2));
     }
 
     #[test]
     fn passing_word_goes_before_an_undo_or_an_error() {
         let out = |list: &[(u64, bool, bool)]| pushed_out(&showing(list));
-        // A restore's Undo, then "Copied", then a third: "Copied" goes.
-        assert_eq!(
-            out(&[(1, false, true), (2, false, false), (3, false, false)]),
-            Some(2)
+        let (word, held) = (
+            |serial| (serial, false, false),
+            |serial| (serial, false, true),
         );
-        // An Undo up when keys.json has a warning then an error: the
-        // warning goes, the error stays.
-        assert_eq!(
-            out(&[(1, false, true), (2, false, false), (3, false, true)]),
-            Some(2)
-        );
+        // A restore's Undo, then "Copied", then two more: "Copied" goes.
+        assert_eq!(out(&[held(1), word(2), word(3), word(4)]), Some(2));
+        // An Undo up when keys.json has a warning then errors: the warning
+        // goes, the errors stay.
+        assert_eq!(out(&[held(1), word(2), held(3), held(4)]), Some(2));
         // When every one holds, the oldest goes.
+        assert_eq!(out(&[held(1), held(2), held(3), held(4)]), Some(1));
+        // Passing word that comes while three hold sends the oldest of
+        // those away, never itself.
+        assert_eq!(out(&[held(1), held(2), held(3), word(4)]), Some(1));
+    }
+
+    // Folded, the newest stands in front, whole, and each older one peeks
+    // out a step above it, cut to its height, narrower and dimmer, up to
+    // PEEKS_TOAST of them; the rest wait out of sight behind the last.
+    #[test]
+    fn the_stack_folds_the_newest_in_front_with_older_ones_peeking() {
+        let heights = [60., 44., 80., 44., 44.];
+        let places = stack(&heights, false);
         assert_eq!(
-            out(&[(1, false, true), (2, false, true), (3, false, true)]),
-            Some(1)
+            places[0],
+            Place {
+                y: 0.,
+                depth: 0.,
+                cut: None
+            }
         );
-        // Passing word that comes while two hold sends the older of those
-        // away, never itself.
+        for (back, place) in places.iter().enumerate().skip(1) {
+            let peek = back.min(PEEKS_TOAST);
+            assert_eq!(place.y, peek as f32 * PEEK_TOAST, "{back}");
+            assert_eq!(place.cut, Some(60.), "{back}");
+            assert_eq!(place.depth, back.min(PEEKS_TOAST + 1) as f32, "{back}");
+        }
+        assert_eq!(PEEKS_TOAST, 3);
+        // Each step back is dimmer, and the one past the last peek is gone.
+        assert_eq!(shade(0.), 1.);
+        assert!((shade(1.) - (1. - DIM_TOAST)).abs() < 1e-6);
+        assert!(shade(2.) < shade(1.) && shade(3.) < shade(2.) && shade(3.) > 0.);
+        assert_eq!(shade(places[4].depth), 0.);
+        // Its height is the front's and the peeks above it, which is also
+        // where the pointer fans it out.
         assert_eq!(
-            out(&[(1, false, true), (2, false, true), (3, false, false)]),
-            Some(1)
+            stack_height(&heights, false),
+            60. + PEEKS_TOAST as f32 * PEEK_TOAST
         );
+        assert_eq!(stack_height(&[44.], false), 44.);
+        assert_eq!(stack_height(&[], false), 0.);
+    }
+
+    // Fanned out, every toast stands whole and in front, the newest lowest
+    // and each older one on the ones below it and a gap.
+    #[test]
+    fn the_stack_fans_out_into_a_column() {
+        let heights = [60., 44., 80.];
+        let places = stack(&heights, true);
+        let ys: Vec<f32> = places.iter().map(|p| p.y).collect();
+        assert_eq!(ys, [0., 60. + S8, 60. + 44. + 2. * S8]);
+        assert!(places.iter().all(|p| p.depth == 0. && p.cut.is_none()));
+        assert_eq!(stack_height(&heights, true), 184. + 2. * S8);
+        // One toast stands the same either way.
+        assert_eq!(stack(&[44.], true), stack(&[44.], false));
+    }
+
+    // The one in front is the newest still standing: one on its way out
+    // gives its place to the next.
+    #[test]
+    fn the_newest_standing_toast_is_in_front() {
+        assert_eq!(standing(&[(1, false), (2, false), (3, false)]), [3, 2, 1]);
+        assert_eq!(standing(&[(1, false), (2, false), (3, true)]), [2, 1]);
+        assert!(standing(&[(1, true)]).is_empty());
+    }
+
+    // Toward the edge a toast follows the pointer; the other way it gives
+    // a little, less for each px more, and never past PULL_TOAST.
+    #[test]
+    fn a_swipe_follows_toward_the_edge_and_resists_the_other_way() {
+        assert_eq!(follow(-50.), -50.);
+        assert_eq!(follow(0.), 0.);
+        let (a, b, c) = (follow(4.), follow(20.), follow(400.));
+        assert!(a > 3. && a < 4.);
+        assert!(b - a < 16., "{a} {b}");
+        assert!(c < PULL_TOAST && c > b);
+    }
+
+    // Let go far enough out, or flung toward the edge, it goes; short of
+    // that, or flung the other way, it springs back.
+    #[test]
+    fn a_swipe_throws_past_the_line_or_with_a_flick() {
+        assert!(throws(-SWIPE_TOAST, 0.));
+        assert!(!throws(-SWIPE_TOAST + 1., 0.));
+        assert!(throws(-20., -FLICK_TOAST));
+        assert!(!throws(-20., -FLICK_TOAST + 1.));
+        assert!(!throws(-SWIPE_TOAST + 1., FLICK_TOAST * 4.));
+        // A flick that hardly moved it is a shaky click.
+        assert!(!throws(-SLOP_TOAST + 1., -FLICK_TOAST * 4.));
+        assert!(!throws(PULL_TOAST, -FLICK_TOAST * 4.));
+    }
+
+    // A press is a click until it moves SLOP_TOAST px; from then on it
+    // follows, and the speed it was let go at counts only if it was still
+    // moving then.
+    #[test]
+    fn a_press_becomes_a_swipe_once_it_moves() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut swipe = Swipe::new(7, 200., start);
+        swipe.to(200. - SLOP_TOAST + 1., at(10));
+        assert!(!swipe.moved && swipe.offset == 0.);
+        swipe.to(180., at(20));
+        assert!(swipe.moved && swipe.offset == -20.);
+        swipe.to(160., at(30));
+        assert!(swipe.velocity < -FLICK_TOAST, "{}", swipe.velocity);
+        assert!(throws(swipe.offset, swipe.release_velocity(at(40))));
+        // Held still before letting go: no flick, and 40 px isn't enough.
+        assert_eq!(swipe.release_velocity(at(500)), 0.);
+        assert!(!throws(swipe.offset, swipe.release_velocity(at(500))));
+    }
+
+    // In the window: three toasts pile up with the newest in front, the
+    // stack fans out when asked, a swipe past the line sends the front
+    // one away and the next comes to the front, and a short one leaves it.
+    #[test]
+    fn a_stack_of_toasts_fans_out_and_swipes_away() {
+        let mut h = Headless::new();
+        h.bring_front();
+        h.steps("toast-stack");
+        let depths = |h: &mut Headless| {
+            h.read(|this, _, _| {
+                (this.toasts.list.iter())
+                    .filter(|t| !t.leaving)
+                    .map(|t| {
+                        let fx = this.fx.toasts.iter().find(|fx| fx.serial == t.serial);
+                        fx.map(|fx| fx.depth.target()).unwrap()
+                    })
+                    .collect::<Vec<f32>>()
+            })
+        };
+        assert_eq!(h.read(|this, _, _| this.toasts.list.len()), 3);
+        assert_eq!(depths(&mut h), [2., 1., 0.]);
+        h.steps("toast-fan");
+        assert_eq!(depths(&mut h), [0., 0., 0.]);
+        let slots = h.read(|this, _, _| {
+            (this.fx.toasts.iter())
+                .map(|fx| fx.slot.unwrap().target())
+                .collect::<Vec<f32>>()
+        });
+        assert!(slots[0] > slots[1] && slots[1] > slots[2] && slots[2] == 0.);
+        let newest = h.read(|this, _, _| this.toasts.list[2].serial);
+        // A short swipe the other way leaves it where it was.
+        h.window.update(|this, _, cx| {
+            this.press_toast(newest, 100., cx);
+            this.swipe_to(130., true, cx);
+            this.let_go_toast(cx);
+        });
+        h.window.draw();
+        assert!(h.read(|this, _, _| this.toasts.list.iter().all(|t| !t.leaving)));
+        // Past the line toward the edge it goes, and its click is eaten.
+        h.window.update(|this, _, cx| {
+            this.press_toast(newest, 100., cx);
+            this.swipe_to(100. - SWIPE_TOAST - 10., true, cx);
+            this.let_go_toast(cx);
+            assert!(this.swipe_ate_click(newest));
+        });
+        h.window.draw();
+        let left = h.read(|this, _, _| {
+            let list: Vec<(u64, bool)> = (this.toasts.list.iter())
+                .map(|t| (t.serial, t.leaving))
+                .collect();
+            standing(&list)
+        });
+        assert_eq!(left.len(), 2);
+        assert!(!left.contains(&newest));
     }
 
     #[test]
