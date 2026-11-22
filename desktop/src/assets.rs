@@ -67,6 +67,63 @@ const OWN: &[(&str, &[u8])] = &[
     (USER, include_bytes!("../assets/icons/user-round.svg")),
 ];
 
+// More of Lucide, served at the path gpui-kit would give them ("icons/…"),
+// for the icons kennel uses that gpui-kit's default bundle leaves out. A
+// path it doesn't have draws nothing at all, so every one kennel names is
+// here or there (every_icon_kennel_names_loads). Stroked like kennel's own.
+macro_rules! carried {
+    ($name:literal) => {
+        (
+            concat!("icons/", $name, ".svg"),
+            include_bytes!(concat!("../assets/icons/", $name, ".svg")),
+        )
+    };
+}
+
+const CARRIED: &[(&str, &[u8])] = &[
+    // The same files as kennel/git-branch.svg and kennel/keyboard.svg, by
+    // the paths some callers name them with.
+    carried!("git-branch"),
+    carried!("keyboard"),
+    carried!("alarm-clock"),
+    carried!("alarm-clock-off"),
+    carried!("layers"),
+    carried!("message-square-text"),
+    carried!("rotate-ccw"),
+    carried!("sun-moon"),
+    carried!("paint-bucket"),
+    carried!("scaling"),
+    carried!("type"),
+    carried!("rows-3"),
+    carried!("rows-2"),
+    carried!("text-cursor"),
+    carried!("text-cursor-input"),
+    carried!("scroll-text"),
+    carried!("message-circle-question-mark"),
+    carried!("gauge"),
+    carried!("lightbulb"),
+    carried!("sunrise"),
+    carried!("diff"),
+    carried!("image"),
+    carried!("mouse-pointer-click"),
+    carried!("clipboard-copy"),
+    carried!("option"),
+    carried!("panel-top"),
+    carried!("volume-2"),
+    carried!("picture-in-picture-2"),
+    carried!("coffee"),
+    carried!("octagon-pause"),
+    carried!("timer"),
+    carried!("shield-check"),
+    carried!("repeat"),
+    carried!("funnel-x"),
+    carried!("folder-check"),
+    carried!("tag"),
+    carried!("activity"),
+    carried!("app-window"),
+    carried!("circle-dot"),
+];
+
 // The color emoji family names and titles fall back to: on Linux kennel's
 // own, which it carries (see platform/linux/fonts.rs), elsewhere the
 // system's.
@@ -155,7 +212,7 @@ fn thin(svg: Cow<'static, [u8]>) -> Cow<'static, [u8]> {
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        match OWN.iter().find(|(own, _)| *own == path) {
+        match OWN.iter().chain(CARRIED).find(|(own, _)| *own == path) {
             Some((_, bytes)) => Ok(Some(Cow::Borrowed(bytes))),
             None => Ok(gpui_kit::assets::Assets.load(path)?.map(thin)),
         }
@@ -165,6 +222,7 @@ impl AssetSource for Assets {
         let mut paths = gpui_kit::assets::Assets.list(path)?;
         paths.extend(
             OWN.iter()
+                .chain(CARRIED)
                 .map(|(own, _)| *own)
                 .filter(|own| own.starts_with(path))
                 .map(SharedString::from),
@@ -192,12 +250,51 @@ mod tests {
         }
         // kennel's own, as they are written. The spinner's spokes are drawn
         // for the 10 px it is shown at, a whole pixel there.
-        for (path, bytes) in OWN.iter().filter(|(path, _)| *path != SPINNER) {
+        for (path, bytes) in OWN
+            .iter()
+            .chain(CARRIED)
+            .filter(|(path, _)| *path != SPINNER)
+        {
             let text = std::str::from_utf8(bytes).unwrap();
             assert!(!text.contains(LUCIDE_STROKE), "{path}");
         }
         // A file with no Lucide stroke is passed on as it is.
         let fill = Cow::Borrowed(&b"<svg fill=\"#000\"/>"[..]);
         assert!(matches!(thin(fill), Cow::Borrowed(_)));
+    }
+    // Every icon path written in kennel's source loads: one gpui-kit
+    // doesn't bundle would leave an empty space where the icon should be.
+    #[test]
+    fn every_icon_kennel_names_loads() {
+        fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, found);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    for (at, _) in text.match_indices("\"icons/") {
+                        let rest = &text[at + 1..];
+                        let end = rest.find('"').unwrap_or(0);
+                        let named = &rest[..end];
+                        let plain = named.bytes().all(|b| {
+                            b.is_ascii_lowercase() || b.is_ascii_digit() || b"-/.".contains(&b)
+                        });
+                        if plain && named.ends_with(".svg") {
+                            found.push(named.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        let mut found = Vec::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut found,
+        );
+        assert!(found.len() > 40, "{}", found.len());
+        for path in found {
+            assert!(Assets.load(&path).unwrap().is_some(), "{path} doesn't load");
+        }
     }
 }

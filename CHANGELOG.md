@@ -10,6 +10,9 @@ The first release. Everything below is new.
 
 ### Added
 
+- Icons that were left blank now show: the snooze and reset terminal items in a tab's menu,
+  the saved prompts and workspaces marks, the key sheet's mark and the branch in the timeline
+  and in commit by session's empty state.
 - Settings' theme galleries show every row of cards; the rows after the first no longer
   collapse under the heading below them.
 - Tooltips wait before they show again: one only opens at once when another closed a moment
