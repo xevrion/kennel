@@ -10,23 +10,83 @@ The first release. Everything below is new.
 
 ### Added
 
+- Scrolling behaves more like the system's. On a trackpad that says when the fingers come
+  down and lift (a Mac's; a Windows precision touchpad's too, not tried there yet), pulling a
+  list, a sheet or the terminal's scrollback past its end stretches it, harder the further it
+  goes, and letting go springs it back. A flick or momentum that runs into an end bounces off
+  it, on Linux too. The momentum itself is the system's, as it always was (Linux sends none). A mouse wheel's notch glides there over a few frames instead of jumping,
+  in lists and sheets, and in the scrollback one line at a time. Each workspace's sidebar
+  list keeps its own place, so coming back to one finds it where you left it. Under reduced
+  motion lists stop at their ends and the wheel jumps, as before. Menus and pop-up lists
+  stay put.
+- Input methods compose in a terminal: the text still being composed (Pinyin letters, kana,
+  a Hangul syllable, a dead key's accent) is drawn underlined at the cursor with the clause
+  being converted underlined heavier and the input method's caret, its candidates open under
+  that caret, and the program gets nothing until the text is committed.
 - The interface is set larger, to read at arm's length on a laptop: tab names and other row
-  titles are 14 px, what sits beside them 12 to 13 px, dialog titles 16 px, icons 16 px in rows
+  titles are 14 px, what sits beside them 12 to 13 px, dialog titles 17 px, icons 16 px in rows
   and buttons and 18 px on the pane's header and the sidebar's top and bottom, with 32 px hit
   areas there. Rows grow to match (36 px for one line, 52 for two), the sidebar starts 300 px
   wide, and icons are drawn with a firmer stroke. Text comes in two tones, bright and grey,
   instead of three greys that ran together.
 - Dialogs, sheets and palettes stand off the window as layers, with a firmer edge round them
   and a deeper shadow, so they read over a black terminal too. In the quick switcher, the
-  session picker and the inbox the row the keys are on is lit in the theme's accent with its words in the accent's text
-  color, and rows are 40 px with 16 px marks. In the quick switcher a folder is named once:
+  session picker, the inbox, the workspaces list and the account list the row the keys or
+  the pointer are on is lit in the theme's accent with its words, marks and buttons in the
+  accent's text color, a found word in bold, and rows are 40 px with 16 px marks. In the
+  quick switcher a folder is named once:
   as the heading over its tabs with nothing typed, or as a small tag on a tab found by a
   search. Paths there show only when they tell two tabs of one name apart, and in the picker
   only when the sessions listed worked in more than one folder; both set them in the
   interface font, cut in the middle, and never show the home folder alone. "Current" is a
   small tag, and the counts in a palette's foot are set smaller.
+- The session library has a toolbar: the search with "Search inside" beside it, then the
+  view (Projects, By day, Usage, and the usage view's days) on the left and the agent on the
+  right; its foot is only the count. A project's heading is its name, with its path in the
+  interface font only when two projects share a name. A row starts with its agent's mark only
+  while the list holds more than one agent's sessions, rows are 40 px with 13 px figures, and
+  the selected session's actions are "Open", "Fork" and "Continue in…" as buttons, with
+  "Copy" answer, id and path as one group under them.
+- The usage popover is calmer and larger: each account's block leads with its name, then a
+  6 px bar for each limit with its percentage beside its name and when it resets under it.
+  How old the figures are is said once, at the popover's foot, instead of under every
+  account. Opened from the meter at the sidebar's foot it rises from just above the meter,
+  and the meter's names and figures are 13 px, its figures bright.
+- Dialogs, sheets and palettes dim the window behind them more deeply, so the terminal's text
+  sits back under them in every theme. Menus, popovers and toasts take the same firm edge as
+  dialogs and a deeper shadow.
+- Anything that can't be used yet is the control itself at half strength: a main button that
+  waits ("Restore everything…" with nothing to restore) is the plain button, not a muddy tint
+  of the accent, and menu lines and settings sections that are off fade the same way. The
+  note on a menu line saying why it is off stays readable at full strength.
+- Dialogs and questions have a clear order: a 17 px semibold title in the brightest tone, what
+  they say in 14 px under it, and each field under a quiet 13 px label, with 24 px at the
+  sides, 20 px between fields and 24 px above the buttons, which are never narrower than
+  88 px. The new tab dialog's run choice is 40 px tall with 14 px names, "More agents" shows
+  its count right after its words, the task field's key is in its label's tooltip instead
+  of a "Jump here" beside it, and its switches sit together as one group. A question names
+  keys in its sentence as words, not keycaps. Switches are 36 by 20 px with a 16 px knob, on
+  36 px rows. Empty lists (an empty inbox, a search that found nothing) set their icon in a
+  soft round well over a 16 px title and a 14 px line with room round them, and the empty
+  inbox no longer puts a key in its sentence.
+- A tab's menu is about a dozen lines in four groups instead of two dozen: the rarer ones wait
+  in submenus ("Session", "Notifications", "View", "Move", "Working folder"), every line
+  with a key shows it on the right, in submenus too, and lines are 14 px with 16 px icons in
+  a menu at least 256 px wide. A folder's menu and a selection's move things from "Move" too.
+  A submenu too tall for the room below rises above its menu as far as the window's top,
+  and one taller than the window scrolls.
+- In light themes the chosen row stands out of the sidebar and lists more clearly.
+- Undo's timeline reads at the new size: the picked copy's name is set heavier, times and
+  counts in the list are 13 px, "Copy as Markdown" is a proper button beside the copy's title,
+  and a copy with nothing changed since says so with room round it.
+- Long names and paths in the undo timeline, races, the session picker, the quick switcher,
+  "Pick up where you left off", the library and the card of a tab that isn't running end in an
+  ellipsis instead of being cut off mid-word, and the sidebar's "Elsewhere" chevron is 14 px
+  like every other.
 - A tab's row shows its program's mark only while the sidebar holds more than one program, so a
-  list of claude tabs no longer ends every row in the same glyph.
+  list of claude tabs no longer ends every row in the same glyph. The session picker does the
+  same: a row starts with its agent's mark only while the rows listed ran more than one, and
+  the quick switcher leaves a tab that is only running without a dot.
 - Tab rows say less and lead more: the status slot stays empty for a tab that is just running
   or asleep, so the spinner, the amber waiting ring, the exited cross and the unseen dot stand
   out; folder names are as bright as tab names, with their count as plain quiet figures rather
@@ -36,6 +96,14 @@ The first release. Everything below is new.
   for a tab that is just running, and shows memory only from 1 GB on; from 300 MB the path's
   tooltip says it.
 - Settings' theme cards no longer draw over the "Light theme" and "Terminal" headings under them.
+- All keys draws each shortcut as one quiet chip ("⇧⌘T", and "⌘T → ⇧⌘B" for keys pressed one
+  after another) instead of a box per key, and arrows under the same modifiers share one chip
+  ("⌥⌘ ← → ↑ ↓"). A line's keys stay on one line at its right, so they read down the column,
+  and its words, now in the bright tone, wrap beside them instead. The groups sit further
+  apart, the filter is wider and has no ring round it, since it has the keys the whole time
+  the sheet is open, and the sheet stacks its two columns in a window under 1000 px wide. The
+  workspaces list's keys take two lines on the sheet: go to one, new, rename and account, then
+  reorder and delete. Tooltips and Settings › Keys show keys in the same chips.
 - Settings is a page of the window: its sections down the left where the sidebar is, and the
   settings in one centred column on the pane's island, with nothing of the terminal showing round
   or under them. "Done" sits at the page's top right, "Browse themes" and "Keep" beside the theme
@@ -45,7 +113,7 @@ The first release. Everything below is new.
   while it is open, at the foot of its sections.
 - Settings' rows name their keys in their own grey words instead of keycaps, and a theme card no
   longer opens a tooltip over the cards beside it: its gallery's heading names the card under
-  the pointer, who made it and its license. The accent swatches are larger and sit far enough
+  the pointer, who made it and its license, on one line that never moves the cards. The accent swatches are larger and sit far enough
   apart that the chosen one's ring never touches the next. Theme cards are taller, with
   their names at 14 px.
 - The find bar fits a narrow pane: in a split pane its field gets narrower instead of the bar
@@ -73,13 +141,13 @@ The first release. Everything below is new.
   its limit and the brake offer to continue on another account with both windows under 50%;
   nothing switches by itself. A session opened on an account no workspace or folder points
   to (one added by name, say), from the picker, the library, `why --open`, a fork,
-  "Earlier sessions", a restart's pick-up or a reopened tab, runs on that account and
+  an earlier session, a restart's pick-up or a reopened tab, runs on that account and
   resumes. A kennel from before this forgets a tab's own account when it saves; such a tab
   then stops at launch with where its session is instead of starting empty, and "Resume on
   work" on its card or in its account menu puts it back on that account. Picking the
   default account starts the tab with `CLAUDE_CONFIG_DIR` unset, so claude keeps its login.
 - Reset terminal, in testing: `ctrl+shift+r` (`option+cmd+r` on a Mac, no key on Windows
-  until keys.json gives it one), "Reset terminal" in a running tab's menu, or Edit › "Reset
+  until keys.json gives it one), "View" › "Reset terminal" in a running tab's menu, or Edit › "Reset
   terminal" on a Mac puts back a terminal a program that crashed left stuck: on the other
   screen, with clicks sent to the program, pastes wrapped, no cursor, box corners for
   letters or odd colors. The program keeps running, nothing is sent to it, and the
@@ -178,14 +246,14 @@ The first release. Everything below is new.
 - A sidebar of named tabs, each running the real `claude`, `codex`, your shell or any other
   agent CLI. Every tab comes back after a restart; claude and codex tabs resume their exact
   session.
-- "Open in editor" in the tab menu, the pane header's `</>` button and `alt+shift+d`
+- "Working folder" › "Open in editor" in the tab menu, the pane header's `</>` button and `alt+shift+d`
   (`alt+cmd+e` on a Mac, `ctrl+shift+home` on Windows) open the tab's folder in your editor
   or IDE. On a Mac, editors installed as apps are found even when their command isn't on
   `PATH`. Settings › Editor lists the editors kennel found to pick one, and a path's menu in
   a tab has "Show in Finder" ("Show in File Explorer" on Windows, "Show in folder" on Linux).
 - Split view, in testing: up to four tabs on screen at once, in up to three columns of one
   pane or two stacked. `ctrl+shift+\` (`cmd+\` on a Mac) splits the pane you are in and
-  picks a tab to show beside it, and the tab menu splits, swaps and closes panes. On Linux
+  picks a tab to show beside it, and the tab menu's "View" splits, swaps and closes panes. On Linux
   `alt+shift` and an arrow moves the keys between panes, `alt+shift+w` closes a pane and
   `alt+shift+f` shows one alone; on a Mac `alt+cmd` and an arrow, `alt+cmd+w` and
   `shift+cmd+enter`; on Windows `ctrl+shift` and an arrow, `ctrl+f4` and `ctrl+f11`. A
@@ -211,8 +279,7 @@ The first release. Everything below is new.
   terminal.
 - Workspaces, in testing: named sets of folders, tabs and a split layout, such as "Client
   work" and "Side project". The tabs you had land in one called "Main", and with only Main
-  nothing new shows. "Move to workspace" in a tab's or folder's menu, or "Move to a new
-  workspace…", makes one; from two on, a strip under the sidebar's header names each, with
+  nothing new shows. "Move" › "New workspace…" in a tab's or folder's menu makes one; from two on, a strip under the sidebar's header names each, with
   an amber dot while a tab there waits on you, and a click on one switches. Switching moves
   the keys at once, and the sidebar's list and the panes of the one coming in slide in from
   its side, each terminal at its final size, so no program redraws; with reduced motion it
@@ -238,7 +305,7 @@ The first release. Everything below is new.
 - A workspace can run claude and codex on an account of its own, like a browser profile:
   the person button on its row in the workspace switcher, or `a` there, picks "default",
   another account kennel knows or "Another account…". Its new tabs start there unless
-  their folder sets one, and the switcher, the strip and "Move to workspace" name it.
+  their folder sets one, and the switcher, the strip and the workspaces under "Move" name it.
   Changing a workspace's account, moving a tab or folder to a workspace on another one and
   deleting a workspace ask first, and keep each claude and codex tab with a session on its
   own account. "Account…" in a folder's menu picks a folder's account the same way. A tab
@@ -272,7 +339,7 @@ The first release. Everything below is new.
   terminal is probably still writing it; until claude has written the fork, waking its tab
   forks again instead of starting an empty session. `alt+shift+c` copies a session's id and
   `alt+shift+p` its transcript's path.
-- "Earlier sessions" in a claude tab's menu lists the sessions it ran before each `/clear`,
+- "Session" in a claude tab's menu lists the sessions it ran before each `/clear`,
   newest first, with their titles, when they ended and how many turns they had. Picking one
   resumes it in a new tab, which stays on it until you type in it, after the same look
   through the running programs as any session no tab has; choosing "Fork instead" forks
@@ -311,7 +378,8 @@ The first release. Everything below is new.
   another terminal included, and says when another terminal may still be writing one whose
   transcript doesn't tell.
   Tested on hand-written transcripts, not yet on a screen or with a real claude or codex.
-- The session library (`alt+shift+g`): every Claude and Codex session by project or by day,
+- The session library (`alt+shift+g`; `shift+cmd+l` on a Mac, where `shift+cmd+o`, which task
+  apps often take for the whole system, opens it too): every Claude and Codex session by project or by day,
   with what the selected one did (its first prompt, where it stopped, the files it changed
   and the commands it ran; a block you pasted into a prompt reads as `[pasted text]`, in
   session titles too, and a message Claude Code wrote in the agent's place, such as its
@@ -359,7 +427,7 @@ The first release. Everything below is new.
   Windows plays its default beep and flashes the taskbar button, and Linux plays the sound
   theme's through `canberra-gtk-play` and shows a number in docks and panels that read it.
   Nobody has heard the sound or seen the count on a screen yet.
-- Watch a tab for some text: "Notify me when it prints…" in the tab's menu, or
+- Watch a tab for some text: "Notifications" › "Notify me when it prints…" in the tab's menu, or
   `alt+shift+o` (`alt+cmd+o` on macOS, `ctrl+shift+f3` on Windows). kennel reads the tab's
   new output for it, ignoring case, colors and extra spaces, with `*` for anything on the
   same line, and when it shows up you get one notification (a toast when no notification
@@ -772,16 +840,16 @@ The first release. Everything below is new.
   keeps its count and the actions it has no other place for, like what `tab` flips the search
   to and the library, which are plain buttons with their key in the tooltip, and the quick
   switcher's "Needs you" count keeps `alt+u` in its tooltip. Where a key is still said in
-  place, beside a field ("shift+enter New line", the new tab dialog's "Jump here"), under an
+  place, beside a field ("shift+enter New line"), under an
   empty quick switcher ("New tab") and as the workspaces list's numbers, it is quiet text with
   the key a step brighter. Menus end their lines with their keys, and tooltips and All keys
-  draw them as small caps with no border, one per key (`⇧`, `⌘`, `T`), in the interface's own
+  draw each key as one small chip with no border (`⇧⌘T`), in the interface's own
   type; All keys lists every one, now with the inbox's `s` and `r`, a race's `enter` and `k`,
   and `left` and `right` between images.
 - Fields are 28 px pills on a plane of their own, set off by the same ring of light; a field
   with the keys gets a one-pixel ring in the focus color, with no glow and nothing round it
   moving. The keyboard's ring round buttons and switches hugs them, 2 px with no gap, and
-  round an icon button it hugs the round face. A switch is 28 by 16 px with a 12 px knob that
+  round an icon button it hugs the round face. A switch is 36 by 20 px with a 16 px knob that
   slides when you click and no longer stretches while you press, its track taking the accent
   as it goes, and a checkbox is 16 px, its border firming while the pointer is anywhere on
   its row. Menus and popovers have 8 px corners. A field that won't take what is in it (the
@@ -791,11 +859,11 @@ The first release. Everything below is new.
   of sessions to pick up sit in a recessed well with no drawn border.
 - Icons keep one size for each kind of place: 12 px in the two smaller buttons, icon
   buttons and the filter and find fields, for chevrons and beside small text; 14 px in medium
-  buttons, rows and menus and leading a toast; 16 px in large buttons and leading a header; and 24 px
-  over an empty list, with more room before its title. A menu's submenu arrow is 12 px like
+  buttons, rows and menus and leading a toast; 16 px in large buttons and leading a header; and 32 px
+  in a round well over an empty list, with more room before its title. A menu's submenu arrow is 12 px like
   every chevron.
-- Dialogs, palettes and sheets come in three widths: 448 px for dialogs (384 px for a question
-  with two answers), 640 px for the
+- Dialogs, palettes and sheets come in three widths: 520 px for dialogs (440 px for a question
+  with two answers), 680 px for the
   palettes and the inbox, and 960 px for help, settings, the library, undo's timeline and
   "Who wrote this?". Status rings and the ring on a row you jumped to are a whole number of
   screen pixels thick, so they look the same all the way round at any scale.

@@ -48,6 +48,10 @@ impl Palette {
         self.colors[NamedColor::Background as usize]
     }
 
+    pub fn cursor(&self) -> Hsla {
+        self.colors[NamedColor::Cursor as usize]
+    }
+
     // Programs can override any entry with OSC 4, 10, 11 or 12; those win.
     pub fn resolve(&self, color: Color, overrides: &Colors) -> Hsla {
         match color {

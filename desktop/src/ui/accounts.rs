@@ -13,16 +13,16 @@ use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::text::fit;
 
-use super::controls::{Named, divider, icon, row, sheet_header};
+use super::controls::{Named, divider, icon, lit, on_lit, sheet_header};
 use super::forms::{EnvFor, EnvForm};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_footer_with};
 use super::style::px;
-use super::style::{H_LIST_ROW, ICON_SM, INSET_X, S2, S4, S6, S8, Type, TypeExt};
+use super::style::{H_PALETTE_ROW, ICON, INSET_X, R_SM, S2, S4, S6, S8, Type, TypeExt};
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::app::{AccountChange, Confirm, Keep, KeepIn, Kennel, Pick, Shift};
 
-const ROW: f32 = H_LIST_ROW;
+const ROW: f32 = H_PALETTE_ROW;
 
 // The account list: kennel's own, every other account kennel knows, the
 // one in use marked, then "Add account…" and "Another account…" last.
@@ -33,6 +33,7 @@ pub struct AccountList {
     // A row by its place, rows.len() for "Add account…", or one more for
     // "Another account…".
     pub selected: usize,
+    scroll: ScrollHandle,
 }
 
 impl AccountList {
@@ -51,6 +52,7 @@ impl AccountList {
             rows,
             current,
             selected,
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -801,18 +803,24 @@ impl Workspace {
             .min_h_0()
             .child(sheet_header(crate::assets::USER, title, &t).pr(px(ROW_X)))
             .child(
-                div().flex_none().child(divider(false, &t)).child(
-                    div()
-                        .id("accounts-list")
-                        .list_box("Accounts")
-                        .flex()
-                        .flex_col()
-                        .gap(px(S2))
-                        .p(px(LIST_PAD))
-                        .max_h(px(ROW * 10.))
-                        .overflow_y_scroll()
-                        .children(rows),
-                ),
+                div()
+                    .flex_none()
+                    .child(divider(false, &t))
+                    .child(super::scroll::elastic(
+                        "accounts-band",
+                        &list.scroll,
+                        div()
+                            .id("accounts-list")
+                            .track_scroll(&list.scroll)
+                            .list_box("Accounts")
+                            .flex()
+                            .flex_col()
+                            .gap(px(S2))
+                            .p(px(LIST_PAD))
+                            .max_h(px(ROW * 10.))
+                            .overflow_y_scroll()
+                            .children(rows),
+                    )),
             )
             .child(palette_footer_with(
                 div()
@@ -841,27 +849,40 @@ impl Workspace {
             true => format!("{}, in use", line.name),
             false => line.name.clone(),
         };
+        let on = |rest: Hsla| on_lit(selected, rest, t);
         let detail = div()
             .min_w_0()
             .truncate()
-            .text_color(t.text_muted)
+            .text_color(on(t.text_muted))
             .map(|el| match line.path {
                 true => el.typ(Type::Mono),
                 false => el.typ(Type::Small),
             })
             .child(line.detail);
-        row(("account-row", i), selected, ROW, t)
+        // Lit in the accent where the keys or the pointer are, as the quick
+        // switcher's and the workspaces' rows are.
+        div()
+            .id(("account-row", i))
+            .option(selected)
             .aria_label(said)
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
             .w_full()
+            .h(px(ROW))
             .gap(px(MARK_GAP))
             .px(px(INSET_X))
+            .rounded(px(R_SM))
+            .typ(Type::Small)
+            .when(selected, |el| lit(el, t))
             .child(
                 div()
                     .flex()
                     .flex_none()
                     .justify_center()
                     .w(px(MARK))
-                    .child(icon(line.mark, ICON_SM, t.text_muted)),
+                    .child(icon(line.mark, ICON, on(t.text_muted))),
             )
             .child(
                 div()
@@ -876,7 +897,7 @@ impl Workspace {
                             .max_w(relative(0.6))
                             .truncate()
                             .typ(Type::Body)
-                            .text_color(t.text_primary)
+                            .text_color(on(t.text_primary))
                             .child(line.name),
                     )
                     .child(detail),
@@ -888,9 +909,17 @@ impl Workspace {
                     .justify_center()
                     .w(px(MARK))
                     .when(line.current, |el| {
-                        el.child(icon("icons/check.svg", ICON_SM, t.accent_text))
+                        el.child(icon("icons/check.svg", ICON, on(t.accent_text)))
                     }),
             )
+            .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                if let Some(Overlay::Accounts(list)) = &mut this.overlay
+                    && list.selected != i
+                {
+                    list.selected = i;
+                    cx.notify();
+                }
+            }))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(Overlay::Accounts(mut list)) = this.overlay.take() {
                     list.selected = i;

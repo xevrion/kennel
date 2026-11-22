@@ -279,14 +279,7 @@ impl Workspace {
                     .text_color(t.text_muted)
                     .child(program)
                     .child(dot())
-                    .child(
-                        div()
-                            .min_w_0()
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .typ(Type::Mono)
-                            .child(shown),
-                    )
+                    .child(div().min_w_0().truncate().typ(Type::Mono).child(shown))
                     .child(dot())
                     .child(div().flex_none().text_color(state.1).child(state.0))
                     .when(shortened, |el| {

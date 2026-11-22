@@ -15,7 +15,9 @@ use super::controls::{icon, key_text, popover_surface};
 use super::forms::EnvFor;
 use super::prompts::SENDS;
 use super::style::px;
-use super::style::{H_MENU_LINE, ICON, ICON_SM, R_XS, S4, S8, Type, TypeExt, hairline};
+use super::style::{
+    DISABLED, H_MENU_LINE, ICON, ICON_SM, R_XS, S4, S8, S10, Type, TypeExt, hairline,
+};
 use super::tab_row::Renaming;
 use super::theme::{self, Tokens};
 use super::toasts::{Act, Note};
@@ -44,7 +46,8 @@ enum Item {
     // Into the folder at this place in the folder list.
     MoveTo(usize),
     MoveToNew,
-    // "move to", which opens the folders as a submenu.
+    // "Move", which opens as a submenu: for a tab pinning and its steps,
+    // the folders it can go in, and the other workspaces.
     MoveMenu,
     TakeOut,
     // The tab's timeline, to undo what an agent did.
@@ -52,11 +55,12 @@ enum Item {
     // "Continue in...": the session in a new tab of another agent or
     // account (ui/hand_off.rs).
     HandOff,
-    // A claude tab's sessions before each /clear, which opens them as a
-    // submenu; then each by its place in Kennel::earlier, newest first,
+    // "Session", which opens as a submenu: handing the session on, its
+    // resume command, and a claude tab's sessions before each /clear;
+    // then each of those by its place in Kennel::earlier, newest first,
     // the line that turns picking one into forking it and back, and what
     // the submenu says while it reads them or when there are none.
-    EarlierMenu,
+    SessionMenu,
     EarlierAt(usize),
     EarlierFork(bool),
     EarlierReading,
@@ -103,10 +107,11 @@ enum Item {
     BrakeMenu(Option<u8>),
     BrakeAt(u8),
     BrakeOff,
-    // Snoozing the tab (ui/snooze.rs), which opens the choices as a
-    // submenu, saying whether it is snoozed now; then each snooze, by its
-    // place in attention::SNOOZES, until you open it, and none.
-    SnoozeMenu(bool),
+    // "Notifications", which opens as a submenu, saying whether the tab is
+    // snoozed now: watching its output, then snoozing it (ui/snooze.rs),
+    // each snooze by its place in attention::SNOOZES, until you open it,
+    // and none.
+    NotifyMenu(bool),
     SnoozeFor(usize),
     SnoozeOpened,
     SnoozeOff,
@@ -129,16 +134,19 @@ enum Item {
     // the focused pane itself.
     SplitHere(bool),
     ShowBeside(bool),
-    // "Swap with", which opens the other panes as a submenu, by place.
-    SwapMenu,
+    // Swapping with each other pane, by place.
     SwapWith(usize),
     // Shows the pane alone, or with true every pane again.
     Zoom(bool),
     ClosePane,
-    // Workspaces (ui/workspaces.rs): "Move to workspace", which opens the
-    // others as a submenu, then each by its place in the list, and a new
-    // one.
-    SpaceMenu,
+    // "View", which opens as a submenu: the split (ui/panes.rs) and
+    // resetting the terminal.
+    ViewMenu,
+    // "Working folder", which opens as a submenu: the tab's folder on
+    // disk, opened, copied, and its worktrees.
+    DiskMenu,
+    // Workspaces (ui/workspaces.rs), under "Move": each other one by its
+    // place in the list, and a new one.
     SpaceTo(usize),
     SpaceNew,
     // The tab's account (ui/account_menu.rs), which opens as a submenu:
@@ -157,12 +165,11 @@ enum Item {
     FollowPlace(u64),
 }
 
-// Past this many folders to move a tab to, they go in a submenu.
-const INLINE_FOLDERS: usize = 3;
 // The narrowest a menu is drawn, and a submenu, which holds shorter lines
-// (folder names, durations, accounts).
-pub(super) const MENU_WIDTH: f32 = 224.;
-const SUB_WIDTH: f32 = 176.;
+// (folder names, durations, accounts): room for a 14 px label, its key
+// on the right and the space between.
+pub(super) const MENU_WIDTH: f32 = 256.;
+const SUB_WIDTH: f32 = 224.;
 // The widest they grow to fit their lines, which cut off past it: an
 // earlier session's title and age would otherwise run the submenu off the
 // window (see sub_side).
@@ -195,11 +202,11 @@ impl Item {
             Item::MoveTo(i) => format!("Move to {}", fit(folder(i), 24)),
             Item::MoveToNew if sub => "New folder…".into(),
             Item::MoveToNew => "Move to a new folder…".into(),
-            Item::MoveMenu => "Move to".into(),
+            Item::MoveMenu => "Move".into(),
             Item::TakeOut => "Take out of the folder".into(),
             Item::Timeline => "Undo changes…".into(),
             Item::HandOff => "Continue in…".into(),
-            Item::EarlierMenu => "Earlier sessions".into(),
+            Item::SessionMenu => "Session".into(),
             // The session's own title, with when it ended and its turns
             // beside it (earlier_lines).
             Item::EarlierAt(_) => String::new(),
@@ -245,14 +252,13 @@ impl Item {
             Item::BrakeMenu(Some(at)) => format!("Brake at {at}%"),
             Item::BrakeAt(at) => format!("Stop at {at}% of my 5-hour window"),
             Item::BrakeOff => "No brake".into(),
-            Item::SnoozeMenu(false) => "Snooze".into(),
-            Item::SnoozeMenu(true) => "Snoozed".into(),
+            Item::NotifyMenu(_) => "Notifications".into(),
             Item::SnoozeFor(i) => match attention::SNOOZES.get(i).map(|d| d.as_secs() / 60) {
-                Some(60) => "For 1 hour".into(),
-                Some(minutes) => format!("For {minutes} min"),
+                Some(60) => "Snooze for 1 hour".into(),
+                Some(minutes) => format!("Snooze for {minutes} min"),
                 None => String::new(),
             },
-            Item::SnoozeOpened => "Until I open it".into(),
+            Item::SnoozeOpened => "Snooze until I open it".into(),
             Item::SnoozeOff => "Stop snoozing".into(),
             Item::Watch(false) => "Notify me when it prints…".into(),
             Item::Watch(true) => "Change what it watches for…".into(),
@@ -262,18 +268,18 @@ impl Item {
             Item::SplitHere(true) => "Split down…".into(),
             Item::ShowBeside(false) => "Show to the right".into(),
             Item::ShowBeside(true) => "Show below".into(),
-            Item::SwapMenu => "Swap with".into(),
             Item::SwapWith(place) => {
                 let name = (kennel.shown())
                     .and_then(|l| l.shown.get(place).copied())
                     .map(|i| kennel.tabs[i].name())
                     .unwrap_or_default();
-                fit(&name, 24)
+                format!("Swap with {}", fit(&name, 24))
             }
             Item::Zoom(false) => "Show only this pane".into(),
             Item::Zoom(true) => "Show every pane".into(),
             Item::ClosePane => "Close pane".into(),
-            Item::SpaceMenu => "Move to workspace".into(),
+            Item::ViewMenu => "View".into(),
+            Item::DiskMenu => "Working folder".into(),
             // One on another account says which.
             Item::SpaceTo(i) => {
                 let name = kennel.spaces.get(i).map_or("", |s| s.name.as_str());
@@ -326,11 +332,11 @@ impl Item {
             self,
             Item::MoveMenu
                 | Item::BrakeMenu(_)
-                | Item::SnoozeMenu(_)
-                | Item::EarlierMenu
+                | Item::NotifyMenu(_)
+                | Item::SessionMenu
                 | Item::PromptsMenu
-                | Item::SwapMenu
-                | Item::SpaceMenu
+                | Item::ViewMenu
+                | Item::DiskMenu
                 | Item::AccountMenu
         )
     }
@@ -347,7 +353,8 @@ impl Item {
             Item::AddNote | Item::EditNote => "note-tab",
             Item::Timeline => "timeline",
             Item::HandOff => "hand-off",
-            Item::SnoozeMenu(_) => "snooze-tab",
+            // The key snoozes for the first time, then steps on.
+            Item::SnoozeFor(0) => "snooze-tab",
             Item::CopyAnswer => "copy-answer",
             Item::Watch(_) => "watch-tab",
             Item::ResetTerminal => "reset-terminal",
@@ -375,7 +382,7 @@ impl Item {
             Item::TakeOut => assets::FOLDER_OUTPUT,
             Item::Timeline => super::timeline::ICON,
             Item::HandOff => "icons/arrow-right.svg",
-            Item::EarlierMenu | Item::EarlierReading | Item::EarlierNone => assets::HISTORY,
+            Item::SessionMenu | Item::EarlierReading | Item::EarlierNone => assets::HISTORY,
             Item::EarlierAt(_) => "icons/rotate-cw.svg",
             Item::EarlierFork(false) => assets::GIT_BRANCH,
             Item::EarlierFork(true) => "icons/rotate-cw.svg",
@@ -402,9 +409,10 @@ impl Item {
             Item::CopyFilePath => "icons/copy.svg",
             Item::BrakeMenu(_) | Item::BrakeAt(_) => "icons/pause.svg",
             Item::BrakeOff => "icons/play.svg",
-            Item::SnoozeMenu(_) | Item::SnoozeFor(_) | Item::SnoozeOpened => {
-                "icons/alarm-clock.svg"
-            }
+            Item::SnoozeFor(_) | Item::SnoozeOpened => "icons/alarm-clock.svg",
+            Item::NotifyMenu(_) => "icons/bell.svg",
+            Item::ViewMenu => "icons/panel-right.svg",
+            Item::DiskMenu => "icons/folder-open.svg",
             Item::SnoozeOff => "icons/alarm-clock-off.svg",
             Item::Watch(_) => super::watch::EYE,
             Item::Unwatch => super::watch::EYE_OFF,
@@ -413,11 +421,11 @@ impl Item {
             Item::PromptsManage => "icons/settings-2.svg",
             Item::SplitHere(false) | Item::ShowBeside(false) => "icons/panel-right.svg",
             Item::SplitHere(true) | Item::ShowBeside(true) => "icons/panel-bottom.svg",
-            Item::SwapMenu | Item::SwapWith(_) => "icons/replace.svg",
+            Item::SwapWith(_) => "icons/replace.svg",
             Item::Zoom(false) => "icons/maximize.svg",
             Item::Zoom(true) => "icons/minimize.svg",
             Item::ClosePane => "icons/close.svg",
-            Item::SpaceMenu | Item::SpaceTo(_) => super::workspaces::ICON,
+            Item::SpaceTo(_) => super::workspaces::ICON,
             Item::SpaceNew => "icons/plus.svg",
             Item::AccountMenu | Item::AccountPlace(_) => assets::USER,
             Item::AccountOn(_) => "icons/check.svg",
@@ -514,20 +522,12 @@ fn tabs(n: usize) -> String {
 // None is a separator.
 type Entry = Option<(Item, bool)>;
 
-// `there` is whether the tab's folder is there, looked at once as the menu
-// opens (Menu::there), not on every draw: a folder on a network or a disk
-// asleep can take a while to answer.
-fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches, there: bool) -> Vec<Entry> {
+// The top level keeps to what a tab is right clicked for, about a dozen
+// lines in four groups: the tab itself, its agent, what it may do on its
+// own, and where it sits. The rarer lines wait in the submenus.
+fn tab_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     let tab = &kennel.tabs[index];
     let toggle = if tab.awake() { Item::Sleep } else { Item::Wake };
-    // A shell has no session to resume, ever, and an agent only with a
-    // resume command or the id of its session.
-    let agent = tab.spec.agent.as_deref();
-    let session = tab.spec.session.as_deref();
-    let resumes = match agent {
-        Some(name) => kennel.agent(name).is_some_and(|a| a.resumes(session)),
-        None => !tab.spec.is_shell(),
-    };
     let note = match tab.spec.note {
         Some(_) => Item::EditNote,
         None => Item::AddNote,
@@ -539,102 +539,132 @@ fn tab_entries(kennel: &Kennel, index: usize, branches: &Branches, there: bool) 
     ];
     // Waking an agent's tab always resumes, which a CLI with nothing to
     // resume in that folder may refuse; this is the way out.
-    if agent.is_some() && resumes && !tab.awake() {
+    if tab.spec.agent.is_some() && resumes(kennel, tab) && !tab.awake() {
         entries.push(Some((Item::NewSession, true)));
     }
-    // Only claude and codex write the token counts a brake reads, and the
-    // transcript a session is handed on with, once it has a session.
+    entries.extend([None, Some((Item::Timeline, true))]);
+    // An agent of your own may run claude or codex, but kennel can't tell
+    // which session is its.
+    if !tab.spec.is_shell() {
+        entries.push(Some((Item::CopyAnswer, launch::takes_task(&tab.spec))));
+    }
+    if tab.running() {
+        entries.push(Some((Item::PromptsMenu, true)));
+    }
+    if !session_entries(kennel, index, false).is_empty() {
+        entries.push(Some((Item::SessionMenu, true)));
+    }
+    if launch::takes_task(&tab.spec) && super::account_menu::has_menu(kennel, tab) {
+        entries.push(Some((Item::AccountMenu, true)));
+    }
+    entries.push(None);
+    // Only claude and codex write the token counts a brake reads.
     if launch::takes_task(&tab.spec) {
         entries.push(Some((Item::BrakeMenu(tab.spec.brake), true)));
-        entries.push(Some((Item::HandOff, tab.spec.session.is_some())));
-        if super::account_menu::has_menu(kennel, tab) {
-            entries.push(Some((Item::AccountMenu, true)));
-        }
     }
     // Only a running tab has anything to say, or a snooze to end.
     let snoozed = kennel.nudges.snoozed(tab.id, SystemTime::now()).is_some();
     if tab.running() || snoozed {
-        entries.push(Some((Item::SnoozeMenu(snoozed), true)));
+        entries.push(Some((Item::NotifyMenu(snoozed), true)));
     }
-    // And only a running program prints anything to watch for.
+    entries.push(None);
+    if !view_entries(kennel, index).is_empty() {
+        entries.push(Some((Item::ViewMenu, true)));
+    }
+    entries.extend([
+        Some((Item::MoveMenu, true)),
+        Some((Item::DiskMenu, true)),
+        None,
+        Some((Item::Close, true)),
+    ]);
+    tidy(entries)
+}
+
+// Whether the tab has a session to resume: never a shell, and an agent
+// only with a resume command or the id of its session.
+fn resumes(kennel: &Kennel, tab: &Tab) -> bool {
+    match tab.spec.agent.as_deref() {
+        Some(name) => kennel
+            .agent(name)
+            .is_some_and(|a| a.resumes(tab.spec.session.as_deref())),
+        None => !tab.spec.is_shell(),
+    }
+}
+
+// No separator first, last or twice in a row, where a group had nothing.
+fn tidy(entries: Vec<Entry>) -> Vec<Entry> {
+    let mut out: Vec<Entry> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        if entry.is_none() && out.last().is_none_or(|e| e.is_none()) {
+            continue;
+        }
+        out.push(entry);
+    }
+    if out.last().is_some_and(|e| e.is_none()) {
+        out.pop();
+    }
+    out
+}
+
+// The session submenu: going on with it in another agent or account, the
+// command that resumes it elsewhere, then a claude tab's sessions before
+// its /clears. Empty for a tab with none of these, a shell's.
+fn session_entries(kennel: &Kennel, index: usize, fork: bool) -> Vec<Entry> {
+    let tab = &kennel.tabs[index];
+    let mut entries = Vec::new();
+    // Only claude and codex write the transcript a session is handed on
+    // with, once it has a session.
+    if launch::takes_task(&tab.spec) {
+        entries.push(Some((Item::HandOff, tab.spec.session.is_some())));
+    }
+    if resumes(kennel, tab) {
+        entries.push(Some((Item::CopyResume, true)));
+    }
+    // Claude only: codex writes no record of a /clear to walk back.
+    if kennel.has_earlier(index) {
+        entries.push(None);
+        entries.extend(earlier_entries(kennel, index, fork));
+    }
+    tidy(entries)
+}
+
+// The notifications submenu: watching the tab's output for some text,
+// which only a running program prints, then each snooze, and none when
+// the tab has one.
+fn notify_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
+    let tab = &kennel.tabs[index];
+    let mut entries = Vec::new();
     if tab.running() {
         let watched = tab.watching().is_some();
         entries.push(Some((Item::Watch(watched), true)));
         if watched {
             entries.push(Some((Item::Unwatch, true)));
         }
-        // For a tab a program left with the mouse captured, no cursor or
-        // box corners for letters.
-        entries.push(Some((Item::ResetTerminal, true)));
-        entries.push(Some((Item::PromptsMenu, true)));
-    }
-    entries.extend(pane_entries(kennel, index));
-    let pin = if tab.spec.pinned {
-        Item::Unpin
-    } else {
-        Item::Pin
-    };
-    entries.extend([
-        Some((pin, true)),
-        Some((Item::MoveUp, kennel.can_move(index, false))),
-        Some((Item::MoveDown, kennel.can_move(index, true))),
-    ]);
-    // "move to" joins the other moves; folders listed inline make a group
-    // of their own.
-    let moves = move_entries(kennel, index);
-    if moves.len() > INLINE_FOLDERS {
-        entries.push(Some((Item::MoveMenu, true)));
-    } else {
         entries.push(None);
-        entries.extend(moves);
-        entries.push(Some((Item::MoveToNew, true)));
     }
-    if tab.spec.folder.is_some() && !tab.spec.pinned {
-        entries.push(Some((Item::TakeOut, true)));
+    let snoozed = kennel.nudges.snoozed(tab.id, SystemTime::now()).is_some();
+    entries.extend((0..attention::SNOOZES.len()).map(|i| Some((Item::SnoozeFor(i), true))));
+    entries.push(Some((Item::SnoozeOpened, true)));
+    if snoozed {
+        entries.extend([None, Some((Item::SnoozeOff, true))]);
     }
-    entries.push(space_move(kennel));
-    entries.extend([None, Some((Item::Timeline, true))]);
-    // Claude only: codex writes no record of a /clear to walk back.
-    if kennel.has_earlier(index) {
-        entries.push(Some((Item::EarlierMenu, true)));
-    }
-    // An agent of your own may run claude or codex, but kennel can't tell
-    // which session is its.
-    if !tab.spec.is_shell() {
-        entries.push(Some((Item::CopyAnswer, launch::takes_task(&tab.spec))));
-    }
-    entries.extend([
-        Some((Item::OpenInEditor, there)),
-        Some((Item::OpenFolder, there)),
-        Some((Item::CopyPath, true)),
-    ]);
-    if resumes {
-        entries.push(Some((Item::CopyResume, true)));
-    }
-    // Only for a folder in a git checkout that isn't a submodule, and
-    // removing only for one made with `git worktree add`, while nothing runs
-    // in it.
-    let place = branches.of(tab);
-    if place.is_some_and(|p| !p.submodule) {
-        let removing = branches.removing(&tab.spec.cwd);
-        entries.push(Some((Item::NewWorktreeTab, !removing)));
-    }
-    entries.push(None);
-    if let Some(worktree) = place.and_then(|p| p.worktree.as_ref()) {
-        let busy = branches.removing(&worktree.top)
-            || kennel
-                .tabs
-                .iter()
-                .any(|t| t.awake() && t.spec.cwd.starts_with(&worktree.top));
-        entries.push(Some((Item::RemoveWorktree, !busy)));
-    }
-    entries.push(Some((Item::Close, true)));
     entries
 }
 
-// What a tab can do in the split, as a group of its own: its pane's lines
-// while it is on screen, or coming in beside the focused pane while it is
-// not. A split that would break a limit is not offered.
+// The view submenu: what the tab can do in the split, then, for a tab a
+// program left with the mouse captured, no cursor or box corners for
+// letters, putting the terminal back.
+fn view_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
+    let mut entries = pane_entries(kennel, index);
+    if kennel.tabs[index].running() {
+        entries.extend([None, Some((Item::ResetTerminal, true))]);
+    }
+    tidy(entries)
+}
+
+// What a tab can do in the split: its pane's lines while it is on screen,
+// or coming in beside the focused pane while it is not. A split that
+// would break a limit is not offered.
 fn pane_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     let Some(layout) = kennel.shown() else {
         return Vec::new();
@@ -651,8 +681,10 @@ fn pane_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
                 }
             }
             if layout.places() > 1 {
+                out.push(None);
+                out.extend(swap_entries(kennel, index));
                 out.extend([
-                    Some((Item::SwapMenu, true)),
+                    None,
                     Some((Item::Zoom(kennel.zoomed), true)),
                     Some((Item::ClosePane, true)),
                 ]);
@@ -667,10 +699,6 @@ fn pane_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
         }
         None => {}
     }
-    if !out.is_empty() {
-        out.insert(0, None);
-        out.push(None);
-    }
     out
 }
 
@@ -682,6 +710,62 @@ fn swap_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
         .filter(|&p| Some(p) != at)
         .map(|p| Some((Item::SwapWith(p), true)))
         .collect()
+}
+
+// `there` is whether the tab's folder is there, looked at once as the menu
+// opens (Menu::there), not on every draw: a folder on a network or a disk
+// asleep can take a while to answer.
+//
+// The working folder submenu: the tab's folder in your editor and the
+// file manager, its path, and its worktrees. Only for a folder in a git
+// checkout that isn't a submodule a new worktree, and removing only for
+// one made with `git worktree add`, while nothing runs in it.
+fn disk_entries(kennel: &Kennel, index: usize, branches: &Branches, there: bool) -> Vec<Entry> {
+    let tab = &kennel.tabs[index];
+    let mut entries = vec![
+        Some((Item::OpenInEditor, there)),
+        Some((Item::OpenFolder, there)),
+        Some((Item::CopyPath, true)),
+    ];
+    let place = branches.of(tab);
+    if place.is_some_and(|p| !p.submodule) {
+        let removing = branches.removing(&tab.spec.cwd);
+        entries.extend([None, Some((Item::NewWorktreeTab, !removing))]);
+    }
+    if let Some(worktree) = place.and_then(|p| p.worktree.as_ref()) {
+        let busy = branches.removing(&worktree.top)
+            || kennel
+                .tabs
+                .iter()
+                .any(|t| t.awake() && t.spec.cwd.starts_with(&worktree.top));
+        entries.push(Some((Item::RemoveWorktree, !busy)));
+    }
+    entries
+}
+
+// The move submenu: pinning the tab and stepping it up or down, then the
+// folders it can go in, and the other workspaces.
+fn tab_moves(kennel: &Kennel, index: usize) -> Vec<Entry> {
+    let tab = &kennel.tabs[index];
+    let pin = if tab.spec.pinned {
+        Item::Unpin
+    } else {
+        Item::Pin
+    };
+    let mut entries = vec![
+        Some((pin, true)),
+        Some((Item::MoveUp, kennel.can_move(index, false))),
+        Some((Item::MoveDown, kennel.can_move(index, true))),
+        None,
+    ];
+    entries.extend(move_entries(kennel, index));
+    entries.push(Some((Item::MoveToNew, true)));
+    if tab.spec.folder.is_some() && !tab.spec.pinned {
+        entries.push(Some((Item::TakeOut, true)));
+    }
+    entries.push(None);
+    entries.extend(space_entries(kennel));
+    entries
 }
 
 // The folders a tab can move into: every one but its own, in the
@@ -709,22 +793,13 @@ pub(super) fn in_order(kennel: &Kennel) -> impl Iterator<Item = usize> {
         .filter(here)
 }
 
-// Moving to another workspace: a submenu of the others while there are
-// any, else straight to a new one.
-fn space_move(kennel: &Kennel) -> Entry {
-    match kennel.spaces.len() {
-        1 => Some((Item::SpaceNew, true)),
-        _ => Some((Item::SpaceMenu, true)),
-    }
-}
-
 // The other workspaces, in the switcher's order, then a new one.
 fn space_entries(kennel: &Kennel) -> Vec<Entry> {
     let mut entries: Vec<Entry> = (0..kennel.spaces.len())
         .filter(|&s| s != kennel.space)
         .map(|s| Some((Item::SpaceTo(s), true)))
         .collect();
-    entries.extend([None, Some((Item::SpaceNew, true))]);
+    entries.push(Some((Item::SpaceNew, true)));
     entries
 }
 
@@ -759,18 +834,6 @@ fn earlier_entries(kennel: &Kennel, index: usize, fork: bool) -> Vec<Entry> {
     }
 }
 
-// Each snooze, then none when the tab has one.
-fn snooze_entries(snoozed: bool) -> Vec<Entry> {
-    let mut entries: Vec<Entry> = (0..attention::SNOOZES.len())
-        .map(|i| Some((Item::SnoozeFor(i), true)))
-        .collect();
-    entries.push(Some((Item::SnoozeOpened, true)));
-    if snoozed {
-        entries.extend([None, Some((Item::SnoozeOff, true))]);
-    }
-    entries
-}
-
 // Each saved prompt, or that there are none, then the settings that keep
 // them.
 fn prompt_entries(prompts: &[SavedPrompt]) -> Vec<Entry> {
@@ -796,36 +859,38 @@ fn picked_entries(kennel: &Kennel, ids: &[u64]) -> Vec<Entry> {
     if running < tabs.len() {
         entries.push(Some((Item::WakeTabs(tabs.len() - running), true)));
     }
-    let moves = picked_moves(kennel, ids);
-    if moves.len() > INLINE_FOLDERS {
-        entries.extend([None, Some((Item::MoveMenu, true))]);
-    } else {
-        entries.push(None);
-        entries.extend(moves);
-        entries.push(Some((Item::MoveToNew, true)));
-    }
-    if tabs
-        .iter()
-        .any(|t| t.spec.folder.is_some() && !t.spec.pinned)
-    {
-        entries.push(Some((Item::TakeOut, true)));
-    }
-    entries.push(space_move(kennel));
-    entries.extend([None, Some((Item::CloseTabs(tabs.len()), true))]);
+    entries.extend([
+        None,
+        Some((Item::MoveMenu, true)),
+        None,
+        Some((Item::CloseTabs(tabs.len()), true)),
+    ]);
     entries
 }
 
-// Every folder but one that holds all of them already.
+// Their move submenu: every folder but one that holds all of them
+// already, then the other workspaces.
 fn picked_moves(kennel: &Kennel, ids: &[u64]) -> Vec<Entry> {
     let holds_all = |folder: &str| {
         ids.iter()
             .filter_map(|&id| kennel.by_id(id))
             .all(|t| t.spec.folder.as_deref() == Some(folder) && !t.spec.pinned)
     };
-    in_order(kennel)
+    let mut entries: Vec<Entry> = in_order(kennel)
         .filter(|&i| !holds_all(&kennel.folders[i].id))
         .map(|i| Some((Item::MoveTo(i), true)))
-        .collect()
+        .collect();
+    entries.push(Some((Item::MoveToNew, true)));
+    if ids
+        .iter()
+        .filter_map(|&id| kennel.by_id(id))
+        .any(|t| t.spec.folder.is_some() && !t.spec.pinned)
+    {
+        entries.push(Some((Item::TakeOut, true)));
+    }
+    entries.push(None);
+    entries.extend(space_entries(kennel));
+    entries
 }
 
 fn folder_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
@@ -844,30 +909,37 @@ fn folder_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
         entries.push(None);
     }
     entries.extend([
-        Some((Item::Rename, true)),
         Some((Item::NewTabHere, true)),
+        Some((Item::Rename, true)),
+        Some((fold, true)),
+        None,
         Some((Item::Account, true)),
         Some((Item::Environment, true)),
-        Some((fold, true)),
-        Some((
-            Item::FolderUp,
-            kennel.folder_step(&folder.id, false).is_some(),
-        )),
-        Some((
-            Item::FolderDown,
-            kennel.folder_step(&folder.id, true).is_some(),
-        )),
+        None,
+        Some((Item::MoveMenu, true)),
     ]);
-    if kennel.folder_out(&folder.id).is_some() {
-        entries.push(Some((Item::TakeOut, true)));
-    }
-    entries.push(space_move(kennel));
     let has_tabs = kennel.in_folder(&folder.id).next().is_some();
     entries.extend([None, Some((Item::SaveSet, has_tabs))]);
     if sets::find(&kennel.sets, &folder.name).is_some() {
         entries.push(Some((Item::DeleteSet, true)));
     }
     entries.extend([None, Some((Item::DeleteFolder, true))]);
+    entries
+}
+
+// A folder's move submenu: up and down among its neighbours, out of the
+// folder it sits in, then the other workspaces.
+fn folder_moves(kennel: &Kennel, index: usize) -> Vec<Entry> {
+    let id = &kennel.folders[index].id;
+    let mut entries = vec![
+        Some((Item::FolderUp, kennel.folder_step(id, false).is_some())),
+        Some((Item::FolderDown, kennel.folder_step(id, true).is_some())),
+    ];
+    if kennel.folder_out(id).is_some() {
+        entries.push(Some((Item::TakeOut, true)));
+    }
+    entries.push(None);
+    entries.extend(space_entries(kennel));
     entries
 }
 
@@ -916,7 +988,7 @@ pub struct Menu {
     sub_bounds: SubBounds,
     crossing: Option<usize>,
     _rest: Task<()>,
-    // "Fork instead" was picked in "Earlier sessions": its sessions fork.
+    // "Fork instead" was picked under "Session": its earlier sessions fork.
     earlier_fork: bool,
     // Reading the tab's earlier sessions, from when the menu opened
     // (Workspace::read_earlier).
@@ -976,12 +1048,12 @@ impl Menu {
     pub fn account(tab: u64, position: Point<Pixels>, kennel: &Kennel) -> Menu {
         let mut menu = Menu::new(tab, position);
         let entries = (kennel.index_of(tab))
-            .map(|i| tab_entries(kennel, i, &Branches::default(), menu.there(kennel, i)))
+            .map(|i| tab_entries(kennel, i))
             .unwrap_or_default();
         menu.selected = entries
             .iter()
             .position(|e| e.is_some_and(|(item, _)| item == Item::AccountMenu));
-        menu.open_sub(Item::AccountMenu, kennel);
+        menu.open_sub(Item::AccountMenu, kennel, &Branches::default());
         menu
     }
 
@@ -1071,16 +1143,16 @@ impl Menu {
 
     // "move to" opens its folders, and the brake its choices, with the
     // first one highlighted.
-    fn open_sub(&mut self, of: Item, kennel: &Kennel) {
+    fn open_sub(&mut self, of: Item, kennel: &Kennel, branches: &Branches) {
         self.sub_open = true;
         self.sub_of = of;
-        let entries = self.sub_entries(kennel);
+        let entries = self.sub_entries(kennel, branches);
         self.sub_selected = next_usable(&entries, None, 1);
     }
 
     // Right on "move to" or the brake opens it, like enter.
     pub fn open_sub_on_key(&mut self, kennel: &Kennel, branches: &Branches) -> bool {
-        let entries = self.entries(kennel, branches);
+        let entries = self.entries(kennel);
         let on = self
             .selected
             .and_then(|i| entries.get(i).copied().flatten())
@@ -1090,15 +1162,13 @@ impl Menu {
             return false;
         };
         self.stop_crossing();
-        self.open_sub(item, kennel);
+        self.open_sub(item, kennel, branches);
         true
     }
 
-    fn entries(&self, kennel: &Kennel, branches: &Branches) -> Vec<Entry> {
+    fn entries(&self, kennel: &Kennel) -> Vec<Entry> {
         match &self.target {
-            Target::Tab(id) => kennel
-                .index_of(*id)
-                .map(|index| tab_entries(kennel, index, branches, self.there(kennel, index))),
+            Target::Tab(id) => kennel.index_of(*id).map(|index| tab_entries(kennel, index)),
             Target::Tabs(ids) => Some(picked_entries(kennel, ids)),
             Target::Folder(id) => kennel
                 .folder_index(id)
@@ -1109,51 +1179,38 @@ impl Menu {
         .unwrap_or_default()
     }
 
-    // The folders under "move to", then a new one; or the brake's choices.
-    fn sub_entries(&self, kennel: &Kennel) -> Vec<Entry> {
+    // The lines of the submenu that is open, or would open from `sub_of`.
+    fn sub_entries(&self, kennel: &Kennel, branches: &Branches) -> Vec<Entry> {
         if let Item::BrakeMenu(now) = self.sub_of {
             return brake_entries(now);
-        }
-        if let Item::SnoozeMenu(snoozed) = self.sub_of {
-            return snooze_entries(snoozed);
-        }
-        if self.sub_of == Item::EarlierMenu {
-            return match &self.target {
-                Target::Tab(id) => kennel
-                    .index_of(*id)
-                    .map(|index| earlier_entries(kennel, index, self.earlier_fork))
-                    .unwrap_or_default(),
-                _ => Vec::new(),
-            };
-        }
-        if self.sub_of == Item::SpaceMenu {
-            return space_entries(kennel);
-        }
-        if let (Item::AccountMenu, Target::Tab(id)) = (self.sub_of, &self.target) {
-            return match kennel.index_of(*id) {
-                Some(index) => account_entries(kennel, index),
-                None => Vec::new(),
-            };
         }
         if self.sub_of == Item::PromptsMenu {
             return prompt_entries(&self.prompts);
         }
-        if let (Item::SwapMenu, Target::Tab(id)) = (self.sub_of, &self.target) {
-            return match kennel.index_of(*id) {
-                Some(index) => swap_entries(kennel, index),
-                None => Vec::new(),
-            };
+        match &self.target {
+            Target::Tab(id) => {
+                let Some(index) = kennel.index_of(*id) else {
+                    return Vec::new();
+                };
+                match self.sub_of {
+                    Item::SessionMenu => session_entries(kennel, index, self.earlier_fork),
+                    Item::AccountMenu => account_entries(kennel, index),
+                    Item::NotifyMenu(_) => notify_entries(kennel, index),
+                    Item::ViewMenu => view_entries(kennel, index),
+                    Item::DiskMenu => {
+                        disk_entries(kennel, index, branches, self.there(kennel, index))
+                    }
+                    Item::MoveMenu => tab_moves(kennel, index),
+                    _ => Vec::new(),
+                }
+            }
+            Target::Tabs(ids) if self.sub_of == Item::MoveMenu => picked_moves(kennel, ids),
+            Target::Folder(id) if self.sub_of == Item::MoveMenu => kennel
+                .folder_index(id)
+                .map(|index| folder_moves(kennel, index))
+                .unwrap_or_default(),
+            _ => Vec::new(),
         }
-        let mut entries = match &self.target {
-            Target::Tab(id) => match kennel.index_of(*id) {
-                Some(index) => move_entries(kennel, index),
-                None => return Vec::new(),
-            },
-            Target::Tabs(ids) => picked_moves(kennel, ids),
-            Target::Folder(_) | Target::File(..) | Target::Prompts(_) => return Vec::new(),
-        };
-        entries.extend([None, Some((Item::MoveToNew, true))]);
-        entries
     }
 
     // Skips separators and disabled items, wrapping at the ends. In an open
@@ -1161,10 +1218,10 @@ impl Menu {
     pub fn step(&mut self, step: isize, kennel: &Kennel, branches: &Branches) {
         self.stop_crossing();
         if self.sub_open {
-            let entries = self.sub_entries(kennel);
+            let entries = self.sub_entries(kennel, branches);
             self.sub_selected = next_usable(&entries, self.sub_selected, step);
         } else {
-            let entries = self.entries(kennel, branches);
+            let entries = self.entries(kennel);
             self.selected = next_usable(&entries, self.selected, step).or(self.selected);
         }
     }
@@ -1175,9 +1232,9 @@ impl Menu {
     pub fn jump(&mut self, letter: char, kennel: &Kennel, branches: &Branches) -> bool {
         let sub = self.sub_open;
         let (entries, at) = if sub {
-            (self.sub_entries(kennel), self.sub_selected)
+            (self.sub_entries(kennel, branches), self.sub_selected)
         } else {
-            (self.entries(kennel, branches), self.selected)
+            (self.entries(kennel), self.selected)
         };
         let starts = |i: usize| match entries[i] {
             Some((item, true)) => self
@@ -1270,8 +1327,10 @@ struct MenuLook {
     // and is never wider than `sub_max` px, the room on the side it opens.
     flip: bool,
     sub_max: f32,
-    // The lowest the submenu's bottom may reach, from the menu's top.
+    // The lowest the submenu's bottom may reach, from the menu's top, and
+    // how far above the menu's top its top may rise.
     sub_bottom: f32,
+    sub_ceiling: f32,
 }
 
 // Which side the submenu opens on, and how wide it may be there. The menu
@@ -1337,9 +1396,12 @@ fn menu_top(y: f32, by_bottom: bool, height: f32, window: f32, clear: (f32, f32)
 }
 
 // Where the submenu's top sits from the menu's top: level with its line,
-// moved up when it would run past `bottom`, never above the menu's top.
-fn sub_top(level: f32, height: f32, bottom: f32) -> f32 {
-    level.min(bottom - height).max(0.)
+// moved up when it would run past `bottom`, even above the menu's top, but
+// never more than `ceiling` px above it, where the window's top margin is.
+// One taller than all of that is drawn `bottom + ceiling` px tall and
+// scrolls.
+fn sub_top(level: f32, height: f32, bottom: f32, ceiling: f32) -> f32 {
+    level.min(bottom - height).max(-ceiling)
 }
 
 #[derive(Clone)]
@@ -1471,11 +1533,11 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         let item = if menu.sub_open {
-            let entries = menu.sub_entries(&self.kennel);
+            let entries = menu.sub_entries(&self.kennel, &self.branches);
             menu.sub_selected
                 .and_then(|i| entries.get(i).copied().flatten())
         } else {
-            let entries = menu.entries(&self.kennel, &self.branches);
+            let entries = menu.entries(&self.kennel);
             menu.selected
                 .and_then(|i| entries.get(i).copied().flatten())
         }
@@ -1484,7 +1546,7 @@ impl Workspace {
         // stays.
         if let Some((of, _)) = item.filter(|(item, _)| item.opens_sub()) {
             menu.stop_crossing();
-            menu.open_sub(of, &self.kennel);
+            menu.open_sub(of, &self.kennel, &self.branches);
             self.overlay = Some(Overlay::Menu(menu));
             cx.notify();
             return;
@@ -1544,18 +1606,18 @@ impl Workspace {
                 // keys find the first session now.
                 if let Some(Overlay::Menu(menu)) = &mut this.overlay
                     && menu.sub_open
-                    && menu.sub_of == Item::EarlierMenu
+                    && menu.sub_of == Item::SessionMenu
                     && menu.sub_selected.is_none()
                 {
-                    menu.open_sub(Item::EarlierMenu, &this.kennel);
+                    menu.open_sub(Item::SessionMenu, &this.kennel, &this.branches);
                 }
                 cx.notify();
             });
         });
     }
 
-    // The demo step `earlier`: the active tab's menu with "Earlier
-    // sessions" open, for screenshots.
+    // The demo step `earlier`: the active tab's menu with "Session" open,
+    // for screenshots.
     #[cfg(debug_assertions)]
     pub(super) fn demo_earlier(
         &mut self,
@@ -1569,7 +1631,7 @@ impl Workspace {
             .index_of(id)
             .is_some_and(|i| self.kennel.has_earlier(i))
         {
-            menu.open_sub(Item::EarlierMenu, &self.kennel);
+            menu.open_sub(Item::SessionMenu, &self.kennel, &self.branches);
         }
         self.open_overlay(Overlay::Menu(menu), window, cx);
     }
@@ -1585,7 +1647,7 @@ impl Workspace {
     ) {
         let mut menu = Menu::new(id, point(px(180.), px(120.)));
         menu.prompts = self.prefs.prompts.clone();
-        menu.open_sub(Item::PromptsMenu, &self.kennel);
+        menu.open_sub(Item::PromptsMenu, &self.kennel, &self.branches);
         self.open_overlay(Overlay::Menu(menu), window, cx);
     }
 
@@ -1973,7 +2035,7 @@ impl Workspace {
         let Some(Overlay::Menu(menu)) = &self.overlay else {
             return Empty.into_any_element();
         };
-        let entries = menu.entries(&self.kennel, &self.branches);
+        let entries = menu.entries(&self.kennel);
         // A selection's menu is what the keys act on too.
         let keys = match &menu.target {
             Target::Tab(id) => {
@@ -1991,9 +2053,9 @@ impl Workspace {
                 let at = entries
                     .iter()
                     .position(|e| e.is_some_and(|(item, _)| item == menu.sub_of))?;
-                let sub = menu.sub_entries(&self.kennel);
-                let mut sub_lines = lines(&sub, menu.sub_selected, true, false, &self.kennel);
-                if let (Item::EarlierMenu, Target::Tab(id)) = (menu.sub_of, &menu.target)
+                let sub = menu.sub_entries(&self.kennel, &self.branches);
+                let mut sub_lines = lines(&sub, menu.sub_selected, true, keys, &self.kennel);
+                if let (Item::SessionMenu, Target::Tab(id)) = (menu.sub_of, &menu.target)
                     && let Some(list) = self
                         .kennel
                         .index_of(*id)
@@ -2026,6 +2088,7 @@ impl Workspace {
             (f32::from(clear.top), f32::from(clear.bottom)),
         );
         let sub_bottom = window_height - f32::from(clear.bottom) - top;
+        let sub_ceiling = (top - f32::from(clear.top)).max(0.);
         let (position, anchor) = (menu.position, menu.anchor);
         let sub = sub.map(|(at, lines)| SubLook { at, lines });
         let look = MenuLook {
@@ -2036,6 +2099,7 @@ impl Workspace {
             flip,
             sub_max,
             sub_bottom,
+            sub_ceiling,
         };
         let menu = draw_menu(&look, &t, cx, sub_bounds)
             .id("menu")
@@ -2131,7 +2195,12 @@ fn draw_menu(
         // Lined up so its first folder sits level with "move to", unless
         // that would run it off the window's bottom.
         let height = surface_height(&sub.lines);
-        let top = sub_top(lines_height(&look.lines[..sub.at]), height, look.sub_bottom);
+        let top = sub_top(
+            lines_height(&look.lines[..sub.at]),
+            height,
+            look.sub_bottom,
+            look.sub_ceiling,
+        );
         let rows: Vec<AnyElement> = sub
             .lines
             .iter()
@@ -2146,6 +2215,8 @@ fn draw_menu(
             .when_some(name, |el, name| el.aria_label(name))
             .min_w(px(SUB_WIDTH.min(look.sub_max)))
             .max_w(px(look.sub_max))
+            .max_h(px(look.sub_bottom + look.sub_ceiling))
+            .overflow_y_scroll()
             .children(rows);
         let overlap = px(-S4);
         let place = div().absolute().top(px(top));
@@ -2198,11 +2269,17 @@ fn draw_line(
     };
     let (text, mark, quiet) = match (line.enabled, item.danger(), lit) {
         (false, ..) if item.says_where() => (t.text_secondary, t.text_secondary, t.text_muted),
-        (false, ..) => (t.text_disabled, t.text_disabled, t.text_disabled),
+        // A line that can't be used is the line itself at half strength
+        // (`dim` below), never a grey of its own.
+        (false, ..) => (t.text_primary, t.text_muted, t.text_muted),
         (true, _, true) => (on_fill, on_fill, on_fill),
         (true, true, false) => (t.danger_text, t.danger_text, t.text_muted),
-        (true, false, false) => (t.text_primary, t.text_muted, t.text_muted),
+        (true, false, false) => (t.text_primary, t.text_secondary, t.text_muted),
     };
+    // Everything on a line that can't be used fades but the note saying
+    // why, which stays muted at full strength so it is the line's one
+    // readable reason, not its faintest word.
+    let dim = !line.enabled && !item.says_where();
     let keys = line.keys.as_str();
     let id = if sub { "sub-item" } else { "menu-item" };
     // Read as a line of its menu; the lit one as focused while the keys
@@ -2217,20 +2294,21 @@ fn draw_line(
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(S8))
+        .gap(px(S10))
         .h(px(H_MENU_LINE))
-        .px(px(S8))
+        .px(px(S10))
         .rounded(px(R_XS))
-        .typ(Type::Small)
+        .typ(Type::Body)
         .text_color(text)
         .when(lit, |el| el.bg(fill))
-        .child(icon(item.icon(), ICON, mark))
+        .child(icon(item.icon(), ICON, mark).when(dim, |el| el.opacity(DISABLED)))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
                 .pr(px(S8))
+                .when(dim, |el| el.opacity(DISABLED))
                 .child(line.label.clone()),
         )
         .when(!line.detail.is_empty(), |el| {
@@ -2239,6 +2317,7 @@ fn draw_line(
                     .flex_none()
                     .typ(Type::Small)
                     .text_color(quiet)
+                    .when(dim, |el| el.opacity(DISABLED))
                     .child(line.detail.clone()),
             )
         })
@@ -2247,15 +2326,18 @@ fn draw_line(
                 div()
                     .flex_none()
                     .typ(Type::Small)
-                    .text_color(t.text_disabled)
+                    .text_color(t.text_muted)
                     .child(line.why_off),
             )
         })
         .when(!keys.is_empty() && line.why_off.is_empty(), |el| {
-            el.child(key_text(keys, quiet))
+            el.child(key_text(keys, quiet).when(dim, |el| el.opacity(DISABLED)))
         })
         .when(item.opens_sub(), |el| {
-            el.child(icon("icons/chevron-right.svg", ICON_SM, quiet))
+            el.child(
+                icon("icons/chevron-right.svg", ICON_SM, quiet)
+                    .when(dim, |el| el.opacity(DISABLED)),
+            )
         });
     if !line.enabled {
         return el.into_any_element();
@@ -2496,19 +2578,42 @@ mod tests {
         // moves up only as far as the window's bottom makes it.
         let top = menu_top(700., false, 200., 800., clear);
         let bottom = 800. - clear.1 - top;
-        assert_eq!(sub_top(40., 100., bottom), 40.);
-        assert_eq!(sub_top(150., 100., bottom), 100.);
+        assert_eq!(sub_top(40., 100., bottom, top - clear.0), 40.);
+        assert_eq!(sub_top(150., 100., bottom, top - clear.0), 100.);
         assert_eq!(top + 100. + 100., 800. - clear.1);
         // Measured from the point it was asked for instead, as it was, the
         // submenu would have been pushed to the menu's very top.
-        assert_eq!(sub_top(40., 100., 800. - clear.1 - 700.), 0.);
+        assert_eq!(sub_top(40., 100., 800. - clear.1 - 700., 0.), 0.);
     }
 
     #[test]
     fn a_submenu_near_the_bottom_moves_up_to_fit() {
-        assert_eq!(sub_top(100., 200., 500.), 100.);
-        assert_eq!(sub_top(100., 200., 250.), 50.);
-        assert_eq!(sub_top(100., 400., 250.), 0.);
+        assert_eq!(sub_top(100., 200., 500., 0.), 100.);
+        assert_eq!(sub_top(100., 200., 250., 0.), 50.);
+        assert_eq!(sub_top(100., 400., 250., 0.), 0.);
+    }
+
+    #[test]
+    fn a_tall_submenu_rises_above_the_menu_to_the_windows_top() {
+        // A 949 px window, kept 8 px clear of each edge, and a menu whose
+        // top was put at 590 by a right-click low down.
+        let (window, clear, top) = (949., 8., 590.);
+        let bottom = window - clear - top;
+        let ceiling = top - clear;
+        // A 650 px Move submenu opened from a line 40 px down rises above
+        // the menu's top until its bottom sits at the window's bottom.
+        let sub = sub_top(40., 650., bottom, ceiling);
+        assert!(sub < 0.);
+        assert_eq!(top + sub + 650., window - clear);
+        assert!(top + sub >= clear);
+        // One taller than the window stops at the window's top and is
+        // drawn bottom + ceiling tall, which fits, and scrolls.
+        let sub = sub_top(40., 2000., bottom, ceiling);
+        assert_eq!(top + sub, clear);
+        assert_eq!(top + sub + bottom + ceiling, window - clear);
+        // A menu at the window's top margin has no room above it, so the
+        // submenu keeps to the menu's top as before.
+        assert_eq!(sub_top(40., 650., 300., 0.), 0.);
     }
 
     #[test]
@@ -2556,24 +2661,96 @@ mod tests {
         let branches = Branches::default();
         let mut menu = Menu::new(id, point(px(0.), px(0.)));
         let label = |menu: &Menu, kennel: &Kennel| {
-            let entries = menu.entries(kennel, &branches);
+            let entries = menu.entries(kennel);
             let (item, _) = entries[menu.selected.unwrap()].unwrap();
             item.label(kennel, false)
         };
         assert!(menu.jump('r', &kennel, &branches));
         assert_eq!(label(&menu, &kennel), "Rename");
-        // "m" goes down the moves; the disabled ones are passed by.
         assert!(menu.jump('m', &kennel, &branches));
-        assert_eq!(label(&menu, &kennel), "Move to a new folder…");
-        assert!(menu.jump('c', &kennel, &branches));
-        assert_eq!(label(&menu, &kennel), "Copy folder path");
+        assert_eq!(label(&menu, &kennel), "Move");
         assert!(menu.jump('c', &kennel, &branches));
         assert_eq!(label(&menu, &kennel), "Close tab");
-        // Round to the first again.
+        // Round to the same one again.
         assert!(menu.jump('C', &kennel, &branches));
-        assert_eq!(label(&menu, &kennel), "Copy folder path");
+        assert_eq!(label(&menu, &kennel), "Close tab");
         assert!(!menu.jump('q', &kennel, &branches));
-        assert_eq!(label(&menu, &kennel), "Copy folder path");
+        assert_eq!(label(&menu, &kennel), "Close tab");
+        // In the open submenu a letter walks its lines; the disabled ones
+        // are passed by.
+        menu.open_sub(Item::MoveMenu, &kennel, &branches);
+        let sub_label = |menu: &Menu, kennel: &Kennel| {
+            let entries = menu.sub_entries(kennel, &branches);
+            let (item, _) = entries[menu.sub_selected.unwrap()].unwrap();
+            item.label(kennel, true)
+        };
+        assert!(menu.jump('n', &kennel, &branches));
+        assert_eq!(sub_label(&menu, &kennel), "New folder…");
+        assert!(menu.jump('n', &kennel, &branches));
+        assert_eq!(sub_label(&menu, &kennel), "New workspace…");
+        // Moving up and down are greyed for the only tab.
+        assert!(!menu.jump('m', &kennel, &branches));
+    }
+
+    // A claude tab with every group: its menu stays about a dozen lines,
+    // and what it leaves out waits in a submenu.
+    #[test]
+    fn a_tabs_menu_keeps_to_a_dozen_lines_and_groups_the_rest() {
+        let missing = "/nonexistent/kennel-state".into();
+        let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let index = kennel.insert(
+            TabSpec {
+                chosen_account: None,
+                name: None,
+                cwd: "/".into(),
+                provider: Provider::Claude,
+                session: Some("0b5c8f9e-1111-4222-8333-444455556666".into()),
+                folder: None,
+                above: None,
+                agent: None,
+                note: None,
+                pinned: false,
+                screen: None,
+                brake: None,
+                forked_from: None,
+                not_run: None,
+                workspace: None,
+                pane: None,
+                account: None,
+            },
+            None,
+        );
+        let id = kennel.tabs[index].id;
+        let entries = tab_entries(&kennel, index);
+        let shown: Vec<Item> = entries.iter().flatten().map(|(item, _)| *item).collect();
+        assert!(shown.len() <= 12, "{shown:?}");
+        // No separator first, last or twice in a row.
+        assert!(entries.first().is_some_and(Option::is_some));
+        assert!(entries.last().is_some_and(Option::is_some));
+        assert!(entries.windows(2).all(|w| w[0].is_some() || w[1].is_some()));
+        let branches = Branches::default();
+        let mut menu = Menu::new(id, point(px(0.), px(0.)));
+        let mut under = |of: Item| {
+            menu.sub_of = of;
+            (menu.sub_entries(&kennel, &branches).into_iter().flatten())
+                .map(|(item, _)| item)
+                .collect::<Vec<Item>>()
+        };
+        assert!(under(Item::SessionMenu).contains(&Item::HandOff));
+        assert!(under(Item::SessionMenu).contains(&Item::CopyResume));
+        let moves = under(Item::MoveMenu);
+        for item in [Item::Pin, Item::MoveUp, Item::MoveDown, Item::MoveToNew] {
+            assert!(moves.contains(&item), "{item:?} in {moves:?}");
+        }
+        assert!(moves.contains(&Item::SpaceNew));
+        let disk = under(Item::DiskMenu);
+        for item in [Item::OpenInEditor, Item::OpenFolder, Item::CopyPath] {
+            assert!(disk.contains(&item), "{item:?} in {disk:?}");
+        }
+        // Each line that opens a submenu has something in it.
+        for item in shown.into_iter().filter(|i| i.opens_sub()) {
+            assert!(!under(item).is_empty(), "{item:?}");
+        }
     }
 
     #[test]
@@ -2588,7 +2765,7 @@ mod tests {
         let mut menu = Menu::prompts(7, list.clone(), None, point(px(0.), px(0.)));
         // Enter types the first one.
         assert_eq!(menu.selected, Some(0));
-        let entries = menu.entries(&kennel, &Branches::default());
+        let entries = menu.entries(&kennel);
         let mut drawn = lines(&entries, menu.selected, false, false, &kennel);
         super::prompt_lines(&mut drawn, &menu.prompts, true);
         let said: Vec<(String, String, String)> = drawn
@@ -2621,7 +2798,7 @@ mod tests {
         assert_eq!(tab_menu.digit("1"), None);
         // With none saved, it says so and offers the settings.
         let empty = Menu::prompts(7, Vec::new(), None, point(px(0.), px(0.)));
-        let entries = empty.entries(&kennel, &Branches::default());
+        let entries = empty.entries(&kennel);
         assert_eq!(
             entries,
             vec![
@@ -2657,7 +2834,7 @@ mod tests {
             chosen_account: None,
         };
         kennel.insert(shell, None);
-        let entries = tab_entries(&kennel, 0, &Branches::default(), true);
+        let entries = tab_entries(&kennel, 0);
         assert!(!entries.contains(&Some((Item::PromptsMenu, true))));
     }
 
@@ -2742,20 +2919,21 @@ mod tests {
         let id = kennel.tabs[index].id;
         let open_folder = |menu: &Menu| {
             (menu
-                .entries(&kennel, &Branches::default())
+                .sub_entries(&kennel, &Branches::default())
                 .into_iter()
                 .flatten())
             .find(|(item, _)| *item == Item::OpenFolder)
             .map(|(_, on)| on)
         };
-        let menu = Menu::new(id, point(px(0.), px(0.)));
+        let disk = |id: u64| Menu {
+            sub_of: Item::DiskMenu,
+            ..Menu::new(id, point(px(0.), px(0.)))
+        };
+        let menu = disk(id);
         assert_eq!(open_folder(&menu), Some(true));
         std::fs::remove_dir(&cwd).unwrap();
         assert_eq!(open_folder(&menu), Some(true));
-        assert_eq!(
-            open_folder(&Menu::new(id, point(px(0.), px(0.)))),
-            Some(false)
-        );
+        assert_eq!(open_folder(&disk(id)), Some(false));
     }
 
     #[test]
@@ -2789,9 +2967,8 @@ mod tests {
         ] {
             kennel.insert(s, None);
         }
-        let branches = Branches::default();
         let line = |index: usize| {
-            let entries = tab_entries(&kennel, index, &branches, true);
+            let entries = tab_entries(&kennel, index);
             lines(&entries, None, false, false, &kennel)
                 .into_iter()
                 .find(|l| l.item == Some(Item::CopyAnswer))

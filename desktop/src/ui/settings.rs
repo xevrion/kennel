@@ -24,9 +24,9 @@ use super::palettes::{self, PALETTES, Palette};
 use super::pane::window_buttons;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_CTRL_MD, H_LIST_ROW, H_PANE_HEADER, H_SEGMENTED, H_SETTING_ROW, ICON, ICON_LG,
-    ICON_SM, ICON_XS, INSET_X, ISLAND_GAP, R_CARD, R_MD, R_PANE, R_SM, S2, S4, S6, S8, S10, S12,
-    S16, S20, S24, S32, S40, Type, TypeExt, W_POPUP, design,
+    DISABLED, H_BUTTON_MD, H_CTRL_MD, H_LIST_ROW, H_PANE_HEADER, H_SEGMENTED, H_SETTING_ROW, ICON,
+    ICON_LG, ICON_SM, ICON_XS, INSET_X, ISLAND_GAP, R_CARD, R_MD, R_PANE, R_SM, S2, S4, S6, S8,
+    S10, S12, S16, S20, S24, S32, S40, Type, TypeExt, W_POPUP, design,
 };
 use super::swatch::mini_window;
 use super::theme::{self, Elevation, Tokens};
@@ -1673,10 +1673,9 @@ impl Workspace {
             // its weight, like the sidebar's open row: its lifted fill says
             // it, and the label doesn't shift.
             let group = SharedString::from(format!("settings-nav-{}", section as usize));
-            let (text, mark) = match (found, selected) {
-                (false, _) => (t.text_disabled, t.text_disabled),
-                (true, true) => (t.text_primary, t.text_primary),
-                (true, false) => (t.text_secondary, t.text_secondary),
+            let (text, mark) = match selected {
+                true => (t.text_primary, t.text_primary),
+                false => (t.text_secondary, t.text_secondary),
             };
             let lit = t.text_primary;
             row(("settings-nav", section as usize), selected, NAV_ROW, &t)
@@ -1685,6 +1684,7 @@ impl Workspace {
                 .px(px(S10))
                 .typ(Type::Body)
                 .text_color(text)
+                .when(!found, |el| el.opacity(DISABLED))
                 .child(icon(section.icon(), ICON, mark).when(found, |el| {
                     el.group_hover(group.clone(), move |s| s.text_color(lit))
                 }))
@@ -1813,7 +1813,9 @@ impl Workspace {
                 .flex_1()
                 .min_h_0()
                 .w_full()
-                .child(
+                .child(super::scroll::elastic(
+                    "settings-band",
+                    &scroll,
                     div()
                         .id("settings-pane")
                         .track_focus(&gallery)
@@ -1877,7 +1879,7 @@ impl Workspace {
                                 .key_context(block_context(at))
                                 .child(block)
                         })),
-                )
+                ))
                 .vertical_scrollbar(&scroll)
                 .into_any_element()
         };
@@ -3146,7 +3148,9 @@ impl Workspace {
             .unwrap_or_else(|| picked(&self.prefs, dark));
         let mut description = format!(
             "{} · by {} · {} license",
-            shown.name, shown.credit, shown.license
+            shown.name,
+            short_credit(shown.credit),
+            shown.license
         );
         if dark != dark_now {
             if self.prefs.theme == ThemeChoice::System {
@@ -3156,10 +3160,39 @@ impl Workspace {
             }
         }
         // Off the cards, in line with the words on them, with room from the
-        // gallery above it rather than a line.
-        setting_row(entry.label, description, actions, true, t)
+        // gallery above it rather than a line. The words keep to one line,
+        // cut short if they must: what the pointer is over changes them, and
+        // a heading that grew a line would move the cards under the pointer.
+        let words = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .gap(px(S2))
+            .child(
+                div()
+                    .typ(Type::Body)
+                    .text_color(t.text_primary)
+                    .child(entry.label),
+            )
+            .child(
+                div()
+                    .typ(Type::Prose)
+                    .text_color(t.text_muted)
+                    .truncate()
+                    .child(description),
+            );
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(S24))
+            .min_h(px(H_SETTING_ROW))
+            .py(px(S12))
             .px(px(INSET_X))
             .when(!first, |el| el.mt(px(S8)))
+            .child(words)
+            .child(actions)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3466,6 +3499,18 @@ fn setting_row(
         .child(control)
 }
 
+// Who made a theme, as the gallery's heading names them: the people or
+// group first in its credit, without the links and notes on where its
+// colors came from that follow them.
+fn short_credit(credit: &str) -> &str {
+    let end = [" (", ";", ", after"]
+        .iter()
+        .filter_map(|cut| credit.find(cut))
+        .min()
+        .unwrap_or(credit.len());
+    credit[..end].trim()
+}
+
 // A setting's label over what it does, the label in the primary tone and
 // the words under it quieter, wrapping as they need.
 pub(super) fn setting_words(label: &'static str, description: SharedString, t: &Tokens) -> Div {
@@ -3676,8 +3721,26 @@ mod tests {
     use super::Prefs;
     use super::{
         ENTRIES, PALETTES, SWITCHES, Section, Setting, THEME_DARK, THEME_LIGHT, galleries, in_view,
-        lines_label, moved, picked,
+        lines_label, moved, picked, short_credit,
     };
+
+    #[test]
+    fn the_gallery_names_who_made_a_theme_without_links_or_notes() {
+        assert_eq!(
+            short_credit("Pavel Pertsev (github.com/morhetz/gruvbox); terminal colors via a port"),
+            "Pavel Pertsev"
+        );
+        assert_eq!(short_credit("folke (a link), after another theme"), "folke");
+        assert_eq!(short_credit("kennel"), "kennel");
+        for p in PALETTES {
+            let who = short_credit(p.credit);
+            assert!(!who.is_empty(), "{}", p.id);
+            assert!(who.len() <= 48, "{}: {who}", p.id);
+            for bad in ["(", ";", ".com", "/primer", "port"] {
+                assert!(!who.contains(bad), "{}: {who}", p.id);
+            }
+        }
+    }
 
     fn ids(n: usize, from: usize) -> Vec<&'static str> {
         PALETTES[from..from + n].iter().map(|p| p.id).collect()

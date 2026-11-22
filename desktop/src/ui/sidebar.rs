@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -324,6 +325,9 @@ pub struct SidebarState {
     // None follows the window width; alt+s and the buttons pin it either way.
     pub pinned: Option<bool>,
     pub scroll: ScrollHandle,
+    // Where each workspace's list was scrolled to, by its id, so coming
+    // back to one finds it where you left it. Kept while kennel runs.
+    kept: HashMap<String, Point<Pixels>>,
     pub drag: Option<RowDrag>,
     // The active tab and the switcher's ring the list last scrolled for, so
     // it scrolls once for each and leaves the rest to you.
@@ -352,6 +356,7 @@ impl SidebarState {
             width: width.clamp(MIN_WIDTH, MAX_WIDTH),
             pinned,
             scroll: ScrollHandle::new(),
+            kept: HashMap::new(),
             drag: None,
             revealed: None,
             rang: None,
@@ -362,6 +367,14 @@ impl SidebarState {
             list: Rc::default(),
             resizing: false,
         }
+    }
+
+    // The list now shows workspace `to` in place of `from`: `from`'s place
+    // is kept, and `to`'s comes back, or the top for one not seen yet.
+    pub fn switch_list(&mut self, from: &str, to: &str) {
+        self.kept.insert(from.to_string(), self.scroll.offset());
+        let back = self.kept.get(to).copied().unwrap_or_default();
+        self.scroll.set_offset(back);
     }
 
     // `most` is the room the window leaves, when it leaves less than
@@ -1390,7 +1403,9 @@ impl Workspace {
             .min_h_0()
             .child(keys)
             .children(empty)
-            .child(
+            .child(super::scroll::elastic(
+                "tab-band",
+                &self.sidebar.scroll,
                 div()
                     .id("tab-scroll")
                     .size_full()
@@ -1415,7 +1430,7 @@ impl Workspace {
                         cx.listener(|this, _: &DragFolder, window, cx| this.drop_row(window, cx)),
                     )
                     .child(content),
-            )
+            ))
             .vertical_scrollbar(&self.sidebar.scroll)
             .when(above > 0, |el| el.child(more_cue(above, false, &t, cx)))
             .when(below > 0, |el| el.child(more_cue(below, true, &t, cx)))
@@ -1789,6 +1804,20 @@ mod tests {
         MIN_WIDTH, S6, count_room, header_fit, lead, lead_words, overlaps, px, start_room,
         word_room,
     };
+
+    #[test]
+    fn each_workspace_keeps_its_own_place_in_the_list() {
+        use gpui_kit::point;
+        let mut s = super::SidebarState::new(DEFAULT_WIDTH, None);
+        s.scroll.set_offset(point(px(0.), px(-300.)));
+        s.switch_list("a", "b");
+        assert_eq!(s.scroll.offset().y, px(0.), "a new one starts at the top");
+        s.scroll.set_offset(point(px(0.), px(-40.)));
+        s.switch_list("b", "a");
+        assert_eq!(s.scroll.offset().y, px(-300.));
+        s.switch_list("a", "b");
+        assert_eq!(s.scroll.offset().y, px(-40.));
+    }
 
     // A tab's row is one line unless the setting asks for two, and the
     // gaps add up to 12 px between groups.

@@ -41,6 +41,8 @@ mod hand_off;
 #[cfg(test)]
 mod headless;
 mod help;
+#[cfg(test)]
+mod ime_tests;
 mod inbox;
 mod key_changer;
 mod keyboard;
@@ -72,6 +74,7 @@ mod receipts;
 mod resume;
 mod runaway;
 mod screens;
+pub mod scroll;
 mod selection;
 mod sets;
 mod settings;

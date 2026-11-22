@@ -43,6 +43,7 @@ use crate::platform::{self, System};
 use crate::prefs::OptionAsMeta;
 use crate::pty::{Pty, PtyEvent};
 use crate::ui::motion;
+use crate::ui::scroll::Band;
 use crate::ui::style::px;
 use crate::ui::theme;
 use blink::Blink;
@@ -394,12 +395,18 @@ pub struct TerminalView {
     has_keys: bool,
     calm: bool,
     geometry: Option<Geometry>,
-    // IME composition in progress, drawn at the cursor and not yet sent.
-    preedit: String,
+    // An input method's composition, drawn at the cursor and not yet sent.
+    composition: ime::Composition,
     // Where the IME popup goes. Claude hides the real cursor and draws its
     // own, so this keeps the last place the cursor was visible.
     ime_cell: (u16, u16),
     wheel: mouse::Wheel,
+    // The scrollback's stretch past its ends under a trackpad, drawn by
+    // the grid's cells only (the background and the scrollbar stay put),
+    // and a wheel's lines still to glide through.
+    band: Band,
+    glide: i32,
+    gliding: Option<Task<()>>,
     drag: Option<mouse::Drag>,
     // The button whose press went to the child, so its release does too.
     pressed: Option<u8>,
@@ -538,9 +545,12 @@ impl TerminalView {
             has_keys: false,
             calm: false,
             geometry: None,
-            preedit: String::new(),
+            composition: ime::Composition::default(),
             ime_cell: (0, 0),
             wheel: mouse::Wheel::default(),
+            band: Band::default(),
+            glide: 0,
+            gliding: None,
             drag: None,
             pressed: None,
             last_motion: None,
@@ -882,6 +892,21 @@ impl TerminalView {
 
     // Called by the element before it lays out the grid: measures the font,
     // fits the grid to the bounds and resizes the child when that changed.
+    // Steps the band to this frame and returns how far the cells are
+    // drawn from where they scrolled to, asking for the next frame only
+    // while it springs back.
+    fn step_band(&mut self, height: Pixels, window: &mut Window) -> Pixels {
+        self.band.set_extent(f32::from(height));
+        if self.calm {
+            self.band.still();
+        }
+        self.band.frame(Instant::now());
+        if self.band.moving() {
+            window.request_animation_frame();
+        }
+        gpui_kit::px(self.band.shift())
+    }
+
     fn prepare(
         &mut self,
         bounds: Bounds<Pixels>,
@@ -960,6 +985,11 @@ impl TerminalView {
             // selection ends there, as a release would end it.
             if this.drag.is_some() && !this.focus.is_focused(window) {
                 this.end_drag(cx);
+            }
+            // A composition left here would hold back the keys the input
+            // method passes on once the pane is back (ime.rs, abandon).
+            if !this.focus.is_focused(window) {
+                this.composition.abandon();
             }
             cx.notify();
         };
@@ -1283,6 +1313,9 @@ impl TerminalView {
         let input::Press::Key(keystroke) = press else {
             return;
         };
+        if self.composing() {
+            return;
+        }
         let modes = self.screen.modes();
         if let Some(pages) = input::scrollback(&keystroke)
             && !modes.alt_screen

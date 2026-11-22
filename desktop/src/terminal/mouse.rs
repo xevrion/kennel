@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alacritty_terminal::index::{Column, Line, Point as GridPoint};
 use alacritty_terminal::selection::SelectionType;
@@ -16,6 +16,20 @@ use crate::ui::style::px;
 
 // How often a drag held above or below the grid scrolls one more line.
 const AUTOSCROLL_EVERY: Duration = Duration::from_millis(50);
+
+// A wheel's glide through the scrollback takes a step a frame.
+const GLIDE_EVERY: Duration = Duration::from_millis(16);
+
+// The lines of a wheel's glide to scroll in the next step: about a third
+// of what is left, at least one, so a notch of three goes one line at a
+// time and a fast spin catches up quickly.
+fn glide_step(left: i32) -> i32 {
+    if left == 0 {
+        return 0;
+    }
+    let n = ((left.abs() as f32) * 0.35).round().max(1.) as i32;
+    n.min(left.abs()) * left.signum()
+}
 
 // How far the pointer may move between press and release for a click on a
 // link to open it rather than start a selection.
@@ -410,12 +424,36 @@ impl TerminalView {
             return;
         };
         let line_h = geometry.metrics.line_h;
-        let dy = event.delta.pixel_delta(line_h).y;
+        let mut dy = event.delta.pixel_delta(line_h).y;
+        let modes = self.screen.modes();
+        let own = modes.mouse == Mouse::Off && !(modes.alt_screen && modes.alt_scroll);
+        // The scrollback itself, under a trackpad: what runs past its ends
+        // goes into the band, which stretches and bounces as a list does.
+        if own && event.delta.precise() && !self.calm {
+            let h = f32::from(line_h);
+            let above = (self.screen.history() - self.screen.scrolled()) as f32 * h;
+            let below = self.screen.scrolled() as f32 * h;
+            let band = &mut self.band;
+            let shift = band.shift();
+            let moved = band.scroll(
+                f32::from(dy),
+                above,
+                below,
+                self.screen.history() > 0,
+                event.touch_phase.into(),
+                Instant::now(),
+            );
+            if band.moving() || band.shift() != shift {
+                cx.notify();
+            }
+            dy = gpui_kit::px(moved);
+            self.glide = 0;
+            self.gliding = None;
+        }
         let lines = self.wheel.lines(dy, line_h, event.touch_phase);
         if lines == 0 {
             return;
         }
-        let modes = self.screen.modes();
         let (up, n) = (lines > 0, lines.unsigned_abs() as usize);
         if modes.mouse != Mouse::Off {
             let (col, row, _) = geometry.cell(event.position);
@@ -428,9 +466,41 @@ impl TerminalView {
             if let Some(bytes) = keys::encode(&arrow, modes.app_cursor) {
                 self.write(bytes.repeat(n));
             }
+        } else if !event.delta.precise() && !self.calm {
+            self.glide_by(lines, cx);
         } else {
             self.scroll(lines, cx);
         }
+    }
+
+    // A wheel's notch scrolls the scrollback a line or a few at a time,
+    // one step a frame, rather than all of its lines at once.
+    fn glide_by(&mut self, lines: i32, cx: &mut Context<TerminalView>) {
+        if self.glide.signum() == -lines.signum() {
+            self.glide = 0;
+        }
+        // A glide under way picks up the new lines itself.
+        let running = self.glide != 0;
+        self.glide += lines;
+        if running {
+            return;
+        }
+        self.gliding = Some(cx.spawn(async move |this, cx| {
+            loop {
+                let more = this.update(cx, |this, cx| {
+                    let step = glide_step(this.glide);
+                    this.glide -= step;
+                    if step != 0 {
+                        this.scroll(step, cx);
+                    }
+                    this.glide != 0
+                });
+                if !matches!(more, Ok(true)) {
+                    break;
+                }
+                cx.background_executor().timer(GLIDE_EVERY).await;
+            }
+        }));
     }
 
     fn extend_selection(&mut self, cx: &mut Context<TerminalView>) {
@@ -487,6 +557,24 @@ impl TerminalView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wheel_glides_a_line_at_a_time_and_a_spin_catches_up() {
+        let steps = |mut left: i32| {
+            let mut seen = Vec::new();
+            while left != 0 {
+                let step = glide_step(left);
+                left -= step;
+                seen.push(step);
+            }
+            seen
+        };
+        assert_eq!(steps(3), [1, 1, 1]);
+        assert_eq!(steps(-3), [-1, -1, -1]);
+        assert_eq!(steps(30).iter().sum::<i32>(), 30);
+        assert!(steps(30).len() <= 12, "{:?}", steps(30));
+        assert_eq!(glide_step(0), 0);
+    }
     use gpui_kit::{NavigationDirection, px};
 
     #[test]

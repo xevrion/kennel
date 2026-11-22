@@ -1002,7 +1002,11 @@ impl Workspace {
                 .flex_none()
                 .h(px(shown * FILE_ROW + 2. * LIST_PAD))
                 .p(px(LIST_PAD))
-                .child(list)
+                .child(super::scroll::elastic(
+                    "who-wrote-band-2",
+                    &view.scroll,
+                    list,
+                ))
                 .vertical_scrollbar(&view.scroll)
                 .into_any_element()
         } else {
@@ -1241,7 +1245,11 @@ impl Workspace {
                             .w(list_width)
                             .h_full()
                             .py(px(S8))
-                            .child(list)
+                            .child(super::scroll::elastic(
+                                "who-wrote-band-3",
+                                &look.scroll,
+                                list,
+                            ))
                             .vertical_scrollbar(&look.scroll),
                     )
                     .child(divider(true, t))
@@ -1550,7 +1558,9 @@ impl Workspace {
             .w(px(SIDE))
             .h_full()
             .bg(t.bg_chrome)
-            .child(
+            .child(super::scroll::elastic(
+                "who-side-band",
+                &look.side,
                 div()
                     .id("who-side")
                     .size_full()
@@ -1564,7 +1574,7 @@ impl Workspace {
                     .children(rows)
                     .children(empty)
                     .children(self.who_removed(found, look, t, cx)),
-            )
+            ))
             .vertical_scrollbar(&look.side)
             .into_any_element()
     }

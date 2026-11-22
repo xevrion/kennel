@@ -386,6 +386,31 @@ commit once it lands and is tried on a real screen.
       - Effects GPUI's renderer is weak at (gradients, blend modes, blur)
         stay out of the design; vibrancy only if it can use the system's
         own material through the platform module.
+- [ ] **Native feel: scrolling** (M), the first line of "Native feel, the hard
+      parts" (sc-nf-scroll, ui/scroll.rs):
+      - [x] The momentum is the system's: macOS and Windows send it as more
+        deltas after the fingers lift (gpui on Linux sends no lift and no
+        momentum). A trackpad pulling past an end stretches the list on a
+        rubber band (BAND, never more than its height) and springs back in
+        BOUNCE once the fingers lift; a flick or momentum into an end
+        bounces at the speed it hit, at most BOUNCE_SPEED. A wheel notch
+        glides (GLIDE) in lists and sheets, and the scrollback steps a line
+        or a few a frame. Nothing asks for frames unless it moves, and
+        reduced motion cuts both. Wrapped: the sidebar, settings, all keys,
+        the switcher and picker palettes, the library, the timeline, who
+        wrote, commit by session, race, the inbox, the mini window, the
+        workspaces and accounts sheets, and the scrollback outside full
+        screen programs. Menus and pop-up lists stay put, as native ones do.
+        In the terminal only the cells move: its background, scrollbar and
+        "lines up" badge stay put, and lifting the fingers lets the band go
+        wherever the pointer is.
+      - [x] Each workspace keeps its place in the sidebar's list (in memory).
+      - [ ] No jump when content above loads: gpui's lists don't anchor to a
+        row, so a list that grows above the view still moves it.
+      - [ ] Try it on a Mac with a trackpad and a mouse wheel against a
+        native app (the band's feel, the bounce off momentum, the wheel's
+        glide), and on a Windows precision touchpad, whose Started and
+        Ended phases should give the stretch too.
 
 - [ ] **The makeover on a real screen, first look (2026-11-22)** (M, bugs):
       from a screenshot of the 511120ab build on a Mac, Settings ›
@@ -413,10 +438,13 @@ commit once it lands and is tried on a real screen.
         Every settings row names keys as grey words now (sc-settings).
       - [x] The theme card tooltip covers the cards beside it. Gone: the
         gallery's heading names the card under the pointer, its author and
-        license (sc-settings).
+        license, on one line cut short so hovering never moves the cards
+        (sc-settings).
       - [x] Every sidebar row ends in claude's "✳" title glyph, asleep ones
         too: noise repeated down the whole list. The mark shows only while
-        the tabs run more than one program now (sc-scale).
+        the tabs run more than one program now (sc-scale). The session picker
+        does the same for its rows, and the quick switcher drops the dot of
+        a tab that is only running (ui-scale taste pass).
       - [x] Everything is too small for a real screen: 12 px text, 12 to 14
         px faint icons, one grey for names, glyphs and counts. sc-scale sets
         names at 14 px, meta at 12 to 13, dialog titles at 16, icons at 16
@@ -446,7 +474,108 @@ commit once it lands and is tried on a real screen.
         firmer edge and deeper shadow now, the keys' row is lit in the
         accent, a folder is named once, paths are quiet and only shown
         when they tell rows apart, and "Current" is a tag (sc-palette).
-        Still to look at on the screen: the lit row in every theme.
+        The workspaces and account palettes light their row the same way
+        now (they lifted it in grey, as a sheet's list does), at 40 px with
+        16 px marks, and their row's buttons and dot turn accent_fg on it
+        (ui-scale taste pass). Still to look at on the screen: the lit row
+        in every theme, and the workspaces row's buttons on it.
+      - [x] The usage popover is cramped, says "Resets in … / As of … ago"
+        under every block, has thin bars, and covers the sidebar under the
+        header even when the meter at its foot opened it. Each account now
+        leads with its name (14 px medium), its limits as 14 px names with
+        the figure beside them over 6 px bars (was 4), the reset time once
+        under each; "Usage as of …" once at the foot, by the oldest figures;
+        360 px wide (was 320), 16 px insets (was 12), 32 px lines; opened
+        from the meter it rises from above it. The meter is 48 px (was 36),
+        13 px names, bright figures (sc-r2-usage). Still to look at on the
+        screen: the popover from the meter and from the header, with two
+        accounts and with a forecast line.
+      - [x] Every overlay as a layer (sc-r2-base): the scrim under dialogs,
+        sheets and palettes is deeper (black at 56% in the dark, was 40;
+        the theme's ink at 26% in the light, was 16), popovers, menus and
+        toasts take the dialogs' firmer ring and a deeper drop, a control
+        that can't be used is the control at DISABLED (50%) strength (a main
+        or danger button turns plain first, so undo's "Restore
+        everything…" is no longer a muddy orange; menu lines and settings
+        sections fade the same way, and a menu line's note saying why it is
+        off stays muted at full strength, 4.5:1 or more on the popover),
+        the light themes' chosen row is 17% of the ink (was 12; tested at
+        1.2:1 or more on the chrome, 1.23 to 1.40 across the light
+        themes), every chevron is 14 px, and one-line names and paths in rows end in an ellipsis
+        rather than being clipped mid-word (the timeline's list among
+        them). Still to look at on the screen: the deeper scrim on every
+        theme, the light theme's chosen row, and whether popovers over a
+        busy terminal now read as a layer.
+      - [x] All keys splits each key into boxed caps ("⌘ T then ⇧ ⌘ B"), long
+        lines wrap their caps onto a second line out of line with the rest,
+        and the filter wears a heavy orange ring. Each shortcut is one quiet
+        chip now ("⌘T → ⇧⌘B"), arrows under the same modifiers share one
+        ("⌥⌘ ← → ↑ ↓"), a line's keys stay on one line (a test checks every
+        default line fits at the narrowest two-column window, 1000 px, else
+        the columns stack) and its bright words wrap beside them, groups are
+        24 px apart, the workspaces' seven keys are two lines, and the
+        filter is 240 px with no ring (sc-r2-keys). Still to look at on the
+        screen: the chips in tooltips and Settings › Keys, and a Mac's
+        glyph chips at 12 px.
+      - [x] The library (from the owner's screenshots): its header crammed two
+        segmented groups beside the search, project headings showed mono
+        paths, every row started with claude's mark, the preview's actions
+        were bare words in a wrapped row, "Search inside" floated at the
+        bottom right, and shift+cmd+o clashes with task apps' global key.
+        The search has "Search inside" beside it and a toolbar under it (the
+        view and the usage days left, the agent right), a heading keeps its
+        path only when two projects share a name, the agent mark shows only
+        while the list holds more than one agent's sessions, rows are 40 px
+        with 13 px figures, the preview has "Open", "Fork" and "Continue in…"
+        as buttons and a "Copy" group (answer, id, path), and the Mac key is
+        shift+cmd+l with shift+cmd+o kept (sc-r2-library). Still to look at
+        on the screen: the toolbar wrapping in a narrow window, and the copy
+        group at the detail pane's 300 px.
+      - [x] Undo's timeline at the new scale (sc-r2-timeline): "Copy as
+        Markdown" floated by the copy's title as bare grey words; it is a
+        small raised button now. The copy's title is 14 px medium (was 13),
+        a copy's time and counts in the list 13 px in figures of one width
+        (were 12), the picked copy's name medium and its time a tone
+        brighter on the lifted fill, and a row is held to the list's width
+        so its name ends in "…". "Nothing changed since" sits with room
+        round it, a little above the middle of the column. Still to look
+        at on the screen: the list at 300 px with long tab names, and the
+        picked row in every theme.
+      - [x] The new tab dialog has no hierarchy (its "New tab" title no larger
+        than its labels, labels small grey, uneven rhythm), a loose "⌥⌘T Jump
+        here" on the task row, "More agents" with its count far right, tiny
+        switches; the quit question is a tiny dialog of small text; the empty
+        inbox is a small sheet with a tiny icon and the key in its sentence
+        (sc-r2-dialogs). Dialog titles are 17 px semibold (Type::Dialog, was
+        16 px Title), what they say 14/21 (Type::Reading, was 13/20 Prose),
+        field labels 13 px medium muted (were 13 px regular secondary), padding
+        24 at the sides and 20 above and below (was 16 and 16/12), 20 between
+        fields (was 16) and 24 above the buttons (was 16), buttons at least 88
+        px wide, dialogs 520 px (was 480) and questions 440 (was 416). The run
+        choice is 40 px (was 32) with 14 px names, "More agents" 32 px (was
+        28) with its count after its words, the task's key in its label's
+        tooltip, the switches one group, switches 36x20 with a 16 px knob (was
+        32x18, 14) on 36 px rows (was 32). Empty states put their 32 px icon
+        in a 64 px well, a 16 px title (was 13) and a 14 px line (was 13), in a
+        280 px space in palettes (was 144); the empty inbox's line has no key.
+        Still to look at on the screen: the new tab dialog at 1280x800 (it is
+        about 520 px tall now; ROOM is 540), the well's fill on every theme,
+        and the agent, environment, set, watch and prompt dialogs at the new
+        rhythm.
+      - [x] A tab's right-click menu is 24 lines, nearly the window's height,
+        shows no keys, and is 220 px of small type and tiny icons. Its top
+        level is about a dozen lines in four groups now (the tab; its agent:
+        undo, last answer, saved prompts, "Session", "Account"; the brake
+        and "Notifications"; "View", "Move", "Working folder"; then close),
+        the rest in those submenus; every line with a key shows it in quiet
+        text on the right, submenus too; lines are 14 px with 16 px icons,
+        26 px tall on a Mac (was 24), in menus at least 256 px wide (was
+        224) and submenus 224 (was 176). The folder's and a selection's
+        menus move things from "Move" too, and a submenu too tall for the
+        room below rises above its menu to the window's top and scrolls
+        past that (sc-r2-menus). Still to look at
+        on the screen: the menu at 1512x949 in kennel black and a light
+        theme, and a long "Move" submenu with many folders and workspaces.
       Also still open: tab rows can't be dragged.
 
 - [ ] **UI consistency pass on a real screen** (S): built on
@@ -1018,6 +1147,22 @@ commit once it lands and is tried on a real screen.
     `watch` and `watch-bad` on a shell tab, `prompt-add`, `prompt-bad`,
     `settings-at=agents`. The mini window's own frame (1 px edge, 6 px
     corners) on each system, whose corners are the system's.
+- [ ] **Input methods on a real screen (sc-nf-ime)**: composing in a
+      terminal (terminal/ime.rs: the marked text underlined at the cursor,
+      the converting clause underlined 2 px, a caret inside it, candidates
+      at the caret's cells, nothing sent until committed, keys held back
+      while composing, unmarkText commits what stands) and in fields
+      (gpui-component's input, ui/ime_tests.rs) are unit and headless
+      tested only. Type on a Mac with Pinyin, Kotoeri (convert with space,
+      move between clauses), 2-Set Korean and a dead key (option+e, e), in
+      a shell tab, claude's prompt and the switcher; then on Linux (fcitx5
+      or ibus) and Windows (Microsoft Pinyin, IME pad). A composition that
+      runs past the grid's right edge is drawn on one line past it, not
+      wrapped.
+      Check too: `cmd+1` to another tab mid-composition and back drops
+      the composition and enter and `ctrl+c` work at once; `ctrl+c` pressed
+      while composing, which the input method passes on without
+      committing, is held back.
 - [ ] **The native look, left to do** (no screen needed): drop
       `Tokens::bg_elevated`, which nothing outside theme.rs's tests reads
       now; give the reference script that `tokens_match_the_reference_script`

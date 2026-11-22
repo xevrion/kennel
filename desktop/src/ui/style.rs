@@ -96,7 +96,8 @@ pub const S40: f32 = 40.;
 // control around its 6 px thumbs; menus, popovers and toasts; dialogs and the
 // palettes.
 pub const R_XS: f32 = 4.;
-// The ends of thin bars: a progress track and its fill, the list bar.
+// The ends of thin bars: the list bar, a day's bar. Progress bars are
+// round at either end (R_PILL) at any height.
 pub const R_BAR: f32 = 2.;
 pub const R_SM: f32 = 6.;
 pub const R_SEGMENT: f32 = 8.;
@@ -106,9 +107,10 @@ pub const R_LG: f32 = 12.;
 pub const R_POPOVER: f32 = 8.;
 // A field that holds more than one line: a pill would cut its corners off.
 pub const R_AREA: f32 = 8.;
-// A keycap inside a tooltip's 4 px padding, concentric with its 6 px corners,
-// and the box of a checkbox.
-pub const R_KEYCAP: f32 = 2.;
+// A key chip: one combo in a soft-cornered chip, rounder than a box but
+// not a pill, so a column of them reads as keys rather than tags.
+pub const R_KEYCAP: f32 = R_XS;
+// The box of a checkbox.
 pub const R_CHECK: f32 = 3.;
 // Buttons, fields, segments, chips and badges are pills: a radius past half
 // of any of their heights. For a ring drawn round one (controls::focus_ring).
@@ -181,10 +183,16 @@ pub const H_QUOTED: f32 = 160.;
 // One day's bar in the library's usage view: its track's height and
 // width. A day is a thin column, so thirty of them still fit by a name.
 pub const H_DAY_BAR: f32 = 14.;
+// A usage limit's bar in the usage popover, where the figure leads its block.
+pub const H_BAR: f32 = 6.;
+// The usage popover: room for an account's name and plan on one line.
+pub const W_USAGE: f32 = 360.;
 pub const W_DAY_BAR: f32 = 4.;
-pub const SWITCH_W: f32 = 32.;
-pub const SWITCH_H: f32 = 18.;
-pub const SWITCH_KNOB: f32 = 14.;
+// A switch: a 16 px knob in a 20 px track, 2 px clear all round, so it
+// reads beside 14 px text the way a desktop's own does.
+pub const SWITCH_W: f32 = 36.;
+pub const SWITCH_H: f32 = 20.;
+pub const SWITCH_KNOB: f32 = 16.;
 // Where a row's text starts, everywhere a row meets an edge.
 pub const INSET_X: f32 = 12.;
 // A settings row's field (the editor's command, what undo leaves out) and
@@ -200,9 +208,23 @@ pub const H_POPUP_LIST: f32 = 320.;
 // one that fills it (settings, the library, who wrote this, the timeline) is H_SHEET tall
 // at most and SHEET_VIEWPORT of the window in a short one. So going from
 // one to another that it links to, the top edge stays where it was.
-pub const W_DIALOG: f32 = 480.;
+pub const W_DIALOG: f32 = 520.;
 // A question with two answers (confirm) is narrower than a dialog of fields.
-pub const W_CONFIRM: f32 = 416.;
+pub const W_CONFIRM: f32 = 440.;
+// A dialog's padding: 24 px at its sides, 20 above its title and under its
+// buttons, 20 between the title block and the first field and between
+// fields (FIELD_GAP), and 24 above the buttons.
+pub const DIALOG_X: f32 = 24.;
+pub const DIALOG_Y: f32 = 20.;
+pub const DIALOG_GAP: f32 = 24.;
+// The narrowest a dialog's button is, so a one-word answer ("Quit",
+// "Stay") is a button to aim at, not a word with an edge.
+pub const W_DIALOG_BUTTON: f32 = 88.;
+// Between one field of a dialog (its label and box) and the next.
+pub const FIELD_GAP: f32 = 20.;
+// What a dialog's row of switches is: a 36 px row, a step taller than a
+// field, so the switch has air round it.
+pub const H_SWITCH_ROW: f32 = H_CTRL_LG;
 pub const W_PALETTE: f32 = 680.;
 pub const W_SHEET: f32 = 960.;
 pub const H_SHEET: f32 = 720.;
@@ -248,6 +270,12 @@ pub const ICON_SM: f32 = 14.;
 pub const ICON_XS: f32 = 12.;
 pub const ICON_LG: f32 = 18.;
 pub const ICON_EMPTY: f32 = 32.;
+// The soft round well an empty state's icon sits in.
+pub const EMPTY_WELL: f32 = 64.;
+
+// A control that can't be used yet is the control itself at this strength,
+// never a tint of its own: a button, a switch, a menu line, a box.
+pub const DISABLED: f32 = 0.5;
 
 // A tab's memory is worth a place on its row from this much on.
 pub const MEMORY_WORTH_SHOWING: u64 = 300 * 1024 * 1024;
@@ -276,6 +304,16 @@ pub const KNOB: f32 = 0.16;
 // little, then settles: the one bounce in the app, for a lesson learned.
 pub const TICK: f32 = 0.22;
 pub const TICK_DAMPING: f32 = 0.62;
+// Scrolling, as the system's does (ui/scroll.rs). A trackpad pulling a
+// list past its end meets more resistance the further it goes, BAND of
+// the way at first and never more than the list's own height; let go, or
+// hit the end with momentum, and it springs back in BOUNCE, critically
+// damped, from no faster than BOUNCE_SPEED pixels a second. A wheel's
+// notch glides there instead of jumping, most of the way in three GLIDEs.
+pub const BAND: f32 = 0.55;
+pub const BOUNCE: f32 = 0.4;
+pub const BOUNCE_SPEED: f32 = 3000.;
+pub const GLIDE: f32 = 0.045;
 // A segmented control's thumb gliding to a new choice: short, as the switch
 // knob's, so it is there before the pointer leaves.
 pub const SLIDE: f32 = KNOB;
@@ -328,8 +366,8 @@ pub const SPIN_STEP: Duration = Duration::from_millis(75);
 
 // The type roles. Weight and size carry hierarchy before color does, and the
 // color is left to the caller. Names and row titles are 14 px, what sits
-// under or beside them 12 to 13 px, section headings 13 px medium, dialog
-// titles 16 px semibold and the rare headline 24 px, in the system's own
+// under or beside them 12 to 13 px, section headings 13 px medium, card
+// titles 16 px semibold, dialog titles 17 over 14 px text and the rare headline 24 px, in the system's own
 // font (theme::ui_font), so the window reads at arm's length on a laptop. Mono is for machine text only
 // (paths, branches, ids, commands): ages, counts and sizes are sans digits
 // of one width (Caption).
@@ -337,8 +375,11 @@ pub const SPIN_STEP: Duration = Duration::from_millis(75);
 pub enum Type {
     // The welcome line and the settings title: the rare headline.
     Display,
-    // Dialog and card titles.
+    // Card titles and sheet headers.
     Title,
+    // A dialog's own title, a step over a card's: what the dialog asks or
+    // makes, read before anything else in it.
+    Dialog,
     // Section headings.
     Heading,
     // Names, menu items, labels, dialog text.
@@ -349,9 +390,12 @@ pub enum Type {
     Control,
     // Hints, tooltips, footers: one line.
     Small,
-    // Text that wraps (a setting's description, a toast's second sentence,
-    // the line under a dialog's title): Small's size with room between lines.
+    // Text that wraps (a setting's description, a toast's second sentence):
+    // Small's size with room between lines.
     Prose,
+    // What a dialog says under its title, and an empty state's line: Body's
+    // size with room between lines, as it is read rather than scanned.
+    Reading,
     // What you type in a palette's search row.
     Search,
     // Section labels, never uppercase; keycaps and badges.
@@ -372,12 +416,14 @@ impl Type {
         match self {
             Type::Display => (24., 30., FontWeight::SEMIBOLD),
             Type::Title => (16., 22., FontWeight::SEMIBOLD),
+            Type::Dialog => (17., 24., FontWeight::SEMIBOLD),
             Type::Heading => (13., 18., FontWeight::MEDIUM),
             Type::Body => (14., 20., FontWeight::NORMAL),
             Type::BodyStrong => (14., 20., FontWeight::MEDIUM),
             Type::Control => (13., 18., FontWeight::MEDIUM),
             Type::Small => (13., 18., FontWeight::NORMAL),
             Type::Prose => (13., 20., FontWeight::NORMAL),
+            Type::Reading => (14., 21., FontWeight::NORMAL),
             Type::Search => (15., 20., FontWeight::NORMAL),
             Type::Label => (12., 16., FontWeight::MEDIUM),
             Type::Caption => (12., 16., FontWeight::NORMAL),
@@ -578,12 +624,14 @@ mod tests {
         let all = [
             Type::Display,
             Type::Title,
+            Type::Dialog,
             Type::Heading,
             Type::Body,
             Type::BodyStrong,
             Type::Control,
             Type::Small,
             Type::Prose,
+            Type::Reading,
             Type::Search,
             Type::Label,
             Type::Caption,

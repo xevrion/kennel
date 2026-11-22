@@ -414,7 +414,9 @@ impl Render for Mini {
                 .relative()
                 .flex_1()
                 .min_h_0()
-                .child(
+                .child(super::scroll::elastic(
+                    "mini-list-band",
+                    &self.scroll,
                     div()
                         .id("mini-list")
                         .flex()
@@ -426,7 +428,7 @@ impl Render for Mini {
                         .overflow_y_scroll()
                         .track_scroll(&self.scroll)
                         .children(rows),
-                )
+                ))
                 .vertical_scrollbar(&self.scroll)
                 .into_any_element()
         };

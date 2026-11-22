@@ -65,7 +65,7 @@ newer version later: `git pull`, then the same build line.
 You need `claude` for the claude checks and `codex` for the codex one. kennel finds them on
 the `PATH` your login shell sets up, even when opened from Finder or the Dock.
 
-**Keys:** `cmd+t` new tab, `cmd+o` open a session, `shift+cmd+o` session library, `cmd+u`
+**Keys:** `cmd+t` new tab, `cmd+o` open a session, `shift+cmd+l` session library, `cmd+u`
 the tab waiting on you, `alt+shift+cmd+s` (option) sleep idle tabs, `cmd+l` plan usage,
 `cmd+y` who wrote a line, `shift+cmd+u` undo, `cmd+,` settings, `cmd+/` every key, `cmd+q` quit.
 
@@ -197,6 +197,6 @@ on yours.
     after" to 10 min, let a claude tab ask you something, and go to another app. A first
     notification says it waits, and 10 minutes later one more says "claude has waited 10
     min" and what it asks. Then snooze a waiting tab (Windows `ctrl+shift+end`, Mac
-    `alt+cmd+z`, or "Snooze" in its menu): its row says "snoozed till" a time, the key for
+    `alt+cmd+z`, or "Notifications" › "Snooze for 30 min" in its menu): its row says "snoozed till" a time, the key for
     the tab that needs you passes it by, and no notification comes for it until then.
 36. Anything else that looks off, feels slow, or surprised you.

@@ -24,8 +24,8 @@ use kennel::text::age;
 
 use super::controls::{
     Kind, Named, Size, Tone, action_tooltip, badge, badge_button, button_sized, divider,
-    empty_state, grouped, lit, middle, on_lit, quiet_action, quoted, section_label, tooltip,
-    tooltip_delay,
+    empty_state, grouped, lit, middle, on_lit, quiet_action, quiet_tag, quoted, section_label,
+    tooltip, tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::marks::{self, SessionTag, Shape};
@@ -1362,6 +1362,25 @@ impl Workspace {
         let longest = path_column(&paths, varied, path_chars);
         let path_width = path_width.min(px((UI_AVG * longest as f32).ceil()));
         let path = |cwd: &Path| quiet_path(&tilde(cwd, home), varied, path_chars);
+        // A row starts with its program's mark only while the rows listed
+        // ran more than one program, as in the library and the sidebar: the
+        // same claude mark down every row said nothing.
+        let programs: Vec<(Provider, Option<&str>)> = picker
+            .matches
+            .iter()
+            .filter_map(|&item| {
+                match item {
+                    Item::Closed(at) => self.kennel.closed.get(at).map(|c| &c.tab),
+                    Item::Printed(at) => (picker.printed.get(at))
+                        .and_then(|p| self.kennel.by_id(p.tab))
+                        .map(|tab| &tab.spec),
+                    Item::Session(i) => return list.get(i).map(|s| (s.provider, None)),
+                    Item::Heading(_) => None,
+                }
+                .map(|spec| (spec.provider, spec.agent.as_deref()))
+            })
+            .collect();
+        let mixed = programs.iter().any(|p| *p != programs[0]);
         // Every row of a list stands as tall, headings too.
         let height = if picker.inside { HIT_ROW } else { ROW };
         range
@@ -1386,8 +1405,9 @@ impl Workspace {
                         };
                         Row {
                             label: format!("{} · {place}", printed.name),
-                            mark: marks::tab(&tab.spec, &self.kennel.agents, muted)
-                                .into_any_element(),
+                            mark: mixed.then(|| {
+                                marks::tab(&tab.spec, &self.kennel.agents, muted).into_any_element()
+                            }),
                             path: path(&tab.spec.cwd),
                             path_width,
                             open: None,
@@ -1403,8 +1423,10 @@ impl Workspace {
                         let closed = self.kennel.closed.get(at)?;
                         Row {
                             label: closed.name(),
-                            mark: marks::tab(&closed.tab, &self.kennel.agents, muted)
-                                .into_any_element(),
+                            mark: mixed.then(|| {
+                                marks::tab(&closed.tab, &self.kennel.agents, muted)
+                                    .into_any_element()
+                            }),
                             path: path(&closed.tab.cwd),
                             path_width,
                             open,
@@ -1420,7 +1442,9 @@ impl Workspace {
                         let session = list.get(i)?;
                         Row {
                             label: self.kennel.label(session).to_string(),
-                            mark: marks::provider(session.provider, muted).into_any_element(),
+                            mark: mixed.then(|| {
+                                marks::provider(session.provider, muted).into_any_element()
+                            }),
                             path: path(&session.cwd),
                             path_width,
                             open,
@@ -1553,7 +1577,8 @@ fn heading(title: &'static str, height: f32, t: &Tokens) -> Div {
 
 struct Row<'a> {
     label: String,
-    mark: AnyElement,
+    // Its program's mark, when the rows listed ran more than one program.
+    mark: Option<AnyElement>,
     path: String,
     path_width: Pixels,
     // The status of the tab the session is open in.
@@ -1575,17 +1600,28 @@ impl Row<'_> {
     fn render(self, t: &Tokens) -> Div {
         let height = if self.hit.is_some() { HIT_ROW } else { ROW };
         let on = |rest: Hsla| on_lit(self.selected, rest, t);
+        // The snippet lines up under the title, past the mark if any.
+        let indent = if self.mark.is_some() {
+            MARK + MARK_GAP
+        } else {
+            0.
+        };
         let tag = SessionTag::of(self.open, self.live, false).map(|tag| match self.selected {
             true => tag.render_lit(t),
             false => tag.render(t),
         });
+        // On the lit row the warning's amber would sit on the accent, which
+        // is amber or orange in several themes, so it goes quiet there.
         let unknown = self.unknown.then(|| {
-            badge("Unknown", Tone::Warn, t)
-                .id("unknown")
-                .tooltip(tooltip(
-                    "kennel can't fully read this session, so it may have edited the file",
-                    None,
-                ))
+            match self.selected {
+                true => quiet_tag("Unknown", true, t),
+                false => badge("Unknown", Tone::Warn, t),
+            }
+            .id("unknown")
+            .tooltip(tooltip(
+                "kennel can't fully read this session, so it may have edited the file",
+                None,
+            ))
         });
         let marks = word_marks(&self.label, self.words);
         let title = div()
@@ -1610,14 +1646,14 @@ impl Row<'_> {
             .gap(px(MARK_GAP))
             .w_full()
             .h(px(H_BADGE))
-            .child(
+            .children(self.mark.map(|mark| {
                 div()
                     .flex()
                     .flex_none()
                     .justify_center()
                     .w(px(MARK))
-                    .child(self.mark),
-            )
+                    .child(mark)
+            }))
             .child(title)
             // No column at all when no row shows a path, so the titles
             // get its room and its gap back.
@@ -1628,8 +1664,7 @@ impl Row<'_> {
                         .w(self.path_width)
                         .flex()
                         .justify_end()
-                        .whitespace_nowrap()
-                        .overflow_hidden()
+                        .truncate()
                         .typ(Type::Small)
                         .text_color(on(t.text_secondary))
                         .child(self.path),
@@ -1645,18 +1680,12 @@ impl Row<'_> {
                     .text_color(on(t.text_muted))
                     .child(self.age),
             );
-        // The words around the match, under the title; the match itself in
-        // the text color on a soft highlight.
+        // The words around the match, under the title, and the match itself.
         let snippet = self.hit.map(|hit| {
-            let found = HighlightStyle {
-                color: Some(t.text_primary),
-                font_weight: Some(FontWeight::SEMIBOLD),
-                background_color: Some(t.warn_soft),
-                ..Default::default()
-            };
+            let found = found_style(self.selected, t);
             div()
                 .w_full()
-                .pl(px(MARK + MARK_GAP))
+                .pl(px(indent))
                 .truncate()
                 .typ(Type::Small)
                 .text_color(on(t.text_secondary))
@@ -1681,8 +1710,18 @@ impl Row<'_> {
     }
 }
 
-// A row's path, cut in the middle so both its root and its last folder
-// show: nothing when the rows all share one, or for the home folder alone.
+// The word search inside found, in a snippet: the text color on a soft
+// highlight, or on the lit row accent_fg in bold alone, since text_primary
+// on warn_soft over the accent can't be read in most themes.
+pub(crate) fn found_style(lit: bool, t: &Tokens) -> HighlightStyle {
+    HighlightStyle {
+        color: Some(on_lit(lit, t.text_primary, t)),
+        font_weight: Some(FontWeight::SEMIBOLD),
+        background_color: (!lit).then_some(t.warn_soft),
+        ..Default::default()
+    }
+}
+
 /// The chars the path column needs: none when the paths don't tell the
 /// rows apart, and "~", which shows as nothing, never counts.
 fn path_column(paths: &[String], varied: bool, chars: usize) -> usize {
@@ -1697,6 +1736,8 @@ fn path_column(paths: &[String], varied: bool, chars: usize) -> usize {
     }
 }
 
+// A row's path, cut in the middle so both its root and its last folder
+// show: nothing when the rows all share one, or for the home folder alone.
 fn quiet_path(path: &str, varied: bool, chars: usize) -> String {
     match varied && path != "~" {
         true => middle(path, chars),

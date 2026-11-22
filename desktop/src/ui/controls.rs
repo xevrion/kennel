@@ -13,11 +13,12 @@ use std::time::{Duration, Instant};
 use super::fx::{self, Laid, Rect, SlideKey};
 use super::style::px;
 use super::style::{
-    H_BADGE, H_CTRL_LG, H_CTRL_MD, H_CTRL_SM, H_CTRL_XS, H_FIELD_TOGGLE, H_FOOTER_ACTIONS,
-    H_ICON_BUTTON, H_INPUT, H_INPUT_INNER, H_KEYCAP, H_MENU_LINE, H_POPUP_LIST, H_SEARCH,
-    H_SECTION, H_SEGMENT, H_SEGMENTED, ICON, ICON_EMPTY, ICON_LG, ICON_SM, ICON_XS, R_AREA, R_BAR,
-    R_CHECK, R_KEYCAP, R_LG, R_PILL, R_POPOVER, R_SEGMENT, R_SM, R_XS, S2, S4, S6, S8, S10, S12,
-    S16, SWITCH_H, SWITCH_KNOB, SWITCH_W, Type, TypeExt, W_EMPTY_LINE, design, hairline,
+    DISABLED, EMPTY_WELL, H_BADGE, H_CTRL_LG, H_CTRL_MD, H_CTRL_SM, H_CTRL_XS, H_FIELD_TOGGLE,
+    H_FOOTER_ACTIONS, H_ICON_BUTTON, H_INPUT, H_INPUT_INNER, H_KEYCAP, H_MENU_LINE, H_POPUP_LIST,
+    H_SEARCH, H_SECTION, H_SEGMENT, H_SEGMENTED, H_SWITCH_ROW, ICON, ICON_EMPTY, ICON_LG, ICON_SM,
+    ICON_XS, R_AREA, R_CHECK, R_KEYCAP, R_LG, R_PILL, R_POPOVER, R_SEGMENT, R_SM, R_XS, S2, S4, S6,
+    S8, S10, S12, S16, SWITCH_H, SWITCH_KNOB, SWITCH_W, Type, TypeExt, W_EMPTY_LINE, design,
+    hairline,
 };
 pub use super::style::{TOOLTIP_DELAY, TOOLTIP_DELAY_STATUS};
 use super::style::{TOOLTIP_DROP, TOOLTIP_WARM, W_TOOLTIP};
@@ -337,58 +338,67 @@ fn key_face(key: &str, color: Hsla) -> AnyElement {
     }
 }
 
-// The keys a combo draws as caps, one each: "alt+shift+k" is alt, shift
-// and k, and a Mac's "⇧⌘K" is ⇧, ⌘ and K, in the order keys.rs writes them.
-fn cap_keys(combo: &str) -> Vec<&str> {
-    let mut keys = Vec::new();
-    for part in split_keys(combo) {
-        if part.chars().count() > 1 && part.chars().all(|c| "⌃⌥⇧⌘".contains(c)) {
-            keys.extend(part.char_indices().map(|(i, c)| &part[i..i + c.len_utf8()]));
-        } else {
-            keys.push(part);
-        }
-    }
-    keys
+// The parts of a combo as it is written in one chip, and what goes between
+// them: "alt+shift+k" is alt, shift and k joined by its pluses, and a Mac's
+// "⇧⌘T" is ⇧⌘ and T with nothing between, one run of glyphs.
+fn combo_parts(combo: &str) -> (Vec<&str>, &'static str) {
+    (split_keys(combo), key_joiner(combo))
 }
 
-// One keycap: a small fill and no border, at least as wide as it is tall,
-// its key in the label type.
+// A combo's keys in one line, in the color given: no box, arrows drawn.
+fn combo_run(combo: &str, color: Hsla) -> Div {
+    let (parts, joiner) = combo_parts(combo);
+    let mut run = div().flex().flex_none().items_center().text_color(color);
+    for (i, part) in parts.into_iter().enumerate() {
+        if i > 0 && !joiner.is_empty() {
+            run = run.child(joiner);
+        }
+        run = run.child(key_face(part, color));
+    }
+    run
+}
+
+// One chip: a small quiet fill and no border, at least as wide as it is
+// tall, its keys in the label type.
 fn cap_face(key: AnyElement, fill: Option<Hsla>, text: Hsla, role: Type) -> Div {
     div()
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
+        .gap(px(S4))
         .h(px(H_KEYCAP))
         .min_w(px(H_KEYCAP))
-        .px(px(S4))
+        .px(px(S6))
         .rounded(px(R_KEYCAP))
+        .whitespace_nowrap()
         .when_some(fill, |el, fill| el.bg(fill))
         .typ(role)
         .text_color(text)
         .child(key)
 }
 
-// The one keycap style: a cap per key, 4 px apart. No combo, as for an
-// action keys.json took every key from, draws nothing.
+// The one key chip: a whole combo in one quiet chip ("⇧⌘T", "ctrl+shift+k"),
+// never a box per key, so a list of them reads as a column of short words.
+// No combo, as for an action keys.json took every key from, draws nothing.
 fn cap(combo: &str, fill: Option<Hsla>, text: Hsla) -> Div {
-    let row = div().flex().flex_none().items_center().gap(px(S4));
     if combo.is_empty() {
-        return row;
+        return div().flex().flex_none();
     }
-    row.children(
-        cap_keys(combo)
-            .into_iter()
-            .map(|key| cap_face(key_face(key, text), fill, text, Type::Label)),
+    cap_face(
+        combo_run(combo, text).into_any_element(),
+        fill,
+        text,
+        Type::Label,
     )
 }
 
-// "alt+shift+k" draws three caps: alt, shift and k.
+// "alt+shift+k" draws one chip with the three keys in it.
 pub fn keycap(combo: &str, t: &Tokens) -> Div {
     cap(combo, Some(t.hover), t.text_secondary)
 }
 
-// The keycap of something that can't be used now: no face, dimmed like its
+// The chip of something that can't be used now: no face, dimmed like its
 // label.
 pub fn keycap_disabled(combo: &str, t: &Tokens) -> Div {
     cap(combo, None, t.text_disabled)
@@ -403,21 +413,7 @@ pub fn keys(combo: &str, t: &Tokens) -> Div {
 // end: no box, Small in text_muted, arrows still drawn. "alt+shift+k" keeps
 // its pluses and a Mac's "⇧⌘K" stays one run of glyphs.
 pub fn key_text(combo: &str, color: Hsla) -> Div {
-    let parts = split_keys(combo);
-    let joiner = key_joiner(combo);
-    let mut text = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .typ(Type::Small)
-        .text_color(color);
-    for (i, part) in parts.into_iter().enumerate() {
-        if i > 0 && !joiner.is_empty() {
-            text = text.child(joiner);
-        }
-        text = text.child(key_face(part, color));
-    }
-    text
+    combo_run(combo, color).typ(Type::Small)
 }
 
 // What goes between a combo's keys when it is written out: the plus it was
@@ -442,21 +438,121 @@ pub fn keycap_label(label: &str, t: &Tokens) -> Div {
     )
 }
 
-// Keys pressed one after another: alt+n then alt+b.
+// Keys pressed one after another, in one chip: "⌘T → ⇧⌘B". The arrow
+// between is a muted glyph, apart from an arrow key, which is drawn in the
+// keys' own tone.
 pub fn chord(combos: &[&str], t: &Tokens) -> Div {
-    let mut row = div().flex().flex_none().items_center().gap(px(S6));
+    let mut run = div().flex().flex_none().items_center().gap(px(S4));
     for (i, combo) in combos.iter().enumerate() {
         if i > 0 {
-            row = row.child(
-                div()
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child("then"),
-            );
+            run = run.child(div().text_color(t.text_muted).child(THEN_ARROW));
         }
-        row = row.child(keycap(combo, t));
+        run = run.child(combo_run(combo, t.text_secondary));
     }
-    row
+    cap_face(
+        run.into_any_element(),
+        Some(t.hover),
+        t.text_secondary,
+        Type::Label,
+    )
+}
+
+// Arrow keys under one set of modifiers, as the panes' alt+shift with each
+// arrow: the modifiers as written once and the arrows after them, or None
+// when the combos differ in more than their arrow.
+fn shared_arrows<'a>(combos: &[&'a str]) -> Option<(String, Vec<&'a str>)> {
+    let arrow = |key: &str| matches!(key, "up" | "down" | "left" | "right");
+    let (first, joiner) = combo_parts(combos.first()?);
+    let (last, mods) = first.split_last()?;
+    if combos.len() < 2 || mods.is_empty() || !arrow(last) {
+        return None;
+    }
+    let mut arrows = Vec::new();
+    for combo in combos {
+        let (parts, own) = combo_parts(combo);
+        let (key, rest) = parts.split_last()?;
+        if own != joiner || rest != mods || !arrow(key) {
+            return None;
+        }
+        arrows.push(*key);
+    }
+    Some((format!("{}{joiner}", mods.join(joiner)), arrows))
+}
+
+// The arrows a line's keys share their modifiers for, in one chip
+// ("⌥⌘ ← → ↑ ↓"), so four keys read as one; None when they don't.
+pub fn arrows_chip(combos: &[&str], t: &Tokens) -> Option<Div> {
+    let (mods, arrows) = shared_arrows(combos)?;
+    let color = t.text_secondary;
+    let run = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S2))
+        .child(mods)
+        .children(arrows.into_iter().map(|key| key_face(key, color)));
+    Some(cap_face(
+        run.into_any_element(),
+        Some(t.hover),
+        color,
+        Type::Label,
+    ))
+}
+
+// What a chord's chip puts between its keys.
+const THEN_ARROW: &str = "→";
+
+// About how wide arrows_chip draws these combos, for the same tests.
+#[cfg(test)]
+pub fn arrows_chip_width(combos: &[&str]) -> Option<f32> {
+    use super::style::small_width;
+    let (mods, arrows) = shared_arrows(combos)?;
+    let mods: f32 = mods
+        .chars()
+        .map(|c| {
+            if c.is_ascii() {
+                small_width(&c.to_string())
+            } else {
+                super::theme::WIDEST_LABEL
+            }
+        })
+        .sum();
+    let n = arrows.len() as f32;
+    Some(mods + n * (ICON_XS + S2) + 2. * S6)
+}
+
+// About how wide a chip is drawn, before layout, for the key sheet's tests:
+// "⌘T then ⇧⌘B" is a chord's one chip. A Mac's glyphs count as the widest
+// letters, and an arrow key as its icon.
+#[cfg(test)]
+pub fn chip_width(shown: &str) -> f32 {
+    use super::style::small_width;
+    use super::theme::WIDEST_LABEL;
+    let run = |combo: &str| -> f32 {
+        let (parts, joiner) = combo_parts(combo);
+        let joins = parts.len().saturating_sub(1) as f32 * small_width(joiner);
+        let keys: f32 = parts
+            .iter()
+            .map(|part| match *part {
+                "up" | "down" | "left" | "right" => ICON_XS,
+                part => part
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii() {
+                            small_width(&c.to_string())
+                        } else {
+                            WIDEST_LABEL
+                        }
+                    })
+                    .sum(),
+            })
+            .sum();
+        joins + keys
+    };
+    let steps: Vec<&str> = shown.split(" then ").collect();
+    let arrows = (steps.len() - 1) as f32 * (small_width(THEN_ARROW) + 2. * S4);
+    let inner = steps.into_iter().map(run).sum::<f32>() + arrows;
+    (inner + 2. * S6).max(H_KEYCAP)
 }
 
 // A key and what it does, beside a field or under an empty state: quiet
@@ -606,7 +702,13 @@ fn button_in(
 ) -> Stateful<Div> {
     let step = size.ladder();
     let solid = kind == Kind::Danger && focused;
-    let face = face(kind, solid, t);
+    // A main or danger button that can't be used yet is the plain button at
+    // half strength: half of the accent or the red over the surface reads
+    // as a muddy color of its own rather than as off.
+    let face = match (enabled, kind) {
+        (false, Kind::Primary | Kind::Danger) => face(Kind::Secondary, false, t),
+        _ => face(kind, solid, t),
+    };
     // The ring follows the face's own layers, so a raised button keeps its
     // edge with the keys on it.
     let gap = (kind == Kind::Primary || solid).then_some(face.text);
@@ -638,7 +740,7 @@ fn button_in(
         .when(enabled, |el| {
             el.hover(move |s| s.bg(hover).text_color(hover_text))
         })
-        .when(!enabled, |el| el.opacity(0.5))
+        .when(!enabled, |el| el.opacity(DISABLED))
         .child(label.to_string())
 }
 
@@ -703,24 +805,28 @@ pub fn key_button_with(
     }
 }
 
-// Dialog titles carry themselves with size and weight, not color.
-pub fn dialog_title(text: impl Into<SharedString>) -> Div {
+// Dialog titles carry themselves with size and weight: 17 px semibold in
+// the brightest tone, over 14 px text, so the question is read first.
+pub fn dialog_title(text: impl Into<SharedString>, t: &Tokens) -> Div {
     let text: SharedString = text.into();
-    div().typ(Type::Title).child(text)
+    div()
+        .typ(Type::Dialog)
+        .text_color(t.text_primary)
+        .child(text)
 }
 
-// The line under a dialog's title.
+// The line under a dialog's title, read rather than scanned.
 pub fn dialog_description(text: impl Into<SharedString>, t: &Tokens) -> Div {
     let text: SharedString = text.into();
     div()
         .mt(px(S6))
-        .typ(Type::Prose)
-        .text_color(t.text_muted)
+        .typ(Type::Reading)
+        .text_color(t.text_secondary)
         .child(text)
 }
 
 // The top of every sheet and palette that isn't a search: its icon and
-// title, 44 px tall like a palette's search row, so they all start the same
+// title, 48 px tall like a palette's search row, so they all start the same
 // way. Add what goes on the right (a path, a filter, hints) as a further
 // child.
 pub fn sheet_header(
@@ -806,8 +912,9 @@ pub fn sheet_header_named(
 // right (the folder) keeps some room.
 const TITLE_SHARE: f32 = 0.6;
 
-// About the average advance of Type::Title's medium 13 px.
-const TITLE_AVG: f32 = 7.2;
+// About the average advance of Type::Title's semibold 16 px, so a title
+// the row cuts short is one the tooltip shows whole.
+const TITLE_AVG: f32 = 8.8;
 
 // Whether a sheet `width` wide cuts `title` off, estimated before layout.
 fn title_cut(title: &str, width: Pixels) -> bool {
@@ -1049,6 +1156,29 @@ fn icon_button_in(
     icon_button_glyph(id, path, label, size, glyph, rest, t)
 }
 
+// An icon button on a palette's lit row (controls::lit): its icon in
+// accent_fg, at rest and under the pointer, on a faint wash of accent_fg,
+// as quiet_tag's, since the neutral fill and text_primary would sink into
+// the accent.
+pub fn icon_button_on_lit(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    label: &str,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (face, glyph) = icon_face(Size::Sm);
+    let ink = t.accent_fg;
+    icon_button_face(
+        id,
+        path,
+        label,
+        face,
+        glyph,
+        (ink, ink.opacity(0.18), ink),
+        t,
+    )
+}
+
 fn icon_button_glyph(
     id: impl Into<ElementId>,
     path: impl Into<SharedString>,
@@ -1059,7 +1189,27 @@ fn icon_button_glyph(
     t: &Tokens,
 ) -> Stateful<Div> {
     let face = icon_face(size).0;
-    let (hover, lit) = (t.track, t.text_primary);
+    icon_button_face(
+        id,
+        path,
+        label,
+        face,
+        glyph,
+        (rest, t.track, t.text_primary),
+        t,
+    )
+}
+
+// The icon at rest, the face's fill under the pointer, and the icon there.
+fn icon_button_face(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    label: &str,
+    face: f32,
+    glyph: f32,
+    (rest, hover, lit): (Hsla, Hsla, Hsla),
+    t: &Tokens,
+) -> Stateful<Div> {
     // The ring fills the hit area's margin, so it hugs the face.
     let shadow = ring_inside(t);
     keyable(div().id(id), Role::Button, label.to_string(), move |s| {
@@ -1351,6 +1501,12 @@ pub fn drop_badge(
 
 // A thin bar, `fraction` of it filled.
 pub fn progress(fraction: f32, tone: Tone, t: &Tokens) -> Div {
+    progress_bar(fraction, tone, S4, t)
+}
+
+// The same at `height`: H_BAR where a figure leads its block, as a usage
+// limit does in the usage popover.
+pub fn progress_bar(fraction: f32, tone: Tone, height: f32, t: &Tokens) -> Div {
     let fraction = if fraction.is_finite() {
         fraction.clamp(0., 1.)
     } else {
@@ -1359,8 +1515,8 @@ pub fn progress(fraction: f32, tone: Tone, t: &Tokens) -> Div {
     div()
         .flex_none()
         .w_full()
-        .h(px(S4))
-        .rounded(px(R_BAR))
+        .h(px(height))
+        .rounded(px(R_PILL))
         // The recessed groove a value fills, like a segment's.
         .bg(t.track)
         .overflow_hidden()
@@ -1368,7 +1524,7 @@ pub fn progress(fraction: f32, tone: Tone, t: &Tokens) -> Div {
             div()
                 .h_full()
                 .w(relative(fraction))
-                .rounded(px(R_BAR))
+                .rounded(px(R_PILL))
                 .bg(tone.solid(t)),
         )
 }
@@ -1384,8 +1540,10 @@ pub fn quoted(query: &str) -> String {
 
 // What a list or a surface says when it has nothing to show, and what to
 // do next. Add a row of hints, or at most one action, as a further child.
-// The line wraps at W_EMPTY_LINE, so a wide sheet doesn't stretch it into
-// one long row.
+// Its icon sits in a soft round well, the title is 16 px semibold and the
+// line 14 px, with room between them, so an empty place reads as calm and
+// meant, not as a list that failed to draw. The line wraps at W_EMPTY_LINE,
+// so a wide sheet doesn't stretch it into one long row.
 pub fn empty_state(
     path: impl Into<SharedString>,
     title: impl Into<SharedString>,
@@ -1398,23 +1556,42 @@ pub fn empty_state(
         .flex_col()
         .items_center()
         .text_center()
-        .child(icon(path, ICON_EMPTY, t.text_muted))
-        .child(
-            div()
-                .mt(px(S12))
-                .max_w(px(W_EMPTY_LINE))
-                .typ(Type::Heading)
-                .text_color(t.text_primary)
-                .child(title),
-        )
-        .child(
-            div()
-                .mt(px(S2))
-                .max_w(px(W_EMPTY_LINE))
-                .typ(Type::Prose)
-                .text_color(t.text_muted)
-                .child(line),
-        )
+        .child(empty_well(t).child(icon(path, ICON_EMPTY, t.text_muted)))
+        .child(empty_title(title, t))
+        .when(!line.is_empty(), |el| el.child(empty_line(line, t)))
+}
+
+// The round well an empty state's icon sits in, also holding the spinner
+// while a list loads, so the title lands in the same place either way.
+pub fn empty_well(t: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(EMPTY_WELL))
+        .rounded_full()
+        .bg(t.fill_rest)
+}
+
+pub fn empty_title(title: impl Into<SharedString>, t: &Tokens) -> Div {
+    let title: SharedString = title.into();
+    div()
+        .mt(px(S16))
+        .max_w(px(W_EMPTY_LINE))
+        .typ(Type::Title)
+        .text_color(t.text_primary)
+        .child(title)
+}
+
+pub fn empty_line(line: impl Into<SharedString>, t: &Tokens) -> Div {
+    let line: SharedString = line.into();
+    div()
+        .mt(px(S6))
+        .max_w(px(W_EMPTY_LINE))
+        .typ(Type::Reading)
+        .text_color(t.text_secondary)
+        .child(line)
 }
 
 // A 1 px hairline across, or with `vertical`, down.
@@ -1597,7 +1774,7 @@ const SWITCH: &str = "switch";
 // as what the keys stop at and the pointer lights. The key that flips it,
 // when it has one, is in the row's tooltip. Padded out past the column's edges, so its fill has
 // room around the label and the switch while the label stays in line with
-// the fields above; the 6 px it pulls out sits inside dialog_body's 20 px
+// the fields above; the 8 px it pulls out sits inside dialog_body's 24 px
 // padding, and nothing between clips, so the fill is never cut off. Not
 // `usable`, it is drawn disabled and takes no keys; the caller adds a
 // tooltip saying why. The caller adds what a click does.
@@ -1617,18 +1794,20 @@ pub fn switch_row(
         .id(id)
         .flex()
         .items_center()
-        .gap(px(S8))
-        .h(px(H_INPUT))
-        .px(px(S6))
-        .mx(px(-S6))
+        .gap(px(S12))
+        .h(px(H_SWITCH_ROW))
+        .px(px(S8))
+        .mx(px(-S8))
         .rounded(px(R_SM))
         .typ(Type::Body)
-        .text_color(if usable {
-            t.text_primary
-        } else {
-            t.text_disabled
-        })
-        .child(div().flex_1().child(words))
+        .text_color(t.text_primary)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .when(!usable, |el| el.opacity(DISABLED))
+                .child(words),
+        )
         // The row is what the keys stop at, so the switch in it is not.
         .child(
             switch(
@@ -1703,7 +1882,7 @@ pub fn switch(
         .bg(t.switch_off)
         .shadow(vec![off_edge])
         .when(enabled, |el| el.hover(move |s| s.bg(off_hover)))
-        .when(!enabled, |el| el.opacity(0.5))
+        .when(!enabled, |el| el.opacity(DISABLED))
         .child(
             div()
                 .absolute()
@@ -2091,6 +2270,90 @@ pub fn ghost_sm(
         .hover(move |s| s.bg(hover))
 }
 
+// A toggle with words that sits by a search field and says what the field
+// searches, like the library's "Search inside": quiet at rest, lit in the
+// accent's soft fill while on, and `icon_path` before its words. A click
+// flips it; the caller says what that does.
+pub fn scope_toggle(
+    id: impl Into<ElementId>,
+    icon_path: impl Into<SharedString>,
+    label: &'static str,
+    on: bool,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let toggled = if on { Toggled::True } else { Toggled::False };
+    let (fill, fg, hover) = if on {
+        (Some(t.accent_soft), t.accent_text, t.picked_hover)
+    } else {
+        (None, t.text_secondary, t.hover)
+    };
+    let step = Size::Sm.ladder();
+    ringed(div().id(id), Role::Button, label, t)
+        .aria_toggled(toggled)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(step.gap))
+        .h(px(step.height))
+        .px(px(step.pad))
+        .rounded_full()
+        .typ(step.text)
+        .text_color(fg)
+        .when_some(fill, |el, fill| el.bg(fill))
+        .hover(move |s| s.bg(hover))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(icon(icon_path, step.icon, fg))
+        .child(label)
+}
+
+// A row of buttons joined in one raised pill as tall as a medium button
+// (small parts in its 2 px), with a hairline between them, for a few
+// actions on one thing that belong together (the library's copies of a
+// session): one control to the eye instead of a run of loose words. Each
+// part is a group_part.
+pub fn button_group(parts: impl IntoIterator<Item = Stateful<Div>>, t: &Tokens) -> Div {
+    let mut row = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .p(px(S2))
+        .rounded_full()
+        .bg(t.raised)
+        .shadow(t.shadow(Elevation::Raised));
+    for (n, part) in parts.into_iter().enumerate() {
+        if n > 0 {
+            row = row.child(div().flex_none().w(hairline()).h(px(ICON_SM)).bg(t.divider));
+        }
+        row = row.child(part);
+    }
+    row
+}
+
+// One part of a button_group: `text` on the small step, lit under the
+// pointer, named `label` for screen readers and its tooltip, which can say
+// more than the few words on it ("Copy id" over "Id").
+pub fn group_part(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    text: impl Into<SharedString>,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let text: SharedString = text.into();
+    let (hover, lit) = (t.raised.blend(t.hover), t.text_primary);
+    let step = Size::Sm.ladder();
+    ringed(div().id(id), Role::Button, label, t)
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(step.height))
+        .px(px(step.pad))
+        .rounded_full()
+        .typ(step.text)
+        .text_color(t.text_secondary)
+        .hover(move |s| s.bg(hover).text_color(lit))
+        .child(text)
+}
+
 // A chip at ghost_sm's size, for one that sits in a row of small controls,
 // like the library's folder filter: raised like a secondary button.
 pub fn chip_sm(
@@ -2305,7 +2568,7 @@ pub fn step_button(
         .size(px(H_SEGMENT))
         .rounded_full()
         .when(enabled, |el| el.hover(move |s| s.bg(hover)))
-        .when(!enabled, |el| el.opacity(0.5))
+        .when(!enabled, |el| el.opacity(DISABLED))
         .child(icon(path, ICON_SM, t.text_secondary))
 }
 
@@ -2357,8 +2620,8 @@ pub fn icon_button_slot() -> Div {
 #[cfg(test)]
 mod tests {
     use super::{
-        Kind, Named, Rect, Size, TIP_TYPE, Tips, button_order, cap_keys, icon_face, key_joiner,
-        key_tip, middle, ring_needs_line, split_keys, start, title_cut, wraps,
+        Kind, Named, Rect, Size, TIP_TYPE, Tips, button_order, combo_parts, icon_face, key_joiner,
+        key_tip, middle, ring_needs_line, shared_arrows, split_keys, start, title_cut, wraps,
     };
     use crate::ui::style::TOOLTIP_WARM;
     use crate::ui::style::px;
@@ -2552,14 +2815,29 @@ mod tests {
     }
 
     #[test]
-    fn a_keycap_holds_one_key() {
-        assert_eq!(cap_keys("alt+shift+k"), ["alt", "shift", "k"]);
-        assert_eq!(cap_keys("⇧⌘T"), ["⇧", "⌘", "T"]);
-        assert_eq!(cap_keys("⌃⌥⇧⌘ down"), ["⌃", "⌥", "⇧", "⌘", "down"]);
-        assert_eq!(cap_keys("⌘+"), ["⌘", "+"]);
-        assert_eq!(cap_keys("enter"), ["enter"]);
-        assert_eq!(cap_keys("↩"), ["↩"]);
-        assert!(cap_keys("").is_empty());
+    fn a_chip_holds_a_whole_combo_as_it_is_written() {
+        assert_eq!(combo_parts("alt+shift+k"), (vec!["alt", "shift", "k"], "+"));
+        assert_eq!(combo_parts("⇧⌘T"), (vec!["⇧⌘", "T"], ""));
+        assert_eq!(combo_parts("⌃⌥⇧⌘ down"), (vec!["⌃⌥⇧⌘", "down"], ""));
+        assert_eq!(combo_parts("⌘+"), (vec!["⌘", "+"], ""));
+        assert_eq!(combo_parts("ctrl++"), (vec!["ctrl", "+"], "+"));
+        assert_eq!(combo_parts("enter"), (vec!["enter"], "+"));
+        assert!(combo_parts("").0.is_empty());
+    }
+
+    #[test]
+    fn arrows_under_one_set_of_modifiers_share_a_chip() {
+        let panes = ["alt+shift+left", "alt+shift+right", "alt+shift+up"];
+        let (mods, arrows) = shared_arrows(&panes).expect("shared");
+        assert_eq!(mods, "alt+shift+");
+        assert_eq!(arrows, ["left", "right", "up"]);
+        let (mods, _) = shared_arrows(&["⌥⌘ left", "⌥⌘ right"]).expect("shared");
+        assert_eq!(mods, "⌥⌘");
+        // Another modifier, a letter, a lone combo or a bare arrow don't.
+        assert!(shared_arrows(&["alt+left", "ctrl+right"]).is_none());
+        assert!(shared_arrows(&["alt+j", "alt+k"]).is_none());
+        assert!(shared_arrows(&["alt+left"]).is_none());
+        assert!(shared_arrows(&["left", "right"]).is_none());
     }
 
     #[test]

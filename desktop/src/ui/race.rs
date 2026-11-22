@@ -32,8 +32,8 @@ use super::new_tab::NewTab;
 use super::overlay::{LIST_PAD, MARK_GAP, modal_width};
 use super::style::px;
 use super::style::{
-    H_BADGE, H_FOOTER_ACTIONS, H_LIST_ROW, H_ROW, ICON as ICON_MD, ICON_SM, INSET_X, R_SM, S2, S4,
-    S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET,
+    DISABLED, FIELD_GAP, H_BADGE, H_FOOTER_ACTIONS, H_LIST_ROW, H_ROW, ICON as ICON_MD, ICON_SM,
+    INSET_X, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt, W_SHEET,
 };
 use super::theme::{self, Tokens};
 use super::toasts::{Act, Note};
@@ -228,6 +228,8 @@ pub struct RaceView {
     reading: u64,
     pub mode: Mode,
     scroll: UniformListScrollHandle,
+    lanes: ScrollHandle,
+    files: ScrollHandle,
 }
 
 pub enum Mode {
@@ -856,6 +858,8 @@ impl Workspace {
             reading: 0,
             mode: Mode::Lanes,
             scroll: UniformListScrollHandle::new(),
+            lanes: ScrollHandle::new(),
+            files: ScrollHandle::new(),
         };
         self.open_overlay(Overlay::Race(Box::new(view)), window, cx);
         self.read_race(cx);
@@ -951,8 +955,7 @@ impl Workspace {
                 .flex_1()
                 .min_w_0()
                 .text_right()
-                .whitespace_nowrap()
-                .overflow_hidden()
+                .truncate()
                 .typ(Type::Mono)
                 .text_color(t.text_muted)
                 .child(start(&tilde(&record.home, &home), 48)),
@@ -1026,9 +1029,12 @@ impl Workspace {
         div()
             .flex()
             .flex_col()
-            .child(
+            .child(super::scroll::elastic(
+                "race-lanes-band",
+                &view.lanes,
                 div()
                     .id("race-lanes")
+                    .track_scroll(&view.lanes)
                     .list_box("Lanes")
                     .flex()
                     .flex_col()
@@ -1037,7 +1043,7 @@ impl Workspace {
                     .h(px(BODY_H))
                     .overflow_y_scroll()
                     .children(rows),
-            )
+            ))
             .child(divider(false, t))
             .child(footer)
     }
@@ -1169,7 +1175,7 @@ impl Workspace {
                 div()
                     .relative()
                     .size_full()
-                    .child(list)
+                    .child(super::scroll::elastic("race-band-1", &view.scroll, list))
                     .vertical_scrollbar(&view.scroll)
                     .into_any_element()
             }
@@ -1196,9 +1202,12 @@ impl Workspace {
                 div()
                     .flex()
                     .h(px(BODY_H))
-                    .child(
+                    .child(super::scroll::elastic(
+                        "race-files-band",
+                        &view.files,
                         div()
                             .id("race-files")
+                            .track_scroll(&view.files)
                             .list_box("Files")
                             .flex()
                             .flex_col()
@@ -1208,7 +1217,7 @@ impl Workspace {
                             .p(px(LIST_PAD))
                             .overflow_y_scroll()
                             .children(rows),
-                    )
+                    ))
                     .child(divider(true, t))
                     .child(div().flex_1().min_w_0().overflow_hidden().child(shown)),
             )
@@ -1334,7 +1343,7 @@ impl Workspace {
                         div()
                             .flex()
                             .flex_col()
-                            .child(dialog_title(question).text_color(t.text_primary))
+                            .child(dialog_title(question, t))
                             .child(dialog_description(promise, t)),
                     )
                     .children(
@@ -1384,7 +1393,7 @@ impl Workspace {
                     let hover = lit(i == form.selected, t);
                     el.group(CHECK).hover(move |s| s.bg(hover))
                 })
-                .child(checkbox(row.ticked, t).when(!tickable, |el| el.opacity(0.5)))
+                .child(checkbox(row.ticked, t).when(!tickable, |el| el.opacity(DISABLED)))
                 .child(
                     div()
                         .flex_1()
@@ -1446,10 +1455,7 @@ impl Workspace {
                         div()
                             .flex()
                             .flex_col()
-                            .child(
-                                dialog_title("Remove the other worktrees?")
-                                    .text_color(t.text_primary),
-                            )
+                            .child(dialog_title("Remove the other worktrees?", t))
                             .child(dialog_description(promise, t)),
                     )
                     // The rows pull out by their padding, so their boxes
@@ -2162,7 +2168,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap(px(S6))
-                .mt(px(S16))
+                .mt(px(FIELD_GAP))
                 .child(super::forms::field_label("Lanes", t))
                 .children(rows)
                 // Its own width, not the column's.

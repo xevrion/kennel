@@ -9,15 +9,16 @@ use kennel::paths::tilde;
 use kennel::provider::Provider;
 use kennel::text::fit;
 
-use super::controls::{action_hint, bare_input, input_frame};
+use super::controls::{bare_input, input_frame, tooltip_delay, tooltip_keyed};
 use super::forms::field_label;
 use super::new_tab::NewTab;
 use super::style::px;
-use super::style::{H_INPUT_INNER, H_KEYCAP, S6, S16, Type, TypeExt};
+use super::style::{DISABLED, FIELD_GAP, H_INPUT_INNER, S8, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::FocusTask;
 use crate::app::Starting;
+use crate::keys;
 use crate::platform::process;
 use crate::queue::Queue;
 
@@ -159,35 +160,45 @@ pub(super) fn section(
     let racing = dialog.race.is_some();
     let usable = takes_task(&dialog.program) || racing;
     let focused = usable && dialog.task.focus_handle(cx).is_focused(window);
-    let aside = if usable {
-        action_hint("focus-task", "Jump here", t).unwrap_or_else(div)
-    } else {
+    // What jumps here is in the label's tooltip, never drawn beside it:
+    // keys live in tooltips, menus and All keys.
+    let aside = (!usable).then(|| {
         div()
             .typ(Type::Small)
             .text_color(t.text_muted)
             .child("Claude and Codex only")
-    };
+    });
     let field =
         input_frame(t, focused)
-            .when(!usable, |el| el.opacity(0.5))
+            .when(!usable, |el| el.opacity(DISABLED))
             .child(div().flex_1().min_w_0().child(
                 bare_input(&dialog.task, "Task", Type::Body, H_INPUT_INNER).disabled(!usable),
             ));
     // Greyed like the field, while the reason beside it stays readable.
     let label = field_label(if racing { "Task" } else { "Task, optional" }, t)
+        .id("task-label")
         .mb_0()
-        .when(!usable, |el| el.opacity(0.5));
-    // As tall as the keycap either way, so the dialog keeps its height as
-    // the program changes.
+        .when(!usable, |el| el.opacity(DISABLED))
+        .when_some(keys::first("focus-task").filter(|_| usable), |el, key| {
+            el.tooltip(tooltip_keyed("Jump to the task", key))
+                .tooltip_show_delay(tooltip_delay())
+        });
+    // One line of the label's type tall either way, so the dialog keeps
+    // its height as the program changes.
     let row = div()
         .flex()
-        .items_end()
+        .items_baseline()
         .justify_between()
-        .min_h(px(H_KEYCAP))
-        .mb(px(S6))
+        .min_h(px(Type::Heading.metrics().1))
+        .mb(px(S8))
         .child(label)
-        .child(aside);
-    div().flex().flex_col().mt(px(S16)).child(row).child(field)
+        .children(aside);
+    div()
+        .flex()
+        .flex_col()
+        .mt(px(FIELD_GAP))
+        .child(row)
+        .child(field)
 }
 
 #[cfg(test)]

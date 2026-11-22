@@ -21,7 +21,7 @@ use super::controls::{
 use super::forms::field_label;
 use super::new_tab::NewTab;
 use super::style::px;
-use super::style::{H_KEYCAP, S2, S6, S16, Type, TypeExt};
+use super::style::{DISABLED, FIELD_GAP, H_KEYCAP, S2, S6, Type, TypeExt};
 use super::theme::Tokens;
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
@@ -458,19 +458,24 @@ impl Workspace {
     }
 
     // Beside Fork on the library's session panel.
-    pub(super) fn hand_off_button(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
-        button_sized("library-hand-off", "Continue in…", Kind::Ghost, Size::Md, t)
-            .tooltip(action_tooltip(
-                "Continue in another agent or account",
-                "hand-off",
-            ))
-            .tooltip_show_delay(tooltip_delay())
-            .on_click(cx.listener(|this, _, window, cx| {
-                if let Some(session) = this.highlighted_session() {
-                    this.hand_off_session(&session, window, cx);
-                }
-            }))
-            .into_any_element()
+    pub(super) fn hand_off_button(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
+        button_sized(
+            "library-hand-off",
+            "Continue in…",
+            Kind::Secondary,
+            Size::Md,
+            t,
+        )
+        .tooltip(action_tooltip(
+            "Continue in another agent or account",
+            "hand-off",
+        ))
+        .tooltip_show_delay(tooltip_delay())
+        .on_click(cx.listener(|this, _, window, cx| {
+            if let Some(session) = this.highlighted_session() {
+                this.hand_off_session(&session, window, cx);
+            }
+        }))
     }
 
     // Debug builds' demo step hand-off=codex: the dialog for the active
@@ -581,7 +586,7 @@ pub(super) fn targets_section(
         div()
             .flex()
             .flex_col()
-            .mt(px(S16))
+            .mt(px(FIELD_GAP))
             .child(field_label("Continue in", t))
             .child(div().flex().flex_wrap().gap(px(S6)).children(chips)),
     )
@@ -616,7 +621,7 @@ pub(super) fn brief_section(
     let field = area_frame(t, focused)
         .px(px(S2))
         .py(px(0.))
-        .when(!usable, |el| el.opacity(0.5))
+        .when(!usable, |el| el.opacity(DISABLED))
         .child(
             Textarea::new(&handoff.brief)
                 .aria_label("Task")
@@ -633,7 +638,7 @@ pub(super) fn brief_section(
     div()
         .flex()
         .flex_col()
-        .mt(px(S16))
+        .mt(px(FIELD_GAP))
         .child(row)
         .child(field)
         .child(note)

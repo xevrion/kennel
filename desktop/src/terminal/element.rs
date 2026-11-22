@@ -11,6 +11,7 @@ use super::blocks;
 use super::find::Hit;
 use super::layout::{self, BgRect, BlockCell, CursorLayout, Segment};
 use super::metrics::{Geometry, PAD_X, PAD_Y};
+use crate::ui::scroll;
 use crate::ui::style;
 use crate::ui::style::px;
 use crate::ui::style::{H_BADGE, R_PANE, S2, S6, S12, Type, hairline};
@@ -98,6 +99,10 @@ struct Badge {
 struct Preedit {
     bounds: Bounds<Pixels>,
     text: Line,
+    // The input method's caret inside the composition, when it has one
+    // rather than a clause picked.
+    caret: Option<Bounds<Pixels>>,
+    color: Hsla,
 }
 
 pub struct Prepaint {
@@ -156,10 +161,16 @@ impl Element for TermElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Prepaint {
-        let (geometry, thumb) = self.view.update(cx, |view, cx| {
+        let (mut geometry, thumb, shift) = self.view.update(cx, |view, cx| {
             let geometry = view.prepare(bounds, window, cx);
-            (geometry, view.scrollbar(bounds, cx))
+            let shift = view.step_band(bounds.size.height, window);
+            (geometry, view.scrollbar(bounds, cx), shift)
         });
+        // A stretch past the scrollback's ends moves the cells alone: the
+        // background, the scrollbar and the badge keep to the bounds, and
+        // so does the hitbox, so the wheel still lands with the pointer
+        // over the gap the stretch opens.
+        geometry.origin.y += shift;
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         let view = self.view.read(cx);
         let (current, hits): (Vec<Hit>, Vec<Hit>) =
@@ -177,7 +188,7 @@ impl Element for TermElement {
         let lines = grid.segments.into_iter().map(shape_segment).collect();
         let cursor = grid
             .cursor
-            .filter(|_| view.cursor_shown())
+            .filter(|_| view.cursor_shown() && !view.composing())
             .map(|c| cursor(c, &geometry, shape_segment));
         let preedit = preedit(view, &text, &geometry);
         let badge = badge(view.screen.scrolled(), bounds, &text, view.font.get(0), cx)
@@ -270,6 +281,9 @@ impl Element for TermElement {
             if let Some(preedit) = &state.preedit {
                 window.paint_quad(fill(preedit.bounds, state.background));
                 preedit.text.paint(line_h, window, cx);
+                if let Some(caret) = preedit.caret {
+                    window.paint_quad(fill(caret, preedit.color));
+                }
             }
             if let Some(thumb) = &state.thumb {
                 let radius = px(BAR_WIDTH / 2.);
@@ -341,7 +355,9 @@ impl TermElement {
         });
         let (view, hit) = (self.view.clone(), hitbox.clone());
         window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
-            if phase == DispatchPhase::Bubble && hit.is_hovered(window) {
+            // Lifting the fingers lets the band go wherever the pointer is.
+            let lifted = scroll::lifts(event) && view.read(cx).band.held();
+            if phase == DispatchPhase::Bubble && (hit.is_hovered(window) || lifted) {
                 view.update(cx, |view, cx| view.scroll_wheel(event, cx));
             }
         });
@@ -421,29 +437,42 @@ pub(super) fn paint_block(block: &BlockCell, g: &Geometry, window: &mut Window) 
     }
 }
 
+// The composition drawn over the cursor's cell, underlined as composing
+// text is everywhere, the clause being converted underlined heavier, and a
+// caret where the input method has it.
 fn preedit(view: &TerminalView, text: &WindowTextSystem, g: &Geometry) -> Option<Preedit> {
-    if view.preedit.is_empty() {
+    let composing = view.composition.text();
+    if composing.is_empty() {
         return None;
     }
     let fg = view.palette.foreground();
-    let run = TextRun {
-        len: view.preedit.len(),
+    let selected = view.composition.selected_bytes();
+    let run = |len: usize, thickness: f32| TextRun {
+        len,
         font: view.font.get(0).clone(),
         color: fg,
         background_color: None,
         underline: Some(UnderlineStyle {
-            thickness: px(1.),
+            thickness: px(thickness),
             color: Some(fg),
             wavy: false,
         }),
         strikethrough: None,
     };
+    let runs = [
+        run(selected.start, 1.),
+        run(selected.len(), CURSOR_STROKE),
+        run(composing.len() - selected.end, 1.),
+    ]
+    .into_iter()
+    .filter(|r| r.len > 0)
+    .collect();
     let (col, row) = view.ime_cell;
     let segment = Segment {
         row,
         col,
-        text: view.preedit.clone(),
-        runs: vec![run],
+        text: composing.to_string(),
+        runs,
         snap: false,
     };
     let text = shape(text, segment, g, view.font.size);
@@ -452,7 +481,19 @@ fn preedit(view: &TerminalView, text: &WindowTextSystem, g: &Geometry) -> Option
         cell.origin,
         size(text.shaped.width.max(cell.size.width), cell.size.height),
     );
-    Some(Preedit { bounds, text })
+    let caret = selected.is_empty().then(|| {
+        let x = cell.origin.x + text.shaped.x_for_index(selected.start);
+        Bounds::new(
+            point(x, cell.origin.y),
+            size(px(CURSOR_STROKE), cell.size.height),
+        )
+    });
+    Some(Preedit {
+        bounds,
+        text,
+        caret,
+        color: view.palette.cursor(),
+    })
 }
 
 // "340 lines up" in the top right corner while the view is scrolled back.
