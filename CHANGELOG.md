@@ -10,6 +10,9 @@ The first release. Everything below is new.
 
 ### Added
 
+- Empty places (the inbox, the timeline, search with no results) draw their icon inside a
+  ringed well, and a timeline with undo off says so with a button that turns it on.
+- The hand off dialog's note on masking reads as a short line under the task, with a mark.
 - Settings' cards line up: agents and accounts sit in the same icon tiles as the rows above
   them, and sets and saved prompts start under the label they belong to.
 - Settings reads at a glance: every row leads with its own icon and says what it does in

@@ -795,14 +795,36 @@ impl Workspace {
                 err.clone(),
                 &t,
             )),
-            Load::Ready(moments) if moments.is_empty() => {
-                let line = if undo_on {
-                    "kennel keeps one when an agent in a tab here starts or goes to work"
-                } else {
-                    "Undo is off. Turn it on in Settings › Undo"
-                };
-                centered(empty_state(ICON, "No copies yet", line, &t))
-            }
+            // With undo off, the one thing to do is turn it on, so the
+            // button does it where the line says so.
+            Load::Ready(moments) if moments.is_empty() && undo_on => centered(empty_state(
+                ICON,
+                "No copies yet",
+                "kennel keeps one when an agent in a tab here starts or goes to work",
+                &t,
+            )),
+            Load::Ready(moments) if moments.is_empty() => centered(
+                empty_state(
+                    ICON,
+                    "No copies yet",
+                    "Undo is off, so kennel keeps none",
+                    &t,
+                )
+                .child(
+                    div().mt(px(S16)).child(
+                        button_sized(
+                            "timeline-undo-on",
+                            "Turn on undo",
+                            Kind::Primary,
+                            Size::Md,
+                            &t,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.flip("undo", window, cx);
+                        })),
+                    ),
+                ),
+            ),
             Load::Ready(_) => self.timeline_columns(&t, cx),
         };
         // The sheet fills its frame, so reading, the copies, a preview and

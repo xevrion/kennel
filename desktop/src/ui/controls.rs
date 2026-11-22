@@ -1562,9 +1562,12 @@ pub fn empty_state(
 }
 
 // The round well an empty state's icon sits in, also holding the spinner
-// while a list loads, so the title lands in the same place either way.
+// while a list loads, so the title lands in the same place either way. A
+// hairline ring around it, drawn outside its box so nothing below moves,
+// gives an empty place a mark of its own rather than a lone glyph.
 pub fn empty_well(t: &Tokens) -> Div {
     div()
+        .relative()
         .flex()
         .flex_none()
         .items_center()
@@ -1572,6 +1575,16 @@ pub fn empty_well(t: &Tokens) -> Div {
         .size(px(EMPTY_WELL))
         .rounded_full()
         .bg(t.fill_rest)
+        .child(
+            div()
+                .absolute()
+                .top(px(-S8))
+                .left(px(-S8))
+                .size(px(EMPTY_WELL + 2. * S8))
+                .rounded_full()
+                .border_1()
+                .border_color(t.border_subtle),
+        )
 }
 
 pub fn empty_title(title: impl Into<SharedString>, t: &Tokens) -> Div {
