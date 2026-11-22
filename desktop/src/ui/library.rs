@@ -3220,7 +3220,15 @@ impl Row<'_> {
             .gap(px(S12))
             .w_full()
             .h(px(H_BADGE))
-            .child(div().flex().flex_1().min_w_0().children(mark).child(title))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .children(mark)
+                    .child(title),
+            )
             .children(self.folder.map(|f| column(FOLDER, f).justify_start()))
             .children(self.length.map(|l| column(LENGTH, l)))
             .children(

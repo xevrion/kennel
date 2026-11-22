@@ -2137,9 +2137,10 @@ pub fn scope_toggle(
 }
 
 // A row of buttons joined in one raised pill as tall as a medium button
-// (small parts in its 2 px), with a hairline between them, for a few actions on one thing that belong together (the library's
-// copies of a session): one control to the eye instead of a run of loose
-// words. Each part is a group_part.
+// (small parts in its 2 px), with a hairline between them, for a few
+// actions on one thing that belong together (the library's copies of a
+// session): one control to the eye instead of a run of loose words. Each
+// part is a group_part.
 pub fn button_group(parts: impl IntoIterator<Item = Stateful<Div>>, t: &Tokens) -> Div {
     let mut row = div()
         .flex()
