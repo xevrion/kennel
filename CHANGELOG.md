@@ -10,6 +10,10 @@ The first release. Everything below is new.
 
 ### Added
 
+- Every theme shows its depth: cards, fields, menus, hovered and chosen rows and their edges
+  each stand a visible step off what they sit on. kennel black stays black behind the window,
+  with dark grey cards and menus and a light edge round the panes, and the palest light
+  themes take deeper edges and shadows round their cards.
 - Settings' theme galleries show every row of cards; the rows after the first no longer
   collapse under the heading below them.
 - Tooltips wait before they show again: one only opens at once when another closed a moment
