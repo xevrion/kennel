@@ -197,6 +197,6 @@ on yours.
     after" to 10 min, let a claude tab ask you something, and go to another app. A first
     notification says it waits, and 10 minutes later one more says "claude has waited 10
     min" and what it asks. Then snooze a waiting tab (Windows `ctrl+shift+end`, Mac
-    `alt+cmd+z`, or "Snooze" in its menu): its row says "snoozed till" a time, the key for
+    `alt+cmd+z`, or "Notifications" › "Snooze for 30 min" in its menu): its row says "snoozed till" a time, the key for
     the tab that needs you passes it by, and no notification comes for it until then.
 36. Anything else that looks off, feels slow, or surprised you.

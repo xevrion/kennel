@@ -444,6 +444,18 @@ commit once it lands and is tried on a real screen.
         them). Still to look at on the screen: the deeper scrim on every
         theme, the light theme's chosen row, and whether popovers over a
         busy terminal now read as a layer.
+      - [x] A tab's right-click menu is 24 lines, nearly the window's height,
+        shows no keys, and is 220 px of small type and tiny icons. Its top
+        level is about a dozen lines in four groups now (the tab; its agent:
+        undo, last answer, saved prompts, "Session", "Account"; the brake
+        and "Notifications"; "View", "Move", "Working folder"; then close),
+        the rest in those submenus; every line with a key shows it in quiet
+        text on the right, submenus too; lines are 14 px with 16 px icons,
+        26 px tall on a Mac (was 24), in menus at least 256 px wide (was
+        224) and submenus 224 (was 176). The folder's and a selection's
+        menus move things from "Move" too (sc-r2-menus). Still to look at
+        on the screen: the menu at 1512x949 in kennel black and a light
+        theme, and a long "Move" submenu with many folders and workspaces.
       Also still open: tab rows can't be dragged.
 
 - [ ] **UI consistency pass on a real screen** (S): built on

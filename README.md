@@ -238,7 +238,7 @@ kennel/desktop/packaging/install.sh
   session when you press enter, and other agents continue their latest session, where their
   CLI has a flag for it. A tab asleep runs no process and holds no memory of its own.
 - If you ran `/clear`, kennel follows Claude's own pointer to the newest session, and
-  "Earlier sessions" in a claude tab's menu gets back the ones from before it.
+  "Session" in a claude tab's menu gets back the ones from before it.
 - Closing a tab never deletes anything. Transcripts belong to Claude and Codex.
 - Closing the window keeps agents running. kennel tells you when one finishes or needs you.
 

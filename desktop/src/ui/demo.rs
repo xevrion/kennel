@@ -232,7 +232,7 @@ impl Workspace {
                     self.open_overlay(Overlay::Menu(menu), window, cx);
                 }
             }
-            // The active tab's menu with "Earlier sessions" open: a claude
+            // The active tab's menu with "Session" open: a claude
             // tab whose fixture transcripts went through a /clear lists them.
             "earlier" => {
                 if let Some(id) = active {
