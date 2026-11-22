@@ -10,6 +10,10 @@ The first release. Everything below is new.
 
 ### Added
 
+- Settings reads at a glance: every row leads with its own icon and says what it does in
+  one short line, with the rest behind an info mark's tooltip; each section's heading carries
+  its icon; the cursor choices show each cursor's shape, and the second line switch shows a
+  tab row with and without it.
 - Icons that were left blank now show: the snooze and reset terminal items in a tab's menu,
   the saved prompts and workspaces marks, the key sheet's mark and the branch in the timeline
   and in commit by session's empty state.
