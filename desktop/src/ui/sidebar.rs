@@ -132,6 +132,51 @@ fn word_room(word: &str) -> f32 {
     S4 + UI_AVG * word.len() as f32
 }
 
+// What the header's count leads with: tabs waiting on you, else tabs at
+// work, else how many are awake. The one that most wants you, so a glance
+// at the top of the list says whether anything does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lead {
+    Waiting,
+    Working,
+    Awake,
+}
+
+impl Lead {
+    fn word(self) -> &'static str {
+        match self {
+            Lead::Waiting => "waiting",
+            Lead::Working => "working",
+            Lead::Awake => "awake",
+        }
+    }
+}
+
+fn lead(shapes: impl IntoIterator<Item = Shape>, awake: usize) -> (usize, Lead) {
+    let (mut waiting, mut working) = (0, 0);
+    for shape in shapes {
+        match shape {
+            Shape::Waiting => waiting += 1,
+            Shape::Working | Shape::Starting => working += 1,
+            _ => {}
+        }
+    }
+    match (waiting, working) {
+        (0, 0) => (awake, Lead::Awake),
+        (0, n) => (n, Lead::Working),
+        (n, _) => (n, Lead::Waiting),
+    }
+}
+
+// The count's tooltip and spoken name: what it leads with, then the rest.
+fn lead_words(count: usize, lead: Lead, awake: usize, total: usize) -> String {
+    match lead {
+        Lead::Awake => format!("{awake} of {total} tabs awake · usage"),
+        Lead::Working => format!("{count} working, {awake} of {total} tabs awake · usage"),
+        Lead::Waiting => format!("{count} waiting on you, {awake} of {total} tabs awake · usage"),
+    }
+}
+
 // When everything doesn't fit, the word goes first, then the new folder
 // button (it has a key, and a tab's menu moves tabs into a new one), then
 // the count (the usage key still opens what it does), so the buttons that
@@ -999,10 +1044,11 @@ impl Workspace {
         let start = &self.caption.start;
         let wordmark_shown = !lights && start.is_empty();
         // The count the header shows, and its word.
+        let (count, lead) = lead(self.kennel.tabs.iter().map(Shape::of), awake);
         let shown = if !self.selection.is_empty() {
             Some((self.selection.len(), "selected"))
         } else {
-            (total > 0).then_some((awake, "awake"))
+            (total > 0).then_some((count, lead.word()))
         };
         let fit = header_fit(
             self.sidebar.width,
@@ -1055,12 +1101,18 @@ impl Workspace {
             .when(fit.count && total > 0 && self.selection.is_empty(), |el| {
                 // How many tabs cost memory right now; a click shows what
                 // they cost, the usage limits and a way to sleep idle tabs.
-                let words = format!("{awake} of {total} tabs awake · usage");
+                let words = lead_words(count, lead, awake, total);
+                // Waiting is the one count in the warning's text color.
+                let color = match lead {
+                    Lead::Waiting => t.warn_text,
+                    Lead::Working => t.text_secondary,
+                    Lead::Awake => t.text_muted,
+                };
                 el.child(
                     ghost_sm("awake-count", Role::Button, words.clone(), t)
                         // The text sits 8 px after the wordmark.
                         .ml(px(S2))
-                        .text_color(t.text_muted)
+                        .text_color(color)
                         .tooltip(action_tooltip(words, "show-usage"))
                         .tooltip_show_delay(tooltip_delay())
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -1075,8 +1127,8 @@ impl Workspace {
                                 .flex()
                                 .items_center()
                                 .gap(px(S4))
-                                .child(div().tabular_nums().child(awake.to_string()))
-                                .when(fit.word, |el| el.child("awake")),
+                                .child(div().tabular_nums().child(count.to_string()))
+                                .when(fit.word, |el| el.child(lead.word())),
                         ),
                 )
             })
@@ -1733,8 +1785,9 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
-        DEFAULT_WIDTH, HEADER_BUTTON, HeaderFit, HeaderRoom, LIGHTS_SHRINK, MAX_WIDTH, MIN_WIDTH,
-        S6, count_room, header_fit, overlaps, px, start_room, word_room,
+        DEFAULT_WIDTH, HEADER_BUTTON, HeaderFit, HeaderRoom, LIGHTS_SHRINK, Lead, MAX_WIDTH,
+        MIN_WIDTH, S6, count_room, header_fit, lead, lead_words, overlaps, px, start_room,
+        word_room,
     };
 
     // A tab's row is one line unless the setting asks for two, and the
@@ -1808,6 +1861,19 @@ mod tests {
     }
 
     #[test]
+    fn the_header_count_leads_with_what_wants_you() {
+        use super::Shape::*;
+        assert_eq!(lead([Running, Sleeping], 1), (1, Lead::Awake));
+        assert_eq!(lead([Working, Starting, Running], 3), (2, Lead::Working));
+        assert_eq!(lead([Working, Waiting, Running], 3), (1, Lead::Waiting));
+        assert_eq!(lead([], 0), (0, Lead::Awake));
+        assert_eq!(
+            lead_words(1, Lead::Waiting, 3, 5),
+            "1 waiting on you, 3 of 5 tabs awake · usage"
+        );
+    }
+
+    #[test]
     fn the_sidebar_header_never_holds_more_than_it_has_room_for() {
         let mut starts = vec![start_room(0., 0)];
         starts.extend((1..=3).map(|buttons| start_room(0., buttons)));
@@ -1817,6 +1883,8 @@ mod tests {
             Some((3, "awake")),
             Some((12, "awake")),
             Some((120, "awake")),
+            Some((12, "waiting")),
+            Some((12, "working")),
             Some((4, "selected")),
             Some((40, "selected")),
         ];
