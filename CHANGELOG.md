@@ -19,6 +19,10 @@ The first release. Everything below is new.
   list keeps its own place, so coming back to one finds it where you left it. Under reduced
   motion lists stop at their ends and the wheel jumps, as before. Menus and pop-up lists
   stay put.
+- Input methods compose in a terminal: the text still being composed (Pinyin letters, kana,
+  a Hangul syllable, a dead key's accent) is drawn underlined at the cursor with the clause
+  being converted underlined heavier and the input method's caret, its candidates open under
+  that caret, and the program gets nothing until the text is committed.
 - The interface is set larger, to read at arm's length on a laptop: tab names and other row
   titles are 14 px, what sits beside them 12 to 13 px, dialog titles 17 px, icons 16 px in rows
   and buttons and 18 px on the pane's header and the sidebar's top and bottom, with 32 px hit
