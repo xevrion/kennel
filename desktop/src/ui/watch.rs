@@ -12,12 +12,11 @@ use kennel::text::fit;
 use kennel::watch::Watching;
 
 use super::controls::{
-    Kind, bare_input, button, icon, input_frame_failed, key_button, switch_row, tooltip,
-    tooltip_delay,
+    Kind, bare_input, button, icon, input_frame_failed, switch_row, tooltip, tooltip_delay,
 };
-use super::forms::{dialog_body, dialog_footer, field_error};
+use super::forms::{dialog_body, dialog_button, dialog_footer, field_error};
 use super::style::px;
-use super::style::{H_INPUT_INNER, ICON_SM, S8, S16, Type};
+use super::style::{DIALOG_GAP, FIELD_GAP, H_INPUT_INNER, ICON_SM, S8, Type};
 use super::theme;
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
@@ -244,11 +243,11 @@ impl Workspace {
         let answers = dialog_footer()
             .mt_0()
             .child(
-                key_button("watch-cancel", "Cancel", "esc", Kind::Ghost, &t)
+                dialog_button("watch-cancel", "Cancel", "esc", Kind::Ghost, &t)
                     .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
             )
             .child(
-                key_button("watch-save", yes, "enter", Kind::Primary, &t).on_click(cx.listener(
+                dialog_button("watch-save", yes, "enter", Kind::Primary, &t).on_click(cx.listener(
                     |this, _, window, cx| {
                         if let Some(Overlay::Watch(form)) = this.overlay.take() {
                             this.submit_watch(form, window, cx);
@@ -257,7 +256,7 @@ impl Workspace {
                 )),
             );
         let footer = div()
-            .mt(px(S16))
+            .mt(px(DIALOG_GAP))
             .flex()
             .items_center()
             .gap(px(S8))
@@ -269,7 +268,7 @@ impl Workspace {
             Some(DESCRIPTION),
             &t,
         )
-        .child(div().mt(px(S16)).child(field))
+        .child(div().mt(px(FIELD_GAP)).child(field))
         .children(form.error.clone().map(|err| field_error(err, &t)))
         .child(toggle)
         .child(footer)

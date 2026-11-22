@@ -10,7 +10,10 @@ use super::controls::{
     key_button, keycap, start,
 };
 use super::style::px;
-use super::style::{H_INPUT_INNER, R_AREA, S2, S4, S6, S8, S12, S16, Type, TypeExt};
+use super::style::{
+    DIALOG_GAP, DIALOG_X, DIALOG_Y, FIELD_GAP, H_INPUT_INNER, R_AREA, S2, S4, S6, S8, Type,
+    TypeExt, W_DIALOG_BUTTON,
+};
 use super::theme::{self, Tokens, mono};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::ENV;
@@ -314,9 +317,9 @@ impl Workspace {
                 )
             };
         let fields = form.fields.iter().zip(FIELDS).enumerate().map(field);
-        let mut column = div().mt(px(S16)).flex().flex_col();
+        let mut column = div().mt(px(FIELD_GAP)).flex().flex_col();
         for (i, field) in fields.enumerate() {
-            column = column.child(field.when(i > 0, |el| el.mt(px(S16))));
+            column = column.child(field.when(i > 0, |el| el.mt(px(FIELD_GAP))));
         }
         let body = dialog_body("Add your own agent", Some(AGENT_NOTE), &t)
             .child(column)
@@ -324,18 +327,17 @@ impl Workspace {
             .child(
                 dialog_footer()
                     .child(
-                        key_button("agent-cancel", "Back", "esc", Kind::Ghost, &t).on_click(
+                        dialog_button("agent-cancel", "Back", "esc", Kind::Ghost, &t).on_click(
                             cx.listener(|this, _, window, cx| this.open_settings(window, cx)),
                         ),
                     )
                     .child(
-                        key_button("agent-add", "Add agent", "enter", Kind::Primary, &t).on_click(
-                            cx.listener(|this, _, window, cx| {
+                        dialog_button("agent-add", "Add agent", "enter", Kind::Primary, &t)
+                            .on_click(cx.listener(|this, _, window, cx| {
                                 if let Some(Overlay::Agent(form)) = this.overlay.take() {
                                     this.submit_agent(form, window, cx);
                                 }
-                            }),
-                        ),
+                            })),
                     ),
             );
         body.into_any_element()
@@ -386,7 +388,7 @@ impl Workspace {
         // only once the variables point claude or codex elsewhere.
         let account_focused = form.account.focus_handle(cx).is_focused(window);
         let account = div()
-            .mt(px(S16))
+            .mt(px(FIELD_GAP))
             .flex()
             .flex_col()
             .child(
@@ -407,19 +409,19 @@ impl Workspace {
             .key_context(ENV)
             .child(
                 dialog_body(format!("Environment for {name}"), Some(about), &t)
-                    .child(div().mt(px(S16)).child(field))
+                    .child(div().mt(px(FIELD_GAP)).child(field))
                     .children(form.error.clone().map(|err| field_error(err, &t)))
                     .child(account)
                     .child(
                         dialog_footer()
                             .child(
-                                key_button("env-cancel", "Cancel", "esc", Kind::Ghost, &t)
+                                dialog_button("env-cancel", "Cancel", "esc", Kind::Ghost, &t)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.close_overlay(window, cx)
                                     })),
                             )
                             .child(
-                                key_button(
+                                dialog_button(
                                     "env-save",
                                     "Save",
                                     &keys::key("env-save"),
@@ -440,9 +442,10 @@ impl Workspace {
     }
 }
 
-// The anatomy every dialog shares: 16 px around (12 under the footer's
-// buttons), the title, an optional line under it, then the body and a
-// footer the caller adds.
+// The anatomy every dialog shares: 24 px at the sides and 20 above and
+// below, the 17 px title, an optional line under it, then the body and a
+// footer the caller adds. Each part of the body starts FIELD_GAP under
+// the one before, so the rhythm is even down the dialog.
 pub(super) fn dialog_body(
     title: impl Into<SharedString>,
     description: Option<&'static str>,
@@ -451,20 +454,33 @@ pub(super) fn dialog_body(
     div()
         .flex()
         .flex_col()
-        .px(px(S16))
-        .pt(px(S16))
-        .pb(px(S12))
-        .child(dialog_title(title))
+        .px(px(DIALOG_X))
+        .pt(px(DIALOG_Y))
+        .pb(px(DIALOG_Y))
+        .child(dialog_title(title, t))
         .children(description.map(|text| dialog_description(text, t)))
 }
 
-// What a field is, 6 px above it.
+// What a field is, 8 px above it: a quiet section label, 13 px medium in
+// the muted tone, so the fields and the title lead.
 pub(super) fn field_label(text: &'static str, t: &Tokens) -> Div {
     div()
-        .mb(px(S6))
-        .typ(Type::Small)
-        .text_color(t.text_secondary)
+        .mb(px(S8))
+        .typ(Type::Heading)
+        .text_color(t.text_muted)
         .child(text)
+}
+
+// A dialog's button in its footer: a key button never narrower than
+// W_DIALOG_BUTTON, so a one-word answer is still a good target.
+pub(super) fn dialog_button(
+    id: impl Into<ElementId>,
+    label: &str,
+    combo: &str,
+    kind: Kind,
+    t: &Tokens,
+) -> Stateful<Div> {
+    key_button(id, label, combo, kind, t).min_w(px(W_DIALOG_BUTTON))
 }
 
 // What went wrong, under the field it went wrong in. Only the text is red;
@@ -483,7 +499,7 @@ pub(super) fn field_error(text: impl Into<SharedString>, t: &Tokens) -> Div {
 // puts it first (platform::window::PRIMARY_FIRST), the row runs the other
 // way, still packed to the right.
 pub(super) fn dialog_footer() -> Div {
-    let row = div().mt(px(S16)).flex().gap(px(S8));
+    let row = div().mt(px(DIALOG_GAP)).flex().gap(px(S8));
     if platform::window::PRIMARY_FIRST {
         row.flex_row_reverse().justify_start()
     } else {

@@ -7,13 +7,14 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{Named, bare_input, divider, icon, modal_surface};
+use super::controls::{
+    Named, bare_input, divider, empty_line, empty_title, empty_well, icon, modal_surface,
+};
 use super::marks;
 use super::style::px;
 use super::style::{
-    H_FOOTER, H_SEARCH, H_SHEET, ICON, ICON_EMPTY, ICON_LG, ICON_SM, INSET_X, S2, S6, S8, S10, S12,
-    S16, SHEET_VIEWPORT, TOP_PALETTE, TOP_SHEET, Type, TypeExt, W_CONFIRM, W_DIALOG, W_EMPTY_LINE,
-    W_PALETTE, W_SHEET,
+    H_FOOTER, H_SEARCH, H_SHEET, ICON, ICON_LG, ICON_SM, INSET_X, S6, S8, S10, S16, SHEET_VIEWPORT,
+    TOP_PALETTE, TOP_SHEET, Type, TypeExt, W_CONFIRM, W_DIALOG, W_PALETTE, W_SHEET,
 };
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -30,7 +31,7 @@ const BOTTOM: f32 = 32.;
 // In a short window (a laptop at a big interface size) a modal moves up,
 // never past TOP_MIN, to keep this much room for itself, so the new tab
 // dialog's buttons stay in the window.
-const ROOM: f32 = 480.;
+const ROOM: f32 = 540.;
 const TOP_MIN: f32 = S16;
 
 // The palettes (the session picker and the quick switcher) share one
@@ -436,10 +437,12 @@ pub(super) fn palette_list(
 }
 
 // What the list says when it has nothing to list, in place of it, in a
-// space of a fixed height that every palette's fits with 12 px above and
+// space of a fixed height that every palette's fits with 24 px above and
 // below, its line wrapped to three lines at most (see
-// every_empty_state_fits_a_palette).
-const EMPTY_HEIGHT: f32 = 144.;
+// every_empty_state_fits_a_palette): room enough that an empty palette
+// reads as calm, not as a list that is still coming.
+const EMPTY_HEIGHT: f32 = 280.;
+const EMPTY_PAD: f32 = 24.;
 
 pub(super) fn palette_empty(content: impl IntoElement, t: &Tokens) -> Div {
     div().flex_none().child(divider(false, t)).child(
@@ -449,6 +452,7 @@ pub(super) fn palette_empty(content: impl IntoElement, t: &Tokens) -> Div {
             .justify_center()
             .h(px(EMPTY_HEIGHT))
             .px(px(ROW_X))
+            .py(px(EMPTY_PAD))
             .child(content),
     )
 }
@@ -462,37 +466,14 @@ pub(super) fn loading_state(
     line: Option<&'static str>,
     t: &Tokens,
 ) -> Div {
-    let title: SharedString = title.into();
     div()
         .flex()
         .flex_col()
         .items_center()
         .text_center()
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(px(ICON_EMPTY))
-                .child(marks::spinner(t.text_muted).size(px(ICON_LG))),
-        )
-        .child(
-            div()
-                .mt(px(S12))
-                .max_w(px(W_EMPTY_LINE))
-                .typ(Type::Heading)
-                .text_color(t.text_primary)
-                .child(title),
-        )
-        .children(line.map(|line| {
-            div()
-                .mt(px(S2))
-                .max_w(px(W_EMPTY_LINE))
-                .typ(Type::Prose)
-                .text_color(t.text_muted)
-                .child(line)
-        }))
+        .child(empty_well(t).child(marks::spinner(t.text_muted).size(px(ICON_LG))))
+        .child(empty_title(title, t))
+        .children(line.map(|line| empty_line(line, t)))
 }
 
 // One quiet line of work under way, "Searching 120 sessions…", with its
@@ -637,9 +618,11 @@ pub(super) fn join(mut marks: Vec<Range<usize>>) -> Vec<Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::style::{H_KEYCAP, ICON_EMPTY, S2, S12, Type, W_EMPTY_LINE};
+    use super::super::style::{EMPTY_WELL, H_KEYCAP, S6, S12, S16, Type, W_EMPTY_LINE};
     use super::super::style::{H_SHEET, TOP_SHEET, W_SHEET, px};
-    use super::{BOTTOM, EMPTY_HEIGHT, Kind, digit_runs, join, sheet_height, top_in, word_marks};
+    use super::{
+        BOTTOM, EMPTY_HEIGHT, EMPTY_PAD, Kind, digit_runs, join, sheet_height, top_in, word_marks,
+    };
     use gpui_kit::size;
 
     #[test]
@@ -714,7 +697,7 @@ mod tests {
         use super::super::{inbox, switcher};
         use kennel::search::End;
 
-        let (size, line, _) = Type::Prose.metrics();
+        let (size, line, _) = Type::Reading.metrics();
         let per_line = (W_EMPTY_LINE / (size * 0.55)).floor() as usize;
         let wrapped = |text: &str, per_line: usize| {
             let mut count = 1;
@@ -737,13 +720,13 @@ mod tests {
         let lines = |text: &str| wrapped(text, per_line);
         // A title that quotes what you typed has the longest query it can:
         // a pasted word with no spaces, cut to QUOTED_COLUMNS.
-        let (heading, heading_line, _) = Type::Heading.metrics();
+        let (heading, heading_line, _) = Type::Title.metrics();
         let title_per_line = (W_EMPTY_LINE / (heading * 0.55)).floor() as usize;
         let long = quoted(&"x".repeat(200));
         let height = |title: &str, text: &str, hint: bool| {
             let hint = if hint { S12 + H_KEYCAP } else { 0. };
             let title = wrapped(title, title_per_line) as f32 * heading_line;
-            ICON_EMPTY + S12 + title + S2 + lines(text) as f32 * line + hint
+            EMPTY_WELL + S16 + title + S6 + lines(text) as f32 * line + hint
         };
         let states = [
             (
@@ -788,7 +771,10 @@ mod tests {
         ];
         for (title, text, hint) in states {
             let tallest = height(&title, &text, hint);
-            assert!(tallest + 2. * S12 <= EMPTY_HEIGHT, "{tallest}: {text}");
+            assert!(
+                tallest + 2. * EMPTY_PAD <= EMPTY_HEIGHT,
+                "{tallest}: {text}"
+            );
         }
     }
 
