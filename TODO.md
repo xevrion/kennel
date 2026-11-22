@@ -370,10 +370,10 @@ commit once it lands and is tried on a real screen.
 - [ ] **The makeover on a real screen, first look (2026-11-22)** (M, bugs):
       from a screenshot of the 511120ab build on a Mac, Settings ›
       Appearance in kennel black:
-      - The theme grids overlap the headings below them: the "Light theme"
+      - [x] The theme grids overlap the headings below them: the "Light theme"
         heading and its line draw over the dark grid's second row, and the
-        "Terminal" heading over the light grid's last row. The grid's rows
-        are taller than the height the page gives them.
+        "Terminal" heading over the light grid's last row. The page's blocks
+        shrank to fit the sheet; they keep their height now (sc-scale).
       - Settings opens as a sheet inside the pane with the terminal showing
         around and below it (its text runs at the right edge and under the
         sheet's bottom), with no scrim, so it reads as broken rather than
@@ -385,8 +385,16 @@ commit once it lands and is tried on a real screen.
       - The interface size row still spells its keys out as keycaps
         ("^ ⌘ = bigger, ^ ⌘ - smaller, ^ ⌘ 0 resets"), as does font size.
       - The theme card tooltip covers the cards beside it.
-      - Every sidebar row ends in claude's "✳" title glyph, asleep ones
-        too: noise repeated down the whole list.
+      - [x] Every sidebar row ends in claude's "✳" title glyph, asleep ones
+        too: noise repeated down the whole list. The mark shows only while
+        the tabs run more than one program now (sc-scale).
+      - [x] Everything is too small for a real screen: 12 px text, 12 to 14
+        px faint icons, one grey for names, glyphs and counts. sc-scale sets
+        names at 14 px, meta at 12 to 13, dialog titles at 16, icons at 16
+        (18 on the bars, 32 px hit areas), rows at 36 and 52 px, the sidebar
+        at 300 px, a 1.75 stroke, and two text tones. Still to look at on
+        the screen: every sheet and dialog at 1280x800, and a desktop.json
+        that saved the old 264 px sidebar keeps it.
       - The selected accent swatch's ring crowds its neighbour.
       Also still open: tab rows can't be dragged.
 

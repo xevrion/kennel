@@ -10,6 +10,15 @@ The first release. Everything below is new.
 
 ### Added
 
+- The interface is set larger, to read at arm's length on a laptop: tab names and other row
+  titles are 14 px, what sits beside them 12 to 13 px, dialog titles 16 px, icons 16 px in rows
+  and buttons and 18 px on the pane's header and the sidebar's top and bottom, with 32 px hit
+  areas there. Rows grow to match (36 px for one line, 52 for two), the sidebar starts 300 px
+  wide, and icons are drawn with a firmer stroke. Text comes in two tones, bright and grey,
+  instead of three greys that ran together.
+- A tab's row shows its program's mark only while the sidebar holds more than one program, so a
+  list of claude tabs no longer ends every row in the same glyph.
+- Settings' theme cards no longer draw over the "Light theme" and "Terminal" headings under them.
 - A claude tab no longer spins forever after its turn ends because of a background agent
   carried over from before claude started again: one said to work before claude's own
   first turn doesn't count, and one with nothing new for 10 minutes stops counting once
