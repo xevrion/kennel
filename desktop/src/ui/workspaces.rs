@@ -13,16 +13,16 @@ use gpui_kit::*;
 use kennel::text::fit;
 
 use super::controls::{
-    action_tooltip, divider, icon, icon_button, key_text, lift, segment, segmented, sheet_header,
-    tooltip, tooltip_delay,
+    action_tooltip, divider, icon, icon_button, icon_button_on_lit, key_text, lit, on_lit, segment,
+    segmented, sheet_header, tooltip, tooltip_delay,
 };
 use super::fx::SlideKey;
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_footer};
 use super::sets::{Naming, SetForm};
 use super::sidebar::DragTab;
 use super::style::px;
-use super::style::{H_LIST_ROW, H_SEGMENTED, INSET_X, R_SM, S2, S4, S6, S8, S10, Type};
-use super::style::{ICON_SM, TypeExt, design, text_width};
+use super::style::{H_PALETTE_ROW, H_SEGMENTED, INSET_X, R_SM, S2, S4, S6, S8, S10, Type};
+use super::style::{ICON as ICON_MD, ICON_SM, TypeExt, design, text_width};
 use super::theme::{self, Tokens, UI_AVG};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{
@@ -32,7 +32,7 @@ use crate::actions::{
 use crate::app::{Confirm, Instead, Keep, Kennel, MoveAsked, SpaceCount, SpaceMove, SpaceTo};
 
 pub const ICON: &str = "icons/layers.svg";
-const ROW: f32 = H_LIST_ROW;
+const ROW: f32 = H_PALETTE_ROW;
 // More than this many workspaces, or names too long for the sidebar, and
 // the strip shows only the one on screen, with a way to the switcher.
 const STRIP_MAX: usize = 4;
@@ -848,7 +848,7 @@ impl Workspace {
         let accent = t.accent_soft;
         let segments = (self.kennel.spaces.iter().enumerate()).map(|(s, space)| {
             let count = counts[s];
-            let dot = space_dot(count, &t);
+            let dot = space_dot(count, false, &t);
             let words = match &accounts[s] {
                 Some(account) => format!(
                     "{}, on the {account} account ({}): {}",
@@ -942,7 +942,7 @@ impl Workspace {
                     .text_color(t.text_primary)
                     .child(name),
             )
-            .children(space_dot(elsewhere, t))
+            .children(space_dot(elsewhere, false, t))
             .child(icon("icons/chevron-down.svg", ICON_SM, t.text_muted))
             .into_any_element()
     }
@@ -997,7 +997,14 @@ impl Workspace {
         let count = self.kennel.space_count(s);
         let here = s == self.kennel.space;
         // The number that jumps to it, as quiet text the way a menu names a key.
-        let number = (s < 9).then(|| key_text(&(s + 1).to_string(), t.text_muted));
+        let on = |rest: Hsla| on_lit(selected, rest, t);
+        let number = (s < 9).then(|| key_text(&(s + 1).to_string(), on(t.text_muted)));
+        // On the lit row its buttons wear the accent's ink too.
+        let button =
+            |id: (&'static str, usize), path: &'static str, label: &'static str| match selected {
+                true => icon_button_on_lit(id, path, label, t),
+                false => icon_button(id, path, label, t),
+            };
         let group = SharedString::from(format!("space-row-{s}"));
         let last = self.kennel.spaces.len() < 2;
         div()
@@ -1012,7 +1019,7 @@ impl Workspace {
             .h(px(ROW))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .when(selected, |el| lift(el, t))
+            .when(selected, |el| lit(el, t))
             .child(
                 div()
                     .flex()
@@ -1033,7 +1040,7 @@ impl Workspace {
                             .min_w_0()
                             .truncate()
                             .typ(Type::Body)
-                            .text_color(t.text_primary)
+                            .text_color(on(t.text_primary))
                             .when(here, |el| el.font_weight(FontWeight::MEDIUM))
                             .child(space.name.clone()),
                     )
@@ -1042,7 +1049,7 @@ impl Workspace {
                             .min_w_0()
                             .truncate()
                             .typ(Type::Small)
-                            .text_color(t.text_muted)
+                            .text_color(on(t.text_muted))
                             .child(count_words(count)),
                     )
                     .children(self.kennel.space_account_name(s).map(|name| {
@@ -1052,19 +1059,19 @@ impl Workspace {
                             .items_center()
                             .gap(px(S4))
                             .typ(Type::Small)
-                            .text_color(t.text_muted)
+                            .text_color(on(t.text_muted))
                             .child("·")
-                            .child(icon(crate::assets::USER, ICON_SM, t.text_muted))
+                            .child(icon(crate::assets::USER, ICON_SM, on(t.text_muted)))
                             .child(fit(&name, 16))
                     })),
             )
-            .children(space_dot(count, t))
+            .children(space_dot(count, selected, t))
             .when(here, |el| {
                 el.child(
                     div()
                         .flex_none()
                         .typ(Type::Small)
-                        .text_color(t.text_muted)
+                        .text_color(on(t.text_muted))
                         .child("On screen"),
                 )
             })
@@ -1077,7 +1084,7 @@ impl Workspace {
                     .when(selected, |el| el.visible())
                     .group_hover(group, |s| s.visible())
                     .child(
-                        icon_button(("space-account", s), crate::assets::USER, "Account", t)
+                        button(("space-account", s), crate::assets::USER, "Account")
                             .tooltip(tooltip("Account", Some("a")))
                             .tooltip_show_delay(tooltip_delay())
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -1086,7 +1093,7 @@ impl Workspace {
                             })),
                     )
                     .child(
-                        icon_button(("space-rename", s), crate::assets::PENCIL, "Rename", t)
+                        button(("space-rename", s), crate::assets::PENCIL, "Rename")
                             .tooltip(tooltip("Rename", Some("r")))
                             .tooltip_show_delay(tooltip_delay())
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -1096,7 +1103,7 @@ impl Workspace {
                     )
                     .when(!last, |el| {
                         el.child(
-                            icon_button(("space-delete", s), crate::assets::TRASH, "Delete", t)
+                            button(("space-delete", s), crate::assets::TRASH, "Delete")
                                 .tooltip(tooltip("Delete", Some("delete")))
                                 .tooltip_show_delay(tooltip_delay())
                                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -1136,20 +1143,24 @@ impl Workspace {
             .h(px(ROW))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .when(selected, |el| lift(el, t))
+            .when(selected, |el| lit(el, t))
             .child(
                 div()
                     .flex()
                     .flex_none()
                     .justify_center()
                     .w(px(MARK + S6))
-                    .child(icon("icons/plus.svg", ICON_SM, t.text_muted)),
+                    .child(icon(
+                        "icons/plus.svg",
+                        ICON_MD,
+                        on_lit(selected, t.text_muted, t),
+                    )),
             )
             .child(
                 div()
                     .flex_1()
                     .typ(Type::Body)
-                    .text_color(t.text_secondary)
+                    .text_color(on_lit(selected, t.text_secondary, t))
                     .child("New workspace"),
             )
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
@@ -1170,13 +1181,16 @@ impl Workspace {
 
 // The dot on a workspace: amber while a tab there waits on you, muted while
 // one finished unseen, none otherwise. Amber means only waiting.
-fn space_dot(count: SpaceCount, t: &Tokens) -> Option<AnyElement> {
-    let color = if count.waiting > 0 {
-        t.warn
-    } else if count.unseen > 0 {
-        t.unseen
-    } else {
+fn space_dot(count: SpaceCount, lit: bool, t: &Tokens) -> Option<AnyElement> {
+    let color = if count.waiting == 0 && count.unseen == 0 {
         return None;
+    } else if lit {
+        // Amber and the unseen tone both sink into the accent.
+        t.accent_fg
+    } else if count.waiting > 0 {
+        t.warn
+    } else {
+        t.unseen
     };
     Some(
         div()

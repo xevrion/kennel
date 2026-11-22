@@ -826,7 +826,7 @@ pub fn dialog_description(text: impl Into<SharedString>, t: &Tokens) -> Div {
 }
 
 // The top of every sheet and palette that isn't a search: its icon and
-// title, 44 px tall like a palette's search row, so they all start the same
+// title, 48 px tall like a palette's search row, so they all start the same
 // way. Add what goes on the right (a path, a filter, hints) as a further
 // child.
 pub fn sheet_header(
@@ -912,8 +912,9 @@ pub fn sheet_header_named(
 // right (the folder) keeps some room.
 const TITLE_SHARE: f32 = 0.6;
 
-// About the average advance of Type::Title's medium 13 px.
-const TITLE_AVG: f32 = 7.2;
+// About the average advance of Type::Title's semibold 16 px, so a title
+// the row cuts short is one the tooltip shows whole.
+const TITLE_AVG: f32 = 8.8;
 
 // Whether a sheet `width` wide cuts `title` off, estimated before layout.
 fn title_cut(title: &str, width: Pixels) -> bool {
@@ -1155,6 +1156,29 @@ fn icon_button_in(
     icon_button_glyph(id, path, label, size, glyph, rest, t)
 }
 
+// An icon button on a palette's lit row (controls::lit): its icon in
+// accent_fg, at rest and under the pointer, on a faint wash of accent_fg,
+// as quiet_tag's, since the neutral fill and text_primary would sink into
+// the accent.
+pub fn icon_button_on_lit(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    label: &str,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (face, glyph) = icon_face(Size::Sm);
+    let ink = t.accent_fg;
+    icon_button_face(
+        id,
+        path,
+        label,
+        face,
+        glyph,
+        (ink, ink.opacity(0.18), ink),
+        t,
+    )
+}
+
 fn icon_button_glyph(
     id: impl Into<ElementId>,
     path: impl Into<SharedString>,
@@ -1165,7 +1189,27 @@ fn icon_button_glyph(
     t: &Tokens,
 ) -> Stateful<Div> {
     let face = icon_face(size).0;
-    let (hover, lit) = (t.track, t.text_primary);
+    icon_button_face(
+        id,
+        path,
+        label,
+        face,
+        glyph,
+        (rest, t.track, t.text_primary),
+        t,
+    )
+}
+
+// The icon at rest, the face's fill under the pointer, and the icon there.
+fn icon_button_face(
+    id: impl Into<ElementId>,
+    path: impl Into<SharedString>,
+    label: &str,
+    face: f32,
+    glyph: f32,
+    (rest, hover, lit): (Hsla, Hsla, Hsla),
+    t: &Tokens,
+) -> Stateful<Div> {
     // The ring fills the hit area's margin, so it hugs the face.
     let shadow = ring_inside(t);
     keyable(div().id(id), Role::Button, label.to_string(), move |s| {

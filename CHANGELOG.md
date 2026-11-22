@@ -18,9 +18,10 @@ The first release. Everything below is new.
   instead of three greys that ran together.
 - Dialogs, sheets and palettes stand off the window as layers, with a firmer edge round them
   and a deeper shadow, so they read over a black terminal too. In the quick switcher, the
-  session picker and the inbox the row the keys are on is lit in the theme's accent with
-  its words in the accent's text color, a found word in bold, and rows are 40 px with 16 px
-  marks. In the quick switcher a folder is named once:
+  session picker, the inbox, the workspaces list and the account list the row the keys or
+  the pointer are on is lit in the theme's accent with its words, marks and buttons in the
+  accent's text color, a found word in bold, and rows are 40 px with 16 px marks. In the
+  quick switcher a folder is named once:
   as the heading over its tabs with nothing typed, or as a small tag on a tab found by a
   search. Paths there show only when they tell two tabs of one name apart, and in the picker
   only when the sessions listed worked in more than one folder; both set them in the

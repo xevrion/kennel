@@ -427,7 +427,11 @@ commit once it lands and is tried on a real screen.
         firmer edge and deeper shadow now, the keys' row is lit in the
         accent, a folder is named once, paths are quiet and only shown
         when they tell rows apart, and "Current" is a tag (sc-palette).
-        Still to look at on the screen: the lit row in every theme.
+        The workspaces and account palettes light their row the same way
+        now (they lifted it in grey, as a sheet's list does), at 40 px with
+        16 px marks, and their row's buttons and dot turn accent_fg on it
+        (ui-scale taste pass). Still to look at on the screen: the lit row
+        in every theme, and the workspaces row's buttons on it.
       - [x] The usage popover is cramped, says "Resets in … / As of … ago"
         under every block, has thin bars, and covers the sidebar under the
         header even when the meter at its foot opened it. Each account now
