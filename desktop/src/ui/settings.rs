@@ -13,19 +13,20 @@ use kennel::sets;
 use super::controls::{
     Kind, Named, Size, Slide, button_sized, chip, empty_state, filter_field, focus_ring,
     focus_ring_at, icon, icon_button, popup_button, popup_line, popup_list, quiet_action, quoted,
-    row, segment, segmented, sheet_header, step_button, switch, tooltip, tooltip_delay, track_well,
+    row, segment, segmented, step_button, switch, tooltip, tooltip_delay, tooltip_keyed,
+    track_well,
 };
-use super::forms::prose;
+use super::forms::prose_quiet_keys;
 use super::fx::SlideKey;
-use super::key_changer::{self, KeyChanger, KeyLine};
+use super::key_changer::{self, FooterClick, KeyChanger, KeyLine};
 use super::marks;
-use super::overlay::sheet_height;
 use super::palettes::{self, PALETTES, Palette};
+use super::pane::window_buttons;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_CTRL_MD, H_MENU_ITEM, H_SEGMENTED, H_SETTING_ROW, ICON, ICON_LG, ICON_SM,
-    ICON_XS, INSET_X, R_CARD, R_LG, R_MD, R_SM, S2, S4, S6, S8, S10, S12, S16, S24, Type, TypeExt,
-    W_POPUP, W_SHEET, design,
+    H_BUTTON_MD, H_CTRL_MD, H_LIST_ROW, H_PANE_HEADER, H_SEGMENTED, H_SETTING_ROW, ICON, ICON_LG,
+    ICON_SM, ICON_XS, INSET_X, ISLAND_GAP, R_CARD, R_MD, R_PANE, R_SM, S2, S4, S6, S8, S10, S12,
+    S16, S20, S24, S32, S40, Type, TypeExt, W_POPUP, design,
 };
 use super::swatch::mini_window;
 use super::theme::{self, Elevation, Tokens};
@@ -41,22 +42,28 @@ use crate::prefs::{
 };
 use crate::terminal;
 
-// The sheet: a nav down the left, the settings scrolling on the right.
-const NAV: f32 = 184.;
-const SHEET: f32 = W_SHEET;
-const NAV_ROW: f32 = H_MENU_ITEM;
-// The sheet's corner (controls::modal_surface) less its 1 px edge: the
-// nav's own, so its fill meets the sheet's edge with no corner poking out.
-const CORNER: f32 = R_LG - 1.;
+// The page: a nav down the left on the sidebar's plane, the settings
+// scrolling on the island beside it in one column, centred, no wider than
+// COLUMN, PAGE_X in from the island's sides.
+pub(super) const NAV: f32 = 240.;
+const NAV_ROW: f32 = H_LIST_ROW;
+const COLUMN: f32 = 800.;
+const PAGE_X: f32 = S32;
 // How far down the pane an empty filter's note sits.
 const EMPTY_TOP: f32 = 120.;
 // Theme cards: as many of this width as fit side by side, and how tall the
 // window in each one is.
 const CARD: f32 = 168.;
-const PREVIEW: f32 = 92.;
-const CARD_LABEL: f32 = 28.;
-// The accent swatches, and the hover groups their rings answer to.
-const SWATCH: f32 = 18.;
+// The page's column holds four of them side by side.
+const _: () = assert!(COLUMN + S12 >= 4. * (CARD + S12));
+const PREVIEW: f32 = 104.;
+const CARD_LABEL: f32 = 32.;
+// The accent swatches, and the hover groups their rings answer to. They
+// sit SWATCH_GAP apart, so the chosen one's ring, 4 px out, keeps 16 px
+// from its neighbours.
+const SWATCH: f32 = 22.;
+const SWATCH_GAP: f32 = S20;
+const _: () = assert!(SWATCH_GAP - S4 >= S16);
 const ACCENT_GROUPS: [&str; 6] = [
     "accent-blue",
     "accent-cyan",
@@ -71,7 +78,7 @@ const READOUT: f32 = 52.;
 // REPEAT_EVERY until it is let go or the size reaches its end.
 const REPEAT_AFTER: Duration = Duration::from_millis(400);
 const REPEAT_EVERY: Duration = Duration::from_millis(80);
-// The ids of what the nav's foot offers on a key's line, at most two.
+// The ids of what the keys' heading offers on a key's line, at most two.
 const KEY_FOOTER: [&str; 2] = ["settings-key-first", "settings-key-second"];
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
@@ -168,6 +175,7 @@ impl Section {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Setting {
+    Folder,
     Mode,
     Accent,
     InterfaceSize,
@@ -626,6 +634,14 @@ const ENTRIES: &[Entry] = &[
         description: "",
         keywords: "about release kennel",
     },
+    // The description names the folder when drawn (folder_description).
+    Entry {
+        setting: Setting::Folder,
+        section: Section::About,
+        label: "Settings folder",
+        description: "",
+        keywords: "config configuration folder file json saved location finder explorer files",
+    },
     // The figures under it come from footprint.rs, which also writes its
     // description, since what memory counts differs by system.
     Entry {
@@ -650,7 +666,7 @@ impl Entry {
     }
 }
 
-// What the settings sheet keeps while it is open.
+// What the settings page keeps while it is open.
 pub struct SettingsPage {
     pub(super) filter: Entity<InputState>,
     // The settings pane; with it focused, the arrow keys walk the theme
@@ -658,6 +674,9 @@ pub struct SettingsPage {
     pub(super) gallery: FocusHandle,
     // The card the arrow keys are on.
     pub(super) cursor: Option<&'static str>,
+    // The theme card under the pointer, whose name, author and license its
+    // gallery's heading shows instead of a tooltip over its neighbours.
+    hovered: Option<&'static str>,
     // The list of keys, and its own place for the arrow keys.
     pub(super) keys: KeyChanger,
     // Tab stops where the theme cards and the list of keys sit in the page,
@@ -667,7 +686,7 @@ pub struct SettingsPage {
     pub(super) cards_stop: FocusHandle,
     pub(super) keys_stop: FocusHandle,
     // A theme is showing that isn't saved: enter keeps it, esc puts the
-    // saved one back, and so does closing the sheet.
+    // saved one back, and so does closing the page.
     previewing: bool,
     pub(super) scroll: ScrollHandle,
     // The section a nav click went to and where that left the pane: the
@@ -708,6 +727,17 @@ impl SettingsPage {
                 if let Some(Overlay::Settings(page)) = &mut this.overlay {
                     page.jumped = None;
                     page.scroll.set_offset(point(px(0.), px(0.)));
+                    // The gallery heading names the card under the pointer
+                    // only while the filter still shows it.
+                    let query = page.query(cx);
+                    let shown = |id| {
+                        galleries(false, &query)
+                            .iter()
+                            .any(|(_, cards)| cards.iter().any(|p| p.id == id))
+                    };
+                    if page.hovered.is_some_and(|id| !shown(id)) {
+                        page.hovered = None;
+                    }
                 }
                 cx.notify();
             }
@@ -735,6 +765,7 @@ impl SettingsPage {
             filter,
             gallery,
             cursor: None,
+            hovered: None,
             keys: KeyChanger::new(cx),
             cards_stop,
             keys_stop,
@@ -875,7 +906,7 @@ fn focused_block(window: &Window) -> Option<usize> {
 }
 
 // A theme's window in small as a view of its own, drawn cached: the 32 of
-// them are most of the sheet, and none of them changes while a busy tab's
+// them are most of the page, and none of them changes while a busy tab's
 // spinner redraws the window around them. Each draws its own palette, never
 // the active theme, so nothing ever needs to tell one to draw again.
 struct ThemePreview(&'static Palette);
@@ -1120,7 +1151,7 @@ fn moved(galleries: &[Vec<&'static str>], columns: usize, at: &str, key: &str) -
 // A few things worth changing, each saved the moment it changes.
 impl Workspace {
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
-        // Every switch starts at rest: one flipped by its key while the sheet
+        // Every switch starts at rest: one flipped by its key while the page
         // was closed would otherwise slide across as it opens.
         self.fx.knobs.clear();
         let page = SettingsPage::new(window, cx);
@@ -1158,7 +1189,7 @@ impl Workspace {
     }
 
     // Puts the saved theme back if the gallery was showing another; called
-    // whenever the sheet closes or gives way to another dialog.
+    // whenever the page closes or gives way to another dialog.
     pub(super) fn end_preview(&mut self, window: &Window, cx: &mut App) {
         if let Some(Overlay::Settings(page)) = &mut self.overlay
             && page.previewing
@@ -1170,7 +1201,7 @@ impl Workspace {
     }
 
     // Esc: a preview goes back to the saved theme, then the filter empties;
-    // only after that does the sheet close.
+    // only after that does the page close.
     pub(super) fn settings_escape(
         &mut self,
         window: &mut Window,
@@ -1207,7 +1238,7 @@ impl Workspace {
 
     // Enter on a card keeps it, and on a key's line waits for its new key.
     // In the filter it does nothing, since what it found is already on the
-    // page; anywhere else it closes the sheet.
+    // page; anywhere else it closes the page.
     pub(super) fn settings_enter(
         &mut self,
         window: &mut Window,
@@ -1267,7 +1298,7 @@ impl Workspace {
     }
 
     // Down goes to the themes from anywhere but the cards and the list of
-    // keys, which have the arrow keys, as "Browse themes" in the foot says.
+    // keys, which have the arrow keys, as "Browse themes" beside the first gallery says.
     pub(super) fn settings_down(
         &mut self,
         window: &mut Window,
@@ -1470,24 +1501,38 @@ impl Workspace {
         cx.notify();
     }
 
-    // The nav's foot: what the keys do right now, kept in sight while the
-    // page scrolls, each also a button. Esc is always there; above it, what
-    // tab or enter or the arrows would do. It grows upward, so nothing else
-    // in the nav moves.
-    fn settings_footer(
-        &self,
-        query: &str,
-        gallery_focused: bool,
-        t: &Tokens,
-        window: &Window,
-        cx: &mut Context<Workspace>,
-    ) -> Div {
+    // What esc does now, which the header's button says and does: put the
+    // saved theme back, clear the search, stop waiting for a key, or close.
+    fn settings_esc_label(&self, query: &str) -> &'static str {
         let Some(Overlay::Settings(page)) = &self.overlay else {
-            return div();
+            return "Done";
         };
-        if gallery_focused && page.keys.cursor.is_some() {
-            return self.keys_footer(t, cx);
+        if let Some(esc) = self.key_footer_esc() {
+            esc
+        } else if page.previewing {
+            "Go back"
+        } else if !query.is_empty() {
+            "Clear search"
+        } else {
+            "Done"
         }
+    }
+
+    // What a gallery's heading offers beside it: "Browse themes" on the
+    // first, which gives the cards the arrow keys, and "Keep" on the one
+    // the arrow keys are in while the theme there isn't the one saved.
+    fn gallery_actions(
+        &self,
+        dark: bool,
+        first: bool,
+        gallery_focused: bool,
+        window: &Window,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let Some(Overlay::Settings(page)) = &self.overlay else {
+            return div().into_any_element();
+        };
         let in_use = theme::resolve(&self.prefs, window.appearance());
         let cursor = page
             .cursor
@@ -1502,67 +1547,59 @@ impl Workspace {
                 this.pick_theme(id, window, cx);
             }
         });
-        let above = if page.previewing {
-            Some(footer_action("settings-keep", "enter", "Keep", t).on_click(keep))
-        } else if let Some(p) = cursor {
-            if p.dark != in_use.dark && picked(&self.prefs, p.dark).id != p.id {
+        let action = match cursor {
+            Some(p) if p.dark == dark && page.previewing => {
+                Some(quiet_action("settings-keep", "Keep", Some("enter".into()), t).on_click(keep))
+            }
+            Some(p)
+                if p.dark == dark
+                    && p.dark != in_use.dark
+                    && picked(&self.prefs, p.dark).id != p.id =>
+            {
                 let label = if p.dark {
                     "Keep for dark"
                 } else {
                     "Keep for light"
                 };
-                Some(footer_action("settings-keep", "enter", label, t).on_click(keep))
-            } else {
-                None
+                Some(quiet_action("settings-keep", label, Some("enter".into()), t).on_click(keep))
             }
-        } else if !galleries(in_use.dark, query).is_empty() {
-            Some(
-                footer_action("settings-browse", "down", "Browse themes", t)
+            None if first && !gallery_focused => Some(
+                quiet_action("settings-browse", "Browse themes", Some("down".into()), t)
                     .on_click(cx.listener(|this, _, window, cx| this.enter_cards(window, cx))),
-            )
-        } else {
-            None
+            ),
+            _ => None,
         };
-        let esc = if page.previewing {
-            "Go back"
-        } else if !query.is_empty() {
-            "Clear search"
-        } else {
-            "Done"
-        };
-        div().flex().flex_col().children(above).child(
-            footer_action("settings-esc", "esc", esc, t).on_click(cx.listener(
-                |this, _, window, cx| {
-                    if !this.settings_escape(window, cx) {
-                        this.close_overlay(window, cx);
-                    }
-                },
-            )),
-        )
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .children(action)
+            .into_any_element()
     }
 
-    // The foot while the list of keys has the arrow keys: what enter and
-    // backspace do on the line, and esc, which cancels a key awaited.
-    fn keys_footer(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
-        let above =
-            self.key_footer()
-                .into_iter()
-                .zip(KEY_FOOTER)
-                .map(|((combo, label, click), id)| {
-                    footer_action(id, combo, label, t).on_click(
-                        cx.listener(move |this, _, _, cx| this.key_footer_click(click, cx)),
-                    )
-                });
-        let esc = self.key_footer_esc().unwrap_or("Done");
-        div().flex().flex_col().children(above).child(
-            footer_action("settings-esc", "esc", esc, t).on_click(cx.listener(
-                |this, _, window, cx| {
-                    if !this.key_footer_cancel(cx) && !this.settings_escape(window, cx) {
-                        this.close_overlay(window, cx);
-                    }
-                },
-            )),
-        )
+    // What enter and backspace do on the key the arrow keys are on, beside
+    // reset all over the list. Reset all's own offer is its button.
+    fn key_actions(
+        &self,
+        gallery_focused: bool,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Vec<AnyElement> {
+        // Only while the list has the keys, so they never name a line
+        // scrolled out of sight.
+        if !gallery_focused {
+            return Vec::new();
+        }
+        self.key_footer()
+            .into_iter()
+            .filter(|(_, _, click)| !matches!(click, FooterClick::ResetAll))
+            .zip(KEY_FOOTER)
+            .map(|((combo, label, click), id)| {
+                quiet_action(id, label, Some(combo.to_string()), t)
+                    .on_click(cx.listener(move |this, _, _, cx| this.key_footer_click(click, cx)))
+                    .into_any_element()
+            })
+            .collect()
     }
 
     pub(super) fn render_settings(
@@ -1572,12 +1609,11 @@ impl Workspace {
     ) -> AnyElement {
         let t = theme::tokens(cx).clone();
         let viewport = window.viewport_size();
-        let width = (viewport.width - px(64.)).min(px(SHEET));
-        // As tall as the sheet's frame (overlay.rs), so in a short window
-        // no strip is left empty under the pages.
-        let height = sheet_height(viewport);
-        // The pane's width inside its padding, for how many cards fit a row.
-        let inner = design(width) - NAV - 1. - 2. - 2. * S24;
+        let margin = crate::platform::window::margins(window);
+        // The page's column: the island right of the nav, less its gap
+        // and the column's padding, and never wider than reads well.
+        let island = design(viewport.width - margin.left - margin.right) - NAV - ISLAND_GAP;
+        let inner = (island - 2. * PAGE_X).min(COLUMN);
         let columns = (((inner + S12) / (CARD + S12)).floor() as usize).max(1);
         let Some(Overlay::Settings(page)) = &mut self.overlay else {
             return div().into_any_element();
@@ -1640,14 +1676,14 @@ impl Workspace {
             let (text, mark) = match (found, selected) {
                 (false, _) => (t.text_disabled, t.text_disabled),
                 (true, true) => (t.text_primary, t.text_primary),
-                (true, false) => (t.text_secondary, t.text_muted),
+                (true, false) => (t.text_secondary, t.text_secondary),
             };
             let lit = t.text_primary;
             row(("settings-nav", section as usize), selected, NAV_ROW, &t)
                 .group(group.clone())
-                .gap(px(S8))
-                .px(px(S12))
-                .typ(Type::Small)
+                .gap(px(S10))
+                .px(px(S10))
+                .typ(Type::Body)
                 .text_color(text)
                 .child(icon(section.icon(), ICON, mark).when(found, |el| {
                     el.group_hover(group.clone(), move |s| s.text_color(lit))
@@ -1663,64 +1699,98 @@ impl Workspace {
                     cx.listener(move |this, _, window, cx| this.settings_nav(section, window, cx)),
                 )
         });
-        let state_dir = self.kennel.state_dir().to_path_buf();
-        let open_folder =
-            crate::platform::show_folder(crate::platform::SYSTEM).unwrap_or("Open config folder");
-        let saved_in = tilde(
-            &self.kennel.state_dir().join("desktop.json"),
-            &self.kennel.home,
-        );
-        let footer = self.settings_footer(&query, gallery_focused, &t, window, cx);
-        // The header's icon, the search icon and the nav's labels share one
-        // line, 12 in from the nav's padding, as rows meet an edge everywhere
-        // else. The header reaches up past that padding so it is 44 px from
-        // the sheet's top, like every other sheet's.
+        let csd = matches!(window.window_decorations(), Decorations::Client { .. });
+        let title_bar = csd || self.title_inset > Pixels::ZERO;
+        // Only where kennel draws the window's buttons itself.
+        let caption = &self.caption;
+        let (start, end) = (caption.start.clone(), caption.end.clone());
+        // The nav's top is the title bar, with the system's window buttons
+        // (the Mac's traffic lights, or those kennel draws) where the
+        // sidebar's header has them.
+        let nav_top = div()
+            .id("settings-title")
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(H_PANE_HEADER))
+            .pl(self.title_inset.max(px(S12)))
+            .when(!start.is_empty(), |el| {
+                el.child(window_buttons(&start, caption.maximized, &t))
+            });
+        let nav_top = match title_bar {
+            true => super::chrome::moves_window(nav_top, cx).into_any_element(),
+            false => nav_top.into_any_element(),
+        };
         let nav = div()
             .flex()
             .flex_col()
             .flex_none()
             .w(px(NAV))
             .h_full()
-            .p(px(S12))
-            .bg(t.bg_chrome)
-            // The sheet clips its children square, so the nav rounds its
-            // own outer corners to stay inside the sheet's.
-            .rounded_tl(px(CORNER))
-            .rounded_bl(px(CORNER))
-            .border_r_1()
-            .border_color(t.divider)
-            .child(
-                sheet_header(IconName::Settings.path(), "Settings", &t)
-                    .mt(px(-S12))
-                    .pl(px(S12)),
-            )
-            .child(
-                filter_field(&filter, "Filter settings", filter_focused, &t)
-                    .mt(px(S12))
-                    // Its icon in line with the nav's rows: their inset
-                    // less the field's edge.
-                    .px(px(S12 - 1.)),
-            )
+            .child(nav_top)
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(S2))
-                    .mt(px(S12))
-                    .id("settings-nav")
-                    .list_box("Sections")
-                    .children(nav_rows),
-            )
-            .child(div().flex_1())
-            .child(footer)
-            .child(
-                button_sized("settings-folder", open_folder, Kind::Ghost, Size::Md, &t)
+                    .flex_1()
+                    .min_h_0()
                     .px(px(S12))
-                    .justify_start()
-                    .tooltip(tooltip(format!("Saved in {saved_in}"), None))
-                    .tooltip_show_delay(tooltip_delay())
-                    .on_click(move |_, _, cx| cx.open_with_system(&state_dir)),
+                    .pb(px(S12))
+                    .child(filter_field(&filter, "Filter settings", filter_focused, &t))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(S2))
+                            .mt(px(S16))
+                            .id("settings-nav")
+                            .list_box("Sections")
+                            .children(nav_rows),
+                    ),
             );
+
+        let esc = self.settings_esc_label(&query);
+        let done = button_sized("settings-esc", esc, Kind::Secondary, Size::Md, &t)
+            .tooltip(tooltip_keyed(esc, "esc"))
+            .tooltip_show_delay(tooltip_delay())
+            .on_click(cx.listener(|this, _, window, cx| {
+                if !this.key_footer_cancel(cx) && !this.settings_escape(window, cx) {
+                    this.close_overlay(window, cx);
+                }
+            }));
+        // The page's header: its title, and the way out on the right, where
+        // a desktop's own settings keep it.
+        let header = div()
+            .id("settings-header")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(S10))
+            .h(px(H_PANE_HEADER))
+            .pl(px(PAGE_X))
+            .pr(px(S8))
+            .child(icon(IconName::Settings.path(), ICON_LG, t.text_secondary))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .typ(Type::Title)
+                    .text_color(t.text_primary)
+                    .child("Settings"),
+            )
+            .child(done)
+            .when(!end.is_empty(), |el| {
+                el.child(div().flex_none().ml(px(S8)).child(window_buttons(
+                    &end,
+                    caption.maximized,
+                    &t,
+                )))
+            });
+        let header = match title_bar {
+            true => super::chrome::moves_window(header, cx).into_any_element(),
+            false => header.into_any_element(),
+        };
 
         let body = if empty {
             div()
@@ -1736,11 +1806,13 @@ impl Workspace {
                 ))
                 .into_any_element()
         } else {
+            // The scrollbar runs down the island's whole right edge, beside
+            // everything that scrolls, as a desktop's own pages have it.
             div()
                 .relative()
                 .flex_1()
-                .min_w_0()
-                .h_full()
+                .min_h_0()
+                .w_full()
                 .child(
                     div()
                         .id("settings-pane")
@@ -1748,9 +1820,10 @@ impl Workspace {
                         .size_full()
                         .flex()
                         .flex_col()
-                        .px(px(S24))
-                        .pt(px(S4))
-                        .pb(px(S24))
+                        .items_center()
+                        .px(px(PAGE_X))
+                        .pt(px(S8))
+                        .pb(px(S40))
                         .overflow_y_scroll()
                         .track_scroll(&scroll)
                         .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
@@ -1792,12 +1865,15 @@ impl Workspace {
                         .children(blocks.into_iter().enumerate().map(|(at, block)| {
                             // Tab, landing on a control in this block, scrolls
                             // to it (settings_tab). Never shrunk to fit the
-                            // sheet: a squeezed block let the theme cards
-                            // spill over the heading under them.
+                            // page: a squeezed block let the theme cards
+                            // spill over the heading under them. Each is the
+                            // column's width, centred in the island.
                             div()
                                 .flex()
                                 .flex_col()
                                 .flex_none()
+                                .w_full()
+                                .max_w(px(COLUMN))
                                 .key_context(block_context(at))
                                 .child(block)
                         })),
@@ -1810,11 +1886,7 @@ impl Workspace {
         if self.fx.moving() {
             window.request_animation_frame();
         }
-        // The pages lie on the sidebar's plane, and their rows on cards
-        // raised from it, as a desktop's own settings are laid out. The
-        // sheet clips square, so this fill rounds itself to the sheet's
-        // corners.
-        // While the font's list is open, a press anywhere else on the sheet
+        // While the font's list is open, a press anywhere else on the page
         // only closes it, and the wheel moves nothing under it, as with a
         // menu. The list is drawn later, above this.
         let catcher = popup_open.then(|| {
@@ -1828,15 +1900,24 @@ impl Workspace {
                     cx.stop_propagation();
                 }))
         });
+        // The nav on the sidebar's plane and the page on the panes' island
+        // beside it, as the window is laid out with settings closed.
+        let page = div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_hidden()
+            .rounded(px(R_PANE))
+            .child(header)
+            .child(body)
+            .into_any_element();
         div()
             .relative()
             .flex()
-            .w(width)
-            .h(height)
+            .size_full()
             .bg(t.bg_chrome)
-            .rounded(px(CORNER))
             .child(nav)
-            .child(body)
+            .child(super::chrome::island(page, false, None, title_bar, &t, cx))
             .children(catcher)
             .into_any_element()
     }
@@ -1919,7 +2000,15 @@ impl Workspace {
                         let Some((_, cards)) = shown.iter().find(|(d, _)| *d == dark) else {
                             continue;
                         };
-                        let header = self.gallery_header(entry, dark, dark_now, first, t);
+                        let actions = self.gallery_actions(
+                            dark,
+                            first_gallery == Some(dark),
+                            gallery_focused,
+                            window,
+                            t,
+                            cx,
+                        );
+                        let header = self.gallery_header(entry, dark, dark_now, first, actions, t);
                         let header = if first_gallery == Some(dark) {
                             stop(header, "cards-stop", &cards_stop, "Themes").into_any_element()
                         } else {
@@ -1933,15 +2022,7 @@ impl Workspace {
                             for p in chunk {
                                 card_rows.push((p.id, blocks.len()));
                             }
-                            let row = self.card_row(
-                                chunk,
-                                columns,
-                                r == 0,
-                                gallery_focused,
-                                dark_now,
-                                t,
-                                cx,
-                            );
+                            let row = self.card_row(chunk, columns, r == 0, gallery_focused, t, cx);
                             blocks.push(row.into_any_element());
                         }
                         first = false;
@@ -1966,7 +2047,14 @@ impl Workspace {
                     }
                     Setting::Keys => {
                         let (words, error) = self.keys_description(entry.description());
-                        let control = self.reset_all_control(gallery_focused, t, cx);
+                        let control = div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(px(S8))
+                            .children(self.key_actions(gallery_focused, t, cx))
+                            .child(self.reset_all_control(gallery_focused, t, cx))
+                            .into_any_element();
                         if key_changer::lines(&actions).first() == Some(&KeyLine::ResetAll) {
                             key_rows.push((KeyLine::ResetAll, blocks.len()));
                         }
@@ -1986,6 +2074,7 @@ impl Workspace {
                             Setting::Footprint => self.footprint_description(),
                             Setting::PlainClick => plain_click_description(),
                             Setting::FontFamily => font_family_description(),
+                            Setting::Folder => self.folder_description(),
                             _ => entry.description(),
                         };
                         // Read as one: the label names the control beside it.
@@ -2028,6 +2117,12 @@ impl Workspace {
         }
     }
 
+    // Where kennel keeps its settings, tabs and keys, as a path.
+    fn folder_description(&self) -> String {
+        let folder = tilde(self.kennel.state_dir(), &self.kennel.home);
+        format!("Your settings, keys and tabs are saved in {folder}")
+    }
+
     // Found by an account's name too.
     fn account_matches(&self, entry: &Entry, query: &str) -> bool {
         entry.setting == Setting::Accounts
@@ -2050,21 +2145,20 @@ impl Workspace {
     }
 
     fn section_heading(&self, section: Section, first: bool, t: &Tokens) -> AnyElement {
-        // A group's title over its card, in the quiet tone and in line with
-        // the words on the card. Room above, inside the heading, so one
-        // scrolled to the top still has some; the first sits level with the
-        // nav's title.
+        // Each section heads its part of the page as a title in the
+        // primary tone, with a wide gap above it (inside the heading, so one
+        // scrolled to the top still has room) marking where the last ended.
         let heading = div()
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(S6))
-            .px(px(INSET_X))
-            .when(first, |el| el.pt(px(S8)))
-            .when(!first, |el| el.mt(px(S16)).pt(px(S16)))
-            .pb(px(S8))
-            .typ(Type::Heading)
-            .text_color(t.text_secondary)
+            .gap(px(S8))
+            .px(px(S4))
+            .when(first, |el| el.pt(px(S16)))
+            .when(!first, |el| el.mt(px(S16)).pt(px(S32)))
+            .pb(px(S12))
+            .typ(Type::Title)
+            .text_color(t.text_primary)
             .child(section.label());
         if section != Section::Agents {
             return heading.into_any_element();
@@ -2079,7 +2173,7 @@ impl Workspace {
                     .id("agents-file")
                     .flex()
                     .items_center()
-                    .child(icon("icons/info.svg", ICON_SM, t.text_muted))
+                    .child(icon("icons/info.svg", ICON, t.text_muted))
                     .tooltip(tooltip(
                         format!("Saved in {file}. Edits there show up here"),
                         None,
@@ -2518,6 +2612,13 @@ impl Workspace {
                 .text_color(t.text_secondary)
                 .child(env!("CARGO_PKG_VERSION"))
                 .into_any_element(),
+            Setting::Folder => {
+                let folder = self.kennel.state_dir().to_path_buf();
+                let label = platform::show_folder(platform::SYSTEM).unwrap_or("Open folder");
+                button_sized("settings-folder", label, Kind::Secondary, Size::Md, t)
+                    .on_click(move |_, _, cx| cx.open_with_system(&folder))
+                    .into_any_element()
+            }
             Setting::DarkThemes
             | Setting::LightThemes
             | Setting::Agents
@@ -2675,7 +2776,7 @@ impl Workspace {
         div()
             .flex()
             .items_center()
-            .gap(px(S10 + S2))
+            .gap(px(SWATCH_GAP))
             .pr(px(S4))
             .child(own)
             .children(colors)
@@ -3031,19 +3132,32 @@ impl Workspace {
         dark: bool,
         dark_now: bool,
         first: bool,
+        actions: AnyElement,
         t: &Tokens,
     ) -> Div {
-        let name = picked(&self.prefs, dark).name;
-        let description = if dark == dark_now {
-            name.to_string()
-        } else if self.prefs.theme == ThemeChoice::System {
-            format!("{name} · used when your desktop is {}", side(dark))
-        } else {
-            format!("{name} · used in {} mode", side(dark))
+        // The card under the pointer, else the one picked: its name, who
+        // made it and its license, and for the side not in use, when that is.
+        let hovered = match &self.overlay {
+            Some(Overlay::Settings(page)) => page.hovered.and_then(palettes::by_id),
+            _ => None,
         };
+        let shown = hovered
+            .filter(|p| p.dark == dark)
+            .unwrap_or_else(|| picked(&self.prefs, dark));
+        let mut description = format!(
+            "{} · by {} · {} license",
+            shown.name, shown.credit, shown.license
+        );
+        if dark != dark_now {
+            if self.prefs.theme == ThemeChoice::System {
+                description += &format!(" · used when your desktop is {}", side(dark));
+            } else {
+                description += &format!(" · used in {} mode", side(dark));
+            }
+        }
         // Off the cards, in line with the words on them, with room from the
         // gallery above it rather than a line.
-        setting_row(entry.label, description, div().into_any_element(), true, t)
+        setting_row(entry.label, description, actions, true, t)
             .px(px(INSET_X))
             .when(!first, |el| el.mt(px(S8)))
     }
@@ -3055,7 +3169,6 @@ impl Workspace {
         columns: usize,
         first: bool,
         gallery_focused: bool,
-        dark_now: bool,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Div {
@@ -3063,7 +3176,6 @@ impl Workspace {
             return div();
         };
         let cursor = page.cursor.filter(|_| gallery_focused);
-        let system = self.prefs.theme == ThemeChoice::System;
         div()
             .flex()
             .flex_none()
@@ -3078,16 +3190,22 @@ impl Workspace {
             .children(cards.iter().map(|&p| {
                 let id = p.id;
                 let chosen = picked(&self.prefs, p.dark).id == id;
-                let note = if p.dark == dark_now {
-                    format!("By {} · {} license", p.credit, p.license)
-                } else if system {
-                    format!("Used when your desktop is {}", side(p.dark))
-                } else {
-                    format!("Used in {} mode", side(p.dark))
-                };
                 let preview = page.preview(p);
-                let card = theme_card(p, preview, chosen, cursor == Some(p.id), note, t);
-                card.on_click(cx.listener(move |this, _, window, cx| {
+                let card = theme_card(p, preview, chosen, cursor == Some(p.id), t);
+                card.on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    if let Some(Overlay::Settings(page)) = &mut this.overlay {
+                        let was = page.hovered;
+                        match (*over, page.hovered == Some(id)) {
+                            (true, _) => page.hovered = Some(id),
+                            (false, true) => page.hovered = None,
+                            (false, false) => {}
+                        }
+                        if page.hovered != was {
+                            cx.notify();
+                        }
+                    }
+                }))
+                .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(Overlay::Settings(page)) = &mut this.overlay {
                         page.cursor = Some(id);
                         page.keys.leave();
@@ -3342,7 +3460,7 @@ fn setting_row(
         .items_center()
         .gap(px(S24))
         .min_h(px(H_SETTING_ROW))
-        .py(px(S10))
+        .py(px(S12))
         .when(!first, |el| el.border_t_1().border_color(t.divider))
         .child(setting_words(label, description.into(), t).flex_1())
         .child(control)
@@ -3362,9 +3480,9 @@ pub(super) fn setting_words(label: &'static str, description: SharedString, t: &
                 .text_color(t.text_primary)
                 .child(label),
         )
-        // Keys named in it are drawn as keycaps.
+        // Keys named in it stay words: the control beside it leads.
         .when(!description.is_empty(), |el| {
-            el.child(prose(&description, Type::Prose, t.text_muted, t))
+            el.child(prose_quiet_keys(&description, Type::Prose, t.text_muted, t))
         })
 }
 
@@ -3391,7 +3509,7 @@ pub(super) fn item_row(
 }
 
 // An item_row's words: its name over a line about it, which a narrow
-// sheet cuts off at its end.
+// page cuts off at its end.
 pub(super) fn item_words(
     name: impl Into<SharedString>,
     detail: Option<AnyElement>,
@@ -3470,18 +3588,9 @@ fn keys_row(words: String, error: bool, control: AnyElement, t: &Tokens) -> Div 
             div()
                 .flex_1()
                 .min_w_0()
-                .child(prose(&words, Type::Prose, color, t)),
+                .child(prose_quiet_keys(&words, Type::Prose, color, t)),
         )
         .child(control)
-}
-
-// An action in the nav's foot: its words as a ghost button as tall as the
-// nav's rows, on their 12 px line, with its key in its tooltip. Pressing it
-// leaves the keys where they were, so the theme cards keep them.
-fn footer_action(id: &'static str, combo: &str, label: &'static str, t: &Tokens) -> Stateful<Div> {
-    quiet_action(id, label, Some(combo.to_string()), t)
-        .h(px(NAV_ROW))
-        .px(px(S12))
 }
 
 // A theme as a card: the theme's own window in small, its name under it.
@@ -3492,7 +3601,6 @@ fn theme_card(
     preview: AnyElement,
     chosen: bool,
     cursor: bool,
-    note: String,
     t: &Tokens,
 ) -> Stateful<Div> {
     // Raised off the page like the settings' cards, with the same edge,
@@ -3511,7 +3619,7 @@ fn theme_card(
         .shadow(t.shadow(Elevation::Raised))
         .hover(move |s| s.bg(hover))
         // The window drawn once and reused (ThemePreview), under an edge in
-        // plain black or white, so a theme as light or as dark as the sheet
+        // plain black or white, so a theme as light or as dark as the page
         // still has one.
         .child(
             div()
@@ -3535,7 +3643,7 @@ fn theme_card(
                 .items_center()
                 .h(px(CARD_LABEL))
                 .px(px(S6))
-                .typ(Type::Small)
+                .typ(Type::Body)
                 .when(chosen, |el| el.font_weight(FontWeight::MEDIUM))
                 .text_color(t.text_primary)
                 .child(div().truncate().child(p.name)),
@@ -3561,8 +3669,6 @@ fn theme_card(
         .when(cursor && chosen, |el| {
             el.child(focus_ring_at(R_MD, S8, t.focus_ring))
         })
-        .tooltip(tooltip(note, None))
-        .tooltip_show_delay(tooltip_delay())
 }
 
 #[cfg(test)]
@@ -3598,6 +3704,20 @@ mod tests {
         assert_eq!(go(light[0], "up"), dark[3]);
         assert_eq!(go(light[3], "down"), light[3]);
         assert_eq!(go(light[3], "up"), light[0]);
+    }
+
+    // "Show in Finder" moved from the nav's foot to its own row under
+    // About, found by what people call the folder.
+    #[test]
+    fn the_settings_folder_is_found_under_about() {
+        for word in ["folder", "finder", "config", "json"] {
+            assert!(
+                ENTRIES.iter().any(|e| e.setting == Setting::Folder
+                    && e.section == Section::About
+                    && e.matches(word)),
+                "{word}"
+            );
+        }
     }
 
     #[test]

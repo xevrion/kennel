@@ -273,7 +273,7 @@ impl Workspace {
         }
     }
 
-    // Enter, or the footer's button, on a key held back.
+    // Enter, or its button over the list, on a key held back.
     pub(super) fn swap_taken(&mut self, cx: &mut Context<Workspace>) {
         let Some(changer) = self.key_changer() else {
             return;
@@ -412,7 +412,7 @@ impl Workspace {
         }
     }
 
-    // What the nav's foot offers while the list has the keys, above esc:
+    // What the keys' heading offers while the list has the keys:
     // (key, words, what a click does).
     pub(super) fn key_footer(&self) -> Vec<(&'static str, &'static str, FooterClick)> {
         let Some(Overlay::Settings(page)) = &self.overlay else {
@@ -456,7 +456,7 @@ impl Workspace {
         }
     }
 
-    // A click on esc in the foot while a key is awaited.
+    // A click on the header's esc button while a key is awaited.
     pub(super) fn key_footer_cancel(&mut self, cx: &mut Context<Workspace>) -> bool {
         match self.key_changer() {
             Some(changer) if changer.recording.is_some() => {
@@ -685,7 +685,7 @@ impl Workspace {
     }
 }
 
-// What the nav's foot's button does.
+// What a button the keys' heading offers does.
 #[derive(Clone, Copy)]
 pub enum FooterClick {
     Swap,
@@ -734,7 +734,7 @@ fn held_words(at: usize, key: &Key, now: &[Vec<Key>]) -> String {
     said.join(". ")
 }
 
-// What enter does with a key held back: the footer's word for it.
+// What enter does with a key held back: the word its button says.
 fn held_action(at: usize, key: &Key) -> &'static str {
     if keys::owners(&keys::now(), at, key).is_empty() {
         "Use it"

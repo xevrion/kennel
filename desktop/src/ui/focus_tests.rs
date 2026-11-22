@@ -386,7 +386,7 @@ fn the_ring_shows_only_while_the_window_has_the_keys() {
 fn the_demo_steps_draw_a_ring_in_a_dialog_and_in_settings() {
     // What a screenshot of the ring is taken with (ui/demo.rs, press=).
     for (steps, on) in [
-        ("settings,press=tab*2", "control:Done"),
+        ("settings,press=tab", "control:Done"),
         ("new-tab,press=shift-tab", "control:Open"),
     ] {
         let mut h = Headless::new();

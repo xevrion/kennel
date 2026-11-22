@@ -79,6 +79,9 @@ struct Frame {
     width: f32,
     top: f32,
     sheet: bool,
+    // A page that takes the whole window, as a desktop's own settings do,
+    // instead of a sheet over the panes with them showing round it.
+    page: bool,
 }
 
 impl Kind {
@@ -150,12 +153,10 @@ impl Kind {
             Kind::Agent | Kind::Env | Kind::SetName | Kind::Watch | Kind::Prompt => {
                 (W_DIALOG, 0.18)
             }
-            Kind::Help
-            | Kind::Settings
-            | Kind::Library
-            | Kind::Who
-            | Kind::Timeline
-            | Kind::Race => (W_SHEET, TOP_SHEET),
+            Kind::Help | Kind::Library | Kind::Who | Kind::Timeline | Kind::Race => {
+                (W_SHEET, TOP_SHEET)
+            }
+            Kind::Settings => (W_SHEET, 0.),
             // The menus that open over a sheet's place start where it does.
             Kind::Menu | Kind::Usage => (W_SHEET, TOP_SHEET),
             Kind::PickUp => (W_DIALOG, 0.18),
@@ -163,10 +164,8 @@ impl Kind {
         Frame {
             width,
             top,
-            sheet: matches!(
-                self,
-                Kind::Settings | Kind::Library | Kind::Who | Kind::Timeline
-            ),
+            sheet: matches!(self, Kind::Library | Kind::Who | Kind::Timeline),
+            page: self == Kind::Settings,
         }
     }
 }
@@ -327,6 +326,30 @@ impl Workspace {
             Some(Overlay::Confirm(dialog)) => (Role::AlertDialog, dialog.title(&self.kennel)),
             _ => (Role::Dialog, kind.name().to_string()),
         };
+        // The page: the whole window on the sidebar's plane, nothing of the
+        // panes showing round or under it.
+        if frame.page {
+            return div()
+                .id("scrim")
+                .absolute()
+                .inset_0()
+                .flex()
+                .bg(t.bg_chrome)
+                .occlude()
+                .child(
+                    div()
+                        .id("dialog")
+                        .role(role)
+                        .aria_label(name)
+                        .key_context(context.as_str())
+                        .track_focus(&root)
+                        .tab_group()
+                        .size_full()
+                        .flex()
+                        .child(content),
+                )
+                .into_any_element();
+        }
         let dialog = modal_surface(&t)
             .id("dialog")
             .role(role)
@@ -622,7 +645,6 @@ mod tests {
     fn every_sheet_starts_at_the_same_top_and_fills_the_same_height() {
         for kind in [
             Kind::Help,
-            Kind::Settings,
             Kind::Library,
             Kind::Who,
             Kind::Timeline,
@@ -632,9 +654,12 @@ mod tests {
             assert_eq!(frame.width, W_SHEET);
             assert_eq!(frame.top, TOP_SHEET);
         }
-        for kind in [Kind::Settings, Kind::Library, Kind::Who, Kind::Timeline] {
+        for kind in [Kind::Library, Kind::Who, Kind::Timeline] {
             assert!(kind.frame().sheet);
         }
+        // Settings is a page of the window, never a sheet over the panes.
+        assert!(Kind::Settings.frame().page);
+        assert!(!Kind::Settings.frame().sheet);
         // Tall, the sheet is H_SHEET; short, it shrinks and stays in the
         // room under its top.
         assert_eq!(sheet_height(size(px(1600.), px(1100.))), px(H_SHEET));

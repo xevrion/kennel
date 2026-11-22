@@ -374,17 +374,26 @@ commit once it lands and is tried on a real screen.
         heading and its line draw over the dark grid's second row, and the
         "Terminal" heading over the light grid's last row. The page's blocks
         shrank to fit the sheet; they keep their height now (sc-scale).
-      - Settings opens as a sheet inside the pane with the terminal showing
+      - [x] Settings opens as a sheet inside the pane with the terminal showing
         around and below it (its text runs at the right edge and under the
         sheet's bottom), with no scrim, so it reads as broken rather than
-        as a page or a dialog.
-      - "Browse themes", "Done" and "Show in Finder" float at the bottom of
-        the settings nav, apart from the themes they belong to.
-      - The sheet's scrollbar sits halfway down its right edge, not along
-        the scrolled area.
-      - The interface size row still spells its keys out as keycaps
+        as a page or a dialog. It is a page of the window now: the nav on
+        the sidebar's plane (240 px, 36 px rows), the settings in one
+        column up to 800 px wide on the island (sc-settings).
+      - [x] "Browse themes", "Done" and "Show in Finder" float at the bottom of
+        the settings nav, apart from the themes they belong to. "Done" is
+        at the page's top right, "Browse themes" and "Keep" beside the
+        gallery, the key list's offers beside "Reset all", and the folder
+        button in About › Settings folder (sc-settings).
+      - [x] The sheet's scrollbar sits halfway down its right edge, not along
+        the scrolled area. It runs down the island's right edge under the
+        header (sc-settings).
+      - [x] The interface size row still spells its keys out as keycaps
         ("^ ⌘ = bigger, ^ ⌘ - smaller, ^ ⌘ 0 resets"), as does font size.
-      - The theme card tooltip covers the cards beside it.
+        Every settings row names keys as grey words now (sc-settings).
+      - [x] The theme card tooltip covers the cards beside it. Gone: the
+        gallery's heading names the card under the pointer, its author and
+        license (sc-settings).
       - [x] Every sidebar row ends in claude's "✳" title glyph, asleep ones
         too: noise repeated down the whole list. The mark shows only while
         the tabs run more than one program now (sc-scale).
@@ -404,7 +413,12 @@ commit once it lands and is tried on a real screen.
         (sc-sidebar). Still to look at on the screen: whether an empty
         status slot reads as aligned or as a hole, and an age on the
         second line, which would need the row to redraw as time passes.
-      - The selected accent swatch's ring crowds its neighbour.
+      - [x] The selected accent swatch's ring crowds its neighbour. Swatches
+        are 22 px, 20 apart, so the ring keeps 16 px clear (sc-settings).
+      - Still to look at on the screen (sc-settings): the settings page at
+        1280x800 and 1512x949, the traffic lights over its nav, the page
+        with kennel's own window buttons on Linux, four theme cards a row
+        at 800 px, 16 px section titles and 60 px rows on every theme.
       Also still open: tab rows can't be dragged.
 
 - [ ] **UI consistency pass on a real screen** (S): built on
@@ -860,7 +874,7 @@ commit once it lands and is tried on a real screen.
     count, ages and tallies still. The edge ring on kennel black (the
     overlay is 8% off black) and the outer ring of a light popover on a
     white pane; the 0.40 / 0.16 scrims still lifting a dialog. Focus rings
-    only in the key window (`settings,press=tab*2`, then the window behind
+    only in the key window (`settings,press=tab`, then the window behind
     another app). Whether a menu, dialog or `find=...`, `find-close` closing
     in one frame reads as abrupt anywhere. Motion on a real GPU: toasts,
     folders unfolding, the workspace slide, the split's ring, the switch's

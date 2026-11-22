@@ -27,6 +27,18 @@ The first release. Everything below is new.
   for a tab that is just running, and shows memory only from 1 GB on; from 300 MB the path's
   tooltip says it.
 - Settings' theme cards no longer draw over the "Light theme" and "Terminal" headings under them.
+- Settings is a page of the window: its sections down the left where the sidebar is, and the
+  settings in one centred column on the pane's island, with nothing of the terminal showing round
+  or under them. "Done" sits at the page's top right, "Browse themes" and "Keep" beside the theme
+  gallery they act on, and "Show in Finder" ("Open in File Explorer" on Windows, "Open folder"
+  on Linux) in About › Settings folder, which says where your settings are saved. The scrollbar runs down the whole
+  page. Section titles are 16 px, rows are 60 px tall, and the nav's rows 36. Toasts still show
+  while it is open, at the foot of its sections.
+- Settings' rows name their keys in their own grey words instead of keycaps, and a theme card no
+  longer opens a tooltip over the cards beside it: its gallery's heading names the card under
+  the pointer, who made it and its license. The accent swatches are larger and sit far enough
+  apart that the chosen one's ring never touches the next. Theme cards are taller, with
+  their names at 14 px.
 - The find bar fits a narrow pane: in a split pane its field gets narrower instead of the bar
   running past the pane's left edge.
 - A claude tab no longer spins forever after its turn ends because of a background agent

@@ -495,8 +495,24 @@ pub(super) fn dialog_footer() -> Div {
 // shortened from the start so their last folder shows. Text with neither
 // stays one run and wraps like any other.
 pub(super) fn prose(text: &str, role: Type, color: Hsla, t: &Tokens) -> Div {
+    prose_with(text, role, color, true, t)
+}
+
+// The same with the keys it names left as words in its own tone, for a
+// row whose control is the point and whose words only mention the keys
+// (settings' rows), where keycaps would outshout the control.
+pub(super) fn prose_quiet_keys(text: &str, role: Type, color: Hsla, t: &Tokens) -> Div {
+    prose_with(text, role, color, false, t)
+}
+
+fn prose_with(text: &str, role: Type, color: Hsla, keycaps: bool, t: &Tokens) -> Div {
     let el = div().typ(role).text_color(color);
-    if !text.split(' ').any(|word| Word::of(word).0 != Word::Plain) {
+    let special = |word: &str| match Word::of(word).0 {
+        Word::Plain => false,
+        Word::Keys => keycaps,
+        Word::Path => true,
+    };
+    if !text.split(' ').any(special) {
         return el.child(text.to_string());
     }
     // About a space's width at the role's size. Every word is one line of
@@ -511,6 +527,7 @@ pub(super) fn prose(text: &str, role: Type, color: Hsla, t: &Tokens) -> Div {
             let (kind, core, tail) = Word::of(word);
             let core: AnyElement = match kind {
                 Word::Plain => return word.to_string().into_any_element(),
+                Word::Keys if !keycaps => return word.to_string().into_any_element(),
                 Word::Keys => keycap(core, t).into_any_element(),
                 // Shortened further from the start when even that is wider
                 // than the text, as in a narrow toast.
