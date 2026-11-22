@@ -26,7 +26,7 @@ use super::sidebar::{
 };
 use super::style::px;
 use super::style::{
-    ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, Type, TypeExt, small_width, stroke,
+    ICON, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, Type, TypeExt, small_width, stroke,
     text_width,
 };
 use super::theme::{self, Elevation, MONO_AVG, Tokens, UI_AVG};
@@ -44,6 +44,17 @@ pub(super) const LINE_2: f32 = STATUS_SLOT + S8;
 // The box a row's status glyph, a folder's chevron and the sleeping tabs'
 // ring sit centered in, so every first mark lines up down the list.
 pub(super) const STATUS_SLOT: f32 = 12.;
+
+// Whether the tabs run more than one program, the only time a row's
+// program mark tells them apart.
+pub(super) fn mixes_programs(tabs: &[Tab]) -> bool {
+    let Some(first) = tabs.first() else {
+        return false;
+    };
+    let same =
+        |tab: &Tab| tab.spec.provider == first.spec.provider && tab.spec.agent == first.spec.agent;
+    !tabs.iter().all(same)
+}
 
 // A mark centered in the status slot.
 pub(super) fn status_slot(mark: impl IntoElement) -> Div {
@@ -571,9 +582,14 @@ impl Workspace {
         // Tabs brings back the second line with the rest. It keeps the room
         // the actions take while you point at the row, the active one too,
         // so they swap in for it and the name is never covered.
+        let mixed = mixes_programs(&self.kennel.tabs);
+        let mark_room = match digit.is_some() || tab.unseen || mixed {
+            true => px(ICON + S8),
+            false => px(0.),
+        };
         let trailing_room = match two_lines {
-            true => px(22.),
-            false => px(22.) + timer_room + changes_room + one_line_room,
+            true => mark_room,
+            false => mark_room + timer_room + changes_room + one_line_room,
         };
         let trailing_room = match actions {
             Some(_) => trailing_room.max(px(ACTIONS_W)),
@@ -612,15 +628,18 @@ impl Workspace {
             None => name_room,
         };
         let name = match renaming {
-            Some(input) => rename_input(input, Type::Small, name_weight(tab), &t),
+            Some(input) => rename_input(input, Type::Body, name_weight(tab), &t),
             None => name_label(tab, text, name_room, marked),
         };
         // Finished while you were elsewhere: the unseen pip takes the
-        // provider mark's place.
+        // provider mark's place. The mark shows only while the list mixes
+        // programs: on a list of nothing but claude tabs it says nothing,
+        // and thirty of them were only noise.
         let mark = match digit {
-            Some(n) => keycap(&n.to_string(), &t),
-            None if tab.unseen => marks::unseen(&t),
-            None => marks::tab(&tab.spec, &self.kennel.agents, muted),
+            Some(n) => Some(keycap(&n.to_string(), &t)),
+            None if tab.unseen => Some(marks::unseen(&t)),
+            None if mixed => Some(marks::tab(&tab.spec, &self.kennel.agents, muted)),
+            None => None,
         };
         let now = Instant::now();
         let halo = self.fx.halo(id, now);
@@ -724,7 +743,7 @@ impl Workspace {
                     .group_hover(group.clone(), |s| s.invisible())
             })
             .children(extras)
-            .child(mark);
+            .children(mark);
         let height = self.row_height();
         let row = div()
             .id(("row", id))
@@ -746,7 +765,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(S8))
-                    .h(px(Type::Small.metrics().1))
+                    .h(px(Type::Body.metrics().1))
                     .child(glyph)
                     .child(name)
                     .children(name_marks)
@@ -914,7 +933,7 @@ impl Workspace {
         );
         let clipped = !lifted && !highlight && name_clipped(&folder.name, UI_AVG, px(room));
         let name = match self.renaming(&Renaming::Folder(id.clone())) {
-            Some(input) => rename_input(input, Type::Small, weight, &t),
+            Some(input) => rename_input(input, Type::Heading, weight, &t),
             None => div()
                 .id(("folder-name", index))
                 .flex_1()
@@ -924,7 +943,7 @@ impl Workspace {
                     el.tooltip(tooltip(folder.name.clone(), None))
                         .tooltip_show_delay(tooltip_delay())
                 })
-                .typ(Type::Small)
+                .typ(Type::Heading)
                 .font_weight(weight)
                 .text_color(if unseen {
                     t.text_primary
@@ -1106,7 +1125,7 @@ fn name_label(tab: &Tab, color: Hsla, room: Pixels, marked: bool) -> AnyElement 
         .when(!marked, |el| el.flex_1())
         .min_w_0()
         .truncate()
-        .typ(Type::Small)
+        .typ(Type::Body)
         .font_weight(weight)
         .text_color(color)
         .when(clipped, |el| {
@@ -1148,7 +1167,55 @@ pub(super) fn rename_input(
 
 #[cfg(test)]
 mod tests {
-    use super::{ACCOUNT_CHARS, UI_AVG, folder_name_room, name_clipped, split_line};
+    use super::{
+        ACCOUNT_CHARS, UI_AVG, folder_name_room, mixes_programs, name_clipped, split_line,
+    };
+    use crate::app::Tab;
+    use kennel::provider::Provider;
+
+    fn tab(id: u64, provider: Provider, agent: Option<&str>) -> Tab {
+        let spec = kennel::state::TabSpec {
+            chosen_account: None,
+            name: Some(format!("tab {id}")),
+            cwd: "/tmp".into(),
+            provider,
+            session: None,
+            folder: None,
+            above: None,
+            agent: agent.map(str::to_string),
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+            not_run: None,
+            workspace: None,
+            pane: None,
+            account: None,
+        };
+        Tab::new(id, spec)
+    }
+
+    // A row's program mark shows only while the tabs run more than one.
+    #[test]
+    fn the_program_mark_shows_only_on_a_mixed_list() {
+        assert!(!mixes_programs(&[]));
+        let claude = [
+            tab(1, Provider::Claude, None),
+            tab(2, Provider::Claude, None),
+        ];
+        assert!(!mixes_programs(&claude));
+        let mixed = [
+            tab(1, Provider::Claude, None),
+            tab(2, Provider::Codex, None),
+        ];
+        assert!(mixes_programs(&mixed));
+        let agent = [
+            tab(1, Provider::Claude, None),
+            tab(2, Provider::Claude, Some("mine")),
+        ];
+        assert!(mixes_programs(&agent));
+    }
 
     // A nested folder in a narrow sidebar, with a race's tally, leaves its
     // name little room: two long names that differ only at the end offer

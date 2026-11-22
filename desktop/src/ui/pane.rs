@@ -57,7 +57,7 @@ pub(super) const HOLD_SAYS: Duration = Duration::from_millis(1500);
 const COPIED: Duration = Duration::from_millis(1200);
 // The width of the check and "copied". A path narrower than that says it
 // with the check alone, so the path keeps its width.
-const COPIED_W: f32 = 56.;
+const COPIED_W: f32 = 62.;
 const CHECK: f32 = ICON_SM;
 // The path's hover fill reaches this far past its text on either side,
 // pulled back by as much so the text stays where it was.
@@ -843,7 +843,7 @@ fn tab_heading(
     let says_width = match &says {
         Says::Nothing => px(0.),
         Says::Dot => px(10. + S8 + S4),
-        Says::Word(word, _) => px(10. + S6 + text_width(word, 6.5) + S8 + S4),
+        Says::Word(word, _) => px(10. + S6 + text_width(word, 7.1) + S8 + S4),
     };
     let memory_width = memory.as_ref().map_or(px(0.), |m| px(small_width(m) + S8));
     // The account stays whole: it says which plan the tab spends.
@@ -880,8 +880,7 @@ fn tab_heading(
         .flex_none()
         .max_w(px(NAME_MAX))
         .truncate()
-        .typ(Type::Small)
-        .font_weight(FontWeight::MEDIUM)
+        .typ(Type::BodyStrong)
         .text_color(if front {
             t.text_primary
         } else {
