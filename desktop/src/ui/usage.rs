@@ -215,6 +215,15 @@ impl Workspace {
         self.read_shares(cx);
     }
 
+    // The popover's Refresh: every account read again now, codex asked
+    // whatever CODEX_EVERY says.
+    fn refresh_usage(&mut self, cx: &mut Context<Workspace>) {
+        self.usage.asked.clear();
+        self.read_usage(cx);
+        self.read_shares(cx);
+        cx.notify();
+    }
+
     // Reads Claude Code's cache for every claude account, and asks codex
     // for every codex account not asked in the last CODEX_EVERY. All of it
     // reads files or waits on codex, so it runs in the background.
@@ -670,6 +679,22 @@ impl Workspace {
             .on_click(cx.listener(|this, _, window, cx| {
                 this.show_usage_history(window, cx);
             }));
+        // Codex answers when asked; claude's figures are what its own
+        // running tabs last wrote, so a refresh reads them again but can't
+        // make them newer, and the tooltip says so.
+        let asking = self.usage.asking > 0;
+        let refresh_label = if asking { "Refreshing…" } else { "Refresh" };
+        let refresh = ghost_sm("usage-refresh", Role::Button, refresh_label, t)
+            .child(refresh_label)
+            .tooltip(tooltip(
+                "Ask codex for its limits now and read claude's again. \
+                 Claude's are what claude last wrote, which it updates as it works",
+                None,
+            ))
+            .tooltip_show_delay(tooltip_delay())
+            .when(!asking, |el| {
+                el.on_click(cx.listener(|this, _, _, cx| this.refresh_usage(cx)))
+            });
         let foot_row = div()
             .flex()
             .items_center()
@@ -684,6 +709,7 @@ impl Workspace {
                     .text_color(t.text_muted)
                     .children(as_of),
             )
+            .child(refresh)
             .child(history);
         block()
             .py(px(S4))

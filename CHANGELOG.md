@@ -10,6 +10,8 @@ The first release. Everything below is new.
 
 ### Added
 
+- The usage popover has a Refresh button: it asks codex for its limits at once and reads
+  claude's figures again.
 - Every theme shows its depth: cards, fields, menus, hovered and chosen rows and their edges
   each stand a visible step off what they sit on. kennel black stays black behind the window,
   with dark grey cards and menus and a light edge round the panes, and the palest light
