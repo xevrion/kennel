@@ -393,7 +393,8 @@ commit once it lands and is tried on a real screen.
         Every settings row names keys as grey words now (sc-settings).
       - [x] The theme card tooltip covers the cards beside it. Gone: the
         gallery's heading names the card under the pointer, its author and
-        license (sc-settings).
+        license, on one line cut short so hovering never moves the cards
+        (sc-settings).
       - [x] Every sidebar row ends in claude's "✳" title glyph, asleep ones
         too: noise repeated down the whole list. The mark shows only while
         the tabs run more than one program now (sc-scale).
