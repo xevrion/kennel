@@ -1,0 +1,104 @@
+# The checks every pull request runs, the same ones scripts/check.sh runs on
+# a machine of your own: formatting, clippy with warnings as errors and the
+# tests for the desktop app on Linux, macOS and Windows, the core library on
+# stable Rust, the license files, cargo deny and the site's lint and build.
+# It needs no secrets, so it runs the same on pull requests from forks.
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run still going for its last one.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  desktop:
+    name: desktop (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev \
+            libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev jq
+      # desktop/rust-toolchain.toml pins the version; rustup installs it here.
+      - name: Rust
+        working-directory: desktop
+        run: rustup component add rustfmt clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('desktop/rust-toolchain.toml') }}
+          # Pull requests read the cache main's runs saved, and save none of
+          # their own, so the cache stays within GitHub's limit.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Formatting
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: cargo fmt --all --check
+      - name: Clippy
+        working-directory: desktop
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Tests
+        working-directory: desktop
+        run: cargo test --locked --workspace
+      - name: License files
+        if: runner.os == 'Linux'
+        run: scripts/licenses.sh --check
+
+  core-stable:
+    # The core library builds and passes its tests on stable Rust from the
+    # repo root, not only on the desktop app's pinned version.
+    name: core library on stable
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: stable
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Tests
+        run: cargo +stable test --locked -p kennel
+
+  deny:
+    name: cargo deny
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+          arguments: --workspace
+
+  site:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Lint
+        run: bun run lint
+      - name: Build
+        run: bun run build
