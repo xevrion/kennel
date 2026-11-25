@@ -21,7 +21,7 @@ base64 = "0.22"
 futures-lite = "2"
 # gpui-kit 0.7.3 re-exports gpui (the gpui-pre 0.3.9 snapshot) and
 # gpui-component 0.7.3. It pins gpui-pre exactly, so upgrade the two together.
-gpui-kit = "=0.7.3"
+gpui-kit = "=0.8.0"
 # The files of a project that git would not ignore, for "Who wrote this?".
 # Already in the tree through GPUI.
 ignore = "0.4"
