@@ -1,0 +1,40 @@
+# The repository's issue and pull request labels. GitHub doesn't read this
+# file; the maintainer creates them from it once, as CONTRIBUTING.md
+# ("Labels") says, and keeps it in step when a label changes.
+# Colors are hex without the #.
+- name: bug
+  color: d73a4a
+  description: Something in kennel behaves incorrectly
+- name: enhancement
+  color: a2eeef
+  description: A new feature or a change to one
+- name: good first issue
+  color: 7057ff
+  description: Small and well described, a good start in the code
+- name: help wanted
+  color: 008672
+  description: Open for anyone to take
+- name: agent preset
+  color: c5def5
+  description: An agent CLI kennel should offer, or a fix to one it does
+- name: linux
+  color: fbca04
+  description: Happens or matters on Linux
+- name: macos
+  color: d4c5f9
+  description: Happens or matters on macOS
+- name: windows
+  color: 1d76db
+  description: Happens or matters on Windows
+- name: docs
+  color: 0075ca
+  description: The README, the guide, the site or other docs
+- name: undo
+  color: e99695
+  description: Undo, its copies and the timeline
+- name: usage
+  color: f9d0c4
+  description: Plan usage, spend and the brake
+- name: drill
+  color: bfdadc
+  description: A report from kennel-desktop drill

@@ -138,6 +138,12 @@ Code that differs between systems lives in `src/platform` or
 `scripts/check.sh --all` also lints the Windows and macOS code from Linux,
 once their targets are set up as above.
 
+On GitHub, every pull request runs the same checks
+(`.github/workflows/ci.yml`): fmt, clippy and the tests on Linux, macOS and
+Windows runners, the core library on stable, the license files, `cargo deny`
+and the site's lint and build. A first pull request from a fork waits for
+the maintainer to approve its run.
+
 Beyond the checks, every pull request keeps these true:
 
 - **Old files still load.** New fields in `tabs.json`, `desktop.json` or
@@ -242,6 +248,26 @@ Be kind, in issues and reviews alike: the [code of conduct](CODE_OF_CONDUCT.md)
 applies everywhere in the project. Questions go to
 [Discussions](https://github.com/xevrion/kennel/discussions); security
 problems go privately, as [SECURITY.md](SECURITY.md) says.
+
+## Labels
+
+The labels issues and pull requests carry are listed in
+[.github/labels.yml](.github/labels.yml), with their colors and what each
+means. GitHub doesn't read that file, so the maintainer creates or updates
+them from it with the GitHub CLI, from the repository's root:
+
+```sh
+awk -F': ' '/^- name:/{n=$2} /^  color:/{c=$2}
+  /^  description:/{d=substr($0, index($0, $2)); printf "%s\t%s\t%s\n", n, c, d}' \
+  .github/labels.yml |
+while IFS="$(printf '\t')" read -r name color desc; do
+    gh label create "$name" --color "$color" --description "$desc" --force
+done
+```
+
+`--force` updates a label that already exists, so running it again after
+changing the file is safe. A label taken out of the file stays on GitHub
+until it is removed there (`gh label delete NAME`).
 
 ## License
 
