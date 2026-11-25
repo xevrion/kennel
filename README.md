@@ -60,7 +60,8 @@ as it ships. What makes it different:
 - **A brake on your plan's limits.** Each tab's share of your 5-hour window, and a brake that
   stops the tab eating it. Experimental. [More](desktop/README.md#the-brake)
 - **Several accounts side by side.** A work and a personal Claude or Codex account in one window,
-  by folder, workspace or tab. [More](desktop/README.md#accounts)
+  by folder, workspace or tab; accounts by name and per workspace are in testing.
+  [More](desktop/README.md#accounts)
 
 It is native: Rust and [GPUI](https://www.gpui.rs), drawn on the GPU. No browser engine inside,
 no account, no hooks in your agents and no network connection of its own.
@@ -121,7 +122,7 @@ Keys in this README are the Linux ones. On a Mac they are ⌘ keys (`shift+cmd+u
 `cmd+y` for who wrote a line, `cmd+o` for any session), and on Windows kennel stays off `alt`,
 which programs in the background take (`ctrl+shift+backspace`, `ctrl+shift+j`,
 `ctrl+shift+p`). All keys in the app (`alt+/`, `cmd+/` on a Mac, `f1` on Windows) shows
-yours.
+yours, and the guide has [every key on every system](desktop/README.md#your-own-keys).
 
 ## How kennel is different
 
