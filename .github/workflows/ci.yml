@@ -5,10 +5,12 @@
 # It needs no secrets, so it runs the same on pull requests from forks.
 name: checks
 
+# Pull requests and by hand only while the repo is private, so pushes to
+# main spend no Actions minutes; add `push: branches: [main]` back once it
+# is public, where the runs are free (docs/GOING-PUBLIC.md).
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read

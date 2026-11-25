@@ -97,3 +97,14 @@ machine and not kennel, fix it before making that job required.
 8. Open the first good first issues from small TODO.md items, each with
    where in the code to look.
 9. Then announce it.
+
+## Before the first public push
+
+`.github/workflows/ci.yml` runs on pull requests and by hand only while the
+repo is private, so pushes to `main` spend no Actions minutes. Once the repo
+is public, add this back under `on:` so every push to `main` is checked too:
+
+```yaml
+  push:
+    branches: [main]
+```
