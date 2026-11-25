@@ -34,6 +34,9 @@ use crate::usage::{self, Limit, Limits, Report};
 const CODEX_EVERY: Duration = Duration::from_secs(5 * 60);
 // Live numbers older than this say how old they are, like cached ones do.
 const FRESH: i64 = 5 * 60;
+// Figures older than this are drawn quiet, as what the account said then
+// rather than what it says now: a 5-hour window moves a lot in half an hour.
+const STALE: i64 = 30 * 60;
 // A share's column in the tabs list ("100%", "Week"), so the figures line
 // up under their headings.
 const W_SHARE: f32 = 44.;
@@ -53,6 +56,8 @@ pub struct UsageState {
     // The tab's first process when it last reported, so a report from
     // before the tab slept, woke or started again isn't taken for now.
     reported_by: HashMap<u64, u32>,
+    // When each tab's rate limits were last new (Report::api_ms).
+    news_at: HashMap<u64, i64>,
     // From claude tabs' status lines, by the newest report.
     live: HashMap<PathBuf, Limits>,
     // What Claude Code cached in .claude.json.
@@ -83,6 +88,26 @@ impl UsageState {
             None => self.reported_by.remove(&report.tab),
         };
         self.tabs.insert(report.tab, report);
+    }
+
+    // When the figures in a tab's report are from: now, unless it is the
+    // same session's as the tab's last report, with no answer from the API
+    // since and the same figures, and then whenever those were new. Claude
+    // runs its status line again on a timer, a key or a mode change too, and
+    // taking each of those for news would show hours-old figures as current.
+    pub(super) fn news_at(&mut self, report: &Report, now: i64) -> i64 {
+        let repeat = self.tabs.get(&report.tab).is_some_and(|before| {
+            before.session == report.session
+                && before.api_ms.is_some()
+                && before.api_ms == report.api_ms
+                && before.five_hour == report.five_hour
+                && before.seven_day == report.seven_day
+        });
+        if repeat && let Some(&at) = self.news_at.get(&report.tab) {
+            return at;
+        }
+        self.news_at.insert(report.tab, now);
+        now
     }
 
     // The same, only if it was named since `pid`, the tab's first process
@@ -150,10 +175,16 @@ impl Workspace {
         account: PathBuf,
         cx: &mut Context<Workspace>,
     ) {
-        let fresh = report.limits(usage::now());
+        let at = self.usage.news_at(&report, usage::now());
+        let fresh = report.limits(at);
         if let Some(limits) = &fresh {
-            let limits = limits.clone().over(self.usage.live.get(&account));
-            self.usage.live.insert(account, limits);
+            let known = self.usage.live.get(&account);
+            // One tab's old figures, said again, never take the place of
+            // newer ones another tab of the account heard.
+            if known.is_none_or(|known| known.as_of <= at) {
+                let limits = limits.clone().over(known);
+                self.usage.live.insert(account, limits);
+            }
         }
         let shown = matches!(self.overlay, Some(Overlay::Usage))
             || self.kennel.tab().is_some_and(|t| t.id == report.tab);
@@ -366,7 +397,6 @@ impl Workspace {
         let now = usage::now();
         // Every account's figures shown, for the one line at the foot that
         // says how old they are.
-        let mut shown: Vec<&Limits> = Vec::new();
         let home = self.kennel.home.clone();
 
         let claude: Vec<(PathBuf, Option<&Limits>)> = self
@@ -389,9 +419,12 @@ impl Workspace {
             .take(if any_claude { usize::MAX } else { 1 })
         {
             let label = named.then(|| tilde(dir, &home));
-            shown.extend(*limits);
             let body = match limits {
-                Some(limits) => limits_rows(limits, self.forecast(dir, now), now, t),
+                Some(limits) => {
+                    let mut rows = limits_rows(limits, self.forecast(dir, now), now, t);
+                    rows.extend(age_note(Provider::Claude, limits, now).map(|n| age_line(n, t)));
+                    rows
+                }
                 None if self.prefs.claude_usage => vec![note(
                     "Nothing yet. It shows once a Claude tab gets an answer",
                     t,
@@ -409,12 +442,13 @@ impl Workspace {
         let named = self.usage.asked.len() > 1;
         for (dir, limits) in codex {
             let label = named.then(|| tilde(dir, &home));
-            shown.push(limits);
+            let mut rows = limits_rows(limits, self.forecast(dir, now), now, t);
+            rows.extend(age_note(Provider::Codex, limits, now).map(|n| age_line(n, t)));
             sections.push(account_block(
                 Provider::Codex,
                 label,
                 limits.plan.clone(),
-                limits_rows(limits, self.forecast(dir, now), now, t),
+                rows,
                 t,
             ));
         }
@@ -428,12 +462,13 @@ impl Workspace {
             ));
         }
         sections.extend(self.tabs_section(t, cx));
-        sections.push(self.foot(as_of_line(shown, now), t, cx));
+        sections.push(self.foot(t, cx));
 
         // Its blocks 12 px in from the panel's 4 px padding, with a
         // menu's separator between them, and what can be clicked as a
-        // menu's lines, edge to edge inside the padding. How old the
-        // figures are is said once, quietly, at the foot.
+        // menu's lines, edge to edge inside the padding. How old an
+        // account's figures are, and where they come from, is said quietly
+        // under its own lines.
         let mut blocks: Vec<AnyElement> = Vec::new();
         for (i, section) in sections.into_iter().enumerate() {
             if i > 0 {
@@ -607,10 +642,9 @@ impl Workspace {
     }
 
     // The foot: kennel's memory and its tabs', the way to put idle ones to
-    // sleep, then how old the figures are and the way to the library's
-    // usage view, which has every session on the machine and not only
-    // the tabs.
-    fn foot(&self, as_of: Option<String>, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+    // sleep, then Refresh and the way to the library's usage view, which
+    // has every session on the machine and not only the tabs.
+    fn foot(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
         let kennel = self.meter_own().map(procs::size);
         let agents: u64 = self
             .kennel
@@ -679,37 +713,28 @@ impl Workspace {
             .on_click(cx.listener(|this, _, window, cx| {
                 this.show_usage_history(window, cx);
             }));
-        // Codex answers when asked; claude's figures are what its own
-        // running tabs last wrote, so a refresh reads them again but can't
-        // make them newer, and the tooltip says so.
+        // Only codex answers when asked. Claude's figures come with a claude
+        // tab's answers, which nothing kennel may do brings sooner, so
+        // without a codex account there is nothing for Refresh to do, and
+        // each Claude block says how its figures update instead.
         let asking = self.usage.asking > 0;
         let refresh_label = if asking { "Refreshing…" } else { "Refresh" };
-        let refresh = ghost_sm("usage-refresh", Role::Button, refresh_label, t)
-            .child(refresh_label)
-            .tooltip(tooltip(
-                "Ask codex for its limits now and read claude's again. \
-                 Claude's are what claude last wrote, which it updates as it works",
-                None,
-            ))
-            .tooltip_show_delay(tooltip_delay())
-            .when(!asking, |el| {
-                el.on_click(cx.listener(|this, _, _, cx| this.refresh_usage(cx)))
-            });
+        let refresh = (!self.usage.asked.is_empty()).then(|| {
+            ghost_sm("usage-refresh", Role::Button, refresh_label, t)
+                .child(refresh_label)
+                .tooltip(tooltip("Ask codex for its limits again", None))
+                .tooltip_show_delay(tooltip_delay())
+                .when(!asking, |el| {
+                    el.on_click(cx.listener(|this, _, _, cx| this.refresh_usage(cx)))
+                })
+        });
         let foot_row = div()
             .flex()
             .items_center()
             .gap(px(S8))
             .h(px(H_CTRL_SM))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .children(as_of),
-            )
-            .child(refresh)
+            .child(div().flex_1())
+            .children(refresh)
             .child(history);
         block()
             .py(px(S4))
@@ -774,6 +799,7 @@ impl Workspace {
         // At this pace the 5-hour window runs out before it resets: its
         // figure turns porchlight, and the tooltip says when.
         let forecast = self.forecast(&self.meter_account().1, now);
+        let quiet = stale(limits, now);
         let cells: Vec<AnyElement> = shown
             .iter()
             .map(|limit| {
@@ -791,10 +817,10 @@ impl Workspace {
                 if let Some((out, resets_at)) = early {
                     tip.push(forecast_note(out, resets_at, now));
                 }
-                meter_cell(short_name(&limit.name), used, early.is_some(), t)
+                meter_cell(short_name(&limit.name), used, early.is_some(), quiet, t)
             })
             .collect();
-        tip.extend(as_of_line([limits], now));
+        tip.extend(age_note(provider, limits, now));
         // Quiet like the sidebar's other buttons: the track's fill under the
         // pointer, as a ghost button's.
         let hover = t.track;
@@ -860,9 +886,11 @@ fn long_name(name: &str) -> String {
     }
 }
 
-fn meter_cell(name: String, used: f64, early: bool, t: &Tokens) -> AnyElement {
-    let tone = tone(used);
+// `quiet`: the figure is old (stale), so it is drawn muted, not as now.
+fn meter_cell(name: String, used: f64, early: bool, quiet: bool, t: &Tokens) -> AnyElement {
+    let tone = if quiet { Tone::Neutral } else { tone(used) };
     let figure = match tone {
+        _ if quiet => t.text_muted,
         Tone::Danger => t.danger_text,
         Tone::Warn => t.warn_text,
         _ if early => t.warn_text,
@@ -998,18 +1026,22 @@ fn plan_tag(plan: &str) -> String {
 
 // `forecast` is when the 5-hour window runs out at this pace, and when it
 // resets (brake.rs), said under its line. How old the figures are is said
-// once for the whole popover (as_of_line), not under each account.
+// under the account's lines (age_note).
 fn limits_rows(
     limits: &Limits,
     forecast: Option<(i64, i64)>,
     now: i64,
     t: &Tokens,
 ) -> Vec<AnyElement> {
+    let quiet = stale(limits, now);
     limits
         .limits
         .iter()
         .enumerate()
-        .map(|(i, l)| limit_row(i, l, forecast.filter(|_| l.name == FIVE), now, t))
+        .map(|(i, l)| {
+            let early = forecast.filter(|_| l.name == FIVE && !quiet);
+            limit_row(i, l, early, quiet, now, t)
+        })
         .collect()
 }
 
@@ -1020,15 +1052,39 @@ fn old(limits: &Limits, now: i64) -> bool {
     age > FRESH || (limits.stale && age >= 60)
 }
 
-// "As of 12 min ago", by the oldest of the figures shown, or None while
-// they are all new.
-fn as_of_line<'a>(shown: impl IntoIterator<Item = &'a Limits>, now: i64) -> Option<String> {
-    let oldest = shown
-        .into_iter()
-        .filter(|limits| old(limits, now))
-        .map(|limits| limits.as_of)
-        .min()?;
-    Some(format!("As of {}", usage::ago(oldest, now)))
+// Whether figures are too old to draw as the account's state now.
+fn stale(limits: &Limits, now: i64) -> bool {
+    now - limits.as_of > STALE
+}
+
+// How old an account's figures are, where they come from and what brings
+// newer ones, or None while they are new. Each account says its own: one
+// account's old figures never make another's new ones look old.
+fn age_note(provider: Provider, limits: &Limits, now: i64) -> Option<String> {
+    if !old(limits, now) {
+        return None;
+    }
+    let ago = usage::ago(limits.as_of, now);
+    Some(match (provider, limits.stale) {
+        (Provider::Codex, true) => format!("As of {ago}, from codex's last turn"),
+        (Provider::Codex, false) => format!("As of {ago}"),
+        (_, true) => format!(
+            "As of {ago}, from Claude Code's own cache. Updates while a claude tab works in kennel"
+        ),
+        (_, false) => format!(
+            "As of {ago}, from a claude tab's last answer. Updates while a claude tab works in kennel"
+        ),
+    })
+}
+
+// An account's age note under its lines: small and quiet, and it may wrap.
+fn age_line(text: String, t: &Tokens) -> AnyElement {
+    div()
+        .pt(px(S2))
+        .typ(Type::Small)
+        .text_color(t.text_muted)
+        .child(text)
+        .into_any_element()
 }
 
 // A limit's bar: the accent until 80%, porchlight from there, flare from
@@ -1075,16 +1131,23 @@ fn short_left(secs: i64) -> String {
 
 // "5h  ▬▬▬▬▬───  42%  2h 10m" on one line, its tooltip in words, and under
 // it, when the window runs out before it resets, by when.
+// `quiet`: the figures are old (stale), so the bar and the percentage are
+// muted rather than in the colors that say how full the window is now.
 fn limit_row(
     index: usize,
     limit: &Limit,
     early: Option<(i64, i64)>,
+    quiet: bool,
     now: i64,
     t: &Tokens,
 ) -> AnyElement {
     let used = shown_used(limit, now);
     let reset = limit.window.resets_at.is_some_and(|at| at <= now);
-    let tone = limit_tone(used);
+    let tone = if quiet {
+        Tone::Neutral
+    } else {
+        limit_tone(used)
+    };
     // A window that has started over since says so, not its old figure.
     let (left, when) = match (reset, limit.window.resets_at) {
         (true, _) => ("Reset".to_string(), "has reset".to_string()),
@@ -1121,7 +1184,11 @@ fn limit_row(
                 .typ(Type::Small)
                 .font_weight(FontWeight::MEDIUM)
                 .tabular_nums()
-                .text_color(figure_color(tone, t))
+                .text_color(if quiet {
+                    t.text_muted
+                } else {
+                    figure_color(tone, t)
+                })
                 .child(format!("{}%", used.round())),
         )
         .child(
@@ -1215,8 +1282,8 @@ mod tests {
     use kennel::state::TabSpec;
 
     use super::{
-        FRESH, Report, Shares, TOP_TABS, Tab, Tone, UsageState, as_of_line, limit_tone,
-        memory_text, plan_tag, reports_for, row_name, short_left, top_tabs,
+        FRESH, Report, STALE, Shares, TOP_TABS, Tab, Tone, UsageState, age_note, limit_tone,
+        memory_text, plan_tag, reports_for, row_name, short_left, stale, top_tabs,
     };
     use crate::usage::{Limit, Limits, Window};
 
@@ -1236,28 +1303,82 @@ mod tests {
     }
 
     #[test]
-    fn the_popover_says_how_old_its_figures_are_once_by_the_oldest() {
+    fn each_account_says_how_old_its_figures_are_and_how_they_update() {
         let now = 10_000;
         // New live figures and cached ones under a minute old: nothing.
-        assert_eq!(as_of_line([&limits(now - 30, false)], now), None);
-        assert_eq!(as_of_line([&limits(now - 30, true)], now), None);
-        assert_eq!(as_of_line([], now), None);
-        // Cached from a minute on, live only past FRESH.
         assert_eq!(
-            as_of_line([&limits(now - 120, true)], now).as_deref(),
-            Some("As of 2 min ago")
-        );
-        assert_eq!(as_of_line([&limits(now - 120, false)], now), None);
-        // Two old accounts and a new one: one line, by the oldest.
-        let (a, b, c) = (
-            limits(now - FRESH - 60, false),
-            limits(now - 3 * 3600, true),
-            limits(now, false),
+            age_note(Provider::Claude, &limits(now - 30, false), now),
+            None
         );
         assert_eq!(
-            as_of_line([&a, &b, &c], now).as_deref(),
-            Some("As of 3 h ago")
+            age_note(Provider::Claude, &limits(now - 30, true), now),
+            None
         );
+        assert_eq!(
+            age_note(Provider::Claude, &limits(now - 120, false), now),
+            None
+        );
+        // Cached from a minute on, live only past FRESH, each with where it
+        // comes from.
+        assert_eq!(
+            age_note(Provider::Claude, &limits(now - 2 * 86_400, true), now).as_deref(),
+            Some(
+                "As of 2 days ago, from Claude Code's own cache. \
+                 Updates while a claude tab works in kennel"
+            )
+        );
+        assert_eq!(
+            age_note(Provider::Claude, &limits(now - FRESH - 60, false), now).as_deref(),
+            Some(
+                "As of 6 min ago, from a claude tab's last answer. \
+                 Updates while a claude tab works in kennel"
+            )
+        );
+        assert_eq!(
+            age_note(Provider::Codex, &limits(now - 5 * 3600, true), now).as_deref(),
+            Some("As of 5 h ago, from codex's last turn")
+        );
+        assert_eq!(
+            age_note(Provider::Codex, &limits(now - 600, false), now).as_deref(),
+            Some("As of 10 min ago")
+        );
+        // Drawn quiet only past STALE.
+        assert!(!stale(&limits(now - STALE, false), now));
+        assert!(stale(&limits(now - STALE - 1, true), now));
+        assert!(stale(&limits(now - 5 * 3600, false), now));
+    }
+
+    // Claude runs its status line again with the figures of its last
+    // answer; those repeats are not news, and a tab's restart or a new
+    // answer is.
+    #[test]
+    fn a_status_line_run_again_without_an_answer_keeps_its_figures_age() {
+        let mut usage = UsageState::default();
+        let report = |session: &str, api_ms: Option<f64>, used: f64| Report {
+            tab: 7,
+            session: Some(session.into()),
+            five_hour: Some(Window {
+                used,
+                resets_at: Some(50_000),
+            }),
+            api_ms,
+            ..Report::default()
+        };
+        let mut heard = |r: Report, now: i64| {
+            let at = usage.news_at(&r, now);
+            usage.keep_report(r, Some(1));
+            at
+        };
+        assert_eq!(heard(report("a", Some(100.), 10.), 1000), 1000);
+        // The same again an hour later: still as of when it was new.
+        assert_eq!(heard(report("a", Some(100.), 10.), 4600), 1000);
+        // A new answer, or figures that moved without one, are news.
+        assert_eq!(heard(report("a", Some(250.), 10.), 5000), 5000);
+        assert_eq!(heard(report("a", Some(250.), 12.), 5100), 5100);
+        // Another session, or a claude that doesn't say, counts as new.
+        assert_eq!(heard(report("b", Some(250.), 12.), 5200), 5200);
+        assert_eq!(heard(report("b", None, 12.), 5300), 5300);
+        assert_eq!(heard(report("b", None, 12.), 5400), 5400);
     }
 
     #[test]

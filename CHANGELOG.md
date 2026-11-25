@@ -12,8 +12,14 @@ The first release. Everything below is new.
 
 - The usage popover names your Claude plan ("Max plan"), read from the plan name Claude Code
   keeps for its account.
-- The usage popover has a Refresh button: it asks codex for its limits at once and reads
-  claude's figures again.
+- The usage popover has a Refresh button, shown with a Codex account: it asks codex for its
+  limits at once.
+- Each account in the usage popover says how old its own figures are, where they come from
+  and what brings newer ones ("As of 2 h ago, from a claude tab's last answer. Updates while
+  a claude tab works in kennel"), so one account's old figures never make another's look
+  old, and figures over 30 minutes old are drawn in grey there and in the sidebar's meter.
+  A claude status line that runs again on a timer or a key, with no answer since its last
+  run, keeps the age of the figures it repeats.
 - Every theme shows its depth: cards, fields, menus, hovered and chosen rows and their edges
   each stand a visible step off what they sit on. kennel black stays black behind the window,
   with dark grey cards and menus and a light edge round the panes, and the palest light

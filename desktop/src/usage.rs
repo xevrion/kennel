@@ -127,6 +127,12 @@ pub struct Report {
     // How full the context window is, in percent.
     #[serde(default)]
     pub context: Option<f64>,
+    // How long the session has waited on the API in all, in milliseconds.
+    // Claude runs its status line again on a timer, a key or a mode change
+    // too, with the rate limits from its last answer; while this stays the
+    // same no answer came, so the figures are no newer than before.
+    #[serde(default)]
+    pub api_ms: Option<f64>,
 }
 
 impl Report {
@@ -139,7 +145,8 @@ impl Report {
             let w = json.get("rate_limits")?.get(name)?;
             Some(Window {
                 used: number(w.get("used_percentage")?)?,
-                resets_at: w.get("resets_at").and_then(Value::as_i64),
+                // Whole seconds, though a fraction would still be a time.
+                resets_at: w.get("resets_at").and_then(number).map(|at| at as i64),
             })
         };
         Some(Report {
@@ -158,6 +165,7 @@ impl Report {
             context: json
                 .pointer("/context_window/used_percentage")
                 .and_then(number),
+            api_ms: json.pointer("/cost/total_api_duration_ms").and_then(number),
         })
     }
 
@@ -551,7 +559,7 @@ mod tests {
         "session_id": "abc123",
         "model": {"id": "claude-opus-5-5", "display_name": "Opus"},
         "workspace": {"current_dir": "/home/me/api", "project_dir": "/home/me/api"},
-        "cost": {"total_cost_usd": 1.2034, "total_duration_ms": 45000},
+        "cost": {"total_cost_usd": 1.2034, "total_duration_ms": 45000, "total_api_duration_ms": 2300},
         "context_window": {"used_percentage": 34.4, "context_window_size": 200000},
         "rate_limits": {
             "five_hour": {"used_percentage": 23.5, "resets_at": 1738425600},
@@ -576,6 +584,7 @@ mod tests {
         assert_eq!(report.seven_day.unwrap().used, 41.2);
         assert_eq!(report.cost, Some(1.2034));
         assert_eq!(report.context, Some(34.4));
+        assert_eq!(report.api_ms, Some(2300.));
         assert_eq!(
             report.describe().as_deref(),
             Some("Context 34% full, $1.20 this session at list price")
@@ -608,6 +617,12 @@ mod tests {
             .unwrap();
         assert_eq!(limits.limits[0].name, "Weekly");
         assert_eq!(limits.limits[0].window.resets_at, None);
+        // A reset time with a fraction is still read.
+        let fraction =
+            r#"{"rate_limits":{"five_hour":{"used_percentage":5,"resets_at":1738425600.5}}}"#;
+        let report = Report::from_status(fraction.as_bytes(), 1, None).unwrap();
+        assert_eq!(report.five_hour.unwrap().resets_at, Some(1738425600));
+        assert_eq!(report.api_ms, None);
         assert_eq!(Report::from_status(b"not json", 1, None), None);
         assert_eq!(Report::from_status(b"[1]", 1, None), None);
     }
