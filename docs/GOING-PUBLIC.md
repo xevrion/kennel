@@ -72,11 +72,10 @@ Under the repository's Settings:
       CONTRIBUTING.md ("Labels"), then delete the defaults it doesn't list
       (`duplicate`, `invalid`, `question`, `wontfix`) if you don't want them.
 
-The site's pinned Next.js version has a published security advisory, and
-`next build` stops on its first run in a fresh checkout until it is
-upgraded (a second run goes on), so the `site` job fails on every fresh
-runner. Upgrade Next.js (Dependabot's security update will offer it once
-alerts are on) before making that job required.
+The site's pinned Next.js 16.4.2 has a published security advisory and
+should be upgraded; Dependabot's security update will offer it once alerts
+are on. `next build` stops with an upgrade prompt only when a coding agent
+runs it, not on CI runners, so the `site` check is not blocked by it.
 
 The first run of `checks` is the first time the tests run on GitHub's macOS
 and Windows machines. If one of them fails for a reason that is about the

@@ -369,9 +369,10 @@ part on GitHub.
       tests on macOS and Windows, which have never run on GitHub's machines. Runs from
       forks wait for the maintainer's approval (the repo setting for first-time
       contributors).
-- [ ] The site's `next build` stops on its first run in a fresh checkout because the
-      pinned Next.js 16.4.2 has a published security advisory, so the `site` check fails
-      on every fresh runner until Next.js is upgraded.
+- [ ] Upgrade the site's Next.js: the pinned 16.4.2 has a published security advisory
+      (Dependabot's security update will offer the fix). The upgrade prompt that stops
+      `next build` appears only when a coding agent runs the build, not on CI runners,
+      so the `site` check is not blocked by it.
 - [ ] Protect `main`: pull requests only, checks must pass, no force pushes.
 - [ ] Labels: the list is `.github/labels.yml` (with undo, usage and drill too), and
       CONTRIBUTING.md ("Labels") has the `gh label create` loop that makes them. Then open
