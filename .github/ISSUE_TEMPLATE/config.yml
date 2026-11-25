@@ -1,8 +1,14 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Ask a question
+    url: https://github.com/xevrion/kennel/discussions/categories/q-a
+    about: Questions about using kennel go to Discussions, where others can find the answer too.
+  - name: Share an idea
+    url: https://github.com/xevrion/kennel/discussions/categories/ideas
+    about: An idea that isn't a clear feature request yet starts in Discussions.
   - name: How do I...?
     url: https://github.com/xevrion/kennel/blob/main/desktop/README.md
     about: Every key, setting and feature is described in the full guide.
   - name: Report a security problem
-    url: https://github.com/xevrion/kennel/security/policy
+    url: https://github.com/xevrion/kennel/security/advisories/new
     about: Please report vulnerabilities privately rather than in a public issue.
