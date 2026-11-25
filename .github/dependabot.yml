@@ -1,0 +1,40 @@
+# Weekly update pull requests, grouped so each ecosystem opens at most one
+# for minor and patch updates. Security updates come on their own, as soon as
+# Dependabot alerts are on (docs/GOING-PUBLIC.md).
+#
+# Cargo.lock at the root covers both crates (the workspace is the repo root),
+# so one cargo entry is enough. After a Cargo.lock update, the pull request
+# also needs scripts/licenses.sh run on it, which the checks will ask for.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      cargo:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "Dependencies:"
+
+  - package-ecosystem: bun
+    directory: /site
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      site:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "Site dependencies:"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Actions:"
