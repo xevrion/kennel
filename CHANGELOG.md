@@ -12,7 +12,7 @@ CLI. Everything below is new. The [full guide](desktop/README.md) says how each 
 what it leaves out.
 
 Keys here are the Linux ones. On a Mac kennel uses `cmd` keys, and on Windows it stays off
-`alt`, which programs in the background take there; the most used are in [Keys](#keys) below,
+`alt`, which programs in the background take there; the most used are in [Keys](#keys-and-the-keyboard) below,
 and every one, on every system, is in All keys in the app (`alt+/`, `cmd+/` on a Mac, `f1` on
 Windows) and in the guide's [table of keys](desktop/README.md#your-own-keys). "In testing"
 means built and covered by automated tests, but not yet used by a person on a real screen, or

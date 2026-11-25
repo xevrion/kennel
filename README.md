@@ -51,7 +51,8 @@ as it ships. What makes it different:
   working and which one waits on you.
 - **Sessions that resume exactly.** Quit, reboot or crash, and every tab comes back. A claude or
   codex tab wakes into its exact session by id, and `alt+g` opens any session on your disk,
-  started from any terminal on any date. [More](desktop/README.md#the-session-library)
+  started from any terminal on any date; `alt+shift+g` lists them all by project or day.
+  [More](desktop/README.md#the-session-library)
 - **Undo for what an agent did.** An `rm -rf` or a `git reset --hard`: kennel kept a copy of the
   folder before the agent went to work, shows what changed and brings the files back.
   [More](#undo-ask-brake)
@@ -288,12 +289,14 @@ kennel/desktop/packaging/install.sh
 - Saved prompts (`alt+shift+t`), in testing: "run the tests and fix what fails" or `/compact`,
   typed into a tab with two keys, waiting for your `enter`.
 - `alt+shift+o` watches a tab for some text ("tests passed") and notifies you once it shows.
-- In testing: a dev server's port on its tab's row (":3000", a click opens it), and what a
-  claude or codex tab left uncommitted ("+120 −30, 4 files").
+- In testing: a dev server's port on its tab's second line (":3000", a click opens it), and
+  what a claude or codex tab left uncommitted ("+120 −30, 4 files" on the second line, a dot
+  on a one-line row).
 - The laptop won't suspend in the middle of an agent's long task.
 
 **Light on your machine**
-- Memory per tab in the usage popover (`alt+l`), and idle tabs can go to sleep on their own
+- kennel's memory and the running tabs' total in the usage popover (`alt+l`), each tab's in
+  Settings › About and on a row's second line once it is large. Idle tabs can go to sleep on their own
   after 15 minutes, 1 hour or 4 hours. kennel never sleeps a tab that is working, waiting on you, or running a build.
 - `alt+shift+z` sleeps every idle tab now and says how much memory it freed.
 
@@ -317,7 +320,8 @@ kennel/desktop/packaging/install.sh
   nobody has used them on a screen yet.
 - Rows are one line: the status mark when it says something, how long the tab has waited or
   worked, and what needs you soon. Settings › Tabs › "Show a second line on tab rows" adds its
-  git branch, note, account, memory and 5-hour share. Start a tab in a fresh git worktree from
+  git branch, note, account, memory, 5-hour share, a dev server's port and what the tab left
+  uncommitted. Start a tab in a fresh git worktree from
   the new tab dialog (`alt+n`, then `alt+b`).
 - Any agent CLI as a tab. kennel knows 30 of them (opencode, gemini, grok, agy, cursor, copilot,
   kimi, amp, droid, devin, aider, crush and more) and offers the ones on your PATH in the new tab
