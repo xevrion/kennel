@@ -369,16 +369,33 @@ commit once it lands and is tried on a real screen.
 
 - [ ] **Claude's usage goes stale** (S, bug, 2026-11-22): on the owner's Mac
       the popover said "As of 5 h ago" for Claude while claude was in use,
-      and Refresh changed nothing. Refresh only re-reads
-      `cachedUsageUtilization` in `.claude.json`, which claude rewrites only
-      now and then; the live figures come from a claude tab's status line
-      bridge, so a claude running outside kennel, or a tab whose bridge
-      isn't reporting, never refreshes them. Find out: whether the owner's
-      claude tabs report through the bridge (`statusline/` in the state
-      folder, `usage::Report`), how often claude itself rewrites the cache,
-      and whether the popover should say where its figures come from when
-      they are old ("Start a claude tab in kennel to update"), rather than
-      a Refresh that can't help.
+      and Refresh changed nothing. Landed on `prelaunch-usage-live`, needs a
+      try on the real screen before it moves to Done:
+      - The popover's one "As of" line went by the oldest figures of every
+        account, so a Codex rollout's last turn or a second Claude account's
+        cache made it say "5 h ago" over new Claude figures. Each account
+        now says its own age, its source and what updates it.
+      - A status line run again with no answer since (claude's
+        `refreshInterval`, a key, a mode change) counted as a new reading.
+        Now a report of the same session with the same
+        `cost.total_api_duration_ms` and figures keeps its first age.
+      - Figures over 30 minutes old are grey in the popover and the meter.
+      - Refresh only shows with a Codex account and says it asks codex;
+        nothing kennel may do brings Claude's sooner.
+      - Checked against claude 2.1.326's status line input: `rate_limits`
+        has `five_hour` and `seven_day` with `used_percentage` and
+        `resets_at` (unix seconds), only for subscribers after the first
+        answer and only while their reset is ahead, as kennel reads them.
+        `.claude.json`'s `cachedUsageUtilization` on the owner's Mac was
+        42 h old on 2026-11-26: Claude Code rewrites it rarely, so it is no
+        stand-in for live figures.
+      Still to find out on the owner's Mac: whether his claude tabs report
+      at all (a claude typed into a shell tab, or run outside kennel, never
+      does; nor one in a folder he hasn't trusted, or with
+      `disableAllHooks`). If a kennel claude tab that is working still shows
+      old figures, look at whether its `--settings` reaches claude and the
+      bridge's exe path still exists (a dev build's target folder removed
+      under a running kennel would leave every tab's bridge missing).
 
 - [ ] **Native feel, the hard parts** (M), after the makeover rounds:
       - Scrolling that feels like the system's: momentum and elastic
