@@ -348,19 +348,41 @@ checked 2026-10-20)
       thing to try.
 
 **Going public**
-- [ ] Decide what to do with the history: keep it, or squash it into one first commit.
-      Old commits mention other apps by name in TODO and bench docs.
-- [ ] Turn on Discussions, upload the social preview image.
-- [ ] Pull request checks on GitHub Actions (free once public): `scripts/check.sh` on Linux,
-      and fmt, clippy and tests on real macOS and Windows runners, for every pull request.
-      Runs from forks wait for the maintainer's approval (the repo setting for first-time
+
+The steps, the settings and the launch-day order are in docs/GOING-PUBLIC.md.
+The files they use are in the tree (2026-11-26); what is left is the owner's
+part on GitHub.
+- [ ] Decide what to do with the history: keep it, or squash it into one first commit
+      (docs/GOING-PUBLIC.md says what each means). Old commits mention other apps by
+      name in TODO and bench docs, the first commit and bb4ad29f hold a sample
+      tabs.json with real paths from the build machine, and 66 commits on main carry a
+      second author identity's email.
+- [ ] Delete the remote branches that shouldn't go public (`landing-redesign`, `port/*`,
+      `worktree-*`).
+- [ ] Turn on Discussions, upload the social preview image (`site/out/opengraph-image`
+      after `bun run build`). The issue chooser already sends questions and ideas there
+      (`.github/ISSUE_TEMPLATE/config.yml`).
+- [ ] Pull request checks on GitHub Actions (free once public). The workflow is written
+      (`.github/workflows/ci.yml`: fmt, clippy -D warnings and tests on Ubuntu, macOS and
+      Windows runners, the core library on stable, the license files, cargo deny, the
+      site's lint and build) and has never run: watch its first run, above all the
+      tests on macOS and Windows, which have never run on GitHub's machines. Runs from
+      forks wait for the maintainer's approval (the repo setting for first-time
       contributors).
+- [ ] The site's `next build` stops on its first run in a fresh checkout because the
+      pinned Next.js 16.4.2 has a published security advisory, so the `site` check fails
+      on every fresh runner until Next.js is upgraded.
 - [ ] Protect `main`: pull requests only, checks must pass, no force pushes.
-- [ ] Labels: bug, enhancement, good first issue, help wanted, agent preset, linux, macos,
-      windows, docs. Then open 10 to 15 good first issues from small TODO items, each with
-      where in the code to look.
-- [ ] Turn on private vulnerability reporting (SECURITY.md points to it) and Dependabot
-      security alerts.
+- [ ] Labels: the list is `.github/labels.yml` (with undo, usage and drill too), and
+      CONTRIBUTING.md ("Labels") has the `gh label create` loop that makes them. Then open
+      10 to 15 good first issues from small TODO items, each with where in the code to look.
+- [ ] Turn on private vulnerability reporting (SECURITY.md and the issue chooser point to
+      it), Dependabot alerts and security updates. `.github/dependabot.yml` (weekly,
+      grouped: cargo, the site's bun packages, GitHub Actions) starts by itself once public.
+- [ ] A private contact for the code of conduct: CODE_OF_CONDUCT.md says reports can go
+      privately to the maintainer, and no address is listed.
+- [ ] cargo deny checks only the Linux targets (`deny.toml`); add the macOS and Windows
+      ones and fix what they find.
 
 ## Next up
 
@@ -2018,13 +2040,13 @@ commit once it lands and is tried on a real screen.
 - [x] The tab menu has the same outside-click catcher as the usage popover
       had: clicking its own button while it is open may reopen it. (It now stops
       the click, as the popover's does.)
-- [ ] **Ghostty-like terminal fidelity** (decide the approach first, see
+- [ ] **Terminal fidelity on a par with the best native terminals** (decide the approach first, see
       "Terminal engine" below).
   - [ ] Images: kitty graphics protocol (fastfetch logos, image previews).
   - [ ] Emoji made of several parts as one glyph: skin tones, families (ZWJ),
         flags. Needs grapheme clustering, mode 2027.
-  - [ ] Look: background opacity and blur, padding, font weight like the
-        Ghostty config (JetBrains Mono ExtraBold).
+  - [ ] Look: background opacity and blur, padding, a heavier font weight
+        (JetBrains Mono ExtraBold).
 - [x] **Launching kennel again focuses the running window** instead of the
       "already running" screen (a24d60d: the doorbell asks the running one to show
       its window; the screen is only the fallback when it can't be reached).
@@ -2548,7 +2570,7 @@ before it is built.
   theme.
 - Follow the system's dark or light mode: kennel and the agents inside it
   switch with your desktop.
-- Ghostty-like text and window: Text looks as crisp as in Ghostty, including
+- Crisp text and window: Text looks as crisp as in the best native terminals, including
   Claude's boxes and spinners, with an optional see-through window.
 - Agents survive a kennel crash or upgrade: Updating or crashing kennel no
   longer kills agents in the middle of their work. Design and a spike behind
@@ -2612,7 +2634,7 @@ before it is built.
 ## Terminal engine
 
 Today: alacritty_terminal keeps the grid, kennel draws it with GPUI. Every
-Ghostty nicety (images, grapheme clusters, font shaping details) is ours to
+nicety native terminals have (images, grapheme clusters, font shaping details) is ours to
 build. Options, none started:
 
 - Keep alacritty_terminal and add the missing pieces one by one.

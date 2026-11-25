@@ -1,6 +1,7 @@
 # cargo deny check, run from desktop/ so it covers both crates:
 #   cd desktop && cargo deny --workspace check
-# kennel ships for Linux only for now, so only Linux targets are checked.
+# Only the Linux targets are checked so far; the macOS and Windows ones are
+# in TODO.md's launch checklist.
 
 [graph]
 targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
