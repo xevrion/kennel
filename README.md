@@ -45,18 +45,28 @@ irm https://getkennel.dev/install.ps1 | iex         # Windows, in PowerShell
 
 kennel is a desktop app that keeps every coding agent you run in one window, as a sidebar of
 named tabs. Each tab runs the real `claude`, `codex`, your shell or any other agent CLI, exactly
-as it ships. Quit, reboot, or crash, and every tab comes back with the same name and folder. A
-claude or codex tab resumes its exact session (`claude --resume <id>`, `codex resume <id>`),
-qwen, pi and goose tabs are given an id when they start and resumed by it, with the flags their
-docs give (checked against the docs, not yet tried with those CLIs), and other agents
-continue their latest session, where their CLI has a flag for it. A turn an
-agent was in the middle of when kennel stopped is cut off; its session is kept, so you can ask
-again there. Closing the window doesn't stop a turn: the agents keep working. When a claude
-tab's transcript ends in the middle of a turn, kennel says so at the next start and offers to
-continue it.
+as it ships. What makes it different:
 
-It is native: Rust and [GPUI](https://www.gpui.rs), a UI framework drawn on the GPU. There is
-no browser engine inside, no account, and no network connection of its own.
+- **One window for every agent.** Claude Code, Codex, a shell and [30 more agent
+  CLIs](desktop/README.md#other-coding-agents), with a status mark that says which one is
+  working and which one waits on you.
+- **Sessions that resume exactly.** Quit, reboot or crash, and every tab comes back. A claude or
+  codex tab wakes into its exact session by id, and `alt+g` opens any session on your disk,
+  started from any terminal on any date; `alt+shift+g` lists them all by project or day.
+  [More](desktop/README.md#the-session-library)
+- **Undo for what an agent did.** An `rm -rf` or a `git reset --hard`: kennel kept a copy of the
+  folder before the agent went to work, shows what changed and brings the files back.
+  [More](#undo-ask-brake)
+- **Who wrote this line.** Point at a line and kennel names the session that wrote it and what
+  you had asked, then opens that session so you can ask why. [More](desktop/README.md#who-wrote-this-line)
+- **A brake on your plan's limits.** Each tab's share of your 5-hour window, and a brake that
+  stops the tab eating it. Experimental. [More](desktop/README.md#the-brake)
+- **Several accounts side by side.** A work and a personal Claude or Codex account in one window,
+  by folder, workspace or tab; accounts by name and per workspace are in testing.
+  [More](desktop/README.md#accounts)
+
+It is native: Rust and [GPUI](https://www.gpui.rs), drawn on the GPU. No browser engine inside,
+no account, no hooks in your agents and no network connection of its own.
 
 ## Undo, ask, brake
 
@@ -114,7 +124,7 @@ Keys in this README are the Linux ones. On a Mac they are ⌘ keys (`shift+cmd+u
 `cmd+y` for who wrote a line, `cmd+o` for any session), and on Windows kennel stays off `alt`,
 which programs in the background take (`ctrl+shift+backspace`, `ctrl+shift+j`,
 `ctrl+shift+p`). All keys in the app (`alt+/`, `cmd+/` on a Mac, `f1` on Windows) shows
-yours.
+yours, and the guide has [every key on every system](desktop/README.md#your-own-keys).
 
 ## How kennel is different
 
@@ -134,8 +144,8 @@ app built around your sessions instead:
   for ("Run git push") when its transcript shows it.
 - **Tabs sleep.** A tab you aren't using can stop its process, use no memory, and wake into the
   same session when you press enter. Keeping fifteen tabs costs only what the awake ones use.
-- **It is native.** No browser engine, and about 160 MB for kennel and five shell tabs (each
-  agent CLI is its own process on top).
+- **It is native.** No browser engine, and about 160 MB for kennel and five shell tabs when
+  [last measured](#numbers) (each agent CLI is its own process on top).
 - **It doesn't run your work for you.** No task board and no agent of its own. kennel keeps
   your sessions in order and tells you which one needs you; what the agents do is up to you.
 
@@ -154,7 +164,11 @@ kennel is built inside kennel. It is what I use all day.
 
 ## Install
 
-Linux (x86_64, X11 and Wayland) and macOS, in one line:
+kennel runs on Linux (x86_64, X11 and Wayland), macOS (Apple silicon; Intel in testing) and
+Windows (x86_64). On Windows the basics have run on a real PC, and notifications, undo, who
+wrote this and the brake there are still in testing.
+
+Linux and macOS, in one line:
 
 ```sh
 curl -fsSL https://getkennel.dev/install.sh | sh
@@ -218,8 +232,8 @@ kennel/desktop/packaging/install.sh
 <div align="center">
   <img src="docs/hero.png" alt="kennel with two folders of agent tabs in the sidebar: one working, one waiting on you, the rest asleep" width="100%" />
   <p align="center">
-    <sub>Folders of named tabs. A spinner means the agent is working, yellow means it is waiting
-    on you, and a hollow dot means asleep: stopped, using no memory, and one keypress from
+    <sub>Folders of named tabs. A spinner means the agent is working and an amber ring that it is
+    waiting on you; a dimmed name is asleep: stopped, using no memory, and one keypress from
     resuming the same session.</sub>
   </p>
 </div>
@@ -235,9 +249,15 @@ kennel/desktop/packaging/install.sh
   sit under "Recently closed" in `alt+g`.
 
 **Never lose a session**
-- Every tab comes back after a restart, asleep. A claude or codex tab wakes into its exact
-  session when you press enter, and other agents continue their latest session, where their
-  CLI has a flag for it. A tab asleep runs no process and holds no memory of its own.
+- Every tab comes back after a restart, asleep, with the same name and folder. A claude or
+  codex tab wakes into its exact session when you press enter (`claude --resume <id>`,
+  `codex resume <id>`). qwen, pi and goose tabs are given an id when they start and resumed by
+  it, with the flags their docs give (checked against the docs, not yet tried with those CLIs),
+  and other agents continue their latest session, where their CLI has a flag for it. A tab
+  asleep runs no process and holds no memory of its own.
+- A turn an agent was in the middle of when kennel stopped is cut off; its session is kept.
+  When a claude tab's transcript ends mid-turn, kennel says so at the next start and offers to
+  continue it.
 - If you ran `/clear`, kennel follows Claude's own pointer to the newest session, and
   "Session" in a claude tab's menu gets back the ones from before it.
 - Closing a tab never deletes anything. Transcripts belong to Claude and Codex.
@@ -257,17 +277,28 @@ kennel/desktop/packaging/install.sh
 - A desktop notification when a tab in the background finishes or waits on you, and a tray
   icon with the tabs that need you. Notifications are tested on Linux; on macOS and Windows
   they are in testing.
+- The mini window (`alt+shift+m`), in testing: a small window above your other apps with the
+  tabs waiting on you and what they ask, from every workspace. A click goes to the tab.
+- Peek (hold `alt+shift`, press `v`), in testing: the tab you were on before, live in a card
+  over yours, without leaving it.
 
 **Keep agents moving**
 - Hit your usage limit at night? kennel types "continue" into the stopped tabs the minute the
   limit resets.
 - `alt+a` queues your next message while an agent works; kennel sends it when the turn ends.
 - Start a tab with its task already typed, from the new tab dialog.
+- Saved prompts (`alt+shift+t`), in testing: "run the tests and fix what fails" or `/compact`,
+  typed into a tab with two keys, waiting for your `enter`.
+- `alt+shift+o` watches a tab for some text ("tests passed") and notifies you once it shows.
+- In testing: a dev server's port on its tab's second line (":3000", a click opens it), and
+  what a claude or codex tab left uncommitted ("+120 −30, 4 files" on the second line, a dot
+  on a one-line row).
 - The laptop won't suspend in the middle of an agent's long task.
 
 **Light on your machine**
-- Memory per tab, and idle tabs can go to sleep on their own after 15 minutes, 1 hour or 4
-  hours. kennel never sleeps a tab that is working, waiting on you, or running a build.
+- kennel's memory and the running tabs' total in the usage popover (`alt+l`), each tab's in
+  Settings › About and on a row's second line once it is large. Idle tabs can go to sleep on their own
+  after 15 minutes, 1 hour or 4 hours. kennel never sleeps a tab that is working, waiting on you, or running a build.
 - `alt+shift+z` sleeps every idle tab now and says how much memory it freed.
 
 **Organized your way**
@@ -279,11 +310,20 @@ kennel/desktop/packaging/install.sh
   never stops its tab. Simple splits, one level deep, not a terminal multiplexer.
 - Workspaces: "Client work", "Side project", each with its own folders, tabs and split, and
   every agent in them still running while you are in another (`alt+shift+space`). The tabs
-  you have land in "Main", and with only Main nothing changes.
-- Split view and workspaces are built and covered by automated tests, but in testing: nobody
-  has used them on a screen yet.
-- Each row shows the tab's git branch. Start a tab in a fresh git worktree from the new tab
-  dialog (`alt+n`, then `alt+b`).
+  you have land in "Main", and with only Main nothing changes. A workspace, a folder or a tab
+  can run on an account of its own.
+- Accounts by name, in testing: Settings › Accounts adds a Claude or Codex account by name
+  ("work" uses `~/.claude-work`) and opens a tab where you sign in; kennel never reads the
+  login.
+- Race a task (`alt+r` in the new tab dialog), in testing: one task in two to four agents at
+  once, each in its own Git worktree, then compare what each changed and keep one.
+- Split view, workspaces and races are built and covered by automated tests, but in testing:
+  nobody has used them on a screen yet.
+- Rows are one line: the status mark when it says something, how long the tab has waited or
+  worked, and what needs you soon. Settings › Tabs › "Show a second line on tab rows" adds its
+  git branch, note, account, memory, 5-hour share, a dev server's port and what the tab left
+  uncommitted. Start a tab in a fresh git worktree from
+  the new tab dialog (`alt+n`, then `alt+b`).
 - Any agent CLI as a tab. kennel knows 30 of them (opencode, gemini, grok, agy, cursor, copilot,
   kimi, amp, droid, devin, aider, crush and more) and offers the ones on your PATH in the new tab
   dialog, with no setup. Or add your own.
@@ -297,8 +337,14 @@ kennel/desktop/packaging/install.sh
 - Click `src/main.rs:42` in an agent's output to open your editor at that line. Hover an image
   path, or Claude's `[Image #1]`, to see it, without opening a photo viewer.
 - A sleeping tab shows the last screen it had, so you know what each agent was doing.
-- Find in scrollback, clickable links, color emoji, font zoom, and 33 themes with a live
-  gallery.
+- Find in scrollback, with case and regex (in testing), clickable links, color emoji, font
+  zoom, and 33 themes, 22 dark and 11 light, each tested for contrast.
+- Reset terminal (`ctrl+shift+r`), in testing: puts back a terminal a crashed program left
+  stuck, keeping the program and the scrollback.
+- Input methods (Pinyin, kana, Hangul, dead keys) compose in the terminal before anything
+  reaches the program; tested in unit and headless tests only.
+- Every button, switch and choice works from the keyboard, with a focus ring tested on every
+  theme; `ctrl+f6` takes the keys from the terminal to the window's buttons.
 - Drop files on a tab to paste their paths, quoted for a shell.
 - `kennel-desktop open ~/Coding/api --codex` adds a tab from any terminal, and
   `--task "fix the login test"` starts it on a task, for your own scripts and Git hooks.
@@ -340,7 +386,8 @@ The terminal is `alacritty_terminal`, drawn on the GPU by GPUI.
 ## Numbers
 
 Measured with [`scripts/bench.sh`](scripts/bench.sh) on one laptop (Fedora 43, RTX 4060),
-release build, five shell tabs:
+release build, five shell tabs, on 2026-10-17. kennel has gained a lot since, and these have
+not been measured again on this build:
 
 | | |
 |---|---|

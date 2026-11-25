@@ -260,7 +260,7 @@ A new install opens on a welcome that says how many Claude and Codex sessions ke
 
 ## Themes
 
-Settings › Appearance has 33 themes, 22 dark and 11 light, with a dark pick and a light pick that follow your desktop (or stay on one), and an accent of your own if you want one. A test checks every theme's text, marks, selection and keyboard focus ring for contrast. kennel's own theme comes first, then kennel black: true black (`#000000`) behind the window, the sidebar and the terminal, for OLED screens, with kennel's amber for what waits on you, warm white for work going on, and its green and red. Menus and dialogs sit one step above the black so their edges show, and a hairline sets the sidebar apart.
+Settings › Appearance has 33 themes, 22 dark and 11 light, with a dark pick and a light pick that follow your desktop (or stay on one), and an accent of your own if you want one. A test checks every theme's text, marks, selection and keyboard focus ring for contrast. kennel's own theme comes first, then kennel black: true black (`#000000`) behind the window, the sidebar and the terminal, for OLED screens, with kennel's amber for what waits on you, warm white for work going on, and its green and red. Cards, menus and dialogs sit a step above the black so their edges show, and a light edge goes round the panes. In every theme cards, fields, menus and chosen rows each stand a visible step off what they sit on.
 
 Settings › Terminal sets how every tab's terminal looks and how much it keeps, for all tabs at once and at once in open ones:
 
@@ -837,7 +837,7 @@ With many tabs asleep the sidebar gets long. `alt+shift+h` (or "Hide sleeping ta
 
 ## Numbers
 
-Measured on one laptop (Fedora 43, i7-14700HX, RTX 4060 Laptop on NVIDIA 580), release build from `packaging/package.sh`'s profile, 5 shell tabs running, with `scripts/bench.sh`. The window was on a headless compositor, not a real screen: weston with Xwayland for X11, KWin's virtual output for Wayland. kennel still drew on the NVIDIA GPU there (`nvidia-smi` lists it), but how its frames reached that compositor was not checked, so a real screen may differ. Other builds were running on the machine at the same time.
+Measured on 2026-10-17, on the build of that day, and not measured again since: one laptop (Fedora 43, i7-14700HX, RTX 4060 Laptop on NVIDIA 580), release build from `packaging/package.sh`'s profile, 5 shell tabs running, with `scripts/bench.sh`. The window was on a headless compositor, not a real screen: weston with Xwayland for X11, KWin's virtual output for Wayland. kennel still drew on the NVIDIA GPU there (`nvidia-smi` lists it), but how its frames reached that compositor was not checked, so a real screen may differ. Other builds were running on the machine at the same time.
 
 Five sessions on each, each timing several starts and then measuring 60 idle seconds:
 

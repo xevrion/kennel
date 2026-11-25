@@ -17,7 +17,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "What can undo bring back?",
-        a: "Files in the tab's folder that git's ignore rules don't exclude (read even in a folder that isn't a repository), up to 50 MB each; node_modules, .venv and __pycache__ are left out unless you change that. Not databases, and nothing outside the folder. The first copy of a big folder can miss files an agent is already deleting.",
+        a: "Files in the tab's folder that git's ignore rules don't exclude (read even in a folder that isn't a repository), up to 50 MB each; node_modules, .venv and __pycache__ are left out unless you change that. Not databases, and nothing outside the folder. An agent tab's agent waits for the first copy of its folder, which takes seconds for a big folder, unless you press Start now.",
     },
     {
         q: "How does kennel know which agent wrote a line?",
@@ -49,7 +49,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "Is there a kennel app for Windows and macOS?",
-        a: "Linux, macOS and Windows. The same one-line install works on Linux and macOS, and Windows has its own in PowerShell. Undo, who wrote a line and the brake's stop at a share have been used by hand on Linux only so far (the forecast, the reserve and the loop stop not by hand yet), and their automated tests also run on macOS; on macOS and Windows they're in testing.",
+        a: "Linux, macOS (Apple silicon; Intel in testing) and Windows. The same one-line install works on Linux and macOS, and Windows has its own in PowerShell. On Windows the basics have run on a real PC; notifications, undo, who wrote this and the brake there are in testing. Undo, who wrote a line and the brake's stop at a share have been used by hand on Linux only so far (the forecast, the reserve and the loop stop not by hand yet), and their automated tests also run on macOS; on macOS they're in testing too.",
     },
     {
         q: "Are the keys the same on macOS and Windows?",

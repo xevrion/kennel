@@ -34,7 +34,7 @@ const ITEMS: Item[] = [
     keys: "alt+a",
     Art: QueueArt,
   },
-  { title: "Branches and worktrees", text: "Every row shows its branch. Start a tab in a fresh worktree.", Art: BranchesArt },
+  { title: "Branches and worktrees", text: "A row can show its branch on a second line. Start a tab in a fresh worktree.", Art: BranchesArt },
   {
     title: "Two accounts, side by side",
     text: "Folders carry their own environment: work in one, personal in another.",
