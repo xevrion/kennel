@@ -36,7 +36,7 @@ serde_json = "1"
 sha2 = "0.10"
 # Line diffs, for which agent wrote each line (edits.rs). Already in the tree
 # through GPUI.
-similar = { version = "2", default-features = false }
+similar = { version = "3", default-features = false }
 # Which characters make an emoji, for what a title may hide (text.rs).
 # Already in the tree through GPUI.
 unicode-properties = { version = "0.1.4", default-features = false, features = ["emoji"] }
