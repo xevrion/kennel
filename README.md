@@ -23,6 +23,7 @@
 
 <p align="center">
   <a href="https://github.com/xevrion/kennel/stargazers"><img src="https://img.shields.io/github/stars/xevrion/kennel?style=flat&color=blue" alt="Stars" /></a>
+  <a href="https://github.com/xevrion/kennel/actions/workflows/ci.yml"><img src="https://github.com/xevrion/kennel/actions/workflows/ci.yml/badge.svg" alt="Checks" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT licensed" /></a>
   <img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-blue" alt="Linux, macOS and Windows" />
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20GPUI-orange" alt="Built with Rust and GPUI" />
