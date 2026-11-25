@@ -37,7 +37,7 @@ export function Numbers() {
         <div className="relative px-6 py-4 sm:px-10">
           <Dashes className="absolute inset-x-0 top-0" />
           <p className="t-small text-smoke">
-            Measured on one laptop with five shell tabs. Settings › About shows your own: kennel&apos;s memory, CPU and start time, and each tab&apos;s memory
+            Measured on one Linux laptop with five shell tabs, on 2026-10-17, and not measured again since. Settings › About shows your own: kennel&apos;s memory, CPU and start time, and each tab&apos;s memory
             (that card is not yet tried on a screen).{" "}
             <a
               className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash pointer-coarse:py-[13px]"
