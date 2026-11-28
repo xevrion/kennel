@@ -29,7 +29,7 @@ provides=('kennel')
 conflicts=('kennel')
 options=('!strip' '!debug')
 source_x86_64=("https://github.com/xevrion/kennel/releases/download/v${pkgver}/kennel-desktop-${pkgver}-linux-x86_64.tar.xz")
-sha256sums_x86_64=('SKIP')
+sha256sums_x86_64=('7ea3a385338b73d4155b7e873e3232fc9723bb10187ac3cb1e296445713de1b3')
 
 package() {
     cd "kennel-desktop-${pkgver}-linux-${CARCH}"
