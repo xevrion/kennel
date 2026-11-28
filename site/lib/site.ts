@@ -9,12 +9,26 @@ export const NAME = "kennel";
 // (Claude Code, Codex) in the first 60 characters, which results show.
 export const TITLE = "kennel: every coding agent, one window (Claude Code, Codex)";
 
-// Under 160 characters, so search results show all of it.
+// 140 to 160 characters, so search results show all of it, in the words
+// people search with: desktop app, Claude Code, Codex, coding agents,
+// terminal tabs, restart, undo.
 export const DESCRIPTION =
-  "Every coding agent, one window: Claude Code, Codex and 30 more as native tabs that come back after a restart, and can undo what an agent did.";
+  "Free desktop app that keeps Claude Code, Codex and 30 more coding agents in terminal tabs that come back after a restart, and can undo what an agent did.";
+
+// The few words a search for kennel's kind of app uses. Search engines
+// mostly ignore this tag; it is kept short so it never reads as stuffing.
+export const KEYWORDS = [
+  "Claude Code",
+  "Codex",
+  "coding agents",
+  "AI coding agent desktop app",
+  "terminal tabs",
+  "session restore",
+  "undo agent changes",
+];
 
 // The brand line: the page's headline, the link card's and the social titles.
-export const HEADLINE = "every coding agent, one window. close it, they come back";
+export const HEADLINE = "every coding agent, one window. Close it, they come back";
 
 // The one-line definition used everywhere kennel is described (the README,
 // the GitHub About box, social bios), so every mention reads the same.

@@ -6,6 +6,13 @@ kennel is a native desktop app (Rust, drawn on the GPU, no browser inside) with 
 
 kennel knows what every agent did, and can take it back: it reads every Claude Code and Codex session on the computer, with no hooks.
 
+## Install
+
+- Linux and macOS: `curl -fsSL https://getkennel.dev/install.sh | sh`
+- Windows (PowerShell): `irm https://getkennel.dev/install.ps1 | iex`
+- Downloads (macOS .zip, Windows .zip, Linux .tar.xz, .deb and .rpm): https://github.com/xevrion/kennel/releases/latest
+- Open it and start a new tab (alt+n on Linux, cmd+t on macOS, ctrl+shift+n on Windows) with claude, codex, a shell or another agent CLI.
+
 ## What it does
 
 - Undo what an agent did (alt+shift+u): before an agent tab works, kennel keeps a copy of the tab's folder in its own store, so after an rm -rf, a git reset --hard or an emptied file it shows what changed, previews the restore and brings the files back; the restore can be undone too. Covers the files under the tab's folder that git's ignore rules don't exclude, read even in a folder that isn't a repository (node_modules, .venv, __pycache__, SSH private keys, *.pem, *.key, *.p12, .npmrc, .netrc and .pypirc are left out unless you change that), up to 50 MB each; not databases or anything outside the folder.
@@ -52,6 +59,7 @@ kennel knows what every agent did, and can take it back: it reads every Claude C
 
 - Website: https://getkennel.dev
 - Source code: https://github.com/xevrion/kennel
+- Releases: https://github.com/xevrion/kennel/releases
 - Full guide: https://github.com/xevrion/kennel/blob/main/desktop/README.md
 - Privacy: https://github.com/xevrion/kennel/blob/main/PRIVACY.md
 - Changelog: https://github.com/xevrion/kennel/blob/main/CHANGELOG.md

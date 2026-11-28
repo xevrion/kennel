@@ -78,7 +78,11 @@ export function Hero() {
         </div>
 
         <Reveal className="mt-14 w-full text-left lg:mt-[clamp(2.25rem,8svh-1.75rem,3.5rem)]" delay={200}>
-          <WindowDemo />
+          {/* The page's largest drawing skips its styles once you have
+              scrolled well past it, like the sections below (globals.css). */}
+          <div className="skip-offscreen">
+            <WindowDemo />
+          </div>
         </Reveal>
         <Proof />
       </Wrap>

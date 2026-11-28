@@ -14,18 +14,15 @@
   }
 }
 
-/* On a phone the lede is the first big paint, so it rises at once and from
-   a little way in, not from nothing. This is a motion choice, not a faster
-   render: it shows the lede sooner, which a measured first paint counts. */
-@media (pointer: coarse) {
-  .kh-lede {
-    animation-name: kh-in-soft;
-    animation-delay: 0ms;
-  }
+/* The lede is the page's largest first paint, and a browser counts that
+   paint only once the text is visible, so it never fades: it is there from
+   the first frame and only rises the last few pixels into place. */
+.kh-lede {
+  animation-name: kh-rise;
+  animation-delay: 0ms;
 }
-@keyframes kh-in-soft {
+@keyframes kh-rise {
   from {
-    opacity: 0.25;
     transform: translateY(12px);
   }
 }
@@ -34,6 +31,9 @@
   .kh-in {
     animation-name: kh-fade;
     animation-duration: 400ms;
+  }
+  .kh-lede {
+    animation: none;
   }
 }
 @keyframes kh-fade {

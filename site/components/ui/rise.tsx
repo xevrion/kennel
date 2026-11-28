@@ -1,5 +1,6 @@
 "use client";
 
+import { Fragment } from "react";
 import { useSeen } from "@/lib/use-visible";
 
 // Entrances. Kept to two, used sparingly (DESIGN.md, "Motion"):
@@ -36,10 +37,15 @@ export function RiseLines({
       className={`${className} ${now ? "rise-now" : seen ? "risen" : ""}`}
       style={{ "--d": `${delay}ms` } as React.CSSProperties}
     >
+      {/* The space keeps the lines apart for anything that reads the text,
+          not the layout: crawlers, link previews, copy and paste. */}
       {lines.map((line, i) => (
-        <span key={i} className="rise-line" style={{ "--i": i } as React.CSSProperties}>
-          <span>{line}</span>
-        </span>
+        <Fragment key={i}>
+          {i > 0 && " "}
+          <span className="rise-line" style={{ "--i": i } as React.CSSProperties}>
+            <span>{line}</span>
+          </span>
+        </Fragment>
       ))}
     </As>
   );
