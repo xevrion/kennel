@@ -54,9 +54,12 @@ desktop/             the desktop app (GPUI), where new features go
     fx.rs, spring.rs presence springs and motion, stepped only while moving
     demo.rs          KENNEL_DEMO steps for headless testing (debug builds)
   packaging/         install.sh, release.sh (.tar.xz, .deb, .rpm), AUR, AppStream
+    appimage/build.sh  the AppImage, from a release's .tar.xz, on Linux
+    nix/             the Nix package flake.nix builds from a release's .tar.xz
     windows/build.sh the Windows test build, cross-compiled on Linux
     macos/build.sh   the Mac test build (kennel.app), run on a Mac; TESTING.md says how
   build.rs           the Windows icon and version info; nothing elsewhere
+flake.nix            `nix run github:xevrion/kennel`: the newest release, for x86_64 Linux
 site/                the website (Next.js, bun): `bun dev` there; it copies the app's
                      colors, status marks and icons, so change both together
 scripts/bench.sh     memory, CPU and startup numbers for the README

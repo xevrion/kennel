@@ -10,6 +10,8 @@ To hand it to someone without Rust, `packaging/package.sh` makes `dist/kennel-de
 
 `packaging/release.sh` makes the Linux files of a release from one build: that tarball, a `.deb`, an `.rpm` (spec in `packaging/rpm/`) and `SHA256SUMS`, and points the `kennel-bin` PKGBUILD in `packaging/aur/` at the new tarball (nothing is on the AUR yet). The macOS and Windows zips come from `packaging/macos/build.sh --release` and the release workflow. The packages install the same files system-wide: `/usr/bin/kennel-desktop`, `kennel.desktop`, the icons, `io.github.xevrion.kennel.metainfo.xml` and the licenses. "Releasing" in [CONTRIBUTING.md](../CONTRIBUTING.md#releasing) has the steps.
 
+The other ways to install kennel are made from those same release files, never from a build of their own: `packaging/appimage/build.sh` turns the tarball into `kennel-<version>-linux-x86_64.AppImage` (the release workflow does it for every release), `packaging/homebrew/` holds the Homebrew cask (macOS) and formula (Linux) for the `xevrion/homebrew-tap` tap, `packaging/scoop/bucket/` and `packaging/winget/manifests/` the Scoop and winget manifests, and `packaging/nix/` the package the repository's `flake.nix` builds. Each has a script that fills in the version and SHA-256 from a release's `SHA256SUMS` (`homebrew/update.sh`, `windows/channels.sh`, `nix/update.sh`, and `aur/update.sh` for `kennel-bin`), and the `install-test` workflow installs kennel through every one of them, and through the one-line installers and each package, from a published release and checks the installed `kennel-desktop --version`. [docs/RELEASING.md](../docs/RELEASING.md) says how each is updated at a release.
+
 `kennel-desktop --version` prints the version, for bug reports.
 
 ## Run

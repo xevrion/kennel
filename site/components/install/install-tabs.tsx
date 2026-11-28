@@ -22,23 +22,36 @@ const SYSTEMS = [
 ] as const;
 type System = (typeof SYSTEMS)[number]["id"];
 
-// The line each system pastes, the prompt it shows before it, and what its
-// installer promises.
-const COMMANDS: Record<System, { command: string; prompt: string; promises: string[] }> = {
+// The line each system pastes, the prompt it shows before it, what its
+// installer promises, and the package managers that install the same build
+// (each tried against the release by .github/workflows/install-test.yml).
+type Also = { via: string; command: string };
+const COMMANDS: Record<System, { command: string; prompt: string; promises: string[]; also: Also[] }> = {
   linux: {
     command: INSTALL,
     prompt: "$",
     promises: ["Checked against its SHA-256", "Installs for your user, no sudo"],
+    also: [
+      { via: "Homebrew", command: "brew install --formula xevrion/tap/kennel" },
+      { via: "NixOS", command: "nix run github:xevrion/kennel" },
+    ],
   },
   macos: {
     command: INSTALL,
     prompt: "$",
     promises: ["Checked against its SHA-256", "kennel.app in your Applications, no sudo"],
+    also: [{ via: "Homebrew", command: "brew install --cask xevrion/tap/kennel" }],
   },
   windows: {
     command: INSTALL_WINDOWS,
     prompt: ">",
     promises: ["Checked against its SHA-256", "Installs for your user, no admin"],
+    also: [
+      {
+        via: "Scoop",
+        command: "scoop bucket add xevrion https://github.com/xevrion/scoop-bucket; scoop install xevrion/kennel",
+      },
+    ],
   },
 };
 
@@ -158,10 +171,9 @@ export function InstallTabs() {
   );
 }
 
-// The command, and what it promises.
+// The command, what it promises, and the package managers after it.
 function Command({ system }: { system: System }) {
-  const { command, prompt, promises } = COMMANDS[system];
-  const [copied, copy] = useCopy(command);
+  const { command, prompt, promises, also } = COMMANDS[system];
   return (
     <>
       <div className={`relative flex min-h-[84px] items-center gap-4 py-4 ${PAD}`}>
@@ -174,26 +186,7 @@ function Command({ system }: { system: System }) {
           </span>
           {command}
         </code>
-        <button
-          type="button"
-          onClick={copy}
-          aria-label={copied ? "copied" : "copy the install command"}
-          className={`press flex h-9 flex-none items-center gap-2 rounded-full pr-3.5 pl-3 text-[13px] font-medium transition-colors duration-200 pointer-coarse:h-11 pointer-coarse:min-w-11 ${
-            copied ? "bg-primary text-primary-foreground" : "bg-foreground/[0.07] text-chalk hover:bg-foreground/[0.12]"
-          }`}
-        >
-          <span className="relative size-4">
-            <CopyIcon copied={copied} className="size-3.5" check="text-primary-foreground" />
-          </span>
-          {/* Both words in one cell, so the pill keeps its width. */}
-          <span className="grid max-sm:hidden">
-            <span className={`[grid-area:1/1] transition-opacity duration-150 ${copied ? "opacity-0" : ""}`}>Copy</span>
-            <span className={`[grid-area:1/1] transition-opacity duration-150 ${copied ? "" : "opacity-0"}`}>Copied</span>
-          </span>
-        </button>
-        <span className="sr-only" aria-live="polite">
-          {copied ? "copied to the clipboard" : ""}
-        </span>
+        <CopyPill text={command} label="copy the install command" />
       </div>
 
       <ul className="relative grid sm:grid-cols-3">
@@ -215,6 +208,53 @@ function Command({ system }: { system: System }) {
           </span>
         </Pledge>
       </ul>
+
+      {/* The same build through a package manager, one row each, quieter
+          than the line above. */}
+      <ul className="relative">
+        {also.map(({ via, command: line }) => (
+          <li key={via} className={`relative flex min-h-[60px] items-center gap-4 py-3 ${PAD}`}>
+            <Dashes className="absolute inset-x-0 top-0" />
+            <span className="w-20 flex-none t-label text-smoke sm:w-24">{via}</span>
+            <code className="min-w-0 flex-1 font-term text-[12.5px] leading-[1.6] text-ash [overflow-wrap:anywhere] sm:text-[13.5px]">
+              {line}
+            </code>
+            <CopyPill text={line} label={`copy the ${via} command`} small />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+// A tonal copy pill: the icon and "Copy", crossfading to "Copied". The small
+// one, for the package manager rows, is the icon alone.
+function CopyPill({ text, label, small = false }: { text: string; label: string; small?: boolean }) {
+  const [copied, copy] = useCopy(text);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={copy}
+        aria-label={copied ? "copied" : label}
+        className={`press flex h-9 flex-none items-center gap-2 rounded-full text-[13px] font-medium transition-colors duration-200 pointer-coarse:h-11 pointer-coarse:min-w-11 ${
+          small ? "w-9 justify-center" : "pr-3.5 pl-3"
+        } ${copied ? "bg-primary text-primary-foreground" : "bg-foreground/[0.07] text-chalk hover:bg-foreground/[0.12]"}`}
+      >
+        <span className="relative size-4">
+          <CopyIcon copied={copied} className="size-3.5" check="text-primary-foreground" />
+        </span>
+        {/* Both words in one cell, so the pill keeps its width. */}
+        {!small && (
+          <span className="grid max-sm:hidden">
+            <span className={`[grid-area:1/1] transition-opacity duration-150 ${copied ? "opacity-0" : ""}`}>Copy</span>
+            <span className={`[grid-area:1/1] transition-opacity duration-150 ${copied ? "" : "opacity-0"}`}>Copied</span>
+          </span>
+        )}
+      </button>
+      <span className="sr-only" aria-live="polite">
+        {copied ? "copied to the clipboard" : ""}
+      </span>
     </>
   );
 }

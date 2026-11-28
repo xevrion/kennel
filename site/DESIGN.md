@@ -327,7 +327,7 @@ marked "may improve"; keep it true.
   user agent, and downloads that system's file from
   `releases/latest/download/` (names from `release.yml` and
   `release.sh`, in `lib/release.ts`); on Linux it opens a small menu of
-  .tar.xz, .deb and .rpm (Base UI `Menu`). The server renders "Download
+  .tar.xz, .AppImage, .deb and .rpm (Base UI `Menu`). The server renders "Download
   kennel" to `#install` and two empty round slots, and the pill keeps one
   width (15.5 rem), so nothing moves when the browser fills them in. Two
   round 44 px buttons beside it, with the other two systems' marks

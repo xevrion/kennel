@@ -1,0 +1,202 @@
+# Proves the AppImage and the Nix package work, from a published release's
+# Linux tarball: each one is built, says its version, and starts kennel on a
+# virtual screen with a software Vulkan driver for a screenshot. Runs when
+# their files change, and by hand (Actions > linux-packages > Run workflow)
+# for a release, which also leaves that release's AppImage as an artifact to
+# upload, as 0.1.0 needs: release.yml builds it from 0.1.1 on.
+name: linux-packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release to package, like 0.1.0 (empty: the newest)"
+        required: false
+  push:
+    branches: [main]
+    paths:
+      - flake.nix
+      - flake.lock
+      - desktop/packaging/nix/**
+      - desktop/packaging/appimage/**
+      - .github/workflows/linux-packages.yml
+  pull_request:
+    paths:
+      - flake.nix
+      - flake.lock
+      - desktop/packaging/nix/**
+      - desktop/packaging/appimage/**
+      - .github/workflows/linux-packages.yml
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the release
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          mkdir release && cd release
+          if [ -n "$VERSION" ]; then
+            base=https://github.com/xevrion/kennel/releases/download/v$VERSION
+          else
+            base=https://github.com/xevrion/kennel/releases/latest/download
+          fi
+          curl -fsSL --retry 3 -O "$base/SHA256SUMS"
+          name=$(grep -oE 'kennel-desktop-[0-9]+\.[0-9]+\.[0-9]+-linux-x86_64\.tar\.xz' SHA256SUMS)
+          curl -fsSL --retry 3 -O "$base/$name"
+          grep "  $name\$" SHA256SUMS | sha256sum -c -
+          version=${name#kennel-desktop-}
+          echo "VERSION=${version%-linux-x86_64.tar.xz}" >> "$GITHUB_ENV"
+      # build.sh runs the AppImage's --version, which needs what every Linux
+      # desktop has and a bare runner may not.
+      - name: Desktop libraries
+        run: sudo apt-get update -q && sudo apt-get install -yq libxcb1 libxkbcommon0 libxkbcommon-x11-0
+      - name: Build
+        run: desktop/packaging/appimage/build.sh release/kennel-desktop-"$VERSION"-linux-x86_64.tar.xz dist
+      # The libraries the binary links, and nothing else, on the distros
+      # people run it on: --version needs no screen, so this checks only
+      # that the AppImage starts there.
+      - name: Starts on other distros
+        run: |
+          image=kennel-$VERSION-linux-x86_64.AppImage
+          want="kennel-desktop $VERSION"
+          for distro in "ubuntu:22.04|apt-get update -q && apt-get install -yq libxcb1 libxkbcommon0 libxkbcommon-x11-0" \
+              "debian:12|apt-get update -q && apt-get install -yq libxcb1 libxkbcommon0 libxkbcommon-x11-0" \
+              "fedora:43|dnf install -yq libxcb libxkbcommon libxkbcommon-x11"; do
+            echo "::group::${distro%%|*}"
+            got=$(docker run --rm -v "$PWD/dist:/d:ro" "${distro%%|*}" \
+              sh -c "(${distro#*|}) >/dev/null && /d/$image --appimage-extract-and-run --version")
+            echo "$got"
+            [ "$got" = "$want" ]
+            echo "::endgroup::"
+          done
+      - name: Desktop entry and icon
+        run: |
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE/dist/kennel-$VERSION-linux-x86_64.AppImage" --appimage-extract >/dev/null
+          test -x squashfs-root/AppRun
+          test -f squashfs-root/kennel.desktop
+          test -f squashfs-root/.DirIcon
+          grep -qx "X-AppImage-Version=$VERSION" squashfs-root/kennel.desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: dist/*.AppImage
+
+  # The AppImage built above, on a newer system: 22.04's software Vulkan
+  # driver (Mesa 23.2's lavapipe) gives GPUI's window black frames, which
+  # 24.04's (Mesa 25) draws, as any real GPU driver does.
+  appimage-window:
+    needs: appimage
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: appimage
+          path: dist
+      - name: Opens a window
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb mesa-vulkan-drivers libvulkan1 imagemagick libxcb1 libxkbcommon0 libxkbcommon-x11-0
+          image=$(ls dist/*.AppImage)
+          chmod +x "$image"
+          export HOME=$RUNNER_TEMP/home KENNEL_STATE_DIR=$RUNNER_TEMP/state DISPLAY=:99
+          mkdir -p "$HOME" "$KENNEL_STATE_DIR"
+          unset WAYLAND_DISPLAY
+          Xvfb :99 -screen 0 1280x800x24 &
+          sleep 2
+          "$image" --appimage-extract-and-run > kennel.log 2>&1 &
+          pid=$!
+          sleep 15
+          import -window root appimage.png
+          cat kennel.log
+          kill -0 "$pid"
+          kill "$pid"
+          # Drawn, not only mapped: a black frame has one colour.
+          colours=$(identify -format '%k' appimage.png)
+          echo "$colours colours on the screen"
+          [ "$colours" -gt 16 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: appimage-screenshot
+          path: appimage.png
+
+  nix:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nix
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix-install" https://releases.nixos.org/nix/nix-2.35.2/install
+          echo "9adda97297d9e8ab360df95c729eabff4f4f93d6db091953c3a68f29e3fb130c  $RUNNER_TEMP/nix-install" |
+            sha256sum -c -
+          sh "$RUNNER_TEMP/nix-install" --no-daemon
+          echo "$HOME/.nix-profile/bin" >> "$GITHUB_PATH"
+          mkdir -p ~/.config/nix
+          echo "experimental-features = nix-command flakes" >> ~/.config/nix/nix.conf
+      - name: Check the flake
+        run: nix flake check
+      - name: Build
+        run: |
+          nix build .#kennel
+          want="kennel-desktop $(jq -r .version desktop/packaging/nix/release.json)"
+          got=$(./result/bin/kennel-desktop --version)
+          echo "$got"
+          [ "$got" = "$want" ]
+          [ "$(nix run . -- --version)" = "$want" ]
+          test -f result/share/applications/kennel.desktop
+          test -f result/share/icons/hicolor/scalable/apps/kennel.svg
+      # Every library it links resolves inside the Nix store, and every one
+      # it opens with dlopen is in its own search path.
+      - name: Libraries
+        run: |
+          bin=$(readlink -f result/bin/kennel-desktop)
+          patchelf() { nix shell --inputs-from . nixpkgs#patchelf -c patchelf "$@"; }
+          # What ldd does, with the binary's own loader rather than the host's.
+          "$(patchelf --print-interpreter "$bin")" --list "$bin" | tee libs.txt
+          if grep -q 'not found' libs.txt; then exit 1; fi
+          if grep '=>' libs.txt | grep -qv '=> /nix/store/'; then exit 1; fi
+          runpath=$(patchelf --print-rpath "$bin")
+          echo "$runpath" | tr ':' '\n'
+          for lib in libvulkan.so.1 libwayland-client.so.0 libwayland-egl.so.1 libEGL.so.1; do
+            found=
+            for dir in ${runpath//:/ }; do
+              [ -e "$dir/$lib" ] && found=$dir/$lib
+            done
+            [ -n "$found" ] || { echo "$lib is in none of the binary's search path"; exit 1; }
+            echo "$lib: $found"
+          done
+      - name: Opens a window
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb imagemagick
+          mesa=$(nix build --inputs-from . nixpkgs#mesa.out --no-link --print-out-paths)
+          export VK_DRIVER_FILES=$mesa/share/vulkan/icd.d/lvp_icd.x86_64.json
+          export VK_ICD_FILENAMES=$VK_DRIVER_FILES
+          test -f "$VK_DRIVER_FILES"
+          export HOME=$RUNNER_TEMP/home KENNEL_STATE_DIR=$RUNNER_TEMP/state DISPLAY=:99
+          mkdir -p "$HOME" "$KENNEL_STATE_DIR"
+          unset WAYLAND_DISPLAY
+          Xvfb :99 -screen 0 1280x800x24 &
+          sleep 2
+          ./result/bin/kennel-desktop > kennel.log 2>&1 &
+          pid=$!
+          sleep 15
+          import -window root nix.png
+          cat kennel.log
+          kill -0 "$pid"
+          kill "$pid"
+          colours=$(identify -format '%k' nix.png)
+          echo "$colours colours on the screen"
+          [ "$colours" -gt 16 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nix-screenshot
+          path: nix.png

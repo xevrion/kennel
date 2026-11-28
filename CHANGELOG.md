@@ -6,6 +6,16 @@ Every change you can see or feel in kennel, newest first. The format follows
 
 ## Unreleased
 
+### Added
+
+- More ways to install kennel, each tried in CI against the published release:
+  Homebrew on macOS (`brew install --cask xevrion/tap/kennel`) and on Linux
+  (`brew install --formula xevrion/tap/kennel`), Scoop
+  (from the `xevrion/scoop-bucket` bucket), Nix on NixOS (`nix run github:xevrion/kennel`),
+  and an AppImage for any Linux distro (`kennel-<version>-linux-x86_64.AppImage`): make it
+  executable and run it, nothing to install. They all carry the same build as the release
+  files.
+
 ## 0.1.0 - 2026-11-28
 
 The first release: a desktop app that keeps every coding agent you run in one window, as a

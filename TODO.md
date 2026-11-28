@@ -315,6 +315,14 @@ checked 2026-10-20)
       are free; tick this once it has.
 - [ ] Submit `kennel-bin` and `kennel-git` to the AUR on release day, once the tarball
       `kennel-bin` points at exists.
+- [ ] An AppImage and a Nix flake, both from the release's own `.tar.xz`
+      (`desktop/packaging/appimage/build.sh`, built by release.yml's Linux job from 0.1.1;
+      `flake.nix` with `desktop/packaging/nix/`). install-test builds the AppImage from
+      the 0.1.0 tarball and runs it, and builds, runs and profile-installs the flake, all
+      green. Still to do: upload a 0.1.0 AppImage (the `linux-packages` workflow run by
+      hand with 0.1.0 leaves one) and add it to that release's `SHA256SUMS`, run
+      `linux-packages` once for its screenshots, and tick once someone has started each
+      on a real screen (the AppImage on two distros, the flake on NixOS).
 - [ ] `getkennel.dev/latest.json`: the newest version, its notes, each target's
       download URL and SHA-256. The install scripts and the update check read it.
 - [ ] One-line install from the site's own address, each checking the SHA-256 and
@@ -333,8 +341,19 @@ checked 2026-10-20)
       in PRIVACY.md). Package manager installs update through their manager.
 - [ ] Two channels: stable and preview (`kennel-desktop channel set preview`), so
       testers get builds early without breaking everyone.
-- [ ] Package managers, in this order: Homebrew (a cask), AUR (PKGBUILDs ready, not
-      submitted), winget, Scoop, Nix flake, mise.
+- [x] Package managers: Homebrew (cask for macOS, formula for Linux, in the shared
+      `xevrion/homebrew-tap`), Scoop (the shared `xevrion/scoop-bucket`), the Nix flake and
+      an AppImage on the release. `.github/workflows/install-test.yml` installs kennel through
+      each, and every one-line install and release file, from the published release and
+      checks `kennel-desktop --version`; `live: true` runs the exact README commands against
+      the public channels. Green on 2026-11-28. ✅ 2026-11-28
+- [ ] winget: the manifests are submitted (microsoft/winget-pkgs#491908, `Xevrion.Kennel`);
+      the owner signs Microsoft's CLA on it. Once merged, add `winget install --id
+      Xevrion.Kennel -e` back to the README, the site's Windows tab and llms.txt, and run
+      install-test with `live: true`.
+- [ ] AUR: submit kennel-bin once the owner has an AUR account with this machine's key.
+- [ ] Check on a real PC whether Scoop's Start menu entry, which has no AppUserModelID,
+      shows notifications with kennel's icon, and whether SmartScreen shows. Later: mise.
 - [ ] Uninstall said plainly for each, including that kennel's own state folder stays
       unless you delete it.
 - [ ] Tag `v0.1.0` and publish the release with every file and notes from CHANGELOG.md.

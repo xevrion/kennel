@@ -36,7 +36,9 @@ versions are plain `X.Y.Z`: rpm and pacman have no room for a `-beta`.
    ```
 3. **Commit the AUR update.** `release.sh` set `pkgver` and the tarball's
    checksum in `desktop/packaging/aur/kennel-bin/PKGBUILD` and rewrote its
-   `.SRCINFO`. Commit both as "Release X.Y.Z".
+   `.SRCINFO`. Commit both as "Release X.Y.Z". For a release built by
+   `release.yml` instead, run `desktop/packaging/aur/update.sh SHA256SUMS` on
+   that release's `SHA256SUMS` once it is published, which does the same.
 4. **Tag and publish**, with the changelog section as the notes:
 
    ```sh
@@ -49,6 +51,21 @@ versions are plain `X.Y.Z`: rpm and pacman have no room for a `-beta`.
 
    Upload exactly the files from that run: the AUR checksum is for that
    tarball, and a second build produces a different binary.
+
+   The AppImage is made from that same tarball, on Linux x86_64:
+
+   ```sh
+   desktop/packaging/appimage/build.sh dist/kennel-desktop-X.Y.Z-linux-x86_64.tar.xz
+   (cd dist && sha256sum -- *.tar.xz *.deb *.rpm *.AppImage > SHA256SUMS)
+   ```
+
+   and goes up with the others, `dist/kennel-X.Y.Z-linux-x86_64.AppImage`.
+   The script fetches appimagetool and the AppImage runtime at the versions
+   and checksums written at its top, and checks the AppImage's `--version`.
+   A release made by `release.yml` builds it in the Linux job and lists it
+   in `SHA256SUMS` itself. For a release made before the AppImage existed,
+   run the `linux-packages` workflow by hand with its version: the AppImage
+   is in the run's artifacts.
 5. **Update the AUR.** On an Arch machine or container, for `kennel-bin`
    every release, and for `kennel-git` only when its PKGBUILD changes:
 
@@ -63,6 +80,66 @@ versions are plain `X.Y.Z`: rpm and pacman have no room for a `-beta`.
 
    Off Arch, `desktop/packaging/aur/srcinfo.sh` writes a `.SRCINFO` from a
    PKGBUILD the same way.
+6. **Update the Homebrew tap** (`xevrion/homebrew-tap`: the macOS cask and
+   the Linux formula), once the release carries its `SHA256SUMS` (a draft
+   is enough for `gh`):
 
-Windows and macOS release files, the one-line installers and `latest.json`
-are still to come (TODO.md, "Ready to install"); this page grows with them.
+   ```sh
+   desktop/packaging/homebrew/update.sh     # or update.sh path/to/SHA256SUMS
+   git commit -am "Homebrew installs X.Y.Z"
+   git clone git@github.com:xevrion/homebrew-tap.git
+   cp -R desktop/packaging/homebrew/Casks desktop/packaging/homebrew/Formula \
+     desktop/packaging/homebrew/README.md homebrew-tap/
+   cd homebrew-tap && git add -A && git commit -m "kennel X.Y.Z" && git push
+   ```
+
+   Push it only once the release is published: the cask and formula
+   download from its public URL. Then check it on a Mac
+   (`brew update && brew upgrade --cask kennel && kennel-desktop --version`,
+   `brew audit --cask --strict --online xevrion/tap/kennel`) and on Linux
+   (`brew upgrade kennel && brew test kennel`).
+7. **Update Scoop and winget**, once the release is published (both download
+   the zip from it). From the release's own `SHA256SUMS`:
+
+   ```sh
+   gh release download vX.Y.Z -p SHA256SUMS -D /tmp/kennel-X.Y.Z
+   desktop/packaging/windows/channels.sh /tmp/kennel-X.Y.Z/SHA256SUMS
+   ```
+
+   That sets the version, URL and SHA-256 in
+   `desktop/packaging/scoop/bucket/kennel.json` and writes
+   `desktop/packaging/winget/manifests/x/Xevrion/Kennel/X.Y.Z/`, with the date
+   from CHANGELOG.md. Commit them as "Scoop and winget point at X.Y.Z". On a
+   Windows machine you can throw away, `pwsh
+   desktop/packaging/windows/test-channels.ps1` installs Scoop and winget if
+   they are missing, turns on winget's local manifests, installs kennel
+   through both from these manifests, starts it with `--version`, checks
+   Scoop's autoupdate finds the same release, and uninstalls it; the release
+   workflow's `windows-channels` job runs it against the build before it is
+   published. Then copy `bucket/kennel.json` into the `xevrion/scoop-bucket`
+   repository, and open a pull request to microsoft/winget-pkgs that adds the
+   version's folder (`desktop/packaging/winget/README.md`).
+8. **Point the Nix package at it**, once the release is published (the flake
+   on `main` downloads the tarball from the release page, so before that
+   `nix run github:xevrion/kennel` would fail):
+
+   ```sh
+   gh release download vX.Y.Z -p SHA256SUMS -D /tmp/kennel-X.Y.Z
+   desktop/packaging/nix/update.sh /tmp/kennel-X.Y.Z/SHA256SUMS
+   git commit -m "The Nix package installs X.Y.Z" desktop/packaging/nix/release.json
+   ```
+
+   The `linux-packages` workflow builds and starts it on the push. Now and
+   then, `nix flake update` moves `flake.lock` to a newer nixpkgs; that
+   workflow checks it the same way.
+
+9. **Check every way to install it.** Run the `install-test` workflow by hand
+   with the new version (Actions > install-test > Run workflow). Each job
+   installs kennel one way from the published release (the one-line installers,
+   every release file, the AppImage, Homebrew on macOS and Linux, Scoop, winget,
+   Nix, makepkg on kennel-bin) and checks `kennel-desktop --version`. The
+   Homebrew, Scoop, winget and Nix jobs install from the files in this
+   repository, so run it after steps 3 and 6 to 8 are committed and pushed.
+
+`latest.json` is still to come (TODO.md, "Ready to install"); this page grows
+with it.
