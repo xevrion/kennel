@@ -12,8 +12,10 @@ import { BRAILLE, useTick } from "@/lib/ticker";
 //   asleep   a hollow ring, smoke                     stopped, memory given back
 //
 // Only the waiting mark is in a strong color, as in the app. Inside a drawing
-// of the app a running dot is app-muted, the app's muted text; on the page
-// itself (tone="page") it is ash, the page's.
+// of the app the marks take the app's own theme: waiting in its amber
+// (--app-warn), the spinner in its working color, a running dot in its
+// muted text. On the page itself (tone="page") they stay in the page's
+// greys: porch, lamp and ash.
 
 export type Status = "working" | "waiting" | "running" | "asleep";
 export type Agent = "claude" | "codex" | "shell";
@@ -78,7 +80,7 @@ export function StatusMark({
         // ones behind it fading. `.spin` turns it a spoke at a time.
         <svg
           viewBox="0 0 20 20"
-          className="spin size-full text-lamp"
+          className={`spin size-full ${tone === "page" ? "text-lamp" : "text-app-working"}`}
           fill="none"
           stroke="currentColor"
           strokeWidth={2}
@@ -97,17 +99,22 @@ export function StatusMark({
       )}
       {status === "waiting" && (
         <>
-          {halo && <span className="halo absolute inset-0 rounded-full border border-porch" />}
+          {halo && (
+            <span className={`halo absolute inset-0 rounded-full border ${tone === "page" ? "border-porch" : "border-app-warn"}`} />
+          )}
           <span
-            className="flex size-full items-center justify-center rounded-full border-porch"
+            className={`flex size-full items-center justify-center rounded-full ${tone === "page" ? "border-porch" : "border-app-warn"}`}
             style={{ borderWidth: stroke }}
           >
-            <span className="rounded-full bg-porch" style={{ width: px * 0.36, height: px * 0.36 }} />
+            <span
+              className={`rounded-full ${tone === "page" ? "bg-porch" : "bg-app-warn"}`}
+              style={{ width: px * 0.36, height: px * 0.36 }}
+            />
           </span>
         </>
       )}
       {status === "asleep" && (
-        <span className="rounded-full border-smoke" style={{ width: px * 0.8, height: px * 0.8, borderWidth: stroke }} />
+        <span className={`rounded-full ${tone === "page" ? "border-smoke" : "border-app-asleep"}`} style={{ width: px * 0.8, height: px * 0.8, borderWidth: stroke }} />
       )}
     </span>
   );

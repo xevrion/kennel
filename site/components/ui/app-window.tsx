@@ -1,53 +1,51 @@
-// A window of the app, drawn on the page: the object every demo lives in, so
-// the hero, the restart demo and the night demo read as the same app. The
-// inside uses the app's own colors (--app-*) and JetBrains Mono, as the app
-// does; the page's brand stays outside the frame.
+// A window of the app, drawn on the page: the frame every drawing of kennel
+// lives in, so the hero and the other sections read as the same app. As in
+// the app (desktop/src/ui/chrome.rs), the window is the chrome's plane, the
+// sidebar sits on it, and the pane is an island on it with a 6 px gutter
+// round it and 10 px corners. The inside wears the app's own theme
+// (--app-*, kennel in the dark and kennel light in the light) and the
+// system's font; the page's brand stays outside the frame.
 //
-//   <AppWindow title="kennel" path="~/Coding/kennel" status={<StatusMark status="running" />} meta="1 MB">
-//     ...sidebar and pane...
+//   <AppWindow>
+//     <aside>...sidebar...</aside>
+//     <Island>...pane header and terminal...</Island>
 //   </AppWindow>
 
 export function AppWindow({
-  title,
-  path,
-  status,
-  meta,
-  glow,
   className = "",
   bodyClassName = "",
   children,
 }: {
-  /** The pane header's title; leave out for a frame with no header. */
-  title?: string;
-  path?: string;
-  status?: React.ReactNode;
-  meta?: React.ReactNode;
-  /** Porchlight on the page under the window, at this point (CSS position). */
-  glow?: { x: string; y: string };
   className?: string;
   bodyClassName?: string;
   children: React.ReactNode;
 }) {
   return (
     <div className={`relative ${className}`}>
-      {glow && (
-        <div
-          aria-hidden
-          className="porch-glow -z-[1]"
-          style={{ "--glow-x": glow.x, "--glow-y": glow.y } as React.CSSProperties}
-        />
-      )}
-      <div className="window relative overflow-hidden text-app-fg">
-        {title && (
-          <div className="flex h-9 items-center gap-2 border-b border-app-line px-3.5 font-term text-[12px]">
-            <span className="font-semibold text-app-fg">{title}</span>
-            {path && <span className="truncate text-app-muted">{path}</span>}
-            {status && <span className="ml-1 flex items-center gap-1.5 text-app-muted">{status}</span>}
-            {meta && <span className="text-app-muted">{meta}</span>}
-          </div>
-        )}
+      <div className="window relative overflow-hidden font-app text-app-fg">
         <div className={bodyClassName}>{children}</div>
       </div>
     </div>
   );
 }
+
+// The pane area: an island on the chrome. In the dark the chrome round it is
+// darker, so it stands by its fill; in the light by a hairline edge too.
+export function Island({
+  className = "",
+  children,
+  ...rest
+}: React.ComponentProps<"section">) {
+  return (
+    <section
+      {...rest}
+      className={`relative min-w-0 overflow-hidden rounded-[10px] bg-app-bg shadow-[0_0_0_1px_var(--app-edge)] dark:shadow-none ${className}`}
+    >
+      {children}
+    </section>
+  );
+}
+
+// What floats over the window (a palette, a popover, a toast): the overlay
+// plane, a firm edge and a shadow, as the app's layers are.
+export const LAYER = "bg-app-overlay shadow-[0_0_0_1px_var(--app-float-edge),var(--app-shadow)]";

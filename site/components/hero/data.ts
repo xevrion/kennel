@@ -1,8 +1,8 @@
 import type { Agent, Status } from "@/components/ui/marks";
 
 // What the hero window shows: the tabs of a made-up kennel, laid out like
-// the app's sidebar (docs/hero.png), with what each one's terminal says.
-// Memory figures are illustrative per-tab numbers, not measurements.
+// the app's sidebar, with what each one's terminal says. Memory figures are
+// illustrative per-tab numbers, not measurements.
 
 export type LineKind = "you" | "agent" | "tool" | "out" | "spin" | "cmd" | "prompt";
 export type Line = { k: LineKind; t: string };
@@ -19,6 +19,8 @@ export type TabDef = {
   /** What it settles to after it wakes. */
   wakesTo: Status;
   mb: number;
+  /** Uncommitted changes in its folder: a dot at the end of its one-line row. */
+  changes?: boolean;
   session?: string;
   /** For a tab that asks you something: how many lines it shows while it
       waits. The lines after that are your answer and what it does next. */
@@ -37,6 +39,7 @@ export const TABS: TabDef[] = [
     status: "working",
     wakesTo: "running",
     mb: 312,
+    changes: true,
     session: "4b1e9a07-2c5d-4f1e-9a3b-7d0c2e8f6a14",
     lines: [
       { k: "you", t: "login returns 500 when the email has a plus sign in it" },
@@ -107,6 +110,7 @@ export const TABS: TabDef[] = [
     status: "asleep",
     wakesTo: "running",
     mb: 295,
+    changes: true,
     session: "9e8d7c6b-1f2e-4d3c-a4b5-6c7d8e9f0a1b",
     lines: [
       { k: "you", t: "add a dark mode switch to the settings page" },

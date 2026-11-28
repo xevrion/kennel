@@ -122,7 +122,7 @@ export function InstallTabs() {
               )}
               {/* One box for both marks, so the names after them line up. */}
               <span className="relative flex w-2.5 flex-none justify-center">
-                {s.ready ? <LitMark lit={on} size={8} /> : <StatusMark status="asleep" label={false} />}
+                {s.ready ? <LitMark lit={on} size={8} /> : <StatusMark status="asleep" label={false} tone="page" />}
               </span>
               <span className="relative t-label">
                 {s.id}
