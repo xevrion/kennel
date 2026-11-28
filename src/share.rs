@@ -201,7 +201,11 @@ impl Book {
                     jsonl_under(&project, 4, &mut found);
                 }
             }
-            Provider::Codex => jsonl_under(&root.join("sessions"), 4, &mut found),
+            Provider::Codex => {
+                jsonl_under(&root.join(sessions::CODEX_SESSIONS), 4, &mut found);
+                // An archived session's turns still used the plan.
+                jsonl_under(&root.join(sessions::CODEX_ARCHIVED), 0, &mut found);
+            }
             Provider::Shell => {}
         }
         let since = UNIX_EPOCH + Duration::from_secs(since.max(0) as u64);
@@ -1121,6 +1125,24 @@ mod tests {
         book.refresh(tmp.path(), NOON - 10, NOON + 100);
         let unread = book.unread_by(&file).unwrap();
         assert_eq!((unread.tally.known, unread.tally.unknown), (3, 2));
+    }
+
+    // An archived codex session's turns used the plan all the same: its
+    // rollout in archived_sessions/ counts in the account's whole.
+    #[test]
+    fn archived_codex_rollouts_count_toward_the_account() {
+        let tmp = tempfile::tempdir().unwrap();
+        let open = tmp.path().join("sessions/2026/10/18/rollout-a.jsonl");
+        let archived = tmp.path().join("archived_sessions/rollout-b.jsonl");
+        append(&open, &[codex(NOON, 1000, 1000, 1.)]);
+        append(&archived, &[codex(NOON + 5, 500, 500, 2.)]);
+        let mut book = Book::new(Provider::Codex);
+        book.refresh(tmp.path(), NOON - 10, NOON + 100);
+        assert!(book.spent_by(&archived, NOON - 10) > 0.);
+        assert_eq!(
+            book.spent(NOON - 10),
+            book.spent_by(&open, NOON - 10) + book.spent_by(&archived, NOON - 10)
+        );
     }
 
     #[test]

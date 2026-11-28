@@ -1413,6 +1413,7 @@ impl Workspace {
                             open: None,
                             live: false,
                             unknown: false,
+                            archived: false,
                             age: String::new(),
                             hit: Some(&printed.found.hit),
                             words: &words,
@@ -1432,6 +1433,7 @@ impl Workspace {
                             open,
                             live: false,
                             unknown: false,
+                            archived: false,
                             age: age(closed.closed_at(), now),
                             hit: None,
                             words: &words,
@@ -1451,6 +1453,7 @@ impl Workspace {
                             // Probably still open in another terminal.
                             live: open.is_none() && session.is_live(),
                             unknown: edited.as_ref().is_some_and(|e| e.unknown(session)),
+                            archived: session.archived(),
                             age: age(session.modified, now),
                             hit: picker.inside.then(|| picker.session_hit(ix)).flatten(),
                             words: &words,
@@ -1588,6 +1591,8 @@ struct Row<'a> {
     // Under `file:`, kennel can't fully read the session, so it may have
     // edited the file or not.
     unknown: bool,
+    // Archived in codex, which won't resume it until it is unarchived.
+    archived: bool,
     age: String,
     // Searching inside: where the query was found.
     hit: Option<&'a Hit>,
@@ -1623,6 +1628,11 @@ impl Row<'_> {
                 None,
             ))
         });
+        let archived = self.archived.then(|| {
+            quiet_tag(marks::ARCHIVED, self.selected, t)
+                .id("archived")
+                .tooltip(tooltip(marks::ARCHIVED_TIP, None))
+        });
         let marks = word_marks(&self.label, self.words);
         let title = div()
             .flex()
@@ -1639,6 +1649,7 @@ impl Row<'_> {
                     .child(emphasized(self.label, marks, None)),
             )
             .children(unknown)
+            .children(archived)
             .children(tag);
         let line = div()
             .flex()

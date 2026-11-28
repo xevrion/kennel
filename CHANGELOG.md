@@ -39,6 +39,11 @@ Every change you can see or feel in kennel, newest first. The format follows
   toast, under its button, instead of a narrow column of a word or two a line.
 - With a submenu opened by the keys (the brake's, "Move", the accounts'), screen readers are
   told of one focused line, the submenu's, instead of that and the line that opened it.
+- Codex sessions you archived in codex are no longer missing: the picker, the library,
+  search, `why`, `log`, "Who wrote this?" and the usage figures read codex's
+  `archived_sessions/` folder too, and mark those sessions "Archived". Opening one says to
+  run `codex unarchive` first, since codex won't resume an archived session, instead of
+  starting a tab that only quits.
 
 ## 0.1.0 - 2026-11-28
 
