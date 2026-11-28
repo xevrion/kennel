@@ -47,6 +47,10 @@ Every change you can see or feel in kennel, newest first. The format follows
 - A new codex tab finds its session again under codex 0.157 and later, whose shared
   background server writes every rollout: kennel goes by the tab's folder and start time
   there, and two codex tabs started together in one folder never take each other's session.
+- Messages codex's agents send each other encrypted are never shown, searched, used as a
+  session's title or taken for your prompt. An edit made after one names no prompt, `log`
+  says it was asked in a message codex encrypted, and a sub-agent whose task is encrypted
+  isn't credited to the session that started it.
 
 ## 0.1.0 - 2026-11-28
 

@@ -704,6 +704,9 @@ fn lines(
                     writeln!(out, "    …")?;
                 }
             }
+            None if index.sessions()[e.session].untold_at(e.at) => {
+                writeln!(out, "    (asked in a message codex encrypted)")?
+            }
             None => writeln!(out, "    (before you asked it anything)")?,
         }
         let names: Vec<String> = e

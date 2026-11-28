@@ -702,8 +702,10 @@ fn codex(file: &mut File) -> Option<CodexHead> {
                 version = r.payload.cli_version;
                 meta = r.payload.id.zip(r.payload.cwd);
             }
+            // A task codex sent encrypted is no title (text::encrypted).
             ("event_msg", Some("user_message")) => {
-                prompt = r.payload.message.filter(|m| !m.trim().is_empty());
+                prompt = (r.payload.message)
+                    .filter(|m| !m.trim().is_empty() && !crate::text::encrypted(m));
             }
             _ => {}
         }

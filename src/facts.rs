@@ -657,6 +657,11 @@ impl Reader {
                 .iter()
                 .any(|list| list.as_ref().is_some_and(|l| !l.is_empty()));
             let message = r.payload.message.unwrap_or_default();
+            // What codex's agents sent each other encrypted is neither a
+            // prompt you typed nor an answer to show (text::encrypted).
+            if crate::text::encrypted(&message) {
+                return;
+            }
             if !head && let Some(answers) = &mut self.answers {
                 match user {
                     true if image || !message.trim().is_empty() => answers.prompt(),

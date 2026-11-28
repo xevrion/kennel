@@ -229,6 +229,12 @@ impl Calls {
         }
         match p.kind.as_deref() {
             Some("function_call") => {
+                if p.encrypted_function_args
+                    .is_some_and(|args| !args.is_empty())
+                {
+                    self.run = None;
+                    return;
+                }
                 let (Some(id), Some(name)) = (p.call_id, p.name) else {
                     return;
                 };
@@ -423,6 +429,9 @@ struct CodexPayload {
     call_id: Option<String>,
     output: Option<Value>,
     role: Option<String>,
+    // The arguments codex sent encrypted (a message to one of its agents):
+    // a call kennel can't read.
+    encrypted_function_args: Option<Vec<String>>,
 }
 
 #[cfg(test)]
@@ -875,6 +884,41 @@ mod tests {
             );
             codex(&mut file, n, "cargo build", Value::String(text));
         }
+        calls.read(Provider::Codex, file.path());
+        assert_eq!(calls.stuck(LOOP).map(|r| r.calls), Some(8));
+    }
+
+    // A message codex sends one of its agents encrypted, between the tries,
+    // is a call kennel can't read, and so is its encrypted answer: either
+    // starts the count again, never adds to it.
+    #[test]
+    fn codexs_encrypted_agent_messages_start_the_count_again() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        let failed =
+            |n: u32| Value::String(format!("Exit code: 1\nWall time: 0.{n}s\nOutput:\nnope"));
+        for n in 0..7 {
+            codex(&mut file, n, "make", failed(n));
+        }
+        let at = "2026-11-15T10:00:07.500Z";
+        let args = json!({"task_name": "fixer", "message": crate::text::tests::FERNET}).to_string();
+        let lines = [
+            json!({"timestamp": at, "type": "response_item", "payload": {"type": "function_call",
+                "name": "spawn_agent", "namespace": "collaboration", "arguments": args,
+                "encrypted_function_args": ["message"], "call_id": "spawn"}}),
+            json!({"timestamp": at, "type": "response_item", "payload": {"type": "function_call_output",
+                "call_id": "spawn", "output": [{"type": "encrypted_content",
+                    "encrypted_content": crate::text::tests::FERNET}]}}),
+        ];
+        for line in lines {
+            writeln!(file, "{line}").unwrap();
+        }
+        for n in 8..15 {
+            codex(&mut file, n, "make", failed(n));
+        }
+        let mut calls = Calls::default();
+        calls.read(Provider::Codex, file.path());
+        assert_eq!(calls.stuck(LOOP), None);
+        codex(&mut file, 15, "make", failed(15));
         calls.read(Provider::Codex, file.path());
         assert_eq!(calls.stuck(LOOP).map(|r| r.calls), Some(8));
     }

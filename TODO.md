@@ -432,6 +432,25 @@ part on GitHub.
 Open as of 2026-11-18, most urgent first. Each moves to "Done" with its
 commit once it lands and is tried on a real screen.
 
+- [ ] **Codex: archived sessions, the shared server, encrypted messages**
+      (S, bugs, 2026-11-29, `codex-fixes`). Landed on the branch, tested on
+      fixtures and a throwaway `CODEX_HOME` only; needs a real codex 0.157+
+      before it moves to Done:
+      - `archived_sessions/` is read everywhere `sessions/` is; the picker
+        and library mark "Archived", and opening one says to run
+        `codex unarchive` (codex refuses to resume it).
+      - Under codex's shared server (`app-server-daemon/daemon.pid`) no tab
+        holds its rollout, so a new codex tab goes by folder and time.
+        Left open: `/new` and `/resume` aren't followed there; the server
+        runs tool commands with the first client's environment, so a
+        folder's variables other than `CODEX_HOME` miss later tabs (offer
+        `--no-daemon` for codex tabs? ask the owner first).
+      - Encrypted agent messages (openai/codex#28058) are never words; an
+        edit after one names no prompt.
+      - Not handled yet: codex's `local_thread_store_compression` feature
+        (off by default, under development) turns rollouts older than 7
+        days into `.jsonl.zst`, which no reader opens.
+
 - [ ] **Claude's usage goes stale** (S, bug, 2026-11-22): on the owner's Mac
       the popover said "As of 5 h ago" for Claude while claude was in use,
       and Refresh changed nothing. Landed on `prelaunch-usage-live`, needs a

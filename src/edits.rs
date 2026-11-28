@@ -106,6 +106,8 @@ pub struct Seen {
     // and too many of their edit records were in shapes it doesn't know:
     // then every line it wrote is unknown.
     pub unread: Option<Unread>,
+    // When turns began on messages kennel can't read (Read::untold).
+    untold: Vec<i64>,
 }
 
 impl Seen {
@@ -113,6 +115,28 @@ impl Seen {
     // an edit's `prompt` counts in this.
     pub fn prompts(&self) -> &[(i64, String)] {
         &self.prompts
+    }
+
+    // Whether what asked for work at `asked` (unix milliseconds) is a
+    // message kennel can't read: a turn began on one (Read::untold) after
+    // the last prompt you typed before then.
+    pub fn untold_at(&self, asked: i64) -> bool {
+        let since = self
+            .last_prompt(asked)
+            .map_or(i64::MIN, |p| self.prompts[p].0);
+        self.untold.iter().any(|&at| since <= at && at <= asked)
+    }
+
+    // The last prompt you typed before `asked`, unless what asked for the
+    // work since is unknown (untold_at): then no prompt is named.
+    fn prompt_at(&self, asked: i64) -> Option<usize> {
+        self.last_prompt(asked).filter(|_| !self.untold_at(asked))
+    }
+
+    fn last_prompt(&self, asked: i64) -> Option<usize> {
+        self.prompts
+            .partition_point(|(at, _)| *at <= asked)
+            .checked_sub(1)
     }
 }
 
@@ -409,6 +433,10 @@ fn json_text(path: &Path) -> Vec<u8> {
 struct Read {
     edits: Vec<Edit>,
     prompts: Vec<(i64, String)>,
+    // When a turn began on a message kennel can't read: one of codex's
+    // agents writing to this one encrypted (text::encrypted). An edit after
+    // it was asked for there, not by the prompt you typed before.
+    untold: Vec<i64>,
     // Where an agent read a file whole.
     looks: Vec<Look>,
     // The first record's time: when an agent's transcript began, which is
@@ -671,6 +699,7 @@ impl Index {
                 transcripts: 0,
                 prompts: Vec::new(),
                 unread: None,
+                untold: Vec::new(),
             })
             .collect();
         let mut edits = Vec::new();
@@ -688,6 +717,7 @@ impl Index {
             }
             if t.own {
                 sessions[t.session].prompts = read.prompts.clone();
+                sessions[t.session].untold = read.untold.clone();
             }
             // An agent's edits go down to what you asked before the
             // session started the agent, not to what you said while it
@@ -738,12 +768,7 @@ impl Index {
         // The copies left out for a newer session's, so a turn of the older
         // session still shows what it changed (`older_copy`).
         let mut older: HashMap<String, Vec<(usize, Option<usize>)>> = HashMap::new();
-        let prompt_in = |session: usize, asked: i64| {
-            let prompts = &sessions[session].prompts;
-            prompts
-                .partition_point(|(at, _)| *at <= asked)
-                .checked_sub(1)
-        };
+        let prompt_in = |session: usize, asked: i64| sessions[session].prompt_at(asked);
         let keep: Vec<bool> = self
             .edits
             .iter()
@@ -2167,6 +2192,7 @@ struct CodexFind {
     begin: Finder<'static>,
     output: Finder<'static>,
     meta: Finder<'static>,
+    sealed: Finder<'static>,
 }
 
 impl CodexFind {
@@ -2178,6 +2204,8 @@ impl CodexFind {
             end: Finder::new(br#""patch_apply_end""#),
             begin: Finder::new(b"*** Begin Patch"),
             output: Finder::new(br#"_call_output""#),
+            // Unquoted: inside a message's text it is written escaped.
+            sealed: Finder::new(b"encrypted_content"),
         }
     }
 }
@@ -2263,6 +2291,10 @@ impl CodexReader {
             {
                 self.cwd = PathBuf::from(dir);
             }
+        } else if find.sealed.find(line).is_some() && codex_untold(line) {
+            if let Some(at) = at {
+                self.read.untold.push(at);
+            }
         } else if find.user.find(line).is_some()
             && let Ok(r) = serde_json::from_slice::<CodexLine>(line)
             && r.kind == "event_msg"
@@ -2275,7 +2307,12 @@ impl CodexReader {
                     .and_then(|m| clip(&unpasted(m))),
             )
         {
-            self.read.prompts.push((at, text));
+            // Read whole: a token cut to a prompt's length reads as words.
+            let sealed = (r.payload.message.as_deref()).is_some_and(crate::text::encrypted);
+            match sealed {
+                true => self.read.untold.push(at),
+                false => self.read.prompts.push((at, text)),
+            }
         }
     }
 
@@ -2297,6 +2334,33 @@ struct CodexLine {
     kind: String,
     timestamp: Option<String>,
     payload: CodexPayload,
+}
+
+// Whether a record is a message from another of codex's agents that kennel
+// can't read: an `agent_message` item with a part of `encrypted_content`,
+// as a sub-agent's task comes in, or a message whose text is the message
+// between agents written out with its `encrypted_content`, as an agent's
+// answer comes back to the one that started it.
+fn codex_untold(line: &[u8]) -> bool {
+    let Ok(v) = serde_json::from_slice::<Value>(line) else {
+        return false;
+    };
+    if v.get("type").and_then(Value::as_str) != Some("response_item") {
+        return false;
+    }
+    let parts = v.pointer("/payload/content").and_then(Value::as_array);
+    let parts = parts.map(Vec::as_slice).unwrap_or_default();
+    match v.pointer("/payload/type").and_then(Value::as_str) {
+        Some("agent_message") => parts
+            .iter()
+            .any(|part| part.get("type").and_then(Value::as_str) == Some("encrypted_content")),
+        Some("message") => parts.iter().any(|part| {
+            part.get("text")
+                .and_then(Value::as_str)
+                .is_some_and(crate::text::encrypted)
+        }),
+        _ => false,
+    }
 }
 
 #[derive(Deserialize)]
