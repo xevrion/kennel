@@ -531,10 +531,17 @@ mod tests {
                     .all(|p| p[3] == 0 || p[..3] == [0, 0, 0])
             );
         }
-        // The dot sits in the bottom right corner, where the stack is clear.
-        let corner = |pixels: &[u8]| pixels[(36 * 44 + 36) * 4 + 3];
-        assert_eq!(corner(&plain[0].2), 0);
-        assert_eq!(corner(&attention[0].2), 255);
+        // The dot sits in the bottom right corner, by the hound's tail, with
+        // a clear ring around it so it reads apart from the hound; only the
+        // attention icon has it.
+        let alpha = |pixels: &[u8], x: usize, y: usize| pixels[(y * 44 + x) * 4 + 3];
+        assert_eq!(alpha(&attention[0].2, 36, 36), 255, "the dot");
+        assert_eq!(alpha(&attention[0].2, 28, 35), 0, "the ring around the dot");
+        assert_eq!(
+            alpha(&plain[0].2, 28, 35),
+            255,
+            "the hound, where the ring is cut"
+        );
     }
 
     #[test]
