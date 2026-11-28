@@ -47,7 +47,7 @@ const COMMANDS: Record<System, { command: string; prompt: string; promises: stri
     prompt: ">",
     promises: ["Checked against its SHA-256", "Installs for your user, no admin"],
     also: [
-      { via: "winget", command: "winget install --id xevrion.kennel -s winget" },
+      { via: "winget", command: "winget install --id Xevrion.Kennel -e" },
       {
         via: "Scoop",
         command: "scoop bucket add xevrion https://github.com/xevrion/scoop-bucket; scoop install xevrion/kennel",

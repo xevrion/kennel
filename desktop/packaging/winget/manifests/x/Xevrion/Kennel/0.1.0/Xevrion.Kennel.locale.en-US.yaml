@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
 # Written by desktop/packaging/windows/channels.sh.
 
-PackageIdentifier: xevrion.kennel
+PackageIdentifier: Xevrion.Kennel
 PackageVersion: 0.1.0
 PackageLocale: en-US
 Publisher: Yash Bavadiya

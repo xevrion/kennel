@@ -196,9 +196,9 @@ nix profile install github:xevrion/kennel#kennel   # NixOS, to keep it
 ```
 
 ```powershell
-winget install --id xevrion.kennel -s winget   # Windows
+winget install --id Xevrion.Kennel -e    # Windows
 scoop bucket add xevrion https://github.com/xevrion/scoop-bucket
-scoop install xevrion/kennel              # Windows, with Scoop
+scoop install xevrion/kennel             # Windows, with Scoop
 ```
 
 They install the same build as the release files below, checked against its SHA-256. The
@@ -210,7 +210,7 @@ and Scoop adds a Start menu entry. The Nix package draws through the system's gr
 driver, so `hardware.graphics.enable` has to be on, as it is on any NixOS desktop; on other
 distros a Nix-built program may not load the system's Vulkan driver, so use a package below
 there. To remove kennel again: `brew uninstall --cask kennel` (`brew uninstall kennel` on
-Linux), `winget uninstall xevrion.kennel`, `scoop uninstall kennel` or
+Linux), `winget uninstall --id Xevrion.Kennel -e`, `scoop uninstall kennel` or
 `nix profile remove kennel`.
 
 **Packages.** Each release on the

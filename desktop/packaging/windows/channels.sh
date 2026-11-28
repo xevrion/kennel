@@ -11,7 +11,7 @@
 #
 # Writes:
 #   desktop/packaging/scoop/bucket/kennel.json
-#   desktop/packaging/winget/manifests/x/xevrion/kennel/VERSION/ (three files),
+#   desktop/packaging/winget/manifests/x/Xevrion/Kennel/VERSION/ (three files),
 #     removing the folder of any older version: winget-pkgs keeps those, this
 #     repository keeps only the newest.
 #
@@ -52,14 +52,14 @@ jq --indent 4 --arg v "$version" --arg u "$url" --arg h "$sha" \
 mv "$scoop.new" "$scoop"
 
 # winget: the whole folder, since a new version is a new folder.
-root="$packaging/winget/manifests/x/xevrion/kennel"
+root="$packaging/winget/manifests/x/Xevrion/Kennel"
 for old in "$root"/*/; do
     [ -d "$old" ] || continue
     [ "$(basename "$old")" = "$version" ] || rm -r "$old"
 done
 out="$root/$version"
 mkdir -p "$out"
-id=xevrion.kennel
+id=Xevrion.Kennel
 # The newest schema the winget of a year ago reads (1.10 and later): a
 # manifest with a newer one makes an older winget warn, and winget validate
 # fail. Nothing kennel's manifests use is newer than 1.10.

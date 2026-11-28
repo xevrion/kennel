@@ -564,6 +564,6 @@ jobs:
       - uses: actions/checkout@v4
       # Live, a package winget's source doesn't list yet is a warning and a
       # line in the run's summary, "not yet published", not a failure.
-      - name: winget install --id xevrion.kennel -s winget
+      - name: winget install --id Xevrion.Kennel -e
         shell: pwsh
         run: ./desktop/packaging/windows/test-channels.ps1 -SkipScoop -Version $env:VERSION -Live:($env:LIVE -eq "true")

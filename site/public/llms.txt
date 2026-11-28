@@ -11,7 +11,7 @@ kennel knows what every agent did, and can take it back: it reads every Claude C
 - Linux and macOS: `curl -fsSL https://getkennel.dev/install.sh | sh`
 - Windows (PowerShell): `irm https://getkennel.dev/install.ps1 | iex`
 - macOS with Homebrew: `brew install --cask xevrion/tap/kennel`; Linux with Homebrew: `brew install xevrion/tap/kennel`
-- Windows with winget: `winget install --id xevrion.kennel -s winget`; with Scoop: `scoop bucket add xevrion https://github.com/xevrion/scoop-bucket` then `scoop install xevrion/kennel`
+- Windows with winget: `winget install --id Xevrion.Kennel -e`; with Scoop: `scoop bucket add xevrion https://github.com/xevrion/scoop-bucket` then `scoop install xevrion/kennel`
 - NixOS: `nix run github:xevrion/kennel`
 - Downloads (macOS .zip, Windows .zip, Linux .tar.xz, .AppImage, .deb and .rpm): https://github.com/xevrion/kennel/releases/latest
 - Open it and start a new tab (alt+n on Linux, cmd+t on macOS, ctrl+shift+n on Windows) with claude, codex, a shell or another agent CLI.

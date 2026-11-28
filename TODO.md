@@ -336,7 +336,7 @@ checked 2026-10-20)
       README, the site and the changelog name them. Still to do, by the maintainer:
       create `xevrion/homebrew-tap` (copy `desktop/packaging/homebrew/Casks`, `Formula`
       and `README.md`) and `xevrion/scoop-bucket` (copy `scoop/bucket/kennel.json`), open
-      the winget-pkgs pull request for `winget/manifests/x/xevrion/kennel/0.1.0`, submit
+      the winget-pkgs pull request for `winget/manifests/x/Xevrion/Kennel/0.1.0`, submit
       kennel-bin to the AUR, and merge to main (the flake). Until each is live its
       command in the README and on the site doesn't work yet. Later: mise. Check on a
       real PC whether Scoop's Start menu entry, which has no AppUserModelID, shows

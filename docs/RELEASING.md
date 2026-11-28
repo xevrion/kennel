@@ -108,7 +108,7 @@ versions are plain `X.Y.Z`: rpm and pacman have no room for a `-beta`.
 
    That sets the version, URL and SHA-256 in
    `desktop/packaging/scoop/bucket/kennel.json` and writes
-   `desktop/packaging/winget/manifests/x/xevrion/kennel/X.Y.Z/`, with the date
+   `desktop/packaging/winget/manifests/x/Xevrion/Kennel/X.Y.Z/`, with the date
    from CHANGELOG.md. Commit them as "Scoop and winget point at X.Y.Z". On a
    Windows machine you can throw away, `pwsh
    desktop/packaging/windows/test-channels.ps1` installs Scoop and winget if

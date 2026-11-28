@@ -31,7 +31,7 @@ $ProgressPreference = "SilentlyContinue"
 $packaging = Split-Path $PSScriptRoot
 $scoopManifest = Join-Path $packaging "scoop\bucket\kennel.json"
 $version = if ($Version) { $Version } else { (Get-Content -Raw $scoopManifest | ConvertFrom-Json).version }
-$wingetDir = Join-Path $packaging "winget\manifests\x\xevrion\kennel\$version"
+$wingetDir = Join-Path $packaging "winget\manifests\x\Xevrion\Kennel\$version"
 $github = "https://github.com/xevrion/kennel/releases/download/v$version"
 $work = Join-Path ([IO.Path]::GetTempPath()) ("kennel-channels-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Path $work | Out-Null
@@ -152,10 +152,10 @@ try {
         Run @("winget", "--version")
         $published = $true
         if ($Live) {
-            winget show --id xevrion.kennel -s winget --exact --accept-source-agreements
+            winget show --id Xevrion.Kennel -e --accept-source-agreements
             if ($LASTEXITCODE -ne 0) {
                 $published = $false
-                $note = "winget: xevrion.kennel is not yet published in winget's source, so nothing was installed"
+                $note = "winget: Xevrion.Kennel is not yet published in winget's source, so nothing was installed"
                 Say $note
                 if ($env:GITHUB_ACTIONS) { Write-Host "::warning::$note" }
                 if ($env:GITHUB_STEP_SUMMARY) { Add-Content $env:GITHUB_STEP_SUMMARY "**Not yet published.** $note." }
@@ -164,7 +164,7 @@ try {
     }
     if (-not $SkipWinget -and $published) {
         if ($Live) {
-            Run @("winget", "install", "--id", "xevrion.kennel", "-s", "winget", "--accept-package-agreements",
+            Run @("winget", "install", "--id", "Xevrion.Kennel", "-e", "--accept-package-agreements",
                 "--accept-source-agreements", "--disable-interactivity")
         } else {
             $manifests = Join-Path $work "winget"
@@ -187,7 +187,7 @@ try {
         Test-Version $cmd.Source
 
         if ($Live) {
-            Run @("winget", "uninstall", "--id", "xevrion.kennel", "--accept-source-agreements", "--disable-interactivity")
+            Run @("winget", "uninstall", "--id", "Xevrion.Kennel", "-e", "--accept-source-agreements", "--disable-interactivity")
         } else {
             Run @("winget", "uninstall", "--manifest", $manifests, "--accept-source-agreements", "--disable-interactivity")
         }
