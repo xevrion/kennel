@@ -13,7 +13,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 sums=${1:?usage: update.sh SHA256SUMS}
 
-line=$(grep -E '^[0-9a-f]{64}  kennel-desktop-[0-9]+\.[0-9]+\.[0-9]+-linux-x86_64\.tar\.xz$' "$sums") || {
+# sha256sum's lines, with Windows line endings or its binary-mode "*" too.
+line=$(tr -d '\r' <"$sums" | grep -E '^[0-9a-f]{64} [ *]kennel-desktop-[0-9]+\.[0-9]+\.[0-9]+-linux-x86_64\.tar\.xz$') || {
     echo "update.sh: $sums lists no kennel-desktop-X.Y.Z-linux-x86_64.tar.xz" >&2
     exit 1
 }
