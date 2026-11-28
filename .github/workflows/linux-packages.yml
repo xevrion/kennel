@@ -52,6 +52,10 @@ jobs:
           grep "  $name\$" SHA256SUMS | sha256sum -c -
           version=${name#kennel-desktop-}
           echo "VERSION=${version%-linux-x86_64.tar.xz}" >> "$GITHUB_ENV"
+      # build.sh runs the AppImage's --version, which needs what every Linux
+      # desktop has and a bare runner may not.
+      - name: Desktop libraries
+        run: sudo apt-get update -q && sudo apt-get install -yq libxcb1 libxkbcommon0 libxkbcommon-x11-0
       - name: Build
         run: desktop/packaging/appimage/build.sh release/kennel-desktop-"$VERSION"-linux-x86_64.tar.xz dist
       # The libraries the binary links, and nothing else, on the distros
