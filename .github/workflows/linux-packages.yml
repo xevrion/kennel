@@ -83,28 +83,49 @@ jobs:
           test -f squashfs-root/kennel.desktop
           test -f squashfs-root/.DirIcon
           grep -qx "X-AppImage-Version=$VERSION" squashfs-root/kennel.desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: dist/*.AppImage
+
+  # The AppImage built above, on a newer system: 22.04's software Vulkan
+  # driver (Mesa 23.2's lavapipe) gives GPUI's window black frames, which
+  # 24.04's (Mesa 25) draws, as any real GPU driver does.
+  appimage-window:
+    needs: appimage
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: appimage
+          path: dist
       - name: Opens a window
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq xvfb mesa-vulkan-drivers libvulkan1 imagemagick
+          sudo apt-get install -yq xvfb mesa-vulkan-drivers libvulkan1 imagemagick libxcb1 libxkbcommon0 libxkbcommon-x11-0
+          image=$(ls dist/*.AppImage)
+          chmod +x "$image"
           export HOME=$RUNNER_TEMP/home KENNEL_STATE_DIR=$RUNNER_TEMP/state DISPLAY=:99
           mkdir -p "$HOME" "$KENNEL_STATE_DIR"
           unset WAYLAND_DISPLAY
           Xvfb :99 -screen 0 1280x800x24 &
           sleep 2
-          "dist/kennel-$VERSION-linux-x86_64.AppImage" --appimage-extract-and-run > kennel.log 2>&1 &
+          "$image" --appimage-extract-and-run > kennel.log 2>&1 &
           pid=$!
           sleep 15
           import -window root appimage.png
           cat kennel.log
           kill -0 "$pid"
           kill "$pid"
+          # Drawn, not only mapped: a black frame has one colour.
+          colours=$(identify -format '%k' appimage.png)
+          echo "$colours colours on the screen"
+          [ "$colours" -gt 16 ]
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: appimage
-          path: |
-            dist/*.AppImage
-            appimage.png
+          name: appimage-screenshot
+          path: appimage.png
 
   nix:
     runs-on: ubuntu-22.04
@@ -171,7 +192,11 @@ jobs:
           cat kennel.log
           kill -0 "$pid"
           kill "$pid"
+          colours=$(identify -format '%k' nix.png)
+          echo "$colours colours on the screen"
+          [ "$colours" -gt 16 ]
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: nix-screenshot
           path: nix.png
