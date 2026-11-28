@@ -28,7 +28,7 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
       aria-label="switch light and dark"
       aria-keyshortcuts="d"
       title="Light or dark (d)"
-      className={`press inline-flex size-9 items-center justify-center rounded-full text-ash transition-colors duration-(--dur-hover) hover:bg-pane hover:text-chalk ${className}`}
+      className={`press inline-flex size-9 items-center pointer-coarse:size-11 justify-center rounded-full text-ash transition-colors duration-(--dur-hover) hover:bg-pane hover:text-chalk ${className}`}
     >
       <Sun aria-hidden className="hidden size-[17px] dark:block" strokeWidth={1.75} />
       <Moon aria-hidden className="size-[17px] dark:hidden" strokeWidth={1.75} />

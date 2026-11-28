@@ -105,7 +105,7 @@ export function SidebarHeader({
           onClick={onCount}
           data-lit={countLit}
           aria-label={`${n} ${word}: show usage`}
-          className={`${css.ghost} focus-inset ml-1 flex h-7 items-center rounded-[6px] px-2 text-[13px] font-medium ${tone}`}
+          className={`${css.ghost} focus-inset relative ml-1 flex h-7 items-center rounded-[6px] px-2 text-[13px] font-medium ${tone} pointer-coarse:before:absolute pointer-coarse:before:-inset-y-2 pointer-coarse:before:inset-x-0 pointer-coarse:before:content-['']`}
         >
           {count}
         </button>

@@ -78,7 +78,7 @@ export function SiteNav() {
           <ThemeToggle />
           <a
             href="#install"
-            className="press ml-2 inline-flex h-8 items-center rounded-full bg-primary px-3.5 text-[13px] font-medium text-primary-foreground transition-opacity duration-(--dur-hover) hover:opacity-85 pointer-coarse:h-10"
+            className="press ml-2 inline-flex h-8 items-center rounded-full bg-primary px-3.5 text-[13px] font-medium text-primary-foreground transition-opacity duration-(--dur-hover) hover:opacity-85 pointer-coarse:h-11"
           >
             Get kennel
           </a>

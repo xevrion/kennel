@@ -448,6 +448,17 @@ export function Lights({ head }: { head: React.ReactNode }) {
                     onClick={() => press(i)}
                     onKeyDown={(e) => onKey(e, i)}
                   >
+                    {/* The window's cell, gaps and all: an invisible hit area,
+                        so a finger on a phone, where the house is drawn
+                        small, doesn't have to land on the glass. */}
+                    <rect
+                      x={(-WIN.gx / 2) * S}
+                      y={(-WIN.gz / 2) * S}
+                      width={(WIN.w + WIN.gx) * S}
+                      height={(WIN.h + WIN.gz) * S}
+                      fill="transparent"
+                      stroke="none"
+                    />
                     {/* The sill. */}
                     <path d={`M -2 ${h + 2.5} H ${w + 2}`} stroke={LINE} strokeLinecap="round" />
                     <rect

@@ -61,7 +61,7 @@ export function DidBand() {
                     onClick={() => setActive(i)}
                     aria-pressed={!reduce && i === active}
                     aria-label={`show ${f.title.toLowerCase()}`}
-                    className={`relative cursor-pointer tracking-[inherit] transition-colors duration-500 ease-(--ease-ui) ${
+                    className={`relative cursor-pointer tracking-[inherit] transition-colors pointer-coarse:before:absolute pointer-coarse:before:-inset-y-2 pointer-coarse:before:inset-x-0 pointer-coarse:before:content-[''] duration-500 ease-(--ease-ui) ${
                       lit ? "text-chalk" : "text-smoke hover:text-ash"
                     }`}
                   >
@@ -104,7 +104,7 @@ export function DidBand() {
                 </div>
                 <div className="mt-4 flex items-center justify-between gap-3">
                   <h3 className={`t-title text-[17px] transition-colors duration-500 ${lit ? "text-chalk" : "text-ash"}`}>{f.title}</h3>
-                  {f.keys ? <Keys keys={f.keys} /> : <span className="t-small text-smoke">tab menu</span>}
+                  {f.keys ? <Keys keys={f.keys} /> : <span className="t-small flex-none whitespace-nowrap text-smoke">tab menu</span>}
                 </div>
                 <p className="t-small mt-2">{f.text}</p>
               </li>
