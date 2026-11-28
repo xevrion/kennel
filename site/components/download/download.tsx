@@ -1,7 +1,7 @@
 "use client";
 
 import { Menu } from "@base-ui/react/menu";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Arrow, Chevron, GitHubMark } from "@/components/ui/arrow";
 import { CopyIcon, useCopy } from "@/components/ui/copy-command";
 import { OsMark } from "@/components/ui/os-marks";
@@ -173,19 +173,12 @@ function CopyChip({ text }: { text: string }) {
 // What to know before opening the download: kennel.app and the Windows
 // build aren't signed yet (README.md, "Install"), and the Linux builds
 // are x86_64 only. Null until the browser says which system it is.
-export function DownloadNote({ className = "" }: { className?: string }) {
+// `brief` is the hero's: one line under the install line, with the Mac's
+// command folded away behind "how to open it", so the first screen keeps
+// room for the app and the warning doesn't outweigh the download.
+export function DownloadNote({ className = "", brief = false }: { className?: string; brief?: boolean }) {
   const os = useOs();
-  if (os === "macos") {
-    return (
-      <div className={`dl-fade flex flex-col items-center gap-2 ${className}`}>
-        <p>
-          Not signed yet: after moving kennel.app to Applications, run this once, or paste the install line,
-          which doesn&rsquo;t need it.
-        </p>
-        <CopyChip text={UNQUARANTINE} />
-      </div>
-    );
-  }
+  if (os === "macos") return brief ? <MacBrief className={className} /> : <MacNote className={className} />;
   if (os === "windows") {
     return (
       <p className={`dl-fade ${className}`}>
@@ -197,6 +190,39 @@ export function DownloadNote({ className = "" }: { className?: string }) {
     return <p className={`dl-fade ${className}`}>For x86_64, with glibc 2.35 or newer and a Vulkan driver.</p>;
   }
   return null;
+}
+
+function MacNote({ className }: { className: string }) {
+  return (
+    <div className={`dl-fade flex w-full min-w-0 flex-col items-center gap-2 px-4 ${className}`}>
+      <p className="max-w-full">Not signed yet: after moving kennel.app to Applications, run this once.</p>
+      <CopyChip text={UNQUARANTINE} />
+    </div>
+  );
+}
+
+function MacBrief({ className }: { className: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`dl-fade flex w-full min-w-0 flex-col items-center gap-2 px-4 ${className}`}>
+      <p className="max-w-full">
+        Or paste that in a terminal. The download isn&rsquo;t signed yet:{" "}
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="dl-unquarantine"
+          onClick={() => setOpen((o) => !o)}
+          className="underline decoration-current/35 underline-offset-[3px] transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-current"
+        >
+          how to open it
+        </button>
+      </p>
+      <div id="dl-unquarantine" hidden={!open} className="dl-fade max-w-full">
+        <p className="mb-2">After moving kennel.app to Applications, run this once.</p>
+        <CopyChip text={UNQUARANTINE} />
+      </div>
+    </div>
+  );
 }
 
 export function StarIcon({ className = "size-3.5" }: { className?: string }) {

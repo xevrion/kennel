@@ -23,12 +23,12 @@ export function HeroCta() {
   );
 }
 
-// Under the install line. On macOS and Windows it says first what the
-// download needs, since neither build is signed yet.
+// Under the install line. On macOS and Windows it also says what the
+// download needs, since neither build is signed yet, in one line.
 function Caption() {
   const os = useOs();
   const className = "mt-3 max-w-[30rem] text-balance text-[13px] text-chalk/80";
-  if (os === "macos" || os === "windows") return <DownloadNote className={className} />;
+  if (os === "macos" || os === "windows") return <DownloadNote brief className={className} />;
   return <p className={className}>Or paste that in a terminal. Free and MIT licensed.</p>;
 }
 
