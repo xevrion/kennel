@@ -96,7 +96,7 @@ export function SideBand() {
         glow="side-by-side"
         side={
           <>
-            <BandHead title={["Many agents,", "one window."]} lede="Keep several in view at once, and try one task on more than one. All new, all in testing." />
+            <BandHead title={["Many agents,", "one window."]} lede="Keep several in view at once, and try one task on more than one. All of it in testing." />
             <ul className="pb-4">
               {ITEMS.map((it, i) => {
                 const lit = i === active;

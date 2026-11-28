@@ -46,7 +46,8 @@ stops.
 | `StatusMark` | working / waiting / running / asleep at sm 10, md 12, lg 16, xl 22; `halo` on waiting; `tone="page"` outside app drawings (running turns ash; in app drawings it is `app-muted`, as the app's running dot is gray) |
 | `Braille` | the braille spinner from the shared ticker, `active` from `useVisible` |
 | `AgentGlyph` | claude / codex / shell glyphs |
-| `AppWindow` | the frame every app drawing lives in; `glow={{x,y}}` puts porchlight under it |
+| `AppWindow`, `Island`, `LAYER` | the frame every app drawing lives in (the chrome's plane), the pane as an island on it, and the class for what floats over it |
+| `Icon`, `UnseenPip`, `AppKeys` | inside app drawings: Lucide at kennel's 1.75 stroke and the app's sizes (16, 14, 12, 18), the finished-unseen pip, the app's one-chip keycap |
 | `Marquee` | eases to a stop on hover/focus, back up on leave, runs only on screen, parks on a whole device pixel so its items' 1 px edges stay sharp; `held` stops it from outside with the same glide |
 | `useCopy`, `CopyIcon` | copy text and say so for 1.6 s; the copy icon crossfades to a check |
 | `Wordmark`, `PorchDot` | logo; the porch full stop (hero H1 and install H2 only) |
@@ -73,7 +74,7 @@ CSS variables on `:root`, mirrored as Tailwind colors (`bg-night`,
 | `--porch`, `--porch-hi`, `--ember` | same | waiting / the one action / focus |
 | `--lamp` | `lamp` | lit, working |
 | `--pilot`, `--flare` | same | app drawings only |
-| `--app-bg`, `--app-side`, `--app-fg`, `--app-muted`, `--app-line` | `app-*` | inside `AppWindow` only |
+| `--app-side` (chrome), `--app-bg` (pane), `--app-raised`, `--app-field`, `--app-overlay`, `--app-fg`, `--app-muted`, `--app-asleep`, `--app-line`, `--app-edge`, `--app-float-edge`, `--app-selected`, `--app-hover`, `--app-warn`, `--app-wash`, `--app-working`, `--app-unseen`, `--app-accent`, `--app-ok`, `--app-danger`, `--app-scrim`, `--app-shadow` | `app-*` | inside `AppWindow` only: kennel's own theme in the dark, kennel light in the light, from `desktop/src/ui/palettes.rs` through `theme.rs`'s derive; change them with the app's |
 
 The old names (`bg-raised`, `text-subtle`, `--k-*`, ...) and the old
 classes (`.surface`, `.toast`, `.rise`, `.line-in`, `.flicker`) are gone;
@@ -304,11 +305,25 @@ marked "may improve"; keep it true.
 - **Install**: `CopyCommand` with the install line, then "Linux, macOS
   and Windows." and a quiet `ButtonLink` "other ways
   to install" with `Arrow down` to `#install`.
-- **The window** (rebuild of `window-demo.tsx` into the brand): an
-  `AppWindow` styled like `docs/hero.png` (sidebar with folders api/site,
-  tab rows: name, branch + path, MB, agent glyph; pane header "title path
-  status MB"; terminal body in JetBrains Mono; footer rows "new tab alt n",
-  "open a session alt g", "settings ctrl ,").
+- **The window** (`window-demo.tsx`, `hero/parts.tsx`): an `AppWindow`
+  drawn as the app is now (desktop/src/ui), in its own theme: kennel in
+  the dark, kennel light in the light (`--app-*` in `globals.css`, worked
+  out from `palettes.rs` by `theme.rs`'s derive), set in the system's font
+  (`font-app`), terminal in the mono. The window is the chrome's plane;
+  the pane is an `Island` on it with a 6 px gutter and 10 px corners.
+  Sidebar (284 px): header with the wordmark, the count that leads with
+  what most wants you (it opens the usage popover) and 16 px icons;
+  one-line rows 36 px tall with 14 px names, a mark only for working
+  (spinner) and waiting (amber ring, a warm wash on the row), a quiet
+  name for asleep, and at the end the timer, a dot for uncommitted
+  changes and the provider mark (a finished turn you haven't seen takes
+  its place as a pip); folder rows 32 px with the chevron in the status
+  slot; footer with the "Jump to a tab" field and three icons. Pane
+  header: the "folder / tab" trail, the path in mono, the state. Overlays
+  (the picker, the usage popover, toasts, the asleep card) are layers
+  (`LAYER`): the overlay plane, a firm edge and a shadow, over one dim.
+  Icons are Lucide at kennel's 1.75 stroke (`ui/app-icons.tsx`), keys
+  in the app's one-chip keycap (`AppKeys`).
   - **Scroll-linked settle (lg+ only, not under reduced motion)**: over
     the first 280 px of scroll, the window lifts from `translateY(40px)`
     to rest (whole pixels, ease-out over the scroll, `transform: none` at
@@ -316,30 +331,28 @@ marked "may improve"; keep it true.
     soft), and the sidebar's
     rows slide in 8 px from the left with 40 ms stagger. `useScroll` +
     `useTransform` from `motion/react`, applied as `transform` strings.
-  - **Self-playing session (about 11 s loop, only while visible)**: the
-    working tab's terminal streams lines (one per 150-350 ms); it
-    finishes and turns **waiting** (porchlight ring, halo, and the window's
-    `glow` moves under that row); a soft fake pointer (14 px ring, chalk
-    40%, breathing scale 0.96-1.06 over 2.8 s) glides (ease-move, 600 ms)
-    to it and clicks (ripple 0.4 to 1.4 over 460 ms); you answer (`1`
-    typed in its prompt, enter) and it works again; then it wakes a
-    sleeping tab into the same session (`claude --resume <id>` line appears, status working). An
-    idle tab falls **asleep** (row dims to 60%, mark hollows, MB counts
-    down to 0 in tabular figures). Then `alt+g` shows (keycaps light up)
-    and a session picker slides over the pane (180 ms ease-ui, no
-    bounce), types "auth" at 90 ms per letter, highlights a row, closes.
-    Loop.
+  - **Self-playing session (about 15 s loop, only while visible)**: the
+    working tab's terminal streams lines (one per 150-350 ms); another
+    finishes and turns **waiting**; a soft fake pointer glides to it and
+    clicks; you answer (`1`, enter) and it works again; the pointer wakes
+    a sleeping tab into its exact session (`claude --resume <id>`), and
+    the tab you left finishes with an unseen pip on its row. Then two
+    toasts stack ("Copied claude's last answer", "Slept 1 idle tab" with
+    Wake), alt+g brings up the picker over the dimmed window and types
+    "auth", and alt+l opens the usage popover (one line per limit: name,
+    bar, %, reset). Loop.
   - **Hands on**: hovering or focusing a sidebar row stops the script
     (eases out the pointer) and shows that tab; clicking a sleeping tab
     wakes it; `alt+g` on the page opens the picker in the window if the
     hero is on screen (bringing the window up at once when it only peeks
-    in under the fold), otherwise jumps to Sessions. The script resumes 4 s
-    after the last interaction.
+    in under the fold), otherwise jumps to Sessions; the header's count
+    opens and closes the usage popover. The script resumes 4 s after the
+    last interaction.
   - Under the window, `t-small` smoke: "A live copy of the app, not a
     video. Click a sleeping tab to wake it. This page knows kennel's keys
     too: try alt+/" with keycaps.
-  - Phone (below 520 px): the sidebar (no footer rows, no header icons)
-    over a fixed 232 px pane, terminal at 12 px, so a woken tab's
+  - Phone (below 640 px): the sidebar (no footer, fewer header icons,
+    44 px rows) over a fixed 248 px pane, terminal at 12 px, so a woken tab's
     `claude --resume` line shows; no fake pointer on touch, "Tap" in the
     hint; the loop skips the picker. On touch the install command gives
     way to `Handoff` ("kennel runs on your computer": share or copy the
@@ -483,7 +496,24 @@ marked "may improve"; keep it true.
 - Phone: the two columns stack.
 - No competitor names, no "vs" table with other products.
 
-### 07 Small things (`sections/details.tsx`, `details/tiles.tsx`)
+### 07 Side by side (`sections/side-by-side.tsx`, `side/*`)
+
+- A band built like Small things: `Many agents, / one window.`, its lede
+  and seven names on the left, the one picked drawn large on the right,
+  taking turns (6.5 s) while on screen. Every one is in testing and says
+  so under its drawing.
+- The drawings (`side/art.tsx`) are pieces of the app as it is now, in
+  its theme and sizes, drawn at 560 x 340 and scaled down (never up) to
+  fit: split view (the third pane drops in where its outline showed),
+  the workspaces palette, a race's compare view (lanes finish one by one
+  and one is kept), peek's card over the pane, the mini window over
+  another app, two-line rows with a port and change counts, and the usage
+  popover with two accounts and the offer to continue on the one with
+  room. Each plays its moment once when it takes its turn (`side.css`:
+  transform and opacity only, the last frame at rest, nothing under
+  reduced motion).
+
+### 08 Small things (`sections/details.tsx`, `details/tiles.tsx`)
 
 - A band: the heading `The small things, / done for you.`, its lede and
   the eight as a list on the left; the one picked, drawn large, on the
@@ -500,7 +530,7 @@ marked "may improve"; keep it true.
   src/main.rs:42 arcing to the editor; and the 33 themes stood on edge
   with a swell that follows the pointer.
 
-### 08 Numbers (`sections/numbers.tsx`)
+### 09 Numbers (`sections/numbers.tsx`)
 
 - Four stats in dashed cells across the rails (2 x 2 on phones): `~1 s`
   "to the first window", `160 MB` "for kennel and five shell tabs", `0` "hooks
@@ -512,7 +542,7 @@ marked "may improve"; keep it true.
   row: "Measured on one laptop with five shell tabs. How, and how to
   check it yourself."
 
-### 09 Install (`sections/install.tsx`)
+### 10 Install (`sections/install.tsx`)
 
 - A band: `Bring your / agents home.`, the lede "Free and MIT licensed.
   Needs claude or codex on your PATH.", `Handoff` under a finger, and a
@@ -531,7 +561,7 @@ marked "may improve"; keep it true.
   page). macOS and Windows say where they are instead; the panels share
   one grid cell so switching never changes the height.
 
-### 10 Questions (`sections/faq.tsx`)
+### 11 Questions (`sections/faq.tsx`)
 
 - A band: `Fair questions.` and "Something else? Ask on GitHub." on the
   left, the `<details>` list on the right between dashed rules (the rule
