@@ -25,7 +25,7 @@ const ITEMS: Item[] = [
   { title: "Plan limits in view", text: "Your Claude and Codex limits, and when they reset.", keys: "alt+l", Art: LimitsArt },
   {
     title: "Keeps going overnight",
-    text: "Hit a limit at 2am? kennel types “continue” the minute it resets.",
+    text: "Hit a limit at 2am? kennel types “continue” about 30 seconds after it resets.",
     Art: OvernightArt,
   },
   {
