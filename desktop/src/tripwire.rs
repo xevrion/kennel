@@ -423,14 +423,19 @@ fn short_paths(command: &str) -> String {
 }
 
 // The system's temp folders, as written and with links resolved (on a Mac
-// /tmp is /private/tmp, and the per-user one sits under /private/var).
+// /tmp is /private/tmp, and the per-user one sits under /private/var). The
+// platform's canonical, not std's, which on Windows writes C:\ as \\?\C:\
+// and so would never match a path a command names.
 pub fn temp_folders() -> Vec<PathBuf> {
     let mut list = vec![
         std::env::temp_dir(),
         PathBuf::from("/tmp"),
         PathBuf::from("/var/tmp"),
     ];
-    let resolved: Vec<PathBuf> = list.iter().filter_map(|p| p.canonicalize().ok()).collect();
+    let resolved: Vec<PathBuf> = list
+        .iter()
+        .map(|p| kennel::platform::canonical(p))
+        .collect();
     list.extend(resolved);
     list.sort();
     list.dedup();

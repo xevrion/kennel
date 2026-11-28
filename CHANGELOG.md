@@ -13,6 +13,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 - On Windows, `in:~/coding/api` in the session search finds sessions whatever slash their
   folder is written with, and Tab in the new tab dialog's folder ends a completed folder with
   the slash you typed.
+- On Windows, undo's warning about a command reaching outside the tab's folder no longer
+  counts the temp folder as outside when Windows writes it with a short name.
 - A turn a forked Claude session carried over counts for the same session in the brake and
   in the usage history whatever order the disk lists their transcripts in.
 
