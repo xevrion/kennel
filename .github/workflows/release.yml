@@ -116,6 +116,37 @@ jobs:
           name: windows-x86_64
           path: dist/*.zip
 
+  # Scoop and winget, installed from this run's manifests and zip, served
+  # locally. The release doesn't wait on it: both channels are published by
+  # hand after the release, so a failure here holds back only that step.
+  windows-channels:
+    needs: windows
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x86_64
+          path: served
+      - name: Point the manifests at this build
+        shell: bash
+        run: |
+          (cd served && sha256sum -- *.zip > SHA256SUMS)
+          cat served/SHA256SUMS
+          desktop/packaging/windows/channels.sh served/SHA256SUMS
+          git diff --stat
+      - name: Install through Scoop and winget
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $server = Start-Process python -ArgumentList "-m", "http.server", "--directory", "served", "8765" -PassThru -WindowStyle Hidden
+          Start-Sleep 2
+          try {
+            & ./desktop/packaging/windows/test-channels.ps1 -BaseUrl http://127.0.0.1:8765
+          } finally {
+            Stop-Process $server
+          }
+
   macos:
     runs-on: macos-15
     steps:

@@ -63,6 +63,27 @@ versions are plain `X.Y.Z`: rpm and pacman have no room for a `-beta`.
 
    Off Arch, `desktop/packaging/aur/srcinfo.sh` writes a `.SRCINFO` from a
    PKGBUILD the same way.
+6. **Update Scoop and winget**, once the release is published (both download
+   the zip from it). From the release's own `SHA256SUMS`:
+
+   ```sh
+   gh release download vX.Y.Z -p SHA256SUMS -D /tmp/kennel-X.Y.Z
+   desktop/packaging/windows/channels.sh /tmp/kennel-X.Y.Z/SHA256SUMS
+   ```
+
+   That sets the version, URL and SHA-256 in
+   `desktop/packaging/scoop/bucket/kennel.json` and writes
+   `desktop/packaging/winget/manifests/x/xevrion/kennel/X.Y.Z/`, with the date
+   from CHANGELOG.md. Commit them as "Scoop and winget point at X.Y.Z". On a
+   Windows machine you can throw away, `pwsh
+   desktop/packaging/windows/test-channels.ps1` installs Scoop and winget if
+   they are missing, turns on winget's local manifests, installs kennel
+   through both from these manifests, starts it with `--version`, checks
+   Scoop's autoupdate finds the same release, and uninstalls it; the release
+   workflow's `windows-channels` job runs it against the build before it is
+   published. Then copy `bucket/kennel.json` into the `xevrion/scoop-bucket`
+   repository, and open a pull request to microsoft/winget-pkgs that adds the
+   version's folder (`desktop/packaging/winget/README.md`).
 
 Windows and macOS release files, the one-line installers and `latest.json`
 are still to come (TODO.md, "Ready to install"); this page grows with them.

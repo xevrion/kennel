@@ -323,6 +323,14 @@ checked 2026-10-20)
       testers get builds early without breaking everyone.
 - [ ] Package managers, in this order: Homebrew (a cask), AUR (PKGBUILDs ready, not
       submitted), winget, Scoop, Nix flake, mise.
+- [ ] Scoop and winget: manifests written for 0.1.0 (desktop/packaging/scoop/,
+      desktop/packaging/winget/, filled by windows/channels.sh) and checked against
+      their schemas. Still to do: run the release workflow's `windows-channels` job
+      once (test-channels.ps1 has never run on Windows), make the
+      `xevrion/scoop-bucket` repository, open the winget-pkgs pull request, and only
+      then name them in the README and on the site. Check on a real PC whether
+      Scoop's Start menu entry, which has no AppUserModelID, shows notifications
+      with kennel's icon.
 - [ ] Uninstall said plainly for each, including that kennel's own state folder stays
       unless you delete it.
 - [ ] Tag `v0.1.0` and publish the release with every file and notes from CHANGELOG.md.
