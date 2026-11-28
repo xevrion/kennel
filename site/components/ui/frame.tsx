@@ -44,10 +44,12 @@ export function Stripes({ seed }: { seed?: string }) {
         className="relative h-8 sm:h-10"
         style={{ backgroundImage: HATCH("color-mix(in oklab, var(--foreground) 11%, transparent)"), backgroundSize: "10px 10px" }}
       >
-        {/* The section's light, held still, seen only through the hatch's lines. */}
+        {/* The section's light, held still, seen only through the hatch's
+            lines. In the dark only: on paper the hatch stays plain graphite,
+            and a hidden field is never drawn. */}
         {seed && GLOWS[seed] && (
           <div
-            className="absolute inset-0 mix-blend-multiply dark:mix-blend-screen"
+            className="absolute inset-0 hidden mix-blend-screen dark:block"
             style={{ maskImage: HATCH("black"), maskSize: "10px 10px", WebkitMaskImage: HATCH("black"), WebkitMaskSize: "10px 10px" }}
           >
             <Glow seed={seed} span={3} still />
