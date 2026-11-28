@@ -220,6 +220,18 @@ The supporting features below stand on the same engine.
 
 The repo goes public when every box here is ticked.
 
+**Signed Mac builds** (Apple Developer Program enrollment sent 2026-11-28,
+pending): today's kennel.app is ad hoc signed, so every download and
+Homebrew install meets "Apple could not verify kennel.app" with only Done and
+Move to Bin. Once approved:
+- [ ] The owner makes a Developer ID Application certificate and an
+      app-specific password (or an App Store Connect API key) and adds them as
+      GitHub secrets; never in the repo.
+- [ ] release.yml's macos job signs with hardened runtime, notarizes with
+      notarytool, staples, and checks with `spctl -a -vv`.
+- [ ] The site, the Homebrew cask's caveat and the README drop the "unsigned"
+      steps for macOS once a notarized build is out.
+
 **Search engines** (getkennel.dev is verified in Google Search Console as a
 Domain property, TXT record, and in Bing Webmaster Tools, CNAME
 `a5771adcc0eef5d596e8d8fc5b475b15` to verify.bing.com, both 2026-11-28; keep
