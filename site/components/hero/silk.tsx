@@ -1,18 +1,18 @@
 "use client";
 
-import { useTheme } from "next-themes";
 import { useEffect, useRef } from "react";
-import { afterPaint, Budget, fieldScale, lowPower, Pacer, palette, paletteTexture, TINT_GLSL } from "@/lib/gpu";
+import { afterPaint, Budget, fieldContext, fieldScale, linkProgram, lowPower, Pacer, palette, paletteTexture, TINT_GLSL } from "@/lib/gpu";
 
 // The hero's background: a ribbon of light, generated from the seed
 // "kennel" (an iterated fold with a Lorentzian glow at every layer). The
 // seed's parameters are baked in below, so it is the same picture on every
-// visit, in the seed's own colours. In the dark it is light on black; in
-// the light it is ink on white paper. Either way its unlit pixels are
-// exactly the page. Its fade into the page and its strength are drawn in
-// the shader, so the browser never has to mask or blend a moving layer. It
-// runs only while on screen and the tab is in front, and stands still for
-// reduced motion.
+// visit, in the seed's own colours. It is always drawn as light on black,
+// its unlit pixels exactly the page; in the light theme CSS turns it into a
+// soft shade on paper (.field-shade in globals.css), so flipping the theme
+// never restarts or redraws it. Its fade into the page and its strength
+// are drawn in the shader, so the browser never has to mask or blend a
+// moving layer. It runs only while on screen and the tab is in front, and
+// stands still for reduced motion.
 
 // paramsFor("kennel") from the god-shaders kit, which picked it for 61%
 // coverage, a 0.27 mean and 5% blown highlights.
@@ -64,7 +64,6 @@ precision highp float;
 uniform vec2 uResolution;
 uniform float uTime;
 uniform float uGain;
-uniform float uLight;
 uniform float uAlpha;
 uniform sampler2D uPal;
 out vec4 fragColor;
@@ -103,12 +102,10 @@ void main() {
   vec2 p = gl_FragCoord.xy + 5.588238 * mod(frame, 64.0);
   float n = fract(52.9829189 * fract(0.06711056 * p.x + 0.00583715 * p.y));
   c = max(c + (n - 0.5) / 255.0 * step(1.0 / 255.0, max(c.r, max(c.g, c.b))), 0.0);
-  float strength = max(c.r, max(c.g, c.b));
-  vec3 paper = vec3(1.0) * (1.0 - strength) + c * 0.96;
   // Its strength, and a fade into the page from halfway down: what the
   // section's opacity and mask used to do.
   float fade = uAlpha * clamp(2.0 * gl_FragCoord.y / R.y, 0.0, 1.0);
-  fragColor = vec4(mix(vec3(uLight), mix(c, paper, uLight), fade), 1.0);
+  fragColor = vec4(c * fade, 1.0);
 }`;
 
 // The field is soft, so it is drawn at a fraction of its CSS pixels and the
@@ -123,52 +120,40 @@ const TINT = palette(P);
 // Where a still frame (reduced motion, or before the first tick) sits.
 const STILL = 7;
 
-function compile(gl: WebGL2RenderingContext, type: number, source: string) {
-  const s = gl.createShader(type)!;
-  gl.shaderSource(s, source);
-  gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? "shader");
-  return s;
-}
-
 // Sets the field going on `canvas`; returns what stops it.
-function start(canvas: HTMLCanvasElement, gain: number, light: number, alpha: number): (() => void) | undefined {
-  const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false });
+function start(canvas: HTMLCanvasElement, gain: number, alpha: number): (() => void) | undefined {
+  const gl = fieldContext(canvas);
   if (!gl) return;
 
   let program: WebGLProgram | null = null;
   let pal: WebGLTexture | null = null;
-  let loc: Record<"res" | "time" | "gain" | "light" | "alpha", WebGLUniformLocation | null>;
+  let loc: Record<"res" | "time" | "gain" | "alpha", WebGLUniformLocation | null>;
+  // The shader links in the background where the browser can (lib/gpu.ts),
+  // so its compile doesn't hold up the page; the field starts once it's done.
+  let linking: (() => void) | null = null;
   const setup = () => {
-    try {
-      const vs = compile(gl, gl.VERTEX_SHADER, VERTEX);
-      const fs = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT);
-      program = gl.createProgram()!;
-      gl.attachShader(program, vs);
-      gl.attachShader(program, fs);
-      gl.linkProgram(program);
-      gl.deleteShader(vs);
-      gl.deleteShader(fs);
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? "link");
-      gl.useProgram(program);
+    linking?.();
+    linking = linkProgram(gl, VERTEX, FRAGMENT, (p) => {
+      linking = null;
+      if (!p) return;
+      program = p;
+      gl.useProgram(p);
       gl.bindVertexArray(gl.createVertexArray());
       gl.activeTexture(gl.TEXTURE0);
       if (pal) gl.deleteTexture(pal);
       pal = paletteTexture(gl, TINT);
-      gl.uniform1i(gl.getUniformLocation(program, "uPal"), 0);
+      gl.uniform1i(gl.getUniformLocation(p, "uPal"), 0);
       loc = {
-        res: gl.getUniformLocation(program, "uResolution"),
-        time: gl.getUniformLocation(program, "uTime"),
-        gain: gl.getUniformLocation(program, "uGain"),
-        light: gl.getUniformLocation(program, "uLight"),
-        alpha: gl.getUniformLocation(program, "uAlpha"),
+        res: gl.getUniformLocation(p, "uResolution"),
+        time: gl.getUniformLocation(p, "uTime"),
+        gain: gl.getUniformLocation(p, "uGain"),
+        alpha: gl.getUniformLocation(p, "uAlpha"),
       };
-    } catch (e) {
-      console.error("hero shader:", e);
-      program = null;
-    }
+      size();
+      draw();
+      run();
+    });
   };
-  setup();
 
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   const budget = new Budget(lowPower() ? LOW_PIXELS : MAX_PIXELS, FLOOR_PIXELS);
@@ -192,7 +177,6 @@ function start(canvas: HTMLCanvasElement, gain: number, light: number, alpha: nu
     gl.uniform2f(loc.res, width, height);
     gl.uniform1f(loc.time, time);
     gl.uniform1f(loc.gain, gain);
-    gl.uniform1f(loc.light, light);
     gl.uniform1f(loc.alpha, alpha);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
@@ -275,16 +259,12 @@ function start(canvas: HTMLCanvasElement, gain: number, light: number, alpha: nu
     program = null;
     run();
   };
-  const restored = () => {
-    setup();
-    size();
-    draw();
-    run();
-  };
   canvas.addEventListener("webglcontextlost", lost);
-  canvas.addEventListener("webglcontextrestored", restored);
+  canvas.addEventListener("webglcontextrestored", setup);
+  setup();
 
   return () => {
+    linking?.();
     cancelAnimationFrame(raf);
     cancelAnimationFrame(probe);
     clearTimeout(wait);
@@ -293,7 +273,7 @@ function start(canvas: HTMLCanvasElement, gain: number, light: number, alpha: nu
     reduce.removeEventListener("change", onMotion);
     document.removeEventListener("visibilitychange", run);
     canvas.removeEventListener("webglcontextlost", lost);
-    canvas.removeEventListener("webglcontextrestored", restored);
+    canvas.removeEventListener("webglcontextrestored", setup);
     // Only the program and the palette go: losing the context here would
     // hand a dead one to the next mount of the same canvas.
     if (program) gl.deleteProgram(program);
@@ -303,7 +283,6 @@ function start(canvas: HTMLCanvasElement, gain: number, light: number, alpha: nu
 
 export function Silk({ className = "", gain = 1, alpha = 1 }: { className?: string; gain?: number; alpha?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const light = useTheme().resolvedTheme === "light" ? 1 : 0;
 
   useEffect(() => {
     const canvas = ref.current;
@@ -312,13 +291,13 @@ export function Silk({ className = "", gain = 1, alpha = 1 }: { className?: stri
     // context, so it is asked for after the first paint, not before it.
     let stop: (() => void) | undefined;
     const cancel = afterPaint(() => {
-      stop = start(canvas, gain, light, alpha);
+      stop = start(canvas, gain, alpha);
     });
     return () => {
       cancel();
       stop?.();
     };
-  }, [gain, light, alpha]);
+  }, [gain, alpha]);
 
-  return <canvas ref={ref} aria-hidden className={`pointer-events-none block size-full ${className}`} />;
+  return <canvas ref={ref} aria-hidden className={`field-shade pointer-events-none block size-full ${className}`} />;
 }

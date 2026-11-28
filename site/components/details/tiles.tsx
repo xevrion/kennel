@@ -117,7 +117,7 @@ export function Tiles() {
                         setPicked(true);
                       }}
                       onPointerEnter={(e) => e.pointerType === "mouse" && setActive(i)}
-                      className={`t-title relative flex w-full cursor-pointer items-center px-6 py-2.5 text-left text-[15px] transition-colors duration-200 sm:px-10 ${
+                      className={`t-title relative flex min-h-11 w-full cursor-pointer items-center px-6 py-2.5 text-left text-[15px] transition-colors duration-200 sm:px-10 ${
                         on ? "text-chalk" : "text-smoke hover:text-ash"
                       }`}
                     >
@@ -147,9 +147,11 @@ export function Tiles() {
               <motion.div
                 key={active}
                 className="[grid-area:1/1]"
-                initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8, filter: "blur(3px)" }}
-                animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                exit={reduce ? { opacity: 0 } : { opacity: 0, y: -6, filter: "blur(3px)" }}
+                // Opacity and a short lift only: a blur over a drawing this
+                // large costs a slow machine every frame of the change.
+                initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduce ? { opacity: 0 } : { opacity: 0, y: -6 }}
                 transition={{ type: "spring", bounce: 0, duration: 0.35 }}
               >
                 {/* Drawn at the app's size, shown half again as large. */}

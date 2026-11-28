@@ -1,48 +1,50 @@
 /* The hero window's own motion (components/window-demo.tsx). Global, so
    every class is prefixed kw-. Every loop here sits inside the demo's
-   data-live box, so it pauses with the demo when it leaves the screen. */
+   data-live box, so it pauses with the demo when it leaves the screen.
+   Only transform and opacity move; fills change at once, as the app's
+   hover and selection do (style.rs: they open and close in one frame). */
 
 /* ---------- rows ---------- */
 
-.kw-row {
-  transition:
-    background-color var(--dur-hover) ease,
-    transform var(--dur-press) var(--ease-ui);
+/* The open tab is lifted out of the list (the selected plane); a tab
+   waiting on you that isn't the open one gets a warm wash. The pointer
+   lights nothing on the sidebar's plane, as on a native sidebar. */
+.kw-row[aria-current="true"] {
+  background-color: var(--app-selected);
 }
-.kw-row:active {
-  transform: scale(0.97);
+.kw-row[data-wash="true"] {
+  background-color: var(--app-wash);
 }
 @media (hover: hover) and (pointer: fine) {
-  .kw-row:hover {
-    background-color: rgb(255 255 255 / 0.035);
+  .kw-row:not([aria-current="true"]):not([data-wash="true"]):hover .kw-row-name {
+    color: var(--app-fg);
   }
 }
-.kw-row[aria-current="true"] {
-  background-color: rgb(255 255 255 / 0.065);
+.kw-row-name {
+  color: var(--app-fg);
+  transition: color 900ms var(--ease-sleep);
 }
-
-/* The row's words dim while its tab sleeps: slowly going down, quickly
-   coming back. */
-.kw-row-body {
-  transition: opacity 900ms var(--ease-sleep);
+.kw-row-name[data-asleep="true"] {
+  color: var(--app-asleep);
 }
-.kw-row-body[data-asleep="true"] {
-  opacity: 0.9;
-}
-.kw-row-body[data-asleep="false"] {
+.kw-row-name[data-asleep="false"] {
   transition-duration: var(--dur-wake);
   transition-timing-function: var(--ease-wake);
 }
 
-/* The selected tab's bar. */
-.kw-bar {
-  transition:
-    transform var(--dur-wake) var(--ease-wake),
-    opacity var(--dur-wake) var(--ease-wake);
+/* The count in the header and the jump field: a ghost's fill under the
+   pointer, and lit while the script uses them. */
+.kw-ghost[data-lit="true"],
+.kw-jump[data-lit="true"] {
+  background-color: var(--app-selected);
 }
-.kw-bar[data-on="false"] {
-  transform: scaleY(0.3);
-  opacity: 0;
+@media (hover: hover) and (pointer: fine) {
+  .kw-ghost:hover {
+    background-color: var(--app-hover);
+  }
+  .kw-jump:hover span {
+    color: var(--app-fg);
+  }
 }
 
 /* Sidebar rows come in from the left, 40 ms apart, the first time the
@@ -82,8 +84,6 @@
     transform: scale(0.2);
   }
 }
-/* Falling asleep never leaves a blank: the hollow ring starts faint and
-   settles in slowly. */
 .kw-mark-sleep {
   display: inline-flex;
   animation: kw-mark-sleep 900ms var(--ease-sleep) both;
@@ -92,28 +92,6 @@
   from {
     opacity: 0.2;
   }
-}
-
-/* Memory in a sleeping tab's row goes out once it reaches 0. */
-.kw-mb {
-  transition: opacity 600ms var(--ease-sleep);
-}
-.kw-mb[data-gone="true"] {
-  opacity: 0;
-}
-
-/* ---------- keys lit by alt+g ---------- */
-
-.kw-keys kbd {
-  transition:
-    color var(--dur-hover) ease,
-    background-color var(--dur-hover) ease,
-    box-shadow var(--dur-hover) ease;
-}
-.kw-keys[data-lit="true"] kbd {
-  color: var(--night);
-  background-color: var(--lamp);
-  box-shadow: inset 0 0 0 1px var(--lamp);
 }
 
 /* ---------- terminal ---------- */
@@ -149,73 +127,67 @@
   opacity: 0;
 }
 
-/* ---------- picker ---------- */
+/* ---------- overlays ---------- */
 
-/* Slides down from under the pane header and settles; leaves faster than
-   it came. A transition, so a quick alt+g twice reverses mid-way. */
-.kw-picker {
-  transform-origin: 50% 0;
+/* The app opens and closes its palettes and popovers in one frame; on the
+   page a short fade (and a 4 px settle) says where it came from, gone under
+   reduced motion. */
+.kw-picker,
+.kw-popover {
   transition:
-    opacity 140ms var(--ease-ui),
-    transform 140ms var(--ease-ui);
+    opacity 120ms var(--ease-ui),
+    transform 120ms var(--ease-ui);
 }
-.kw-picker[data-open="false"] {
+.kw-picker[data-open="false"],
+.kw-popover[data-open="false"] {
   opacity: 0;
-  transform: translateY(-6px) scale(0.985);
+  transform: translateY(-4px);
   pointer-events: none;
 }
-.kw-picker[data-open="true"] {
-  transition-duration: 180ms;
+.kw-popover {
+  transform-origin: 0 0;
 }
-/* The pane dims behind it, so the picker is the one thing to look at. */
+/* One dim under everything modal, over the whole window. */
 .kw-scrim {
-  background: rgb(8 8 10 / 0.42);
+  background: var(--app-scrim);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 140ms var(--ease-ui);
+  transition: opacity 120ms var(--ease-ui);
 }
 .kw-scrim[data-open="true"] {
   opacity: 1;
-  transition-duration: 180ms;
 }
 .kw-hi {
-  background-color: rgb(255 255 255 / 0.07);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.04);
+  background-color: var(--app-selected);
   transition:
-    transform 180ms var(--ease-ui),
+    transform 140ms var(--ease-ui),
     opacity 120ms ease;
 }
 .kw-hi[data-on="false"] {
   opacity: 0;
 }
-.kw-option {
-  transition: color 120ms ease;
+
+/* A limit's bar fills from its start as the popover opens. */
+.kw-bar {
+  transition: transform 520ms var(--ease-wake);
 }
 
-/* ---------- the porchlight under a waiting row ---------- */
-
-.kw-glow {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 560px;
-  height: 400px;
-  margin: -200px 0 0 -280px;
-  pointer-events: none;
-  background: radial-gradient(
-    closest-side,
-    rgb(255 255 255 / 0.03),
-    rgb(255 255 255 / 0.01) 55%,
-    transparent 100%
-  );
+/* Toasts fade and rise in; older ones step back and up as a newer one
+   comes in front. */
+.kw-toast {
+  transform-origin: 50% 0;
+  transform: translateY(var(--y, 0)) scale(var(--s, 1));
+  opacity: var(--o, 1);
   transition:
-    transform 700ms var(--ease-move),
-    opacity 900ms var(--ease-sleep);
+    transform 240ms var(--ease-wake),
+    opacity 240ms var(--ease-wake);
+  animation: kw-toast-in 240ms var(--ease-wake) both;
 }
-.kw-glow[data-on="true"] {
-  transition:
-    transform 700ms var(--ease-move),
-    opacity 600ms var(--ease-wake);
+@keyframes kw-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
 /* ---------- the pointer that plays the demo ---------- */
@@ -232,7 +204,7 @@
   transition:
     transform 600ms var(--ease-move),
     opacity 300ms var(--ease-wake);
-  z-index: 5;
+  z-index: 30;
 }
 .kw-pointer[data-on="true"] {
   opacity: 1;
@@ -248,8 +220,8 @@
   position: absolute;
   inset: 0;
   border-radius: 999px;
-  border: 1.5px solid rgb(250 250 250 / 0.4);
-  background: rgb(250 250 250 / 0.08);
+  border: 1.5px solid color-mix(in oklab, var(--app-fg) 45%, transparent);
+  background: color-mix(in oklab, var(--app-fg) 8%, transparent);
   animation: kw-breathe 2.8s ease-in-out infinite;
 }
 @keyframes kw-breathe {
@@ -273,7 +245,7 @@
   position: absolute;
   inset: -6px;
   border-radius: 999px;
-  border: 1.5px solid rgb(250 250 250 / 0.5);
+  border: 1.5px solid color-mix(in oklab, var(--app-fg) 50%, transparent);
   opacity: 0;
   animation: kw-ripple 460ms var(--ease-wake) both;
 }
@@ -295,19 +267,16 @@
   }
   .kw-added,
   .kw-mark-wake,
-  .kw-line-in {
+  .kw-line-in,
+  .kw-toast {
     animation-name: kw-fade;
   }
-  .kw-picker[data-open="false"] {
+  .kw-picker[data-open="false"],
+  .kw-popover[data-open="false"] {
     transform: none;
   }
-  .kw-hi {
+  .kw-hi,
+  .kw-bar {
     transition: opacity 120ms ease;
-  }
-  .kw-glow {
-    transition: opacity 400ms ease;
-  }
-  .kw-row:active {
-    transform: none;
   }
 }

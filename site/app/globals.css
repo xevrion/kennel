@@ -112,11 +112,36 @@
   --pilot: oklch(0.371 0 0);
   --flare: var(--destructive);
 
-  --app-bg: oklch(0.985 0 0);
-  --app-side: oklch(0.96 0 0);
-  --app-fg: oklch(0.145 0 0);
-  --app-muted: oklch(0.46 0 0);
-  --app-line: oklch(0 0 0 / 9%);
+  /* Drawings of the app wear its own default themes, worked out from
+     desktop/src/ui/palettes.rs by theme.rs's derive: kennel light here,
+     kennel in the dark. Each plane is its own step of grey, as in the app:
+     the chrome round the pane, the pane (an island on it), raised cards,
+     fields and overlays. Amber (--app-warn) means waiting on you and
+     nothing else. */
+  --app-side: #e6e9ef; /* the chrome: sidebar and window */
+  --app-bg: #eff1f5; /* the pane */
+  --app-raised: #fafbfc;
+  --app-field: #fafbfc;
+  --app-overlay: #fafbfc;
+  --app-fg: #2b2d42;
+  --app-muted: #4c4f69;
+  --app-asleep: #797c8c;
+  --app-line: rgb(43 45 66 / 10%);
+  --app-border: rgb(43 45 66 / 15%);
+  --app-edge: rgb(43 45 66 / 8%);
+  --app-float-edge: rgb(43 45 66 / 16%);
+  --app-track: rgb(43 45 66 / 7%);
+  --app-hover: #dde0e6;
+  --app-selected: #c6c9d2;
+  --app-warn: #9a6010;
+  --app-wash: #e1e1e2;
+  --app-working: #7c2fd6;
+  --app-unseen: #7c2fd6;
+  --app-accent: #7c2fd6;
+  --app-ok: #2f8a1e;
+  --app-danger: #c4123a;
+  --app-scrim: rgb(10 11 20 / 26%);
+  --app-shadow: 0 1px 2px rgb(16 18 40 / 8%), 0 10px 28px -8px rgb(16 18 40 / 22%);
   color-scheme: light;
 }
 
@@ -129,11 +154,30 @@
   --ember: oklch(0.708 0 0);
   --pilot: oklch(0.87 0 0);
 
-  --app-bg: oklch(0.145 0 0);
-  --app-side: oklch(0.115 0 0);
-  --app-fg: oklch(0.985 0 0);
-  --app-muted: oklch(0.708 0 0);
-  --app-line: oklch(1 0 0 / 10%);
+  --app-side: #0e0e0f;
+  --app-bg: #141415;
+  --app-raised: #1d1d1d;
+  --app-field: #1e1e1f;
+  --app-overlay: #222223;
+  --app-fg: #edece7;
+  --app-muted: #a4a39d;
+  --app-asleep: #7e7e7c;
+  --app-line: rgb(237 236 231 / 8%);
+  --app-border: rgb(237 236 231 / 12%);
+  --app-edge: rgb(237 236 231 / 7%);
+  --app-float-edge: rgb(237 236 231 / 14%);
+  --app-track: rgb(237 236 231 / 6%);
+  --app-hover: #1b1b1c;
+  --app-selected: #272627;
+  --app-warn: #ffa21a;
+  --app-wash: #18140f;
+  --app-working: #f6f1e4;
+  --app-unseen: #f6f1e4;
+  --app-accent: #ffa21a;
+  --app-ok: #7ed9a0;
+  --app-danger: #ff6b5b;
+  --app-scrim: rgb(0 0 0 / 56%);
+  --app-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 12px 32px -8px rgb(0 0 0 / 60%);
   color-scheme: dark;
 }
 
@@ -159,6 +203,24 @@
   --color-app-fg: var(--app-fg);
   --color-app-muted: var(--app-muted);
   --color-app-line: var(--app-line);
+  --color-app-raised: var(--app-raised);
+  --color-app-field: var(--app-field);
+  --color-app-overlay: var(--app-overlay);
+  --color-app-asleep: var(--app-asleep);
+  --color-app-border: var(--app-border);
+  --color-app-edge: var(--app-edge);
+  --color-app-float-edge: var(--app-float-edge);
+  --color-app-track: var(--app-track);
+  --color-app-hover: var(--app-hover);
+  --color-app-selected: var(--app-selected);
+  --color-app-warn: var(--app-warn);
+  --color-app-wash: var(--app-wash);
+  --color-app-working: var(--app-working);
+  --color-app-unseen: var(--app-unseen);
+  --color-app-accent: var(--app-accent);
+  --color-app-ok: var(--app-ok);
+  --color-app-danger: var(--app-danger);
+  --color-app-scrim: var(--app-scrim);
 
   /* Geist everywhere, Geist Mono for anything a machine would say. */
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
@@ -166,6 +228,9 @@
   --font-display: var(--font-sans);
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
   --font-term: var(--font-mono);
+  /* The app is set in the system's own font (SF Pro on a Mac, Segoe UI on
+     Windows, the desktop's sans on Linux), so its drawings are too. */
+  --font-app: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", var(--font-geist-sans), sans-serif;
 
   --ease-wake: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-ui: cubic-bezier(0.23, 1, 0.32, 1);
@@ -223,6 +288,34 @@
 html {
   scroll-behavior: smooth;
   interpolate-size: allow-keywords;
+  /* A demo line or drawing that runs past the edge on a narrow phone must
+     never widen the page: clipping only body still lets a phone's browser
+     zoom out to the widest element, which cuts off the nav. */
+  overflow-x: clip;
+}
+
+/* Every section below the first screen, and the footer, skips its styles,
+   layout and paint while it is far off screen, so flipping the theme
+   restyles only what you can see. `auto` sizes keep each one's last real
+   size, recorded while `settled` is still off (components/theme.tsx sets it
+   once the page has laid every section out), so the page never changes
+   height as they come and go. */
+main > section,
+footer {
+  contain-intrinsic-size: auto 1000px;
+}
+.settled main > section:not(#top),
+.settled footer,
+.settled .skip-offscreen {
+  content-visibility: auto;
+}
+/* The hero itself stays drawn, since its light reaches up under the nav and
+   a skipping box clips what it paints; its window skips instead. The
+   padding, taken back by the margin, is room for the window's shadow. */
+.skip-offscreen {
+  contain-intrinsic-size: auto 760px;
+  padding: 0 20px 56px;
+  margin: 0 -20px -56px;
 }
 
 body {
@@ -414,13 +507,23 @@ textarea:focus-visible {
    background) can still change one thing about it. */
 @layer components {
   /* A window of the app sitting on the page: a lit top edge. */
+  /* The window's chrome is the sidebar's plane; the pane sits on it as an
+     island (components/ui/app-window.tsx). A hairline edge and no drop
+     shadow in the dark: the window sits flat on the page. */
   .window {
     border-radius: var(--radius-window);
-    background: var(--app-bg);
-    /* A hairline edge and no drop shadow: the window sits flat on the page. */
+    background: var(--app-side);
     box-shadow:
       0 0 0 1px var(--rule),
-      inset 0 1px 0 rgb(255 255 255 / 0.06);
+      inset 0 1px 0 rgb(255 255 255 / 0.05);
+  }
+  /* On paper a hairline alone leaves the window looking pasted on, so it
+     also casts a soft, low shadow, as a window does on a light desktop. */
+  :root:not(.dark) .window {
+    box-shadow:
+      0 0 0 1px var(--rule),
+      0 1px 2px rgb(16 18 40 / 0.05),
+      0 24px 56px -28px rgb(16 18 40 / 0.2);
   }
   /* A panel of the page itself (cards, install box). */
   .panel {
@@ -444,6 +547,17 @@ textarea:focus-visible {
     rgb(255 255 255 / 0.012) 55%,
     transparent 78%
   );
+}
+
+/* The shader fields (ui/glow.tsx, hero/silk.tsx) are always drawn as light
+   on black. On paper the browser turns that into a soft shade instead: the
+   light made grey and warmed a touch, then inverted, so black comes out as
+   exactly the page and the brightest light as a faint cool shadow, never a
+   tint. A filter, not a second drawing, so flipping the theme repaints a
+   field without redrawing it. --shade is how deep the shade goes. */
+:root:not(.dark) .field-shade {
+  filter: grayscale(1) sepia(0.7) invert(1);
+  opacity: var(--shade, 0.28);
 }
 
 /* ---------- loops (all paused while off screen, see <Live>) ---------- */

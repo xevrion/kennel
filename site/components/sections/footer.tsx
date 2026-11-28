@@ -22,6 +22,9 @@ const PLACES = [
 ];
 
 const LEGAL = [
+  ["Install", "#install"],
+  // The README's install section ends with the uninstall commands.
+  ["Uninstall", `${REPO}/blob/main/README.md#install`],
   ["Privacy", `${REPO}/blob/main/PRIVACY.md`],
   ["MIT license", `${REPO}/blob/main/LICENSE`],
 ] as const;
@@ -73,7 +76,7 @@ export function Footer() {
             </a>
             <p className="t-small text-ash">Every coding agent you run, in one window.</p>
           </div>
-          <ul className="flex items-center gap-6">
+          <ul className="flex flex-wrap items-center gap-x-6 gap-y-1">
             {LEGAL.map(([label, href]) => (
               <li key={label}>
                 <a
@@ -99,7 +102,10 @@ export function Footer() {
         <div aria-hidden className="relative isolate overflow-hidden select-none">
           <Dashes className="absolute inset-x-0 top-0 z-10" />
           <div className="relative mt-6 h-[min(23vw,296px)] sm:mt-8">
-            <div className="absolute inset-0">
+            {/* On the page's own ground, so its shade on paper (globals.css,
+                .field-shade) is what shows through the letters, a little
+                deeper than elsewhere. */}
+            <div className="absolute inset-0 bg-background [--shade:0.5]">
               <Glow seed="footer" span={2.6} liveAt={0.5} />
             </div>
             {/* A faint floor, so the letters still read where the light is

@@ -4,26 +4,31 @@ import { animate, motion, useMotionValue, useTransform, type Easing, type Motion
 import { useEffect } from "react";
 import { onTop, poly } from "@/components/ui/iso";
 import { usePrefersReducedMotion, useVisible } from "@/lib/use-visible";
+import { APP } from "./queue";
 
-// Plan limits in view: kennel's limits panel as a slab of its own dark
-// theme, two meters of cells on it. Claude's five hours stand at 42%,
+// Plan limits in view: kennel's limits panel as a slab in its own colours
+// (the kennel theme on a dark page, kennel light on a light one), two
+// meters of cells on it. Claude's five hours stand at 42%,
 // Codex's week at 18%; the lit cells rise out of the slab in the accent,
 // one after another, hold, and settle again. It runs only while on screen;
 // with reduced motion the meters rest full.
 
-// The kennel theme (desktop/src/ui/palettes.rs).
+// kennel's palettes (APP), with the meters' own wells: a step up from the
+// slab in the dark, a step down from it in the light. The lit block's sides
+// are the accent in shade.
 const K = {
-  bg: "#141415",
-  side: "#0e0e0f",
-  fg: "#edece7",
-  muted: "#a4a39d",
-  accent: "#ffa21a",
-  accentSide: "#c97c0c",
-  accentFront: "#a86509",
-  cell: "#262628",
-  cellSide: "#1a1a1b",
-  edge: "rgb(255 255 255 / 0.14)",
+  bg: "var(--k-bg)",
+  side: "var(--k-side)",
+  fg: "var(--k-fg)",
+  muted: "var(--k-muted)",
+  accent: "var(--k-accent)",
+  accentSide: "color-mix(in oklab, var(--k-accent) 80%, black)",
+  accentFront: "color-mix(in oklab, var(--k-accent) 66%, black)",
+  cell: "var(--k-cell)",
+  cellSide: "var(--k-cell-side)",
+  edge: "var(--k-edge)",
 };
+const CELL_VARS = "[--k-cell:#dde0e6] [--k-cell-side:#c6c9d2] dark:[--k-cell:#262628] dark:[--k-cell-side:#1a1a1b]";
 
 const W = 14.6; // the slab, along x
 const D = 8.1; // and along y
@@ -69,13 +74,13 @@ export function LimitsArt() {
     <svg
       ref={ref}
       viewBox="-110 -16 304 196"
-      className="h-full w-auto max-w-full overflow-visible"
+      className={`h-full w-auto max-w-full overflow-visible ${APP} ${CELL_VARS}`}
       fill="none"
       strokeWidth={1}
       strokeLinejoin="round"
     >
-      {/* The panel: a slab in kennel's own dark. */}
-      <polygon points={poly([W, 0, H], [W, D, H], [W, D, 0], [W, 0, 0])} fill={K.side} stroke={K.edge} />
+      {/* The panel: a slab in kennel's own colours. */}
+      <polygon points={poly([W, 0, H], [W, D, H], [W, D, 0], [W, 0, 0])} fill={"var(--k-deep)"} stroke={K.edge} />
       <polygon points={poly([0, D, H], [W, D, H], [W, D, 0], [0, D, 0])} fill={K.side} stroke={K.edge} />
       <polygon points={poly([0, 0, H], [W, 0, H], [W, D, H], [0, D, H])} fill={K.bg} stroke={K.edge} />
 

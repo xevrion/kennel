@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { RAILS_WIDE } from "@/lib/rails";
 import { Dashes } from "./frame";
 import { Glow } from "./glow";
@@ -55,10 +56,13 @@ export function BandHead({ title, lede }: { title: string[]; lede?: React.ReactN
   return (
     <Reveal className="px-6 pt-9 pb-7 sm:px-10">
       <h2 className="font-sans text-[1.875rem] leading-[1.05] font-medium tracking-[-0.035em] text-balance text-chalk sm:text-[2.125rem]">
-        {title.map((line) => (
-          <span key={line} className="block">
-            {line}
-          </span>
+        {/* The space keeps the lines apart for anything that reads the text,
+            not the layout: crawlers, link previews, copy and paste. */}
+        {title.map((line, i) => (
+          <Fragment key={line}>
+            {i > 0 && " "}
+            <span className="block">{line}</span>
+          </Fragment>
         ))}
       </h2>
       {lede && <p className="mt-3 max-w-[34ch] text-[15px] leading-[1.55] text-pretty text-ash">{lede}</p>}

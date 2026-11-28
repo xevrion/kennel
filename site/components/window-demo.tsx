@@ -2,55 +2,69 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion, useScroll, useTransform } from "motion/react";
-import { Columns2, Ellipsis, FolderPlus, PanelLeft, Plus, Search, Settings } from "lucide-react";
-import { AppWindow } from "@/components/ui/app-window";
-import { statusLabel } from "@/components/ui/marks";
+import { AppWindow, Island } from "@/components/ui/app-window";
 import { useSeen, useVisible, usePrefersReducedMotion } from "@/lib/use-visible";
 import { matchSessions, tabFromSession, TABS, type DiskSession, type TabDef } from "./hero/data";
 import {
   AsleepPane,
   FakePointer,
-  FolderHead,
-  Foot,
-  Mark,
+  FolderRow,
+  PaneHeader,
   Picker,
   Row,
+  SidebarFooter,
+  SidebarHeader,
   Terminal,
+  Toasts,
+  UsagePopover,
   type PointerState,
   type TabState,
+  type Toast,
 } from "./hero/parts";
 import css from "./hero/styles";
 
-// The hero's window: a live copy of kennel that plays a short session on
-// its own while it is on screen. A tab works, then waits on you; a pointer
-// opens it, you answer and it works again; the pointer wakes a sleeping
-// tab into its exact session; an idle tab
-// goes to sleep and gives its memory back; alt+g opens the session picker.
-// Hover or focus a tab and the script stops so you can use it; it starts
-// over 4 s after you leave it alone.
+// The hero's window: a live copy of kennel, drawn as the app is now, that
+// plays a short session on its own while it is on screen. A tab works,
+// then waits on you; a pointer opens it, you answer and it works again; the
+// pointer wakes a sleeping tab into its exact session, and the one you left
+// finishes with a pip on its row; idle tabs go to sleep with a toast; alt+g
+// opens the session picker and alt+l the usage popover. Hover or focus a
+// tab and the script stops so you can use it; it starts over 4 s after you
+// leave it alone.
 
-const W = 860; // design width when the window has to be scaled down
-const H = 560;
-const SIDEBAR = 264;
+const W = 980; // design width when the window has to be scaled down
+const H = 580;
+const SIDEBAR = 284;
 
 type PickerState = { open: boolean; q: string; hi: number; user: boolean };
+type UsageState = { open: boolean; user: boolean };
 type State = {
   extra: TabDef | null;
   tabs: Record<string, TabState>;
   active: string;
   picker: PickerState;
+  usage: UsageState;
+  toasts: Toast[];
   keysLit: boolean;
 };
 
 const CLOSED: PickerState = { open: false, q: "", hi: 0, user: false };
+const SHUT: UsageState = { open: false, user: false };
+
+// Illustrative: how long each tab has worked or waited.
+const TIMERS: Record<string, string> = { login: "4m", hero: "38s" };
+
+// The working tab's lines already on screen when the page loads (what it
+// did before you looked); the rest stream in.
+const HISTORY = 8;
 
 function initial(stream: boolean): State {
   const tabs: Record<string, TabState> = {};
   for (const t of TABS) {
-    const shown = t.id === "login" && stream ? 0 : t.id === "hero" ? 5 : t.lines.length;
+    const shown = t.id === "login" && stream ? HISTORY : t.id === "hero" ? 9 : t.lines.length;
     tabs[t.id] = { status: t.status, mb: t.status === "asleep" ? 0 : t.mb, shown, resumed: false, draft: "" };
   }
-  return { extra: null, tabs, active: "login", picker: CLOSED, keysLit: false };
+  return { extra: null, tabs, active: "login", picker: CLOSED, usage: SHUT, toasts: [], keysLit: false };
 }
 
 type Fit = { mode: "full" | "scaled" | "narrow"; k: number };
@@ -63,6 +77,9 @@ function clear(bucket: React.RefObject<number[]>) {
   bucket.current = [];
 }
 
+const COPIED: Toast = { id: "copied", icon: "copy", text: "Copied claude's last answer, 12 lines" };
+const SLEPT: Toast = { id: "slept", icon: "sleep", text: "Slept 1 idle tab", more: "Freed 241 MB", action: "Wake" };
+
 export function WindowDemo() {
   const reduce = usePrefersReducedMotion();
   const [state, setState] = useState<State>(() => initial(true));
@@ -70,11 +87,10 @@ export function WindowDemo() {
   const [dip, setDip] = useState(false);
   const [fit, setFit] = useState<Fit>({ mode: "full", k: 1 });
   const [lg, setLg] = useState(false);
-  const [glow, setGlow] = useState<{ x: number; y: number } | null>(null);
 
   const outer = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
-  const pane = useRef<HTMLDivElement>(null);
+  const pane = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const rows = useRef<Record<string, HTMLButtonElement | null>>({});
   const opener = useRef<HTMLElement | null>(null);
@@ -90,11 +106,13 @@ export function WindowDemo() {
   const holding = useRef(false);
   const inside = useRef({ hover: false, focus: false });
   const started = useRef(false);
-  const flags = useRef({ reduce, narrow: false, on: false, userPicker: false });
+  const flags = useRef({ reduce, narrow: false, on: false, userPicker: false, userUsage: false, active: "login" });
   flags.current.reduce = reduce;
   flags.current.narrow = fit.mode === "narrow";
   flags.current.on = on;
   flags.current.userPicker = state.picker.open && state.picker.user;
+  flags.current.userUsage = state.usage.open && state.usage.user;
+  flags.current.active = state.active;
 
   const defs = state.extra ? [...TABS, state.extra] : TABS;
   const defOf = useCallback(
@@ -112,8 +130,8 @@ export function WindowDemo() {
       const w = el.clientWidth;
       const vw = window.innerWidth;
       setLg(mq.matches);
-      if (vw < 520) setFit({ mode: "narrow", k: 1 });
-      else if (w >= 940) setFit({ mode: "full", k: 1 });
+      if (vw < 640) setFit({ mode: "narrow", k: 1 });
+      else if (w >= W) setFit({ mode: "full", k: 1 });
       else setFit({ mode: "scaled", k: w / W });
     };
     measure();
@@ -138,7 +156,25 @@ export function WindowDemo() {
     setState((s) => ({ ...s, tabs: { ...s.tabs, [id]: { ...s.tabs[id], ...p } } }));
   }, []);
 
-  const select = useCallback((id: string) => setState((s) => (s.active === id ? s : { ...s, active: id })), []);
+  // Opening a tab marks its finished turn seen.
+  const select = useCallback(
+    (id: string) =>
+      setState((s) =>
+        s.active === id && !s.tabs[id]?.unseen ? s : { ...s, active: id, tabs: { ...s.tabs, [id]: { ...s.tabs[id], unseen: false } } },
+      ),
+    [],
+  );
+
+  // A turn ends: running again, with a pip on its row if you are elsewhere.
+  const finish = useCallback((id: string) => {
+    setState((s) => ({
+      ...s,
+      tabs: { ...s.tabs, [id]: { ...s.tabs[id], status: "running", unseen: s.active !== id } },
+    }));
+  }, []);
+
+  const toast = useCallback((t: Toast) => setState((s) => ({ ...s, toasts: [...s.toasts.filter((x) => x.id !== t.id), t].slice(-4) })), []);
+  const clearToasts = useCallback(() => setState((s) => (s.toasts.length ? { ...s, toasts: [] } : s)), []);
 
   // Stream a tab's lines in, one every 150-350 ms.
   const stream = useCallback(
@@ -168,30 +204,15 @@ export function WindowDemo() {
     [patch, stream],
   );
 
-  // Put a tab to sleep: its mark goes hollow and its memory counts down.
-  const sleep = useCallback(
-    (id: string, from: number) => {
-      patch(id, { status: "asleep" });
-      if (flags.current.reduce) {
-        patch(id, { mb: 0 });
-        return;
-      }
-      const steps = 14;
-      for (let i = 1; i <= steps; i++) {
-        const p = i / steps;
-        const eased = 1 - Math.pow(1 - p, 2);
-        later(uTimers, 120 + i * 64, () => patch(id, { mb: Math.round(from * (1 - eased)) }));
-      }
-    },
-    [patch],
-  );
+  // Put a tab to sleep: its name goes quiet and its memory is given back.
+  const sleep = useCallback((id: string) => patch(id, { status: "asleep", mb: 0 }), [patch]);
 
   const pointAt = useCallback(
     (id: string, glide = true) => {
       const el = rows.current[id];
       if (!el || !frame.current) return;
       const r = rel(el);
-      setPointer((p) => ({ ...p, x: r.x + Math.min(132, r.w * 0.55), y: r.y + r.h / 2, jump: !glide }));
+      setPointer((p) => ({ ...p, x: r.x + Math.min(132, r.w * 0.5), y: r.y + r.h / 2, jump: !glide }));
     },
     [rel],
   );
@@ -211,6 +232,7 @@ export function WindowDemo() {
   const click = useCallback(() => setPointer((p) => ({ ...p, clicks: p.clicks + 1, jump: false })), []);
 
   const setPicker = useCallback((p: Partial<PickerState>) => setState((s) => ({ ...s, picker: { ...s.picker, ...p } })), []);
+  const setUsage = useCallback((u: Partial<UsageState>) => setState((s) => ({ ...s, usage: { ...s.usage, ...u } })), []);
 
   // ---------- the script ----------
 
@@ -237,18 +259,23 @@ export function WindowDemo() {
         select(dark.id);
         wake(dark);
       });
-      at(9000, () => sleep(notes.id, notes.mb));
-      if (!narrow) {
-        at(12000, () => setState((s) => ({ ...s, keysLit: true, picker: { open: true, q: "auth", hi: 1, user: false } })));
-        at(15000, () => setState((s) => ({ ...s, keysLit: false, picker: CLOSED })));
-      }
-      at(narrow ? 12000 : 18000, () => restartRef.current());
+      at(9000, () => {
+        sleep(notes.id);
+        toast(SLEPT);
+      });
+      at(12000, () => {
+        clearToasts();
+        if (!narrow) setState((s) => ({ ...s, keysLit: true, picker: { open: true, q: "auth", hi: 1, user: false } }));
+        else setUsage({ open: true, user: false });
+      });
+      at(15000, () => setState((s) => ({ ...s, keysLit: false, picker: CLOSED, usage: SHUT })));
+      at(18000, () => restartRef.current());
       return;
     }
 
     // 1. The working tab streams its lines.
-    stream(login.id, 0, login.lines.length, [260, 300, 200, 320, 260, 220, 300, 240], 200);
-    // 2. Another tab finishes and waits on you; the porchlight moves under it.
+    stream(login.id, HISTORY, login.lines.length, [260, 300, 200, 320, 260, 220, 300, 240], 200);
+    // 2. Another tab finishes and waits on you: amber ring, warm wash.
     at(2400, () => patch(hero.id, { status: "waiting", shown: asks }));
     // 3. A pointer goes over and opens it.
     at(2900, showPointer);
@@ -257,12 +284,13 @@ export function WindowDemo() {
       click();
       select(hero.id);
     });
-    // 4. You answer, and it gets back to work.
+    // 4. You answer, and it gets back to work; it finishes once you have
+    // moved on, so its row gets the pip of a turn you haven't seen.
     at(4080, () => patch(hero.id, { draft: "1" }));
     at(4440, () => {
       patch(hero.id, { draft: "", status: "working", shown: asks + 1 });
-      const end = stream(hero.id, asks + 1, hero.lines.length, [520, 300, 220, 260]);
-      later(uTimers, end + 320, () => patch(hero.id, { status: "running" }));
+      const end = stream(hero.id, asks + 1, hero.lines.length, [520, 360, 300, 320]);
+      later(uTimers, end + 420, () => finish(hero.id));
     });
     // 5. Then the pointer wakes a sleeping tab into the same session.
     at(5000, () => pointAt(dark.id));
@@ -272,20 +300,30 @@ export function WindowDemo() {
       wake(dark);
     });
     at(6300, hidePointer);
-    // 6. An idle tab falls asleep and gives its memory back.
-    at(7000, () => sleep(notes.id, notes.mb));
-    // 7. alt+g: the picker slides over the pane and finds "auth".
-    // (A phone's window has no footer to light and no room for the picker,
-    // so its loop ends sooner, on the woken tab.)
+    // 6. You copy its answer, then alt+shift+z sleeps the idle tabs: the
+    // toasts stack, the newest in front.
+    at(6600, () => toast(COPIED));
+    at(7300, () => {
+      sleep(notes.id);
+      toast(SLEPT);
+    });
+    at(9400, clearToasts);
+    // 7. alt+g: the picker comes up over the dimmed window and finds "auth".
+    // (A phone's window has no room for the palette, so its loop shows the
+    // usage popover only.)
     if (!narrow) {
-      at(8100, () => setState((s) => ({ ...s, keysLit: true })));
-      at(8220, () => setPicker({ open: true, q: "", hi: 0, user: false }));
-      "auth".split("").forEach((_, i) => at(8500 + i * 90, () => setPicker({ q: "auth".slice(0, i + 1), hi: 0 })));
-      at(9050, () => setPicker({ hi: 1 }));
-      at(9900, () => setState((s) => ({ ...s, keysLit: false, picker: { ...s.picker, open: false } })));
+      at(9500, () => setState((s) => ({ ...s, keysLit: true })));
+      at(9600, () => setPicker({ open: true, q: "", hi: 0, user: false }));
+      "auth".split("").forEach((_, i) => at(9850 + i * 90, () => setPicker({ q: "auth".slice(0, i + 1), hi: 0 })));
+      at(10400, () => setPicker({ hi: 1 }));
+      at(11200, () => setState((s) => ({ ...s, keysLit: false, picker: { ...s.picker, open: false } })));
     }
-    at(narrow ? 10000 : 11000, () => restartRef.current());
-  }, [click, hidePointer, patch, pointAt, select, setPicker, showPointer, sleep, stream, wake]);
+    // 8. alt+l: the usage popover, one line per limit.
+    const u = narrow ? 9800 : 11700;
+    at(u, () => setUsage({ open: true, user: false }));
+    at(u + 2400, () => setUsage({ open: false }));
+    at(u + 3000, () => restartRef.current());
+  }, [clearToasts, click, finish, hidePointer, patch, pointAt, select, setPicker, setUsage, showPointer, sleep, stream, toast, wake]);
 
   // Start over: fade the window's contents out, reset, fade in, play.
   const restart = useCallback(() => {
@@ -341,7 +379,7 @@ export function WindowDemo() {
     clearTimeout(resumeTimer.current);
     resumeTimer.current = window.setTimeout(function check() {
       const { hover, focus } = inside.current;
-      if (hover || focus || flags.current.userPicker) {
+      if (hover || focus || flags.current.userPicker || flags.current.userUsage) {
         resumeTimer.current = window.setTimeout(check, 4000);
         return;
       }
@@ -354,7 +392,13 @@ export function WindowDemo() {
     holding.current = true;
     clear(sTimers);
     hidePointer();
-    setState((s) => (s.picker.open && !s.picker.user ? { ...s, picker: CLOSED, keysLit: false } : { ...s, keysLit: false }));
+    setState((s) => ({
+      ...s,
+      keysLit: false,
+      picker: s.picker.open && !s.picker.user ? CLOSED : s.picker,
+      usage: s.usage.open && !s.usage.user ? SHUT : s.usage,
+      toasts: [],
+    }));
     scheduleResume();
   }, [hidePointer, scheduleResume]);
 
@@ -372,7 +416,7 @@ export function WindowDemo() {
     hold();
     const a = document.activeElement;
     opener.current = a instanceof HTMLElement && a !== document.body ? a : null;
-    setState((s) => ({ ...s, keysLit: true, picker: { open: true, q: "", hi: 0, user: true } }));
+    setState((s) => ({ ...s, keysLit: true, usage: SHUT, picker: { open: true, q: "", hi: 0, user: true } }));
     return true;
   }, [hold]);
 
@@ -386,6 +430,26 @@ export function WindowDemo() {
     },
     [scheduleResume],
   );
+
+  // The header's count opens the usage popover, and closes it again.
+  const toggleUsage = useCallback(() => {
+    const open = !flags.current.userUsage;
+    hold();
+    setState((s) => ({ ...s, picker: CLOSED, usage: open ? { open: true, user: true } : SHUT }));
+  }, [hold]);
+
+  // esc closes the usage popover you opened.
+  useEffect(() => {
+    if (!state.usage.user) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setUsage({ open: false, user: false });
+        scheduleResume();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [state.usage.user, setUsage, scheduleResume]);
 
   const pick = useCallback(
     (s: DiskSession) => {
@@ -418,7 +482,7 @@ export function WindowDemo() {
   }, [state.picker.open, state.picker.user]);
 
   // alt+g from the page (components/page-keys.tsx): open the picker here
-  // when this window is on screen and has a pane to show it in.
+  // when this window is on screen and has room to show it.
   useEffect(() => {
     const onPicker = (e: Event) => {
       if (!flags.current.on || flags.current.narrow) return;
@@ -456,16 +520,6 @@ export function WindowDemo() {
     }
   };
 
-  // ---------- porchlight under the tab that waits ----------
-
-  const waiting = defs.find((d) => state.tabs[d.id]?.status === "waiting")?.id ?? null;
-  useLayoutEffect(() => {
-    const el = waiting ? rows.current[waiting] : null;
-    if (!el || !frame.current) return;
-    const r = rel(el);
-    setGlow({ x: r.x + 24, y: r.y + r.h / 2 });
-  }, [waiting, fit, rel]);
-
   // ---------- scroll-linked settle (lg and up) ----------
 
   const { scrollY } = useScroll();
@@ -483,153 +537,94 @@ export function WindowDemo() {
 
   const active = defOf(state.active);
   const ast = state.tabs[active.id];
-  const awake = defs.filter((d) => state.tabs[d.id]?.status !== "asleep").length;
+  const statuses = defs.map((d) => state.tabs[d.id]?.status);
+  const awake = statuses.filter((s) => s !== "asleep").length;
+  const waiting = statuses.filter((s) => s === "waiting").length;
+  const working = statuses.filter((s) => s === "working").length;
   const narrow = fit.mode === "narrow";
+  const mixed = new Set(defs.map((d) => d.agent)).size > 1;
   const groups: { folder: string; tabs: TabDef[] }[] = [
     { folder: "api", tabs: defs.filter((d) => d.folder === "api") },
     { folder: "site", tabs: defs.filter((d) => d.folder === "site") },
     { folder: "", tabs: defs.filter((d) => d.folder === "") },
   ];
-  let n = 0;
+  let n = 1;
 
-  const rowsEl = groups.map((g) => (
-    <div key={g.folder || "loose"} className={g.folder ? "" : "mt-1"}>
-      {g.folder && (
-        <div className={css.enter} style={{ "--n": n++ } as React.CSSProperties}>
-          <FolderHead name={g.folder} count={g.tabs.length} />
-        </div>
-      )}
-      <div className="space-y-px">
-        {g.tabs.map((def) => (
-          <Row
-            key={def.id}
-            ref={(el) => {
-              rows.current[def.id] = el;
-            }}
-            def={def}
-            st={state.tabs[def.id]}
-            selected={def.id === state.active}
-            indent={!!g.folder}
-            n={n++}
-            added={def.id === state.extra?.id}
-            onHover={() => {
-              hold();
-              select(def.id);
-            }}
-            onLeave={scheduleResume}
-            onFocus={() => {
-              hold();
-              select(def.id);
-            }}
-            onClick={() => openTab(def)}
-          />
-        ))}
+  const rowsEl = groups.map((g, gi) => (
+    // 10 px more between groups, as the app's list leaves.
+    <div key={g.folder || "loose"} className={gi ? "mt-2.5" : ""}>
+      {g.folder && <FolderRow name={g.folder} count={g.tabs.length} n={n++} />}
+      <div className="space-y-0.5">
+        {g.tabs.map((def) => {
+          const st = state.tabs[def.id];
+          const timer = st.status === "working" || st.status === "waiting" ? TIMERS[def.id] : undefined;
+          return (
+            <Row
+              key={def.id}
+              ref={(el) => {
+                rows.current[def.id] = el;
+              }}
+              def={def}
+              st={st}
+              selected={def.id === state.active}
+              indent={!!g.folder}
+              n={n++}
+              added={def.id === state.extra?.id}
+              mixed={mixed}
+              timer={timer}
+              tall={narrow}
+              onHover={() => {
+                hold();
+                select(def.id);
+              }}
+              onLeave={scheduleResume}
+              onFocus={() => {
+                hold();
+                select(def.id);
+              }}
+              onClick={() => openTab(def)}
+            />
+          );
+        })}
       </div>
     </div>
   ));
 
   const sidebar = (
-    <aside
-      className={`flex flex-col bg-app-side ${narrow ? "w-full" : "flex-none border-r border-app-line"}`}
-      style={narrow ? undefined : { width: SIDEBAR }}
-      aria-label="tabs"
-    >
-      <div className={`${css.enter} flex h-11 flex-none items-center gap-2.5 pr-3 pl-4`} style={{ "--n": 0 } as React.CSSProperties}>
-        <span className="font-sans text-[13px] font-semibold tracking-[-0.01em] text-app-fg">kennel</span>
-        <span className="ml-auto font-term text-[11px] tabular-nums text-app-muted">
-          {awake}/{defs.length}
-        </span>
-        {!narrow && (
-          <>
-            <FolderPlus className="size-3.5 text-app-muted" strokeWidth={1.5} aria-hidden />
-            <Plus className="size-3.5 text-app-muted" strokeWidth={1.5} aria-hidden />
-            <PanelLeft className="size-3.5 text-app-muted" strokeWidth={1.5} aria-hidden />
-          </>
-        )}
-      </div>
-      <nav className="flex-1 overflow-hidden px-2 pb-2">{rowsEl}</nav>
-      {/* The footer's rows are keys; a phone has none, and the room goes to
-          the pane instead. */}
-      {!narrow && (
-        <div className="flex-none space-y-px border-t border-app-line p-2">
-          <Foot icon={<Plus className="size-3.5" strokeWidth={1.5} />} label="new tab" keys="alt+n" />
-          <Foot
-            icon={<Search className="size-3.5" strokeWidth={1.5} />}
-            label="open a session"
-            keys="alt+g"
-            lit={state.keysLit}
-            onClick={() => openPicker()}
-          />
-          <Foot icon={<Settings className="size-3.5" strokeWidth={1.5} />} label="settings" keys="ctrl+," />
-        </div>
-      )}
+    <aside className={`relative flex flex-col ${narrow ? "w-full" : "flex-none"}`} style={narrow ? undefined : { width: SIDEBAR }} aria-label="tabs">
+      <SidebarHeader
+        waiting={waiting}
+        working={working}
+        awake={awake}
+        compact={narrow}
+        countLit={state.usage.open}
+        onCount={toggleUsage}
+      />
+      <nav className="flex-1 overflow-hidden pt-1 pr-2.5 pb-2 pl-2">{rowsEl}</nav>
+      {/* The footer's field and buttons are keys and a mouse's; a phone has
+          neither, and the room goes to the pane instead. */}
+      {!narrow && <SidebarFooter lit={state.keysLit} onJump={() => openPicker()} />}
+      <Toasts toasts={state.toasts} bottom={narrow ? 8 : 54} />
     </aside>
   );
 
   // On a phone the pane sits under the sidebar at a fixed height, so the
   // window never changes size as tabs wake, work and sleep, and the resume
   // line a woken tab prints (the whole point) is right under your thumb.
+  const swap = reduce ? css.fadeIn : css.swap;
   const paneEl = (
-    <section
+    <Island
       ref={pane}
-      className={`relative flex min-w-0 flex-col ${narrow ? "h-[232px] flex-none border-t border-app-line" : "flex-1"}`}
+      className={`flex flex-col ${narrow ? "mx-1.5 mb-1.5 h-[248px] flex-none" : "my-1.5 mr-1.5 flex-1"}`}
       aria-label={`${active.name}, the open tab`}
     >
-      <header
-        className={`flex flex-none items-center gap-3 border-b border-app-line pr-3 pl-4 text-[12.5px] ${narrow ? "h-10" : "h-11"}`}
-      >
-        {/* Keyed by tab, so the title cross-fades with the pane below it. */}
-        <span key={active.id} className={`${reduce ? css.fadeIn : css.swap} flex min-w-0 items-center gap-2.5`}>
-          <span className="truncate font-sans text-[13px] font-semibold tracking-[-0.01em] text-app-fg">{active.name}</span>
-          <span className={`truncate font-term text-[11.5px] text-app-muted ${narrow ? "max-[379px]:hidden" : ""}`}>
-            {active.path}
-          </span>
-          <span className="flex flex-none items-center gap-1.5 font-sans text-app-muted">
-            <Mark status={ast.status} />
-            {statusLabel[ast.status]}
-          </span>
-          {ast.status !== "asleep" && (
-            <span className="flex-none font-term text-[11.5px] tabular-nums text-app-muted">· {ast.mb} MB</span>
-          )}
-        </span>
-        {!narrow && (
-          <span aria-hidden className="ml-auto flex flex-none items-center gap-3 text-app-muted">
-            <Columns2 className="size-3.5" strokeWidth={1.5} />
-            <Ellipsis className="size-3.5" strokeWidth={1.5} />
-          </span>
-        )}
-      </header>
+      <PaneHeader def={active} st={ast} compact={narrow} swap={swap} />
       {ast.status === "asleep" ? (
-        <AsleepPane key={`zz-${active.id}`} def={active} />
+        <AsleepPane key={`zz-${active.id}`} def={active} compact={narrow} />
       ) : (
-        <Terminal
-          key={active.id}
-          def={active}
-          st={ast}
-          live={on}
-          fresh={ast.resumed && ast.shown === 0}
-          reduce={reduce}
-          compact={narrow}
-        />
+        <Terminal key={active.id} def={active} st={ast} live={on} fresh={ast.resumed && ast.shown === 0} reduce={reduce} compact={narrow} />
       )}
-      {!narrow && (
-        <>
-          <div aria-hidden data-open={state.picker.open} className={`${css.scrim} absolute inset-0 z-[9]`} />
-          <Picker
-            open={state.picker.open}
-            q={state.picker.q}
-            hi={state.picker.hi}
-            user={state.picker.user}
-            inputRef={input}
-            onQuery={(q) => setPicker({ q, hi: 0 })}
-            onKey={onPickerKey}
-            onPick={pick}
-            onBlur={() => state.picker.user && closePicker(false)}
-            onHi={(hi) => setPicker({ hi })}
-          />
-        </>
-      )}
-    </section>
+    </Island>
   );
 
   const scaled = fit.mode === "scaled";
@@ -659,26 +654,33 @@ export function WindowDemo() {
       }}
     >
       <motion.div style={{ transform: settleOn ? settle : "none" }}>
-        <div
-          style={scaled ? { width: W, transform: `scale(${fit.k})`, transformOrigin: "0 0" } : undefined}
-        >
+        <div style={scaled ? { width: W, transform: `scale(${fit.k})`, transformOrigin: "0 0" } : undefined}>
           <div ref={frame} className={`relative isolate ${seen ? css.entered : ""}`}>
-            <div
-              aria-hidden
-              data-on={!!(waiting && glow)}
-              className={`${css.glow} -z-[1]`}
-              style={{
-                transform: glow ? `translate3d(${glow.x}px, ${glow.y}px, 0)` : "translate3d(0, 200px, 0)",
-                opacity: waiting && glow ? 1 : 0,
-              }}
-            />
             <AppWindow>
-              <div
-                data-dip={dip}
-                className={`${css.content} flex ${narrow ? "flex-col" : "h-[560px]"}`}
-              >
+              <div data-dip={dip} className={`${css.content} relative flex ${narrow ? "flex-col" : ""}`} style={narrow ? undefined : { height: H }}>
                 {sidebar}
                 {paneEl}
+                {/* Overlays sit on the whole window, over one dim. */}
+                <div
+                  aria-hidden
+                  data-open={state.picker.open}
+                  className={`${css.scrim} absolute inset-0 z-[9] rounded-[inherit]`}
+                />
+                {!narrow && (
+                  <Picker
+                    open={state.picker.open}
+                    q={state.picker.q}
+                    hi={state.picker.hi}
+                    user={state.picker.user}
+                    inputRef={input}
+                    onQuery={(q) => setPicker({ q, hi: 0 })}
+                    onKey={onPickerKey}
+                    onPick={pick}
+                    onBlur={() => state.picker.user && closePicker(false)}
+                    onHi={(hi) => setPicker({ hi })}
+                  />
+                )}
+                <UsagePopover open={state.usage.open} />
               </div>
             </AppWindow>
             {!reduce && <FakePointer {...pointer} />}

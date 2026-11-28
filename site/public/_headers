@@ -1,12 +1,82 @@
-# Cloudflare Pages: the preview image is built without a file extension
-# (app/opengraph-image.tsx), so say what it is, or link previews on X,
-# Discord and Slack may not show it.
+# Cloudflare Pages reads this file from the built site's root. Every path
+# that matches a block gets its headers; later blocks add to earlier ones.
+
+# Every response: HTTPS only from now on (a year, with subdomains), no
+# guessing content types, no framing by other sites, the address sent to
+# other sites without its path, and no camera, microphone or location for
+# anything on the page. No Content-Security-Policy yet: the theme script
+# and Next's own boot script are inline, and a policy that blocks them
+# breaks the page.
+/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
+
+# Next names every built script, stylesheet and font after its contents,
+# so a file under /_next/static never changes and can be kept for a year.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The video and pictures keep their names when they change, so a day.
+/media/*
+  Cache-Control: public, max-age=86400
+
+/kennel.svg
+  Cache-Control: public, max-age=86400
+
+/hero.png
+  Cache-Control: public, max-age=86400
+
+# Cloudflare Pages: the preview images are built without a file extension
+# (app/opengraph-image.tsx, app/twitter-image.tsx), so say what they are,
+# or link previews in chat apps and social sites may not show them.
 /opengraph-image
   Content-Type: image/png
   Cache-Control: public, max-age=86400
 
+/twitter-image
+  Content-Type: image/png
+  Cache-Control: public, max-age=86400
+
+# The icons and the manifest change only with the logo, so a day.
+/favicon.ico
+  Cache-Control: public, max-age=86400
+
+/icon.svg
+  Cache-Control: public, max-age=86400
+
+/apple-icon.png
+  Cache-Control: public, max-age=86400
+
+/icon-*
+  Cache-Control: public, max-age=86400
+
+/manifest.webmanifest
+  Cache-Control: public, max-age=86400
+
+# Next's own files: the RSC payloads the page fetches while you browse and
+# the built 404. They answer 200 as text, so keep them out of the index.
+/index.txt
+  X-Robots-Tag: noindex
+
+/__next*
+  X-Robots-Tag: noindex
+
+/_not-found*
+  X-Robots-Tag: noindex
+
 /llms.txt
   Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+/robots.txt
+  Content-Type: text/plain; charset=utf-8
+
+/sitemap.xml
+  Content-Type: application/xml; charset=utf-8
 
 # Piped into a shell, so they are text, and a fix reaches people within minutes.
 /install.sh

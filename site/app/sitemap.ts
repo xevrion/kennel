@@ -7,7 +7,10 @@ import { SITE_URL } from "@/lib/site";
 // ignore it.
 function changed(...paths: string[]) {
   try {
-    const iso = execSync(`git log -1 --format=%cI -- ${paths.join(" ")}`, { encoding: "utf8" }).trim();
+    const iso = execSync(`git log -1 --format=%cI -- ${paths.join(" ")}`, {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
     if (iso) return new Date(iso);
   } catch {}
   return new Date();
@@ -17,5 +20,5 @@ function changed(...paths: string[]) {
 export const dynamic = "force-static";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return [{ url: `${SITE_URL}/`, lastModified: changed("app", "components", "lib") }];
+  return [{ url: SITE_URL, lastModified: changed("app", "components", "lib") }];
 }

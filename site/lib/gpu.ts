@@ -155,6 +155,24 @@ export class Pacer {
 }
 
 /**
+ * A WebGL2 context for a field, or null where the browser would draw it in
+ * software (no GPU, or one it won't use): there a single frame of these
+ * shaders takes seconds and holds up the whole page, so the field is left
+ * out and the page shows its plain background, which is what the field's
+ * unlit pixels are anyway.
+ */
+export function fieldContext(canvas: HTMLCanvasElement, options: WebGLContextAttributes = {}) {
+  return canvas.getContext("webgl2", {
+    alpha: false,
+    antialias: false,
+    depth: false,
+    stencil: false,
+    failIfMajorPerformanceCaveat: true,
+    ...options,
+  });
+}
+
+/**
  * Compiles and links a program, where the browser can in the background
  * (KHR_parallel_shader_compile), without holding up the page while it does:
  * it checks back every 16 ms until the program is done, and only then asks

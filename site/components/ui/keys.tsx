@@ -27,3 +27,17 @@ export function Keys({ keys, tone }: { keys: string; tone?: "pane" | "porch" }) 
     </span>
   );
 }
+
+// A key as the app shows it inside a drawing of the app: one combo in one
+// soft-cornered chip (style.rs R_KEYCAP), 18 px tall, in the app's colours.
+export function AppKeys({ keys }: { keys: string }) {
+  return (
+    <kbd
+      aria-label={keys}
+      data-keys={keys}
+      className="inline-flex h-[18px] flex-none items-center rounded-[4px] bg-app-fg/[0.07] px-1.5 font-app text-[11.5px] leading-none font-medium text-app-muted shadow-[inset_0_0_0_1px_var(--app-edge)]"
+    >
+      {keys}
+    </kbd>
+  );
+}

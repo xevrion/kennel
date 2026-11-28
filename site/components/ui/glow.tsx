@@ -3,16 +3,17 @@
 import { useEffect, useRef } from "react";
 import { useActiveSection } from "@/lib/active-section";
 import { GLOWS } from "@/lib/glows";
-import { Budget, fieldScale, linkProgram, lowPower, Pacer, palette, paletteTexture, TINT_GLSL, whenIdle } from "@/lib/gpu";
+import { Budget, fieldContext, fieldScale, linkProgram, lowPower, Pacer, palette, paletteTexture, TINT_GLSL, whenIdle } from "@/lib/gpu";
 
 // A section's own light: the hero's silk field, in the colours of the seed
 // lib/glows.ts gives the section. Every <Glow> on the page shares one WebGL
 // context: each frame it draws the ones on screen, one after another, and
 // copies each into its own canvas, so ten of them cost one context and only
 // what you can see is drawn. Most are still frames, drawn once; only the
-// section being read moves. In the dark it is light on black; in the light
-// it is ink on white; unlit pixels are exactly the page. Reduced motion
-// holds a still frame. Each is drawn at a fraction of its CSS pixels, fewer
+// section being read moves. It is always drawn as light on black, unlit
+// pixels exactly the page; in the light theme CSS turns it into a soft shade
+// on paper (.field-shade in globals.css), so flipping the theme redraws
+// nothing. Reduced motion holds a still frame. Each is drawn at a fraction of its CSS pixels, fewer
 // on a phone, and fewer again if frames run slow (lib/gpu.ts).
 
 const VERTEX = `#version 300 es
@@ -26,7 +27,6 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 uniform vec2 uResolution;
 uniform float uTime;
-uniform float uLight;
 uniform vec2 uFit;
 uniform float uP[32];
 uniform sampler2D uPal;
@@ -99,9 +99,7 @@ void main() {
   vec2 p = gl_FragCoord.xy + 5.588238 * mod(frame, 64.0);
   float n = fract(52.9829189 * fract(0.06711056 * p.x + 0.00583715 * p.y));
   c = max(c + (n - 0.5) / 255.0 * step(1.0 / 255.0, max(c.r, max(c.g, c.b))), 0.0);
-  float strength = max(c.r, max(c.g, c.b));
-  vec3 paper = vec3(1.0) * (1.0 - strength) + c * 0.96;
-  fragColor = vec4(mix(c, paper, uLight), 1.0);
+  fragColor = vec4(c, 1.0);
 }`;
 
 // Soft fields, so each is drawn at a fraction of its CSS pixels and scaled
@@ -121,7 +119,7 @@ type Field = {
   palette: Float32Array;
   /** How wide a slice of the field to show across, or 0 for as it falls. */
   span: number;
-  /** Drawn once (and again on a resize or a theme change), never animated. */
+  /** Drawn once (and again on a resize), never animated. */
   still: boolean;
   on: boolean;
   /** Moving only once this much of it is on screen (0: once any is). */
@@ -136,7 +134,7 @@ const fields = new Set<Field>();
 let gl: WebGL2RenderingContext | null = null;
 let glCanvas: HTMLCanvasElement | null = null;
 let program: WebGLProgram | null = null;
-let loc: Record<"res" | "time" | "light" | "fit" | "p", WebGLUniformLocation | null> | null = null;
+let loc: Record<"res" | "time" | "fit" | "p", WebGLUniformLocation | null> | null = null;
 let raf = 0;
 let wait = 0;
 let probe = 0;
@@ -145,7 +143,6 @@ let last = 0;
 const pacer = new Pacer(1000 / 24);
 let budget: Budget | null = null;
 let time = STILL;
-let light = -1;
 let reduce: MediaQueryList | null = null;
 // Making the context and its program waits for an idle moment, and the
 // program links in the background where the browser can, so a glow coming
@@ -155,7 +152,7 @@ let starting: (() => void) | null = null;
 function setup() {
   starting = null;
   glCanvas = document.createElement("canvas");
-  const ctx = glCanvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true });
+  const ctx = fieldContext(glCanvas, { preserveDrawingBuffer: true });
   if (!ctx) return;
   gl = ctx;
   starting = linkProgram(ctx, VERTEX, FRAGMENT, (p) => {
@@ -173,7 +170,6 @@ function setup() {
     loc = {
       res: ctx.getUniformLocation(p, "uResolution"),
       time: ctx.getUniformLocation(p, "uTime"),
-      light: ctx.getUniformLocation(p, "uLight"),
       fit: ctx.getUniformLocation(p, "uFit"),
       p: ctx.getUniformLocation(p, "uP"),
     };
@@ -237,7 +233,6 @@ function draw(f: Field) {
   gl.viewport(0, 0, w, h);
   gl.uniform2f(loc.res, w, h);
   gl.uniform1f(loc.time, time);
-  gl.uniform1f(loc.light, light);
   // A long thin glow (a seam) shows `span` of the field across its width,
   // stretched, instead of a small piece in its middle.
   gl.uniform2f(loc.fit, f.span ? f.span / (w / h) : 1, 1);
@@ -256,11 +251,6 @@ function moves(f: Field) {
 
 function tick(now: number) {
   raf = 0;
-  const nowLight = document.documentElement.classList.contains("dark") ? 0 : 1;
-  if (nowLight !== light) {
-    light = nowLight;
-    for (const f of fields) f.dirty = true;
-  }
   const any = [...fields].some(moves);
   const due = any && pacer.due(now, budget?.slower ? 2 : 1);
   if (due) {
@@ -396,5 +386,5 @@ export function Glow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed, span, liveAt]);
 
-  return <canvas ref={ref} aria-hidden className={`pointer-events-none block size-full ${className}`} />;
+  return <canvas ref={ref} aria-hidden className={`field-shade pointer-events-none block size-full ${className}`} />;
 }

@@ -291,7 +291,7 @@ export function Lights({ head }: { head: React.ReactNode }) {
             }}
             viewBox="-200 -266 482 516"
             label={`kennel at night: a house with ${TABS.length} windows, one per tab, ${count} lit. Click a window to wake or sleep that tab.`}
-            className="h-auto w-full max-w-[500px] select-none [--win-dark:color-mix(in_oklab,var(--foreground)_78%,var(--background))] [--win-ink:#0a0a0a] [--win-edge:color-mix(in_oklab,var(--foreground)_40%,var(--background))] [--win-lit:#fafafa] dark:[--win-dark:var(--background)] dark:[--win-edge:#fafafa]"
+            className="h-auto w-full max-w-[500px] select-none [--win-dark:color-mix(in_oklab,var(--foreground)_30%,var(--background))] [--win-ink:#0a0a0a] [--win-edge:color-mix(in_oklab,var(--foreground)_40%,var(--background))] [--win-lit:#fafafa] dark:[--win-dark:var(--background)] dark:[--win-edge:#fafafa]"
           >
             <defs>
               <filter id="lights-glow" x="-60%" y="-60%" width="220%" height="220%">
@@ -448,6 +448,17 @@ export function Lights({ head }: { head: React.ReactNode }) {
                     onClick={() => press(i)}
                     onKeyDown={(e) => onKey(e, i)}
                   >
+                    {/* The window's cell, gaps and all: an invisible hit area,
+                        so a finger on a phone, where the house is drawn
+                        small, doesn't have to land on the glass. */}
+                    <rect
+                      x={(-WIN.gx / 2) * S}
+                      y={(-WIN.gz / 2) * S}
+                      width={(WIN.w + WIN.gx) * S}
+                      height={(WIN.h + WIN.gz) * S}
+                      fill="transparent"
+                      stroke="none"
+                    />
                     {/* The sill. */}
                     <path d={`M -2 ${h + 2.5} H ${w + 2}`} stroke={LINE} strokeLinecap="round" />
                     <rect

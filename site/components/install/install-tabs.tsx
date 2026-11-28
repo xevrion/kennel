@@ -122,7 +122,7 @@ export function InstallTabs() {
               )}
               {/* One box for both marks, so the names after them line up. */}
               <span className="relative flex w-2.5 flex-none justify-center">
-                {s.ready ? <LitMark lit={on} size={8} /> : <StatusMark status="asleep" label={false} />}
+                {s.ready ? <LitMark lit={on} size={8} /> : <StatusMark status="asleep" label={false} tone="page" />}
               </span>
               <span className="relative t-label">
                 {s.id}
@@ -168,7 +168,7 @@ function Command({ system }: { system: System }) {
         <Dashes className="absolute inset-x-0 top-0" />
         {/* The command breaks anywhere on a narrow phone rather than push
             the page sideways; a long URL has no other place to break. */}
-        <code className="min-w-0 flex-1 font-term text-[13px] leading-[1.6] text-chalk [overflow-wrap:anywhere] sm:text-[15.5px] sm:[overflow-wrap:normal]">
+        <code className="min-w-0 flex-1 font-term text-[13px] leading-[1.6] text-chalk [overflow-wrap:anywhere] max-[399px]:text-[12px] sm:text-[15.5px] sm:[overflow-wrap:normal]">
           <span aria-hidden className="mr-3 text-smoke select-none">
             {prompt}
           </span>
@@ -178,7 +178,7 @@ function Command({ system }: { system: System }) {
           type="button"
           onClick={copy}
           aria-label={copied ? "copied" : "copy the install command"}
-          className={`press flex h-9 flex-none items-center gap-2 rounded-full pr-3.5 pl-3 text-[13px] font-medium transition-colors duration-200 pointer-coarse:h-11 ${
+          className={`press flex h-9 flex-none items-center gap-2 rounded-full pr-3.5 pl-3 text-[13px] font-medium transition-colors duration-200 pointer-coarse:h-11 pointer-coarse:min-w-11 ${
             copied ? "bg-primary text-primary-foreground" : "bg-foreground/[0.07] text-chalk hover:bg-foreground/[0.12]"
           }`}
         >

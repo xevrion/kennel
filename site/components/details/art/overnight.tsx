@@ -4,23 +4,24 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { onFront, onTop, poly } from "@/components/ui/iso";
 import { usePrefersReducedMotion, useVisible } from "@/lib/use-visible";
+import { APP } from "./queue";
 
-// Keeps going overnight: a tab at night, as a slab of kennel's own dark
-// theme under the moon, its limit reached until 02:00. A clock stands on
-// it; when it turns 02:00, "continue" types itself and the tab goes back
-// to work. It plays while on screen; with reduced motion it rests at the
-// end, working.
+// Keeps going overnight: a tab at night, as a slab in kennel's own colours
+// (APP: the kennel theme on a dark page, kennel light on a light one) under
+// the moon, its limit reached until 02:00. A clock stands on it; when it
+// turns 02:00, "continue" types itself and the tab goes back to work. It
+// plays while on screen; with reduced motion it rests at the end, working.
 
 const K = {
-  bg: "#141415",
-  side: "#0e0e0f",
-  fg: "#edece7",
-  muted: "#a4a39d",
-  accent: "#ffa21a",
-  ok: "#7ed9a0",
-  edge: "rgb(255 255 255 / 0.14)",
-  key: "#262628",
+  bg: "var(--k-bg)",
+  side: "var(--k-side)",
+  fg: "var(--k-fg)",
+  muted: "var(--k-muted)",
+  accent: "var(--k-accent)",
+  edge: "var(--k-edge)",
+  key: "var(--k-key)",
 };
+const KEY_VARS = "[--k-key:#dde0e6] dark:[--k-key:#262628]";
 
 const W = 13.6;
 const D = 8.0;
@@ -75,7 +76,7 @@ export function OvernightArt() {
     <svg
       ref={ref}
       viewBox="-110 -66 296 236"
-      className="h-full w-auto max-w-full overflow-visible"
+      className={`h-full w-auto max-w-full overflow-visible ${APP} ${KEY_VARS}`}
       fill="none"
       strokeWidth={1}
       strokeLinejoin="round"
@@ -95,8 +96,8 @@ export function OvernightArt() {
         <circle key={`${cx}`} cx={cx} cy={cy} r={r} fill={K.muted} opacity={0.8} />
       ))}
 
-      {/* The tab: a slab in kennel's own dark. */}
-      <polygon points={poly([W, 0, H], [W, D, H], [W, D, 0], [W, 0, 0])} fill={K.side} stroke={K.edge} />
+      {/* The tab: a slab in kennel's own colours. */}
+      <polygon points={poly([W, 0, H], [W, D, H], [W, D, 0], [W, 0, 0])} fill={"var(--k-deep)"} stroke={K.edge} />
       <polygon points={poly([0, D, H], [W, D, H], [W, D, 0], [0, D, 0])} fill={K.side} stroke={K.edge} />
       <polygon points={poly([0, 0, H], [W, 0, H], [W, D, H], [0, D, H])} fill={K.bg} stroke={K.edge} />
       <polyline points={poly([0.3, 1.6, H], [W - 0.3, 1.6, H])} stroke={K.edge} />
