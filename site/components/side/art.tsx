@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { Gauge, GitCompare, Plus, Search, X } from "lucide-react";
 import { LimitLine } from "@/components/hero/parts";
 import { Icon, ICON_SM, UnseenPip } from "@/components/ui/app-icons";
@@ -14,6 +14,10 @@ import "./side.css";
 // drawn at a fixed design size and scaled down to fit a phone. Each plays
 // one short moment when it takes its turn (side.css); the names, figures
 // and sessions in them are examples.
+
+// Whether the band is on screen: text spinners tick only then (the CSS
+// ones pause with the band's data-live box).
+export const LiveArt = createContext(false);
 
 const W = 560;
 const H = 340;
@@ -70,7 +74,8 @@ function Trail({ folder, name, status, small = false }: { folder?: string; name:
 
 type Out = [kind: "you" | "agent" | "tool" | "out" | "spin", text: string];
 
-function Lines({ lines, live = true, dim = false }: { lines: Out[]; live?: boolean; dim?: boolean }) {
+function Lines({ lines, dim = false }: { lines: Out[]; dim?: boolean }) {
+  const live = useContext(LiveArt);
   return (
     <div className={`min-h-0 flex-1 overflow-hidden px-3 font-term text-[11.5px] leading-[1.65] ${dim ? "opacity-60" : ""}`}>
       {lines.map(([k, t], i) => {

@@ -6,7 +6,7 @@ import { Band, BandHead } from "@/components/ui/band";
 import { Dashes } from "@/components/ui/frame";
 import { Keys } from "@/components/ui/keys";
 import { usePrefersReducedMotion, useVisible } from "@/lib/use-visible";
-import { AccountsArt, MiniArt, PeekArt, RaceArt, RowsArt, Scaled, SplitArt, WorkspacesArt } from "./art";
+import { AccountsArt, LiveArt, MiniArt, PeekArt, RaceArt, RowsArt, Scaled, SplitArt, WorkspacesArt } from "./art";
 
 // Many agents, one window: the ways kennel keeps several agents in view
 // at once, each drawn as the app draws it (./art). Built the way "The small
@@ -148,7 +148,9 @@ export function SideBand() {
               >
                 <div aria-hidden className="flex min-w-0 justify-center">
                   <Scaled>
-                    <item.Art />
+                    <LiveArt.Provider value={on && !reduce}>
+                      <item.Art />
+                    </LiveArt.Provider>
                   </Scaled>
                 </div>
                 <div className="mt-5 flex min-h-[5lh] flex-col gap-2">
