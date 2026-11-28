@@ -196,9 +196,9 @@ nix profile install github:xevrion/kennel#kennel   # NixOS, to keep it
 ```
 
 ```powershell
-winget install xevrion.kennel            # Windows
-scoop bucket add kennel https://github.com/xevrion/scoop-bucket
-scoop install kennel/kennel              # Windows, with Scoop
+winget install --id xevrion.kennel -s winget   # Windows
+scoop bucket add xevrion https://github.com/xevrion/scoop-bucket
+scoop install xevrion/kennel              # Windows, with Scoop
 ```
 
 They install the same build as the release files below, checked against its SHA-256. The

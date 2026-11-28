@@ -35,5 +35,6 @@ once the release's files are on GitHub. With
 `wingetcreate submit manifests/x/xevrion/kennel/X.Y.Z`, or the folder can be
 copied into a fork of winget-pkgs by hand. Their checks download the zip and
 compare its SHA-256, so the PR goes in only after the release is published.
-Until that PR is merged, `winget install xevrion.kennel` finds nothing, so
-neither the README nor the site names it.
+Until that PR is merged, `winget install --id xevrion.kennel -s winget`, the
+command the README and the site print, finds nothing; the install-test
+workflow's live mode reports it as not yet published.

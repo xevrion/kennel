@@ -5,8 +5,8 @@
 `bucket/kennel.json`. Once that repository exists, installing is
 
 ```powershell
-scoop bucket add kennel https://github.com/xevrion/scoop-bucket
-scoop install kennel/kennel
+scoop bucket add xevrion https://github.com/xevrion/scoop-bucket
+scoop install xevrion/kennel
 ```
 
 Scoop unpacks the Windows zip as it is, so `kennel-desktop.exe` keeps

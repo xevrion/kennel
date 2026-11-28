@@ -10,7 +10,7 @@ Every change you can see or feel in kennel, newest first. The format follows
 
 - More ways to install kennel, each tried in CI against the published release:
   Homebrew on macOS (`brew install --cask xevrion/tap/kennel`) and on Linux
-  (`brew install xevrion/tap/kennel`), winget (`winget install xevrion.kennel`), Scoop
+  (`brew install xevrion/tap/kennel`), winget (`winget install --id xevrion.kennel -s winget`), Scoop
   (from the `xevrion/scoop-bucket` bucket), Nix on NixOS (`nix run github:xevrion/kennel`),
   and an AppImage for any Linux distro (`kennel-<version>-linux-x86_64.AppImage`): make it
   executable and run it, nothing to install. They all carry the same build as the release
