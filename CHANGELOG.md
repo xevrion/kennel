@@ -6,11 +6,7 @@ Every change you can see or feel in kennel, newest first. The format follows
 
 ## Unreleased
 
-### Changed
-
-- kennel has a new seated hound icon for the app, tray and website. On macOS it follows Apple's icon grid, so it sits the same size as the other icons in the Dock.
-
-## 0.1.0 - 2026-10-23
+## 0.1.0 - 2026-11-28
 
 The first release: a desktop app that keeps every coding agent you run in one window, as a
 sidebar of named tabs, each running the real `claude`, `codex`, your shell or another agent
@@ -416,6 +412,8 @@ on that system.
 
 ### The window and its look
 
+- A seated hound icon for the app, tray, menu bar and website. On macOS it follows Apple's
+  icon grid, so it sits the same size as the other icons in the Dock.
 - Native: Rust and GPUI, drawn on the GPU, with no browser engine inside. The interface is set
   in the system's own font (SF Pro on a Mac, Segoe UI on Windows, the desktop's sans on Linux),
   at a size that reads at arm's length on a laptop, in two text tones.
