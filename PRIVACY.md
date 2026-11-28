@@ -243,6 +243,10 @@ belong to Claude and Codex.
   that isn't there, so adding a codex account makes that folder (`~/.codex-NAME`), empty,
   only when it is missing. kennel writes nothing inside it, and never removes it. For
   claude kennel makes nothing; claude makes its folder on its first run.
+- **Whether codex's shared server runs for an account**: for a new codex tab whose own
+  processes hold no rollout, kennel asks whether `app-server-daemon/daemon.pid` or
+  `app-server-daemon/app-server.pid` is in the account's codex folder, to know it should
+  find the tab's session by its folder and start time. It opens neither file.
 - **The claude or codex version each transcript names**, read with its edits and token
   counts, to tell a format kennel was checked on from a newer one. The range it was checked on
   is built into kennel; it looks nothing up, and the version is kept in memory only.

@@ -44,6 +44,9 @@ Every change you can see or feel in kennel, newest first. The format follows
   `archived_sessions/` folder too, and mark those sessions "Archived". Opening one says to
   run `codex unarchive` first, since codex won't resume an archived session, instead of
   starting a tab that only quits.
+- A new codex tab finds its session again under codex 0.157 and later, whose shared
+  background server writes every rollout: kennel goes by the tab's folder and start time
+  there, and two codex tabs started together in one folder never take each other's session.
 
 ## 0.1.0 - 2026-11-28
 

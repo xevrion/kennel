@@ -14,6 +14,7 @@ use crate::agents::{self, Agent};
 use crate::paths::expand_home;
 use crate::platform;
 use crate::provider::Provider;
+use crate::sessions::CODEX_SESSIONS;
 use crate::state::TabSpec;
 use crate::text;
 
@@ -765,7 +766,7 @@ pub fn discover_codex(
     // terminal is recent by mtime too, so the start time in its first line is
     // what proves it began after this tab did.
     let started = iso_utc(cutoff);
-    let found: Vec<Meta> = day_dirs(&roots.codex.join("sessions"), utc_date(first))
+    let found: Vec<Meta> = day_dirs(&roots.codex.join(CODEX_SESSIONS), utc_date(first))
         .iter()
         .filter_map(|dir| fs::read_dir(dir).ok())
         .flat_map(|entries| entries.flatten().map(|entry| entry.path()))
@@ -798,7 +799,7 @@ pub fn codex_held(
     current: Option<&str>,
     taken: &[String],
 ) -> Option<String> {
-    let sessions = roots.codex.join("sessions");
+    let sessions = roots.codex.join(CODEX_SESSIONS);
     let real = platform::canonical(&sessions);
     let mut ids: Vec<String> = open
         .iter()
@@ -819,6 +820,33 @@ pub fn codex_held(
         _ => None,
     }
 }
+
+// Whether a codex tab's own open files (`open`) can't name its rollout,
+// since codex's shared server writes it. From 0.157 codex starts one
+// server per account (`codex app-server --managed-daemon`, one per
+// CODEX_HOME, with its pid in CODEX_HOME/app-server-daemon), and every
+// codex that account runs, in any tab or terminal, is a client of it: the
+// server writes all their rollouts. It starts a session of its own, so it
+// is in no tab's tree (platform::tree), and a tab's tree holds no rollout.
+// The tab then goes by time (discover_codex), as on Windows. A tree that
+// holds a rollout is a codex that writes its own: `--no-daemon`, an older
+// codex, or one that couldn't reach the server.
+pub fn codex_served(roots: &Roots, open: &[PathBuf]) -> bool {
+    let sessions = roots.codex.join(CODEX_SESSIONS);
+    let real = platform::canonical(&sessions);
+    let holds = open
+        .iter()
+        .any(|path| is_rollout(path) && (path.starts_with(&real) || path.starts_with(&sessions)));
+    let server = roots.codex.join("app-server-daemon");
+    !holds
+        && CODEX_SERVER_PIDS
+            .iter()
+            .any(|name| server.join(name).is_file())
+}
+
+// The pid files codex's shared server writes: daemon.pid, and
+// app-server.pid when codex was installed by its standalone installer.
+const CODEX_SERVER_PIDS: [&str; 2] = ["daemon.pid", "app-server.pid"];
 
 fn launch(program: &str, args: &[&str], cwd: &Path) -> Launch {
     let env = [
@@ -2121,6 +2149,38 @@ mod tests {
         // A rollout under another account is another codex's.
         let other = Roots::home(work.path());
         assert_eq!(codex_held(&other, &[second], None, &[]), None);
+    }
+
+    // codex's shared server (0.157 and later) writes every rollout of its
+    // account, so a tab's tree that holds none says nothing about which is
+    // the tab's: then, and only then, the tab goes by time.
+    #[test]
+    fn a_tree_that_holds_no_rollout_under_codexs_shared_server_is_served() {
+        let home = tempfile::tempdir().unwrap();
+        let roots = Roots::home(home.path());
+        let codex = home.path().join(".codex");
+        let rollout = codex.join("sessions/2026/11/01/rollout-2026-11-01T10-00-00-c.jsonl");
+        fs::create_dir_all(rollout.parent().unwrap()).unwrap();
+        fs::write(&rollout, "").unwrap();
+        let terminal = [PathBuf::from("/dev/null")];
+        let own = [PathBuf::from("/dev/null"), rollout.clone()];
+        assert!(!codex_served(&roots, &terminal));
+        for pid in ["daemon.pid", "app-server.pid"] {
+            let server = codex.join("app-server-daemon");
+            fs::create_dir_all(&server).unwrap();
+            fs::write(server.join(pid), "{}").unwrap();
+            assert!(codex_served(&roots, &terminal), "{pid}");
+            // A codex that writes its own (--no-daemon, an older one).
+            assert!(!codex_served(&roots, &own), "{pid}");
+            fs::remove_file(server.join(pid)).unwrap();
+        }
+        // Another account's server is not this one's.
+        let work = Roots {
+            codex: home.path().join(".codex-work"),
+            ..roots.clone()
+        };
+        fs::write(codex.join("app-server-daemon/daemon.pid"), "{}").unwrap();
+        assert!(!codex_served(&work, &terminal));
     }
 
     // A rollout whose session_meta says another program or codex itself
