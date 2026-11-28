@@ -303,6 +303,14 @@ checked 2026-10-20)
       are free; tick this once it has.
 - [ ] Submit `kennel-bin` and `kennel-git` to the AUR on release day, once the tarball
       `kennel-bin` points at exists.
+- [ ] An AppImage and a Nix flake, both from the release's own `.tar.xz`: written
+      (`desktop/packaging/appimage/build.sh`, built by release.yml's Linux job from 0.1.1;
+      `flake.nix` with `desktop/packaging/nix/`). Neither has run yet: the
+      `linux-packages` workflow builds both, starts them on a virtual screen and
+      screenshots them. Then run it by hand for 0.1.0, upload its AppImage and add it to
+      that release's `SHA256SUMS`, and only then merge the README, changelog and site
+      lines that name them. Tick once someone has started each on a real screen
+      (the AppImage on two distros, the flake on NixOS).
 - [ ] `getkennel.dev/latest.json`: the newest version, its notes, each target's
       download URL and SHA-256. The install scripts and the update check read it.
 - [ ] One-line install from the site's own address, each checking the SHA-256 and

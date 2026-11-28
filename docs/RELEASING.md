@@ -49,6 +49,21 @@ versions are plain `X.Y.Z`: rpm and pacman have no room for a `-beta`.
 
    Upload exactly the files from that run: the AUR checksum is for that
    tarball, and a second build produces a different binary.
+
+   The AppImage is made from that same tarball, on Linux x86_64:
+
+   ```sh
+   desktop/packaging/appimage/build.sh dist/kennel-desktop-X.Y.Z-linux-x86_64.tar.xz
+   (cd dist && sha256sum -- *.tar.xz *.deb *.rpm *.AppImage > SHA256SUMS)
+   ```
+
+   and goes up with the others, `dist/kennel-X.Y.Z-linux-x86_64.AppImage`.
+   The script fetches appimagetool and the AppImage runtime at the versions
+   and checksums written at its top, and checks the AppImage's `--version`.
+   A release made by `release.yml` builds it in the Linux job and lists it
+   in `SHA256SUMS` itself. For a release made before the AppImage existed,
+   run the `linux-packages` workflow by hand with its version: the AppImage
+   is in the run's artifacts.
 5. **Update the AUR.** On an Arch machine or container, for `kennel-bin`
    every release, and for `kennel-git` only when its PKGBUILD changes:
 
@@ -63,6 +78,19 @@ versions are plain `X.Y.Z`: rpm and pacman have no room for a `-beta`.
 
    Off Arch, `desktop/packaging/aur/srcinfo.sh` writes a `.SRCINFO` from a
    PKGBUILD the same way.
+6. **Point the Nix package at it**, once the release is published (the flake
+   on `main` downloads the tarball from the release page, so before that
+   `nix run github:xevrion/kennel` would fail):
+
+   ```sh
+   gh release download vX.Y.Z -p SHA256SUMS -D /tmp/kennel-X.Y.Z
+   desktop/packaging/nix/update.sh /tmp/kennel-X.Y.Z/SHA256SUMS
+   git commit -m "The Nix package installs X.Y.Z" desktop/packaging/nix/release.json
+   ```
+
+   The `linux-packages` workflow builds and starts it on the push. Now and
+   then, `nix flake update` moves `flake.lock` to a newer nixpkgs; that
+   workflow checks it the same way.
 
 Windows and macOS release files, the one-line installers and `latest.json`
 are still to come (TODO.md, "Ready to install"); this page grows with them.
