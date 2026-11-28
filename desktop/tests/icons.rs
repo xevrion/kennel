@@ -5,9 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 // Every size scripts/icons.sh renders and the packages install.
-const SIZES: [u32; 8] = [16, 24, 32, 48, 64, 128, 256, 512];
-// The sizes drawn again on their own pixel grid.
-const HAND_TUNED: [u32; 4] = [16, 24, 32, 48];
+const SIZES: [u32; 9] = [16, 24, 32, 48, 64, 128, 256, 512, 1024];
+// The sizes with their own compact drawing.
+const SMALL: [u32; 4] = [16, 24, 32, 48];
 
 fn assets() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("assets")
@@ -42,6 +42,17 @@ fn every_png_size_is_there_at_its_size() {
     }
 }
 
+// The macOS icon's sizes, from kennel-mac.svg, that macos/build.sh packs.
+#[test]
+fn every_mac_size_is_there_at_its_size() {
+    for size in [16, 32, 64, 128, 256, 512, 1024] {
+        let name = format!("kennel-{size}.png");
+        let bytes = fs::read(assets().join("icons-mac").join(&name))
+            .unwrap_or_else(|e| panic!("icons-mac/{name}: {e}"));
+        assert_eq!(png_size(&bytes), (size, size), "icons-mac/{name}");
+    }
+}
+
 #[test]
 fn no_png_is_left_over_from_a_size_we_no_longer_make() {
     for entry in fs::read_dir(assets().join("icons-png")).unwrap() {
@@ -69,8 +80,8 @@ fn the_master_has_no_size_of_its_own() {
 }
 
 #[test]
-fn each_hand_tuned_drawing_is_on_its_own_grid() {
-    for size in HAND_TUNED {
+fn each_compact_drawing_is_on_its_own_grid() {
+    for size in SMALL {
         let svg = read(&format!("kennel-{size}.svg"));
         let tag = svg_tag(&svg);
         assert!(

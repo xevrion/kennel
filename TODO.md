@@ -220,6 +220,17 @@ The supporting features below stand on the same engine.
 
 The repo goes public when every box here is ticked.
 
+**Search engines** (getkennel.dev is verified in Google Search Console as a
+Domain property, TXT record, and in Bing Webmaster Tools, CNAME
+`a5771adcc0eef5d596e8d8fc5b475b15` to verify.bing.com, both 2026-11-28; keep
+both DNS records). Right after the new site is deployed:
+- [ ] Submit `https://getkennel.dev/sitemap.xml` in both consoles.
+- [ ] Google: URL inspection › request indexing for `/`.
+- [ ] IndexNow: the key file `site/public/ba574e39b7f36e4e71912de6d4b5b120.txt`
+      ships with the site; ping
+      `https://api.indexnow.org/indexnow?url=https://getkennel.dev/&key=ba574e39b7f36e4e71912de6d4b5b120`
+      (Bing, Yandex and the rest share it).
+
 **Works on every system, tested by a person**
 - [ ] Windows: the basics run on a real PC (tested by the owner, after a first round
       on 2026-10-19 that found alt+g clashing with another app, everything lowercase and
@@ -2603,6 +2614,22 @@ before it is built.
 - Scheduled prompts: Start an agent with a prompt at a set time.
 - Agents that drive other tabs: A lead agent starts workers in other tabs and
   waits for them.
+- AI tab names and folders (asked 2026-11-28): with an API key you add,
+  kennel names a new tab from its first prompt instead of you typing it. It
+  then compares that topic with the tabs already running: a match goes into
+  that tab's folder, and anything else gets a new folder. A preference picks
+  how the sidebar sorts, by topic or by folder as today. Open questions:
+  - "Nothing leaves the machine": this would be kennel's first network
+    connection that isn't the update check. So it is off until you add a
+    key, says what it sends (the first prompt, or only the tab titles) and
+    where, goes in PRIVACY.md, and may be better as a plugin (a separate
+    program).
+  - A key typed into kennel has to be stored safely, in the system keychain,
+    never in desktop.json.
+  - Could a local model or the agent's own CLI do the naming instead, so
+    nothing leaves the machine?
+  - A tab you named by hand, or a folder you made yourself, is never
+    renamed or moved.
 - Phone companion: Check and answer agents from your phone.
 - Tabs on another machine: A folder whose tabs run on a server and resume by
   session id.

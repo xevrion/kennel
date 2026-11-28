@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Renders the app icon's PNGs (desktop/assets/icons-png/kennel-<size>.png)
-# from its SVGs. 16, 24, 32 and 48 px come from their own pixel-grid drawings,
+# from its SVGs. 16, 24, 32 and 48 px use compact drawings,
 # every larger size from kennel.svg. Then packs them into the Windows icon,
 # desktop/assets/kennel.ico, which desktop/build.rs embeds in the .exe, and
 # renders the macOS and Windows tray icons in desktop/assets/tray (the Linux
@@ -12,13 +12,22 @@ assets=$(cd "$(dirname "$0")/../desktop/assets" && pwd)
 out=$assets/icons-png
 mkdir -p "$out"
 
-for size in 16 24 32 48 64 128 256 512; do
+for size in 16 24 32 48 64 128 256 512 1024; do
     src=$assets/kennel.svg
     if [ -f "$assets/kennel-$size.svg" ]; then
         src=$assets/kennel-$size.svg
     fi
     rsvg-convert -w "$size" -h "$size" "$src" -o "$out/kennel-$size.png"
     echo "kennel-$size.png from $(basename "$src")"
+done
+
+# The macOS app icon: the same tile on Apple's icon grid, with the Dock's
+# shadow, at the sizes macos/build.sh packs into kennel.icns.
+mac=$assets/icons-mac
+mkdir -p "$mac"
+for size in 16 32 64 128 256 512 1024; do
+    rsvg-convert -w "$size" -h "$size" "$assets/kennel-mac.svg" -o "$mac/kennel-$size.png"
+    echo "icons-mac/kennel-$size.png from kennel-mac.svg"
 done
 
 # The sizes Windows draws: 16 to 64 px as uncompressed bitmaps, which every
@@ -39,8 +48,9 @@ done
 
 # The Windows notification area icon: the app icon at the sizes 100%, 150%
 # and 200% scaling show, and the same with win-badge.svg's amber dot.
-badge=$(mktemp --suffix=.png)
-trap 'rm -f "$badge"' EXIT
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+badge=$tmp/badge.png
 for size in 16 24 32; do
     cp "$out/kennel-$size.png" "$tray/win-$size.png"
     rsvg-convert -w "$size" -h "$size" "$tray/win-badge.svg" -o "$badge"

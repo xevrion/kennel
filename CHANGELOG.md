@@ -4,6 +4,12 @@ Every change you can see or feel in kennel, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- kennel has a new seated hound icon for the app, tray and website. On macOS it follows Apple's icon grid, so it sits the same size as the other icons in the Dock.
+
 ## 0.1.0 - 2026-10-23
 
 The first release: a desktop app that keeps every coding agent you run in one window, as a

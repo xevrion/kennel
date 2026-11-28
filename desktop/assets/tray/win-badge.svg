@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
   <!-- The amber dot scripts/icons.sh lays over the app icon for the
        Windows notification area while a tab waits on you, at 16, 24 and
-       32 px. Its ring is the plate's darkest color, so the dot stands
-       apart from the plate and from a light taskbar alike. -->
+       32 px. Its dark ring separates the dot from the tile and from
+       a light taskbar. -->
   <circle cx="12" cy="12" r="3.5" fill="#f59e0b" stroke="#16161a" stroke-width="2" paint-order="stroke"/>
 </svg>
