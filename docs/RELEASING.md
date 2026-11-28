@@ -63,6 +63,24 @@ versions are plain `X.Y.Z`: rpm and pacman have no room for a `-beta`.
 
    Off Arch, `desktop/packaging/aur/srcinfo.sh` writes a `.SRCINFO` from a
    PKGBUILD the same way.
+6. **Update the Homebrew tap** (`xevrion/homebrew-tap`: the macOS cask and
+   the Linux formula), once the release carries its `SHA256SUMS` (a draft
+   is enough for `gh`):
+
+   ```sh
+   desktop/packaging/homebrew/update.sh     # or update.sh path/to/SHA256SUMS
+   git commit -am "Homebrew installs X.Y.Z"
+   git clone git@github.com:xevrion/homebrew-tap.git
+   cp -R desktop/packaging/homebrew/Casks desktop/packaging/homebrew/Formula \
+     desktop/packaging/homebrew/README.md homebrew-tap/
+   cd homebrew-tap && git add -A && git commit -m "kennel X.Y.Z" && git push
+   ```
+
+   Push it only once the release is published: the cask and formula
+   download from its public URL. Then check it on a Mac
+   (`brew update && brew upgrade --cask kennel && kennel-desktop --version`,
+   `brew audit --cask --strict --online xevrion/tap/kennel`) and on Linux
+   (`brew upgrade kennel && brew test kennel`).
 
 Windows and macOS release files, the one-line installers and `latest.json`
 are still to come (TODO.md, "Ready to install"); this page grows with them.

@@ -323,6 +323,10 @@ checked 2026-10-20)
       testers get builds early without breaking everyone.
 - [ ] Package managers, in this order: Homebrew (a cask), AUR (PKGBUILDs ready, not
       submitted), winget, Scoop, Nix flake, mise.
+      Homebrew: the tap's cask (macOS) and formula (Linux) are in
+      desktop/packaging/homebrew/, with update.sh; the cask installed and ran on a
+      Mac from a local tap. Still to do: create `xevrion/homebrew-tap`, copy them
+      in, try the formula on Linux, then add `brew install` to the README and site.
 - [ ] Uninstall said plainly for each, including that kennel's own state folder stays
       unless you delete it.
 - [ ] Tag `v0.1.0` and publish the release with every file and notes from CHANGELOG.md.
