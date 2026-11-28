@@ -329,18 +329,19 @@ checked 2026-10-20)
       in PRIVACY.md). Package manager installs update through their manager.
 - [ ] Two channels: stable and preview (`kennel-desktop channel set preview`), so
       testers get builds early without breaking everyone.
-- [ ] Package managers: Homebrew (cask for macOS, formula for Linux), winget, Scoop,
-      Nix flake and the AUR's kennel-bin are written, and `.github/workflows/install-test.yml`
-      installs kennel through each (and every one-line install and release file) from the
-      published 0.1.0 and checks `kennel-desktop --version`: all green on 2026-11-28. The
-      README, the site and the changelog name them. Still to do, by the maintainer:
-      create `xevrion/homebrew-tap` (copy `desktop/packaging/homebrew/Casks`, `Formula`
-      and `README.md`) and `xevrion/scoop-bucket` (copy `scoop/bucket/kennel.json`), open
-      the winget-pkgs pull request for `winget/manifests/x/Xevrion/Kennel/0.1.0`, submit
-      kennel-bin to the AUR, and merge to main (the flake). Until each is live its
-      command in the README and on the site doesn't work yet. Later: mise. Check on a
-      real PC whether Scoop's Start menu entry, which has no AppUserModelID, shows
-      notifications with kennel's icon, and whether SmartScreen shows for either channel.
+- [x] Package managers: Homebrew (cask for macOS, formula for Linux, in the shared
+      `xevrion/homebrew-tap`), Scoop (the shared `xevrion/scoop-bucket`), the Nix flake and
+      an AppImage on the release. `.github/workflows/install-test.yml` installs kennel through
+      each, and every one-line install and release file, from the published release and
+      checks `kennel-desktop --version`; `live: true` runs the exact README commands against
+      the public channels. Green on 2026-11-28. ✅ 2026-11-28
+- [ ] winget: the manifests are submitted (microsoft/winget-pkgs#491908, `Xevrion.Kennel`);
+      the owner signs Microsoft's CLA on it. Once merged, add `winget install --id
+      Xevrion.Kennel -e` back to the README, the site's Windows tab and llms.txt, and run
+      install-test with `live: true`.
+- [ ] AUR: submit kennel-bin once the owner has an AUR account with this machine's key.
+- [ ] Check on a real PC whether Scoop's Start menu entry, which has no AppUserModelID,
+      shows notifications with kennel's icon, and whether SmartScreen shows. Later: mise.
 - [ ] Uninstall said plainly for each, including that kennel's own state folder stays
       unless you delete it.
 - [ ] Tag `v0.1.0` and publish the release with every file and notes from CHANGELOG.md.

@@ -32,7 +32,7 @@ const COMMANDS: Record<System, { command: string; prompt: string; promises: stri
     prompt: "$",
     promises: ["Checked against its SHA-256", "Installs for your user, no sudo"],
     also: [
-      { via: "Homebrew", command: "brew install xevrion/tap/kennel" },
+      { via: "Homebrew", command: "brew install --formula xevrion/tap/kennel" },
       { via: "NixOS", command: "nix run github:xevrion/kennel" },
     ],
   },
@@ -47,7 +47,6 @@ const COMMANDS: Record<System, { command: string; prompt: string; promises: stri
     prompt: ">",
     promises: ["Checked against its SHA-256", "Installs for your user, no admin"],
     also: [
-      { via: "winget", command: "winget install --id Xevrion.Kennel -e" },
       {
         via: "Scoop",
         command: "scoop bucket add xevrion https://github.com/xevrion/scoop-bucket; scoop install xevrion/kennel",

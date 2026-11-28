@@ -190,13 +190,12 @@ needs `claude` and/or `codex` on your `PATH` for agent tabs; shell tabs work wit
 
 ```sh
 brew install --cask xevrion/tap/kennel   # macOS, with Homebrew
-brew install xevrion/tap/kennel          # Linux (x86_64), with Homebrew on Linux
+brew install --formula xevrion/tap/kennel   # Linux (x86_64), with Homebrew on Linux
 nix run github:xevrion/kennel            # NixOS (x86_64, flakes on)
 nix profile install github:xevrion/kennel#kennel   # NixOS, to keep it
 ```
 
 ```powershell
-winget install --id Xevrion.Kennel -e    # Windows
 scoop bucket add xevrion https://github.com/xevrion/scoop-bucket
 scoop install xevrion/kennel             # Windows, with Scoop
 ```
@@ -205,12 +204,12 @@ They install the same build as the release files below, checked against its SHA-
 Homebrew cask takes macOS's quarantine mark off `kennel.app` once Homebrew has checked the
 download, since kennel isn't signed with a Developer ID yet; without that macOS won't open it.
 Homebrew on Linux leaves kennel out of your app menu until you make the two links
-`brew info xevrion/tap/kennel` prints. winget and Scoop put `kennel-desktop` on your PATH,
-and Scoop adds a Start menu entry. The Nix package draws through the system's graphics
+`brew info --formula xevrion/tap/kennel` prints. Scoop puts `kennel-desktop` on your PATH
+and adds a Start menu entry. The Nix package draws through the system's graphics
 driver, so `hardware.graphics.enable` has to be on, as it is on any NixOS desktop; on other
 distros a Nix-built program may not load the system's Vulkan driver, so use a package below
 there. To remove kennel again: `brew uninstall --cask kennel` (`brew uninstall --formula kennel` on
-Linux), `winget uninstall --id Xevrion.Kennel -e`, `scoop uninstall kennel` or
+Linux), `scoop uninstall kennel` or
 `nix profile remove kennel`.
 
 **Packages.** Each release on the

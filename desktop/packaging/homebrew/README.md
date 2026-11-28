@@ -21,7 +21,7 @@ open it.
 On Linux (x86_64):
 
 ```sh
-brew install xevrion/tap/kennel
+brew install --formula xevrion/tap/kennel
 ```
 
 This installs `kennel-desktop`, its launcher and its icons into Homebrew's
