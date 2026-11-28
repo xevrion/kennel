@@ -1,0 +1,158 @@
+# Installs kennel through Scoop and through winget from the manifests in
+# desktop/packaging/scoop and desktop/packaging/winget, checks each install
+# works, and uninstalls it again. For a throwaway Windows machine such as a CI
+# runner: it installs Scoop and winget if they are missing and turns on
+# winget's local manifests, which needs an administrator.
+#
+#   pwsh desktop/packaging/windows/test-channels.ps1
+#       against the published release the manifests name, and checks Scoop's
+#       checkver and autoupdate find that same release
+#   pwsh desktop/packaging/windows/test-channels.ps1 -BaseUrl http://127.0.0.1:8765
+#       against release files served from another folder, for a build that
+#       isn't published yet. Run desktop/packaging/windows/channels.sh on
+#       those files' SHA256SUMS first, so the manifests carry their hash.
+param(
+    [string]$BaseUrl = "",
+    [switch]$SkipScoop,
+    [switch]$SkipWinget
+)
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+
+$packaging = Split-Path $PSScriptRoot
+$scoopManifest = Join-Path $packaging "scoop\bucket\kennel.json"
+$version = (Get-Content -Raw $scoopManifest | ConvertFrom-Json).version
+$wingetDir = Join-Path $packaging "winget\manifests\x\xevrion\kennel\$version"
+$github = "https://github.com/xevrion/kennel/releases/download/v$version"
+$work = Join-Path ([IO.Path]::GetTempPath()) ("kennel-channels-" + [Guid]::NewGuid())
+New-Item -ItemType Directory -Path $work | Out-Null
+
+function Say($text) { Write-Host "test-channels: $text" }
+function Fail($text) { throw "test-channels: $text" }
+# Native programs report failure by exit code, which Stop doesn't catch.
+function Run($what) {
+    & $what[0] @($what | Select-Object -Skip 1)
+    if ($LASTEXITCODE -ne 0) { Fail "$($what -join ' ') exited with $LASTEXITCODE" }
+}
+# Installers change PATH in the registry; this shell only sees it when told.
+function Update-Path {
+    $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" +
+        [Environment]::GetEnvironmentVariable("Path", "User")
+}
+# The folder kennel-desktop.exe is in must hold kennel's own ConPTY too.
+function Test-Folder($dir) {
+    foreach ($file in "kennel-desktop.exe", "conpty.dll", "x64\OpenConsole.exe") {
+        if (-not (Test-Path (Join-Path $dir $file))) { Fail "$dir has no $file" }
+    }
+}
+function Test-Version($exe) {
+    $out = & $exe --version
+    if ($LASTEXITCODE -ne 0) { Fail "$exe --version exited with $LASTEXITCODE" }
+    # A GUI program's output reaches a pipe only when it borrows the
+    # console, so an empty answer is not a failure, a wrong one is.
+    if ($out -and ("$out".Trim() -ne "kennel-desktop $version")) { Fail "$exe --version said '$out'" }
+    Say "$exe --version: ok"
+}
+# A copy of a manifest with the download folder pointed at $BaseUrl.
+function Copy-Manifest($from, $to) {
+    $text = Get-Content -Raw $from
+    if ($BaseUrl) { $text = $text.Replace("$github/", "$($BaseUrl.TrimEnd('/'))/") }
+    Set-Content -NoNewline -Path $to -Value $text
+}
+
+Say "kennel $version"
+if (Get-Process -Name "kennel-desktop" -ErrorAction SilentlyContinue) { Fail "kennel is running; this needs a machine without it" }
+
+try {
+    if (-not $SkipScoop) {
+        Say "scoop"
+        if (-not (Get-Command scoop -ErrorAction SilentlyContinue)) {
+            # Scoop's installer refuses an administrator unless told; CI runs as one.
+            Invoke-RestMethod https://get.scoop.sh -OutFile "$work\get-scoop.ps1"
+            & "$work\get-scoop.ps1" -RunAsAdmin
+            Update-Path
+        }
+        $bucket = Join-Path $work "bucket"
+        New-Item -ItemType Directory -Path $bucket | Out-Null
+        Copy-Manifest $scoopManifest "$bucket\kennel.json"
+        Run @("scoop", "install", "$bucket\kennel.json")
+
+        $prefix = (scoop prefix kennel).Trim()
+        Test-Folder $prefix
+        $scoopRoot = if ($env:SCOOP) { $env:SCOOP } else { Join-Path $env:USERPROFILE "scoop" }
+        $shim = Join-Path $scoopRoot "shims\kennel-desktop.exe"
+        if (-not (Test-Path $shim)) { Fail "no shim at $shim" }
+        Test-Version $shim
+        $lnk = Join-Path ([Environment]::GetFolderPath("Programs")) "Scoop Apps\kennel.lnk"
+        if (-not (Test-Path $lnk)) { Fail "no Start menu entry at $lnk" }
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+        if ((Split-Path -Leaf $link.TargetPath) -ne "kennel-desktop.exe") { Fail "the Start menu entry starts $($link.TargetPath)" }
+        if ($link.WorkingDirectory -ne $env:USERPROFILE) { Fail "the Start menu entry starts in $($link.WorkingDirectory), not $env:USERPROFILE" }
+        Say "Start menu entry: ok"
+
+        if (-not $BaseUrl) {
+            # checkver with -Update rewrites a copy of the manifest from the
+            # newest GitHub release, as the bucket's updates will; it has to
+            # come out the same as the one in the repository.
+            $auto = Join-Path $work "auto"
+            New-Item -ItemType Directory -Path $auto | Out-Null
+            $fresh = Get-Content -Raw $scoopManifest | ConvertFrom-Json
+            $fresh.version = "0.0.0"
+            $fresh.architecture."64bit".url = ""
+            $fresh.architecture."64bit".hash = ""
+            $fresh | ConvertTo-Json -Depth 10 | Set-Content "$auto\kennel.json"
+            Run @("$scoopRoot\apps\scoop\current\bin\checkver.ps1", "-App", "kennel", "-Dir", $auto, "-Update", "-Force")
+            $want = Get-Content -Raw $scoopManifest | ConvertFrom-Json
+            $got = Get-Content -Raw "$auto\kennel.json" | ConvertFrom-Json
+            if ($got.version -ne $want.version) { Fail "autoupdate wrote version $($got.version), the repository has $($want.version)" }
+            foreach ($field in "url", "hash") {
+                $g = $got.architecture."64bit".$field
+                $w = $want.architecture."64bit".$field
+                if ($g -ne $w) { Fail "autoupdate wrote $field $g, the repository has $w" }
+            }
+            Say "checkver and autoupdate: ok"
+        }
+
+        Run @("scoop", "uninstall", "kennel")
+        if (Test-Path $prefix) { Fail "scoop uninstall left $prefix" }
+        if (Test-Path $lnk) { Fail "scoop uninstall left $lnk" }
+        Say "scoop: ok"
+    }
+
+    if (-not $SkipWinget) {
+        Say "winget"
+        if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-PackageProvider -Name NuGet -Force -Scope CurrentUser | Out-Null
+            Install-Module -Name Microsoft.WinGet.Client -Force -Scope CurrentUser -Repository PSGallery
+            Repair-WinGetPackageManager -AllUsers -Latest -Force
+            Update-Path
+        }
+        Run @("winget", "--version")
+        $manifests = Join-Path $work "winget"
+        New-Item -ItemType Directory -Path $manifests | Out-Null
+        Get-ChildItem $wingetDir -Filter *.yaml | ForEach-Object { Copy-Manifest $_.FullName (Join-Path $manifests $_.Name) }
+        Run @("winget", "validate", "--manifest", $manifests)
+        Run @("winget", "settings", "--enable", "LocalManifestFiles")
+        Run @("winget", "install", "--manifest", $manifests, "--accept-package-agreements",
+            "--accept-source-agreements", "--disable-interactivity")
+
+        Update-Path
+        $cmd = Get-Command kennel-desktop -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $cmd) { Fail "winget install left no kennel-desktop on PATH" }
+        $item = Get-Item $cmd.Source
+        # A link in another folder would start kennel without its ConPTY.
+        if ($item.LinkType) { Fail "kennel-desktop on PATH is a $($item.LinkType) ($($cmd.Source)), not the unpacked exe" }
+        $installed = Split-Path $cmd.Source
+        Test-Folder $installed
+        Test-Version $cmd.Source
+
+        Run @("winget", "uninstall", "--manifest", $manifests, "--accept-source-agreements", "--disable-interactivity")
+        Update-Path
+        if (Test-Path (Join-Path $installed "kennel-desktop.exe")) { Fail "winget uninstall left $installed" }
+        if (Get-Command kennel-desktop -CommandType Application -ErrorAction SilentlyContinue) { Fail "winget uninstall left kennel-desktop on PATH" }
+        Say "winget: ok"
+    }
+} finally {
+    Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+}
+Say "all ok"
