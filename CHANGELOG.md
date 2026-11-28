@@ -6,6 +6,11 @@ Every change you can see or feel in kennel, newest first. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- A turn a forked Claude session carried over counts for the same session in the brake and
+  in the usage history whatever order the disk lists their transcripts in.
+
 ## 0.1.0 - 2026-11-28
 
 The first release: a desktop app that keeps every coding agent you run in one window, as a
