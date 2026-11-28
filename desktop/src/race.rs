@@ -465,16 +465,21 @@ mod tests {
     use kennel::state::TabSpec;
     use std::time::Instant;
 
+    // The test's home and paths under it, whole on every system.
+    fn me(rel: &str) -> PathBuf {
+        crate::under(&crate::whole("home/me"), rel)
+    }
+
     fn kennel() -> Kennel {
         let missing = PathBuf::from("/nonexistent/kennel-state");
-        let (k, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let (k, _) = Kennel::load(missing, me(""), "/".into());
         k
     }
 
     fn lane(name: &str, agent: Provider) -> Lane {
         Lane {
             branch: format!("race/t-{name}"),
-            path: format!("/home/me/api.worktrees/race-t-{name}").into(),
+            path: me(&format!("api.worktrees/race-t-{name}")),
             agent,
             env: None,
             space: None,
@@ -505,13 +510,7 @@ mod tests {
     }
 
     fn a_race(k: &mut Kennel, names: &[(&str, Provider)]) -> String {
-        let mut race = Race::new(
-            "Fix the login redirect",
-            Path::new("/home/me/api"),
-            "abc",
-            None,
-            1,
-        );
+        let mut race = Race::new("Fix the login redirect", &me("api"), "abc", None, 1);
         race.lanes = names.iter().map(|(n, p)| lane(n, *p)).collect();
         let choices: Vec<Choice> = names.iter().map(|(_, p)| Choice::own(*p)).collect();
         k.begin_race(None, race, &choices)
@@ -590,7 +589,7 @@ mod tests {
     fn a_race_saved_before_its_tabs_started_loads_as_failed_lanes() {
         let state = tempfile::tempdir().unwrap();
         let mut k = {
-            let (k, _) = Kennel::load(state.path().into(), "/home/me".into(), "/".into());
+            let (k, _) = Kennel::load(state.path().into(), me(""), "/".into());
             k
         };
         let id = a_race(
@@ -599,7 +598,7 @@ mod tests {
         );
         let lane_two = k.race(&id).unwrap().lanes[1].path.clone();
         k.save().unwrap();
-        let (mut again, warning) = Kennel::load(state.path().into(), "/home/me".into(), "/".into());
+        let (mut again, warning) = Kennel::load(state.path().into(), me(""), "/".into());
         assert_eq!(warning, None);
         // Nothing is being made in this run.
         assert!(again.racing.is_empty());
@@ -625,7 +624,7 @@ mod tests {
     #[test]
     fn a_race_finished_before_a_restart_is_known_as_finished_at_load() {
         let state = tempfile::tempdir().unwrap();
-        let (mut k, _) = Kennel::load(state.path().into(), "/home/me".into(), "/".into());
+        let (mut k, _) = Kennel::load(state.path().into(), me(""), "/".into());
         let done = a_race(&mut k, &[("a", Provider::Claude), ("b", Provider::Codex)]);
         let waiting = a_race(&mut k, &[("c", Provider::Claude), ("d", Provider::Codex)]);
         for (id, sessions) in [(&done, [true, true]), (&waiting, [true, false])] {
@@ -638,7 +637,7 @@ mod tests {
             }
         }
         k.save().unwrap();
-        let (again, _) = Kennel::load(state.path().into(), "/home/me".into(), "/".into());
+        let (again, _) = Kennel::load(state.path().into(), me(""), "/".into());
         assert_eq!(again.finished_races(), std::slice::from_ref(&done));
         assert!(again.race_finished(&done));
         assert!(!again.race_finished(&waiting));
@@ -658,7 +657,7 @@ mod tests {
         assert_eq!(choices[2].account.as_deref(), Some(work.as_str()));
         assert_eq!(choices[2].branch_label(), "claude work");
 
-        let mut race = Race::new("t", Path::new("/home/me/api"), "abc", None, 1);
+        let mut race = Race::new("t", &me("api"), "abc", None, 1);
         race.lanes = vec![
             lane("claude", Provider::Claude),
             lane("claude-work", Provider::Claude),
@@ -672,7 +671,7 @@ mod tests {
         let vars = k.vars(Place::at(Some(&own)));
         assert!(
             vars.iter()
-                .any(|(key, v)| key == "CLAUDE_CONFIG_DIR" && v == "/home/me/.claude-work")
+                .any(|(key, v)| key == "CLAUDE_CONFIG_DIR" && Path::new(v) == me(".claude-work"))
         );
         assert_eq!(k.lane_label(&race.lanes[1]), "claude · work");
         // The race folder's own lanes, and a lane whose folder went, run
@@ -704,7 +703,7 @@ mod tests {
         assert_eq!(choices[2].space.as_deref(), Some(work_id.as_str()));
         assert_eq!(choices[2].account, None);
 
-        let mut race = Race::new("t", Path::new("/home/me/api"), "abc", None, 1);
+        let mut race = Race::new("t", &me("api"), "abc", None, 1);
         race.lanes = vec![
             lane("claude", Provider::Claude),
             lane("claude-work", Provider::Claude),
@@ -719,13 +718,10 @@ mod tests {
                 .map(|(_, v)| v)
         };
         assert_eq!(
-            claude_dir(k.vars(Place::at(Some(&own)))).as_deref(),
-            Some("/home/me/.claude-work")
+            claude_dir(k.vars(Place::at(Some(&own)))).map(PathBuf::from),
+            Some(me(".claude-work"))
         );
-        assert_eq!(
-            k.roots(Place::at(Some(&own))).claude,
-            PathBuf::from("/home/me/.claude-work")
-        );
+        assert_eq!(k.roots(Place::at(Some(&own))).claude, me(".claude-work"));
         // The race folder's own lane stays on Main's account.
         assert_eq!(claude_dir(k.vars(Place::at(Some(&id)))), None);
         assert_eq!(k.lane_label(&race.lanes[1]), "claude · Work account");
@@ -736,12 +732,12 @@ mod tests {
         let choices = k.race_choices(k.loose_here());
         let labels: Vec<&str> = choices.iter().map(|c| c.label.as_str()).collect();
         assert_eq!(labels, ["claude", "codex"]);
-        let mut race = Race::new("u", Path::new("/home/me/api"), "abc", None, 1);
+        let mut race = Race::new("u", &me("api"), "abc", None, 1);
         race.lanes = vec![lane("a", Provider::Claude), lane("b", Provider::Codex)];
         let there = k.begin_race(None, race, &[choices[0].clone(), choices[1].clone()]);
         assert_eq!(
-            claude_dir(k.vars(Place::at(Some(&there)))).as_deref(),
-            Some("/home/me/.claude-work")
+            claude_dir(k.vars(Place::at(Some(&there)))).map(PathBuf::from),
+            Some(me(".claude-work"))
         );
     }
 
@@ -801,7 +797,7 @@ mod tests {
             .find(|c| c.label.contains("personal"))
             .unwrap()
             .clone();
-        let mut race = Race::new("t", Path::new("/home/me/api"), "abc", None, 1);
+        let mut race = Race::new("t", &me("api"), "abc", None, 1);
         race.lanes = vec![
             lane("claude", Provider::Claude),
             lane("claude-personal", Provider::Claude),
@@ -841,7 +837,7 @@ mod tests {
             f.env.insert("CODEX_HOME".into(), "/w/.codex".into());
         }
         let choices = k.race_choices(k.loose_here());
-        let mut race = Race::new("t", Path::new("/home/me/api"), "abc", None, 1);
+        let mut race = Race::new("t", &me("api"), "abc", None, 1);
         race.lanes = vec![lane("a", Provider::Claude), lane("b", Provider::Codex)];
         let id = k.begin_race(None, race, &[choices[0].clone(), choices[2].clone()]);
         assert_eq!(k.folders.len(), before + 3);
@@ -857,16 +853,12 @@ mod tests {
             uncommitted_line("a1b2c3d4e5"),
             "Your uncommitted changes aren't in the race. Each lane starts from a1b2c3d."
         );
-        let home = Path::new("/home/me");
-        let api = Path::new("/home/me/api");
+        let (home, api) = (&me(""), &me("api"));
         assert_eq!(
             blocked_words(&race::Blocked::Changes, api, home),
-            "Commit or stash your changes in ~/api first."
+            crate::shown("Commit or stash your changes in ~/api first.")
         );
         let paths = lane_paths(api, &["race/fix-claude".into()]);
-        assert_eq!(
-            paths,
-            [PathBuf::from("/home/me/api.worktrees/race-fix-claude")]
-        );
+        assert_eq!(paths, [me("api.worktrees/race-fix-claude")]);
     }
 }

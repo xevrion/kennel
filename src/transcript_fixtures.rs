@@ -47,11 +47,15 @@ impl Home {
         vec![Roots::home(self.home.path())]
     }
 
-    // A fixture's bytes, in this home.
+    // A fixture's bytes, in this home. The root goes in as JSON string text,
+    // and twice over inside a string that holds JSON itself (`\"@ROOT@`, a
+    // Codex call's arguments), which a `\` in a Windows path needs.
     fn fixture(&self, name: &str) -> Vec<u8> {
         let raw = fs::read(Path::new(FIXTURES).join(name)).unwrap();
-        let root = serde_json::to_string(&self.root.to_string_lossy()).unwrap();
-        replace(&raw, b"@ROOT@", &root.as_bytes()[1..root.len() - 1])
+        let once = json_text(&self.root.to_string_lossy());
+        let twice = format!("\\\"{}", json_text(&once));
+        let raw = replace(&raw, b"\\\"@ROOT@", twice.as_bytes());
+        replace(&raw, b"@ROOT@", once.as_bytes())
     }
 
     fn claude_path(&self, id: &str) -> PathBuf {
@@ -110,6 +114,12 @@ fn authors(index: &Index, file: &Path) -> Vec<(String, Confidence)> {
 
 fn rows(rows: &[(&str, Confidence)]) -> Vec<(String, Confidence)> {
     rows.iter().map(|(w, c)| (w.to_string(), *c)).collect()
+}
+
+// `text` as it goes between the quotes of a JSON string.
+fn json_text(text: &str) -> String {
+    let quoted = serde_json::to_string(text).unwrap();
+    quoted[1..quoted.len() - 1].to_string()
 }
 
 fn replace(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
@@ -952,7 +962,7 @@ fn what_a_session_kennel_cant_read_took_out_is_unknown() {
     let text = as_version(&h.fixture("claude/deletes.jsonl"), "2.1.3", "3.0.0");
     // Two records in a shape kennel doesn't know, from a newer claude.
     let odd = r#"{"cwd":"@ROOT@","version":"3.0.0","type":"assistant","message":{"content":{"type":"tool_use","name":"Edit"}},"timestamp":"2026-10-01T10:02:00.000Z"}"#;
-    let odd = odd.replace("@ROOT@", &h.root.to_string_lossy());
+    let odd = odd.replace("@ROOT@", &json_text(&h.root.to_string_lossy()));
     let text = [text, format!("{odd}\n{odd}\n").into_bytes()].concat();
     h.claude("c1a0-0010", &text);
     let file = h.write("retry.py", RETRY);

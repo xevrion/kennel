@@ -15,7 +15,7 @@ pub use super::unix::{
     set_file_mode, sync_each as sync_written,
 };
 #[cfg(test)]
-pub use super::unix::{is_private, is_private_folder, symlink_dir};
+pub use super::unix::{DISK_FULL, ROOT, is_private, is_private_folder, make_fifo, symlink_dir};
 
 // Terminal.app and iTerm2 name the session they run in; a shell that sees
 // them in a tab thinks it runs there.

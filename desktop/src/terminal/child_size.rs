@@ -324,7 +324,11 @@ mod tests {
     }
 
     impl Counter {
-        fn start(size: GridSize) -> Counter {
+        fn start(size: GridSize) -> Option<Counter> {
+            // It counts SIGWINCH, which Windows has no such thing as.
+            if !process::RUNS_SCRIPTS {
+                return None;
+            }
             let tmp = tempfile::tempdir().unwrap();
             let log = tmp.path().join("winches");
             let ready = tmp.path().join("ready");
@@ -350,12 +354,12 @@ while :; do sleep 1 & wait $!; done
             };
             let (pty, _events) = Pty::spawn(&launch, size).unwrap();
             assert!(until(|| ready.exists()), "the stand-in agent never started");
-            Counter {
+            Some(Counter {
                 pty,
                 log,
                 told: Cell::new(0),
                 _tmp: tmp,
-            }
+            })
         }
 
         fn lines(&self) -> Vec<String> {
@@ -384,7 +388,9 @@ while :; do sleep 1 & wait $!; done
     #[test]
     fn a_program_in_a_tab_hears_a_few_sizes_for_a_whole_drag_and_ends_at_the_last() {
         let start = grid(80, 24);
-        let counter = Counter::start(start);
+        let Some(counter) = Counter::start(start) else {
+            return;
+        };
         let mut child = ChildSize::new(start);
         child.changed(&counter, start, Instant::now());
         let began = Instant::now();
@@ -426,7 +432,9 @@ while :; do sleep 1 & wait $!; done
     // the sixty sizes.
     #[test]
     fn telling_the_program_every_frame_is_a_storm_the_counter_sees() {
-        let counter = Counter::start(grid(80, 24));
+        let Some(counter) = Counter::start(grid(80, 24)) else {
+            return;
+        };
         let frames = sixty_frames();
         for size in &frames {
             counter.resize(*size);
@@ -448,7 +456,9 @@ while :; do sleep 1 & wait $!; done
     #[test]
     fn a_tab_shown_again_inside_the_gap_tells_its_program_at_once() {
         let start = grid(80, 24);
-        let counter = Counter::start(start);
+        let Some(counter) = Counter::start(start) else {
+            return;
+        };
         let mut child = ChildSize::new(start);
         let now = Instant::now();
         child.changed(&counter, start, now);

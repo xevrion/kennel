@@ -11,9 +11,13 @@ use super::*;
 use crate::edits::tests::{Fixture, append, call, created, git, outcome, prompt, result};
 
 // A repository in the fixture's home with `files` committed, or None when
-// there is no git to run.
+// there is no git to run. The folder as the sessions name it: a temporary
+// folder's full name (macOS's /private/var, Windows' long user name), but
+// never the `\\?\` prefix std's canonicalize puts on Windows. Git for
+// Windows turns on core.autocrlf for everyone; these files are written with
+// `\n`, as a checkout without it would have them.
 fn repo(f: &Fixture, files: &[(&str, &str)]) -> Option<PathBuf> {
-    let repo = f.dir("app").canonicalize().unwrap();
+    let repo = crate::platform::canonical(&f.dir("app"));
     if !git(&repo, &["init", "-q"]) {
         return None;
     }
@@ -21,6 +25,7 @@ fn repo(f: &Fixture, files: &[(&str, &str)]) -> Option<PathBuf> {
         ("user.name", "t"),
         ("user.email", "t@t"),
         ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
     ] {
         assert!(git(&repo, &["config", k, v]));
     }
@@ -847,25 +852,33 @@ fn the_plan_names_the_hooks_that_run_and_the_ones_that_do_not() {
             return;
         }
     }
-    // A sample Git leaves, and one without its exec bit, which Git skips.
+    // A sample Git leaves, and one without its exec bit, which Git skips
+    // where files have one; Git for Windows runs any file a hook is named.
     fs::write(hooks.join("prepare-commit-msg.sample"), "#!/bin/sh\n").unwrap();
-    fs::write(hooks.join("prepare-commit-msg"), "#!/bin/sh\nexit 1\n").unwrap();
+    let unmarked = hooks.join("prepare-commit-msg");
+    fs::write(&unmarked, "#!/bin/sh\nexit 1\n").unwrap();
+    let run = match crate::platform::runs_as_hook(&unmarked) {
+        true => vec!["prepare-commit-msg", "commit-msg"],
+        false => vec!["commit-msg"],
+    };
     for &way in ways {
         assert_eq!(
             hooks_of(&repo, way),
             Ok(Hooks {
-                run: vec!["commit-msg"],
+                run: run.clone(),
                 skipped: vec!["pre-commit", "post-commit"],
             }),
             "{way:?}"
         );
     }
     // A Git without `git hook` runs none of them.
+    let mut found = run.clone();
+    found.extend(["pre-commit", "post-commit"]);
     assert_eq!(
         hooks_of(&repo, HookCommand::default()),
         Ok(Hooks {
             run: vec![],
-            skipped: vec!["commit-msg", "pre-commit", "post-commit"],
+            skipped: found,
         })
     );
     if by_git.list {
@@ -892,7 +905,7 @@ fn a_hook_is_found_by_the_second_name_git_tries() {
         return;
     }
     let base = hooks.join("commit-msg");
-    let runs = crate::platform::is_program;
+    let runs = crate::platform::runs_as_hook;
     // As Git for Windows looks for it, and as Git elsewhere doesn't.
     assert!(hook_file(&base, ".exe", runs));
     assert!(!hook_file(&base, "", runs));
@@ -1137,9 +1150,12 @@ fn a_file_turned_into_a_link_goes_whole_into_the_last_commit() {
     };
     edit(&mut f, &repo, "aaaa-0001", "a", "a.rs", "a\n", "a2\n");
     fs::remove_file(repo.join("l")).unwrap();
-    if !sh(&repo, "ln", &["-s", "a.rs", "l"]) {
+    // Not `ln -s`, which Git Bash on Windows answers with a copy. A Windows
+    // that can make the link at all is one Git records links on.
+    if crate::platform::make_link(Path::new("a.rs"), &repo.join("l")).is_err() {
         return;
     }
+    assert!(git(&repo, &["config", "core.symlinks", "true"]));
     let plan = planned(&f, &repo).unwrap();
     assert_eq!(plan.commits.len(), 2);
     assert_eq!(plan.commits[1].files[0].path, "l");
@@ -1744,7 +1760,7 @@ fn what_a_session_took_out_in_another_worktree_is_not_its_here() {
             &wt.to_string_lossy()
         ]
     ));
-    let wt = wt.canonicalize().unwrap();
+    let wt = crate::platform::canonical(&wt);
     edit(&mut f, &wt, "aaaa-0001", "drop it", "a.rs", base, "a\nb\n");
     // You took the same line out here.
     write(&repo, "a.rs", "a\nb\n");

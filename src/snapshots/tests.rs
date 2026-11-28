@@ -1395,11 +1395,10 @@ fn real_damage_is_undone() {
     write(f, "src/main.rs", b"fn main() { work(); }\n");
     write(f, "src/work.rs", b"pub fn work() {}\n");
     write(f, "target/debug/app", b"build output");
-    // A named pipe, which reading would wait on forever, is passed by.
-    if let Some(mkfifo) = platform::find_program("mkfifo") {
-        run(&mkfifo, &["target/pipe"]);
-        run(&mkfifo, &["pipe"]);
-    }
+    // A named pipe, which reading would wait on forever, is passed by. Git
+    // Bash's mkfifo makes a pipe.lnk file instead, so the system makes it.
+    platform::make_fifo(&f.join("target/pipe"));
+    platform::make_fifo(&f.join("pipe"));
     let store = s.store();
     let snapshot = take(&store);
     assert!(!store.files(&snapshot).unwrap().contains_key("pipe"));

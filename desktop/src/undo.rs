@@ -1915,7 +1915,10 @@ mod tests {
         let said = refused(&prefs, &agent, home.path()).unwrap();
         assert_eq!(
             said,
-            "Undo keeps no copies of ~/.ssh: it holds keys, tokens or passwords, like ~/.ssh or ~/.aws"
+            format!(
+                "Undo keeps no copies of {}: it holds keys, tokens or passwords, like ~/.ssh or ~/.aws",
+                crate::shown("~/.ssh")
+            )
         );
         let at_home = tab(2, home.path());
         assert!(

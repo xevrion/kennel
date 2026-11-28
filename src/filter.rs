@@ -16,6 +16,7 @@ use std::time::{Duration, SystemTime};
 use crate::edits::{Cache, Index, Progress};
 use crate::launch::Roots;
 use crate::paths::tilde;
+use crate::platform::SEPARATORS;
 use crate::provider::Provider;
 use crate::sessions::{LIVE, Session};
 
@@ -335,9 +336,11 @@ pub fn keeps(f: &Filter, s: &Session, facts: &Facts) -> bool {
 
 // `in:api` is a folder on the way to where the session ran, below the home
 // folder, or with a slash in it, a piece of that path as `~/...` shows it.
+// Where either slash separates folders (Windows), either one matches.
 fn in_folder(cwd: &Path, want: &str, home: &Path) -> bool {
     if want.contains('/') || want.contains('\\') || want.starts_with('~') {
-        return tilde(cwd, home).to_lowercase().contains(want);
+        let slashed = |text: &str| text.replace(SEPARATORS, "/");
+        return slashed(&tilde(cwd, home).to_lowercase()).contains(&slashed(want));
     }
     let below = cwd.strip_prefix(home).unwrap_or(cwd);
     below.components().any(|c| {

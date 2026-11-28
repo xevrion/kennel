@@ -930,12 +930,17 @@ mod tests {
         }
     }
 
+    // As an editor writes it: `/` between names, and on Windows a slash
+    // before the drive (`file:///C:/a`).
     fn uri(path: &Path) -> String {
-        let text = path
-            .to_string_lossy()
+        let text = (path.components())
+            .filter(|c| !matches!(c, std::path::Component::RootDir))
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/")
             .replace('%', "%25")
             .replace(' ', "%20");
-        format!("file://{text}")
+        format!("file:///{text}")
     }
 
     // A fake home with a project and hand-written Claude sessions.
@@ -1229,7 +1234,10 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(message.starts_with("kennel is not running."), "{message}");
-        assert!(message.ends_with("why ~/api/lib.rs:1 --open"), "{message}");
+        assert!(
+            message.ends_with(&crate::shown("why ~/api/lib.rs:1 --open")),
+            "{message}"
+        );
         assert!(editor.stop());
     }
 
@@ -1342,9 +1350,16 @@ mod tests {
         };
         let mut editor = Editor::start(setup);
         editor.initialize(&api);
-        while READS.load(Ordering::SeqCst) == 0 {
+        for _ in 0..2000 {
+            if READS.load(Ordering::SeqCst) > 0 {
+                break;
+            }
             thread::sleep(Duration::from_millis(5));
         }
+        assert!(
+            READS.load(Ordering::SeqCst) > 0,
+            "the first read never began"
+        );
         // The first read is past the transcripts when the agent writes
         // again and the editor saves.
         let text = "fn a() {}\nfn b() {}\n";

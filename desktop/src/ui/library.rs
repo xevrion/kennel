@@ -3644,9 +3644,15 @@ mod tests {
 
     #[test]
     fn files_show_from_the_session_folder() {
-        let (cwd, home) = (Path::new("/home/me/api"), Path::new("/home/me"));
-        assert_eq!(short_file("/home/me/api/src/a.rs", cwd, home), "src/a.rs");
-        assert_eq!(short_file("/home/me/web/b.ts", cwd, home), "~/web/b.ts");
+        let home = &crate::whole("home/me");
+        let cwd = &crate::under(home, "api");
+        let at = |rel: &str| crate::under(home, rel).to_string_lossy().into_owned();
+        let shown = crate::shown;
+        assert_eq!(
+            short_file(&at("api/src/a.rs"), cwd, home),
+            shown("src/a.rs")
+        );
+        assert_eq!(short_file(&at("web/b.ts"), cwd, home), shown("~/web/b.ts"));
         assert_eq!(short_file("src/c.rs", cwd, home), "src/c.rs");
     }
 
@@ -3820,18 +3826,19 @@ mod tests {
     #[test]
     fn a_heading_keeps_its_path_only_when_its_name_is_shared() {
         let home = Path::new("/home/me");
+        let at = |rel: &str| crate::under(home, rel).to_string_lossy().into_owned();
         let list = [
-            session("a", "/home/me/work/app", 0),
-            session("b", "/home/me/play/app", 1),
-            session("c", "/home/me/web", 2),
+            session("a", &at("work/app"), 0),
+            session("b", &at("play/app"), 1),
+            session("c", &at("web"), 2),
         ];
         let lines = arrange(&list, |_| true, View::Projects, days_ago, same, None, home);
         assert_eq!(
             lines,
             [
-                heading("app", Some("~/work/app"), 1),
+                heading("app", Some(&crate::shown("~/work/app")), 1),
                 Line::Session(0),
-                heading("app", Some("~/play/app"), 1),
+                heading("app", Some(&crate::shown("~/play/app")), 1),
                 Line::Session(1),
                 heading("web", None, 1),
                 Line::Session(2),

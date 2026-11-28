@@ -549,6 +549,14 @@ fn read_into<T: Copy>(process: &Handle, at: usize, into: &mut [T]) -> bool {
 #[cfg(test)]
 pub fn make_executable(_: &Path) {}
 
+// A shell script doesn't run as a program here, and nothing has the
+// signals such a stand-in agent counts on: tests that need one stop short.
+#[cfg(test)]
+pub const RUNS_SCRIPTS: bool = false;
+// A name PATHEXT has, so a test's stand-in program is found by its name.
+#[cfg(test)]
+pub const PROGRAM_EXTENSION: &str = ".cmd";
+
 // Background mode lowers the thread's CPU, disk and memory priority. The
 // thread leaves it again once the work is done, panicking or not.
 pub fn in_background<T: Send>(work: impl FnOnce() -> T + Send) -> T {

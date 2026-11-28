@@ -31,12 +31,20 @@ const NEW_OUTPUT_RISE: f32 = 4.;
 // How long ago `at` was on the motion's clock: KENNEL_SLOW stretches the
 // halo and the jump ring as it does the springs.
 fn since(now: Instant, at: Instant) -> Duration {
-    now.saturating_duration_since(at).div_f32(slow())
+    let passed = now.saturating_duration_since(at);
+    // Only when slowed: through an f32 even a factor of 1 can come back a
+    // few nanoseconds short, and keep a halo past its end.
+    slow().map_or(passed, |slow| passed.div_f32(slow))
 }
 
-fn slow() -> f32 {
-    static SLOW: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-    *SLOW.get_or_init(|| super::motion::slowed().unwrap_or(1.))
+// A length of time on the motion's clock, as it passes on the wall's.
+fn stretched(length: Duration) -> Duration {
+    slow().map_or(length, |slow| length.mul_f32(slow))
+}
+
+fn slow() -> Option<f32> {
+    static SLOW: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+    *SLOW.get_or_init(super::motion::slowed)
 }
 
 // Something that appears and goes: fades in while rising `rise` px into
@@ -626,7 +634,7 @@ impl Fx {
         self.pulses
             .values()
             .min()
-            .map(|at| *at + STILL_HALO.mul_f32(slow()))
+            .map(|at| *at + stretched(STILL_HALO))
     }
 
     // The halo's alpha on a tab's glyph now, None once it is over: two sine

@@ -341,6 +341,15 @@ mod tests {
     use super::{Kennel, account_known, words};
     use crate::doorbell::{self, Asks, Open, Resume};
 
+    // `text` with the paths in it as this system shows them.
+    fn paths(text: &str) -> String {
+        ["~/web", "~/api", "~/.claude-work", "~/.claude."]
+            .iter()
+            .fold(text.to_string(), |text, path| {
+                text.replace(path, &crate::shown(path))
+            })
+    }
+
     fn kennel() -> Kennel {
         let missing = PathBuf::from("/nonexistent/kennel-state");
         let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
@@ -386,10 +395,10 @@ mod tests {
         let q = words(&k, &Asks::Open(open), Some(api));
         assert_eq!(q.title, "“api[U+201D] quits. [U+201C]x” asks to open a tab");
         assert!(
-            q.body.starts_with(
+            q.body.starts_with(&paths(
                 "It would open a tab in ~/web, named “site[U+201D], in ~/safe”, in a new \
                  sidebar folder “work[U+201D].[U+FF02]”."
-            ),
+            )),
             "{}",
             q.body
         );
@@ -426,8 +435,9 @@ mod tests {
         let q = words(&k, &Asks::Open(open.clone()), Some(api));
         assert_eq!(q.title, "“api” asks to open a tab");
         assert!(
-            q.body
-                .starts_with("It would run codex in ~/web, named “site copy”, on this task:"),
+            q.body.starts_with(&paths(
+                "It would run codex in ~/web, named “site copy”, on this task:"
+            )),
             "{}",
             q.body
         );
@@ -445,7 +455,7 @@ mod tests {
         let q = words(&k, &Asks::Open(plain), None);
         assert_eq!(q.title, "A program in a tab asks to open a tab");
         assert!(
-            q.body.starts_with("It would open a tab in ~/web."),
+            q.body.starts_with(&paths("It would open a tab in ~/web.")),
             "{}",
             q.body
         );
@@ -460,8 +470,9 @@ mod tests {
         };
         let q = words(&k, &Asks::Open(foldered), None);
         assert!(
-            q.body
-                .starts_with("It would open a tab in ~/web, in a new sidebar folder “work”."),
+            q.body.starts_with(&paths(
+                "It would open a tab in ~/web, in a new sidebar folder “work”."
+            )),
             "{}",
             q.body
         );
@@ -475,10 +486,10 @@ mod tests {
         let q = words(&k, &Asks::Session(resume.clone()), Some(api));
         assert_eq!(q.title, "“api” asks to open a session");
         assert!(
-            q.body.starts_with(
+            q.body.starts_with(&paths(
                 "“make the sidebar remember”, a claude session in ~/api, on the account in \
                  ~/.claude."
-            ),
+            )),
             "{}",
             q.body
         );
@@ -490,8 +501,9 @@ mod tests {
         };
         let q = words(&k, &Asks::Session(unknown), Some(api));
         assert!(
-            q.body
-                .starts_with("A claude session kennel couldn't find on disk in ~/api"),
+            q.body.starts_with(&paths(
+                "A claude session kennel couldn't find on disk in ~/api"
+            )),
             "{}",
             q.body
         );
@@ -602,10 +614,10 @@ mod tests {
         };
         let q = words(&k, &Asks::Open(open), None);
         assert!(
-            q.body.starts_with(
+            q.body.starts_with(&paths(
                 "It would open a tab in ~/web, in the sidebar folder “Work”, which starts it \
                  on the account Claude's in ~/.claude-work."
-            ),
+            )),
             "{}",
             q.body
         );
@@ -674,17 +686,17 @@ mod tests {
         // On kennel's own account nothing more is said.
         let q = words(&k, &Asks::Open(open.clone()), None);
         assert!(
-            q.body.starts_with("It would open a tab in ~/web. "),
+            q.body.starts_with(&paths("It would open a tab in ~/web. ")),
             "{}",
             q.body
         );
         on_work_space(&mut k);
         let q = words(&k, &Asks::Open(open.clone()), None);
         assert!(
-            q.body.starts_with(
+            q.body.starts_with(&paths(
                 "It would open a tab in ~/web, in the workspace “Client”, which starts it on \
                  the account Claude's in ~/.claude-work."
-            ),
+            )),
             "{}",
             q.body
         );
@@ -695,10 +707,10 @@ mod tests {
         };
         let q = words(&k, &Asks::Open(foldered), None);
         assert!(
-            q.body.starts_with(
+            q.body.starts_with(&paths(
                 "It would open a tab in ~/web, in a new sidebar folder “site”, which starts \
                  it on the account Claude's in ~/.claude-work."
-            ),
+            )),
             "{}",
             q.body
         );
@@ -710,10 +722,10 @@ mod tests {
         };
         let q = words(&k, &Asks::Open(docs.clone()), None);
         assert!(
-            q.body.starts_with(
+            q.body.starts_with(&paths(
                 "It would open a tab in ~/web, in the sidebar folder “Docs”, which starts it \
                  on the account Claude's in ~/.claude-work."
-            ),
+            )),
             "{}",
             q.body
         );
@@ -723,8 +735,9 @@ mod tests {
         k.switch_workspace(0);
         let q = words(&k, &Asks::Open(docs), None);
         assert!(
-            q.body
-                .starts_with("It would open a tab in ~/web, in the sidebar folder “Docs”."),
+            q.body.starts_with(&paths(
+                "It would open a tab in ~/web, in the sidebar folder “Docs”."
+            )),
             "{}",
             q.body
         );

@@ -190,7 +190,9 @@ pub use imp::console;
 //   with what the system lets kennel read of its command line and folder,
 //   for `holder` to tell whether a session is open somewhere. None where
 //   the list itself can't be read.
-// - `make_executable(path)`, for tests that stand a script in for a program.
+// - `make_executable(path)`, for tests that stand a script in for a program,
+//   with `RUNS_SCRIPTS` (whether one can: not on Windows) and
+//   `PROGRAM_EXTENSION` (what a program file's name ends with to be found).
 // - `in_background(work) -> T`: runs `work` at a lower priority and gives
 //   back what it returns, so the copies kept for undo (undo.rs) give way
 //   to the agents' own work. The thread that called it is at its usual
@@ -685,7 +687,8 @@ pub(crate) fn mac_editor_apps(
     for &(bundle, program, args, on_path) in MAC_EDITORS {
         let Some(path) = folders
             .iter()
-            .map(|folder| folder.join(bundle).join(program))
+            // Joined with macOS's slash, whatever system the tests run on.
+            .map(|folder| PathBuf::from(format!("{}/{bundle}/{program}", folder.display())))
             .find(|path| is_program(path))
         else {
             continue;
@@ -898,7 +901,9 @@ fn mac_socket(dir: &Path, tmp: Option<&Path>, uid: u32) -> PathBuf {
     if fits(&inside) {
         return inside;
     }
-    tmp.filter(|tmp| tmp.is_absolute())
+    // has_root, not is_absolute: on Windows, where the tests run too, a
+    // macOS path has no drive and so is never absolute.
+    tmp.filter(|tmp| tmp.has_root())
         .map(|tmp| tmp.join(format!("kennel-{uid}-{:016x}.sock", state_key(dir))))
         .filter(|path| fits(path))
         .unwrap_or(inside)

@@ -165,6 +165,11 @@ fn worktrees(dir: &Path) -> String {
     sh_git(dir, &["worktree", "list", "--porcelain"]).unwrap()
 }
 
+// A made-up path this system reads as whole, as a lane's must be.
+fn whole(rel: &str) -> PathBuf {
+    PathBuf::from(format!("{}{rel}", crate::platform::ROOT))
+}
+
 #[test]
 fn a_race_round_trips_and_a_folder_without_one_is_written_as_before() {
     let mut folder = crate::folders::Folder::new("fix the login redirect");
@@ -175,7 +180,7 @@ fn a_race_round_trips_and_a_folder_without_one_is_written_as_before() {
 
     let mut race = Race::new(
         "Fix the login redirect, key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123",
-        Path::new("/home/me/api"),
+        &whole("home/me/api"),
         "a1b2c3d",
         Some("main".into()),
         1_763_460_000,
@@ -183,7 +188,7 @@ fn a_race_round_trips_and_a_folder_without_one_is_written_as_before() {
     assert!(!race.task.contains("abcdefghijklmnop"), "{}", race.task);
     race.lanes.push(Lane {
         branch: "race/fix-claude".into(),
-        path: "/home/me/api.worktrees/race-fix-claude".into(),
+        path: whole("home/me/api.worktrees/race-fix-claude"),
         agent: Provider::Claude,
         env: None,
         space: None,
@@ -191,7 +196,7 @@ fn a_race_round_trips_and_a_folder_without_one_is_written_as_before() {
     });
     race.lanes.push(Lane {
         branch: "race/fix-codex-work".into(),
-        path: "/home/me/api.worktrees/race-fix-codex-work".into(),
+        path: whole("home/me/api.worktrees/race-fix-codex-work"),
         agent: Provider::Codex,
         env: Some("9d0".into()),
         space: None,
@@ -199,7 +204,7 @@ fn a_race_round_trips_and_a_folder_without_one_is_written_as_before() {
     });
     race.lanes.push(Lane {
         branch: "race/fix-claude-work".into(),
-        path: "/home/me/api.worktrees/race-fix-claude-work".into(),
+        path: whole("home/me/api.worktrees/race-fix-claude-work"),
         agent: Provider::Claude,
         env: None,
         space: Some("w2".into()),
@@ -214,13 +219,17 @@ fn a_race_round_trips_and_a_folder_without_one_is_written_as_before() {
 
 #[test]
 fn a_hand_edited_race_loads_as_far_as_it_makes_sense() {
-    let text = r#"{"id":"f","name":"r","race":{"task":"t","home":"/h","base":"b",
-        "lanes":[{"branch":"x","path":"/p","agent":"claude","env":"gone"},
+    let at = |rel: &str| serde_json::to_string(&whole(rel)).unwrap();
+    let text = r#"{"id":"f","name":"r","race":{"task":"t","home":@H,"base":"b",
+        "lanes":[{"branch":"x","path":@P,"agent":"claude","env":"gone"},
                  {"branch":"y","agent":"codex"},
                  {"branch":"z","path":"relative","agent":"codex"},
-                 {"branch":"w","path":"/w","agent":"nobody"}],
-        "kept":7}}"#;
-    let folder: crate::folders::Folder = serde_json::from_str(text).unwrap();
+                 {"branch":"w","path":@W,"agent":"nobody"}],
+        "kept":7}}"#
+        .replace("@H", &at("h"))
+        .replace("@P", &at("p"))
+        .replace("@W", &at("w"));
+    let folder: crate::folders::Folder = serde_json::from_str(&text).unwrap();
     let race = folder.race.unwrap();
     assert_eq!(race.lanes.len(), 1);
     // An env naming no folder loads; the desktop app falls back to the race
@@ -1004,6 +1013,24 @@ deleted file mode 100644\n\
 diff --git a/c.txt b/c.txt\n\
 new file mode 100644\n";
     assert_eq!(case_renamed(plain), None);
+}
+
+// A lane's edit made in the same second git wrote its index, to the same
+// size, is kept even when the keep comes a second later: git reads such a
+// file again only while the index it reads is no older than it.
+#[test]
+fn an_edit_as_old_as_the_lanes_index_is_kept() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["a"]);
+    let lane = &lanes[0];
+    fs::write(lane.path.join("a.txt"), "one\nTWO\nthree\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let kept = keep(&repo.home, "r", &repo.base, lane, ALL).unwrap();
+    assert_eq!(kept.files, 1);
+    assert_eq!(
+        fs::read_to_string(repo.home.join("a.txt")).unwrap(),
+        "one\nTWO\nthree\n"
+    );
 }
 
 #[test]

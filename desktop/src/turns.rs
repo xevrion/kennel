@@ -384,6 +384,9 @@ mod tests {
     #[test]
     fn a_waiting_agent_says_what_it_asks_for() {
         let (cwd, home) = (Path::new("/home/me/api"), Path::new("/home/me"));
+        // As this system writes a path under home.
+        let ssh = crate::under(home, ".ssh/config");
+        let ssh = ssh.to_string_lossy();
         let said = |tool, what| {
             let a = asked(&call(tool, what), cwd, home);
             (a.row, a.says)
@@ -401,8 +404,8 @@ mod tests {
             "Edit src/auth.rs"
         );
         assert_eq!(
-            said(Tool::Read, "/home/me/.ssh/config").1,
-            "wants to read ~/.ssh/config"
+            said(Tool::Read, &ssh).1,
+            crate::shown("wants to read ~/.ssh/config")
         );
         assert_eq!(said(Tool::Write, "/etc/hosts").0, "Write /etc/hosts");
         assert_eq!(

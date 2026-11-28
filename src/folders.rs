@@ -1134,7 +1134,8 @@ mod tests {
         let folders = [work, folder("plain")];
         let home = Path::new("/home/me");
         let vars = env_of(&folders, Some("work"), home);
-        assert!(vars.contains(&("CLAUDE_CONFIG_DIR".into(), "/home/me/.claude-work".into())));
+        let work = home.join(".claude-work").display().to_string();
+        assert!(vars.contains(&("CLAUDE_CONFIG_DIR".into(), work)));
         assert!(vars.contains(&("A".into(), "b=c".into())));
         assert!(env_of(&folders, Some("plain"), home).is_empty());
         assert!(env_of(&folders, None, home).is_empty());
@@ -1424,7 +1425,8 @@ mod tests {
         let folders = [work, api, inside("plain", "api")];
         let home = Path::new("/home/me");
         let vars = env_of(&folders, Some("plain"), home);
-        assert!(vars.contains(&("CLAUDE_CONFIG_DIR".into(), "/home/me/.claude-work".into())));
+        let work = home.join(".claude-work").display().to_string();
+        assert!(vars.contains(&("CLAUDE_CONFIG_DIR".into(), work)));
         assert!(vars.contains(&("A".into(), "inner".into())));
         assert_eq!(env_of(&folders, Some("work"), home).len(), 2);
         // One account, however many folders lead to it.
@@ -1468,7 +1470,7 @@ mod tests {
                 .find(|(k, _)| k == key)
                 .map(|(_, v)| v)
         };
-        let work = Some("/home/me/.claude-work".to_string());
+        let work = Some(home.join(".claude-work").display().to_string());
         // Loose in Work, in a folder of Work, and in a folder inside that.
         assert_eq!(get(Place::loose(Some("work")), "CLAUDE_CONFIG_DIR"), work);
         assert_eq!(get(Place::at(Some("api")), "CLAUDE_CONFIG_DIR"), work);

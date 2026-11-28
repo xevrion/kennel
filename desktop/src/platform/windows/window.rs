@@ -103,8 +103,9 @@ type Procedure = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT
 static PREVIOUS: AtomicUsize = AtomicUsize::new(0);
 
 // kennel's own message to the mini window: redraw your frame. WM_APP's
-// range is the app's; GPUI's own are WM_USER ones.
-const REFRAME: u32 = WM_APP + 0x6b6e;
+// range (up to 0xBFFF) is the app's; GPUI's own are WM_USER ones, and from
+// 0xC000 on Windows hands out to RegisterWindowMessage.
+const REFRAME: u32 = WM_APP + 0x6b;
 
 // The window's style without a caption, its menu or a sizing edge: a
 // pop-up, drawn only by kennel.

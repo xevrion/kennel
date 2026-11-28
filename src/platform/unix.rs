@@ -168,3 +168,22 @@ pub fn is_private_folder(path: &Path) -> bool {
 pub fn symlink_dir(target: &Path, link: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, link)
 }
+
+// A named pipe at `path`, which reading would wait on forever, or false
+// when it couldn't be made.
+#[cfg(test)]
+pub fn make_fifo(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: the path is NUL-terminated.
+    unsafe { libc::mkfifo(path.as_ptr(), 0o644) == 0 }
+}
+
+#[cfg(test)]
+pub const ROOT: &str = "/";
+
+// ENOSPC.
+#[cfg(test)]
+pub const DISK_FULL: i32 = 28;

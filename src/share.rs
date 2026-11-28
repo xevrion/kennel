@@ -166,8 +166,11 @@ pub struct Book {
     files: HashMap<PathBuf, Ledger>,
     // A Claude message id seen in one file is not counted again in another:
     // a resumed or forked session can carry the turns it came from. It
-    // belongs to the file whose first call is older, the one it came from,
-    // whichever is read first.
+    // belongs to the file whose first call is older, the one it came from.
+    // A fork carries its first call over too, so the two often start at
+    // the same second: then the file whose path sorts first gets it, never
+    // the one read first, as the order files are read in differs between
+    // file systems and between the brake and the history.
     owners: HashMap<String, PathBuf>,
 }
 
@@ -439,8 +442,12 @@ fn claude_line(
         let Some(other) = files.get_mut(owner) else {
             return;
         };
-        // Read first, a fork took it; it goes back to where it came from.
-        if other.first_at.is_none_or(|theirs| theirs <= first_at) {
+        // Another file took it first. It moves here only if this file's
+        // first call is older, or as old and its path sorts first.
+        if other
+            .first_at
+            .is_none_or(|theirs| (theirs, owner.as_path()) <= (first_at, path))
+        {
             return;
         }
         if let Some((index, _, _)) = other.messages.remove(&id) {
@@ -1193,6 +1200,30 @@ mod tests {
         assert_eq!(book.spent(0), 215.);
     }
 
+    // A fork whose first call is the turn it carried is as old as where it
+    // came from: the turn goes to the same file whichever is read first, as
+    // the folder's listing order differs between systems.
+    #[test]
+    fn a_turn_two_files_start_with_has_one_owner_in_any_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = tmp.path().join("projects/-p/a.jsonl");
+        let forked = tmp.path().join("projects/-p/b.jsonl");
+        append(&first, &[claude("m1", NOON, 100, 0)]);
+        append(
+            &forked,
+            &[claude("m1", NOON, 100, 0), claude("m2", NOON + 2, 5, 0)],
+        );
+        for order in [[&first, &forked], [&forked, &first]] {
+            let mut book = Book::new(Provider::Claude);
+            for file in order {
+                book.read(file, NOON);
+            }
+            assert_eq!(book.spent_by(&first, 0), 100.);
+            assert_eq!(book.spent_by(&forked, 0), 5.);
+            assert_eq!(book.spent(0), 105.);
+        }
+    }
+
     #[test]
     fn old_and_untouched_files_are_skipped() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1637,13 +1668,25 @@ mod tests {
             session(Provider::Claude, "a", "/p", tmp.path(), &first),
         ];
         let now = NOON + 60;
-        let h = history(&found, 7, now, 0);
         let mut book = Book::new(Provider::Claude);
         book.refresh(tmp.path(), 0, now);
-        let since = h.since;
-        assert_eq!(weight_of(&h, "a"), book.spent_by(&first, since));
-        assert_eq!(weight_of(&h, "b"), book.spent_by(&forked, since));
-        assert_eq!(h.total(0), book.spent(since));
+        // Both started on m1 at the same second, so neither the order the
+        // sessions were found in nor the one the folder lists them in may
+        // decide whose it is.
+        for found in [found.clone(), [found[1].clone(), found[0].clone()]] {
+            let h = history(&found, 7, now, 0);
+            let since = h.since;
+            assert_eq!(weight_of(&h, "a"), book.spent_by(&first, since));
+            assert_eq!(weight_of(&h, "b"), book.spent_by(&forked, since));
+            assert_eq!(h.total(0), book.spent(since));
+        }
+        let mut backwards = Book::new(Provider::Claude);
+        for path in [&forked, &agent, &first] {
+            backwards.read(path, now);
+        }
+        for path in [&first, &forked] {
+            assert_eq!(backwards.spent_by(path, 0), book.spent_by(path, 0));
+        }
     }
 
     #[test]

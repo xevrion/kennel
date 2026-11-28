@@ -201,7 +201,7 @@ fn a_tab_moved_to_a_workspace_on_another_account_lands_in_a_folder_on_its_own() 
     assert_eq!(ids, [a]);
     assert!(instead.vars.is_empty() && instead.folders.is_empty());
     assert_eq!(instead.keep[0].into, KeepIn::New("Work".into()));
-    assert_eq!(instead.keep[0].value, "~/.claude-work");
+    assert_eq!(instead.keep[0].value, crate::shown("~/.claude-work"));
     w.k.move_instead(&instead, 0);
     assert_eq!(w.k.space_of_id(a), Some(0));
     assert_eq!(w.claude_dir_of(a), w.work_dir());
@@ -239,7 +239,7 @@ fn a_folder_moved_to_a_workspace_on_another_account_keeps_its_tabs_account() {
     assert_eq!(w.claude_dir_of(t), w.work_dir());
     assert_eq!(
         w.k.folder(&api).unwrap().env["CLAUDE_CONFIG_DIR"],
-        "~/.claude-work"
+        crate::shown("~/.claude-work")
     );
 }
 
@@ -389,7 +389,10 @@ fn the_launch_check_never_starts_a_session_under_an_account_that_lacks_it() {
     assert!(!w.k.accounts().iter().any(|r| r.claude == w.work_dir()));
     assert!(w.k.launch(index, false).is_none());
     let message = failed(&w.k, t).unwrap();
-    assert!(message.contains("~/.claude-work"), "{message}");
+    assert!(
+        message.contains(&crate::shown("~/.claude-work")),
+        "{message}"
+    );
     assert!(message.contains("Resume it on that account"), "{message}");
     assert_eq!(w.k.tabs[index].moved.as_ref().unwrap().back, None);
     let resume = w.k.resume_account(t).unwrap();
@@ -427,11 +430,10 @@ fn the_readme_quotes_what_a_tab_off_its_account_says() {
     let index = w.k.index_of(t).unwrap();
     assert!(w.k.launch(index, false).is_none());
     let back = failed(&w.k, t).unwrap();
-    assert_eq!(
-        back,
-        "This session is in ~/.claude-work. Move the tab back to Work, or start a new session."
-    );
-    assert!(readme.contains(&back), "README doesn't quote: {back}");
+    let quoted =
+        "This session is in ~/.claude-work. Move the tab back to Work, or start a new session.";
+    assert_eq!(back, crate::shown(quoted));
+    assert!(readme.contains(quoted), "README doesn't quote: {back}");
 
     // With nothing on work any more, it names the variable to set.
     w.k.set_space_env(w.work, BTreeMap::new(), "");
@@ -442,7 +444,9 @@ fn the_readme_quotes_what_a_tab_off_its_account_says() {
         nowhere.contains("no workspace or folder points there now"),
         "{nowhere}"
     );
-    assert!(readme.contains(&nowhere), "README doesn't quote: {nowhere}");
+    // The README writes the path as Linux and macOS show it.
+    let quoted = nowhere.replace(kennel::platform::SEPARATORS[0], "/");
+    assert!(readme.contains(&quoted), "README doesn't quote: {nowhere}");
     assert!(
         !readme.contains("Its session is on the"),
         "the old launch check's text"
@@ -895,7 +899,10 @@ fn picking_an_account_writes_only_its_variables_and_keeps_its_name() {
     let (pick, name) = picks.iter().find(|(_, n)| n == "job").unwrap().clone();
     assert_eq!(w.k.pick_name(&pick).as_deref(), Some(name.as_str()));
     let e = w.k.space_env_with(side, &pick);
-    assert_eq!(e, env(&[("CLAUDE_CONFIG_DIR", "~/.claude-work")]));
+    assert_eq!(
+        e,
+        env(&[("CLAUDE_CONFIG_DIR", &crate::shown("~/.claude-work"))])
+    );
     w.k.set_space_env(side, e, &name);
     // The account keeps the name it had, and Side says it.
     assert_eq!(w.k.space_account_name(side).as_deref(), Some("job"));
@@ -1188,7 +1195,9 @@ fn a_workspaces_tab_read_without_its_workspaces_account_fails_rather_than_starts
     assert!(old.launch(i, false).is_none());
     let message = failed(&old, t).unwrap();
     assert!(
-        message.starts_with("This session is in ~/.claude-work, and no workspace or folder"),
+        message.starts_with(&crate::shown(
+            "This session is in ~/.claude-work, and no workspace or folder"
+        )),
         "{message}"
     );
 }
@@ -1262,7 +1271,11 @@ fn a_codex_tab_waits_asleep_for_the_walk_and_then_fails_with_the_way_back() {
     }
     assert_eq!(w.k.rollout_to_find(index, false), None);
     assert!(w.k.launch(index, false).is_none());
-    assert!(failed(&w.k, id).unwrap().contains("~/.codex-old"));
+    assert!(
+        failed(&w.k, id)
+            .unwrap()
+            .contains(&crate::shown("~/.codex-old"))
+    );
     let moved = w.k.by_id(id).unwrap().moved.clone().unwrap();
     assert_eq!(moved.account, old);
     assert_eq!(moved.back.and_then(|b| b.folder), Some(folder));

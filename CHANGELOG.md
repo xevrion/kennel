@@ -16,6 +16,24 @@ Every change you can see or feel in kennel, newest first. The format follows
   executable and run it, nothing to install. They all carry the same build as the release
   files.
 
+### Fixed
+
+- On Windows, "Undo this turn" removes the files the turn made again; it had read every file
+  as there before the turn began and left them all in place.
+- On Windows, `in:~/coding/api` in the session search finds sessions whatever slash their
+  folder is written with, and Tab in the new tab dialog's folder ends a completed folder with
+  the slash you typed.
+- On Windows, undo's warning about a command reaching outside the tab's folder no longer
+  counts the temp folder as outside when Windows writes it with a short name.
+- On Windows, that warning cuts a long path down to its last two folders, as it does on Linux
+  and macOS.
+- Keeping a race's lane brings in an edit the lane made in the same second as its last commit,
+  which it could leave behind when the edit kept the file's size.
+- `kennel-desktop open` and the other commands that ask the running kennel say it is busy
+  answering others when it is, where they could say it didn't answer.
+- A turn a forked Claude session carried over counts for the same session in the brake and
+  in the usage history whatever order the disk lists their transcripts in.
+
 ## 0.1.0 - 2026-11-28
 
 The first release: a desktop app that keeps every coding agent you run in one window, as a

@@ -43,7 +43,11 @@ pub fn sample(roots: &[(u64, u32)]) -> Sample {
     let tabs = roots
         .iter()
         .map(|&(tab, pid)| {
-            let tree = tree::tree(pid, &table, &children);
+            // A root that is gone holds nothing, as tab_trees has it.
+            let tree = match table.contains_key(&pid) {
+                true => tree::tree(pid, &table, &children),
+                false => Vec::new(),
+            };
             let reading = Reading {
                 bytes: tree::total(&tree, memory),
                 cpu: tree::total(&tree, cpu),

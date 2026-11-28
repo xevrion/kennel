@@ -1947,16 +1947,22 @@ mod tests {
     #[test]
     fn paths_shorten_like_fish() {
         let home = Path::new("/home/me");
-        let p = Path::new("/home/me/Coding/iitj-5th-sem/operating-systems-lab");
+        // Paths under home as this system writes them, and what it shows.
+        let under = |rel: &str| {
+            rel.split('/')
+                .fold(home.to_path_buf(), |p, part| p.join(part))
+        };
+        let shown = |text: &str| text.replace('/', &platform::SEPARATORS[0].to_string());
+        let p = &under("Coding/iitj-5th-sem/operating-systems-lab");
         assert_eq!(
             short_path(p, home, 60),
-            "~/Coding/iitj-5th-sem/operating-systems-lab"
+            shown("~/Coding/iitj-5th-sem/operating-systems-lab")
         );
-        assert_eq!(short_path(p, home, 34), "~/C/i/operating-systems-lab");
         assert_eq!(
-            short_path(Path::new("/home/me/.config/x"), home, 8),
-            "~/.c/x"
+            short_path(p, home, 34),
+            shown("~/C/i/operating-systems-lab")
         );
+        assert_eq!(short_path(&under(".config/x"), home, 8), shown("~/.c/x"));
         assert_eq!(short_path(home, home, 10), "~");
         assert_eq!(short_path(Path::new("/tmp/a"), home, 10), "/tmp/a");
         assert_eq!(short_path(p, home, 10).width(), 10);
@@ -1988,7 +1994,7 @@ mod tests {
     #[test]
     fn disk_errors_read_as_words() {
         use std::io::{Error, ErrorKind};
-        let full = Error::from_raw_os_error(28);
+        let full = Error::from_raw_os_error(platform::DISK_FULL);
         assert_eq!(full.kind(), ErrorKind::StorageFull);
         assert_eq!(io_words(&full), "The disk is full");
         assert_eq!(

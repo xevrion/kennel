@@ -89,14 +89,22 @@ impl Server {
     }
 }
 
+// As an editor writes it: `/` between names, and on Windows a slash before
+// the drive (`file:///C:/a`).
 fn uri(path: &Path) -> String {
-    format!("file://{}", path.display())
+    let names: Vec<String> = (path.components())
+        .filter(|c| !matches!(c, std::path::Component::RootDir))
+        .map(|c| c.as_os_str().to_string_lossy().replace(' ', "%20"))
+        .collect();
+    format!("file:///{}", names.join("/"))
 }
 
 #[test]
 fn an_editor_hears_who_wrote_a_line_over_the_servers_pipes() {
     let dir = tempfile::tempdir().unwrap();
-    let home = fs::canonicalize(dir.path()).unwrap();
+    // The platform's canonical, not std's, which on Windows writes the
+    // `\\?\` no transcript has.
+    let home = kennel::platform::canonical(dir.path());
     let api = home.join("api");
     fs::create_dir_all(&api).unwrap();
     let file = api.join("lib.rs");

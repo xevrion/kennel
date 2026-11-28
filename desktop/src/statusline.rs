@@ -375,11 +375,19 @@ mod tests {
     use std::process::Command;
     use std::time::Instant;
 
+    // A PATH written with `:`, as this system separates its folders.
+    fn list(dirs: &str) -> String {
+        let joined = env::join_paths(["a", "b"]).unwrap().into_string().unwrap();
+        dirs.replace(':', &joined[1..2])
+    }
+
     #[test]
     fn the_bridge_rides_on_the_claude_command() {
         let (mut launch, _) = kennel::launch::start(Provider::Claude, Path::new("/tmp"));
         let own = json!({"type": "command", "command": "x", "padding": 2, "refreshInterval": 5});
-        bridge(
+        // Quoted, as on Linux and macOS, whatever this system's bridge is.
+        bridge_as(
+            Bridge::Quoted,
             &mut launch,
             Path::new("/opt/it's here/kennel-desktop"),
             4,
@@ -440,10 +448,7 @@ mod tests {
         let paths: Vec<_> = launch.env.iter().filter(|(k, _)| is_path(k)).collect();
         assert_eq!(
             paths,
-            [&(
-                "PATH".to_string(),
-                "/kennel-test/bin:/opt/kennel app".to_string()
-            )]
+            [&("PATH".to_string(), list("/kennel-test/bin:/opt/kennel app"))]
         );
         let at = launch.args.iter().position(|a| a == "--settings").unwrap();
         let file = PathBuf::from(&launch.args[at + 1]);
@@ -475,8 +480,8 @@ mod tests {
     fn by_name_puts_kennel_last_on_path_unless_another_comes_first() {
         let exe = Path::new("/opt/k/kennel-desktop");
         let none = |_: &Path| false;
-        let path = |dirs: &str| Some(OsString::from(dirs));
-        let found = |dirs: &str| Some(("kennel-desktop".to_string(), dirs.to_string()));
+        let path = |dirs: &str| Some(OsString::from(list(dirs)));
+        let found = |dirs: &str| Some(("kennel-desktop".to_string(), list(dirs)));
         assert_eq!(
             on_path(exe, &[], path("/usr/bin:/bin"), none),
             found("/usr/bin:/bin:/opt/k")
@@ -523,7 +528,7 @@ mod tests {
 
     #[test]
     fn by_name_needs_a_plain_name_and_a_folder_that_fits_on_path() {
-        let path = Some(OsString::from("/usr/bin:/bin"));
+        let path = Some(OsString::from(list("/usr/bin:/bin")));
         let none = |_: &Path| false;
         // A name a shell would split, and a folder with a PATH separator
         // (either system's) or a quote.
@@ -531,7 +536,7 @@ mod tests {
             on_path(Path::new("/opt/k/my kennel"), &[], path.clone(), none),
             None
         );
-        for folder in ["/opt/a:b", "/opt/a;b", "/opt/a\"b"] {
+        for folder in [&list("/opt/a:b"), "/opt/a;b", "/opt/a\"b"] {
             let exe = Path::new(folder).join("kennel");
             assert_eq!(on_path(&exe, &[], path.clone(), none), None, "{folder}");
         }
@@ -620,12 +625,16 @@ mod tests {
     #[test]
     fn a_slow_command_never_holds_claude_up() {
         let tmp = tempfile::tempdir().unwrap();
-        let started = Instant::now();
         // Done printing, then busy for longer than OWN_WAIT: shown at once,
         // since waiting for it to end would have stopped it with nothing.
-        let out = run_own("printf done; exec >&-; sleep 30", b"", tmp.path(), OWN_WAIT);
-        assert_eq!(out, b"done");
-        assert!(started.elapsed() < OWN_WAIT);
+        // Not on Windows, where Git Bash keeps stdout open in what it starts
+        // after closing its own.
+        if process::RUNS_SCRIPTS {
+            let started = Instant::now();
+            let out = run_own("printf done; exec >&-; sleep 30", b"", tmp.path(), OWN_WAIT);
+            assert_eq!(out, b"done");
+            assert!(started.elapsed() < OWN_WAIT);
+        }
         // Never done printing: stopped at the deadline, long before it ends.
         let started = Instant::now();
         let out = run_own(
@@ -641,8 +650,11 @@ mod tests {
     #[test]
     fn a_stopped_command_takes_what_it_started_along() {
         let tmp = tempfile::tempdir().unwrap();
+        // The pid as the system has it: Git Bash's own pids are its own, and
+        // it tells Windows' in /proc/PID/winpid, which Linux doesn't have.
         let out = run_own(
-            "sleep 30 & echo $! > started; printf partial; wait",
+            "sleep 30 & { cat /proc/$!/winpid || echo $!; } > started 2>/dev/null; \
+             printf partial; wait",
             b"",
             tmp.path(),
             Duration::from_millis(300),
