@@ -11,9 +11,13 @@ use super::*;
 use crate::edits::tests::{Fixture, append, call, created, git, outcome, prompt, result};
 
 // A repository in the fixture's home with `files` committed, or None when
-// there is no git to run.
+// there is no git to run. The folder as the sessions name it: a temporary
+// folder's full name (macOS's /private/var, Windows' long user name), but
+// never the `\\?\` prefix std's canonicalize puts on Windows. Git for
+// Windows turns on core.autocrlf for everyone; these files are written with
+// `\n`, as a checkout without it would have them.
 fn repo(f: &Fixture, files: &[(&str, &str)]) -> Option<PathBuf> {
-    let repo = f.dir("app").canonicalize().unwrap();
+    let repo = crate::platform::canonical(&f.dir("app"));
     if !git(&repo, &["init", "-q"]) {
         return None;
     }
@@ -21,6 +25,7 @@ fn repo(f: &Fixture, files: &[(&str, &str)]) -> Option<PathBuf> {
         ("user.name", "t"),
         ("user.email", "t@t"),
         ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
     ] {
         assert!(git(&repo, &["config", k, v]));
     }
@@ -892,7 +897,7 @@ fn a_hook_is_found_by_the_second_name_git_tries() {
         return;
     }
     let base = hooks.join("commit-msg");
-    let runs = crate::platform::is_program;
+    let runs = crate::platform::runs_as_hook;
     // As Git for Windows looks for it, and as Git elsewhere doesn't.
     assert!(hook_file(&base, ".exe", runs));
     assert!(!hook_file(&base, "", runs));
@@ -1744,7 +1749,7 @@ fn what_a_session_took_out_in_another_worktree_is_not_its_here() {
             &wt.to_string_lossy()
         ]
     ));
-    let wt = wt.canonicalize().unwrap();
+    let wt = crate::platform::canonical(&wt);
     edit(&mut f, &wt, "aaaa-0001", "drop it", "a.rs", base, "a\nb\n");
     // You took the same line out here.
     write(&repo, "a.rs", "a\nb\n");

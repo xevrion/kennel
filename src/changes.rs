@@ -434,8 +434,7 @@ mod tests {
             return;
         }
         let pipe = tmp.path().join("pipe");
-        let piped = Command::new("mkfifo").arg(&pipe).status();
-        let has_pipe = piped.is_ok_and(|s| s.success());
+        let has_pipe = platform::make_fifo(&pipe);
         if has_pipe {
             platform::make_link(&pipe, &dir.join("to-pipe")).unwrap();
         }
@@ -474,8 +473,9 @@ mod tests {
     fn a_pipe_in_the_folder_is_left_out_without_blocking() {
         let (_tmp, dir) = repo();
         committed(&dir, &[("a.txt", "a\n")]);
-        let made = Command::new("mkfifo").arg(dir.join("pipe")).status();
-        if !made.is_ok_and(|s| s.success()) {
+        // Windows has no pipes on the disk (Git Bash's mkfifo makes a
+        // pipe.lnk file).
+        if !platform::make_fifo(&dir.join("pipe")) {
             return;
         }
         fs::write(dir.join("b.txt"), "b\n").unwrap();

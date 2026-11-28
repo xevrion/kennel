@@ -545,7 +545,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         // The real path, since git reports one and the temporary folder on a Mac is
         // under /var, a link to /private/var.
-        let repo = tmp.path().canonicalize().unwrap().join("api");
+        let repo = crate::platform::canonical(tmp.path()).join("api");
         fs::create_dir(&repo).unwrap();
         let sh = |dir: &Path, args: &[&str]| {
             Command::new("git")

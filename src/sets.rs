@@ -456,7 +456,9 @@ mod tests {
     #[test]
     fn a_folder_is_saved_relative_to_the_folder_its_tabs_share() {
         let set = from_folder(&api_state(), "f1", Path::new("/home/me"));
-        assert_eq!(set.root.as_deref(), Some("~/api"));
+        // As `~` shows it on this system: `~\api` on Windows.
+        let root = format!("~{}api", crate::platform::SEPARATORS[0]);
+        assert_eq!(set.root.as_deref(), Some(root.as_str()));
         assert_eq!(set.env["CLAUDE_CONFIG_DIR"], "~/.claude-work");
         let rel: Vec<&Path> = set.tabs.iter().map(|t| t.rel_cwd.as_path()).collect();
         assert_eq!(rel, [Path::new(""), Path::new("tests"), Path::new("web")]);
@@ -658,7 +660,7 @@ mod tests {
     #[test]
     fn a_set_gets_one_new_worktree_from_git() {
         let tmp = tempfile::tempdir().unwrap();
-        let repo = tmp.path().canonicalize().unwrap().join("api");
+        let repo = crate::platform::canonical(tmp.path()).join("api");
         fs::create_dir_all(repo.join("web")).unwrap();
         let sh = |args: &[&str]| {
             Command::new("git")

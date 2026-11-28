@@ -1662,9 +1662,11 @@ mod tests {
         }
         let s = spec(serde_json::json!({ "chosen_account": "~/.claude-work" }));
         assert_eq!(s.chosen_account, Some(PathBuf::from("~/.claude-work")));
-        let s = spec(serde_json::json!({ "chosen_account": "/home/me/.claude-work" }));
+        let whole = format!("{}home/me/.claude-work", crate::platform::ROOT);
+        let s = spec(serde_json::json!({ "chosen_account": whole }));
         let text = serde_json::to_string(&s).unwrap();
-        assert!(text.contains("\"chosen_account\":\"/home/me/.claude-work\""));
+        let written = serde_json::json!({ "chosen_account": whole }).to_string();
+        assert!(text.contains(&written[1..written.len() - 1]), "{text}");
         let back: TabSpec = serde_json::from_str(&text).unwrap();
         assert_eq!(back, s);
         // None writes nothing, so a file without picks reads as before.

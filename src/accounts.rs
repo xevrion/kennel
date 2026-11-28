@@ -379,6 +379,7 @@ mod tests {
             #[serde(default, deserialize_with = "lenient_new_tabs")]
             default_account: NewTabs,
         }
+        let acme = format!("{}abs/.claude-acme", crate::platform::ROOT);
         let file: File = serde_json::from_value(serde_json::json!({
             "accounts": [
                 { "name": "work", "claude": "~/.claude-work", "codex": "~/.codex-work" },
@@ -386,7 +387,7 @@ mod tests {
                 { "name": "nothing" },
                 { "name": "relative", "claude": "claude-rel" },
                 { "name": "again", "claude": "~/.claude-work" },
-                { "name": " acme ", "claude": "/abs/.claude-acme", "codex": "here" },
+                { "name": " acme ", "claude": acme, "codex": "here" },
                 "not an object",
                 { "name": 4 },
             ],
@@ -492,7 +493,7 @@ mod tests {
     #[test]
     fn usable_folders_are_whole_or_from_home() {
         assert!(usable("~/.claude-work"));
-        assert!(usable("/abs/x"));
+        assert!(usable(&format!("{}abs/x", crate::platform::ROOT)));
         assert!(!usable(""));
         assert!(!usable("  "));
         assert!(!usable("rel/x"));

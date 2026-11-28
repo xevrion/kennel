@@ -1133,7 +1133,8 @@ mod tests {
         };
         assert_eq!(words("oc", true), ["opencode", "--model", "big one"]);
         assert_eq!(words("oc", false), ["opencode", "--continue"]);
-        assert_eq!(words("bare", false), ["/home/me/bin/bare"]);
+        let bare = home.join("bin/bare").display().to_string();
+        assert_eq!(words("bare", false), [bare]);
         let gone = for_tab(&spec(Path::new("/w"), Some("x")), &agents, &[], home, true);
         assert!(gone.unwrap_err().starts_with("There is no agent called x"));
         let shell = for_tab(&spec(Path::new("/w"), None), &agents, &[], home, true).unwrap();
