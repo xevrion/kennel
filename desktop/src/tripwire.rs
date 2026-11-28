@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use kennel::paths::tilde;
+use kennel::platform::SEPARATORS;
 use kennel::provider::Provider;
 use kennel::risk::{self, Kind, Queued, Risk};
 use kennel::snapshots::{Diff, Entry, Files, Snapshot};
@@ -412,7 +413,7 @@ pub fn outside(hit: &Hit, cwd: &Path, home: &Path, temp: &[PathBuf]) -> Option<S
 fn short_paths(command: &str) -> String {
     let words: Vec<String> = (command.split_whitespace())
         .map(|w| {
-            if w.contains('/') {
+            if w.contains(SEPARATORS) {
                 short_path(w)
             } else {
                 w.to_string()
@@ -443,15 +444,22 @@ pub fn temp_folders() -> Vec<PathBuf> {
 }
 
 // A long path cut to its last two names, so a toast never shows half a
-// folder name: "…/scratchpad/build.log".
+// folder name: "…/scratchpad/build.log", with the slash the path ends with
+// (on Windows either).
 fn short_path(path: &str) -> String {
     const LONG: usize = 40;
     if path.chars().count() <= LONG {
         return path.to_string();
     }
-    let names: Vec<&str> = path.rsplit('/').filter(|n| !n.is_empty()).take(2).collect();
+    let slash = (path.chars().rev())
+        .find(|c| SEPARATORS.contains(c))
+        .unwrap_or('/');
+    let names: Vec<&str> = (path.rsplit(SEPARATORS))
+        .filter(|n| !n.is_empty())
+        .take(2)
+        .collect();
     match names.as_slice() {
-        [name, parent] => format!("…/{parent}/{name}"),
+        [name, parent] => format!("…{slash}{parent}{slash}{name}"),
         _ => path.to_string(),
     }
 }
@@ -881,8 +889,11 @@ mod tests {
         let calls = vec![queued("a", "rm -rf ~/old", false)];
         let hits = hits(&calls, Path::new("/h/w/api"), Path::new("/h"));
         assert_eq!(
-            outside(&hits[0], Path::new("/h/w/api"), Path::new("/h"), &[]).as_deref(),
-            Some("Undo can't bring back ~/old: it is outside the tab's folder (rm -rf ~/old)")
+            outside(&hits[0], Path::new("/h/w/api"), Path::new("/h"), &[]),
+            Some(format!(
+                "Undo can't bring back {}: it is outside the tab's folder (rm -rf ~/old)",
+                crate::shown("~/old")
+            ))
         );
         let inside = super::hits(
             &[queued("b", "rm -rf build", false)],
@@ -917,7 +928,7 @@ mod tests {
         let hits = hits(&calls, Path::new("/h/w/api"), Path::new("/h"));
         let text = outside(&hits[0], Path::new("/h/w/api"), Path::new("/h"), &[]).unwrap();
         assert!(
-            text.starts_with("Undo can't bring back …/out/build: "),
+            text.starts_with(&crate::shown("Undo can't bring back …/out/build: ")),
             "{text}"
         );
     }

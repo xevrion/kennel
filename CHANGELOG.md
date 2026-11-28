@@ -15,6 +15,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   the slash you typed.
 - On Windows, undo's warning about a command reaching outside the tab's folder no longer
   counts the temp folder as outside when Windows writes it with a short name.
+- On Windows, that warning cuts a long path down to its last two folders, as it does on Linux
+  and macOS.
 - A turn a forked Claude session carried over counts for the same session in the brake and
   in the usage history whatever order the disk lists their transcripts in.
 
