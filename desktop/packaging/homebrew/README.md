@@ -42,8 +42,8 @@ If kennel was open, quit it and open it again to use the new version.
 ## Uninstall
 
 ```sh
-brew uninstall --cask kennel   # macOS
-brew uninstall kennel          # Linux
+brew uninstall --cask kennel      # macOS
+brew uninstall --formula kennel   # Linux
 ```
 
 Your tabs and settings stay in kennel's state folder

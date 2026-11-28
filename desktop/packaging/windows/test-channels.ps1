@@ -200,3 +200,6 @@ try {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
 Say "all ok"
+# A winget show that found nothing leaves its exit code behind, and a CI
+# shell exits with the last one.
+exit 0

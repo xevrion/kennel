@@ -159,7 +159,8 @@ jobs:
           HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
         run: |
           brew trust xevrion/tap
-          brew style xevrion/tap
+          # kennel's own file: the public tap holds other casks too.
+          brew style --cask xevrion/tap/kennel
           brew audit --cask --strict --online xevrion/tap/kennel
 
   # Linux ---------------------------------------------------------------------
@@ -421,7 +422,9 @@ jobs:
           echo "$got"
           [ "$got" = "kennel-desktop $VERSION" ]
           grep -x "Exec=$(brew --prefix)/opt/kennel/bin/kennel-desktop" "$(brew --prefix)/opt/kennel/share/applications/kennel.desktop"
-          brew uninstall kennel
+          # --formula: the tap has a cask by the same name, and brew won't
+          # read a cask from a tap you haven't trusted.
+          brew uninstall --formula kennel
           test ! -e "$(brew --prefix)/bin/kennel-desktop"
       - name: brew style and audit
         env:
@@ -430,7 +433,7 @@ jobs:
           HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
         run: |
           brew trust xevrion/tap
-          brew style xevrion/tap
+          brew style --formula xevrion/tap/kennel
           brew audit --formula --strict --online xevrion/tap/kennel
 
   linux-nix:

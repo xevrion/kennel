@@ -209,7 +209,7 @@ Homebrew on Linux leaves kennel out of your app menu until you make the two link
 and Scoop adds a Start menu entry. The Nix package draws through the system's graphics
 driver, so `hardware.graphics.enable` has to be on, as it is on any NixOS desktop; on other
 distros a Nix-built program may not load the system's Vulkan driver, so use a package below
-there. To remove kennel again: `brew uninstall --cask kennel` (`brew uninstall kennel` on
+there. To remove kennel again: `brew uninstall --cask kennel` (`brew uninstall --formula kennel` on
 Linux), `winget uninstall --id Xevrion.Kennel -e`, `scoop uninstall kennel` or
 `nix profile remove kennel`.
 
