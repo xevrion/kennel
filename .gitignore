@@ -1,5 +1,7 @@
 /target
 /dist
+# nix build
+/result
 
 # macOS folder metadata
 .DS_Store

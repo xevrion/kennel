@@ -38,6 +38,10 @@ jobs:
         run: cargo fetch --locked
       - name: Build and package
         run: desktop/packaging/release.sh
+      # From the tarball just built, so it carries the same binary. The script
+      # runs the AppImage's --version itself.
+      - name: AppImage
+        run: desktop/packaging/appimage/build.sh dist/kennel-desktop-*-linux-x86_64.tar.xz
       # The one-line install, end to end, against these files served locally.
       - name: Try the installer
         run: |
@@ -57,6 +61,7 @@ jobs:
             dist/*.tar.xz
             dist/*.deb
             dist/*.rpm
+            dist/*.AppImage
 
   windows:
     runs-on: windows-2022
