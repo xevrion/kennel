@@ -49,11 +49,11 @@
   <screenshots>
     <screenshot type="default">
       <caption>Folders of agent tabs: one working, one waiting on you, the rest asleep</caption>
-      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/xevrion/kennel/main/docs/hero.png</image>
+      <image type="source" width="1600" height="1000">https://raw.githubusercontent.com/xevrion/kennel/main/docs/media/hero-dark.png</image>
     </screenshot>
     <screenshot>
       <caption>The same tabs in the light theme</caption>
-      <image type="source" width="1440" height="900">https://raw.githubusercontent.com/xevrion/kennel/main/docs/hero-light.png</image>
+      <image type="source" width="1600" height="1000">https://raw.githubusercontent.com/xevrion/kennel/main/docs/media/hero-light.png</image>
     </screenshot>
   </screenshots>
 

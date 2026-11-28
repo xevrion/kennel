@@ -18,7 +18,12 @@
   <img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-blue" alt="Linux, macOS and Windows" />
 </p>
 
-<!-- media: hero (dark, 2x) -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/media/hero-light.png" />
+    <img src="docs/media/hero-dark.png" alt="kennel with two folders of agent tabs: one working, one waiting on you, the rest asleep, and a claude session mid-turn in the pane" width="100%" />
+  </picture>
+</p>
 
 ## Install
 
@@ -84,56 +89,56 @@ From source, with Rust and GPUI's libraries ([CONTRIBUTING.md](CONTRIBUTING.md#b
 Keys are Linux · macOS · Windows. All keys in the app (`alt+/` · `cmd+/` · `f1`) shows yours,
 and every one can be changed.
 
+**Undo what an agent did.** Before and while an agent works, kennel keeps copies of the tab's
+folder in its own store, so after an `rm -rf` or a `git reset --hard` it shows what changed and
+brings the files back (`alt+shift+u` · `shift+cmd+u` · `ctrl+shift+backspace`). Files git doesn't
+ignore, up to 50 MB each; not databases or anything outside the folder.
+
+<img src="docs/media/undo.gif" alt="An agent runs rm -rf src; the undo timeline shows the 11 deleted files and restores them" width="100%" />
+
+**Who wrote this line.** Point at a line and kennel names the Claude Code or Codex session that
+wrote it, when and what you asked, then opens that session to ask why (`alt+shift+y` · `cmd+y` ·
+`ctrl+shift+j`, or `kennel-desktop why src/app.rs:42`). It says unknown rather than guess.
+
+<img src="docs/media/who.gif" alt="Pointing at a line in auth.ts names the session and the prompt that wrote it" width="100%" />
+
+**A brake on your plan's limit** (experimental). Every claude and codex tab shows its estimated
+share of your 5-hour and weekly use; set a brake from the tab menu and kennel stops that tab at
+its share. Tested with stand-in agents that burn tokens, not yet on a real claude run.
+
+<img src="docs/media/brake.gif" alt="The usage popover shows each tab's share of the 5-hour window, and a brake is set at 30% from the tab menu" width="100%" />
+
 **Every session comes back.** Quit, reboot or crash, and every tab returns with its name and
 folder, asleep; `enter` wakes a claude or codex tab into its exact session (`claude --resume
 <id>`). The agents don't outlive a crash, their sessions do. `alt+g` · `cmd+o` · `ctrl+shift+p`
 opens any session on your disk, started from any terminal on any date.
 
-<!-- media: restore clip -->
-
-**Tabs sleep.** An idle tab can stop its agent and give its memory back, then wake into the same
-session on `enter`: by hand (`alt+z` · `alt+cmd+s` · `ctrl+shift+z`), all at once, after a time
-you pick, or when memory runs low (tried on macOS, in testing elsewhere).
-
-<!-- media: sleep clip -->
+<img src="docs/media/restore.gif" alt="Quitting kennel and opening it again: every tab comes back asleep, and waking one resumes its exact session" width="100%" />
 
 **Know which tab needs you.** Each claude and codex tab shows working, waiting on you or
 finished, from what the CLIs report themselves, and a waiting claude tab says what it asks
 ("Run git push --force"). `alt+u` · `cmd+u` · `ctrl+shift+y` jumps to the one that has waited
 longest. Notifications are tested on Linux, in testing on macOS and Windows.
 
-<!-- media: needs-you clip -->
+<img src="docs/media/needs.gif" alt="A tab turns amber when its agent waits on you, and alt+u jumps to it" width="100%" />
 
-**Undo what an agent did.** Before and while an agent works, kennel keeps copies of the tab's
-folder in its own store, so after an `rm -rf` or a `git reset --hard` it shows what changed and
-brings the files back (`alt+shift+u` · `shift+cmd+u` · `ctrl+shift+backspace`). Files git doesn't
-ignore, up to 50 MB each; not databases or anything outside the folder.
+**Tabs sleep.** An idle tab can stop its agent and give its memory back, then wake into the same
+session on `enter`: by hand (`alt+z` · `alt+cmd+s` · `ctrl+shift+z`), all at once, after a time
+you pick, or when memory runs low (tried on macOS, in testing elsewhere).
 
-<!-- media: undo clip -->
-
-**Who wrote this line.** Point at a line and kennel names the Claude Code or Codex session that
-wrote it, when and what you asked, then opens that session to ask why (`alt+shift+y` · `cmd+y` ·
-`ctrl+shift+j`, or `kennel-desktop why src/app.rs:42`). It says unknown rather than guess.
-
-<!-- media: who-wrote clip -->
-
-**A brake on your plan's limit** (experimental). Every claude and codex tab shows its estimated
-share of your 5-hour and weekly use; set a brake from the tab menu and kennel stops that tab at
-its share. Tested with stand-in agents that burn tokens, not yet on a real claude run.
-
-<!-- media: brake clip -->
+<img src="docs/media/sleep.gif" alt="Idle tabs go to sleep and kennel says how much memory it freed; enter wakes one into the same session" width="100%" />
 
 **Several accounts side by side.** A folder can run claude or codex on its own account, so work
 and personal sit in one window. kennel never reads your login. Accounts by name and per
 workspace or tab are in testing.
 
-<!-- media: accounts clip -->
+<img src="docs/media/accounts.gif" alt="Two tabs on work and personal accounts, side by side" width="100%" />
 
 **Any agent CLI.** Besides claude, codex and your shell, kennel knows 30 agent CLIs and offers
 the ones on your `PATH` in the new tab dialog (`alt+n` · `cmd+t` · `ctrl+shift+n`); any other can
 be added. Their commands were checked against each CLI's docs, not run against each one.
 
-<!-- media: agents clip -->
+<img src="docs/media/agents.gif" alt="The new tab dialog lists the agent CLIs installed, each with how it resumes" width="100%" />
 
 Undo, who wrote a line and the brake have been used by hand on Linux; their automated tests
 also pass on macOS, and on macOS and Windows they are in testing. Split view, workspaces, the
