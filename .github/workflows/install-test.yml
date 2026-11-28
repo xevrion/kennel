@@ -4,15 +4,23 @@
 # no screen is needed. Runs on pull requests that change how kennel is
 # packaged or installed, and by hand (Actions > install-test > Run workflow)
 # for any published release.
+#
+# By default the package managers install from the manifests in this
+# checkout. With live on, each job runs the very command the README and the
+# site print, against the public tap, bucket, winget source, flake and
+# install script, as a person would.
 name: install-test
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Published release to install, like 0.1.0"
+        description: "Published release to install, like 0.1.0 (empty: the version in desktop/Cargo.toml)"
         required: false
-        default: "0.1.0"
+      live:
+        description: "Install through the public channels with the README's commands"
+        type: boolean
+        default: false
   pull_request:
     paths:
       - desktop/packaging/**
@@ -26,15 +34,44 @@ permissions:
   contents: read
 
 env:
-  VERSION: ${{ inputs.version || '0.1.0' }}
   HOMEBREW_NO_AUTO_UPDATE: "1"
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
   HOMEBREW_NO_ANALYTICS: "1"
 
 jobs:
+  # The version every job installs and checks for, from the checkout, so a
+  # bump needs no edit here. The Nix package's release.json must name the
+  # same one: it points at the published release the flake downloads.
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      live: ${{ steps.version.outputs.live }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        env:
+          WANT: ${{ inputs.version }}
+          LIVE: ${{ inputs.live }}
+        run: |
+          cargo=$(sed -n 's/^version = "\(.*\)"$/\1/p' desktop/Cargo.toml | head -n 1)
+          nix=$(jq -r .version desktop/packaging/nix/release.json)
+          if [ -z "$cargo" ] || [ "$cargo" != "$nix" ]; then
+            echo "::error::desktop/Cargo.toml says '$cargo', desktop/packaging/nix/release.json says '$nix'"
+            exit 1
+          fi
+          version=${WANT:-$cargo}
+          echo "kennel $version, live: ${LIVE:-false}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "live=${LIVE:-false}" >> "$GITHUB_OUTPUT"
+
   # macOS ---------------------------------------------------------------------
 
   macos-one-line:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -42,9 +79,13 @@ jobs:
         run: |
           export HOME=$RUNNER_TEMP/home
           mkdir -p "$HOME"
-          # The same script, pinned to this release rather than the newest.
-          export KENNEL_RELEASE_URL=https://github.com/xevrion/kennel/releases/download/v$VERSION
-          sh < site/public/install.sh
+          if [ "$LIVE" = true ]; then
+            curl -fsSL https://getkennel.dev/install.sh | sh
+          else
+            # The same script, pinned to this release rather than the newest.
+            export KENNEL_RELEASE_URL=https://github.com/xevrion/kennel/releases/download/v$VERSION
+            sh < site/public/install.sh
+          fi
           got=$("$HOME/.local/bin/kennel-desktop" --version)
           echo "$got"
           [ "$got" = "kennel-desktop $VERSION" ]
@@ -56,6 +97,10 @@ jobs:
           test ! -e "$HOME/Applications/kennel.app"
 
   macos-zip:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     runs-on: macos-15
     steps:
       - name: The zip, by hand
@@ -77,19 +122,26 @@ jobs:
           lipo -archs Applications/kennel.app/Contents/MacOS/kennel-desktop
 
   macos-homebrew-cask:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: brew install --cask xevrion/tap/kennel
         run: |
-          brew tap-new --no-git xevrion/tap
-          tap=$(brew --repository)/Library/Taps/xevrion/homebrew-tap
-          mkdir -p "$tap/Casks"
-          cp desktop/packaging/homebrew/Casks/kennel.rb "$tap/Casks/"
-          apps=$RUNNER_TEMP/Applications
-          mkdir -p "$apps"
+          if [ "$LIVE" != true ]; then
+            # The tap, made from this checkout's cask; live, brew taps the
+            # public one, github.com/xevrion/homebrew-tap, by itself.
+            brew tap-new --no-git xevrion/tap
+            tap=$(brew --repository)/Library/Taps/xevrion/homebrew-tap
+            mkdir -p "$tap/Casks"
+            cp desktop/packaging/homebrew/Casks/kennel.rb "$tap/Casks/"
+          fi
+          apps=/Applications
           # By its full name, as the README says, with the tap not yet trusted.
-          brew install --cask --appdir="$apps" xevrion/tap/kennel
+          brew install --cask xevrion/tap/kennel
           got=$("$(brew --prefix)/bin/kennel-desktop" --version)
           echo "$got"
           [ "$got" = "kennel-desktop $VERSION" ]
@@ -113,6 +165,10 @@ jobs:
   # Linux ---------------------------------------------------------------------
 
   linux-one-line:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -123,8 +179,12 @@ jobs:
         run: |
           export HOME=$RUNNER_TEMP/home
           mkdir -p "$HOME"
-          export KENNEL_RELEASE_URL=https://github.com/xevrion/kennel/releases/download/v$VERSION
-          sh < site/public/install.sh
+          if [ "$LIVE" = true ]; then
+            curl -fsSL https://getkennel.dev/install.sh | sh
+          else
+            export KENNEL_RELEASE_URL=https://github.com/xevrion/kennel/releases/download/v$VERSION
+            sh < site/public/install.sh
+          fi
           got=$("$HOME/.local/bin/kennel-desktop" --version)
           echo "$got"
           [ "$got" = "kennel-desktop $VERSION" ]
@@ -133,6 +193,10 @@ jobs:
           test ! -e "$HOME/.local/bin/kennel-desktop"
 
   linux-tarball:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     runs-on: ubuntu-24.04
     steps:
       - name: Desktop libraries
@@ -157,6 +221,10 @@ jobs:
           test ! -e "$HOME/.local/bin/kennel-desktop"
 
   linux-deb:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     strategy:
       fail-fast: false
       matrix:
@@ -183,21 +251,42 @@ jobs:
           test ! -e /usr/bin/kennel-desktop
 
   linux-appimage:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Desktop libraries
         run: sudo apt-get update -q && sudo apt-get install -yq libxcb1 libxkbcommon0 libxkbcommon-x11-0
-      - name: Build it from the release's tarball
+      # The release's own AppImage when it has one. 0.1.0 shipped without
+      # one, so until it is uploaded this builds it from the release's
+      # tarball the way release.yml does; live, a missing one fails.
+      - name: Download it, or build it from the release's tarball
         run: |
-          mkdir release && cd release
+          mkdir release dist && cd release
           base=https://github.com/xevrion/kennel/releases/download/v$VERSION
-          name=kennel-desktop-$VERSION-linux-x86_64.tar.xz
+          image=kennel-$VERSION-linux-x86_64.AppImage
           curl -fsSLO --retry 3 "$base/SHA256SUMS"
-          curl -fsSLO --retry 3 "$base/$name"
-          grep "  $name\$" SHA256SUMS | sha256sum -c -
-          cd ..
-          desktop/packaging/appimage/build.sh "release/$name" dist
+          tr -d '\r' < SHA256SUMS > sums
+          if grep -qE "^[0-9a-f]{64} [ *]$image\$" sums; then
+            curl -fsSLO --retry 3 "$base/$image"
+            grep -E "^[0-9a-f]{64} [ *]$image\$" sums | sha256sum -c -
+            mv "$image" ../dist/
+            echo "APPIMAGE=published" >> "$GITHUB_ENV"
+          elif [ "$LIVE" = true ]; then
+            echo "::error::the v$VERSION release's SHA256SUMS lists no $image"
+            exit 1
+          else
+            echo "::notice::the v$VERSION release has no AppImage yet; building one from its tarball"
+            name=kennel-desktop-$VERSION-linux-x86_64.tar.xz
+            curl -fsSLO --retry 3 "$base/$name"
+            grep -E "^[0-9a-f]{64} [ *]$name\$" sums | sha256sum -c -
+            cd ..
+            desktop/packaging/appimage/build.sh "release/$name" dist
+            echo "APPIMAGE=built" >> "$GITHUB_ENV"
+          fi
       - name: Run it
         run: |
           image=dist/kennel-$VERSION-linux-x86_64.AppImage
@@ -206,11 +295,16 @@ jobs:
           echo "$got"
           [ "$got" = "kennel-desktop $VERSION" ]
       - uses: actions/upload-artifact@v4
+        if: env.APPIMAGE == 'built'
         with:
           name: appimage-${{ env.VERSION }}
           path: dist/*.AppImage
 
   linux-rpm-fedora:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     runs-on: ubuntu-24.04
     container: fedora:latest
     steps:
@@ -231,6 +325,10 @@ jobs:
           test ! -e /usr/bin/kennel-desktop
 
   linux-rpm-opensuse:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     runs-on: ubuntu-24.04
     container: opensuse/tumbleweed
     steps:
@@ -251,6 +349,10 @@ jobs:
           test ! -e /usr/bin/kennel-desktop
 
   linux-aur:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     runs-on: ubuntu-24.04
     container: archlinux:latest
     steps:
@@ -286,6 +388,10 @@ jobs:
           fi
 
   linux-homebrew-formula:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -302,10 +408,12 @@ jobs:
       - name: brew install xevrion/tap/kennel
         run: |
           brew --version
-          brew tap-new --no-git xevrion/tap
-          tap=$(brew --repository)/Library/Taps/xevrion/homebrew-tap
-          mkdir -p "$tap/Formula"
-          cp desktop/packaging/homebrew/Formula/kennel.rb "$tap/Formula/"
+          if [ "$LIVE" != true ]; then
+            brew tap-new --no-git xevrion/tap
+            tap=$(brew --repository)/Library/Taps/xevrion/homebrew-tap
+            mkdir -p "$tap/Formula"
+            cp desktop/packaging/homebrew/Formula/kennel.rb "$tap/Formula/"
+          fi
           # By its full name, as the README says, with the tap not yet trusted.
           brew install xevrion/tap/kennel
           brew test xevrion/tap/kennel
@@ -326,11 +434,16 @@ jobs:
           brew audit --formula --strict --online xevrion/tap/kennel
 
   linux-nix:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
       - name: nix build and nix run
+        if: env.LIVE != 'true'
         run: |
           [ "$(jq -r .version desktop/packaging/nix/release.json)" = "$VERSION" ] || {
             echo "the flake packages $(jq -r .version desktop/packaging/nix/release.json), not $VERSION"; exit 1; }
@@ -347,10 +460,26 @@ jobs:
           [ "$got" = "kennel-desktop $VERSION" ]
           nix profile remove kennel
           test ! -e ~/.nix-profile/bin/kennel-desktop
+      # The flake on the default branch, as the README prints it.
+      - name: nix run github:xevrion/kennel
+        if: env.LIVE == 'true'
+        run: |
+          got=$(nix run github:xevrion/kennel -- --version)
+          echo "$got"
+          [ "$got" = "kennel-desktop $VERSION" ]
+          nix profile install github:xevrion/kennel#kennel
+          got=$(~/.nix-profile/bin/kennel-desktop --version)
+          [ "$got" = "kennel-desktop $VERSION" ]
+          nix profile remove kennel
+          test ! -e ~/.nix-profile/bin/kennel-desktop
 
   # Windows -------------------------------------------------------------------
 
   windows-one-line:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     strategy:
       fail-fast: false
       matrix:
@@ -366,9 +495,13 @@ jobs:
           # when pasted there.
           & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -Command {
             $ErrorActionPreference = "Stop"
-            $env:KENNEL_RELEASE_URL = "https://github.com/xevrion/kennel/releases/download/v$env:VERSION"
             Write-Host "PowerShell $($PSVersionTable.PSVersion)"
-            Get-Content -Raw site/public/install.ps1 | Invoke-Expression
+            if ($env:LIVE -eq "true") {
+              irm https://getkennel.dev/install.ps1 | iex
+            } else {
+              $env:KENNEL_RELEASE_URL = "https://github.com/xevrion/kennel/releases/download/v$env:VERSION"
+              Get-Content -Raw site/public/install.ps1 | Invoke-Expression
+            }
             $exe = Join-Path $env:LOCALAPPDATA "Programs\kennel\kennel-desktop.exe"
             $out = Join-Path $env:RUNNER_TEMP "version.txt"
             $run = Start-Process $exe -ArgumentList "--version" -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out
@@ -384,6 +517,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "the one-line install failed in ${{ matrix.shell }}" }
 
   windows-zip:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     runs-on: windows-2025
     steps:
       - name: The zip, by hand
@@ -406,17 +543,27 @@ jobs:
           if ($run.ExitCode -ne 0 -or $got -ne "kennel-desktop $env:VERSION") { throw "--version said '$got'" }
 
   windows-scoop:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
-      - name: scoop install kennel
+      - name: scoop bucket add xevrion https://github.com/xevrion/scoop-bucket; scoop install xevrion/kennel
         shell: pwsh
-        run: ./desktop/packaging/windows/test-channels.ps1 -SkipWinget
+        run: ./desktop/packaging/windows/test-channels.ps1 -SkipWinget -Version $env:VERSION -Live:($env:LIVE -eq "true")
 
   windows-winget:
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      LIVE: ${{ needs.version.outputs.live }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
-      - name: winget install xevrion.kennel
+      # Live, a package winget's source doesn't list yet is a warning and a
+      # line in the run's summary, "not yet published", not a failure.
+      - name: winget install --id xevrion.kennel -s winget
         shell: pwsh
-        run: ./desktop/packaging/windows/test-channels.ps1 -SkipScoop
+        run: ./desktop/packaging/windows/test-channels.ps1 -SkipScoop -Version $env:VERSION -Live:($env:LIVE -eq "true")

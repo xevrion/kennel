@@ -11,8 +11,17 @@
 #       against release files served from another folder, for a build that
 #       isn't published yet. Run desktop/packaging/windows/channels.sh on
 #       those files' SHA256SUMS first, so the manifests carry their hash.
+#   pwsh desktop/packaging/windows/test-channels.ps1 -Live
+#       through the public bucket and winget's own source, with the commands
+#       the README prints, rather than the manifests in this repository. A
+#       package winget's source doesn't have yet is reported as not yet
+#       published, not as a failure.
+#   -Version X.Y.Z checks the installed kennel says that version, rather than
+#       the one in the Scoop manifest here.
 param(
     [string]$BaseUrl = "",
+    [string]$Version = "",
+    [switch]$Live,
     [switch]$SkipScoop,
     [switch]$SkipWinget
 )
@@ -21,7 +30,7 @@ $ProgressPreference = "SilentlyContinue"
 
 $packaging = Split-Path $PSScriptRoot
 $scoopManifest = Join-Path $packaging "scoop\bucket\kennel.json"
-$version = (Get-Content -Raw $scoopManifest | ConvertFrom-Json).version
+$version = if ($Version) { $Version } else { (Get-Content -Raw $scoopManifest | ConvertFrom-Json).version }
 $wingetDir = Join-Path $packaging "winget\manifests\x\xevrion\kennel\$version"
 $github = "https://github.com/xevrion/kennel/releases/download/v$version"
 $work = Join-Path ([IO.Path]::GetTempPath()) ("kennel-channels-" + [Guid]::NewGuid())
@@ -77,10 +86,15 @@ try {
             & "$work\get-scoop.ps1" -RunAsAdmin
             Update-Path
         }
-        $bucket = Join-Path $work "bucket"
-        New-Item -ItemType Directory -Path $bucket | Out-Null
-        Copy-Manifest $scoopManifest "$bucket\kennel.json"
-        Run @("scoop", "install", "$bucket\kennel.json")
+        if ($Live) {
+            Run @("scoop", "bucket", "add", "xevrion", "https://github.com/xevrion/scoop-bucket")
+            Run @("scoop", "install", "xevrion/kennel")
+        } else {
+            $bucket = Join-Path $work "bucket"
+            New-Item -ItemType Directory -Path $bucket | Out-Null
+            Copy-Manifest $scoopManifest "$bucket\kennel.json"
+            Run @("scoop", "install", "$bucket\kennel.json")
+        }
 
         $prefix = (scoop prefix kennel).Trim()
         Test-Folder $prefix
@@ -95,7 +109,7 @@ try {
         if ($link.WorkingDirectory -ne $env:USERPROFILE) { Fail "the Start menu entry starts in $($link.WorkingDirectory), not $env:USERPROFILE" }
         Say "Start menu entry: ok"
 
-        if (-not $BaseUrl) {
+        if (-not $BaseUrl -and -not $Live) {
             # checkver with -Update rewrites a copy of the manifest from the
             # newest GitHub release, as the bucket's updates will; it has to
             # come out the same as the one in the repository.
@@ -136,13 +150,31 @@ try {
             Update-Path
         }
         Run @("winget", "--version")
-        $manifests = Join-Path $work "winget"
-        New-Item -ItemType Directory -Path $manifests | Out-Null
-        Get-ChildItem $wingetDir -Filter *.yaml | ForEach-Object { Copy-Manifest $_.FullName (Join-Path $manifests $_.Name) }
-        Run @("winget", "validate", "--manifest", $manifests)
-        Run @("winget", "settings", "--enable", "LocalManifestFiles")
-        Run @("winget", "install", "--manifest", $manifests, "--accept-package-agreements",
-            "--accept-source-agreements", "--disable-interactivity")
+        $published = $true
+        if ($Live) {
+            winget show --id xevrion.kennel -s winget --exact --accept-source-agreements
+            if ($LASTEXITCODE -ne 0) {
+                $published = $false
+                $note = "winget: xevrion.kennel is not yet published in winget's source, so nothing was installed"
+                Say $note
+                if ($env:GITHUB_ACTIONS) { Write-Host "::warning::$note" }
+                if ($env:GITHUB_STEP_SUMMARY) { Add-Content $env:GITHUB_STEP_SUMMARY "**Not yet published.** $note." }
+            }
+        }
+    }
+    if (-not $SkipWinget -and $published) {
+        if ($Live) {
+            Run @("winget", "install", "--id", "xevrion.kennel", "-s", "winget", "--accept-package-agreements",
+                "--accept-source-agreements", "--disable-interactivity")
+        } else {
+            $manifests = Join-Path $work "winget"
+            New-Item -ItemType Directory -Path $manifests | Out-Null
+            Get-ChildItem $wingetDir -Filter *.yaml | ForEach-Object { Copy-Manifest $_.FullName (Join-Path $manifests $_.Name) }
+            Run @("winget", "validate", "--manifest", $manifests)
+            Run @("winget", "settings", "--enable", "LocalManifestFiles")
+            Run @("winget", "install", "--manifest", $manifests, "--accept-package-agreements",
+                "--accept-source-agreements", "--disable-interactivity")
+        }
 
         Update-Path
         $cmd = Get-Command kennel-desktop -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -154,7 +186,11 @@ try {
         Test-Folder $installed
         Test-Version $cmd.Source
 
-        Run @("winget", "uninstall", "--manifest", $manifests, "--accept-source-agreements", "--disable-interactivity")
+        if ($Live) {
+            Run @("winget", "uninstall", "--id", "xevrion.kennel", "--accept-source-agreements", "--disable-interactivity")
+        } else {
+            Run @("winget", "uninstall", "--manifest", $manifests, "--accept-source-agreements", "--disable-interactivity")
+        }
         Update-Path
         if (Test-Path (Join-Path $installed "kennel-desktop.exe")) { Fail "winget uninstall left $installed" }
         if (Get-Command kennel-desktop -CommandType Application -ErrorAction SilentlyContinue) { Fail "winget uninstall left kennel-desktop on PATH" }
