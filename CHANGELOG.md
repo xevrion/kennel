@@ -8,6 +8,11 @@ Every change you can see or feel in kennel, newest first. The format follows
 
 ### Fixed
 
+- On Windows, "Undo this turn" removes the files the turn made again; it had read every file
+  as there before the turn began and left them all in place.
+- On Windows, `in:~/coding/api` in the session search finds sessions whatever slash their
+  folder is written with, and Tab in the new tab dialog's folder ends a completed folder with
+  the slash you typed.
 - A turn a forked Claude session carried over counts for the same session in the brake and
   in the usage history whatever order the disk lists their transcripts in.
 

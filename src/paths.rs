@@ -30,13 +30,16 @@ pub fn folder_name(path: &Path) -> String {
 }
 
 // Shell-style Tab completion for the new-tab folder input: completes to the
-// longest common prefix of matching directories and lists them.
+// longest common prefix of matching directories and lists them. A folder it
+// completes whole ends with the separator typed last, so `~/Co` on Windows
+// becomes `~/Coding/`, not `~/Coding\`.
 pub fn complete_dir(text: &str, home: &Path) -> (Option<String>, Vec<String>) {
     // Every separator is one byte, so the slices stay on char boundaries.
     let (parent, prefix) = match text.rfind(SEPARATORS) {
         Some(i) => (&text[..=i], &text[i + 1..]),
         None => ("", text),
     };
+    let separator = parent.chars().last().unwrap_or(SEPARATORS[0]);
     let dir = expand_home(if parent.is_empty() { "." } else { parent }, home);
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return (None, Vec::new());
@@ -65,7 +68,7 @@ pub fn complete_dir(text: &str, home: &Path) -> (Option<String>, Vec<String>) {
             .collect()
     });
     let completed = if names.len() == 1 {
-        format!("{parent}{common}{}", SEPARATORS[0])
+        format!("{parent}{common}{separator}")
     } else {
         format!("{parent}{common}")
     };
@@ -135,7 +138,8 @@ mod tests {
     fn tilde_paths() {
         let home = Path::new("/home/me");
         assert_eq!(tilde(Path::new("/home/me"), home), "~");
-        assert_eq!(tilde(Path::new("/home/me/Coding"), home), "~/Coding");
+        let coding = format!("~{}Coding", SEPARATORS[0]);
+        assert_eq!(tilde(Path::new("/home/me/Coding"), home), coding);
         assert_eq!(tilde(Path::new("/tmp"), home), "/tmp");
     }
 }

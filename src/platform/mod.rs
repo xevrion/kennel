@@ -147,8 +147,10 @@ pub use imp::make_link;
 // A number that changes whenever anything about a file at `path` does, even
 // when its size and modified time were put back as they were: the inode
 // change time on Linux and macOS (from `meta`), NTFS's change time on
-// Windows, which std doesn't read, so it opens the file for it. 0 when there
-// is none, and the snapshots then read the file instead of trusting it.
+// Windows, which std doesn't read, so it opens the file for it. Nanoseconds
+// since 1970 on every system, as undo compares it with when a turn began.
+// 0 when there is none, and the snapshots then read the file instead of
+// trusting it.
 pub use imp::change_stamp;
 
 // What a file takes on the disk, which for a small one is a whole block, not
@@ -170,9 +172,11 @@ pub use imp::sync_written;
 // so there it does nothing.
 pub use imp::leave_out_of_backups;
 
-// For tests: whether a file was made private, and a link to a folder.
+// For tests: whether a file was made private, a link to a folder, a named
+// pipe where the system has them, a made-up path the system reads as whole
+// (`/`, `C:\`), and the system's own error number for a full disk.
 #[cfg(test)]
-pub(crate) use imp::{is_private, is_private_folder, symlink_dir};
+pub(crate) use imp::{DISK_FULL, ROOT, is_private, is_private_folder, make_fifo, symlink_dir};
 
 // The XDG base directory rule for the state folder: an absolute
 // XDG_STATE_HOME, else `.local/state` in the home folder. The spec calls a
@@ -372,6 +376,14 @@ pub(crate) fn same_text(a: &Path, b: &Path, backslash: bool) -> bool {
     key(a) == key(b)
 }
 
+// An NTFS time, in 100 nanoseconds since 1601, as nanoseconds since 1970,
+// the unit of a change stamp everywhere.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn ntfs_stamp(ticks: i64) -> i64 {
+    const TICKS_TO_1970: i64 = 116_444_736_000_000_000;
+    ticks.saturating_sub(TICKS_TO_1970).saturating_mul(100)
+}
+
 // Names Windows keeps for devices: a file called `con` or `nul.txt` can't
 // be made. The digits include the superscript ¹ ² ³, which Windows reads as
 // 1 2 3 there.
@@ -435,6 +447,19 @@ pub fn git_missing(stderr: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ntfs_times_read_as_nanoseconds_since_1970() {
+        assert_eq!(ntfs_stamp(116_444_736_000_000_000), 0);
+        // 2026-11-28 00:00:00 UTC.
+        let secs = 1_795_824_000;
+        let ticks = 116_444_736_000_000_000 + secs * 10_000_000 + 5;
+        assert_eq!(ntfs_stamp(ticks), secs * 1_000_000_000 + 500);
+        // So undo reads a file NTFS stamped just now as newer than a turn
+        // that began a second ago (turns::there_before's milliseconds).
+        let began_ms = (secs - 1) * 1000;
+        assert!(ntfs_stamp(ticks) > began_ms * 1_000_000);
+    }
 
     #[test]
     fn the_mac_git_stand_in_is_told_from_git() {

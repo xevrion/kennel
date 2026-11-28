@@ -159,7 +159,9 @@ pub fn make_link(target: &Path, link: &Path) -> io::Result<()> {
 // and which copies that keep the modified time (Explorer, Copy-Item,
 // robocopy) don't carry over. std doesn't read it, so the file is opened for
 // its attributes only, whatever else has it open. 0 when it can't be read,
-// which leaves the file to be read in full.
+// which leaves the file to be read in full. NTFS counts in 100 nanoseconds
+// since 1601; the stamp is nanoseconds since 1970, as on Linux and macOS,
+// since undo compares it with when a turn began.
 pub fn change_stamp(path: &Path, _: &fs::Metadata) -> i64 {
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
@@ -188,7 +190,10 @@ pub fn change_stamp(path: &Path, _: &fs::Metadata) -> i64 {
             std::mem::size_of::<FILE_BASIC_INFO>() as u32,
         )
     };
-    if read == 0 { 0 } else { info.ChangeTime }
+    if read == 0 || info.ChangeTime == 0 {
+        return 0;
+    }
+    super::ntfs_stamp(info.ChangeTime)
 }
 
 pub fn free_space(path: &Path) -> Option<u64> {
@@ -244,3 +249,17 @@ pub fn is_private_folder(_: &Path) -> bool {
 pub fn symlink_dir(target: &Path, link: &Path) -> std::io::Result<()> {
     std::os::windows::fs::symlink_dir(target, link)
 }
+
+// Windows has no named pipes on the disk: none is made.
+#[cfg(test)]
+pub fn make_fifo(_: &Path) -> bool {
+    false
+}
+
+// A path every Windows reads as whole, for tests that need one.
+#[cfg(test)]
+pub const ROOT: &str = r"C:\";
+
+// What Windows says for a full disk: ERROR_DISK_FULL.
+#[cfg(test)]
+pub const DISK_FULL: i32 = 112;
