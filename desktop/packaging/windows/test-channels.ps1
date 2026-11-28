@@ -31,7 +31,10 @@ function Say($text) { Write-Host "test-channels: $text" }
 function Fail($text) { throw "test-channels: $text" }
 # Native programs report failure by exit code, which Stop doesn't catch.
 function Run($what) {
-    & $what[0] @($what | Select-Object -Skip 1)
+    # Splatted from a variable, so a PowerShell script such as scoop's gets
+    # each argument on its own rather than all of them as one.
+    $rest = @($what | Select-Object -Skip 1)
+    & $what[0] @rest
     if ($LASTEXITCODE -ne 0) { Fail "$($what -join ' ') exited with $LASTEXITCODE" }
 }
 # Installers change PATH in the registry; this shell only sees it when told.
@@ -46,12 +49,14 @@ function Test-Folder($dir) {
     }
 }
 function Test-Version($exe) {
-    $out = & $exe --version
-    if ($LASTEXITCODE -ne 0) { Fail "$exe --version exited with $LASTEXITCODE" }
-    # A GUI program's output reaches a pipe only when it borrows the
-    # console, so an empty answer is not a failure, a wrong one is.
-    if ($out -and ("$out".Trim() -ne "kennel-desktop $version")) { Fail "$exe --version said '$out'" }
-    Say "$exe --version: ok"
+    # Into a file, which kennel-desktop.exe, a GUI program, writes to as it
+    # is, rather than to a console it would have to borrow.
+    $file = Join-Path $work ("version-" + [Guid]::NewGuid() + ".txt")
+    $run = Start-Process -FilePath $exe -ArgumentList "--version" -NoNewWindow -Wait -PassThru -RedirectStandardOutput $file
+    if ($run.ExitCode -ne 0) { Fail "$exe --version exited with $($run.ExitCode)" }
+    $out = "$(Get-Content -Raw $file)".Trim()
+    if ($out -ne "kennel-desktop $version") { Fail "$exe --version said '$out', not 'kennel-desktop $version'" }
+    Say "$exe --version: $out"
 }
 # A copy of a manifest with the download folder pointed at $BaseUrl.
 function Copy-Manifest($from, $to) {
@@ -97,11 +102,15 @@ try {
             $auto = Join-Path $work "auto"
             New-Item -ItemType Directory -Path $auto | Out-Null
             $fresh = Get-Content -Raw $scoopManifest | ConvertFrom-Json
+            # Stale values, not empty ones: autoupdate only rewrites a field
+            # the manifest has.
             $fresh.version = "0.0.0"
-            $fresh.architecture."64bit".url = ""
-            $fresh.architecture."64bit".hash = ""
+            $fresh.architecture."64bit".url = "https://github.com/xevrion/kennel/releases/download/v0.0.0/kennel-0.0.0-windows-x86_64.zip"
+            $fresh.architecture."64bit".hash = "0" * 64
             $fresh | ConvertTo-Json -Depth 10 | Set-Content "$auto\kennel.json"
-            Run @("$scoopRoot\apps\scoop\current\bin\checkver.ps1", "-App", "kennel", "-Dir", $auto, "-Update", "-Force")
+            # Called by name, not through Run: an array splatted into a
+            # script passes "-App" as a value, not as the parameter's name.
+            & "$scoopRoot\apps\scoop\current\bin\checkver.ps1" -App kennel -Dir $auto -Update -Force
             $want = Get-Content -Raw $scoopManifest | ConvertFrom-Json
             $got = Get-Content -Raw "$auto\kennel.json" | ConvertFrom-Json
             if ($got.version -ne $want.version) { Fail "autoupdate wrote version $($got.version), the repository has $($want.version)" }
@@ -122,7 +131,6 @@ try {
     if (-not $SkipWinget) {
         Say "winget"
         if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-            Install-PackageProvider -Name NuGet -Force -Scope CurrentUser | Out-Null
             Install-Module -Name Microsoft.WinGet.Client -Force -Scope CurrentUser -Repository PSGallery
             Repair-WinGetPackageManager -AllUsers -Latest -Force
             Update-Path

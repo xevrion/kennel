@@ -60,7 +60,10 @@ done
 out="$root/$version"
 mkdir -p "$out"
 id=xevrion.kennel
-schema=1.28.0
+# The newest schema the winget of a year ago reads (1.10 and later): a
+# manifest with a newer one makes an older winget warn, and winget validate
+# fail. Nothing kennel's manifests use is newer than 1.10.
+schema=1.10.0
 upper=$(printf '%s' "$sha" | tr 'a-f' 'A-F')
 
 cat >"$out/$id.yaml" <<EOF

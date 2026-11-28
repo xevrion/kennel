@@ -15,10 +15,11 @@ dist/SHA256SUMS` writes the folder for the version in that SHA256SUMS, with the
 zip's SHA-256 and the date from CHANGELOG.md, and removes the older one:
 winget-pkgs keeps every version, this repository keeps only the newest.
 
-Checked here against the official schemas (1.28.0):
+Checked here against the official schemas (1.10.0, which winget 1.10 and
+newer read):
 
 ```sh
-uvx check-jsonschema --schemafile https://raw.githubusercontent.com/microsoft/winget-cli/master/schemas/JSON/manifests/v1.28.0/manifest.installer.1.28.0.json \
+uvx check-jsonschema --schemafile https://raw.githubusercontent.com/microsoft/winget-cli/master/schemas/JSON/manifests/v1.10.0/manifest.installer.1.10.0.json \
   manifests/x/xevrion/kennel/*/xevrion.kennel.installer.yaml
 ```
 

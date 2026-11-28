@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
 # Written by desktop/packaging/windows/channels.sh.
 
 PackageIdentifier: xevrion.kennel
@@ -22,4 +22,4 @@ Installers:
   InstallerUrl: https://github.com/xevrion/kennel/releases/download/v0.1.0/kennel-0.1.0-windows-x86_64.zip
   InstallerSha256: 683F1EB1407A3659923EA9AF943F43E2B2ED2D377F3BF866BF7641DBFCB6BE63
 ManifestType: installer
-ManifestVersion: 1.28.0
+ManifestVersion: 1.10.0

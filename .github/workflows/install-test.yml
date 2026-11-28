@@ -1,0 +1,422 @@
+# Installs kennel through every route the README and the site name, from a
+# published release, each in a job of its own, and ends each by asking the
+# installed kennel-desktop for its version. --version prints and exits, so
+# no screen is needed. Runs on pull requests that change how kennel is
+# packaged or installed, and by hand (Actions > install-test > Run workflow)
+# for any published release.
+name: install-test
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Published release to install, like 0.1.0"
+        required: false
+        default: "0.1.0"
+  pull_request:
+    paths:
+      - desktop/packaging/**
+      - flake.nix
+      - flake.lock
+      - site/public/install.*
+      - site/public/uninstall.*
+      - .github/workflows/install-test.yml
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version || '0.1.0' }}
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  HOMEBREW_NO_ANALYTICS: "1"
+
+jobs:
+  # macOS ---------------------------------------------------------------------
+
+  macos-one-line:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: curl -fsSL https://getkennel.dev/install.sh | sh
+        run: |
+          export HOME=$RUNNER_TEMP/home
+          mkdir -p "$HOME"
+          # The same script, pinned to this release rather than the newest.
+          export KENNEL_RELEASE_URL=https://github.com/xevrion/kennel/releases/download/v$VERSION
+          sh < site/public/install.sh
+          got=$("$HOME/.local/bin/kennel-desktop" --version)
+          echo "$got"
+          [ "$got" = "kennel-desktop $VERSION" ]
+          codesign --verify --deep "$HOME/Applications/kennel.app"
+          if xattr -p com.apple.quarantine "$HOME/Applications/kennel.app" 2>/dev/null; then
+            echo "kennel.app carries the quarantine mark"; exit 1
+          fi
+          bash site/public/uninstall.sh
+          test ! -e "$HOME/Applications/kennel.app"
+
+  macos-zip:
+    runs-on: macos-15
+    steps:
+      - name: The zip, by hand
+        run: |
+          cd "$RUNNER_TEMP"
+          base=https://github.com/xevrion/kennel/releases/download/v$VERSION
+          name=kennel-$VERSION-macos-universal.zip
+          curl -fsSLO --retry 3 "$base/SHA256SUMS"
+          curl -fsSLO --retry 3 "$base/$name"
+          grep "  $name\$" SHA256SUMS | shasum -a 256 -c -
+          mkdir Applications
+          ditto -x -k "$name" Applications
+          # What a browser's download carries, and the README's command for it.
+          xattr -w com.apple.quarantine "0081;00000000;Safari;" Applications/kennel.app
+          xattr -dr com.apple.quarantine Applications/kennel.app
+          got=$(Applications/kennel.app/Contents/MacOS/kennel-desktop --version)
+          echo "$got"
+          [ "$got" = "kennel-desktop $VERSION" ]
+          lipo -archs Applications/kennel.app/Contents/MacOS/kennel-desktop
+
+  macos-homebrew-cask:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: brew install --cask xevrion/tap/kennel
+        run: |
+          brew tap-new --no-git xevrion/tap
+          tap=$(brew --repository)/Library/Taps/xevrion/homebrew-tap
+          mkdir -p "$tap/Casks"
+          cp desktop/packaging/homebrew/Casks/kennel.rb "$tap/Casks/"
+          apps=$RUNNER_TEMP/Applications
+          mkdir -p "$apps"
+          # By its full name, as the README says, with the tap not yet trusted.
+          brew install --cask --appdir="$apps" xevrion/tap/kennel
+          got=$("$(brew --prefix)/bin/kennel-desktop" --version)
+          echo "$got"
+          [ "$got" = "kennel-desktop $VERSION" ]
+          if xattr -p com.apple.quarantine "$apps/kennel.app" 2>/dev/null; then
+            echo "kennel.app still carries the quarantine mark"; exit 1
+          fi
+          codesign --verify --deep "$apps/kennel.app"
+          brew uninstall --cask kennel
+          test ! -e "$apps/kennel.app"
+          test ! -e "$(brew --prefix)/bin/kennel-desktop"
+      - name: brew style and audit
+        env:
+          # The online audit asks GitHub's API about the repository and the
+          # release; without a token a shared runner hits its rate limit.
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+        run: |
+          brew trust xevrion/tap
+          brew style xevrion/tap
+          brew audit --cask --strict --online xevrion/tap/kennel
+
+  # Linux ---------------------------------------------------------------------
+
+  linux-one-line:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # What every Linux desktop has; a bare runner may not.
+      - name: Desktop libraries
+        run: sudo apt-get update -q && sudo apt-get install -yq libxcb1 libxkbcommon0 libxkbcommon-x11-0
+      - name: curl -fsSL https://getkennel.dev/install.sh | sh
+        run: |
+          export HOME=$RUNNER_TEMP/home
+          mkdir -p "$HOME"
+          export KENNEL_RELEASE_URL=https://github.com/xevrion/kennel/releases/download/v$VERSION
+          sh < site/public/install.sh
+          got=$("$HOME/.local/bin/kennel-desktop" --version)
+          echo "$got"
+          [ "$got" = "kennel-desktop $VERSION" ]
+          test -f "$HOME/.local/share/applications/kennel.desktop"
+          bash site/public/uninstall.sh
+          test ! -e "$HOME/.local/bin/kennel-desktop"
+
+  linux-tarball:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Desktop libraries
+        run: sudo apt-get update -q && sudo apt-get install -yq libxcb1 libxkbcommon0 libxkbcommon-x11-0
+      - name: The tar.xz, by hand
+        run: |
+          export HOME=$RUNNER_TEMP/home
+          mkdir -p "$HOME" && cd "$RUNNER_TEMP"
+          base=https://github.com/xevrion/kennel/releases/download/v$VERSION
+          name=kennel-desktop-$VERSION-linux-x86_64
+          curl -fsSLO --retry 3 "$base/SHA256SUMS"
+          curl -fsSLO --retry 3 "$base/$name.tar.xz"
+          grep "  $name.tar.xz\$" SHA256SUMS | sha256sum -c -
+          tar -xJf "$name.tar.xz"
+          got=$("$name/kennel-desktop" --version)
+          [ "$got" = "kennel-desktop $VERSION" ]
+          "$name/install.sh"
+          got=$("$HOME/.local/bin/kennel-desktop" --version)
+          echo "$got"
+          [ "$got" = "kennel-desktop $VERSION" ]
+          "$name/uninstall.sh"
+          test ! -e "$HOME/.local/bin/kennel-desktop"
+
+  linux-deb:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:24.04", "ubuntu:22.04", "debian:12"]
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    steps:
+      - name: sudo apt install ./kennel_<version>_amd64.deb
+        run: |
+          apt-get update -q
+          apt-get install -yq curl ca-certificates
+          cd /tmp
+          base=https://github.com/xevrion/kennel/releases/download/v$VERSION
+          name=kennel_${VERSION}_amd64.deb
+          curl -fsSLO --retry 3 "$base/SHA256SUMS"
+          curl -fsSLO --retry 3 "$base/$name"
+          grep "  $name\$" SHA256SUMS | sha256sum -c -
+          apt-get install -yq "./$name"
+          got=$(kennel-desktop --version)
+          echo "$got"
+          [ "$got" = "kennel-desktop $VERSION" ]
+          test -f /usr/share/applications/kennel.desktop
+          apt-get remove -yq kennel
+          test ! -e /usr/bin/kennel-desktop
+
+  linux-appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Desktop libraries
+        run: sudo apt-get update -q && sudo apt-get install -yq libxcb1 libxkbcommon0 libxkbcommon-x11-0
+      - name: Build it from the release's tarball
+        run: |
+          mkdir release && cd release
+          base=https://github.com/xevrion/kennel/releases/download/v$VERSION
+          name=kennel-desktop-$VERSION-linux-x86_64.tar.xz
+          curl -fsSLO --retry 3 "$base/SHA256SUMS"
+          curl -fsSLO --retry 3 "$base/$name"
+          grep "  $name\$" SHA256SUMS | sha256sum -c -
+          cd ..
+          desktop/packaging/appimage/build.sh "release/$name" dist
+      - name: Run it
+        run: |
+          image=dist/kennel-$VERSION-linux-x86_64.AppImage
+          chmod +x "$image"
+          got=$("$image" --appimage-extract-and-run --version)
+          echo "$got"
+          [ "$got" = "kennel-desktop $VERSION" ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage-${{ env.VERSION }}
+          path: dist/*.AppImage
+
+  linux-rpm-fedora:
+    runs-on: ubuntu-24.04
+    container: fedora:latest
+    steps:
+      - name: sudo dnf install ./kennel-<version>-1.x86_64.rpm
+        run: |
+          cd /tmp
+          base=https://github.com/xevrion/kennel/releases/download/v$VERSION
+          name=kennel-$VERSION-1.x86_64.rpm
+          curl -fsSLO --retry 3 "$base/SHA256SUMS"
+          curl -fsSLO --retry 3 "$base/$name"
+          grep "  $name\$" SHA256SUMS | sha256sum -c -
+          dnf install -y "./$name"
+          got=$(kennel-desktop --version)
+          echo "$got"
+          [ "$got" = "kennel-desktop $VERSION" ]
+          test -f /usr/share/applications/kennel.desktop
+          dnf remove -y kennel
+          test ! -e /usr/bin/kennel-desktop
+
+  linux-rpm-opensuse:
+    runs-on: ubuntu-24.04
+    container: opensuse/tumbleweed
+    steps:
+      - name: sudo zypper install --allow-unsigned-rpm ./kennel-<version>-1.x86_64.rpm
+        run: |
+          zypper --non-interactive install curl gzip tar
+          cd /tmp
+          base=https://github.com/xevrion/kennel/releases/download/v$VERSION
+          name=kennel-$VERSION-1.x86_64.rpm
+          curl -fsSLO --retry 3 "$base/SHA256SUMS"
+          curl -fsSLO --retry 3 "$base/$name"
+          grep "  $name\$" SHA256SUMS | sha256sum -c -
+          zypper --non-interactive install --allow-unsigned-rpm "./$name"
+          got=$(kennel-desktop --version)
+          echo "$got"
+          [ "$got" = "kennel-desktop $VERSION" ]
+          zypper --non-interactive remove kennel
+          test ! -e /usr/bin/kennel-desktop
+
+  linux-aur:
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: makepkg -si on kennel-bin
+        run: |
+          pacman -Syu --noconfirm --needed base-devel namcap sudo
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          cp -r desktop/packaging/aur/kennel-bin /home/builder/kennel-bin
+          chown -R builder: /home/builder/kennel-bin
+          cd /home/builder/kennel-bin
+          # The .SRCINFO in the repository is what makepkg itself writes.
+          sudo -u builder makepkg --printsrcinfo > /tmp/srcinfo
+          diff -u /tmp/srcinfo .SRCINFO
+          sudo -u builder makepkg -si --noconfirm
+          got=$(kennel-desktop --version)
+          echo "$got"
+          [ "$got" = "kennel-desktop $VERSION" ]
+          [ "$(pacman -Q kennel-bin | cut -d' ' -f2)" = "$VERSION-$(sed -n 's/^pkgrel=//p' PKGBUILD)" ]
+      - name: namcap
+        run: |
+          cd /home/builder/kennel-bin
+          namcap PKGBUILD | tee namcap.txt
+          namcap ./*.pkg.tar.zst | tee -a namcap.txt
+          # namcap wants a file under /usr/share/licenses/kennel-bin for each
+          # license it doesn't ship itself and counts the files. kennel's are
+          # four: LICENSE, the emoji font's, THIRD_PARTY_LICENSES.md and
+          # THIRD_PARTY_NOTICES.txt, which holds every crate's license text
+          # and copyright notice; that one count is the only error allowed.
+          if grep ' E: ' namcap.txt | grep -v ' E: Uncommon license identifiers .* require license files below /usr/share/licenses/kennel-bin/'; then
+            exit 1
+          fi
+
+  linux-homebrew-formula:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Desktop libraries
+        run: sudo apt-get update -q && sudo apt-get install -yq libxcb1 libxkbcommon0 libxkbcommon-x11-0
+      - name: Homebrew
+        run: |
+          if [ ! -x /home/linuxbrew/.linuxbrew/bin/brew ]; then
+            curl -fsSL -o "$RUNNER_TEMP/brew-install.sh" https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh
+            NONINTERACTIVE=1 bash "$RUNNER_TEMP/brew-install.sh"
+          fi
+          echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"
+          echo /home/linuxbrew/.linuxbrew/sbin >> "$GITHUB_PATH"
+      - name: brew install xevrion/tap/kennel
+        run: |
+          brew --version
+          brew tap-new --no-git xevrion/tap
+          tap=$(brew --repository)/Library/Taps/xevrion/homebrew-tap
+          mkdir -p "$tap/Formula"
+          cp desktop/packaging/homebrew/Formula/kennel.rb "$tap/Formula/"
+          # By its full name, as the README says, with the tap not yet trusted.
+          brew install xevrion/tap/kennel
+          brew test xevrion/tap/kennel
+          got=$("$(brew --prefix)/bin/kennel-desktop" --version)
+          echo "$got"
+          [ "$got" = "kennel-desktop $VERSION" ]
+          grep -x "Exec=$(brew --prefix)/opt/kennel/bin/kennel-desktop" "$(brew --prefix)/opt/kennel/share/applications/kennel.desktop"
+          brew uninstall kennel
+          test ! -e "$(brew --prefix)/bin/kennel-desktop"
+      - name: brew style and audit
+        env:
+          # The online audit asks GitHub's API about the repository and the
+          # release; without a token a shared runner hits its rate limit.
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+        run: |
+          brew trust xevrion/tap
+          brew style xevrion/tap
+          brew audit --formula --strict --online xevrion/tap/kennel
+
+  linux-nix:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: nix build and nix run
+        run: |
+          [ "$(jq -r .version desktop/packaging/nix/release.json)" = "$VERSION" ] || {
+            echo "the flake packages $(jq -r .version desktop/packaging/nix/release.json), not $VERSION"; exit 1; }
+          nix flake check
+          nix build .#
+          got=$(./result/bin/kennel-desktop --version)
+          echo "$got"
+          [ "$got" = "kennel-desktop $VERSION" ]
+          got=$(nix run .# -- --version)
+          [ "$got" = "kennel-desktop $VERSION" ]
+          # nix profile install github:xevrion/kennel#kennel, from this checkout.
+          nix profile install .#kennel
+          got=$(~/.nix-profile/bin/kennel-desktop --version)
+          [ "$got" = "kennel-desktop $VERSION" ]
+          nix profile remove kennel
+          test ! -e ~/.nix-profile/bin/kennel-desktop
+
+  # Windows -------------------------------------------------------------------
+
+  windows-one-line:
+    strategy:
+      fail-fast: false
+      matrix:
+        # PowerShell 7, and the Windows PowerShell 5.1 every Windows has.
+        shell: [pwsh, powershell]
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: irm https://getkennel.dev/install.ps1 | iex
+        shell: pwsh
+        run: |
+          # The script block runs in the shell the matrix names, as it would
+          # when pasted there.
+          & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -Command {
+            $ErrorActionPreference = "Stop"
+            $env:KENNEL_RELEASE_URL = "https://github.com/xevrion/kennel/releases/download/v$env:VERSION"
+            Write-Host "PowerShell $($PSVersionTable.PSVersion)"
+            Get-Content -Raw site/public/install.ps1 | Invoke-Expression
+            $exe = Join-Path $env:LOCALAPPDATA "Programs\kennel\kennel-desktop.exe"
+            $out = Join-Path $env:RUNNER_TEMP "version.txt"
+            $run = Start-Process $exe -ArgumentList "--version" -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out
+            $got = "$(Get-Content -Raw $out)".Trim()
+            Write-Host $got
+            if ($run.ExitCode -ne 0 -or $got -ne "kennel-desktop $env:VERSION") { throw "--version said '$got'" }
+            $link = Join-Path ([Environment]::GetFolderPath("Programs")) "kennel.lnk"
+            if (-not (Test-Path $link)) { throw "no Start menu entry" }
+            Get-Content -Raw site/public/uninstall.ps1 | Invoke-Expression
+            if (Test-Path $exe) { throw "uninstall left kennel-desktop.exe" }
+            exit 0
+          }
+          if ($LASTEXITCODE -ne 0) { throw "the one-line install failed in ${{ matrix.shell }}" }
+
+  windows-zip:
+    runs-on: windows-2025
+    steps:
+      - name: The zip, by hand
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+          Set-Location $env:RUNNER_TEMP
+          $base = "https://github.com/xevrion/kennel/releases/download/v$env:VERSION"
+          $name = "kennel-$env:VERSION-windows-x86_64.zip"
+          Invoke-WebRequest "$base/SHA256SUMS" -OutFile SHA256SUMS
+          Invoke-WebRequest "$base/$name" -OutFile $name
+          $want = (Select-String -Path SHA256SUMS -Pattern "^([0-9a-f]{64})  $([regex]::Escape($name))$").Matches[0].Groups[1].Value
+          if ((Get-FileHash $name -Algorithm SHA256).Hash.ToLower() -ne $want) { throw "checksum" }
+          Expand-Archive $name -DestinationPath kennel
+          $out = Join-Path $env:RUNNER_TEMP "version.txt"
+          $run = Start-Process kennel\kennel-desktop.exe -ArgumentList "--version" -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out
+          $got = "$(Get-Content -Raw $out)".Trim()
+          Write-Host $got
+          if ($run.ExitCode -ne 0 -or $got -ne "kennel-desktop $env:VERSION") { throw "--version said '$got'" }
+
+  windows-scoop:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: scoop install kennel
+        shell: pwsh
+        run: ./desktop/packaging/windows/test-channels.ps1 -SkipWinget
+
+  windows-winget:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: winget install xevrion.kennel
+        shell: pwsh
+        run: ./desktop/packaging/windows/test-channels.ps1 -SkipScoop

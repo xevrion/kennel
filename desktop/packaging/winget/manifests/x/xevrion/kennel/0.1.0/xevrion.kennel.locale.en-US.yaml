@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
 # Written by desktop/packaging/windows/channels.sh.
 
 PackageIdentifier: xevrion.kennel
@@ -35,4 +35,4 @@ InstallationNotes: |-
   Start kennel with kennel-desktop from a new terminal. kennel-desktop.exe isn't code-signed
   yet, so Windows SmartScreen may warn the first time; choose More info, then Run anyway.
 ManifestType: defaultLocale
-ManifestVersion: 1.28.0
+ManifestVersion: 1.10.0
