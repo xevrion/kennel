@@ -892,7 +892,9 @@ pub fn tabs(dir: &Path) -> Result<Vec<api::Tab>, Answer> {
 fn tabs_calling(dir: &Path, calling: Calling) -> Result<Vec<api::Tab>, Answer> {
     let mut stream = ipc::connect(&ipc::address(dir)).ok_or(Answer::Nobody)?;
     let _ = stream.set_write_timeout(Some(calling.wait));
-    stream.write_all(TABS).map_err(|_| Answer::Silent)?;
+    stream
+        .write_all(TABS)
+        .map_err(|_| said_first(&stream, calling))?;
     let line = read_line_up_to(&stream, calling.wait, LONGEST_TABS);
     if let Some(json) = line.strip_prefix(ANSWER_TABS) {
         return serde_json::from_slice(json).map_err(|_| Answer::Silent);
@@ -909,7 +911,9 @@ pub fn events(dir: &Path) -> Result<BufReader<Stream>, Answer> {
 fn events_calling(dir: &Path, calling: Calling) -> Result<BufReader<Stream>, Answer> {
     let mut stream = ipc::connect(&ipc::address(dir)).ok_or(Answer::Nobody)?;
     let _ = stream.set_write_timeout(Some(calling.wait));
-    stream.write_all(EVENTS).map_err(|_| Answer::Silent)?;
+    stream
+        .write_all(EVENTS)
+        .map_err(|_| said_first(&stream, calling))?;
     let _ = stream.set_read_timeout(Some(calling.wait));
     let mut reader = BufReader::new(stream);
     let mut line = Vec::new();
@@ -920,6 +924,13 @@ fn events_calling(dir: &Path, calling: Calling) -> Result<BufReader<Stream>, Ans
     // From here it waits for changes, however long they take.
     let _ = reader.get_ref().set_read_timeout(None);
     Ok(reader)
+}
+
+// A kennel too busy for another caller says so and lets go before reading
+// a word, so the ask itself can fail to send (on Windows often): what it
+// said is still there to read.
+fn said_first(stream: &Stream, calling: Calling) -> Answer {
+    refusal(&read_line_within(stream, calling.wait))
 }
 
 fn refusal(line: &[u8]) -> Answer {
@@ -956,7 +967,7 @@ fn ring_calling(dir: &Path, what: &Ring, calling: Calling) -> Answer {
     };
     let _ = stream.set_write_timeout(Some(calling.wait));
     if stream.write_all(&encode(what)).is_err() {
-        return Answer::Silent;
+        return said_first(&stream, calling);
     }
     let wait = match what {
         Ring::Quit(_) | Ring::Open(_) | Ring::Session(_) => calling.answer_wait,
