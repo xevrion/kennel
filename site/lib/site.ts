@@ -5,13 +5,13 @@ export const SITE_URL = "https://getkennel.dev";
 
 export const NAME = "kennel";
 
-// The title says what people search for ("claude code desktop app",
-// "session manager"); the brand line stays the headline on the page.
-export const TITLE = "kennel: desktop app for Claude Code, Codex and any agent CLI";
+// The title leads with the headline and keeps what people search for
+// (Claude Code, Codex) in the first 60 characters, which results show.
+export const TITLE = "kennel: every coding agent, one window (Claude Code, Codex)";
 
 // Under 160 characters, so search results show all of it.
 export const DESCRIPTION =
-  "Undo what a coding agent deleted, ask the session that wrote any line, and brake the tab eating your limit. Claude Code, Codex and 30 more, in one window.";
+  "Every coding agent, one window: Claude Code, Codex and 30 more as native tabs that come back after a restart, and can undo what an agent did.";
 
 // The brand line: the page's headline, the link card's and the social titles.
 export const HEADLINE = "every coding agent, one window. close it, they come back";

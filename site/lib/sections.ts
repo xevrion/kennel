@@ -15,6 +15,7 @@ export const SECTIONS = {
   numbers: { id: "numbers", index: "09", name: "numbers" },
   install: { id: "install", index: "10", name: "install" },
   faq: { id: "faq", index: "11", name: "questions" },
+  get: { id: "get-kennel", index: "12", name: "get kennel" },
 } as const;
 
 export type SectionId = keyof typeof SECTIONS;

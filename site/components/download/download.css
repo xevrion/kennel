@@ -1,0 +1,34 @@
+/* The download row (components/download/download.tsx). Global, so every
+   class is prefixed dl-. */
+
+/* What the browser fills in after the first frame (the other systems'
+   buttons, the star count) fades in instead of popping. */
+.dl-fade {
+  animation: dl-fade 300ms var(--ease-ui) both;
+}
+@keyframes dl-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The formats menu grows out of its button, quickly, and goes quicker. */
+.dl-menu {
+  transition:
+    opacity 150ms var(--ease-ui),
+    transform 150ms var(--ease-ui);
+}
+.dl-menu[data-starting-style],
+.dl-menu[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.96) translateY(-4px);
+}
+.dl-menu[data-ending-style] {
+  transition-duration: 100ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dl-menu[data-starting-style],
+  .dl-menu[data-ending-style] {
+    transform: none;
+  }
+}

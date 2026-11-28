@@ -5,6 +5,7 @@ import { Details } from "@/components/sections/details";
 import { Did } from "@/components/sections/did";
 import { Faq } from "@/components/sections/faq";
 import { Footer } from "@/components/sections/footer";
+import { GetKennel } from "@/components/sections/get-kennel";
 import { Hero } from "@/components/sections/hero";
 import { Install } from "@/components/sections/install";
 import { NeedsYou } from "@/components/sections/needs-you";
@@ -35,6 +36,7 @@ export default function Home() {
         <Numbers />
         <Install />
         <Faq />
+        <GetKennel />
       </main>
       <Footer />
       <PageKeys />

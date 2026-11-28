@@ -1,18 +1,21 @@
 import { Fragment } from "react";
 import { Handoff } from "@/components/install/handoff";
 import { HeroCta } from "@/components/hero/cta";
+import { Proof } from "@/components/hero/proof";
 import "@/components/hero/hero.css";
 import { Silk } from "@/components/hero/silk";
 import { WindowDemo } from "@/components/window-demo";
+import { Arrow } from "@/components/ui/arrow";
 import { Wrap } from "@/components/ui/frame";
 import { Reveal, RiseLines } from "@/components/ui/rise";
 import { PorchDot } from "@/components/ui/wordmark";
+import { ANNOUNCEMENT } from "@/lib/release";
 
 // The hero: what kennel does, how to get it, and a live window of the app
 // you can use, centred over the "kennel" silk shader.
 export function Hero() {
   return (
-    <section id="top" className="relative overflow-x-clip pt-[clamp(4rem,8vw,6.5rem)] pb-[clamp(3rem,6vw,5rem)] lg:pt-[clamp(3rem,14svh-3.5rem,6.5rem)]">
+    <section id="top" className="relative overflow-x-clip pt-[clamp(4rem,8vw,6.5rem)] pb-[clamp(3rem,6vw,5rem)] lg:pt-[clamp(1.5rem,14svh-5.5rem,5rem)]">
       {/* The shader fills the top of the page and fades out before the
           window, so the demo sits on plain black. */}
       {/* It starts under the nav (-3.5rem), and a soft dark pool sits behind
@@ -31,6 +34,21 @@ export function Hero() {
           top of the window read as one first screen at 800 px tall, and a
           taller screen gets the full room. */}
       <Wrap className="relative flex flex-col items-center text-center">
+        {/* The news, one quiet pill above the headline (its words are in
+            lib/release.ts). */}
+        <a
+          href={ANNOUNCEMENT.href}
+          className="kh-in press group/btn mb-6 inline-flex h-8 items-center gap-2 rounded-full bg-foreground/[0.07] pr-2.5 pl-3 text-[13px] text-chalk backdrop-blur-md transition-colors duration-(--dur-hover) hover:bg-foreground/[0.12] pointer-coarse:h-11 lg:mb-[clamp(1rem,3svh,1.5rem)]"
+          style={{ "--d": "0ms" } as React.CSSProperties}
+        >
+          <span aria-hidden className="size-1.5 rounded-full bg-porch" />
+          <span className="font-medium">{ANNOUNCEMENT.text}</span>
+          <span aria-hidden className="h-3.5 w-px bg-rule-hi" />
+          <span className="text-ash transition-colors duration-(--dur-hover) group-hover/btn:text-chalk">Release notes</span>
+          <span className="btn-trail inline-flex text-ash">
+            <Arrow dir="right" className="size-3.5" />
+          </span>
+        </a>
         <RiseLines
           as="h1"
           now
@@ -62,6 +80,7 @@ export function Hero() {
         <Reveal className="mt-14 w-full text-left lg:mt-[clamp(2.25rem,8svh-1.75rem,3.5rem)]" delay={200}>
           <WindowDemo />
         </Reveal>
+        <Proof />
       </Wrap>
     </section>
   );

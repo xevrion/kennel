@@ -22,6 +22,9 @@ const PLACES = [
 ];
 
 const LEGAL = [
+  ["Install", "#install"],
+  // The README's install section ends with the uninstall commands.
+  ["Uninstall", `${REPO}/blob/main/README.md#install`],
   ["Privacy", `${REPO}/blob/main/PRIVACY.md`],
   ["MIT license", `${REPO}/blob/main/LICENSE`],
 ] as const;
@@ -73,7 +76,7 @@ export function Footer() {
             </a>
             <p className="t-small text-ash">Every coding agent you run, in one window.</p>
           </div>
-          <ul className="flex items-center gap-6">
+          <ul className="flex flex-wrap items-center gap-x-6 gap-y-1">
             {LEGAL.map(([label, href]) => (
               <li key={label}>
                 <a

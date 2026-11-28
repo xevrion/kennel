@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { ThemeToggle } from "@/components/theme";
 import { setActiveSection, useActiveSection } from "@/lib/active-section";
 import { REPO, SECTIONS } from "@/lib/sections";
+import { formatStars, useStars } from "@/lib/stars";
+import "./download/download.css";
 import { GitHubMark } from "./ui/arrow";
 import { Wrap } from "./ui/frame";
 import { Wordmark } from "./ui/wordmark";
@@ -18,6 +20,7 @@ const LINKS = [SECTIONS.sessions, SECTIONS.restart, SECTIONS.sleep, SECTIONS.ins
 export function SiteNav() {
   const active = useActiveSection();
   const [scrolled, setScrolled] = useState(false);
+  const stars = useStars();
 
   useEffect(() => {
     const on = () => {
@@ -68,12 +71,17 @@ export function SiteNav() {
         </nav>
 
         <div className="flex items-center justify-end gap-0.5">
+          {/* GitHub, and its stars once GitHub says how many (nothing
+              extra before that, or if it never does). */}
           <a
             href={REPO}
-            aria-label="kennel on GitHub"
-            className="press hidden size-9 items-center justify-center rounded-full text-ash transition-colors duration-(--dur-hover) hover:bg-pane hover:text-chalk sm:inline-flex"
+            aria-label={stars ? `kennel on GitHub, ${stars} stars` : "kennel on GitHub"}
+            className="press hidden h-9 min-w-9 items-center justify-center gap-1.5 rounded-full px-2 text-ash transition-colors duration-(--dur-hover) hover:bg-pane hover:text-chalk sm:inline-flex"
           >
             <GitHubMark className="size-[17px]" />
+            {stars ? (
+              <span className="dl-fade pr-0.5 font-mono text-[12.5px] tabular-nums">{formatStars(stars)}</span>
+            ) : null}
           </a>
           <ThemeToggle />
           <a

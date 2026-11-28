@@ -26,6 +26,9 @@ stops.
 | section order | `app/page.tsx`, numbers in `lib/sections.ts` |
 | background | the body's own (`bg-background`); section light in `components/ui/glow.tsx`, the hero's silk in `components/hero/silk.tsx`, their shared budget in `lib/gpu.ts` |
 | nav | `components/site-nav.tsx` |
+| the release offered (version, announcement, download links, system detection) | `lib/release.ts` |
+| the GitHub star count | `lib/stars.ts` (`useStars`, `formatStars`) |
+| the download row (hero and the last section) | `components/download/download.tsx` |
 | primitives | `components/ui/*` (below) |
 | sections | `components/sections/*.tsx` |
 | loop helpers | `lib/use-visible.ts` (`useVisible`, `useSeen`, `usePrefersReducedMotion`), `lib/ticker.ts` (`useTick`, `BRAILLE`), `lib/use-hotkey.ts`, `lib/use-first-look.ts` (`useFirstLook`, `lookedAt`: a demo's one nudge per visit) |
@@ -234,7 +237,8 @@ background at 85% with no blur, since the glass sits over the moving
 hero. Left: wordmark (links to top), then `~/section` in
 `t-label` (from 375 px) that fades up 3 px on change. Right: section links
 (lg and up, 14 px ash, chalk when active, with a lit dot under the active
-one: on in 220 ms, out over 900 ms), GitHub (pane, sm and up),
+one: on in 220 ms, out over 900 ms), GitHub (pane, sm and up, with the
+star count in mono beside the mark once GitHub says; nothing until then),
 **get kennel** (porch, keycap `d`, jumps to install). One porch button in
 the nav; below it, each demo's one button is porch (`KeyButton`), and
 everything else is pane or quiet.
@@ -307,9 +311,27 @@ marked "may improve"; keep it true.
   `sections/hero.tsx`), so at 1280 x 800 the H1 starts 56 px under the nav
   and the window's top third is on the first screen; from about 1100 px
   tall it has the full room.
-- **Install**: `CopyCommand` with the install line, then "Linux, macOS
-  and Windows." and a quiet `ButtonLink` "other ways
-  to install" with `Arrow down` to `#install`.
+- **Announcement**: above the H1, a quiet pill (`bg-foreground/[0.07]`,
+  32 px, 44 under a finger): a porch dot, "kennel 0.1.0 is out", a
+  hairline, "Release notes" and an arrow, to the release on GitHub. Its
+  words and link are `ANNOUNCEMENT` in `lib/release.ts`.
+- **Download** (`download/download.tsx`): the primary pill says
+  "Download for macOS", "for Windows" or "for Linux", from the browser's
+  user agent, and downloads that system's file from
+  `releases/latest/download/` (names from `release.yml` and
+  `release.sh`, in `lib/release.ts`); on Linux it opens a small menu of
+  .tar.xz, .deb and .rpm (Base UI `Menu`). The server renders "Download
+  kennel" to `#install` and two empty round slots, and the pill keeps one
+  width (15.5 rem), so nothing moves when the browser fills them in. Two
+  round 44 px buttons beside it, with the other two systems' marks
+  (`ui/os-marks.tsx`), then the GitHub pill with its stars. Under them
+  the install line (copy pill) for the visitor's system, and "Or paste
+  that in a terminal. Free and MIT licensed."
+- **Proof** (`hero/proof.tsx`): under the window, six dashed cells
+  (2 x 3 on phones, 3 x 2 on tablets): MIT, Rust, 20 MB, ~160 MB, ~1 s,
+  0 connections, each in `t-data` with one `t-small` line, and a footnote
+  with the day they were measured (the README's "Numbers") and the star
+  count once GitHub says. No logos, no users.
 - **The window** (`window-demo.tsx`, `hero/parts.tsx`): an `AppWindow`
   drawn as the app is now (desktop/src/ui), in its own theme: kennel in
   the dark, kennel light in the light (`--app-*` in `globals.css`, worked
@@ -576,13 +598,21 @@ marked "may improve"; keep it true.
   sits outside each details, which hides everything but its summary while
   closed). Plus turns into a cross; the answer fades up 4 px.
 
+### 12 Get kennel (`sections/get-kennel.tsx`)
+
+- The last word, centred: "Every agent, back where you left it" with the
+  page's second porch dot, one lede line, and the download row with
+  "Star on GitHub" and its count (`Handoff` under a finger). A faint
+  foreground pool rises from its bottom edge into the footer.
+
 ### Footer (`sections/footer.tsx`)
 
 - Between the rails, which run on to the page's bottom, in the numbers'
   language: four dashed link cells (GitHub, Guide, Changelog, Issues),
   each a big name with an up-right arrow that nudges on hover and what
   it is under it, 2 x 2 on phones. Then one quiet row (logo and "Every
-  coding agent you run, in one window." on the left, Privacy and MIT
+  coding agent you run, in one window." on the left, Install, Uninstall
+  (the README's install section, which ends with it), Privacy and MIT
   license on the right) and the trademark line. No list of the page's
   sections (the nav is one) and no systems list (install says it).
 - Under it, "kennel" as wide as the rails, filled with a faint floor and
