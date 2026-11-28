@@ -70,7 +70,7 @@ jobs:
               "fedora:43|dnf install -yq libxcb libxkbcommon libxkbcommon-x11"; do
             echo "::group::${distro%%|*}"
             got=$(docker run --rm -v "$PWD/dist:/d:ro" "${distro%%|*}" \
-              sh -c "${distro#*|} >/dev/null && /d/$image --appimage-extract-and-run --version")
+              sh -c "(${distro#*|}) >/dev/null && /d/$image --appimage-extract-and-run --version")
             echo "$got"
             [ "$got" = "$want" ]
             echo "::endgroup::"
