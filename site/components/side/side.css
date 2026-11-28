@@ -1,0 +1,141 @@
+/* The drawings of "Many agents, one window" (components/side). Global, so
+   every class is prefixed kv-. Each drawing is remounted when it takes its
+   turn, so its moment plays once from the start; every rule here moves
+   only transform and opacity, the resting state is the last frame, and
+   under reduced motion nothing moves at all. Loops pause off screen with
+   the band's data-live box. */
+
+.kv-in {
+  animation: kv-in 420ms var(--ease-wake) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes kv-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.kv-fade {
+  animation: kv-fade 320ms var(--ease-ui) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes kv-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Out at --d, as a tab that leaves a list. */
+.kv-out {
+  animation: kv-out 320ms var(--ease-sleep) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes kv-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* A pane dropped into the split: the drop preview's outline shows first,
+   then the pane fills it. */
+.kv-ghost {
+  animation: kv-ghost 1400ms var(--ease-ui) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes kv-ghost {
+  0% {
+    opacity: 0;
+  }
+  25%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.kv-drop {
+  animation: kv-drop 420ms var(--ease-wake) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes kv-drop {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+/* A lane's or a bar's fill, from its start. */
+.kv-grow {
+  transform-origin: 0 50%;
+  animation: kv-grow 1600ms var(--ease-ui) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes kv-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* The highlight in a palette, moving down a row at --d. */
+.kv-step {
+  animation: kv-step 220ms var(--ease-ui) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes kv-step {
+  from {
+    transform: translateY(calc(var(--from, -40px)));
+  }
+}
+
+/* A peek's card: in from a little below, as the keys go down. */
+.kv-peek {
+  animation: kv-peek 360ms var(--ease-wake) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes kv-peek {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+
+/* The pointer's ring, landing on something at --d. */
+.kv-tap {
+  animation: kv-tap 900ms var(--ease-move) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes kv-tap {
+  from {
+    opacity: 0;
+    transform: translate(28px, 18px);
+  }
+  60% {
+    opacity: 1;
+    transform: none;
+  }
+  75% {
+    transform: scale(0.8);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kv-in,
+  .kv-fade,
+  .kv-drop,
+  .kv-grow,
+  .kv-step,
+  .kv-peek,
+  .kv-tap {
+    animation: none;
+  }
+  .kv-ghost,
+  .kv-out {
+    animation: none;
+    opacity: 0;
+  }
+}

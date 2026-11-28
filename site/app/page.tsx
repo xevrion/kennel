@@ -11,6 +11,7 @@ import { NeedsYou } from "@/components/sections/needs-you";
 import { Numbers } from "@/components/sections/numbers";
 import { Restart } from "@/components/sections/restart";
 import { Sessions } from "@/components/sections/sessions";
+import { SideBySide } from "@/components/sections/side-by-side";
 import { Sleep } from "@/components/sections/sleep";
 import { Rails } from "@/components/ui/frame";
 
@@ -29,6 +30,7 @@ export default function Home() {
         <Restart />
         <Sleep />
         <NeedsYou />
+        <SideBySide />
         <Details />
         <Numbers />
         <Install />
