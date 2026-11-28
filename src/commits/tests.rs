@@ -852,25 +852,33 @@ fn the_plan_names_the_hooks_that_run_and_the_ones_that_do_not() {
             return;
         }
     }
-    // A sample Git leaves, and one without its exec bit, which Git skips.
+    // A sample Git leaves, and one without its exec bit, which Git skips
+    // where files have one; Git for Windows runs any file a hook is named.
     fs::write(hooks.join("prepare-commit-msg.sample"), "#!/bin/sh\n").unwrap();
-    fs::write(hooks.join("prepare-commit-msg"), "#!/bin/sh\nexit 1\n").unwrap();
+    let unmarked = hooks.join("prepare-commit-msg");
+    fs::write(&unmarked, "#!/bin/sh\nexit 1\n").unwrap();
+    let run = match crate::platform::runs_as_hook(&unmarked) {
+        true => vec!["prepare-commit-msg", "commit-msg"],
+        false => vec!["commit-msg"],
+    };
     for &way in ways {
         assert_eq!(
             hooks_of(&repo, way),
             Ok(Hooks {
-                run: vec!["commit-msg"],
+                run: run.clone(),
                 skipped: vec!["pre-commit", "post-commit"],
             }),
             "{way:?}"
         );
     }
     // A Git without `git hook` runs none of them.
+    let mut found = run.clone();
+    found.extend(["pre-commit", "post-commit"]);
     assert_eq!(
         hooks_of(&repo, HookCommand::default()),
         Ok(Hooks {
             run: vec![],
-            skipped: vec!["commit-msg", "pre-commit", "post-commit"],
+            skipped: found,
         })
     );
     if by_git.list {
@@ -1142,9 +1150,12 @@ fn a_file_turned_into_a_link_goes_whole_into_the_last_commit() {
     };
     edit(&mut f, &repo, "aaaa-0001", "a", "a.rs", "a\n", "a2\n");
     fs::remove_file(repo.join("l")).unwrap();
-    if !sh(&repo, "ln", &["-s", "a.rs", "l"]) {
+    // Not `ln -s`, which Git Bash on Windows answers with a copy. A Windows
+    // that can make the link at all is one Git records links on.
+    if crate::platform::make_link(Path::new("a.rs"), &repo.join("l")).is_err() {
         return;
     }
+    assert!(git(&repo, &["config", "core.symlinks", "true"]));
     let plan = planned(&f, &repo).unwrap();
     assert_eq!(plan.commits.len(), 2);
     assert_eq!(plan.commits[1].files[0].path, "l");

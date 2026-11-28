@@ -1214,6 +1214,7 @@ fn read_line_up_to(stream: &Stream, wait: Duration, longest: u64) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::time::Instant;
 
     use super::*;
 
@@ -1508,6 +1509,13 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         // What a crash leaves: the file, with nobody listening.
         drop(ipc::listen(&socket(tmp.path())).unwrap());
+        // Another test starting a program can have forked with the listener
+        // open, and the child holds it until it execs; a dead kennel has no
+        // such child. Wait that out, a moment at most.
+        let gone = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < gone && ipc::connect(&socket(tmp.path())).is_some() {
+            thread::sleep(Duration::from_millis(10));
+        }
         assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Nobody);
         let bell = heard(tmp.path()).unwrap();
         assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Done);
