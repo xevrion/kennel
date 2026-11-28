@@ -15,7 +15,7 @@ const NOTES = [
     keys: "tab",
     text: "Not just titles: inside every transcript, and in what your tabs printed, up to 30 lines of it. A finished tab isn't searched.",
   },
-  { title: "Right where it left off", keys: "enter", text: "It opens in a tab and resumes. A session never gets two." },
+  { title: "Right where it left off", keys: "enter", text: "It opens in a tab and resumes. If another program may have it open, kennel asks first." },
   { title: "Fork it, or copy its id", keys: "alt+shift+b", text: "Fork a claude session into a new tab, or copy its id or its transcript's path." },
 ];
 

@@ -303,8 +303,8 @@ Plain, short, true. Outcome first. Words a twelve-year-old knows.
   home." Never dog puns.
 
 Reading paragraphs open with their point in chalk, then go on in ash:
-**"kennel saves each tab's session id the moment it changes.** Even a
-kill -9 loses nothing."
+**"kennel saves each tab's session id the moment it changes.** A crash
+never loses a tab."
 
 ## Interaction
 

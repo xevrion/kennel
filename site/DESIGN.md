@@ -436,8 +436,8 @@ marked "may improve"; keep it true.
 
 ### 03 Restarts (`sections/restart.tsx`, package B)
 
-- **Heading**: `Pull the plug. / Keep every session.` Lede: "Quit, reboot
-  or kill -9 it. Every tab comes back, and Claude and Codex resume their
+- **Heading**: `Pull the plug. / Keep every session.` Lede: "Quit it,
+  reboot or crash. Every tab comes back, and Claude and Codex resume their
   exact session. A turn that was running stops; a claude tab says so,
   and kennel usually offers to continue it."
 - **Drawing** (rebuild of `plug-demo.tsx`): a compact `AppWindow`
