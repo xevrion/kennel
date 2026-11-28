@@ -1008,7 +1008,7 @@ fn uncommitted_patch(lane: &Path) -> Result<(Vec<u8>, Vec<u8>), String> {
         // case, `add -A` from HEAD's files would find the old name still
         // there and drop it.
         let own = git_dir.join("index");
-        if fs::copy(&own, &index).is_err() {
+        if copy_index(&own, &index).is_err() {
             with_index(&["read-tree", "HEAD"])?;
         }
         with_index(&["add", "-A", "--", "."])?;
@@ -1025,6 +1025,20 @@ fn uncommitted_patch(lane: &Path) -> Result<(Vec<u8>, Vec<u8>), String> {
     })();
     let _ = fs::remove_dir_all(&scratch);
     result
+}
+
+// The index copied with its own modified time. Git trusts a file whose
+// size and times match its entry only when the file is older than the
+// index; one changed in the same second as the index was written, to the
+// same size, it reads again. A copy made later would make that file look
+// older and its change unseen.
+fn copy_index(own: &Path, copy: &Path) -> std::io::Result<()> {
+    fs::copy(own, copy)?;
+    let written = fs::metadata(own)?.modified()?;
+    fs::OpenOptions::new()
+        .write(true)
+        .open(copy)?
+        .set_modified(written)
 }
 
 // A folder of kennel's own inside the lane's git folder, for the index,

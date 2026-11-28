@@ -1015,6 +1015,24 @@ new file mode 100644\n";
     assert_eq!(case_renamed(plain), None);
 }
 
+// A lane's edit made in the same second git wrote its index, to the same
+// size, is kept even when the keep comes a second later: git reads such a
+// file again only while the index it reads is no older than it.
+#[test]
+fn an_edit_as_old_as_the_lanes_index_is_kept() {
+    let Some(repo) = Repo::new() else { return };
+    let lanes = repo.make(&["a"]);
+    let lane = &lanes[0];
+    fs::write(lane.path.join("a.txt"), "one\nTWO\nthree\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let kept = keep(&repo.home, "r", &repo.base, lane, ALL).unwrap();
+    assert_eq!(kept.files, 1);
+    assert_eq!(
+        fs::read_to_string(repo.home.join("a.txt")).unwrap(),
+        "one\nTWO\nthree\n"
+    );
+}
+
 #[test]
 fn changes_that_dont_apply_take_back_the_commits_kept_before_them() {
     let Some(repo) = Repo::new() else { return };
