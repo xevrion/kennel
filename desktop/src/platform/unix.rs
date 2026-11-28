@@ -173,6 +173,13 @@ pub fn wait_tab(child: &mut dyn portable_pty::Child, pid: Option<u32>) -> u32 {
     }
 }
 
+// A script with `#!` and its exec bit runs as a program, by its name alone,
+// and hears signals: what tests that stand one in for an agent need.
+#[cfg(test)]
+pub const RUNS_SCRIPTS: bool = true;
+#[cfg(test)]
+pub const PROGRAM_EXTENSION: &str = "";
+
 // For tests that stand a script in for a program.
 #[cfg(test)]
 pub fn make_executable(path: &Path) {

@@ -1941,7 +1941,7 @@ mod tests {
         fs::write(root.join(".claude/worktrees/x/a.rs"), "x").unwrap();
         let mut rels: Vec<String> = list_files(root).into_iter().map(|f| f.rel).collect();
         rels.sort();
-        assert_eq!(rels, [Path::new("src/a.rs").display().to_string()]);
+        assert_eq!(rels, [crate::shown("src/a.rs")]);
     }
 
     #[test]

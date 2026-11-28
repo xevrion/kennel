@@ -500,7 +500,7 @@ mod tests {
         let again = Kennel::account_folders("work", true, true).unwrap();
         assert_eq!(
             k.account_clash(&again).as_deref(),
-            Some("Work already uses ~/.claude-work")
+            Some(crate::shown("Work already uses ~/.claude-work").as_str())
         );
         let mut renamed = Kennel::account_folders("job", true, false).unwrap();
         renamed.name = "WORK".into();
@@ -613,7 +613,7 @@ mod tests {
         let fresh = claude_tab(&mut k, &home, None);
         let rows = k.account_rows();
         let new_tabs = k.new_tabs_for(&rows[1]);
-        assert_eq!(new_tabs.claude.as_deref(), Some("~/.claude-work"));
+        assert_eq!(new_tabs.claude, Some(crate::shown("~/.claude-work")));
         assert_eq!(new_tabs.codex, None);
         let keeps = k.new_tabs_keeps(new_tabs.clone());
         // Only the tab with a session on kennel's own is kept on it, and
@@ -690,7 +690,7 @@ mod tests {
         assert_eq!(row.name, "api");
         assert_eq!(row.added, None);
         k.rename_account(&row, "Acme").unwrap();
-        assert_eq!(k.book.added[0].claude.as_deref(), Some("~/.claude-acme"));
+        assert_eq!(k.book.added[0].claude, Some(crate::shown("~/.claude-acme")));
         let row = k.account_rows()[1].clone();
         assert_eq!((row.name.as_str(), row.added), ("Acme", Some(0)));
         k.rename_account(&row, "client").unwrap();

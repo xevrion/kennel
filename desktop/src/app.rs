@@ -4704,11 +4704,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let mut k = kennel(&[]);
         let work = k.new_folder("work");
+        // Whole paths on every system: on Windows /srv has no drive.
+        let at = |name: &str| tmp.path().join(name).to_string_lossy().into_owned();
         let mut env = BTreeMap::new();
-        env.insert(
-            "CLAUDE_CONFIG_DIR".to_string(),
-            "/srv/claude-work".to_string(),
-        );
+        env.insert("CLAUDE_CONFIG_DIR".to_string(), at("claude-work"));
         k.set_folder_env(&work, env.clone());
         let mut s = spec("t");
         s.provider = Provider::Claude;
@@ -4732,7 +4731,7 @@ mod tests {
         // account it started on, by the name it had then, unless the
         // folder's new account goes by that name now.
         k.tabs[index].spec.folder = Some(work.clone());
-        env.insert("CLAUDE_CONFIG_DIR".to_string(), "/srv/other".to_string());
+        env.insert("CLAUDE_CONFIG_DIR".to_string(), at("other"));
         k.set_folder_env(&work, env);
         assert_eq!(name(&k), Some(("work 2".to_string(), false)));
         k.set_folder_env(&work, BTreeMap::new());
@@ -6488,9 +6487,11 @@ mod tests {
     #[test]
     fn the_reminders_follow_the_tabs_that_wait() {
         let mut k = kennel(&["a", "b"]);
-        k.nudges.set_after(Some(Duration::from_secs(20 * 60)));
-        needs(&mut k, "a", Activity::Blocked, 25 * 60);
-        needs(&mut k, "b", Activity::Blocked, 5 * 60);
+        // Seconds, not minutes: an Instant can't go back past when the
+        // computer started, which on a fresh Windows runner is minutes ago.
+        k.nudges.set_after(Some(Duration::from_secs(20)));
+        needs(&mut k, "a", Activity::Blocked, 25);
+        needs(&mut k, "b", Activity::Blocked, 5);
         k.note_waits();
         let (a, b) = (id_of(&k, "a"), id_of(&k, "b"));
         let due: Vec<u64> = k
@@ -6983,7 +6984,9 @@ mod tests {
         };
         assert_eq!(
             message,
-            "~/gone isn't there any more. Move it back and press enter, or close this tab."
+            &crate::shown(
+                "~/gone isn't there any more. Move it back and press enter, or close this tab."
+            )
         );
         // With wake-tab taken away in keys.json, the sentence names no key.
         crate::keys::set_for_test("wake-tab", &[]);
@@ -6993,7 +6996,7 @@ mod tests {
         };
         assert_eq!(
             message,
-            "~/gone isn't there any more. Move it back, or close this tab."
+            &crate::shown("~/gone isn't there any more. Move it back, or close this tab.")
         );
     }
 
@@ -7176,8 +7179,8 @@ mod tests {
         fs::create_dir_all(&project).unwrap();
         let user = |id: &str| {
             format!(
-                r#"{{"type":"user","sessionId":"{id}","cwd":"{}","message":{{"role":"user","content":"fix the parser"}}}}"#,
-                tmp.display()
+                r#"{{"type":"user","sessionId":"{id}","cwd":{},"message":{{"role":"user","content":"fix the parser"}}}}"#,
+                serde_json::to_string(tmp).unwrap()
             )
         };
         let cont = format!(

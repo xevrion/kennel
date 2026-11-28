@@ -1334,7 +1334,9 @@ mod tests {
     // minutes, the away brake after 15.
     #[test]
     fn typing_in_your_editor_keeps_you_here_once_the_system_says_so() {
-        let min = |m: u64| Duration::from_secs(m * 60);
+        // Seconds stand in for minutes: an Instant can't go back past when
+        // the computer started, which on a fresh Windows runner is minutes.
+        let min = |m: u64| Duration::from_secs(m);
         let ago = |d: Duration| Instant::now().checked_sub(d).unwrap();
         let after = min(15);
         let mut watch = Watch {

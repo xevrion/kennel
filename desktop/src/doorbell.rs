@@ -1487,6 +1487,12 @@ mod tests {
         assert_eq!(ring(tmp.path(), &Ring::Focus), Answer::Done);
         assert_eq!(bell.rings.try_recv(), Ok(Ring::Focus));
         drop(bell);
+        // A Windows pipe goes once the thread that served it lets go, a
+        // moment after; a unix socket's file goes at once.
+        let gone = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < gone && socket(tmp.path()).exists() {
+            thread::sleep(Duration::from_millis(10));
+        }
         assert!(!socket(tmp.path()).exists());
     }
 
@@ -1670,9 +1676,19 @@ mod tests {
         // Nobody listening: nothing happens, quickly.
         report(&socket(tmp.path()), "f00d", &sent);
         let bell = heard(tmp.path()).unwrap();
-        report(&socket(tmp.path()), "f00d", &sent);
-        let heard = bell.rings.recv_blocking().unwrap();
-        assert_eq!(heard, Ring::Usage("f00d".into(), sent));
+        // A report goes at once or not at all, and a busy machine can find
+        // every place taken (on Windows, every pipe instance): the bridge
+        // sends the next one at the next refresh, as this does.
+        let mut heard = None;
+        for _ in 0..100 {
+            report(&socket(tmp.path()), "f00d", &sent);
+            thread::sleep(Duration::from_millis(50));
+            if let Ok(ring) = bell.rings.try_recv() {
+                heard = Some(ring);
+                break;
+            }
+        }
+        assert_eq!(heard, Some(Ring::Usage("f00d".into(), sent)));
         assert!(parse(b"usage\tf00d\t{not json\n").is_err());
         assert_eq!(parse(b"usagex\n"), Ok(None));
         // A bridge from before the token, or a token that could hide a
@@ -2291,7 +2307,8 @@ mod tests {
     fn a_path_or_name_that_would_break_the_line_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let odd = tmp.path().join("a\nb");
-        fs::create_dir(&odd).unwrap();
+        // Windows refuses such a name; elsewhere the folder is there.
+        let _ = fs::create_dir(&odd);
         assert!(open(&odd).check().is_err());
         let mut named = open(tmp.path());
         assert!(named.check().is_ok());

@@ -237,6 +237,9 @@ mod tests {
     // prompt rings its bell to ask you something.
     #[test]
     fn a_stand_in_agent_reads_as_working_then_finished_then_waiting_on_you() {
+        if !process::RUNS_SCRIPTS {
+            return;
+        }
         let tmp = tempfile::tempdir().unwrap();
         let script = tmp.path().join("agent");
         fs::write(

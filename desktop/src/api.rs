@@ -829,8 +829,10 @@ mod tests {
         let tabs = vec![api.clone(), tab(2, "documentation", State::Asleep)];
         assert_eq!(
             table(&tabs, &home, 1_000 + 240),
-            "api            claude  waiting 4 min  ~/api  Run git push\n\
-             documentation  claude  asleep         ~/documentation"
+            crate::shown(
+                "api            claude  waiting 4 min  ~/api  Run git push\n\
+                 documentation  claude  asleep         ~/documentation"
+            )
         );
         assert_eq!(table(&[], &home, 0), "no tabs");
         assert_eq!(
@@ -877,9 +879,9 @@ mod tests {
             assert!(!text.chars().any(char::is_control), "{text:?}");
             assert!(text.contains("api^[]0;owned^G"), "{text:?}");
         }
-        assert!(
-            table(one, &home, 1_000).contains("~/a^[[2Jb  Run printf ^[]52;c;aGk=^G forged row")
-        );
+        assert!(table(one, &home, 1_000).contains(&crate::shown(
+            "~/a^[[2Jb  Run printf ^[]52;c;aGk=^G forged row"
+        )));
     }
 
     #[test]

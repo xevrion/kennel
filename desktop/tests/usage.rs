@@ -75,7 +75,7 @@ fn usage(home: &Path, args: &[&str]) -> Value {
 #[test]
 fn usage_json_names_each_projects_share_its_days_and_its_sessions() {
     let tmp = tempfile::tempdir().unwrap();
-    let home = tmp.path().canonicalize().unwrap();
+    let home = kennel::platform::canonical(tmp.path());
     let (api, web) = (home.join("api"), home.join("web"));
     fs::create_dir_all(&api).unwrap();
     fs::create_dir_all(&web).unwrap();
@@ -202,7 +202,7 @@ fn usage_json_names_each_projects_share_its_days_and_its_sessions() {
 #[test]
 fn usage_text_puts_each_account_under_its_own_heading() {
     let tmp = tempfile::tempdir().unwrap();
-    let home = tmp.path().canonicalize().unwrap();
+    let home = kennel::platform::canonical(tmp.path());
     let api = home.join("api");
     fs::create_dir_all(&api).unwrap();
     let now = SystemTime::now()
@@ -229,7 +229,9 @@ fn usage_text_puts_each_account_under_its_own_heading() {
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains("\nclaude ~/.claude\n"), "{text}");
+    // ~/.claude as this system writes it: ~\.claude on Windows.
+    let account = format!("claude ~{}.claude", kennel::platform::SEPARATORS[0]);
+    assert!(text.contains(&format!("\n{account}\n")), "{text}");
     assert!(text.contains("accounts aren't added together"), "{text}");
     assert!(text.contains("100%"), "{text}");
 
@@ -251,7 +253,7 @@ fn usage_text_puts_each_account_under_its_own_heading() {
         text.contains("No token counts for web in the last 7 days"),
         "{text}"
     );
-    assert!(!text.contains("claude ~/.claude"), "{text}");
+    assert!(!text.contains(&account), "{text}");
 }
 
 #[test]

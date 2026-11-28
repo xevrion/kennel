@@ -821,6 +821,29 @@ fn when_windowless(workspace: &Entity<Workspace>, cx: &mut App) {
     });
 }
 
+// Text a test writes with `/` as this system shows it: `~/a/b` reads
+// `~\a\b` on Windows, as paths::tilde writes it there.
+#[cfg(test)]
+fn shown(text: &str) -> String {
+    text.replace('/', &kennel::platform::SEPARATORS[0].to_string())
+}
+
+// `rel`, written with `/`, from the root of the system's disk: a path
+// every system reads as whole (on Windows /home has no drive).
+#[cfg(test)]
+fn whole(rel: &str) -> PathBuf {
+    let temp = std::env::temp_dir();
+    let root = temp.ancestors().last().unwrap_or(Path::new("/"));
+    under(root, rel)
+}
+
+// `rel`, written with `/`, under `base` the way this system joins paths.
+#[cfg(test)]
+fn under(base: &Path, rel: &str) -> PathBuf {
+    rel.split('/')
+        .fold(base.to_path_buf(), |path, part| path.join(part))
+}
+
 #[cfg(test)]
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.

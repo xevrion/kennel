@@ -1534,7 +1534,11 @@ mod tests {
                 || line.contains(&[&call, "path)"].concat())
         };
         for path in &files {
-            let name = path.strip_prefix(&src).unwrap().to_string_lossy();
+            // With `/` between its names, on Windows too.
+            let names = path.strip_prefix(&src).unwrap().components();
+            let name = (names.map(|c| c.as_os_str().to_string_lossy()))
+                .collect::<Vec<_>>()
+                .join("/");
             let text = fs::read_to_string(path).unwrap();
             let opens = text
                 .lines()
@@ -1574,7 +1578,11 @@ mod tests {
         assert_eq!(pick.matches(&pick_call).count(), 1);
         assert!(!pick.contains("self.start("));
         for path in &files {
-            let name = path.strip_prefix(&src).unwrap().to_string_lossy();
+            // With `/` between its names, on Windows too.
+            let names = path.strip_prefix(&src).unwrap().components();
+            let name = (names.map(|c| c.as_os_str().to_string_lossy()))
+                .collect::<Vec<_>>()
+                .join("/");
             let text = fs::read_to_string(path).unwrap();
             let allowed = match name.as_ref() {
                 "ui/menu.rs" | "ui/tabs.rs" | "app/accounts_tests.rs" => 1,
@@ -1794,12 +1802,16 @@ mod tests {
         );
         assert_eq!(
             ask(Holder::Folder(by(42, false, Some("term")))),
-            "A codex in ~/app (process 42 in term) may have it open: after /new or \
+            "A codex in ".to_string()
+                + &crate::shown("~/app")
+                + " (process 42 in term) may have it open: after /new or \
              /resume, its command line no longer says which session it has."
         );
         assert_eq!(
             ask(Holder::Folder(by(42, true, None))),
-            "A codex in ~/app (process 42 in one of kennel's tabs) may have it open: after \
+            "A codex in ".to_string()
+                + &crate::shown("~/app")
+                + " (process 42 in one of kennel's tabs) may have it open: after \
              /new or /resume, its command line no longer says which session it has."
         );
         let other = |ours| Holding {
@@ -1808,7 +1820,9 @@ mod tests {
         };
         assert_eq!(
             ask(Holder::Reach(other(false))),
-            "A codex in ~/cli (process 42 in term) may have it open: codex's /resume can \
+            "A codex in ".to_string()
+                + &crate::shown("~/cli")
+                + " (process 42 in term) may have it open: codex's /resume can \
              offer sessions from every folder."
         );
         assert_eq!(
@@ -1828,7 +1842,9 @@ mod tests {
         );
         assert_eq!(
             who_may_hold(&Holder::Reach(other(false)), &claude, home),
-            "A claude in ~/cli (process 42 in term), another worktree of the same Git \
+            "A claude in ".to_string()
+                + &crate::shown("~/cli")
+                + " (process 42 in term), another worktree of the same Git \
              repository, may have it open: claude's /resume may list that repository's \
              sessions."
         );

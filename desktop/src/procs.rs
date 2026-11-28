@@ -139,7 +139,10 @@ mod tests {
         let bin = tmp.path().join("bin");
         std::fs::create_dir(&bin).unwrap();
         let name = "kennel-test-agent";
-        let file = bin.join(name);
+        let file = bin.join(format!(
+            "{name}{}",
+            crate::platform::process::PROGRAM_EXTENSION
+        ));
         std::fs::write(&file, "#!/bin/sh\n").unwrap();
         crate::platform::process::make_executable(&file);
         let path = std::env::join_paths([&bin]).unwrap();
@@ -164,7 +167,10 @@ mod tests {
         let bin = tmp.path().join("new");
         std::fs::create_dir(&bin).unwrap();
         let name = "kennel-test-just-installed";
-        let file = bin.join(name);
+        let file = bin.join(format!(
+            "{name}{}",
+            crate::platform::process::PROGRAM_EXTENSION
+        ));
         std::fs::write(&file, "#!/bin/sh\n").unwrap();
         crate::platform::process::make_executable(&file);
         let fresh = std::env::join_paths([&bin]).unwrap();
@@ -189,7 +195,9 @@ mod tests {
         let tabs = tab_path();
         let installed = |line: &str| installed(line, tabs.as_deref());
         assert!(installed("sh -c 'exit 0'"));
-        assert!(installed("/bin/sh"));
+        // A whole path to a program, as this system has one.
+        let this = std::env::current_exe().unwrap();
+        assert!(installed(this.to_str().unwrap()));
         assert!(!installed("kennel-no-such-program --flag"));
         assert!(!installed(""));
         // A relative path depends on where it runs from, so it never counts.

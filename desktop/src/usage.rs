@@ -817,6 +817,9 @@ mod tests {
 
     #[test]
     fn a_fake_app_server_is_asked_and_stopped() {
+        if !process::RUNS_SCRIPTS {
+            return;
+        }
         let tmp = tempfile::tempdir().unwrap();
         let script = tmp.path().join("codex");
         // Answers initialize, ignores the notification, answers the read
@@ -856,6 +859,9 @@ exec sleep 30
     // stdio and passes no kill on. Here the server even ignores SIGTERM.
     #[test]
     fn a_wrapped_app_server_is_stopped_with_its_wrapper() {
+        if !process::RUNS_SCRIPTS {
+            return;
+        }
         let tmp = tempfile::tempdir().unwrap();
         let script = tmp.path().join("codex");
         fs::write(

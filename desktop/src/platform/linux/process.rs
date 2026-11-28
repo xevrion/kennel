@@ -12,10 +12,10 @@ use std::process::{self, Command};
 
 use crate::platform::{Running, ports, tree};
 
-#[cfg(test)]
-pub use crate::platform::unix::make_executable;
 #[cfg(feature = "holder")]
 pub use crate::platform::unix::spawn_detached;
+#[cfg(test)]
+pub use crate::platform::unix::{PROGRAM_EXTENSION, RUNS_SCRIPTS, make_executable};
 pub use crate::platform::unix::{
     Tree, exit_on_cancel, hold_tree, program_path, spawn_in_group, stop_group, stop_on_cancel,
     wait_tab,
