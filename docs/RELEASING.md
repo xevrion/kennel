@@ -36,7 +36,9 @@ versions are plain `X.Y.Z`: rpm and pacman have no room for a `-beta`.
    ```
 3. **Commit the AUR update.** `release.sh` set `pkgver` and the tarball's
    checksum in `desktop/packaging/aur/kennel-bin/PKGBUILD` and rewrote its
-   `.SRCINFO`. Commit both as "Release X.Y.Z".
+   `.SRCINFO`. Commit both as "Release X.Y.Z". For a release built by
+   `release.yml` instead, run `desktop/packaging/aur/update.sh SHA256SUMS` on
+   that release's `SHA256SUMS` once it is published, which does the same.
 4. **Tag and publish**, with the changelog section as the notes:
 
    ```sh
@@ -131,5 +133,13 @@ versions are plain `X.Y.Z`: rpm and pacman have no room for a `-beta`.
    then, `nix flake update` moves `flake.lock` to a newer nixpkgs; that
    workflow checks it the same way.
 
-Windows and macOS release files, the one-line installers and `latest.json`
-are still to come (TODO.md, "Ready to install"); this page grows with them.
+9. **Check every way to install it.** Run the `install-test` workflow by hand
+   with the new version (Actions > install-test > Run workflow). Each job
+   installs kennel one way from the published release (the one-line installers,
+   every release file, the AppImage, Homebrew on macOS and Linux, Scoop, winget,
+   Nix, makepkg on kennel-bin) and checks `kennel-desktop --version`. The
+   Homebrew, Scoop, winget and Nix jobs install from the files in this
+   repository, so run it after steps 3 and 6 to 8 are committed and pushed.
+
+`latest.json` is still to come (TODO.md, "Ready to install"); this page grows
+with it.

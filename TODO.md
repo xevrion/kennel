@@ -303,14 +303,14 @@ checked 2026-10-20)
       are free; tick this once it has.
 - [ ] Submit `kennel-bin` and `kennel-git` to the AUR on release day, once the tarball
       `kennel-bin` points at exists.
-- [ ] An AppImage and a Nix flake, both from the release's own `.tar.xz`: written
+- [ ] An AppImage and a Nix flake, both from the release's own `.tar.xz`
       (`desktop/packaging/appimage/build.sh`, built by release.yml's Linux job from 0.1.1;
-      `flake.nix` with `desktop/packaging/nix/`). Neither has run yet: the
-      `linux-packages` workflow builds both, starts them on a virtual screen and
-      screenshots them. Then run it by hand for 0.1.0, upload its AppImage and add it to
-      that release's `SHA256SUMS`, and only then merge the README, changelog and site
-      lines that name them. Tick once someone has started each on a real screen
-      (the AppImage on two distros, the flake on NixOS).
+      `flake.nix` with `desktop/packaging/nix/`). install-test builds the AppImage from
+      the 0.1.0 tarball and runs it, and builds, runs and profile-installs the flake, all
+      green. Still to do: upload a 0.1.0 AppImage (the `linux-packages` workflow run by
+      hand with 0.1.0 leaves one) and add it to that release's `SHA256SUMS`, run
+      `linux-packages` once for its screenshots, and tick once someone has started each
+      on a real screen (the AppImage on two distros, the flake on NixOS).
 - [ ] `getkennel.dev/latest.json`: the newest version, its notes, each target's
       download URL and SHA-256. The install scripts and the update check read it.
 - [ ] One-line install from the site's own address, each checking the SHA-256 and
@@ -329,20 +329,18 @@ checked 2026-10-20)
       in PRIVACY.md). Package manager installs update through their manager.
 - [ ] Two channels: stable and preview (`kennel-desktop channel set preview`), so
       testers get builds early without breaking everyone.
-- [ ] Package managers, in this order: Homebrew (a cask), AUR (PKGBUILDs ready, not
-      submitted), winget, Scoop, Nix flake, mise.
-      Homebrew: the tap's cask (macOS) and formula (Linux) are in
-      desktop/packaging/homebrew/, with update.sh; the cask installed and ran on a
-      Mac from a local tap. Still to do: create `xevrion/homebrew-tap`, copy them
-      in, try the formula on Linux, then add `brew install` to the README and site.
-- [ ] Scoop and winget: manifests written for 0.1.0 (desktop/packaging/scoop/,
-      desktop/packaging/winget/, filled by windows/channels.sh) and checked against
-      their schemas. Still to do: run the release workflow's `windows-channels` job
-      once (test-channels.ps1 has never run on Windows), make the
-      `xevrion/scoop-bucket` repository, open the winget-pkgs pull request, and only
-      then name them in the README and on the site. Check on a real PC whether
-      Scoop's Start menu entry, which has no AppUserModelID, shows notifications
-      with kennel's icon.
+- [ ] Package managers: Homebrew (cask for macOS, formula for Linux), winget, Scoop,
+      Nix flake and the AUR's kennel-bin are written, and `.github/workflows/install-test.yml`
+      installs kennel through each (and every one-line install and release file) from the
+      published 0.1.0 and checks `kennel-desktop --version`: all green on 2026-11-28. The
+      README, the site and the changelog name them. Still to do, by the maintainer:
+      create `xevrion/homebrew-tap` (copy `desktop/packaging/homebrew/Casks`, `Formula`
+      and `README.md`) and `xevrion/scoop-bucket` (copy `scoop/bucket/kennel.json`), open
+      the winget-pkgs pull request for `winget/manifests/x/xevrion/kennel/0.1.0`, submit
+      kennel-bin to the AUR, and merge to main (the flake). Until each is live its
+      command in the README and on the site doesn't work yet. Later: mise. Check on a
+      real PC whether Scoop's Start menu entry, which has no AppUserModelID, shows
+      notifications with kennel's icon, and whether SmartScreen shows for either channel.
 - [ ] Uninstall said plainly for each, including that kennel's own state folder stays
       unless you delete it.
 - [ ] Tag `v0.1.0` and publish the release with every file and notes from CHANGELOG.md.

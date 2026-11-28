@@ -186,12 +186,40 @@ folder. The scripts are [`site/public/install.sh`](site/public/install.sh) and
 [`site/public/install.ps1`](site/public/install.ps1) if you want to read them first. kennel
 needs `claude` and/or `codex` on your `PATH` for agent tabs; shell tabs work without them.
 
+**Package managers.**
+
+```sh
+brew install --cask xevrion/tap/kennel   # macOS, with Homebrew
+brew install xevrion/tap/kennel          # Linux (x86_64), with Homebrew on Linux
+nix run github:xevrion/kennel            # NixOS (x86_64, flakes on)
+nix profile install github:xevrion/kennel#kennel   # NixOS, to keep it
+```
+
+```powershell
+winget install xevrion.kennel            # Windows
+scoop bucket add kennel https://github.com/xevrion/scoop-bucket
+scoop install kennel/kennel              # Windows, with Scoop
+```
+
+They install the same build as the release files below, checked against its SHA-256. The
+Homebrew cask takes macOS's quarantine mark off `kennel.app` once Homebrew has checked the
+download, since kennel isn't signed with a Developer ID yet; without that macOS won't open it.
+Homebrew on Linux leaves kennel out of your app menu until you make the two links
+`brew info xevrion/tap/kennel` prints. winget and Scoop put `kennel-desktop` on your PATH,
+and Scoop adds a Start menu entry. The Nix package draws through the system's graphics
+driver, so `hardware.graphics.enable` has to be on, as it is on any NixOS desktop; on other
+distros a Nix-built program may not load the system's Vulkan driver, so use a package below
+there. To remove kennel again: `brew uninstall --cask kennel` (`brew uninstall kennel` on
+Linux), `winget uninstall xevrion.kennel`, `scoop uninstall kennel` or
+`nix profile remove kennel`.
+
 **Packages.** Each release on the
-[releases page](https://github.com/xevrion/kennel/releases) will carry these:
+[releases page](https://github.com/xevrion/kennel/releases) carries these:
 
 | system | package |
 |---|---|
 | any distro | `kennel-desktop-<version>-linux-x86_64.tar.xz`: unpack it and run `./install.sh` |
+| any distro | `kennel-<version>-linux-x86_64.AppImage`: `chmod +x` it and run it, nothing to install |
 | Debian, Ubuntu | `kennel_<version>_amd64.deb`: `sudo apt install ./kennel_<version>_amd64.deb` |
 | Fedora | `kennel-<version>-1.x86_64.rpm`: `sudo dnf install ./kennel-<version>-1.x86_64.rpm` |
 | openSUSE | the same `.rpm`: `sudo zypper install --allow-unsigned-rpm ./kennel-<version>-1.x86_64.rpm` |
@@ -199,9 +227,12 @@ needs `claude` and/or `codex` on your `PATH` for agent tabs; shell tabs work wit
 | Windows | `kennel-<version>-windows-x86_64.zip`: unzip it anywhere and run `kennel-desktop.exe` |
 
 The Linux builds need glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later) and
-a Vulkan driver. On Arch, use the `.tar.xz` until the AUR packages are up. The one-line
-install on macOS puts `kennel.app` in `~/Applications` and `kennel-desktop` on your PATH; on
-Windows it installs for your user in `%LOCALAPPDATA%\Programs\kennel`, with a Start menu
+a Vulkan driver, which the AppImage takes from the system too. Without FUSE, start the
+AppImage with `--appimage-extract-and-run`. On Arch, until the AUR packages are up, build
+the AUR package from this repository: `makepkg -si` in
+[`desktop/packaging/aur/kennel-bin`](desktop/packaging/aur/kennel-bin), which downloads the
+release's `.tar.xz` and checks its SHA-256. The one-line install on macOS puts `kennel.app`
+in `~/Applications` and `kennel-desktop` on your PATH; on Windows it installs for your user in `%LOCALAPPDATA%\Programs\kennel`, with a Start menu
 entry, and needs no admin rights.
 
 `kennel.app` isn't signed with a Developer ID yet, so macOS refuses to open it from a zip you

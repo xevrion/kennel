@@ -2,8 +2,9 @@ import { REPO } from "./sections";
 
 // The release the page offers, in one place. On launch day (and every
 // release after) change VERSION and the line in ANNOUNCEMENT; the download
-// links follow. The file names are the ones .github/workflows/release.yml
-// and desktop/packaging/release.sh write, so they change only if those do.
+// links follow. The file names are the ones .github/workflows/release.yml,
+// desktop/packaging/release.sh and desktop/packaging/appimage/build.sh
+// write, so they change only if those do.
 
 export const VERSION = "0.1.0";
 
@@ -42,6 +43,7 @@ export const DOWNLOADS: Record<Os, { name: string; assets: Asset[] }> = {
     name: "Linux",
     assets: [
       { label: ".tar.xz", note: "Any distro, x86_64", href: latest(`kennel-desktop-${VERSION}-linux-x86_64.tar.xz`) },
+      { label: ".AppImage", note: "Any distro, no install", href: latest(`kennel-${VERSION}-linux-x86_64.AppImage`) },
       { label: ".deb", note: "Debian, Ubuntu", href: latest(`kennel_${VERSION}_amd64.deb`) },
       { label: ".rpm", note: "Fedora, openSUSE", href: latest(`kennel-${VERSION}-1.x86_64.rpm`) },
     ],
