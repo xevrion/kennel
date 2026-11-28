@@ -9,7 +9,7 @@ import { AppKeys } from "@/components/ui/keys";
 import { AgentGlyph, Braille, StatusMark, type Agent, type Status } from "@/components/ui/marks";
 import "./side.css";
 
-// The drawings of "Many agents, one window": pieces of the app as it is
+// The drawings of "Many agents, side by side": pieces of the app as it is
 // now, in its own theme and at its own sizes (desktop/src/ui/style.rs),
 // drawn at a fixed design size and scaled down to fit a phone. Each plays
 // one short moment when it takes its turn (side.css); the names, figures
@@ -174,10 +174,13 @@ export function SplitArt() {
               ["you", "login returns 500 on plus-sign emails"],
               ["tool", "Read(src/auth/login.rs)"],
               ["out", "Read 84 lines"],
+              ["tool", "Read(src/auth/email.rs)"],
+              ["out", "Read 41 lines"],
               ["agent", "The email is decoded twice."],
-              ["tool", "Update(src/auth/login.rs)"],
-              ["out", "Updated 2 lines"],
-              ["spin", "Running the tests"],
+              ["tool", "Update(src/auth/email.rs)"],
+              ["out", "1 addition, 2 removals"],
+              ["tool", "Bash(cargo test auth)"],
+              ["spin", "Running 15 tests"],
             ]}
           />
         </Island>
@@ -351,8 +354,8 @@ export function PeekArt() {
               ["you", "login returns 500 on plus-sign emails"],
               ["tool", "Read(src/auth/login.rs)"],
               ["agent", "The email is URL-decoded twice."],
-              ["tool", "Update(src/auth/login.rs)"],
-              ["spin", "Running the tests"],
+              ["tool", "Update(src/auth/email.rs)"],
+              ["spin", "Running 15 tests"],
             ]}
           />
           <div className="absolute inset-x-0 bottom-3 flex justify-center">

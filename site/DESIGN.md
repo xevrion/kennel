@@ -298,10 +298,15 @@ marked "may improve"; keep it true.
   (container overflow visible, page overflow clipped by body).
 - **Eyebrow**: `LitMark lit` + `free and open source · for claude code
   and codex` (`t-label`, ash). Not a pill.
-- **H1**: `Your agents, / exactly where / you left them` + `PorchDot`
-  (delay 1100). `RiseLines now`. Phone: same three lines, 48 px.
-- **Lede**: "Every coding agent you run, in one native window. Undo what
-  they break, and pick up any session where it left off."
+- **H1**: `Every coding agent, one window. / Close it, they come back` +
+  `PorchDot` (delay 1100). `RiseLines now`.
+- **Lede**: "kennel keeps your claude and codex sessions as native tabs
+  that survive a restart, and can undo what an agent did."
+- **Laptop heights (lg+)**: the space above the H1, above the buttons and
+  above the window follows the screen's height (`svh` clamps in
+  `sections/hero.tsx`), so at 1280 x 800 the H1 starts 56 px under the nav
+  and the window's top third is on the first screen; from about 1100 px
+  tall it has the full room.
 - **Install**: `CopyCommand` with the install line, then "Linux, macOS
   and Windows." and a quiet `ButtonLink` "other ways
   to install" with `Arrow down` to `#install`.
@@ -322,6 +327,9 @@ marked "may improve"; keep it true.
   header: the "folder / tab" trail, the path in mono, the state. Overlays
   (the picker, the usage popover, toasts, the asleep card) are layers
   (`LAYER`): the overlay plane, a firm edge and a shadow, over one dim.
+  The working tab opens mid-session (its first lines already on screen,
+  the rest streaming in: tool calls, their output and a tinted diff), so
+  the pane reads like a real one, not an empty terminal.
   Icons are Lucide at kennel's 1.75 stroke (`ui/app-icons.tsx`), keys
   in the app's one-chip keycap (`AppKeys`).
   - **Scroll-linked settle (lg+ only, not under reduced motion)**: over
@@ -498,7 +506,7 @@ marked "may improve"; keep it true.
 
 ### 07 Side by side (`sections/side-by-side.tsx`, `side/*`)
 
-- A band built like Small things: `Many agents, / one window.`, its lede
+- A band built like Small things: `Many agents, / side by side.`, its lede
   and seven names on the left, the one picked drawn large on the right,
   taking turns (6.5 s) while on screen. Every one is in testing and says
   so under its drawing.

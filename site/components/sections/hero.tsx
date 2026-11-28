@@ -12,7 +12,7 @@ import { PorchDot } from "@/components/ui/wordmark";
 // you can use, centred over the "kennel" silk shader.
 export function Hero() {
   return (
-    <section id="top" className="relative overflow-x-clip pt-[clamp(4rem,8vw,6.5rem)] pb-[clamp(3rem,6vw,5rem)]">
+    <section id="top" className="relative overflow-x-clip pt-[clamp(4rem,8vw,6.5rem)] pb-[clamp(3rem,6vw,5rem)] lg:pt-[clamp(3rem,14svh-3.5rem,6.5rem)]">
       {/* The shader fills the top of the page and fades out before the
           window, so the demo sits on plain black. */}
       {/* It starts under the nav (-3.5rem), and a soft dark pool sits behind
@@ -26,6 +26,10 @@ export function Hero() {
           style={{ maskImage: "linear-gradient(to bottom, black 50%, transparent)" }}
         />
       </div>
+      {/* On a laptop the space above the headline and around the buttons
+          follows the screen's height, so the headline, the way in and the
+          top of the window read as one first screen at 800 px tall, and a
+          taller screen gets the full room. */}
       <Wrap className="relative flex flex-col items-center text-center">
         <RiseLines
           as="h1"
@@ -51,11 +55,11 @@ export function Hero() {
         <div className="kh-in mt-8 hidden w-full max-w-[520px] pointer-coarse:block" style={{ "--d": "460ms" } as React.CSSProperties}>
           <Handoff />
         </div>
-        <div className="kh-in mt-9 w-full pointer-coarse:hidden" style={{ "--d": "460ms" } as React.CSSProperties}>
+        <div className="kh-in mt-9 w-full pointer-coarse:hidden lg:mt-[clamp(1.75rem,5svh-0.5rem,2.25rem)]" style={{ "--d": "460ms" } as React.CSSProperties}>
           <HeroCta />
         </div>
 
-        <Reveal className="mt-14 w-full text-left" delay={200}>
+        <Reveal className="mt-14 w-full text-left lg:mt-[clamp(2.25rem,8svh-1.75rem,3.5rem)]" delay={200}>
           <WindowDemo />
         </Reveal>
       </Wrap>

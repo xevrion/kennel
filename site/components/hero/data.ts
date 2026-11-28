@@ -4,7 +4,9 @@ import type { Agent, Status } from "@/components/ui/marks";
 // the app's sidebar, with what each one's terminal says. Memory figures are
 // illustrative per-tab numbers, not measurements.
 
-export type LineKind = "you" | "agent" | "tool" | "out" | "spin" | "cmd" | "prompt";
+// "more" continues the output above it, "add" and "del" are the lines of a
+// diff an edit shows.
+export type LineKind = "you" | "agent" | "tool" | "out" | "more" | "add" | "del" | "spin" | "cmd" | "prompt";
 export type Line = { k: LineKind; t: string };
 
 export type TabDef = {
@@ -41,15 +43,28 @@ export const TABS: TabDef[] = [
     mb: 312,
     changes: true,
     session: "4b1e9a07-2c5d-4f1e-9a3b-7d0c2e8f6a14",
+    // The first HISTORY lines are on screen when the page loads; the rest
+    // stream in.
     lines: [
       { k: "you", t: "login returns 500 when the email has a plus sign in it" },
       { k: "agent", t: "I'll check how the email is parsed before the lookup." },
+      { k: "tool", t: 'Search(pattern: "decode", path: "src/auth")' },
+      { k: "out", t: "Found 3 files" },
       { k: "tool", t: "Read(src/auth/login.rs)" },
       { k: "out", t: "Read 84 lines" },
-      { k: "agent", t: 'The email is URL-decoded twice, so "+" turns into a space.' },
-      { k: "tool", t: "Update(src/auth/login.rs)" },
-      { k: "out", t: "Updated 2 lines, removed 1" },
-      { k: "spin", t: "Running the tests (esc to interrupt)" },
+      { k: "tool", t: "Read(src/auth/email.rs)" },
+      { k: "out", t: "Read 41 lines" },
+      { k: "agent", t: 'The form parser already decodes the email, and normalize_email' },
+      { k: "more", t: 'decodes it again, so "+" turns into a space and the lookup fails.' },
+      { k: "tool", t: "Update(src/auth/email.rs)" },
+      { k: "out", t: "Updated src/auth/email.rs with 1 addition and 2 removals" },
+      { k: "del", t: "18   let raw = urlencoding::decode(input)?;" },
+      { k: "del", t: "19   let email = raw.trim().to_lowercase();" },
+      { k: "add", t: "18   let email = input.trim().to_lowercase();" },
+      { k: "tool", t: "Write(tests/login_plus.rs)" },
+      { k: "out", t: "Wrote 22 lines to tests/login_plus.rs" },
+      { k: "tool", t: "Bash(cargo test auth)" },
+      { k: "spin", t: "Running 15 tests (esc to interrupt)" },
     ],
   },
   {
@@ -65,6 +80,12 @@ export const TABS: TabDef[] = [
     session: "019a3c2e-77b1-7d40-9f12-5c1d0e8a4b3f",
     lines: [
       { k: "you", t: "add a token bucket limiter to the public routes" },
+      { k: "tool", t: "Read(src/routes.rs)" },
+      { k: "out", t: "Read 112 lines" },
+      { k: "tool", t: "Write(src/middleware/rate_limit.rs)" },
+      { k: "out", t: "Wrote 64 lines to src/middleware/rate_limit.rs" },
+      { k: "tool", t: "Update(src/routes.rs)" },
+      { k: "out", t: "Updated src/routes.rs with 3 additions" },
       { k: "agent", t: "Added RateLimit middleware: 60 requests a minute per key." },
       { k: "out", t: "src/middleware/rate_limit.rs (new)" },
       { k: "out", t: "src/routes.rs: public routes go through it" },
@@ -83,10 +104,14 @@ export const TABS: TabDef[] = [
     wakesTo: "running",
     mb: 288,
     session: "c7d2f8e1-5a4b-4c3d-8e9f-1a2b3c4d5e6f",
-    waitAt: 7,
+    waitAt: 11,
     lines: [
       { k: "you", t: "rewrite the hero so it says what we do in one line" },
-      { k: "agent", t: "Three options:" },
+      { k: "tool", t: "Read(app/page.tsx)" },
+      { k: "out", t: "Read 96 lines" },
+      { k: "tool", t: "Read(components/hero.tsx)" },
+      { k: "out", t: "Read 58 lines" },
+      { k: "agent", t: "The headline is two sentences now. Three options:" },
       { k: "out", t: "1. Your agents, exactly where you left them." },
       { k: "out", t: "2. Every agent session, in one window." },
       { k: "out", t: "3. Close it, reboot, crash. Your tabs come back." },
@@ -95,8 +120,11 @@ export const TABS: TabDef[] = [
       // Your answer, and what it does with it.
       { k: "you", t: "1" },
       { k: "agent", t: "Going with 1." },
-      { k: "tool", t: "Update(app/page.tsx)" },
-      { k: "out", t: "Updated 1 line" },
+      { k: "tool", t: "Update(components/hero.tsx)" },
+      { k: "out", t: "Updated components/hero.tsx with 1 addition and 2 removals" },
+      { k: "del", t: "21   <h1>Run all your coding agents.</h1>" },
+      { k: "del", t: "22   <p>Every session in one place.</p>" },
+      { k: "add", t: "21   <h1>Your agents, exactly where you left them.</h1>" },
       { k: "prompt", t: "" },
     ],
   },
@@ -114,9 +142,21 @@ export const TABS: TabDef[] = [
     session: "9e8d7c6b-1f2e-4d3c-a4b5-6c7d8e9f0a1b",
     lines: [
       { k: "you", t: "add a dark mode switch to the settings page" },
-      { k: "agent", t: "Done. It follows the system until you pick one." },
+      { k: "tool", t: "Read(app/settings/page.tsx)" },
+      { k: "out", t: "Read 140 lines" },
+      { k: "tool", t: "Write(lib/theme.ts)" },
+      { k: "out", t: "Wrote 31 lines to lib/theme.ts" },
       { k: "tool", t: "Update(app/settings/page.tsx)" },
-      { k: "out", t: "3 files changed" },
+      { k: "out", t: "Updated app/settings/page.tsx with 12 additions" },
+      { k: "tool", t: "Update(app/layout.tsx)" },
+      { k: "out", t: "Updated app/layout.tsx with 2 additions and 1 removal" },
+      { k: "agent", t: "Done. It follows the system until you pick one." },
+      { k: "you", t: "and remember the choice after a reload" },
+      { k: "tool", t: "Update(lib/theme.ts)" },
+      { k: "out", t: "Updated lib/theme.ts with 4 additions" },
+      { k: "add", t: "12   const saved = localStorage.getItem(\"theme\");" },
+      { k: "add", t: "13   if (saved) return saved as Theme;" },
+      { k: "agent", t: "It's saved now, and the system choice is the fallback." },
       { k: "prompt", t: "" },
     ],
   },
@@ -133,6 +173,8 @@ export const TABS: TabDef[] = [
     session: "019a40b7-3e21-7c55-8d0a-2f6e9b1c4d72",
     lines: [
       { k: "you", t: "draft the notes for 0.1.0 from the changelog" },
+      { k: "tool", t: "Read(CHANGELOG.md)" },
+      { k: "out", t: "Read 212 lines" },
       { k: "agent", t: "Wrote RELEASE.md: six headline features and the install steps." },
       { k: "prompt", t: "" },
     ],

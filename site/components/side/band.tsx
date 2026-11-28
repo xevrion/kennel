@@ -8,7 +8,7 @@ import { Keys } from "@/components/ui/keys";
 import { usePrefersReducedMotion, useVisible } from "@/lib/use-visible";
 import { AccountsArt, LiveArt, MiniArt, PeekArt, RaceArt, RowsArt, Scaled, SplitArt, WorkspacesArt } from "./art";
 
-// Many agents, one window: the ways kennel keeps several agents in view
+// Many agents, side by side: the ways kennel keeps several agents in view
 // at once, each drawn as the app draws it (./art). Built the way "The small
 // things" is (components/details/tiles.tsx): the list on the left, the one
 // picked drawn large on the right, taking turns while on screen. What the
@@ -96,7 +96,7 @@ export function SideBand() {
         glow="side-by-side"
         side={
           <>
-            <BandHead title={["Many agents,", "one window."]} lede="Keep several in view at once, and try one task on more than one. All of it in testing." />
+            <BandHead title={["Many agents,", "side by side."]} lede="Keep several in view at once, and try one task on more than one. All of it in testing." />
             <ul className="pb-4">
               {ITEMS.map((it, i) => {
                 const lit = i === active;

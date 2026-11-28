@@ -54,10 +54,14 @@ const SHUT: UsageState = { open: false, user: false };
 // Illustrative: how long each tab has worked or waited.
 const TIMERS: Record<string, string> = { login: "4m", hero: "38s" };
 
+// The working tab's lines already on screen when the page loads (what it
+// did before you looked); the rest stream in.
+const HISTORY = 8;
+
 function initial(stream: boolean): State {
   const tabs: Record<string, TabState> = {};
   for (const t of TABS) {
-    const shown = t.id === "login" && stream ? 0 : t.id === "hero" ? 5 : t.lines.length;
+    const shown = t.id === "login" && stream ? HISTORY : t.id === "hero" ? 9 : t.lines.length;
     tabs[t.id] = { status: t.status, mb: t.status === "asleep" ? 0 : t.mb, shown, resumed: false, draft: "" };
   }
   return { extra: null, tabs, active: "login", picker: CLOSED, usage: SHUT, toasts: [], keysLit: false };
@@ -270,7 +274,7 @@ export function WindowDemo() {
     }
 
     // 1. The working tab streams its lines.
-    stream(login.id, 0, login.lines.length, [260, 300, 200, 320, 260, 220, 300, 240], 200);
+    stream(login.id, HISTORY, login.lines.length, [260, 300, 200, 320, 260, 220, 300, 240], 200);
     // 2. Another tab finishes and waits on you: amber ring, warm wash.
     at(2400, () => patch(hero.id, { status: "waiting", shown: asks }));
     // 3. A pointer goes over and opens it.

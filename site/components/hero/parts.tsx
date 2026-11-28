@@ -296,6 +296,25 @@ function TermLine({ line, def, live, last, draft }: { line: Line; def: TabDef; l
     }
     case "out":
       return <p className="truncate pl-[2ch] text-app-muted">└ {line.t}</p>;
+    case "more":
+      // The bullet isn't a monospace glyph, so the indent is an unseen one.
+      return (
+        <p className="truncate text-app-fg">
+          <span className="invisible">● </span>
+          {line.t}
+        </p>
+      );
+    // A diff's lines, tinted as the agent's own diff is, under its output.
+    case "add":
+    case "del":
+      return (
+        <p
+          className={`ml-[4ch] overflow-hidden px-1 text-ellipsis whitespace-pre text-app-fg ${line.k === "add" ? "bg-app-ok/[0.14]" : "bg-app-danger/[0.14]"}`}
+        >
+          <span className={line.k === "add" ? "text-app-ok" : "text-app-danger"}>{line.k === "add" ? "+ " : "- "}</span>
+          {line.t}
+        </p>
+      );
     case "spin":
       return (
         <p className="mt-1 truncate text-app-muted">
@@ -396,7 +415,7 @@ export function AsleepPane({ def, compact }: { def: TabDef; compact: boolean }) 
           .filter((l) => l.k !== "prompt")
           .map((l, i) => (
             <p key={i} className="truncate text-app-muted">
-              {l.k === "you" ? "> " : l.k === "out" ? "  └ " : "● "}
+              {l.k === "you" ? "> " : l.k === "out" ? "  └ " : l.k === "add" ? "    + " : l.k === "del" ? "    - " : l.k === "more" ? "  " : "● "}
               {l.t}
             </p>
           ))}

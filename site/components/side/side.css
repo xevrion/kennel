@@ -1,4 +1,4 @@
-/* The drawings of "Many agents, one window" (components/side). Global, so
+/* The drawings of "Many agents, side by side" (components/side). Global, so
    every class is prefixed kv-. Each drawing is remounted when it takes its
    turn, so its moment plays once from the start; every rule here moves
    only transform and opacity, the resting state is the last frame, and
