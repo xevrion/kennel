@@ -61,18 +61,18 @@ export default async function Image() {
               }}
             >
               {/* Three lines, as the page's headline. */}
-              <span>Know what</span>
-              <span>every agent did,</span>
+              <span>Every coding agent,</span>
+              <span>one window.</span>
               {/* The full stop is a dot, as on the page. */}
               <span style={{ display: "flex", alignItems: "flex-end" }}>
-                and take it back
+                Close it, they come back
                 <span
                   style={{ width: 18, height: 18, borderRadius: 9, background: CHALK, marginLeft: 6, marginBottom: 14 }}
                 />
               </span>
             </div>
             <div style={{ display: "flex", marginTop: 30, fontFamily: "Geist", fontSize: 30, color: ASH }}>
-              Undo, ask, brake. Every agent CLI, in one window.
+              Native tabs that survive a restart. Undo what an agent did.
             </div>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", fontFamily: "Geist Mono", fontSize: 22 }}>

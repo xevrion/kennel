@@ -14,7 +14,7 @@ export const DESCRIPTION =
   "Undo what a coding agent deleted, ask the session that wrote any line, and brake the tab eating your limit. Claude Code, Codex and 30 more, in one window.";
 
 // The brand line: the page's headline, the link card's and the social titles.
-export const HEADLINE = "know what every agent did, and take it back";
+export const HEADLINE = "every coding agent, one window. close it, they come back";
 
 // The one-line definition used everywhere kennel is described (the README,
 // the GitHub About box, social bios), so every mention reads the same.

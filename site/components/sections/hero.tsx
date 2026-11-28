@@ -33,17 +33,17 @@ export function Hero() {
           delay={80}
           className="t-hero text-chalk"
           lines={[
-            "Know what every agent did,",
+            "Every coding agent, one window.",
             <Fragment key="2">
-              and take it back
+              Close it, they come back
               <PorchDot halo={false} delay={1100} />
             </Fragment>,
           ]}
         />
 
         <p className="kh-in kh-lede t-lede mt-5 max-w-[42ch]" style={{ "--d": "380ms" } as React.CSSProperties}>
-          Every coding agent you run, in one native window. Undo what they break, and pick up any session
-          where it left off.
+          kennel keeps your claude and codex sessions as native tabs that survive a restart, and can undo
+          what an agent did.
         </p>
 
         {/* A phone can't install a desktop app, so it gets a way to send
