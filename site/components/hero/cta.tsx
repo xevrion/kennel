@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
-import { DownloadRow, useOs } from "@/components/download/download";
+import { DownloadNote, DownloadRow, useOs } from "@/components/download/download";
 import { CopyIcon, useCopy } from "@/components/ui/copy-command";
 import { INSTALL, INSTALL_WINDOWS } from "@/lib/sections";
 
@@ -18,9 +18,18 @@ export function HeroCta() {
     <div className="flex flex-col items-center">
       <DownloadRow />
       <InstallLine />
-      <p className="mt-3 text-[13px] text-chalk/80">Or paste that in a terminal. Free and MIT licensed.</p>
+      <Caption />
     </div>
   );
+}
+
+// Under the install line. On macOS and Windows it says first what the
+// download needs, since neither build is signed yet.
+function Caption() {
+  const os = useOs();
+  const className = "mt-3 max-w-[30rem] text-balance text-[13px] text-chalk/80";
+  if (os === "macos" || os === "windows") return <DownloadNote className={className} />;
+  return <p className={className}>Or paste that in a terminal. Free and MIT licensed.</p>;
 }
 
 function InstallLine() {

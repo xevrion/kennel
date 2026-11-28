@@ -3,14 +3,14 @@
 import { Menu } from "@base-ui/react/menu";
 import { useSyncExternalStore } from "react";
 import { Arrow, Chevron, GitHubMark } from "@/components/ui/arrow";
+import { CopyIcon, useCopy } from "@/components/ui/copy-command";
 import { OsMark } from "@/components/ui/os-marks";
 import { DOWNLOADS, detectOs, OSES, type Os } from "@/lib/release";
 import { REPO } from "@/lib/sections";
-import { formatStars, useStars } from "@/lib/stars";
 import "./download.css";
 
 // The way in: one loud pill that downloads kennel for the visitor's system,
-// two small round buttons for the other two, and GitHub with its stars.
+// two small round buttons for the other two, and GitHub.
 // The server can't know the system, so it renders "Download kennel" (to the
 // install section) and two empty slots; the browser fills them in on its
 // first frame. The pill keeps one width whatever it says and the slots
@@ -138,22 +138,65 @@ function Formats({ os, className, label, children }: { os: Os; className: string
   );
 }
 
-// GitHub, with the star count once GitHub says it. Until then (and if it
-// never does) the pill is just "GitHub".
+// GitHub. The star count lives in the nav and under the proof figures,
+// not here: it arrives after the page does, and a pill that grew then
+// would push the download button sideways under the visitor's pointer.
 export function GitHubPill({ label = "GitHub" }: { label?: string }) {
-  const stars = useStars();
   return (
     <a href={REPO} className={QUIET_PILL}>
       <GitHubMark className="size-[17px]" />
       {label}
-      {stars ? (
-        <span className="dl-fade -mr-1 ml-0.5 inline-flex h-6 items-center gap-1 rounded-full bg-foreground/[0.07] px-2 font-mono text-[12.5px] text-ash tabular-nums">
-          <StarIcon className="size-3" />
-          {formatStars(stars)}
-        </span>
-      ) : null}
     </a>
   );
+}
+
+const UNQUARANTINE = "xattr -dr com.apple.quarantine /Applications/kennel.app";
+
+// A command in a small pill you click to copy.
+function CopyChip({ text }: { text: string }) {
+  const [copied, copy] = useCopy(text);
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      aria-label={`copy ${text}`}
+      className="group inline-flex h-8 max-w-full items-center gap-2 rounded-full bg-foreground/[0.07] pr-1 pl-3 font-mono text-[12px] text-ash transition-colors duration-(--dur-hover) hover:bg-foreground/[0.12] hover:text-chalk"
+    >
+      <code className="min-w-0 truncate">{text}</code>
+      <span className="relative size-6 flex-none">
+        <CopyIcon copied={copied} className="size-3" />
+      </span>
+    </button>
+  );
+}
+
+// What to know before opening the download: kennel.app and the Windows
+// build aren't signed yet (README.md, "Install"), and the Linux builds
+// are x86_64 only. Null until the browser says which system it is.
+export function DownloadNote({ className = "" }: { className?: string }) {
+  const os = useOs();
+  if (os === "macos") {
+    return (
+      <div className={`dl-fade flex flex-col items-center gap-2 ${className}`}>
+        <p>
+          Not signed yet: after moving kennel.app to Applications, run this once, or paste the install line,
+          which doesn&rsquo;t need it.
+        </p>
+        <CopyChip text={UNQUARANTINE} />
+      </div>
+    );
+  }
+  if (os === "windows") {
+    return (
+      <p className={`dl-fade ${className}`}>
+        Not signed yet, so Windows may warn you the first time kennel opens.
+      </p>
+    );
+  }
+  if (os === "linux") {
+    return <p className={`dl-fade ${className}`}>For x86_64, with glibc 2.35 or newer and a Vulkan driver.</p>;
+  }
+  return null;
 }
 
 export function StarIcon({ className = "size-3.5" }: { className?: string }) {

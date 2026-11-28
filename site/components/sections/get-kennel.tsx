@@ -1,4 +1,4 @@
-import { DownloadRow } from "@/components/download/download";
+import { DownloadNote, DownloadRow } from "@/components/download/download";
 import { Handoff } from "@/components/install/handoff";
 import { Section } from "@/components/ui/frame";
 import { Reveal } from "@/components/ui/rise";
@@ -23,10 +23,11 @@ export function GetKennel() {
             <PorchDot delay={500} />
           </h2>
           <p className="t-lede mt-4 max-w-[40ch] text-pretty">
-            Free and open source, for Linux, macOS and Windows. Nothing leaves your machine.
+            Free and open source, for Linux, macOS and Windows. kennel itself opens no network connections.
           </p>
           <div className="mt-9 w-full pointer-coarse:hidden">
             <DownloadRow github="Star on GitHub" />
+            <DownloadNote className="t-small mx-auto mt-4 max-w-[34rem] text-balance text-smoke" />
           </div>
           <Handoff className="mt-8 w-full max-w-[520px] text-left" />
         </Reveal>
