@@ -37,6 +37,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   against its heading ("Deleted since3", "Brought back11").
 - The toast offering to continue tabs a quit cut off mid-turn wraps its words across the
   toast, under its button, instead of a narrow column of a word or two a line.
+- With a submenu opened by the keys (the brake's, "Move", the accounts'), screen readers are
+  told of one focused line, the submenu's, instead of that and the line that opened it.
 
 ## 0.1.0 - 2026-11-28
 
