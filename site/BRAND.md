@@ -18,8 +18,8 @@ Everything in the brand comes from that picture.
 - **Lamplight** is work going on: a warm white, never a color.
 - **Porchlight** is the one thing that needs you: amber, used for nothing
   else.
-- **Panes** are the unit: the stacked panes of the icon, the tabs in the
-  sidebar, the windows of the house.
+- **Panes** are the unit: the tabs in the sidebar and the windows of the
+  house.
 - **Sleep** is the rest state. When nothing happens, nothing moves. The
   page, like the app, stops drawing when you stop.
 
@@ -44,9 +44,8 @@ is `kennel`; the binary is `kennel-desktop`.
 
 ## Logo
 
-The logo is the app icon (`public/kennel.svg`: three panes stacked on a
-graphite squircle, the front one with a porchlight dot and a prompt) next
-to the word **kennel** in Funnel Display 600 at -0.04em.
+The logo pairs a charcoal seated hound on a white porcelain tile
+(`public/kennel.svg`) with **kennel** in Funnel Display 600 at -0.04em.
 
 - **Proportions.** Word size = 0.72 x icon size; gap = 0.36 x icon size.
   Nav: 24 px icon, 17 px word. (`components/ui/wordmark.tsx`.)
@@ -54,8 +53,8 @@ to the word **kennel** in Funnel Display 600 at -0.04em.
   else (no text, rule or edge) comes inside it.
 - **Minimum size.** Icon 16 px on screen (use the pixel-fitted
   `kennel-16.svg` there). Below 20 px, show the icon alone.
-- **On night only.** The icon is drawn for dark grounds. On daylight paper
-  it sits on its own squircle as it is; never recolor it.
+- **Backgrounds.** Use the porcelain tile on both light and dark
+  backgrounds. Its narrow rim keeps the edge visible on light surfaces.
 - **Don't** recolor the icon or the word, set the word in another face,
   add a tagline lockup, outline it, put it on a photo, or make the word
   bigger than the icon is tall.
