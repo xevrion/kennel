@@ -230,18 +230,25 @@ that mention it now only do their own part.
 
 ## Nav
 
-`components/site-nav.tsx` (foundation-owned). Sticky, 56 px, bottom rule
-and glass appear after 8 px of scroll: the background at 70% with
-`backdrop-blur-md` (12 px) and `saturate(1.5)`; on touch screens the
-background at 85% with no blur, since the glass sits over the moving
-hero. Left: wordmark (links to top), then `~/section` in
-`t-label` (from 375 px) that fades up 3 px on change. Right: section links
-(lg and up, 14 px ash, chalk when active, with a lit dot under the active
-one: on in 220 ms, out over 900 ms), GitHub (pane, sm and up, with the
-star count in mono beside the mark once GitHub says; nothing until then),
-**get kennel** (porch, keycap `d`, jumps to install). One porch button in
-the nav; below it, each demo's one button is porch (`KeyButton`), and
-everything else is pane or quiet.
+`components/site-nav.tsx` (foundation-owned). A sticky 56 px slot that
+never changes size, so nothing under it moves. At the top it is a bar with
+no background on the page's column: wordmark (links to top), the section
+links, GitHub, light or dark, **Download**. After 24 px of scroll it
+gathers on one spring (bounce 0.18, 0.55 s) into a centred pill 860 px wide
+(the screen less 12 px a side when narrower), 48 px tall, 12 px from the
+top: frosted glass (background 80%, popover 80% in the dark,
+`backdrop-blur-2xl`, `saturate(1.5)`, a 1 px `rule-hi` rim, a soft shadow;
+on touch screens 92% with no blur, since it sits over the moving hero), and
+spreads back out at the top. Every control is 32 px (44 px to a finger). A
+lamplight pill at 8-10% sits behind the link of the section in view
+(`aria-current`), slides between links on a spring and previews the link
+under the pointer; none in the hero. GitHub shows the star count in mono
+once GitHub says, nothing until then. Download is the visitor's system
+("Download for macOS" from lg, "Download" below; Linux opens its formats;
+the install section before the browser says and on phones). Under 768 px
+the pill holds the wordmark, Download and a menu button whose sheet has the
+links, GitHub and the theme; it closes on a link, outside, esc or the
+button, and keeps Tab inside. Reduced motion: every change is instant.
 
 ## Sections
 

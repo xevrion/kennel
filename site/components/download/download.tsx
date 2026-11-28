@@ -1,7 +1,6 @@
 "use client";
 
-import { Menu } from "@base-ui/react/menu";
-import { useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useState, useSyncExternalStore } from "react";
 import { Arrow, Chevron, GitHubMark } from "@/components/ui/arrow";
 import { CopyIcon, useCopy } from "@/components/ui/copy-command";
 import { OsMark } from "@/components/ui/os-marks";
@@ -106,35 +105,23 @@ function Other({ os }: { os: Os }) {
   );
 }
 
-// A small layer under the button with each format on its own row.
-function Formats({ os, className, label, children }: { os: Os; className: string; label?: string; children: React.ReactNode }) {
-  const d = DOWNLOADS[os];
+// A small layer under the button with each format on its own row. The
+// menu's code (formats-menu.tsx) loads on its own, after the page: the
+// button only appears once the browser has said which system it is, and
+// until the menu is in, the same button stands in for it.
+const FormatsMenu = lazy(() => import("./formats-menu"));
+
+export function Formats(props: { os: Os; className: string; label?: string; children: React.ReactNode }) {
   return (
-    <Menu.Root modal={false}>
-      <Menu.Trigger className={className} aria-label={label} title={label}>
-        {children}
-      </Menu.Trigger>
-      <Menu.Portal>
-        <Menu.Positioner sideOffset={8} align="center" className="z-50 outline-none">
-          <Menu.Popup className="dl-menu min-w-[15.5rem] origin-(--transform-origin) rounded-2xl bg-popover p-1.5 text-left shadow-[0_0_0_1px_var(--rule-hi),0_16px_40px_-12px_rgb(0_0_0/0.5)] outline-none">
-            <p className="px-3 pt-1.5 pb-1 font-mono text-[11.5px] text-smoke">
-              kennel for {d.name}
-            </p>
-            {d.assets.map((a) => (
-              <Menu.LinkItem
-                key={a.href}
-                href={a.href}
-                closeOnClick
-                className="flex h-11 items-center justify-between gap-6 rounded-[10px] px-3 text-[14px] text-chalk outline-none data-[highlighted]:bg-foreground/[0.07]"
-              >
-                <span className="font-mono text-[13px]">{a.label}</span>
-                <span className="text-[13px] text-smoke">{a.note}</span>
-              </Menu.LinkItem>
-            ))}
-          </Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
-    </Menu.Root>
+    <Suspense
+      fallback={
+        <button type="button" aria-haspopup="menu" className={props.className} aria-label={props.label} title={props.label}>
+          {props.children}
+        </button>
+      }
+    >
+      <FormatsMenu {...props} />
+    </Suspense>
   );
 }
 
