@@ -77,8 +77,8 @@ const HEADER_GROUP: &str = "pane-header";
 // What the button slot says while the tab starts, and the room it takes:
 // the spinner, the word and the padding either side.
 const STARTING: &str = "Starting";
-fn starting_width() -> f32 {
-    S6 + ICON_XS + S6 + text_width(STARTING, UI_AVG) + S6
+fn starting_width(window: &Window) -> f32 {
+    S6 + ICON_XS + S6 + drawn(window, STARTING, Type::Small) + S6
 }
 // The most of an account's name the header's badge shows.
 const ACCOUNT_CHARS: usize = 20;
@@ -458,7 +458,7 @@ impl Workspace {
                     + if hidden { BUTTON + S8 } else { 0. }
                     // "Starting" in the wake button's place.
                     + if focused && Shape::of(tab) == Shape::Starting {
-                        starting_width() - BUTTON
+                        starting_width(window) - BUTTON
                     } else {
                         0.
                     };
