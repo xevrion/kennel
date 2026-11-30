@@ -375,10 +375,12 @@ fn agent(agent: Option<&Agent>, color: Hsla, t: &Tokens) -> AnyElement {
 }
 
 // The tag at the end of a session's row in the picker and the library: open
-// in a tab here (with that tab's status), live in a terminal elsewhere, or
-// with its folder gone. Live is quiet: amber means waiting on you, and a
-// session in another terminal isn't.
+// in a tab here, live in a terminal elsewhere, or with its folder gone. "In
+// a tab" is one quiet tag with no ring: a ring there read as asleep and open
+// at once, and the tab's own row says how it is. Live is quiet too: amber
+// means waiting on you, and a session in another terminal isn't.
 pub const FOLDER_GONE: &str = "Folder gone";
+pub const IN_A_TAB: &str = "In a tab";
 
 // Beside the title of a codex session archived in codex (Session::archived),
 // which codex won't resume until it is unarchived.
@@ -418,7 +420,7 @@ impl SessionTag {
             .typ(Type::Small)
             .text_color(self.color(t));
         match self {
-            SessionTag::Open(shape) => tag.child(status(shape, t)).child("Open"),
+            SessionTag::Open(_) => super::controls::quiet_tag(IN_A_TAB, false, t),
             SessionTag::Live => tag.font_weight(FontWeight::MEDIUM).child("Live"),
             SessionTag::Gone => tag.child(FOLDER_GONE),
         }

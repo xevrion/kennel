@@ -117,6 +117,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   Titles, and the library's key), each one a button too.
 - The picker's preview has one copy button, an icon that copies the agent's last answer.
   Copying the session's id or its transcript's path stays on their keys (see the key sheet).
+- A session that is open in a tab says "In a tab" in the picker and the library, in one quiet
+  tag, where a ring and "Open" read as asleep and open at once.
 
 ### Fixed
 
