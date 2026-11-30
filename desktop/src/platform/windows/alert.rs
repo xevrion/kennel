@@ -43,6 +43,9 @@ pub fn chime(chime: Chime, _bus: Option<&Bus>) {
     // call, which copies what it needs to play without waiting; no module
     // goes with an alias. MessageBeep takes a sound type and plays it
     // without waiting.
+    // Not tried yet: a sound set to (None) in Sound settings may fail here,
+    // and the beep would then play a sound you silenced. Left as it is
+    // until kennel's own sounds replace these aliases.
     unsafe {
         if PlaySoundW(alias.as_ptr(), std::ptr::null_mut(), flags) == 0 {
             MessageBeep(MB_OK);
