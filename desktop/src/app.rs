@@ -2824,7 +2824,8 @@ impl Kennel {
     }
 
     // set_activity_as with kennel's window in front and nothing said about
-    // how the turn ended.
+    // how the turn ended. Only the KENNEL_DEMO steps and tests ask for it.
+    #[cfg(any(test, debug_assertions))]
     pub fn set_activity(&mut self, id: u64, activity: Activity) -> Option<News> {
         self.set_activity_as(id, activity, true, None)
     }
