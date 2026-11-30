@@ -1547,7 +1547,7 @@ impl Workspace {
                         )
                     })),
             )
-            .children(wake_note(&program, &offered, &t))
+            .child(wake_note(&program, &offered, &t))
             .children(self.account_note(dialog, &home, &t, window, cx));
         let targets = super::hand_off::targets_section(dialog, &t, cx);
         let task = super::task::section(dialog, &t, window, cx);
@@ -1737,18 +1737,18 @@ impl Workspace {
     }
 }
 
-// Under the run choice, only where waking the chosen program's tab does
-// something other than claude's and codex's: they and the agents that take
-// an id from kennel wake into their exact session, which every tab is
-// expected to, so that goes without saying.
-fn wake_note(program: &Program, agents: &[Agent], t: &Tokens) -> Option<Div> {
-    wake_words(program, agents).map(|text| {
-        div()
-            .mt(px(S8))
-            .typ(Type::Prose)
-            .text_color(t.text_muted)
-            .child(text)
-    })
+// Under the run choice, words only where waking the chosen program's tab
+// does something other than claude's and codex's: they and the agents that
+// take an id from kennel wake into their exact session, which every tab is
+// expected to, so that goes without saying. The line stays, empty, so
+// picking another program doesn't move what is under it.
+fn wake_note(program: &Program, agents: &[Agent], t: &Tokens) -> Div {
+    let text = wake_words(program, agents).unwrap_or_else(|| "\u{a0}".into());
+    div()
+        .mt(px(S8))
+        .typ(Type::Prose)
+        .text_color(t.text_muted)
+        .child(text)
 }
 
 fn wake_words(program: &Program, agents: &[Agent]) -> Option<String> {
