@@ -1134,8 +1134,11 @@ commit once it lands and is tried on a real screen.
       welcome counts the sessions kennel found, the list goes on to a second part
       (undo, who wrote a line, the brake), three more tips (first copy, a fifth of
       the 5-hour window, three agents running), and empty lists name their key.
+      The second part and the first copy tip were taken out in polish batch 5,
+      with undo off on a new install: the list ends at All set after the daily
+      keys, and waits for your first tab.
 - [ ] **First run on a real screen**: screenshots of the welcome, getting
-      started (both parts) and each tip in a dark and a light theme, a try on
+      started and each tip in a dark and a light theme, a try on
       each system, and the found line and the brake and sleep tips in a narrow
       sidebar.
 - [x] **Tray icon on every OS** (Linux landed 2026-10-18; the Windows notification

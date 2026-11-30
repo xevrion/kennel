@@ -185,7 +185,8 @@ The [full guide](desktop/README.md) has how each works and what it leaves out.
   keeps copies of an agent tab's folder in its own store before and while the agent works, and
   after an `rm -rf` or a `git reset --hard` shows what changed and brings the files back. Files
   git doesn't ignore, up to 50 MB each; not databases or anything outside the folder. Used by
-  hand on Linux; in testing on macOS and Windows.
+  hand on Linux; in testing on macOS and Windows. Off until you turn it on in Settings ›
+  Undo.
   [More](desktop/README.md#undo-what-an-agent-did)
 - **Who wrote this line** (`alt+shift+y` · `cmd+y` · `ctrl+shift+j`, or
   `kennel-desktop why src/app.rs:42`). Names the Claude Code or Codex session that wrote a line,

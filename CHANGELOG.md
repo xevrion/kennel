@@ -38,6 +38,16 @@ Every change you can see or feel in kennel, newest first. The format follows
   in the ink, as it does in lamplight in the dark, and selected terminal text is grey, even
   with an accent of your own, which used to tint it.
   Catppuccin Latte keeps the violet for anyone who liked it.
+- Undo is off on a new install, so an agent tab starts at once instead of waiting for a
+  copy of its folder. Turn it on in Settings › Undo, or with "Turn on undo" in a tab's
+  timeline. A kennel that already had undo on keeps it on.
+- When desktop.json can't be read, the warning says plainly that undo is off and keeps no
+  copies until the file is fixed or you turn it on again.
+- Getting started ends at "All set" once its five daily keys are ticked, instead of going
+  on to undo, who wrote a line and the brake, and the "kennel kept a copy" tip is gone. A
+  list an older kennel left on those three is done.
+- The getting started list waits for your first tab, so the welcome is the one place that
+  says how to start.
 - A tab that finished a turn you haven't seen has a bigger dot in its own blue, apart from
   the working spinner and the amber of waiting, and a turn that ends in the open tab while
   you're in another app gets the dot too, until you come back to kennel.

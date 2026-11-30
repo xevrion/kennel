@@ -377,9 +377,8 @@ pub enum WindowShown {
 }
 
 // The one-time tips, by the ids `seen` keeps.
-pub const TIPS: [&str; 10] = [
-    "waiting", "finished", "asleep", "folders", "switcher", "sessions", "copy", "brake", "sleep",
-    "split",
+pub const TIPS: [&str; 9] = [
+    "waiting", "finished", "asleep", "folders", "switcher", "sessions", "brake", "sleep", "split",
 ];
 
 // What someone new to kennel has learned so far: the getting started list
@@ -427,8 +426,7 @@ impl Onboarding {
         }
     }
 
-    // The list shown again from its first part, both parts unticked; the
-    // tips seen stay seen.
+    // The list shown again, unticked; the tips seen stay seen.
     pub fn start_over(&mut self) {
         self.list = ListState::Showing;
         self.done.clear();
@@ -606,7 +604,10 @@ pub struct Prefs {
     // after turn (kennel::calls).
     pub loop_stop: bool,
     // Whether kennel copies an agent tab's folder before the agent works,
-    // so the tab's timeline can undo what it did (ui/timeline.rs).
+    // so the tab's timeline can undo what it did (ui/timeline.rs). Off
+    // unless you turn it on: while it is on, a tab's agent waits for the
+    // first copy of its folder (undo::begin). Every kennel writes it, so a
+    // file that has it keeps what it says.
     pub undo: bool,
     #[serde(deserialize_with = "lenient_cap")]
     pub undo_cap: UndoCap,
@@ -751,7 +752,7 @@ impl Default for Prefs {
             away_after: 30,
             reserve: None,
             loop_stop: false,
-            undo: true,
+            undo: false,
             undo_cap: UndoCap::Gb2,
             undo_exclude: undo_exclude(),
             tripwire_alarm: Some(crate::tripwire::ALARM),
@@ -856,14 +857,17 @@ pub fn load(dir: &Path) -> (Prefs, Option<Trouble>) {
     }
 }
 
-// Without the file every setting is at its default, undo and the brake for
-// while you're away too, which the warning has to say: one you turned off
-// is on again, or the other way round.
+// Without the file every setting is at its default, which turns undo and
+// the brake for while you're away off. The warning says so plainly: someone
+// who had undo on would otherwise learn it kept no copies only when they
+// went to restore.
 fn at_defaults(mut trouble: Trouble) -> Trouble {
     trouble.text.push_str(if trouble.unread {
-        ". Until then every setting is at its default, undo and the brake for while you're away too"
+        ". Until then every setting is at its default, so undo is off and keeps no copies, \
+         and the brake for while you're away is off"
     } else {
-        ". Every setting is back at its default, undo and the brake for while you're away too"
+        ". Every setting is back at its default, so undo is off and keeps no copies until \
+         you turn it on again, and the brake for while you're away is off"
     });
     trouble
 }
@@ -1177,11 +1181,16 @@ mod tests {
             let loaded = load(tmp.path()).0;
             assert_eq!((loaded.reserve, loaded.loop_stop), (None, true), "{odd}");
         }
-        // Undo is on for a file from before it, with the default cap and
-        // the default folders left out.
-        assert!(load(tmp.path()).0.undo);
+        // Undo is off for a file without it, as for a new install, with
+        // the default cap and the default folders left out.
+        assert!(!load(tmp.path()).0.undo);
         assert_eq!(load(tmp.path()).0.undo_cap, UndoCap::Gb2);
         assert_eq!(load(tmp.path()).0.undo_exclude, undo_exclude());
+        // A file that says undo is on, as every earlier kennel wrote it,
+        // keeps it on.
+        fs::write(tmp.path().join(FILE), r#"{"undo": true}"#).unwrap();
+        assert!(load(tmp.path()).0.undo);
+        assert!(!Prefs::default().undo);
     }
 
     // The list an older kennel wrote and you never changed gains the keys
@@ -1212,7 +1221,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let prefs = Prefs {
             away_brake: Some(25),
-            undo: false,
+            undo: true,
             onboarding: Onboarding::veteran(),
             ..Prefs::default()
         };
@@ -1278,12 +1287,15 @@ mod tests {
             assert!(trouble.text.contains("desktop.json.bad"), "{trouble:?}");
             assert!(
                 trouble.text.ends_with(
-                    "Every setting is back at its default, undo and the brake for while \
-                     you're away too"
+                    "Every setting is back at its default, so undo is off and keeps no \
+                     copies until you turn it on again, and the brake for while you're away \
+                     is off"
                 ),
                 "{trouble:?}"
             );
         }
+        // The warning's words hold only while both are off by default.
+        assert!(!Prefs::default().undo && Prefs::default().away_brake.is_none());
         // One that can't be read at all stays, unread, for nothing to save
         // over, and the warning says the settings are at their defaults.
         let tmp = tempfile::tempdir().unwrap();
@@ -1295,7 +1307,8 @@ mod tests {
         assert!(
             trouble.text.contains(
                 "saves nothing over it until it starts again. Until then every setting is at \
-                 its default, undo and the brake for while you're away too"
+                 its default, so undo is off and keeps no copies, and the brake for while \
+                 you're away is off"
             ),
             "{trouble:?}"
         );
@@ -1338,9 +1351,9 @@ mod tests {
     }
 
     // A list an earlier kennel finished, with only the five basics it had,
-    // stays finished: the safety nets never come up uninvited.
+    // stays finished.
     #[test]
-    fn a_finished_list_from_before_chapter_two_stays_finished() {
+    fn a_finished_list_from_an_earlier_kennel_stays_finished() {
         let tmp = tempfile::tempdir().unwrap();
         fs::write(
             tmp.path().join(FILE),
@@ -1362,7 +1375,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         fs::write(tmp.path().join(FILE), r#"{"theme":"dark"}"#).unwrap();
         let old = load(tmp.path()).0.onboarding;
-        for id in ["copy", "brake", "sleep"] {
+        for id in ["brake", "sleep", "split"] {
             assert!(old.has_seen(id), "{id}");
         }
         fs::write(
@@ -1373,7 +1386,7 @@ mod tests {
         .unwrap();
         let since = load(tmp.path()).0.onboarding;
         assert!(
-            ["copy", "brake", "sleep"]
+            ["brake", "sleep", "split"]
                 .iter()
                 .all(|id| !since.has_seen(id))
         );
@@ -1443,7 +1456,7 @@ mod tests {
     fn undo_settings_round_trip_and_an_unknown_cap_is_the_default() {
         let tmp = tempfile::tempdir().unwrap();
         let prefs = Prefs {
-            undo: false,
+            undo: true,
             undo_cap: UndoCap::Gb5,
             undo_exclude: vec!["*.sqlite".into()],
             ..Prefs::default()

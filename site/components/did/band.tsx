@@ -21,7 +21,7 @@ const THREE = [
     keys: "alt+shift+u",
     title: "Undo what an agent did",
     Scene: UndoScene,
-    text: "An rm -rf or a git reset --hard? Preview what changed and bring the files back.",
+    text: "An rm -rf or a git reset --hard? Preview what changed and bring the files back. Off until you turn it on in Settings › Undo.",
   },
   {
     word: "ask,",

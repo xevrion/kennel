@@ -1793,6 +1793,14 @@ mod tests {
         }
     }
 
+    // Undo is off unless you turn it on; these tests are about it on.
+    fn undo_on() -> Prefs {
+        Prefs {
+            undo: true,
+            ..Prefs::default()
+        }
+    }
+
     // That command line, starting a new session or resuming one.
     fn starting(folder: &Path, fresh: bool) -> Starting {
         Starting {
@@ -1817,7 +1825,7 @@ mod tests {
         let folder = project(FILES);
         let mut keeper = Keeper::start(state.path().to_path_buf());
         let mut tabs = vec![tab(1, folder.path())];
-        let prefs = Prefs::default();
+        let prefs = undo_on();
         let started = begin(
             &mut keeper,
             &mut tabs[0],
@@ -1859,7 +1867,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let folder = project(1);
         let mut keeper = idle();
-        let on = Prefs::default();
+        let on = undo_on();
         let off = Prefs {
             undo: false,
             ..Prefs::default()
@@ -1901,7 +1909,7 @@ mod tests {
         std::fs::create_dir_all(&keys).unwrap();
         std::fs::create_dir_all(&api).unwrap();
         let mut keeper = idle();
-        let prefs = Prefs::default();
+        let prefs = undo_on();
         let mut agent = tab(1, &keys);
         let cleared = begin(
             &mut keeper,
@@ -2026,7 +2034,7 @@ mod tests {
         };
         let index = k.insert(spec, None);
         let mut keeper = idle();
-        let prefs = Prefs::default();
+        let prefs = undo_on();
         let task = Some("fix the login test".to_string());
         let kept = Some(NotRun { task: task.clone() });
 
@@ -2076,7 +2084,7 @@ mod tests {
             undo: false,
             ..Prefs::default()
         };
-        let on = Prefs::default();
+        let on = undo_on();
         let mut no_thread = idle();
         no_thread.running = false;
         let cases = [
@@ -2113,7 +2121,7 @@ mod tests {
         keeper.running = false;
         let mut tab = tab(1, folder.path());
         let new = starting(folder.path(), true);
-        let cleared = begin(&mut keeper, &mut tab, &Prefs::default(), home.path(), new);
+        let cleared = begin(&mut keeper, &mut tab, &undo_on(), home.path(), new);
         assert!(cleared.is_some(), "it waits for a copy no thread will take");
         assert!(!tab.holding());
         assert_eq!(tab.spec.not_run, None);
