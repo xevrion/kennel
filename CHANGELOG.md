@@ -128,7 +128,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   so the row says why it is listed.
 - Menus, the usage popover, the picker, the quick switcher and the inbox share one frame: the
   same corner, edge and shade, a faint line of light along the top in dark themes, and menu
-  separators that stop short of the edges. They come in on a short fade, about 140 ms, from
+  separators that stop short of the edges. Everything else that floats (tooltips, toasts, the
+  find bar, a tab being dragged) gets the same line of light in dark themes. They come in on a short fade, about 140 ms, from
   the side they open from, and close at once; with reduced motion they just appear.
 
 ### Fixed
