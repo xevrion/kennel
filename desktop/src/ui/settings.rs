@@ -248,8 +248,8 @@ struct Entry {
     setting: Setting,
     section: Section,
     label: &'static str,
-    // One short line under the label; the rest, when there is more to say,
-    // in `more`, which an info mark beside the label shows on hover.
+    // One short line under the label. `more` is only searched: what else
+    // the row is about, in the words someone might look for it by.
     description: &'static str,
     more: &'static str,
     keywords: &'static str,
@@ -302,7 +302,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::LineHeight,
         section: Section::Terminal,
         label: "Line height",
-        description: "Room between rows, by the font's own height",
+        description: "Room between rows, by the font's own height. Above 1.0, box lines show gaps",
         more: "Above 1.0, box lines show gaps between rows",
         keywords: "terminal line height spacing leading rows",
     },
@@ -326,7 +326,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Scrollback,
         section: Section::Terminal,
         label: "Scrollback",
-        description: "Lines each tab keeps to scroll back through",
+        description: "Lines each tab keeps. 10,000 of a 200 column tab take about 48 MB once full",
         more: "More takes more memory: 10,000 lines of a 200 column tab are about 48 MB once full",
         keywords: "terminal scrollback history lines buffer memory scroll back",
     },
@@ -390,7 +390,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::SleepTight,
         section: Section::Tabs,
         label: "Put idle tabs to sleep when memory is low",
-        description: "Longest idle first, one at a time, until memory frees up",
+        description: "Longest idle first, never one at work, waiting, or with text you haven't sent",
         more: "Never the tab you're on, one at work or waiting, a shell, or one with text you haven't sent",
         keywords: "asleep memory ram pressure swap low tight freeze",
     },
@@ -398,7 +398,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Runaway,
         section: Section::Tabs,
         label: "Warn when a tab uses more memory than",
-        description: "Its row is marked and you're told once",
+        description: "Its row is marked and you're told once. Nothing is stopped for you",
         more: "Or when it averages 80% of a core for 5 minutes while idle, never under 40%. Nothing is stopped for you",
         keywords: "runaway memory ram cpu leak heavy warn notify notification limit",
     },
@@ -430,7 +430,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Elsewhere,
         section: Section::Tabs,
         label: "Show sessions running elsewhere",
-        description: "Claude and Codex sessions open in another terminal",
+        description: "Claude and Codex sessions open in another terminal, at the foot of the sidebar",
         more: "At the foot of the sidebar",
         keywords: "elsewhere outside other terminal editor live sessions sidebar",
     },
@@ -438,7 +438,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::RowChanges,
         section: Section::Tabs,
         label: "Show uncommitted changes on rows",
-        description: "What a tab's folder has left uncommitted, from Git",
+        description: "What a Claude or Codex tab's folder has left uncommitted, from Git",
         more: "For Claude and Codex tabs",
         keywords: "changes uncommitted diff git dirty lines files added removed row sidebar",
     },
@@ -480,7 +480,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::ProgramCopy,
         section: Section::Tabs,
         label: "Let programs copy to the clipboard",
-        description: "What vim, tmux or codex copy lands on the clipboard",
+        description: "What vim, tmux or codex copy lands on the clipboard, over ssh too. They can't read it",
         more: "Also over ssh. They can't read it",
         keywords: "clipboard copy yank osc 52 ssh vim nvim tmux paste",
     },
@@ -488,7 +488,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Sets,
         section: Section::Tabs,
         label: "Project sets",
-        description: "A folder's tabs, saved from its menu",
+        description: "A folder's tabs, saved from its menu, to open again from the new tab dialog",
         more: "Opened again from the new tab dialog",
         keywords: "set sets template project layout workspace save open tabs folder",
     },
@@ -515,7 +515,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Tray,
         section: Section::Background,
         label: "Show kennel in the tray",
-        description: "What waits on you, new tab, quit",
+        description: "What waits on you, new tab, quit. From the next start",
         more: "Where the panel has one. From the next start",
         keywords: "tray panel system tray indicator status icon menu bar quit",
     },
@@ -563,7 +563,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::KeepAwake,
         section: Section::Background,
         label: "Keep the computer awake while agents work",
-        description: "It won't go to sleep on its own while a tab works",
+        description: "The screen still locks, and closing the lid still sleeps",
         more: "The screen still locks, and closing the lid still sleeps",
         keywords: "suspend power laptop lid battery inhibit",
     },
@@ -571,7 +571,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::ClaudeUsage,
         section: Section::Background,
         label: "Show Claude usage",
-        description: "[{show-usage}. ]Read from Claude's status line",
+        description: "[{show-usage}. ]Read from the status line of Claude tabs started from now on",
         more: "Claude tabs started from now on tell kennel through it",
         keywords: "limits usage status line cost context",
     },
@@ -587,7 +587,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::AwayBrake,
         section: Section::Background,
         label: "While you're away, stop any tab past",
-        description: "Its share of the 5-hour window, as kennel estimates it",
+        description: "Its share of the 5-hour window, as kennel estimates it. esc, then sleep; its session is kept",
         more: "kennel presses esc, then puts it to sleep if it goes on. Its session is kept",
         keywords: "brake limit usage plan window overnight stop runaway tokens share",
     },
@@ -603,7 +603,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Reserve,
         section: Section::Background,
         label: "Keep the end of the 5-hour window for you",
-        description: "Background tabs stop once the account has used the rest",
+        description: "Background tabs stop once the account has used the rest, never the one you're in",
         more: "Never the one you're in. esc first, then sleep if it goes on. Its session is kept",
         keywords: "brake reserve limit usage plan window keep save background stop tokens",
     },
@@ -635,7 +635,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::UndoExclude,
         section: Section::Undo,
         label: "Leave out",
-        description: "Patterns like a .gitignore's, with commas between",
+        description: "Patterns like a .gitignore's, with commas between. *.key also matches a Mac's slide decks",
         more: "What the folder's own .gitignore leaves out, .git and files over 50 MB are never copied. Slide decks saved as .key on a Mac match *.key, so take it off to keep them",
         keywords: "undo exclude ignore gitignore pattern node_modules build keys ssh pem slides presentation",
     },
@@ -643,7 +643,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::UndoCovers,
         section: Section::Undo,
         label: "What it covers",
-        description: "The files under each agent tab's folder, on this computer",
+        description: "The files under each agent tab's folder, kept in kennel's own folder. Nothing outside it",
         more: "Kept in kennel's own folder. Not databases or anything outside the tab's folder, and never your whole home folder",
         keywords: "undo covers database outside privacy clear delete disk",
     },
@@ -722,10 +722,6 @@ impl Entry {
 
     fn description(&self) -> String {
         keys::fill(self.description)
-    }
-
-    fn more(&self) -> String {
-        keys::fill(self.more)
     }
 }
 
@@ -2101,7 +2097,6 @@ impl Workspace {
                         let words = Words {
                             label: entry.label,
                             description: entry.description().into(),
-                            more: entry.more().into(),
                         };
                         blocks.row(
                             setting_row(words, div().into_any_element(), true, t)
@@ -2134,22 +2129,19 @@ impl Workspace {
                         let control = self.control(setting, entry.label, window, t, cx);
                         // Whether there is a tray to quit from is only known
                         // while kennel runs.
-                        let (description, more) = match setting {
-                            Setting::KeepRunning => (self.how_to_quit(), entry.more()),
-                            Setting::Footprint => {
-                                (entry.description(), self.footprint_description())
-                            }
-                            Setting::PlainClick => (entry.description(), plain_click_description()),
-                            Setting::FontFamily => (font_family_description(), entry.more()),
-                            Setting::Folder => (self.folder_description(), entry.more()),
-                            _ => (entry.description(), entry.more()),
+                        let description = match setting {
+                            Setting::KeepRunning => self.how_to_quit(),
+                            Setting::Footprint => self.footprint_description(),
+                            Setting::PlainClick => plain_click_description(),
+                            Setting::FontFamily => font_family_description(),
+                            Setting::Folder => self.folder_description(),
+                            _ => entry.description(),
                         };
                         // Read as one: the label names the control beside it.
                         let starts_card = blocks.starts_card();
                         let words = Words {
                             label: entry.label,
                             description: description.into(),
-                            more: more.into(),
                         };
                         blocks.row(
                             setting_row(words, control, starts_card, t)
@@ -2233,27 +2225,7 @@ impl Workspace {
             .typ(Type::Title)
             .text_color(t.text_primary)
             .child(section.label());
-        if section != Section::Agents {
-            return heading.into_any_element();
-        }
-        let file = tilde(
-            &self.kennel.state_dir().join("agents.json"),
-            &self.kennel.home,
-        );
-        heading
-            .child(
-                div()
-                    .id("agents-file")
-                    .flex()
-                    .items_center()
-                    .child(icon("icons/info.svg", ICON, t.text_muted))
-                    .tooltip(tooltip(
-                        format!("Saved in {file}. Edits there show up here"),
-                        None,
-                    ))
-                    .tooltip_show_delay(tooltip_delay()),
-            )
-            .into_any_element()
+        heading.into_any_element()
     }
 
     // The control on the right of a setting's row; `label` is the row's,
@@ -3348,6 +3320,10 @@ impl Workspace {
     // yet and a way to add your own. Changes save to agents.json at once.
     fn agent_rows(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
         let agents = &self.kennel.agents;
+        let file = tilde(
+            &self.kennel.state_dir().join("agents.json"),
+            &self.kennel.home,
+        );
         let mut rows: Vec<AnyElement> = agents
             .iter()
             .enumerate()
@@ -3423,7 +3399,11 @@ impl Workspace {
                         .child(mark_tile(icon("icons/plus.svg", ICON, t.text_secondary), t))
                         .child(setting_words(
                             label,
-                            "Any coding CLI runs in a tab: a preset, or your own command".into(),
+                            format!(
+                                "Any coding CLI runs in a tab: a preset, or your own command. \
+                                 Saved in {file}, where edits show up here"
+                            )
+                            .into(),
                             t,
                         )),
                 )
@@ -3497,7 +3477,7 @@ fn side(dark: bool) -> &'static str {
 // while it is off, as this system writes it.
 fn plain_click_description() -> String {
     format!(
-        "Also in an agent's tab while it uses the mouse. Off, only {} does",
+        "Links, files at a line and images, in an agent's tab too. Off, only {} does",
         crate::terminal::link_click(platform::SYSTEM)
     )
 }
@@ -3666,34 +3646,16 @@ fn mode_control(
     .into_any_element()
 }
 
-// What a setting's row says: its label, one short line under it
-// and, when there is more to say, the rest for an info mark's tooltip.
+// What a setting's row says: its label and one short line under it.
 struct Words {
     label: &'static str,
     description: SharedString,
-    more: SharedString,
 }
 
 // A setting's label and its line, the control on the right, a hairline
 // above every row but a card's first.
 fn setting_row(words: Words, control: AnyElement, first: bool, t: &Tokens) -> Div {
-    let Words {
-        label,
-        description,
-        more,
-    } = words;
-    // The info mark sits on the label's line, so the row stays two lines
-    // however much there is to say.
-    let info = (!more.is_empty()).then(|| {
-        div()
-            .id(SharedString::from(format!("{label}-more")))
-            .flex()
-            .flex_none()
-            .items_center()
-            .child(icon("icons/info.svg", ICON_SM, t.text_muted))
-            .tooltip(tooltip(more, None))
-            .tooltip_show_delay(tooltip_delay())
-    });
+    let Words { label, description } = words;
     let words = div()
         .flex()
         .flex_col()
@@ -3701,16 +3663,9 @@ fn setting_row(words: Words, control: AnyElement, first: bool, t: &Tokens) -> Di
         .gap(px(S2))
         .child(
             div()
-                .flex()
-                .items_center()
-                .gap(px(S6))
-                .child(
-                    div()
-                        .typ(Type::Body)
-                        .text_color(t.text_primary)
-                        .child(label),
-                )
-                .children(info),
+                .typ(Type::Body)
+                .text_color(t.text_primary)
+                .child(label),
         )
         .when(!description.is_empty(), |el| {
             el.child(prose_quiet_keys(&description, Type::Prose, t.text_muted, t))
@@ -4152,7 +4107,7 @@ mod tests {
             .find(|e| e.setting == Setting::Scrollback)
             .unwrap();
         assert!(
-            entry.more.contains(&format!("about {megabytes} MB")),
+            entry.description.contains(&format!("about {megabytes} MB")),
             "{megabytes}"
         );
     }

@@ -103,6 +103,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   its menu entry.
 - Settings rows no longer carry an icon in a tile, and section headings no tile of their
   own: the page reads by its words. Agents and accounts keep their marks.
+- The (i) marks beside settings are gone: what they said that matters is in each row's line
+  now, and the settings search still finds a row by it.
 
 ### Fixed
 
