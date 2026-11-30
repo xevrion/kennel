@@ -322,8 +322,7 @@ impl Workspace {
         let rows = plan.commits.iter().enumerate().map(|(i, c)| {
             let (shown, more) = cut(c.files.len(), opened.contains(&Listing::Commit(i)));
             let mark = match &c.by {
-                Some(by) => marks::provider(by.session.provider, t.text_secondary)
-                    .size(px(ICON_SM))
+                Some(by) => marks::provider_at(by.session.provider, ICON_SM, t.text_secondary, t)
                     .into_any_element(),
                 None => div().size(px(ICON_SM)).into_any_element(),
             };

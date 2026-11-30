@@ -1388,7 +1388,9 @@ impl Workspace {
                 let selected = ix == picker.selected;
                 let item = *picker.matches.get(ix)?;
                 let open = self.open_tab_of(item).map(Shape::of);
-                let muted = on_lit(selected, t.text_muted, &t);
+                // The marks' tint: a logo in one color sits a step above the
+                // muted text, at the weight of the logos in their own colors.
+                let ink = on_lit(selected, t.text_secondary, &t);
                 let row = match item {
                     Item::Heading(title) => {
                         return Some(heading(title, height, &t).into_any_element());
@@ -1406,7 +1408,8 @@ impl Workspace {
                         Row {
                             label: format!("{} · {place}", printed.name),
                             mark: mixed.then(|| {
-                                marks::tab(&tab.spec, &self.kennel.agents, muted).into_any_element()
+                                marks::tab(&tab.spec, &self.kennel.agents, ink, &t)
+                                    .into_any_element()
                             }),
                             path: path(&tab.spec.cwd),
                             path_width,
@@ -1425,7 +1428,7 @@ impl Workspace {
                         Row {
                             label: closed.name(),
                             mark: mixed.then(|| {
-                                marks::tab(&closed.tab, &self.kennel.agents, muted)
+                                marks::tab(&closed.tab, &self.kennel.agents, ink, &t)
                                     .into_any_element()
                             }),
                             path: path(&closed.tab.cwd),
@@ -1445,7 +1448,7 @@ impl Workspace {
                         Row {
                             label: self.kennel.label(session).to_string(),
                             mark: mixed.then(|| {
-                                marks::provider(session.provider, muted).into_any_element()
+                                marks::provider(session.provider, ink, &t).into_any_element()
                             }),
                             path: path(&session.cwd),
                             path_width,

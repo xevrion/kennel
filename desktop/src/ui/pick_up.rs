@@ -309,7 +309,7 @@ impl Workspace {
                 .gap(px(S10))
                 .h(px(H_LIST_ROW - 4.))
                 .px(px(S10))
-                .child(marks::provider(s.provider, t.text_muted))
+                .child(marks::provider(s.provider, t.text_secondary, &t))
                 .child(
                     div()
                         .flex_1()

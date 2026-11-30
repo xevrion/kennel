@@ -415,7 +415,7 @@ impl Workspace {
             let mark = self
                 .kennel
                 .by_id(tab.id)
-                .map(|it| marks::tab(&it.spec, &self.kennel.agents, t.text_secondary));
+                .map(|it| marks::tab(&it.spec, &self.kennel.agents, t.text_secondary, t));
             rows.push(figure(mark, tab.name.clone(), f.tab(tab), t));
         }
         if let Some(total) = f.tabs_total() {

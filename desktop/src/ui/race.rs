@@ -2064,7 +2064,7 @@ impl Workspace {
                 let pick = cycle_button(
                     ("race-lane", i),
                     format!("Lane {}: {}, pick the next agent", i + 1, choice.label),
-                    marks::provider(choice.provider, t.text_secondary).size(px(ICON_SM)),
+                    marks::provider_at(choice.provider, ICON_SM, t.text_secondary, t),
                     choice.label.clone(),
                     t,
                 )
@@ -2333,7 +2333,7 @@ fn lane_row(
                 .items_center()
                 .justify_center()
                 .size(px(H_BADGE))
-                .child(marks::provider(lane.agent, t.text_secondary).size(px(ICON_MD))),
+                .child(marks::provider_at(lane.agent, ICON_MD, t.text_secondary, t)),
         )
         .child(
             div()

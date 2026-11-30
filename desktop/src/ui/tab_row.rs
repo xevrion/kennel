@@ -41,6 +41,9 @@ use crate::{platform, procs};
 // status slot and its gap, under the name.
 pub(super) const PAD_RIGHT: f32 = 10.;
 pub(super) const LINE_2: f32 = STATUS_SLOT + S8;
+// The program mark before the name, and its gap, while the list mixes
+// programs: the second line moves in past it too.
+const LEAD_MARK: f32 = ICON + S8;
 // The box a row's status glyph, a folder's chevron and the sleeping tabs'
 // ring sit centered in, so every first mark lines up down the list.
 pub(super) const STATUS_SLOT: f32 = 12.;
@@ -417,6 +420,10 @@ impl Workspace {
         } else {
             (t.text_primary, t.text_muted)
         };
+        // A logo in one color is tinted a step above the muted text, asleep
+        // or not, to carry the same weight as the logos in their own colors
+        // beside it.
+        let ink = t.text_secondary;
         // Memory says something only once it is a lot; then it sits at the
         // end of the path line, and the path gives way to it.
         // A tab running away (runaway.rs) says so in the warning's text
@@ -472,9 +479,17 @@ impl Workspace {
                 .tooltip_show_delay(tooltip_delay())
                 .child(mark)
         });
+        // While the list mixes programs, each row's program mark leads its
+        // name, past the status slot: thirty rows of one program would
+        // only repeat it.
+        let mixed = mixes_programs(&self.kennel.tabs);
+        let lead = if mixed { LEAD_MARK } else { 0. };
         // The list's side padding, the row's own and the second line's indent.
-        let row_room =
-            px(self.sidebar.width - LIST_LEFT - indent - LIST_RIGHT - (ROW_X + PAD_RIGHT + LINE_2));
+        let row_room = px(self.sidebar.width
+            - LIST_LEFT
+            - indent
+            - LIST_RIGHT
+            - (ROW_X + PAD_RIGHT + LINE_2 + lead));
         // How long it has waited on you or worked, at the very end, or till
         // when it is snoozed (snooze.rs).
         let (timer, timer_room) = self
@@ -584,18 +599,17 @@ impl Workspace {
         // The field gets the whole line; the actions would cover its end.
         let actions = (!lifted && renaming.is_none() && !self.sidebar.peek)
             .then(|| self.row_actions(tab, two_lines, group.clone(), &t, cx));
-        // The end of the first line: the provider mark, and on one line
+        // The end of the first line: the unseen pip, and on one line
         // the timer and what needs you soon (a tab running away, a queued
         // prompt or a limit stop, a dot for uncommitted changes); Settings ›
         // Tabs brings back the second line with the rest. It keeps the room
         // the actions take while you point at the row, the active one too,
         // so they swap in for it and the name is never covered.
-        let mixed = mixes_programs(&self.kennel.tabs);
         // A finished turn you haven't seen takes the status slot when the
         // status is a quiet one, and the end of the line otherwise.
         let unseen_lead = tab.unseen && !marks::worth_showing(shape);
         let unseen_end = tab.unseen && !unseen_lead;
-        let mark_room = match digit.is_some() || unseen_end || mixed {
+        let mark_room = match digit.is_some() || unseen_end {
             true => px(ICON + S8),
             false => px(0.),
         };
@@ -644,15 +658,13 @@ impl Workspace {
             None => name_label(tab, text, name_room, marked),
         };
         // Finished while you were elsewhere, with a status that shows: the
-        // unseen pip takes the provider mark's place. The mark shows only while the list mixes
-        // programs: on a list of nothing but claude tabs it says nothing,
-        // and thirty of them were only noise.
+        // unseen pip at the end of the line.
         let mark = match digit {
             Some(n) => Some(keycap(&n.to_string(), &t)),
             None if unseen_end => Some(marks::unseen(&t)),
-            None if mixed => Some(marks::tab(&tab.spec, &self.kennel.agents, muted)),
             None => None,
         };
+        let program = mixed.then(|| marks::tab(&tab.spec, &self.kennel.agents, ink, &t));
         let now = Instant::now();
         let halo = self.fx.halo(id, now);
         // A bigger target than the glyph, without moving it: the padding
@@ -703,7 +715,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .h(px(Type::Mono.metrics().1))
-                .pl(px(LINE_2))
+                .pl(px(LINE_2 + lead))
                 .typ(Type::Mono)
                 .text_color(muted)
                 .when(!asleep, |el| {
@@ -783,6 +795,7 @@ impl Workspace {
                     .gap(px(S8))
                     .h(px(Type::Body.metrics().1))
                     .child(glyph)
+                    .children(program)
                     .child(name)
                     .children(name_marks)
                     .children(map)

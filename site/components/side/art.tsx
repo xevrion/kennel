@@ -150,11 +150,14 @@ function TabRow({
         <span className="flex w-3 flex-none justify-center">
           {(status === "working" || status === "waiting") && <StatusMark status={status} label={false} halo={waiting} />}
         </span>
+        {agent && <AgentGlyph agent={agent} className="text-app-muted" />}
         <span className={`min-w-0 flex-1 truncate text-[14px] leading-5 ${asleep ? "text-app-asleep" : "text-app-fg"}`}>{name}</span>
         {end}
-        {unseen ? <UnseenPip /> : agent && <AgentGlyph agent={agent} className="text-app-muted" />}
+        {unseen && <UnseenPip />}
       </div>
-      {second && <div className="mt-0.5 flex items-center gap-2 pl-5 text-[12px] leading-4 text-app-muted">{second}</div>}
+      {second && (
+        <div className={`mt-0.5 flex items-center gap-2 text-[12px] leading-4 text-app-muted ${agent ? "pl-11" : "pl-5"}`}>{second}</div>
+      )}
     </div>
   );
 }

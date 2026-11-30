@@ -449,7 +449,7 @@ impl Workspace {
     // its own: its name and how many tabs it holds.
     fn switcher_row(&self, row: Row, look: Look, t: &Tokens) -> Option<Div> {
         let on = |rest: Hsla| on_lit(look.selected, rest, t);
-        let (mark, name, weight, tag, heading) = match row {
+        let (mark, program, name, weight, tag, heading) = match row {
             Row::Tab(i) => {
                 let tab = self.kennel.tabs.get(i)?;
                 let folder = (tab.spec.folder.as_deref())
@@ -475,7 +475,11 @@ impl Workspace {
                     true => marks::status_on(shape, t.accent_fg, t),
                     false => marks::status(shape, t),
                 };
-                (mark, tab.name(), Type::Body, tag, false)
+                // What it runs, before the name, while the tabs run more
+                // than one program, as the sidebar shows it.
+                let program = super::tab_row::mixes_programs(&self.kennel.tabs)
+                    .then(|| marks::tab(&tab.spec, &self.kennel.agents, on(t.text_secondary), t));
+                (mark, program, tab.name(), Type::Body, tag, false)
             }
             Row::Folder(f) => {
                 let folder = self.kennel.folders.get(f)?;
@@ -490,6 +494,7 @@ impl Workspace {
                     .child(counted(held, "tab"));
                 (
                     mark,
+                    None,
                     folder.name.clone(),
                     Type::BodyStrong,
                     Some(tag),
@@ -539,6 +544,7 @@ impl Workspace {
                         .min_w_0()
                         .items_center()
                         .gap(px(S8))
+                        .children(program)
                         .child(
                             div()
                                 .min_w_0()

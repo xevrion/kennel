@@ -1163,7 +1163,7 @@ fn meter_line(
         .gap(px(S8))
         .h(px(METER_LINE))
         .typ(Type::Small)
-        .child(marks::provider(provider, t.text_secondary).flex_none())
+        .child(marks::provider(provider, t.text_secondary, t).flex_none())
         .child(label.flex_1().min_w_0().overflow_hidden())
         .child(
             div()
@@ -1255,7 +1255,7 @@ fn account_block(
         .items_center()
         .gap(px(S8))
         .h(px(H_BADGE))
-        .child(marks::provider(provider, t.text_primary).flex_none())
+        .child(marks::provider(provider, t.text_primary, t).flex_none())
         .child(
             div()
                 .flex()

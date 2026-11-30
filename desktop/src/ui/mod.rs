@@ -48,6 +48,7 @@ mod key_changer;
 mod keyboard;
 mod library;
 pub mod locked;
+mod logos;
 mod marks;
 mod menu;
 mod meter;

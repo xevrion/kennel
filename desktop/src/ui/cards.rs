@@ -746,7 +746,7 @@ impl Workspace {
                 .w_full()
                 .px(px(S12))
                 .gap(px(S8))
-                .child(marks::provider(session.provider, t.text_muted))
+                .child(marks::provider(session.provider, t.text_secondary, t))
                 .child(
                     div()
                         .flex_1()

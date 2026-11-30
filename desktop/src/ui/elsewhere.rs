@@ -1019,7 +1019,7 @@ impl Workspace {
                             .child(s.title.clone()),
                     )
                     .children(trailing.map(|w| w.text_color(muted)))
-                    .child(marks::provider(s.provider, muted)),
+                    .child(marks::provider(s.provider, muted, t)),
             )
             .when(two_lines, |el| {
                 el.child(

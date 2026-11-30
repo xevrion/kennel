@@ -183,6 +183,7 @@ export const Row = forwardRef<HTMLButtonElement, RowProps>(function Row(
         } ${indent ? "pl-[26px]" : "pl-3"}`}
       >
         <span className="flex w-3 flex-none items-center justify-center">{shows && <Mark status={st.status} />}</span>
+        {mixed && <AgentGlyph agent={def.agent} className="text-app-muted" />}
         <span className={`${css.rowName} min-w-0 flex-1 truncate text-[14px] leading-5`} data-asleep={asleep}>
           {def.name}
         </span>
@@ -190,11 +191,7 @@ export const Row = forwardRef<HTMLButtonElement, RowProps>(function Row(
         {def.changes && !asleep && (
           <span aria-hidden title="Uncommitted changes" className="size-[5px] flex-none rounded-full bg-app-muted" />
         )}
-        {st.unseen ? (
-          <UnseenPip />
-        ) : (
-          mixed && <AgentGlyph agent={def.agent} className={asleep ? "text-app-asleep" : "text-app-muted"} />
-        )}
+        {st.unseen && <UnseenPip />}
       </button>
     </div>
   );

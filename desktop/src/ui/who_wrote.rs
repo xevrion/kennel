@@ -1344,10 +1344,12 @@ impl Workspace {
                                 .rounded(px(R_SM))
                                 .when(picked, |el| lift(el, &t))
                                 .hover(move |s| s.bg(hover))
-                                .child(
-                                    marks::provider(who.resume.provider, t.text_secondary)
-                                        .size(px(ICON_SM)),
-                                )
+                                .child(marks::provider_at(
+                                    who.resume.provider,
+                                    ICON_SM,
+                                    t.text_secondary,
+                                    &t,
+                                ))
                                 .child(
                                     div()
                                         .typ(Type::BodyStrong)
@@ -1505,10 +1507,12 @@ impl Workspace {
                             .flex()
                             .items_center()
                             .gap(px(S6))
-                            .child(
-                                marks::provider(who.resume.provider, t.text_secondary)
-                                    .size(px(ICON_SM)),
-                            )
+                            .child(marks::provider_at(
+                                who.resume.provider,
+                                ICON_SM,
+                                t.text_secondary,
+                                t,
+                            ))
                             .child(
                                 div()
                                     .min_w_0()
@@ -1650,10 +1654,12 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap(px(S6))
-                        .child(
-                            marks::provider(who.resume.provider, t.text_secondary)
-                                .size(px(ICON_SM)),
-                        )
+                        .child(marks::provider_at(
+                            who.resume.provider,
+                            ICON_SM,
+                            t.text_secondary,
+                            t,
+                        ))
                         .child(
                             div()
                                 .min_w_0()

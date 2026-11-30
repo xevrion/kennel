@@ -432,6 +432,16 @@ part on GitHub.
 Open as of 2026-11-18, most urgent first. Each moves to "Done" with its
 commit once it lands and is tried on a real screen.
 
+- [ ] **Agent logos** (S, 2026-11-30, `agent-icons`). Each tab shows its
+      agent's logo (`ui/logos.rs`, `assets/logos/`, credits in
+      `assets/logos/THIRD_PARTY.md`), before its name in the sidebar, the
+      pane header and the switcher. Left: rovodev draws Atlassian's mark
+      until Rovo Dev's own icon (`@atlaskit/logo`, `rovo-dev/icon.js`) is
+      fetched; auggie, maki and fx have no logo file to carry; hermes's
+      portrait is muddy at 16 px; copilot's goggles are an icon GitHub
+      calls deprecated. Tried on a Mac in dark and light, not yet on Linux
+      or Windows.
+
 - [ ] **Codex: archived sessions, the shared server, encrypted messages**
       (S, bugs, 2026-11-29, `codex-fixes`). Landed on the branch, tested on
       fixtures and a throwaway `CODEX_HOME` only; needs a real codex 0.157+

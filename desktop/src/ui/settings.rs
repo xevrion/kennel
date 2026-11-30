@@ -3264,7 +3264,7 @@ impl Workspace {
             .map(|(i, program)| {
                 let chosen = program == default;
                 let color = if chosen { t.text_primary } else { t.text_muted };
-                let mark = marks::program(&program, agents, color).into_any_element();
+                let mark = marks::program(&program, agents, color, t).into_any_element();
                 let label = program.label().to_string();
                 segment(("program", i), label, Some(mark), chosen, t).on_click(cx.listener(
                     move |this, _, _, cx| {
@@ -3441,7 +3441,7 @@ impl Workspace {
                 let program = Program::Agent(agent.name.clone());
                 item_row(("agent-row", i), agent.name.clone(), i == 0, t)
                     .child(mark_tile(
-                        marks::program(&program, agents, t.text_secondary),
+                        marks::program(&program, agents, t.text_secondary, t),
                         t,
                     ))
                     .child(item_words(
@@ -3462,6 +3462,7 @@ impl Workspace {
                     &Program::Agent(preset.name.clone()),
                     std::slice::from_ref(&preset),
                     t.text_secondary,
+                    t,
                 );
                 chip(("preset", i), preset.name.clone(), Some(mark), t)
                     .on_click(cx.listener(move |this, _, _, cx| this.add_agent(preset.clone(), cx)))

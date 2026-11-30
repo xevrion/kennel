@@ -19,8 +19,7 @@ import { BRAILLE, useTick } from "@/lib/ticker";
 
 export type Status = "working" | "waiting" | "running" | "asleep";
 export type Agent = "claude" | "codex" | "shell";
-// Glyphs a preset carries in the app; pi's is drawn here too, so it sits on
-// the same 14 px box and stroke as the rest instead of being a typed letter.
+// The marks a tab can carry here; pi's logo is drawn too.
 type Glyph = Agent | "pi";
 
 export const statusLabel: Record<Status, string> = {
@@ -131,36 +130,42 @@ export function Braille({ active, className = "" }: { active: boolean; className
   );
 }
 
+// What a tab runs, as the app draws it (desktop/src/ui/marks.rs): claude
+// and codex in their own logos and colors (public/logos, copied from
+// desktop/assets/logos), pi's in the text color, and kennel's own terminal
+// for a shell. The logos fill their square, so they sit a size smaller than
+// the box, as in the app.
 export function AgentGlyph({ agent, className = "" }: { agent: Glyph; className?: string }) {
-  const common = {
-    viewBox: "0 0 14 14",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.5,
-    className: `size-3.5 flex-none ${className}`,
-    "aria-hidden": true,
-  } as const;
-  if (agent === "claude")
+  const box = `inline-flex size-4 flex-none items-center justify-center ${className}`;
+  if (agent === "claude" || agent === "codex")
     return (
-      <svg {...common} strokeLinecap="round">
-        <path d="M7 1.5v11M2.24 4.25l9.52 5.5M2.24 9.75l9.52-5.5" />
-      </svg>
-    );
-  if (agent === "codex")
-    return (
-      <svg {...common} strokeLinejoin="round">
-        <path d="M7 1.75 12.25 7 7 12.25 1.75 7z" />
-      </svg>
+      <span className={box} aria-hidden>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={`/logos/${agent}.svg`} alt="" width={14} height={14} className="size-3.5" />
+      </span>
     );
   if (agent === "pi")
     return (
-      <svg {...common} strokeLinecap="round">
-        <path d="M2.5 4h9M5.25 4v7M9 4v5.5c0 .9.5 1.5 1.5 1.5" />
-      </svg>
+      <span className={box} aria-hidden>
+        <svg viewBox="-3.385 -3.385 30.769 30.769" className="size-3.5" fill="currentColor">
+          <path d="M0 0v24h6v-6h6v-6H6V6h6v6h6V0Zm18 12v12h6V12Z" />
+        </svg>
+      </span>
     );
   return (
-    <svg {...common} strokeLinecap="round">
-      <path d="M7 1.25v11.5M9.75 4.1C9.5 3.2 8.4 2.75 7 2.75c-1.6 0-2.75.75-2.75 2S5.4 6.5 7 7s2.75 1 2.75 2.25S8.6 11.25 7 11.25c-1.45 0-2.55-.5-2.8-1.4" />
-    </svg>
+    <span className={box} aria-hidden>
+      <svg
+        viewBox="0 0 16 16"
+        className="size-4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2.25" />
+        <path d="m4.75 6.25 2 1.75-2 1.75M8.5 10.25h2.75" />
+      </svg>
+    </span>
   );
 }
