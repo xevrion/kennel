@@ -1,5 +1,5 @@
-//! The sound theme's "complete" sound, and the count of tabs waiting on you
-//! on the icon, through the launcher entry signal that docks and panels
+//! The sound theme's "complete" and "message-new-instant" sounds, and the
+//! count of tabs waiting on you on the icon, through the launcher entry signal that docks and panels
 //! listen for on the session bus kennel already holds for notifications. A
 //! dock that doesn't listen shows nothing.
 
@@ -13,8 +13,9 @@ use gpui_kit::Window;
 use zbus::zvariant::{OwnedValue, Value};
 
 use super::notify::Bus;
+use crate::platform::Chime;
 
-pub const SOUND_IS: &str = "Or when it waits on you: the sound theme's, through canberra-gtk-play. None while notifications are paused";
+pub const SOUND_IS: &str = "The sound theme's finished and new message sounds, through canberra-gtk-play. None while notifications are paused";
 pub const COUNT_IS: &str = "Count the tabs waiting on you on the app icon";
 pub const COUNT_SHOWS: &str = "A number on the icon, in docks and panels that show one";
 
@@ -27,8 +28,9 @@ const SERVER_PATH: &str = "/org/freedesktop/Notifications";
 
 // Played at the desktop's own volume, on a thread of its own so the UI never
 // waits for the bus, gsettings or the sound. Nothing plays where
-// canberra-gtk-play is missing, or while the desktop says not to disturb.
-pub fn chime(bus: Option<&Bus>) {
+// canberra-gtk-play is missing, or while the desktop says not to disturb. A
+// sound theme without the new message sound plays "complete" for both.
+pub fn chime(chime: Chime, bus: Option<&Bus>) {
     let bus = bus.cloned();
     let _ = std::thread::Builder::new()
         .name("kennel-chime".into())
@@ -36,13 +38,25 @@ pub fn chime(bus: Option<&Bus>) {
             if bus.as_ref().is_some_and(inhibited) || banners_off() {
                 return;
             }
-            let _ = Command::new("canberra-gtk-play")
-                .args(["-i", "complete", "-d", "kennel"])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+            let played = match chime {
+                Chime::Done => false,
+                Chime::NeedsYou => play("message-new-instant"),
+            };
+            if !played {
+                play("complete");
+            }
         });
+}
+
+// Whether canberra-gtk-play found the sound and played it.
+fn play(id: &str) -> bool {
+    Command::new("canberra-gtk-play")
+        .args(["-i", id, "-d", "kennel"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
 }
 
 // KDE's notification server, and others that follow it, say whether Do Not

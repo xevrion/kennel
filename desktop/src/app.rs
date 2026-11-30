@@ -22,7 +22,7 @@ use kennel::sets::{self, Set};
 use kennel::signs::Source;
 use kennel::spaces::{self, Column, Layout, Line, Side, Space, World};
 use kennel::state::{self, State, TabSpec};
-use kennel::term::Activity;
+use kennel::term::{Activity, Ended};
 use kennel::watch::Watching;
 
 use crate::attention::{self, Nudges};
@@ -2819,20 +2819,42 @@ impl Kennel {
         }
     }
 
-    // An agent that finishes while you look at another tab leaves it marked,
-    // like an unread message, until you switch to it. Returns what the
-    // change is worth a notification for, if anything.
+    // set_activity_as with kennel's window in front and nothing said about
+    // how the turn ended.
     pub fn set_activity(&mut self, id: u64, activity: Activity) -> Option<News> {
+        self.set_activity_as(id, activity, true, None)
+    }
+
+    // An agent that finishes while you aren't looking at it, in another tab
+    // or with kennel's window behind another app (`focused` false), leaves
+    // it marked, like an unread message, until you look. `ended` is how
+    // the program said its turn ended: esc ends it with nothing to tell,
+    // and an error waits on you. Returns what the change is worth a
+    // notification for, if anything.
+    pub fn set_activity_as(
+        &mut self,
+        id: u64,
+        activity: Activity,
+        focused: bool,
+        ended: Option<Ended>,
+    ) -> Option<News> {
         // A tab in another pane you can see finished where you saw it.
         let index = self.index_of(id)?;
-        let looking = self.in_sight(index);
+        let looking = focused && self.in_sight(index);
         let tab = &mut self.tabs[index];
         let news = match (tab.activity, activity) {
-            (Activity::Working, Activity::Idle) => Some(News::Finished),
+            // A turn you stopped with esc stays quiet even when a background
+            // agent kept the tab working and finishes later: you were there
+            // to stop it, and background agents never alert on their own.
+            (Activity::Working, Activity::Idle) => match ended {
+                Some(Ended::Stopped) => None,
+                Some(Ended::Error) => Some(News::Failed),
+                Some(Ended::Done) | None => Some(News::Finished),
+            },
             (Activity::Idle | Activity::Working, Activity::Blocked) => Some(News::Waiting),
             _ => None,
         };
-        if news == Some(News::Finished) && !looking {
+        if matches!(news, Some(News::Finished | News::Failed)) && !looking {
             tab.unseen = true;
         }
         if tab.activity == Activity::Working && activity != Activity::Working {
@@ -3444,6 +3466,15 @@ impl Kennel {
     pub fn in_sight(&self, index: usize) -> bool {
         self.active_here() == Some(index)
             || (self.tabs.get(index)).is_some_and(|t| self.drawn.contains(&t.id))
+    }
+
+    // Back in kennel's window: a turn that ended in a tab you can see while
+    // you were in another app is seen now.
+    pub fn seen_in_sight(&mut self) {
+        let seen: Vec<usize> = (0..self.tabs.len()).filter(|&i| self.in_sight(i)).collect();
+        for index in seen {
+            self.tabs[index].unseen = false;
+        }
     }
 
     pub fn space_of_id(&self, id: u64) -> Option<usize> {
@@ -6314,6 +6345,57 @@ mod tests {
         assert!(!k.tabs[1].unseen);
         k.focus(0);
         assert!(!k.tabs[0].unseen);
+    }
+
+    // Looking means the tab is in sight and kennel's window has focus: a
+    // turn that ends in the open tab while you're in another app is marked
+    // too, until you come back to the window.
+    #[test]
+    fn finishing_behind_another_app_marks_the_open_tab_until_you_come_back() {
+        let mut k = kennel(&["a", "b", "c"]);
+        k.focus(index(&k, "a"));
+        k.split_pane(Side::Right, index(&k, "b"));
+        k.focus_place(0);
+        let (a, b, c) = (id_of(&k, "a"), id_of(&k, "b"), id_of(&k, "c"));
+        k.drawn = vec![a, b];
+        for id in [a, b, c] {
+            k.set_activity_as(id, Activity::Working, false, None);
+            let news = k.set_activity_as(id, Activity::Idle, false, Some(Ended::Done));
+            assert_eq!(news, Some(News::Finished));
+            assert!(k.by_id(id).unwrap().unseen);
+        }
+        // Back in the window, what you can see is seen, and only that.
+        k.seen_in_sight();
+        assert!(!k.by_id(a).unwrap().unseen);
+        assert!(!k.by_id(b).unwrap().unseen);
+        assert!(k.by_id(c).unwrap().unseen);
+        // With the window in front, the open tab finishes where you see it.
+        k.set_activity_as(a, Activity::Working, true, None);
+        k.set_activity_as(a, Activity::Idle, true, Some(Ended::Done));
+        assert!(!k.by_id(a).unwrap().unseen);
+    }
+
+    // Esc ends a turn with nothing to tell and nothing to mark; an error is
+    // news that waits on you, marked like a finish where you didn't see it.
+    #[test]
+    fn an_interrupt_is_quiet_and_an_error_needs_you() {
+        let mut k = kennel(&["a", "b"]);
+        let a = k.tabs[0].id;
+        k.set_activity(a, Activity::Working);
+        let news = k.set_activity_as(a, Activity::Idle, true, Some(Ended::Stopped));
+        assert_eq!(news, None);
+        assert!(!k.tabs[0].unseen);
+        assert_eq!(k.tabs[0].turns, 1);
+        k.set_activity(a, Activity::Working);
+        let news = k.set_activity_as(a, Activity::Idle, true, Some(Ended::Error));
+        assert_eq!(news, Some(News::Failed));
+        assert!(k.tabs[0].unseen);
+        // A program that doesn't report how it ended finishes, as before.
+        k.set_activity(a, Activity::Working);
+        assert_eq!(k.set_activity(a, Activity::Idle), Some(News::Finished));
+        // Waiting is news however the last turn ended.
+        let news = k.set_activity_as(a, Activity::Blocked, true, Some(Ended::Stopped));
+        assert_eq!(news, Some(News::Waiting));
     }
 
     #[test]

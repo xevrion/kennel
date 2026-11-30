@@ -13,7 +13,7 @@ Without a `~/.codex` folder it is never started.
 
 The count on the app icon stays on your computer too: on Linux kennel says it on your own
 session bus, where any program of yours can hear it (a dock does), and it is a number only,
-with no tab names. With the sound setting on, kennel plays the system's own alert sound
+with no tab names. With the sound setting on, kennel plays the system's own sounds
 and first asks whether you have notifications paused: on Linux it reads the notification
 server's `Inhibited` property and GNOME's `show-banners` setting (running `gsettings`),
 then starts `canberra-gtk-play`; on Windows it asks `SHQueryUserNotificationState`. Nothing
@@ -74,7 +74,7 @@ users already. In it:
   row), the brake for while
   you're away, the share of the 5-hour window you keep for yourself, whether the loop
   stop is on, after how many minutes a waiting tab reminds you (`remind_after_min`),
-  whether finishing and waiting tabs play a sound (`sound`) and the app icon counts the
+  whether finishing and waiting tabs play a sound (`sound`, on for a new file) and the app icon counts the
   tabs waiting on you (`badge`), whether the mini window is up and where it was (`mini`,
   `mini_x`, `mini_y`, and `mini_display`, the id of the display it was on), and
   how far you got in getting started and which tips you've seen, and the terminal's font

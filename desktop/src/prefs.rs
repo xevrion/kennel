@@ -506,8 +506,11 @@ pub struct Prefs {
     // Whether an agent finishing or waiting in a tab you are not looking at
     // sends a desktop notification.
     pub notify: bool,
-    // Whether the same news, a finish or a wait on you, also plays the
-    // system's alert sound (platform::alert), notifications on or off.
+    // Whether the same news, a finish or a wait on you, also plays one of
+    // the system's sounds (platform::alert), notifications on or off. On
+    // for a new file only: one from before it was on by default keeps the
+    // choice it has, and one from before the setting existed had no sound.
+    #[serde(default)]
     pub sound: bool,
     // Whether the app's icon counts the tabs waiting on you (ui/badge.rs).
     pub badge: bool,
@@ -719,7 +722,7 @@ impl Default for Prefs {
             last_agent: None,
             confirm_close: true,
             notify: true,
-            sound: false,
+            sound: true,
             badge: true,
             remind_after_min: Some(20),
             keep_running: true,
@@ -1054,7 +1057,7 @@ mod tests {
             agent: Some("opencode".into()),
             confirm_close: false,
             notify: false,
-            sound: true,
+            sound: false,
             badge: false,
             keep_running: false,
             sleep_idle: SleepAfter::Hour,
@@ -1085,7 +1088,9 @@ mod tests {
         assert_eq!(load(tmp.path()).0.sidebar_width, 320.);
         assert!(load(tmp.path()).0.confirm_close);
         assert!(load(tmp.path()).0.notify);
+        // Nor plays a sound, which only a new file has on.
         assert!(!load(tmp.path()).0.sound);
+        assert!(Prefs::default().sound);
         assert!(load(tmp.path()).0.badge);
         assert!(load(tmp.path()).0.keep_running);
         assert_eq!(load(tmp.path()).0.sleep_idle, SleepAfter::Never);

@@ -106,6 +106,9 @@ pub fn worth_showing(shape: Shape) -> bool {
 pub const GLYPH: f32 = 10.;
 // The halo behind a glyph that just started waiting on you.
 const HALO: f32 = 16.;
+// A finished turn you haven't seen: a filled dot, big enough to find in a
+// long list at a glance.
+const DONE_DOT: f32 = 7.;
 
 // One shape per meaning, so the three that matter most read apart even in
 // grayscale: running is a small dot, working a spinner, waiting on you a
@@ -202,7 +205,8 @@ fn ring(size: f32, color: Hsla) -> Div {
 }
 
 // A finished turn you have not looked at yet, in a row's status slot when
-// its status is a quiet one: the same 6 px pip, in the glyph's box.
+// its status is a quiet one: a filled dot in the done color, in the glyph's
+// box.
 pub fn unseen_glyph(t: &Tokens) -> Div {
     div()
         .flex()
@@ -210,10 +214,10 @@ pub fn unseen_glyph(t: &Tokens) -> Div {
         .items_center()
         .justify_center()
         .size(px(GLYPH))
-        .child(dot(6., t.unseen))
+        .child(dot(DONE_DOT, t.done))
 }
 
-// A finished turn you have not looked at yet: a 6 px pip where the row's
+// A finished turn you have not looked at yet: the same dot where the row's
 // provider mark sits, in the same 14 px box, never in the waiting color.
 pub fn unseen(t: &Tokens) -> Div {
     div()
@@ -222,7 +226,7 @@ pub fn unseen(t: &Tokens) -> Div {
         .items_center()
         .justify_center()
         .size(px(ICON))
-        .child(dot(6., t.unseen))
+        .child(dot(DONE_DOT, t.done))
 }
 
 // Twelve spokes fading from the leading one, turned one spoke every

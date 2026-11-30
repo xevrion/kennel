@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use crate::provider::Provider;
 use crate::state::TabSpec;
-use crate::term::{Activity, ActivityScan};
+use crate::term::{Activity, ActivityScan, Ended};
 
 // Output this soon after kennel sent the program something (a key, a paste,
 // a click, a focus change, a resize) is the program answering it: an echo, a
@@ -405,6 +405,12 @@ impl Reader {
     // (desktop ui/answer.rs).
     pub fn own(&self) -> Activity {
         self.signs.own()
+    }
+
+    // How the program's own turn last ended, when it reports its status:
+    // a program that doesn't can't tell a finish from an interrupt.
+    pub fn ended(&self) -> Option<Ended> {
+        self.signs.scan.ended()
     }
 
     // That, once each time it changed: the program's own turn can start or
@@ -802,6 +808,7 @@ mod tests {
             assert_eq!(told("working"), Some((Working, None)));
             assert_eq!(told("done"), Some((Idle, None)));
             assert_eq!(told("idle"), None, "{app}");
+            assert_eq!(reader.ended(), Some(Ended::Done), "{app}");
             assert_eq!(reader.check(t0 + ms(60_000)), None, "{app}");
         }
     }

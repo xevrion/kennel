@@ -1008,6 +1008,16 @@ pub enum Activity {
     Blocked,
 }
 
+// How a program that reports its status said its own turn ended: done, an
+// error, or idle straight from working or waiting, which is an interrupt
+// (esc) and no finish.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    Done,
+    Error,
+    Stopped,
+}
+
 // Claude and codex report what they are doing with OSC 7501
 // ("state=working:app=claude-code" and so on); claude only does it after the
 // terminal answers its "?" probe. Both end a turn with "done", "error" when
@@ -1217,6 +1227,14 @@ pub struct ActivityScan {
     carried: std::collections::BTreeSet<String>,
     // Notifications asked for since `take_notices` last looked.
     notices: usize,
+    // How the program's own turn last ended, None while it works or before
+    // it has ended one.
+    ended: Option<Ended>,
+    // The program has ended a turn with done or error since it started (or
+    // last cleared everything). Only then is idle straight from working
+    // an interrupt: an older claude or codex, or another program, ends
+    // every turn with idle.
+    says_done: bool,
 }
 
 // How long a background agent may say it works, with the program's own
@@ -1243,17 +1261,20 @@ impl ActivityScan {
         self.carry = unfinished(&data).to_vec();
         let mut heard = false;
         for (state, id) in &found {
+            // The turn is over either way: an error waits on you only in
+            // what kennel says about it (ended), so the tab is free for a
+            // queued prompt or continue after a limit, as after any turn.
             let activity = match state.as_str() {
                 "working" => Activity::Working,
                 "blocked" => Activity::Blocked,
-                // The turn is over either way: done and error only add that
-                // you haven't seen its result yet, which kennel tracks itself.
                 "idle" | "done" | "error" => Activity::Idle,
                 "clear" if id.is_empty() => {
                     self.states.clear();
                     self.heard.clear();
                     self.carried.clear();
                     self.own_worked = false;
+                    self.ended = None;
+                    self.says_done = false;
                     heard = true;
                     continue;
                 }
@@ -1270,6 +1291,18 @@ impl ActivityScan {
             };
             if id.is_empty() {
                 self.own_worked |= activity == Activity::Working;
+                self.says_done |= matches!(state.as_str(), "done" | "error");
+                self.ended = match state.as_str() {
+                    "done" => Some(Ended::Done),
+                    "error" => Some(Ended::Error),
+                    "idle" if self.own() != Activity::Idle && self.says_done => {
+                        Some(Ended::Stopped)
+                    }
+                    // Codex's idle after done, on your next key, keeps how
+                    // the turn ended.
+                    "idle" => self.ended,
+                    _ => None,
+                };
             } else if !self.own_worked && activity == Activity::Working {
                 self.carried.insert(id.clone());
             } else {
@@ -1309,6 +1342,11 @@ impl ActivityScan {
     // agents: idle until it has said.
     pub fn own(&self) -> Activity {
         self.states.get("").copied().unwrap_or(Activity::Idle)
+    }
+
+    // How the program's own turn last ended, while it isn't at work again.
+    pub fn ended(&self) -> Option<Ended> {
+        self.ended
     }
 
     pub fn take_notices(&mut self) -> usize {
@@ -1779,6 +1817,98 @@ mod tests {
                 Some(Idle)
             ]
         );
+    }
+
+    // Done finishes, error finishes and wants you, and idle straight from
+    // working or waiting is esc, once the program has shown it says done:
+    // kennel says nothing about that one.
+    #[test]
+    fn a_turn_says_how_it_ended() {
+        let mut scan = ActivityScan::default();
+        let report = |body: &str| format!("\x1b]7501;{body}:app=claude-code\x07").into_bytes();
+        assert_eq!(scan.ended(), None);
+        for (end, ended) in [
+            ("done", Ended::Done),
+            ("error", Ended::Error),
+            ("idle", Ended::Stopped),
+        ] {
+            scan.feed(&report("state=working"));
+            assert_eq!(scan.ended(), None, "{end}");
+            assert_eq!(
+                scan.feed(&report(&format!("state={end}"))),
+                Some(Activity::Idle)
+            );
+            assert_eq!(scan.ended(), Some(ended), "{end}");
+        }
+        // Esc on a permission prompt stops the turn too.
+        scan.feed(&report("state=working"));
+        scan.feed(&report("state=blocked:kind=permission"));
+        scan.feed(&report("state=idle"));
+        assert_eq!(scan.ended(), Some(Ended::Stopped));
+        // Codex's idle on your next key after done or an error keeps it.
+        let mut scan = ActivityScan::default();
+        let codex = |body: &str| format!("\x1b]7501;{body}:app=codex\x1b\\").into_bytes();
+        for (end, ended) in [("done", Ended::Done), ("error", Ended::Error)] {
+            scan.feed(&codex("state=working"));
+            scan.feed(&codex(&format!("state={end}")));
+            scan.feed(&codex("state=idle"));
+            assert_eq!(scan.ended(), Some(ended), "{end}");
+        }
+        // A background agent's end is not the turn's.
+        let mut scan = ActivityScan::default();
+        scan.feed(&report("state=working"));
+        scan.feed(&report("state=working:id=a1b2c3"));
+        scan.feed(&report("state=done"));
+        assert_eq!(
+            scan.feed(&report("state=error:id=a1b2c3")),
+            Some(Activity::Idle)
+        );
+        assert_eq!(scan.ended(), Some(Ended::Done));
+        // Gone, the program has ended nothing.
+        scan.feed(b"\x1b]7501;state=clear\x07");
+        assert_eq!(scan.ended(), None);
+        // Started again, it has to say done again before idle is esc.
+        scan.feed(&report("state=working"));
+        scan.feed(&report("state=idle"));
+        assert_eq!(scan.ended(), None);
+    }
+
+    // A program that never says done ends every turn with idle, as older
+    // claude and codex versions did: that is a finish, not an interrupt.
+    #[test]
+    fn idle_is_a_finish_from_a_program_that_never_says_done() {
+        let mut scan = ActivityScan::default();
+        let report = |body: &str| format!("\x1b]7501;{body}:app=claude-code\x07").into_bytes();
+        for _ in 0..2 {
+            scan.feed(&report("state=working"));
+            assert_eq!(scan.feed(&report("state=idle")), Some(Activity::Idle));
+            assert_eq!(scan.ended(), None);
+        }
+        scan.feed(&report("state=working"));
+        scan.feed(&report("state=done"));
+        scan.feed(&report("state=working"));
+        scan.feed(&report("state=idle"));
+        assert_eq!(scan.ended(), Some(Ended::Stopped));
+    }
+
+    // Esc on the program's own turn while a background agent works: the
+    // tab works on, and when the agent is done the turn is still the one
+    // you stopped (see Kennel::set_activity_as).
+    #[test]
+    fn a_background_agent_finishing_after_esc_keeps_the_turn_stopped() {
+        let mut scan = ActivityScan::default();
+        let report = |body: &str| format!("\x1b]7501;{body}:app=claude-code\x07").into_bytes();
+        scan.feed(&report("state=working"));
+        scan.feed(&report("state=done"));
+        scan.feed(&report("state=working"));
+        scan.feed(&report("state=working:id=a1b2c3"));
+        assert_eq!(scan.feed(&report("state=idle")), Some(Activity::Working));
+        assert_eq!(scan.ended(), Some(Ended::Stopped));
+        assert_eq!(
+            scan.feed(&report("state=done:id=a1b2c3")),
+            Some(Activity::Idle)
+        );
+        assert_eq!(scan.ended(), Some(Ended::Stopped));
     }
 
     // claude's own turn done, with a background agent it still says works:

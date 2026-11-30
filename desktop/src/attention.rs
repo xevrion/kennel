@@ -26,6 +26,8 @@ pub enum What {
     Finished,
     // It asks you something, or waits for a permission.
     Waiting,
+    // Its turn ended on an error.
+    Errored,
     // The program could not start.
     Failed,
     // The program ended, with this exit code.
@@ -50,6 +52,7 @@ impl What {
         match self {
             What::Finished => "finished".into(),
             What::Waiting => "waiting on you".into(),
+            What::Errored => "stopped on an error".into(),
             What::Failed => "couldn't start".into(),
             What::Exited(0) => "exited".into(),
             What::Exited(code) => format!("exited with code {code}"),
@@ -210,7 +213,8 @@ impl Attention {
         (now.saturating_duration_since(since) >= AWAY).then_some(since)
     }
 
-    // "3 finished, 1 waiting 40m, 2 slept": what happened since `since`,
+    // "3 finished, 1 waiting 40m, 1 stopped on an error, 2 slept": what
+    // happened since `since`,
     // counted by tab, and how long the tabs waiting on you now (`waits`)
     // have waited. The `quiet` tabs, snoozed ones, are left out. None when
     // nothing happened while you were away.
@@ -234,6 +238,7 @@ impl Attention {
             ids.len()
         };
         let finished = tabs(|w| w == What::Finished);
+        let errored = tabs(|w| w == What::Errored);
         let failed = tabs(|w| matches!(w, What::Failed) || matches!(w, What::Exited(c) if c != 0));
         let exited = tabs(|w| w == What::Exited(0));
         let slept = tabs(|w| matches!(w, What::Slept(_)));
@@ -248,6 +253,9 @@ impl Attention {
                 1 => format!("1 waiting {wait}"),
                 n => format!("{n} waiting (longest {wait})"),
             });
+        }
+        if errored > 0 {
+            parts.push(format!("{errored} stopped on an error"));
         }
         if failed > 0 {
             parts.push(format!("{failed} failed"));
@@ -776,19 +784,20 @@ mod tests {
         a.record(3, What::Exited(2), false, at(t0, 60), wall);
         a.record(4, What::Slept(secs(3600)), false, at(t0, 70), wall);
         a.record(5, What::Slept(secs(3600)), false, at(t0, 80), wall);
+        a.record(6, What::Errored, false, at(t0, 90), wall);
         let since = a.back(at(t0, 10 + 600)).unwrap();
         assert_eq!(since, at(t0, 10));
         assert_eq!(
             a.digest(since, &[secs(40 * 60)], &[]).as_deref(),
-            Some("2 finished, 1 waiting 40m, 1 failed, 2 slept")
+            Some("2 finished, 1 waiting 40m, 1 stopped on an error, 1 failed, 2 slept")
         );
         assert_eq!(
             a.digest(since, &[secs(60), secs(3600)], &[]).as_deref(),
-            Some("2 finished, 2 waiting (longest 1h), 1 failed, 2 slept")
+            Some("2 finished, 2 waiting (longest 1h), 1 stopped on an error, 1 failed, 2 slept")
         );
         // Snoozed tabs keep out of it.
         assert_eq!(
-            a.digest(since, &[], &[1, 3]).as_deref(),
+            a.digest(since, &[], &[1, 3, 6]).as_deref(),
             Some("1 finished, 2 slept")
         );
         // Back once: the next return starts over.

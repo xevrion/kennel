@@ -86,9 +86,9 @@ pub struct Tokens {
     // to. The accent, unless the accent is
     // the waiting color (kennel's porchlight), which is kept for waiting.
     pub marker: Hsla,
-    // The pip on a tab whose finished turn you haven't seen, kept off the
-    // waiting color the same way.
-    pub unseen: Hsla,
+    // The dot on a tab whose finished turn you haven't seen: the palette's
+    // blue, kept apart from waiting, errors and working.
+    pub done: Hsla,
     pub ok: Hsla,
     pub ok_text: Hsla,
     pub ok_soft: Hsla,
@@ -631,6 +631,16 @@ fn share_over(ink: Hsla, share: f32, planes: &[Hsla], ratio: f32) -> Hsla {
 // the foreground or accent at an alpha so it works on any surface. The design
 // was checked with a reference script that does the same line for line;
 // change the two together.
+// Whether the done dot reads as its own state: a color, and not one read
+// as waiting, an error or working. A near-white working has no hue to
+// clash with.
+fn done_apart(done: Hsla, warn: Hsla, danger: Hsla, working: Hsla) -> bool {
+    chroma(done) >= 0.04
+        && hue_dist(done, warn) >= 30.
+        && hue_dist(done, danger) >= 20.
+        && (hue_dist(done, working) >= 30. || chroma(working) < 0.04)
+}
+
 pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     let dark = p.dark;
     let (bg, fg) = (hex(p.bg), hex(p.fg));
@@ -801,14 +811,21 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         accent
     };
     // Amber means waiting on you and nothing else, so where the accent is
-    // the waiting color, "you are here" is the text color and the unseen pip
-    // the working one.
-    let accent_is_waiting = hue_dist(accent, warn) < 30.;
-    let (marker, unseen) = if accent_is_waiting {
-        (text_primary, working)
+    // the waiting color, "you are here" is the text color.
+    let marker = if hue_dist(accent, warn) < 30. {
+        text_primary
     } else {
-        (accent, accent)
+        accent
     };
+    // Finished and unseen is blue, unless blue is what working already
+    // wears (a blue accent): then the palette's cyan or magenta, or a bright one.
+    let open_hovered = [chrome, pane, overlay].map(|plane| over(selected_hover, plane));
+    let done_on = [&surfaces[..], &chosen[..], &open_hovered[..]].concat();
+    let done = [4, 6, 5, 12, 14, 13]
+        .map(|i| ensure(hex(p.term.ansi[i]), &done_on, 3., dark))
+        .into_iter()
+        .find(|&c| done_apart(c, warn, danger, working))
+        .unwrap_or_else(|| ensure(hex(p.term.ansi[4]), &done_on, 3., dark));
 
     // A selection too faint to see takes on the accent, more of it in small
     // steps until it shows.
@@ -927,7 +944,7 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         ),
         working,
         marker,
-        unseen,
+        done,
         ok,
         ok_text,
         ok_soft,
@@ -990,7 +1007,7 @@ mod tests {
     use super::super::color::{chroma, contrast, hex, hue_dist, oklab, over};
     use super::{
         AccentChoice, Hsla, PALETTES, Prefs, THEME_DARK, THEME_LIGHT, ThemeChoice,
-        WindowAppearance, derive, derived, light, palettes, resolve,
+        WindowAppearance, derive, derived, done_apart, light, palettes, resolve,
     };
 
     #[test]
@@ -1056,9 +1073,14 @@ mod tests {
                 ("danger", t.danger),
                 ("working", t.working),
                 ("marker", t.marker),
-                ("unseen", t.unseen),
+                ("done", t.done),
             ] {
                 check(what, c, &main, 3.);
+            }
+            // The done dot also sits on the open row, hovered or not.
+            for (what, fill) in [("open", t.selected), ("hovered open", t.selected_hover)] {
+                let rows = [t.bg_chrome, t.bg_pane, t.overlay].map(|plane| over(fill, plane));
+                check(&format!("done on the {what} row"), t.done, &rows, 3.);
             }
             for (what, c) in [
                 ("accent_text", t.accent_text),
@@ -1678,7 +1700,7 @@ mod tests {
 
     // Gruvbox light's accent is its faded blue, which reads as text on every
     // surface and stays far from the amber of waiting, so it keeps the
-    // marker, the unseen pip and the working spinner for itself.
+    // marker and the working spinner for itself.
     #[test]
     fn gruvbox_lights_accent_reads_clearly() {
         let t = derive(palettes::by_id("gruvbox-light").unwrap(), None);
@@ -1688,18 +1710,18 @@ mod tests {
             assert!(ratio >= 4.5, "accent {ratio:.2} < 4.5");
         }
         assert!(hue_dist(t.accent, t.warn) >= 30.);
-        for c in [t.marker, t.unseen, t.working, t.accent_text] {
+        for c in [t.marker, t.working, t.accent_text] {
             assert_eq!(rgb_of(c), rgb_of(t.accent));
         }
     }
 
     // Amber is for waiting on you only: neither "you are here" nor the
-    // unseen pip wears the waiting color, in any theme.
+    // done dot wears the waiting color, in any theme.
     #[test]
     fn only_waiting_wears_the_waiting_color() {
         for p in PALETTES {
             let t = derive(p, None);
-            for (what, c) in [("marker", t.marker), ("unseen", t.unseen)] {
+            for (what, c) in [("marker", t.marker), ("done", t.done)] {
                 let apart = hue_dist(c, t.warn);
                 assert!(
                     apart >= 30. || chroma(c) < 0.04,
@@ -1708,14 +1730,36 @@ mod tests {
                 );
             }
         }
-        // kennel's porchlight accent leaves the marker to the text color
-        // and the pip to lamplight; a violet accent keeps both.
+        // kennel's porchlight accent leaves the marker to the text color; a
+        // violet accent keeps it.
         let kennel = derived(THEME_DARK);
         assert_eq!(rgb_of(kennel.marker), rgb_of(kennel.text_primary));
-        assert_eq!(rgb_of(kennel.unseen), rgb_of(kennel.working));
         let violet = light();
         assert_eq!(rgb_of(violet.marker), rgb_of(violet.accent));
-        assert_eq!(rgb_of(violet.unseen), rgb_of(violet.accent));
+    }
+
+    // Finished and unseen has a hue of its own in every theme and accent,
+    // apart from waiting, an error and working, where the dots sit side by
+    // side in the sidebar.
+    #[test]
+    fn done_reads_apart_from_every_other_state() {
+        let accents = [None]
+            .into_iter()
+            .chain(AccentChoice::ALL.iter().map(|&a| Some(a)));
+        let mut close = Vec::new();
+        for p in PALETTES {
+            for accent in accents.clone() {
+                let t = derive(p, accent);
+                if !done_apart(t.done, t.warn, t.danger, t.working) {
+                    close.push(format!("{} {accent:?}", p.id));
+                }
+            }
+        }
+        assert!(close.is_empty(), "{close:?}");
+        // kennel's own dark is its blue.
+        let kennel = derived(THEME_DARK);
+        let blue = palettes::by_id(THEME_DARK).unwrap().term.ansi[4];
+        assert_eq!(rgb_of(kennel.done), rgb_of(hex(blue)));
     }
 
     #[test]

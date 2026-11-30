@@ -344,7 +344,10 @@ impl Workspace {
                 // The turn the brake's esc ends is told by the brake.
                 let follows =
                     before.is_some_and(|b| self.prompt_follows(id, b.0, after)) || self.braking(id);
-                if let Some(news) = self.kennel.set_activity(id, *activity)
+                let ended = (self.kennel.by_id(id).and_then(|t| t.view()))
+                    .and_then(|view| view.read(cx).ended());
+                let focused = self.window_active(cx);
+                if let Some(news) = self.kennel.set_activity_as(id, *activity, focused, ended)
                     && !follows
                 {
                     match news {
@@ -500,9 +503,9 @@ impl Workspace {
     // The same, returning whether a notification went: false when the
     // settings, the snooze or the gap (notify::Shown) held it back. When
     // `refused` is given, it is a toast to show instead if the system then
-    // refuses the notification. The sound setting plays the system's alert
-    // sound for a finish or a wait, held back for the same gap, with
-    // notifications on or off (notify::say).
+    // refuses the notification. The sound setting plays the system's sound
+    // for a finish, or the other for a wait or an error, held back for the
+    // same gap, with notifications on or off (notify::say).
     pub(super) fn send_news(
         &mut self,
         id: u64,
@@ -530,8 +533,10 @@ impl Workspace {
         let Some(replaces) = self.shown.claim(id, news, Instant::now()) else {
             return false;
         };
-        if say.chime && self.chimes.ring(Instant::now()) {
-            crate::platform::alert::chime(self.bus.as_ref());
+        if let Some(chime) = say.chime
+            && self.chimes.ring(Instant::now())
+        {
+            crate::platform::alert::chime(chime, self.bus.as_ref());
         }
         let Some(bus) = self.bus.clone().filter(|_| say.notify) else {
             return false;

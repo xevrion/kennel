@@ -35,7 +35,7 @@ use gpui_kit::*;
 use kennel::keys;
 use kennel::launch::Launch;
 use kennel::signs::{Listen, Reader, Source, Told};
-use kennel::term::{Activity, Colors, Found, Link, ProgramCopy, Screen};
+use kennel::term::{Activity, Colors, Ended, Found, Link, ProgramCopy, Screen};
 use kennel::watch::{self, Watch, Watching};
 
 use crate::open_file::Place;
@@ -709,6 +709,11 @@ impl TerminalView {
     // agents (ui/answer.rs).
     pub fn own_turn(&self) -> Activity {
         self.status.own()
+    }
+
+    // How the program's own turn last ended, as it reported (ui/tabs.rs).
+    pub fn ended(&self) -> Option<Ended> {
+        self.status.ended()
     }
 
     // Whether lines have arrived below the view since you scrolled back.
