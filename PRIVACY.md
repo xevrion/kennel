@@ -370,7 +370,7 @@ belong to Claude and Codex.
   copy goes only to your clipboard. Nothing is stored.
 - **What a program in a tab asks to copy** (OSC 52): kennel puts the text on your clipboard,
   up to 1 MB, and keeps no copy of it; the toast says only its size and the tab. A program
-  can never read your clipboard through kennel. Settings › Tabs › "Let programs copy to the
+  can never read your clipboard through kennel. Settings › Terminal › "Let programs copy to the
   clipboard" turns this off, and then the text is dropped as it arrives.
 - **How much memory and CPU kennel and its tabs use**, as the system reports them for your own
   processes, for the memory on each tab and Settings › About › Footprint. The readings stay in

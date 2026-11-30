@@ -121,7 +121,8 @@ pub enum Section {
     Appearance,
     Terminal,
     Tabs,
-    Background,
+    Notifications,
+    Usage,
     Undo,
     Agents,
     Accounts,
@@ -130,11 +131,12 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [Section; 9] = [
+    const ALL: [Section; 10] = [
         Section::Appearance,
         Section::Terminal,
         Section::Tabs,
-        Section::Background,
+        Section::Notifications,
+        Section::Usage,
         Section::Undo,
         Section::Agents,
         Section::Accounts,
@@ -156,7 +158,8 @@ impl Section {
             Section::Appearance => "Appearance",
             Section::Terminal => "Terminal",
             Section::Tabs => "Tabs",
-            Section::Background => "Background",
+            Section::Notifications => "Notifications",
+            Section::Usage => "Usage",
             Section::Undo => "Undo",
             Section::Agents => "Agents",
             Section::Accounts => "Accounts",
@@ -171,7 +174,8 @@ impl Section {
             Section::Appearance => "icons/palette.svg",
             Section::Terminal => "icons/square-terminal.svg",
             Section::Tabs => "icons/panel-left.svg",
-            Section::Background => "icons/bell.svg",
+            Section::Notifications => "icons/bell.svg",
+            Section::Usage => "icons/chart-pie.svg",
             Section::Undo => assets::HISTORY,
             Section::Agents => "icons/bot.svg",
             Section::Accounts => assets::USER,
@@ -338,6 +342,41 @@ const ENTRIES: &[Entry] = &[
         more: "More takes more memory: 10,000 lines of a 200 column tab are about 48 MB once full",
         keywords: "terminal scrollback history lines buffer memory scroll back",
     },
+    // Only on a Mac (see the filter in blocks).
+    Entry {
+        setting: Setting::OptionAsMeta,
+        section: Section::Terminal,
+        label: "Use option as meta",
+        description: "Like alt elsewhere: option+b sends esc b",
+        more: "Off, option types characters like é. One side leaves the other for typing",
+        keywords: "terminal option alt meta keyboard mac esc accents typing",
+    },
+    // Its more names this system's link click when drawn
+    // (plain_click_description); the keywords find it by either.
+    Entry {
+        setting: Setting::PlainClick,
+        section: Section::Terminal,
+        label: "Open links with a plain click",
+        description: "Links, files at a line and images open on a click",
+        more: "",
+        keywords: "terminal links url browser open click cmd ctrl hyperlink path mouse",
+    },
+    Entry {
+        setting: Setting::Editor,
+        section: Section::Terminal,
+        label: "Editor",
+        description: "Opens a click on src/foo.rs:42 and the tab's folder",
+        more: "{file} {line} {col} are filled in",
+        keywords: "terminal editor ide open files folder path line click code cursor zed sublime jetbrains idea xcode nvim vim visual",
+    },
+    Entry {
+        setting: Setting::ProgramCopy,
+        section: Section::Terminal,
+        label: "Let programs copy to the clipboard",
+        description: "What vim, tmux or codex copy lands on the clipboard, over ssh too. They can't read it",
+        more: "Also over ssh. They can't read it",
+        keywords: "terminal clipboard copy yank osc 52 ssh vim nvim tmux paste",
+    },
     Entry {
         setting: Setting::DarkThemes,
         section: Section::Appearance,
@@ -371,6 +410,22 @@ const ENTRIES: &[Entry] = &[
         keywords: "sidebar hide panel",
     },
     Entry {
+        setting: Setting::TwoLineRows,
+        section: Section::Tabs,
+        label: "Show a second line on tab rows",
+        description: "Folder, branch, memory and note under each name",
+        more: "Off, rows take one line each",
+        keywords: "sidebar row rows line lines two second compact dense path branch folder memory note details",
+    },
+    Entry {
+        setting: Setting::RowChanges,
+        section: Section::Tabs,
+        label: "Show uncommitted changes on rows",
+        description: "What a Claude or Codex tab's folder has left uncommitted, from Git",
+        more: "For Claude and Codex tabs",
+        keywords: "changes uncommitted diff git dirty lines files added removed row sidebar",
+    },
+    Entry {
         setting: Setting::HideAsleep,
         section: Section::Tabs,
         label: "Hide sleeping tabs",
@@ -379,12 +434,30 @@ const ENTRIES: &[Entry] = &[
         keywords: "asleep sidebar exited",
     },
     Entry {
+        setting: Setting::Elsewhere,
+        section: Section::Tabs,
+        label: "Show sessions running elsewhere",
+        description: "Claude and Codex sessions open in another terminal, at the foot of the sidebar",
+        more: "At the foot of the sidebar",
+        keywords: "elsewhere outside other terminal editor live sessions sidebar",
+    },
+    Entry {
         setting: Setting::ConfirmClose,
         section: Section::Tabs,
         label: "Ask before closing a running tab",
         description: "",
         more: "",
         keywords: "confirm close[ {close-tab}]",
+    },
+    Entry {
+        setting: Setting::KeepRunning,
+        section: Section::Tabs,
+        label: "Keep agents running when the window is closed",
+        // Workspace::how_to_quit says it, as it knows whether there is a
+        // tray, and the search reads it there.
+        description: "",
+        more: "",
+        keywords: "close window quit background tray sidebar",
     },
     Entry {
         setting: Setting::SleepIdle,
@@ -403,12 +476,44 @@ const ENTRIES: &[Entry] = &[
         keywords: "asleep memory ram pressure swap low tight freeze",
     },
     Entry {
+        setting: Setting::KeepScreens,
+        section: Section::Tabs,
+        label: "Show where sleeping tabs stopped",
+        description: "Keeps each one's last screen on disk until it wakes or closes",
+        more: "",
+        keywords: "asleep screen card disk privacy",
+    },
+    Entry {
         setting: Setting::Runaway,
         section: Section::Tabs,
         label: "Warn when a tab uses more memory than",
         description: "Its row is marked and you're told once. Nothing is stopped for you",
         more: "Or when it averages 80% of a core for 5 minutes while idle, never under 40%. Nothing is stopped for you",
         keywords: "runaway memory ram cpu leak heavy warn notify notification limit",
+    },
+    Entry {
+        setting: Setting::KeepAwake,
+        section: Section::Tabs,
+        label: "Keep the computer awake while agents work",
+        description: "The screen still locks, and closing the lid still sleeps",
+        more: "The screen still locks, and closing the lid still sleeps",
+        keywords: "suspend power laptop lid battery inhibit",
+    },
+    Entry {
+        setting: Setting::PickUp,
+        section: Section::Tabs,
+        label: "Offer yesterday's sessions when kennel starts",
+        description: "Once a day, the sessions no tab has, back with one key",
+        more: "",
+        keywords: "pick up resume continue left off yesterday sessions library start",
+    },
+    Entry {
+        setting: Setting::Sets,
+        section: Section::Tabs,
+        label: "Project sets",
+        description: "A folder's tabs, saved from its menu, to open again from the new tab dialog",
+        more: "Opened again from the new tab dialog",
+        keywords: "set sets template project layout workspace save open tabs folder",
     },
     Entry {
         setting: Setting::GettingStarted,
@@ -427,109 +532,8 @@ const ENTRIES: &[Entry] = &[
         keywords: "tips hints onboarding learn",
     },
     Entry {
-        setting: Setting::PickUp,
-        section: Section::Tabs,
-        label: "Offer yesterday's sessions when kennel starts",
-        description: "Once a day, the sessions no tab has, back with one key",
-        more: "",
-        keywords: "pick up resume continue left off yesterday sessions library start",
-    },
-    Entry {
-        setting: Setting::Elsewhere,
-        section: Section::Tabs,
-        label: "Show sessions running elsewhere",
-        description: "Claude and Codex sessions open in another terminal, at the foot of the sidebar",
-        more: "At the foot of the sidebar",
-        keywords: "elsewhere outside other terminal editor live sessions sidebar",
-    },
-    Entry {
-        setting: Setting::RowChanges,
-        section: Section::Tabs,
-        label: "Show uncommitted changes on rows",
-        description: "What a Claude or Codex tab's folder has left uncommitted, from Git",
-        more: "For Claude and Codex tabs",
-        keywords: "changes uncommitted diff git dirty lines files added removed row sidebar",
-    },
-    Entry {
-        setting: Setting::TwoLineRows,
-        section: Section::Tabs,
-        label: "Show a second line on tab rows",
-        description: "Folder, branch, memory and note under each name",
-        more: "Off, rows take one line each",
-        keywords: "sidebar row rows line lines two second compact dense path branch folder memory note details",
-    },
-    Entry {
-        setting: Setting::KeepScreens,
-        section: Section::Tabs,
-        label: "Show where sleeping tabs stopped",
-        description: "Keeps each one's last screen on disk until it wakes or closes",
-        more: "",
-        keywords: "asleep screen card disk privacy",
-    },
-    Entry {
-        setting: Setting::Editor,
-        section: Section::Tabs,
-        label: "Editor",
-        description: "Opens a click on src/foo.rs:42 and the tab's folder",
-        more: "{file} {line} {col} are filled in",
-        keywords: "editor ide open files folder path line click code cursor zed sublime jetbrains idea xcode nvim vim visual",
-    },
-    // Its more names this system's link click when drawn
-    // (plain_click_description); the keywords find it by either.
-    Entry {
-        setting: Setting::PlainClick,
-        section: Section::Tabs,
-        label: "Open links with a plain click",
-        description: "Links, files at a line and images open on a click",
-        more: "",
-        keywords: "links url browser open click cmd ctrl hyperlink path mouse",
-    },
-    Entry {
-        setting: Setting::ProgramCopy,
-        section: Section::Tabs,
-        label: "Let programs copy to the clipboard",
-        description: "What vim, tmux or codex copy lands on the clipboard, over ssh too. They can't read it",
-        more: "Also over ssh. They can't read it",
-        keywords: "clipboard copy yank osc 52 ssh vim nvim tmux paste",
-    },
-    Entry {
-        setting: Setting::Sets,
-        section: Section::Tabs,
-        label: "Project sets",
-        description: "A folder's tabs, saved from its menu, to open again from the new tab dialog",
-        more: "Opened again from the new tab dialog",
-        keywords: "set sets template project layout workspace save open tabs folder",
-    },
-    // Only on a Mac (see the filter in blocks).
-    Entry {
-        setting: Setting::OptionAsMeta,
-        section: Section::Tabs,
-        label: "Use option as meta",
-        description: "Like alt elsewhere: option+b sends esc b",
-        more: "Off, option types characters like é. One side leaves the other for typing",
-        keywords: "option alt meta keyboard mac esc accents typing",
-    },
-    Entry {
-        setting: Setting::KeepRunning,
-        section: Section::Background,
-        label: "Keep agents running when the window is closed",
-        // Workspace::how_to_quit says it, as it knows whether there is a
-        // tray, and the search reads it there.
-        description: "",
-        more: "",
-        keywords: "close window quit background tray sidebar",
-    },
-    Entry {
-        setting: Setting::Tray,
-        section: Section::Background,
-        label: crate::notify::TRAY_SETTING,
-        description: "What waits on you, new tab, quit. From the next start",
-        more: "Where the panel has one. From the next start",
-        keywords: "tray panel system tray indicator status icon menu bar quit",
-    },
-    Entry {
         setting: Setting::Notify,
-        section: Section::Background,
+        section: Section::Notifications,
         label: "Notify when a background tab finishes",
         description: "Or when it waits on you. Click to jump to it",
         more: "",
@@ -537,7 +541,7 @@ const ENTRIES: &[Entry] = &[
     },
     Entry {
         setting: Setting::Sound,
-        section: Section::Background,
+        section: Section::Notifications,
         label: "Play a sound when a tab finishes or needs you",
         description: platform::alert::SOUND_IS,
         more: "",
@@ -545,15 +549,23 @@ const ENTRIES: &[Entry] = &[
     },
     Entry {
         setting: Setting::Badge,
-        section: Section::Background,
+        section: Section::Notifications,
         label: platform::alert::COUNT_IS,
         description: platform::alert::COUNT_SHOWS,
         more: "",
         keywords: "badge count dock taskbar icon flash launcher waiting",
     },
     Entry {
+        setting: Setting::Tray,
+        section: Section::Notifications,
+        label: crate::notify::TRAY_SETTING,
+        description: "What waits on you, new tab, quit. From the next start",
+        more: "Where the panel has one. From the next start",
+        keywords: "tray panel system tray indicator status icon menu bar quit",
+    },
+    Entry {
         setting: Setting::Mini,
-        section: Section::Background,
+        section: Section::Notifications,
         label: "Show the mini window",
         description: "A small window of the tabs waiting, working and finished[. {mini-window} shows or hides it]",
         more: "It stays open while you use other apps",
@@ -561,23 +573,15 @@ const ENTRIES: &[Entry] = &[
     },
     Entry {
         setting: Setting::RemindAfter,
-        section: Section::Background,
+        section: Section::Notifications,
         label: "Remind me of a tab still waiting after",
         description: "One more notification, saying what the agent asks",
         more: "A snoozed tab waits for its snooze to end[. {snooze-tab} snoozes]",
         keywords: "reminder remind nudge waiting snooze notification",
     },
     Entry {
-        setting: Setting::KeepAwake,
-        section: Section::Background,
-        label: "Keep the computer awake while agents work",
-        description: "The screen still locks, and closing the lid still sleeps",
-        more: "The screen still locks, and closing the lid still sleeps",
-        keywords: "suspend power laptop lid battery inhibit",
-    },
-    Entry {
         setting: Setting::ClaudeUsage,
-        section: Section::Background,
+        section: Section::Usage,
         label: "Show Claude usage",
         description: "Read from the status line of Claude tabs started from now on[. {show-usage} shows it]",
         more: "Claude tabs started from now on tell kennel through it",
@@ -585,7 +589,7 @@ const ENTRIES: &[Entry] = &[
     },
     Entry {
         setting: Setting::AutoContinue,
-        section: Section::Background,
+        section: Section::Usage,
         label: "Continue tabs when the limit resets",
         description: "kennel types continue once the usage limit resets",
         more: "Off, the tab's header offers it",
@@ -593,15 +597,15 @@ const ENTRIES: &[Entry] = &[
     },
     Entry {
         setting: Setting::AwayBrake,
-        section: Section::Background,
+        section: Section::Usage,
         label: "While you're away, stop any tab past",
-        description: "Its share of the 5-hour window, as kennel estimates it. esc, then sleep; its session is kept",
+        description: "By kennel's estimate of its 5-hour share. esc, then sleep; its session is kept",
         more: "kennel presses esc, then puts it to sleep if it goes on. Its session is kept",
         keywords: "brake limit usage plan window overnight stop runaway tokens share",
     },
     Entry {
         setting: Setting::AwayAfter,
-        section: Section::Background,
+        section: Section::Usage,
         label: "You're away after",
         description: "No key or click for this long",
         more: "In kennel, or on a Mac in any app, or a locked screen where kennel can tell",
@@ -609,7 +613,7 @@ const ENTRIES: &[Entry] = &[
     },
     Entry {
         setting: Setting::Reserve,
-        section: Section::Background,
+        section: Section::Usage,
         label: "Keep the end of the 5-hour window for you",
         description: "Background tabs stop once the account has used the rest, never the one you're in",
         more: "Never the one you're in. esc first, then sleep if it goes on. Its session is kept",
@@ -617,7 +621,7 @@ const ENTRIES: &[Entry] = &[
     },
     Entry {
         setting: Setting::LoopStop,
-        section: Section::Background,
+        section: Section::Usage,
         label: "Stop a tab stuck in a loop",
         description: "When its agent's same call fails 8 turns in a row",
         more: "With nothing else between. kennel presses esc, then puts it to sleep if it goes on. Never the tab you're in. Its session is kept",
@@ -4100,10 +4104,10 @@ mod tests {
         assert_eq!(Section::ALL.last(), Some(&Section::About));
     }
 
-    // The mini window's switch is under Background, found by what people
+    // The mini window's switch is under Notifications, found by what people
     // call such a window, and names its key.
     #[test]
-    fn the_mini_window_switch_is_found_under_background() {
+    fn the_mini_window_switch_is_found_under_notifications() {
         assert!(SWITCHES.contains(&"mini"));
         for word in ["mini", "always on top", "float"] {
             let found: Vec<_> = ENTRIES.iter().filter(|e| e.matches(word)).collect();
@@ -4113,7 +4117,7 @@ mod tests {
             );
         }
         let entry = ENTRIES.iter().find(|e| e.setting == Setting::Mini).unwrap();
-        assert_eq!(entry.section, Section::Background);
+        assert_eq!(entry.section, Section::Notifications);
         let key = crate::keys::first("mini-window").expect("the key has a default");
         assert!(entry.description().contains(&key));
         // On Linux it is an ordinary window until the desktop is told to
@@ -4192,12 +4196,57 @@ mod tests {
                 Setting::Cursor,
                 Setting::CursorBlink,
                 Setting::Scrollback,
+                Setting::OptionAsMeta,
+                Setting::PlainClick,
+                Setting::Editor,
+                Setting::ProgramCopy,
             ]
         );
         assert!(section.iter().all(|e| e.matches("terminal")));
         assert_eq!(lines_label(1_000), "1,000");
         assert_eq!(lines_label(20_000), "20,000");
         assert_eq!(lines_label(500), "500");
+    }
+
+    // What Background held is under Notifications and Usage, each row
+    // found by its own label, as is every row moved into Terminal.
+    #[test]
+    fn moved_rows_are_found_where_they_went() {
+        let under = |section: Section| -> Vec<Setting> {
+            ENTRIES
+                .iter()
+                .filter(|e| e.section == section)
+                .map(|e| e.setting)
+                .collect()
+        };
+        assert_eq!(
+            under(Section::Notifications),
+            [
+                Setting::Notify,
+                Setting::Sound,
+                Setting::Badge,
+                Setting::Tray,
+                Setting::Mini,
+                Setting::RemindAfter
+            ]
+        );
+        assert_eq!(
+            under(Section::Usage),
+            [
+                Setting::ClaudeUsage,
+                Setting::AutoContinue,
+                Setting::AwayBrake,
+                Setting::AwayAfter,
+                Setting::Reserve,
+                Setting::LoopStop
+            ]
+        );
+        for section in [Section::Terminal, Section::Notifications, Section::Usage] {
+            for entry in ENTRIES.iter().filter(|e| e.section == section) {
+                let label = entry.label.to_lowercase();
+                assert!(entry.matches(&label), "{label}");
+            }
+        }
     }
 
     // The scrollback's note says what 10,000 lines of a 200 column tab

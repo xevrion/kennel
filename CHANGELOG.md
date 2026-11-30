@@ -22,7 +22,7 @@ Every change you can see or feel in kennel, newest first. The format follows
   and an AppImage for any Linux distro (`kennel-<version>-linux-x86_64.AppImage`): make it
   executable and run it, nothing to install. They all carry the same build as the release
   files.
-- "Done" and "Needs you" beside the sound switch in Settings › Background play the two
+- "Done" and "Needs you" beside the sound switch in Settings › Notifications play the two
   sounds, so you can hear them before you turn them on.
 
 ### Changed
@@ -123,6 +123,9 @@ Every change you can see or feel in kennel, newest first. The format follows
   line beside undo.
 - On a Mac the settings row for kennel's icon says "Show kennel in the menu bar", where it
   is, instead of the tray.
+- Settings regroup their rows: Terminal holds what the terminal does with keys, links,
+  files and copies (option as meta, plain clicks, the editor, programs' copies), and
+  Background is now two sections, Notifications and Usage, the brakes under Usage.
 
 ### Fixed
 
