@@ -21,7 +21,7 @@ use super::pane::{window_buttons, window_buttons_width};
 use super::style::px;
 use super::style::{
     H_FOLDER_ROW, H_ICON_BUTTON, H_INPUT, H_PANE_HEADER, H_TAB_ROW, H_TAB_ROW_ONE, ICON, ICON_SM,
-    ISLAND_GAP, R_SM, S2, S4, S6, S8, S10, S12, Type, TypeExt, design, hairline,
+    ISLAND_GAP, R_SM, S2, S4, S6, S8, S10, S12, Type, TypeExt, design, hairline, small_width,
 };
 use super::tab_row::{Renaming, status_slot};
 use super::theme::{self, Elevation, Tokens, UI_AVG};
@@ -89,6 +89,9 @@ const LIGHTS_SHRINK: f32 = 0.85;
 struct HeaderFit {
     word: bool,
     count: bool,
+    // The badge saying how many tabs are selected, and its word.
+    picked: bool,
+    picked_word: bool,
 }
 
 // What the header holds, in design pixels, worked out before layout from
@@ -102,6 +105,10 @@ struct HeaderRoom {
     // The count's pill (none without one), and its word with the gap before it.
     count: f32,
     word: f32,
+    // The selection's badge with its word and with its digits alone, and
+    // the gap before it; none while nothing is selected.
+    picked: f32,
+    picked_short: f32,
     // The inbox button, wider while it shows how many are new; none while
     // nothing is.
     inbox: f32,
@@ -130,9 +137,29 @@ fn count_room(digits: usize) -> f32 {
     S2 + 2. * S6 + theme::FIGURE_LABEL * digits as f32
 }
 
-// "awake" or "selected" after the count's digits.
+// "awake" or "waiting" after the count's digits, in Small: Body's average
+// advance scaled to its size.
 fn word_room(word: &str) -> f32 {
-    S4 + UI_AVG * word.len() as f32
+    let (small, body) = (Type::Small.metrics().0, Type::Body.metrics().0);
+    S4 + UI_AVG * small / body * word.len() as f32
+}
+
+// What the selection's badge says: "3 selected", or "3" when the header is
+// short of room.
+pub(super) fn picked_label(count: usize, word: bool) -> String {
+    match word {
+        true => format!("{count} selected"),
+        false => count.to_string(),
+    }
+}
+
+// The selection's badge, 2 px after the count's padding; none while nothing
+// is selected.
+fn picked_room(count: usize, word: bool) -> f32 {
+    if count == 0 {
+        return 0.;
+    }
+    S2 + 2. * S8 + small_width(&picked_label(count, word))
 }
 
 // What the header's count leads with: tabs waiting on you, else tabs at
@@ -183,8 +210,8 @@ fn lead_words(count: usize, lead: Lead, awake: usize, total: usize) -> String {
 }
 
 // Everything the header shows with `fit`, left to right, in design pixels:
-// what sits at its start, the count, the inbox, the new tab and hide
-// buttons and the 6 px before its right edge.
+// what sits at its start, the count, the selection's badge, the inbox, the
+// new tab and hide buttons and the 6 px before its right edge.
 fn header_needs(fit: HeaderFit, room: HeaderRoom) -> f32 {
     let mut needs = room.start;
     if fit.count {
@@ -193,18 +220,36 @@ fn header_needs(fit: HeaderFit, room: HeaderRoom) -> f32 {
             needs += room.word;
         }
     }
+    if fit.picked {
+        needs += if fit.picked_word {
+            room.picked
+        } else {
+            room.picked_short
+        };
+    }
     needs + room.inbox + 2. * HEADER_BUTTON + S6
 }
 
-// When everything doesn't fit, the word goes first, then the count (the
-// usage key still opens what it does), so the buttons that always show stay
-// inside the header.
+// When everything doesn't fit, the selection's word goes first (the rows
+// show what is picked), then the count's word, then the selection's badge,
+// then the count (the usage key still opens what it does), so the buttons
+// that always show stay inside the header and "1 waiting" stays longest.
 fn header_fit(width: f32, room: HeaderRoom) -> HeaderFit {
-    let fit = |word, count| HeaderFit { word, count };
-    [fit(true, true), fit(false, true)]
-        .into_iter()
-        .find(|&f| header_needs(f, room) <= width)
-        .unwrap_or(fit(false, false))
+    let fit = |word, picked_word, picked, count| HeaderFit {
+        word,
+        count,
+        picked,
+        picked_word,
+    };
+    [
+        fit(true, true, true, true),
+        fit(true, false, true, true),
+        fit(false, false, true, true),
+        fit(false, false, false, true),
+    ]
+    .into_iter()
+    .find(|&f| header_needs(f, room) <= width)
+    .unwrap_or(fit(false, false, false, false))
 }
 
 // How long ctrl is held on its own before the rows show their numbers: long
@@ -1081,19 +1126,20 @@ impl Workspace {
         let lights = self.title_inset > Pixels::ZERO;
         let start = &self.caption.start;
         let wordmark_shown = !lights && start.is_empty();
-        // The count the header shows, and its word.
+        // The count the header shows, and its word. Selecting tabs never
+        // takes its place: how many wait on you is the one glance at the
+        // top of the list that says something needs you.
         let (count, lead) = lead(self.kennel.tabs.iter().map(Shape::of), awake);
-        let shown = if !self.selection.is_empty() {
-            Some((self.selection.len(), "selected"))
-        } else {
-            (total > 0).then_some((count, lead.word()))
-        };
+        let shown = (total > 0).then_some((count, lead.word()));
+        let picked = self.selection.len();
         let fit = header_fit(
             self.sidebar.width,
             HeaderRoom {
                 start: start_room(design(self.title_inset * LIGHTS_SHRINK), start.len()),
                 count: shown.map_or(0., |(n, _)| count_room(n.to_string().len())),
                 word: shown.map_or(0., |(_, word)| word_room(word)),
+                picked: picked_room(picked, true),
+                picked_short: picked_room(picked, false),
                 inbox: self.inbox_button_width(),
             },
         );
@@ -1132,11 +1178,7 @@ impl Workspace {
                         .child("kennel"),
                 )
             })
-            // While tabs are selected, how many takes the awake count's place.
-            .when(fit.count && !self.selection.is_empty(), |el| {
-                el.child(self.render_selected_count(fit.word, t, cx))
-            })
-            .when(fit.count && total > 0 && self.selection.is_empty(), |el| {
+            .when(fit.count && total > 0, |el| {
                 // How many tabs cost memory right now; a click shows what
                 // they cost, the usage limits and a way to sleep idle tabs.
                 let words = lead_words(count, lead, awake, total);
@@ -1169,6 +1211,11 @@ impl Workspace {
                                 .when(fit.word, |el| el.child(lead.word())),
                         ),
                 )
+            })
+            // How many tabs are selected, beside the count; a click clears
+            // the selection, as esc does.
+            .when(fit.picked && picked > 0, |el| {
+                el.child(self.render_selected_count(fit.picked_word, t, cx))
             })
             .child(drag_area("sidebar-drag", cx).flex_1().h_full())
             // Only while something is new: an empty inbox has nothing to
@@ -1814,9 +1861,9 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
-        DEFAULT_WIDTH, HEADER_BUTTON, HeaderRoom, LIGHTS_SHRINK, Lead, MAX_WIDTH, MIN_WIDTH, S6,
-        count_room, header_fit, header_needs, lead, lead_words, overlaps, px, start_room,
-        word_room,
+        DEFAULT_WIDTH, HEADER_BUTTON, HeaderFit, HeaderRoom, LIGHTS_SHRINK, Lead, MAX_WIDTH,
+        MIN_WIDTH, S6, count_room, header_fit, header_needs, lead, lead_words, overlaps,
+        picked_label, picked_room, px, start_room, word_room,
     };
 
     #[test]
@@ -1864,11 +1911,13 @@ mod tests {
         80. * LIGHTS_SHRINK * 100. / percent as f32
     }
 
-    fn room(start: f32, count: Option<(usize, &str)>, inbox: f32) -> HeaderRoom {
+    fn room(start: f32, count: Option<(usize, &str)>, picked: usize, inbox: f32) -> HeaderRoom {
         HeaderRoom {
             start,
             count: count.map_or(0., |(n, _)| count_room(n.to_string().len())),
             word: count.map_or(0., |(_, word)| word_room(word)),
+            picked: picked_room(picked, true),
+            picked_short: picked_room(picked, false),
             inbox,
         }
     }
@@ -1885,8 +1934,12 @@ mod tests {
         assert_eq!(start_room(lights(100), 0), 68.);
         assert_eq!(count_room(0), 0.);
         assert!((count_room(2) - 29.8).abs() < 0.01);
+        assert_eq!(picked_room(0, true), 0.);
+        assert_eq!(picked_label(3, true), "3 selected");
+        assert_eq!(picked_label(3, false), "3");
     }
 
+    // Starting is not at work yet: a tab only starting counts as awake.
     #[test]
     fn the_header_count_leads_with_what_wants_you() {
         use super::Shape::*;
@@ -1913,23 +1966,31 @@ mod tests {
             Some((120, "awake")),
             Some((12, "waiting")),
             Some((12, "working")),
-            Some((4, "selected")),
-            Some((40, "selected")),
         ];
         for start in starts {
             for count in counts {
-                for unread in [0, 5, 140] {
-                    let mut width = MIN_WIDTH;
-                    while width <= MAX_WIDTH {
-                        let room = room(start, count, inbox_button_width(unread, width));
-                        let fit = header_fit(width, room);
-                        let needs = header_needs(fit, room);
-                        assert!(needs <= width, "{room:?} at {width} px: {fit:?}");
-                        // The word goes first, then the count.
-                        if fit.word {
-                            assert!(fit.count);
+                for picked in [0, 3, 40] {
+                    // Only tabs are selected, so a count shows with them.
+                    if count.is_none() && picked > 0 {
+                        continue;
+                    }
+                    for unread in [0, 5, 140] {
+                        let mut width = MIN_WIDTH;
+                        while width <= MAX_WIDTH {
+                            let inbox = inbox_button_width(unread, width);
+                            let room = room(start, count, picked, inbox);
+                            let fit = header_fit(width, room);
+                            let needs = header_needs(fit, room);
+                            assert!(needs <= width, "{room:?} at {width} px: {fit:?}");
+                            // The selection's word goes first, then the
+                            // count's, then the badge, then the count.
+                            let order = match picked {
+                                0 => vec![fit.word, fit.count],
+                                _ => vec![fit.picked_word, fit.word, fit.picked, fit.count],
+                            };
+                            assert!(order.is_sorted(), "{room:?} at {width} px: {fit:?}");
+                            width += 1.;
                         }
-                        width += 1.;
                     }
                 }
             }
@@ -1940,16 +2001,36 @@ mod tests {
     #[test]
     fn an_empty_inbox_takes_no_room_in_the_header() {
         assert_eq!(inbox_button_width(0, DEFAULT_WIDTH), 0.);
-        let calm = room(start_room(lights(100), 0), Some((12, "awake")), 0.);
+        let calm = room(start_room(lights(100), 0), Some((12, "awake")), 0, 0.);
         // The lights, "12 awake", two buttons and 6 px fit the narrowest.
         let needs = 68. + count_room(2) + word_room("awake") + 2. * HEADER_BUTTON + S6;
         assert!(header_fit(MIN_WIDTH, calm).word);
         assert!((header_needs(header_fit(MIN_WIDTH, calm), calm) - needs).abs() < 0.01);
     }
 
+    // On a Mac at the default width, "1 waiting" and "3 selected" fit
+    // side by side; narrower, the selection's word goes before "waiting".
+    #[test]
+    fn selecting_keeps_the_waiting_count() {
+        let mac = room(start_room(lights(100), 0), Some((1, "waiting")), 3, 0.);
+        assert_eq!(
+            header_fit(DEFAULT_WIDTH, mac),
+            HeaderFit {
+                word: true,
+                count: true,
+                picked: true,
+                picked_word: true
+            }
+        );
+        let narrow = header_fit(260., mac);
+        assert!(narrow.word && narrow.picked && !narrow.picked_word);
+        let narrowest = header_fit(MIN_WIDTH, mac);
+        assert!(narrowest.count && narrowest.picked && !narrowest.word);
+    }
+
     #[test]
     fn three_window_buttons_at_the_start_give_up_the_word_then_the_count() {
-        let three = room(start_room(0., 3), Some((12, "awake")), 32.);
+        let three = room(start_room(0., 3), Some((12, "awake")), 0, 32.);
         let needs = 114. + count_room(2) + 32. + 2. * HEADER_BUTTON + S6;
         let word = needs + word_room("awake");
         assert!(header_fit(word.ceil(), three).word);

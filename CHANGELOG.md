@@ -56,6 +56,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   key works as before).
 - The keys button left the sidebar's foot; All keys is still on its key (`alt+/`, `cmd+/`
   on a Mac, `f1` on Windows), in the Help menu on a Mac, and every key is in Settings › Keys.
+- Selecting tabs no longer hides how many wait on you: "3 selected" is a small badge beside
+  "1 waiting", and a click on it clears the selection.
 - The inbox has a footer only when there is something in it to say, and "3 new · 2 earlier"
   only when it lists both.
 - The highlighted row in the inbox is lifted like every other list's, so its mark keeps the
