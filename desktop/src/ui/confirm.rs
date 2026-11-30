@@ -4,10 +4,11 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::{folder_name, tilde};
 use kennel::sessions::LIVE;
-use kennel::text::fit;
+use kennel::text::{columns, fit};
 
 use super::controls::{
-    Kind, Size, button_ring, key_button_off, key_button_with, ring_shows, tooltip, tooltip_delay,
+    Kind, Size, button_ring, button_with, key_button_off, key_button_with, ring_shows, tooltip,
+    tooltip_delay, tooltip_keyed,
 };
 use super::forms::{dialog_body, dialog_footer, prose_quiet_keys};
 use super::marks::Shape;
@@ -77,12 +78,39 @@ impl Hold {
     }
 }
 
+#[derive(Clone, Copy)]
 enum Loss {
     Nothing,
     Shell,
     // A custom agent keeps its sessions its own way; alt+g can't list them.
     Agent,
     Unsaved,
+}
+
+impl Loss {
+    // What closing stops and what it leaves. An agent mid-turn (`working`,
+    // at work or waiting on you to allow something) loses the turn it is
+    // on, which reopening doesn't bring back, so that is said first. A shell has no turn: its words already say that what
+    // runs in it stops.
+    fn words(self, working: bool) -> String {
+        let leaves = match self {
+            Loss::Nothing => reopens(),
+            Loss::Shell => return "The shell and anything running in it stop.".into(),
+            Loss::Agent if working => "Its history stays wherever the agent keeps it.".into(),
+            Loss::Agent => "The agent stops. Its history stays wherever it keeps it.".into(),
+            // Mid-turn something was sent, but nothing is in a transcript yet.
+            Loss::Unsaved if working => {
+                "Nothing is saved yet, so there is nothing to reopen.".into()
+            }
+            Loss::Unsaved => {
+                "Nothing was sent in this session yet, so there is nothing to reopen.".into()
+            }
+        };
+        match working {
+            true => format!("{STOPS} {leaves}"),
+            false => leaves,
+        }
+    }
 }
 
 struct Wording {
@@ -203,6 +231,30 @@ impl ConfirmDialog {
         }
     }
 
+    // Whether saying yes is safe enough not to be painted as a loss: forking
+    // only reads the original, and opening a session something else may
+    // still have is what you do every day, with the risk said in words. Red
+    // stays for answers that lose something.
+    fn yes_is_safe(&self) -> bool {
+        matches!(self.kind, Confirm::ForkLive(_) | Confirm::OpenElsewhere(..))
+    }
+
+    // What the yes button's tooltip says beyond its key: what opening
+    // anyway risks, after why kennel can't be sure something else has the
+    // session, for whoever wants the detail the dialog leaves out.
+    fn yes_tip(&self) -> Option<String> {
+        match &self.kind {
+            Confirm::OpenElsewhere(session, holder) => {
+                let risk = "Two programs writing one session can corrupt it.";
+                Some(match super::elsewhere::why_may_hold(holder, session) {
+                    Some(why) => format!("{why} {risk}"),
+                    None => risk.into(),
+                })
+            }
+            _ => None,
+        }
+    }
+
     // What a screen reader calls the question: its title.
     pub fn title(&self, kennel: &Kennel) -> String {
         self.wording(kennel).title
@@ -211,21 +263,15 @@ impl ConfirmDialog {
     fn wording(&self, kennel: &Kennel) -> Wording {
         match &self.kind {
             Confirm::Close(id) => {
-                let name = kennel.by_id(*id).map(|t| t.name()).unwrap_or_default();
-                let body = match self.loses {
-                    Loss::Nothing => reopens(),
-                    Loss::Shell => "The shell and anything running in it stop.".into(),
-                    Loss::Agent => {
-                        "The agent stops. Its history stays wherever it keeps it.".into()
-                    }
-                    Loss::Unsaved => {
-                        "Nothing was sent in this session yet, so there is nothing to reopen."
-                            .into()
-                    }
-                };
+                let tab = kennel.by_id(*id);
+                let name = tab.map(|t| t.name()).unwrap_or_default();
+                // The same tabs closing several counts as busy (busy_and_running).
+                let working =
+                    tab.is_some_and(|t| matches!(Shape::of(t), Shape::Working | Shape::Waiting));
+                let body = self.loses.words(working);
                 Wording {
                     quoted: None,
-                    title: format!("Close “{}”?", fit(&name, 30)),
+                    title: format!("Close “{}”?", fit_title(&name)),
                     body,
                     no: "Keep it",
                     yes: "Close tab",
@@ -266,7 +312,7 @@ impl ConfirmDialog {
             // Saying yes risks nothing: the original is only read.
             Confirm::ForkLive(session) => Wording {
                 quoted: None,
-                title: format!("Fork “{}”?", fit(&doorbell::quoted(&session.title), 30)),
+                title: format!("Fork “{}”?", fit_title(&doorbell::quoted(&session.title))),
                 body: format!(
                     "This session was active in the last {} minutes, probably in another \
                      terminal. The fork starts from what it has written so far, which may \
@@ -278,9 +324,9 @@ impl ConfirmDialog {
             },
             Confirm::OpenElsewhere(session, holder) => Wording {
                 quoted: None,
-                title: format!("Open “{}”?", fit(&doorbell::quoted(&session.title), 30)),
+                title: format!("Open “{}”?", fit_title(&doorbell::quoted(&session.title))),
                 body: format!(
-                    "{} Two programs on one session can corrupt it, so quit it there first.",
+                    "{} Quit it there first.",
                     super::elsewhere::who_may_hold(holder, session, &kennel.home)
                 ),
                 no: "Cancel",
@@ -288,7 +334,7 @@ impl ConfirmDialog {
             },
             Confirm::RemoveWorktree { top, .. } => Wording {
                 quoted: None,
-                title: format!("Remove worktree “{}”?", fit(&folder_name(top), 30)),
+                title: format!("Remove worktree “{}”?", fit_title(&folder_name(top))),
                 body: format!(
                     "Git deletes {} and everything in it, ignored files like .env and \
                      build output too. It refuses if a tracked file is changed or a file \
@@ -310,7 +356,7 @@ impl ConfirmDialog {
             },
             Confirm::DeleteSet(name) => Wording {
                 quoted: None,
-                title: format!("Delete the set “{}”?", fit(name, 30)),
+                title: format!("Delete the set “{}”?", fit_title(name)),
                 body: "The new tab dialog stops offering it. Tabs and folders it opened \
                        stay, and so do their sessions."
                     .into(),
@@ -324,7 +370,7 @@ impl ConfirmDialog {
                 }
                 Wording {
                     quoted: None,
-                    title: format!("Delete the workspace “{}”?", fit(&name, 30)),
+                    title: format!("Delete the workspace “{}”?", fit_title(&name)),
                     body,
                     no: "Keep it",
                     yes: "Delete workspace",
@@ -431,6 +477,40 @@ impl Faces {
             yes_strong: yes_focused,
             ring: keyboard.then_some(yes_focused),
         }
+    }
+}
+
+// A name in a dialog's title, cut where a word ends when it is too long,
+// so the question never stops on half a word; the title may take two
+// lines. A name with no space early enough is cut where it fills the room.
+fn fit_title(name: &str) -> String {
+    const ROOM: usize = 30;
+    let cut = fit(name, ROOM);
+    if cut == name {
+        return cut;
+    }
+    let kept = cut.trim_end_matches('…');
+    match kept.rfind(char::is_whitespace) {
+        Some(at) if columns(&kept[..at]) >= ROOM / 2 => {
+            let words =
+                kept[..at].trim_end_matches(|c: char| c.is_whitespace() || ",;:-–—".contains(c));
+            format!("{words}…")
+        }
+        _ => cut,
+    }
+}
+
+// What closing a tab at work costs, before what stays.
+const STOPS: &str = "Closing stops this turn.";
+
+// How yes is painted: red for an answer that loses something, solid when
+// enter gives it; a safe one is the main button when enter gives it and a
+// plain one beside the main no otherwise.
+fn yes_kind(safe: bool, strong: bool) -> Kind {
+    match (safe, strong) {
+        (false, _) => Kind::Danger,
+        (true, true) => Kind::Primary,
+        (true, false) => Kind::Secondary,
     }
 }
 
@@ -541,19 +621,32 @@ impl Workspace {
             });
             dialog.wake = Some((until, task));
         }
+        let yes_kind = yes_kind(dialog.yes_is_safe(), faces.yes_strong);
+        let yes_tip = dialog.yes_tip();
         let yes = if held {
-            key_button_off("confirm-yes", copy.yes, "y", Kind::Danger, Size::Md, &t)
+            key_button_off("confirm-yes", copy.yes, "y", yes_kind, Size::Md, &t)
                 .tooltip_show_delay(tooltip_delay())
                 .tooltip(tooltip(
                     "Wait a moment: this was asked from outside kennel",
                     None,
                 ))
+        } else if let Some(why) = yes_tip {
+            button_with(
+                "confirm-yes",
+                copy.yes,
+                yes_kind,
+                Size::Md,
+                faces.yes_strong,
+                &t,
+            )
+            .tooltip(tooltip_keyed(why, "y"))
+            .tooltip_show_delay(tooltip_delay())
         } else {
             key_button_with(
                 "confirm-yes",
                 copy.yes,
                 "y",
-                Kind::Danger,
+                yes_kind,
                 Size::Md,
                 faces.yes_strong,
                 &t,
@@ -563,7 +656,7 @@ impl Workspace {
             .tab_stop(false)
             .min_w(px(W_DIALOG_BUTTON))
             .when(faces.ring == Some(true), |el| {
-                el.child(button_ring(Kind::Danger, faces.yes_strong, &t))
+                el.child(button_ring(yes_kind, faces.yes_strong, &t))
             })
             .on_click(cx.listener(|this, _, window, cx| this.choose(true, window, cx)));
         // Every line as written, blank ones too, scrolled when long, with
@@ -882,6 +975,25 @@ mod tests {
     }
 
     #[test]
+    fn closing_a_tab_at_work_says_it_stops_the_turn() {
+        let stops = |loss: Loss| loss.words(true);
+        assert!(stops(Loss::Nothing).starts_with("Closing stops this turn. The session stays"));
+        assert_eq!(
+            stops(Loss::Agent),
+            "Closing stops this turn. Its history stays wherever the agent keeps it."
+        );
+        // Mid-turn something was sent, so it doesn't say nothing was.
+        assert_eq!(
+            stops(Loss::Unsaved),
+            "Closing stops this turn. Nothing is saved yet, so there is nothing to reopen."
+        );
+        // A shell has no turn, and an idle tab has none to stop.
+        assert_eq!(stops(Loss::Shell), Loss::Shell.words(false));
+        assert!(!Loss::Nothing.words(false).contains("turn"));
+        assert!(!Loss::Agent.words(false).contains("turn"));
+    }
+
+    #[test]
     fn a_quoted_task_says_how_much_it_holds() {
         assert_eq!(size_of("x"), "1 line, 1 byte");
         assert_eq!(size_of("fix\nthe typo"), "2 lines, 12 bytes");
@@ -910,6 +1022,38 @@ mod tests {
                 assert_eq!(Faces::of(yes, false).no == Kind::Primary, !yes);
             }
         }
+    }
+
+    #[test]
+    fn only_an_answer_that_loses_something_is_red() {
+        use super::super::controls::Kind;
+        use super::yes_kind;
+        assert_eq!(yes_kind(false, true), Kind::Danger);
+        assert_eq!(yes_kind(false, false), Kind::Danger);
+        // Safe, it is the main button when enter gives it, and plain beside
+        // the main no when enter gives no: never two orange buttons.
+        assert_eq!(yes_kind(true, true), Kind::Primary);
+        assert_eq!(yes_kind(true, false), Kind::Secondary);
+    }
+
+    #[test]
+    fn a_long_name_in_a_title_ends_on_a_whole_word() {
+        use super::fit_title;
+        assert_eq!(
+            fit_title("fix missing sessions after importing them"),
+            "fix missing sessions after…"
+        );
+        assert_eq!(fit_title("rate limiter tests"), "rate limiter tests");
+        // No space early enough: cut where the room runs out.
+        let long = "a".repeat(40);
+        assert_eq!(fit_title(&long), kennel::text::fit(&long, 30));
+        let early = "x averyveryveryverylongwordthatgoeson";
+        assert_eq!(fit_title(early), kennel::text::fit(early, 30));
+        // A comma or dash before the cut goes with it.
+        assert_eq!(
+            fit_title("update every doc and site, thereafter"),
+            "update every doc and site…"
+        );
     }
 
     #[test]

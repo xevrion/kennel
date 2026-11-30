@@ -378,6 +378,12 @@ impl Workspace {
             // into its filter; tile=N presses the key for tab N+1 there;
             // enter is enter in the dialog.
             "more" => self.more_agents(&crate::actions::MoreAgents, window, cx),
+            // more-options opens "More options", with the race switch.
+            "more-options" => {
+                if let Some(Overlay::NewTab(dialog)) = &mut self.overlay {
+                    dialog.toggle_options();
+                }
+            }
             "more-filter" => {
                 if let Some(Overlay::NewTab(dialog)) = &self.overlay
                     && let Some(query) = dialog.more_query()
