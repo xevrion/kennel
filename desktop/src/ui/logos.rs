@@ -1,7 +1,8 @@
 // The logos of the agents kennel knows, beside the tabs that run them. Where
 // each file comes from, and its license, is in assets/logos/THIRD_PARTY.md.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::cell::RefCell;
+use std::sync::{Arc, OnceLock};
 
 use gpui_kit::{Hsla, Image, ImageFormat, RenderImage, SvgRenderer};
 use kennel::agents::{self, Agent};
@@ -218,7 +219,8 @@ type Key = (usize, u32, u32);
 
 // The images made for the theme on screen, and the ones asked for and not
 // made yet. A new theme starts it afresh, so walking the gallery keeps one
-// theme's worth; and it never holds more than MOST.
+// theme's worth; and it never holds more than MOST. Kept on the thread that
+// draws the windows, which asks for them and keeps them.
 struct Cache {
     theme: &'static str,
     made: Vec<(Key, Arc<RenderImage>)>,
@@ -228,15 +230,19 @@ struct Cache {
 
 const MOST: usize = 160;
 
-static CACHE: Mutex<Cache> = Mutex::new(Cache {
-    theme: "",
-    made: Vec::new(),
-    asked: Vec::new(),
-    waiting: Vec::new(),
-});
+thread_local! {
+    static CACHE: RefCell<Cache> = const {
+        RefCell::new(Cache {
+            theme: "",
+            made: Vec::new(),
+            asked: Vec::new(),
+            waiting: Vec::new(),
+        })
+    };
+}
 
-fn cache() -> std::sync::MutexGuard<'static, Cache> {
-    CACHE.lock().unwrap_or_else(|e| e.into_inner())
+fn with_cache<R>(f: impl FnOnce(&mut Cache) -> R) -> R {
+    CACHE.with_borrow_mut(f)
 }
 
 // The logo in its colors, `size` points wide on a screen at `scale`, with
@@ -255,24 +261,25 @@ pub fn image(
 ) -> Option<Arc<RenderImage>> {
     let raster = (size * scale).round().max(1.) as u32;
     let key = (colored.svg.as_ptr() as usize, raster, rgb(tint));
-    let mut cache = cache();
-    if cache.theme != t.id {
-        *cache = Cache {
-            theme: t.id,
-            made: Vec::new(),
-            asked: Vec::new(),
-            waiting: Vec::new(),
-        };
-    }
-    if let Some((_, image)) = cache.made.iter().find(|(k, _)| *k == key) {
-        return Some(image.clone());
-    }
-    if !cache.asked.contains(&key) {
-        cache.asked.push(key);
-        let svg = colored_svg(colored, raster, tint, t);
-        cache.waiting.push((key, svg));
-    }
-    None
+    with_cache(|cache| {
+        if cache.theme != t.id {
+            *cache = Cache {
+                theme: t.id,
+                made: Vec::new(),
+                asked: Vec::new(),
+                waiting: Vec::new(),
+            };
+        }
+        if let Some((_, image)) = cache.made.iter().find(|(k, _)| *k == key) {
+            return Some(image.clone());
+        }
+        if !cache.asked.contains(&key) {
+            cache.asked.push(key);
+            let svg = colored_svg(colored, raster, tint, t);
+            cache.waiting.push((key, svg));
+        }
+        None
+    })
 }
 
 fn colored_svg(colored: &Colored, raster: u32, tint: Hsla, t: &Tokens) -> String {
@@ -297,33 +304,48 @@ pub struct Asked {
 }
 
 pub fn take_asked() -> Option<Asked> {
-    let mut cache = cache();
-    if cache.waiting.is_empty() {
-        return None;
-    }
-    Some(Asked {
-        theme: cache.theme,
-        jobs: std::mem::take(&mut cache.waiting),
+    with_cache(|cache| {
+        if cache.waiting.is_empty() {
+            return None;
+        }
+        Some(Asked {
+            theme: cache.theme,
+            jobs: std::mem::take(&mut cache.waiting),
+        })
     })
 }
 
-// Makes them, for a background thread, and keeps those still for the
-// theme on screen. The window draws again once this is done.
-pub fn make(asked: Asked) {
-    let made: Vec<_> = asked
+// The images made, to be kept by the thread that asked.
+pub struct Made {
+    theme: &'static str,
+    images: Vec<(Key, Arc<RenderImage>)>,
+}
+
+// Makes them, on a background thread.
+pub fn make(asked: Asked) -> Made {
+    let images = asked
         .jobs
         .into_iter()
         .filter_map(|(key, svg)| Some((key, rasterize(svg)?)))
         .collect();
-    let mut cache = cache();
-    if cache.theme != asked.theme {
-        return;
+    Made {
+        theme: asked.theme,
+        images,
     }
-    if cache.made.len() + made.len() > MOST {
-        cache.made.clear();
-        cache.asked.clear();
-    }
-    cache.made.extend(made);
+}
+
+// Keeps those still for the theme on screen; the window draws again then.
+pub fn keep(made: Made) {
+    with_cache(|cache| {
+        if cache.theme != made.theme {
+            return;
+        }
+        if cache.made.len() + made.images.len() > MOST {
+            cache.made.clear();
+            cache.asked.clear();
+        }
+        cache.made.extend(made.images);
+    });
 }
 
 fn rasterize(svg: String) -> Option<Arc<RenderImage>> {
@@ -346,13 +368,6 @@ mod tests {
     use crate::assets::Assets;
     use gpui_kit::AssetSource;
 
-    // The cache is the app's one, so the tests that make images take turns.
-    static TURN: Mutex<()> = Mutex::new(());
-
-    fn turn() -> std::sync::MutexGuard<'static, ()> {
-        TURN.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     // An image made at once, as the window's next frame would have it.
     fn made(colored: &Colored, size: f32, tint: Hsla, t: &Tokens) -> Arc<RenderImage> {
         for _ in 0..3 {
@@ -360,7 +375,7 @@ mod tests {
                 return image;
             }
             if let Some(asked) = take_asked() {
-                make(asked);
+                keep(make(asked));
             }
         }
         panic!("never made");
@@ -466,22 +481,20 @@ mod tests {
     // A theme starts the images afresh, and no theme keeps more than MOST.
     #[test]
     fn the_images_kept_stay_few() {
-        let _turn = turn();
         let claude = CLAUDE.color.as_ref().unwrap();
         for p in PALETTES.iter().take(4) {
             made(claude, 14., hex(0x808080), derived(p.id));
         }
-        assert!(cache().made.len() <= MOST);
+        assert!(with_cache(|c| c.made.len()) <= MOST);
         for n in 0..(MOST as u32 + 20) {
             made(claude, 8. + n as f32 / 4., hex(0x808080), derived("nord"));
         }
-        let cache = cache();
-        assert!(cache.made.len() <= MOST, "{}", cache.made.len());
+        let kept = with_cache(|c| c.made.len());
+        assert!(kept <= MOST, "{kept}");
     }
 
     #[test]
     fn the_tint_takes_the_place_of_current_color() {
-        let _turn = turn();
         let t = derived("kennel");
         let kimi = KIMI.color.as_ref().unwrap();
         let a = made(kimi, 16., hex(0x112233), t);
@@ -540,7 +553,6 @@ mod tests {
     // Each logo in its colors rasterizes, and draws something.
     #[test]
     fn every_colored_logo_draws() {
-        let _turn = turn();
         let t = derived("kennel");
         for logo in all() {
             let Some(colored) = &logo.color else { continue };

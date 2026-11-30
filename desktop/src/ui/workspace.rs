@@ -1225,11 +1225,14 @@ impl Render for Workspace {
         cx.defer_in(window, |_, _, cx| {
             if let Some(asked) = super::logos::take_asked() {
                 cx.spawn(async move |this, cx| {
-                    let made = cx.background_executor().spawn(async move {
-                        super::logos::make(asked);
+                    let making = cx
+                        .background_executor()
+                        .spawn(async move { super::logos::make(asked) });
+                    let made = making.await;
+                    let _ = this.update(cx, |_, cx| {
+                        super::logos::keep(made);
+                        cx.notify();
                     });
-                    made.await;
-                    let _ = this.update(cx, |_, cx| cx.notify());
                 })
                 .detach();
             }
