@@ -546,3 +546,44 @@ fn the_new_tab_dialog_who_wrote_this_and_the_usage_popover_draw_in_their_states(
         assert!(h.inside(), "{steps}");
     }
 }
+
+// The library's ··· menu of copies: None when shut or the library closed,
+// else the line lit in it.
+fn copies(h: &mut Headless) -> Option<Option<usize>> {
+    h.read(|this, _, _| match &this.overlay {
+        Some(Overlay::Library(library)) => library.copies,
+        _ => None,
+    })
+}
+
+fn clipboard(h: &mut Headless) -> Option<String> {
+    h.read(|_, _, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+}
+
+fn selected_id(h: &mut Headless) -> String {
+    h.read(|this, _, _| this.highlighted_session().unwrap().id)
+}
+
+// With the keys on the ··· button, enter and space press it: they open the
+// menu on its first line, and once a line is lit they copy it.
+#[test]
+fn enter_on_the_copies_button_copies_the_lit_line() {
+    for open in ["space", "enter"] {
+        let mut h = Headless::new();
+        h.steps("library");
+        give_sessions(&mut h, 2);
+        // Back from the field, past the selected session's buttons.
+        while h.focused() != "control:Copy" {
+            h.press("shift-tab");
+        }
+        h.press(open);
+        assert_eq!(copies(&mut h), Some(Some(0)), "{open}");
+        h.press("down");
+        assert_eq!(copies(&mut h), Some(Some(1)), "{open}");
+        h.press("enter");
+        assert_eq!(copies(&mut h), None, "{open}");
+        assert!(is_open(&mut h));
+        let id = selected_id(&mut h);
+        assert_eq!(clipboard(&mut h), Some(id), "{open}");
+    }
+}

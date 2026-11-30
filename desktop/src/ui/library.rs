@@ -465,7 +465,7 @@ pub struct Library {
     // The ··· menu at the detail's title, of what can be copied from the
     // selected session: None while it is shut, else the line lit in it,
     // none until the pointer or a key picks one.
-    copies: Option<Option<usize>>,
+    pub(super) copies: Option<Option<usize>>,
     _changes: Subscription,
 }
 
@@ -2540,7 +2540,8 @@ impl Workspace {
     // of what can be copied from the selected session: the agent's last
     // answer, the session's id and its transcript's path, each with its
     // key. A press opens it from the pointer, enter or space with its first
-    // line lit; a press anywhere else shuts it (render_library).
+    // line lit, and enter or space then copies the lit line; a press
+    // anywhere else shuts it (render_library).
     fn library_copies(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
         let Some(Overlay::Library(library)) = &self.overlay else {
             return div();
@@ -2558,9 +2559,20 @@ impl Workspace {
                     cx.stop_propagation();
                 }),
             )
+            // Enter and space come here while the button has the keys, not
+            // to submit_library: they open the menu, then copy the lit line.
             .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
-                if e.is_keyboard() {
-                    this.open_copies(Some(0), cx);
+                if !e.is_keyboard() {
+                    return;
+                }
+                let open = match &this.overlay {
+                    Some(Overlay::Library(library)) => library.copies,
+                    _ => return,
+                };
+                match open {
+                    Some(Some(at)) => this.copy_from_menu(at, cx),
+                    Some(None) => this.shut_copies(cx),
+                    None => this.open_copies(Some(0), cx),
                 }
             }));
         let menu = open.map(|lit| {
