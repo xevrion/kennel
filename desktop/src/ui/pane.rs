@@ -73,6 +73,9 @@ const CHECK: f32 = ICON_SM;
 const PATH_PAD: f32 = S4;
 // The most of an account's name the header's badge shows.
 const ACCOUNT_CHARS: usize = 20;
+// The "·" between the name, the note and the path: about 4 px of glyph
+// and the gap after it.
+const DOT_W: f32 = S4 + S8;
 
 impl Workspace {
     // The more button's menu, under the button where it was drawn, else
@@ -888,9 +891,12 @@ fn tab_heading(
     let crumb_width = folder.as_ref().map_or(px(0.), |f| px(crumb_width(f)));
     let name_width = name_width + account_width + crumb_width;
     // In a narrow pane the note gives way too, after the path.
-    let note_room = room - name_width - px(S8) - says_width - memory_width - px(S8);
+    let note_room = room - name_width - px(S8 + DOT_W) - says_width - memory_width - px(S8);
     let (note, note_width) = note.and_then(|n| n.fit(note_room)).unzip();
-    let note_width = note_width.map_or(px(0.), |w| w + px(S8));
+    let has_note = note.is_some();
+    // The note sits between dots: one after the name, and one before the
+    // path when the path shows.
+    let note_width = note_width.map_or(px(0.), |w| w + px(2. * DOT_W));
     let path_room = room - name_width - px(S8) - note_width - says_width - memory_width;
     let last = tab.spec.cwd.file_name().map(|f| f.to_string_lossy());
     let shown = fit_path(&path, last.as_deref(), path_room);
@@ -1030,8 +1036,11 @@ fn tab_heading(
                     this.open_account_menu(id, at, window, cx);
                 }))
         }))
-        .children(note)
-        .children(copy);
+        // Name · note · path, the note only when there is one.
+        .when_some(note, |el, note| el.child(dot(t)).child(note))
+        .when_some(copy, |el, copy| {
+            el.when(has_note, |el| el.child(dot(t))).child(copy)
+        });
     div()
         .flex()
         .flex_1()
@@ -1135,6 +1144,15 @@ fn fit_path(path: &str, last: Option<&str>, room: Pixels) -> Option<String> {
     }
     last.filter(|last| !last.is_empty() && fits(last))
         .map(str::to_string)
+}
+
+// The muted "·" between the parts of the heading.
+fn dot(t: &Tokens) -> Div {
+    div()
+        .flex_none()
+        .typ(Type::Small)
+        .text_color(t.text_muted)
+        .child("·")
 }
 
 // The trail's folder and slash, in design px.

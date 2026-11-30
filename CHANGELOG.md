@@ -116,6 +116,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The pane header fits a long folder by its parts: the whole path, then only the folder it
   ends in, then nothing, instead of cutting it mid-word down to a lone "…". Its tooltip
   still holds the whole path.
+- A tab's note in the pane header sits between muted "·" separators, so it no longer runs
+  into the name and the path.
 
 ### Fixed
 
