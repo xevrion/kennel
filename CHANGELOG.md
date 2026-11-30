@@ -40,6 +40,10 @@ Every change you can see or feel in kennel, newest first. The format follows
   ago from a claude tab"), an account with no figures yet says why (codex not answering
   too), and with tabs on more than
   one account each tab in the list names its account.
+- The two sounds are kennel's own, the same on Linux, macOS and Windows: three rising
+  marimba notes when a turn finishes, two when a tab needs you. "Done" and "Needs you"
+  beside the switch in Settings › Background play them, so you can hear them first. Where
+  kennel's sound can't play, the system's own plays as before.
 
 ### Fixed
 

@@ -11,10 +11,10 @@ use kennel::paths::tilde;
 use kennel::sets;
 
 use super::controls::{
-    Kind, Named, Size, Slide, button_sized, chip, empty_state, filter_field, focus_ring,
-    focus_ring_at, icon, icon_button, popup_button, popup_line, popup_list, quiet_action, quoted,
-    row, segment, segmented, step_button, switch, tooltip, tooltip_delay, tooltip_keyed,
-    track_well,
+    Kind, Named, Size, Slide, button_group, button_sized, chip, empty_state, filter_field,
+    focus_ring, focus_ring_at, group_part, icon, icon_button, popup_button, popup_line, popup_list,
+    quiet_action, quoted, row, segment, segmented, step_button, switch, tooltip, tooltip_delay,
+    tooltip_keyed, track_well,
 };
 use super::forms::prose_quiet_keys;
 use super::fx::SlideKey;
@@ -569,7 +569,7 @@ const ENTRIES: &[Entry] = &[
         label: "Play a sound when a tab finishes or needs you",
         description: platform::alert::SOUND_IS,
         more: "",
-        keywords: "sound chime beep audio alert waiting finished",
+        keywords: "sound chime beep audio alert waiting finished play hear",
     },
     Entry {
         setting: Setting::Badge,
@@ -2460,7 +2460,14 @@ impl Workspace {
             }
             Setting::Sound => {
                 let on = self.prefs.sound;
-                knob(self, "sound", on)
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(S12))
+                    .child(sound_buttons(t))
+                    .child(knob(self, "sound", on))
+                    .into_any_element()
             }
             Setting::Badge => {
                 let on = self.prefs.badge;
@@ -3604,6 +3611,46 @@ fn name_index(name: &str) -> usize {
 
 // A tab row in small, as the sidebar draws it with the switch as it is:
 // its status dot and name, and the quieter second line under them when on.
+// Lets you hear the two sounds, even with the switch off, so you know them
+// before turning them on. They play whatever the system says about
+// disturbing, as you asked for them.
+fn sound_buttons(t: &Tokens) -> Div {
+    let part = |id: &'static str, label: &'static str, text: &'static str, chime| {
+        group_part(id, label, text, t)
+            .tooltip(tooltip(label, None))
+            .tooltip_show_delay(tooltip_delay())
+            .on_click(move |_, _, _| platform::alert::play(chime))
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S8))
+        .child(
+            div()
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child("Play"),
+        )
+        .child(button_group(
+            [
+                part(
+                    "sound-play-done",
+                    "Play done",
+                    "Done",
+                    platform::Chime::Done,
+                ),
+                part(
+                    "sound-play-needs-you",
+                    "Play needs you",
+                    "Needs you",
+                    platform::Chime::NeedsYou,
+                ),
+            ],
+            t,
+        ))
+}
+
 fn row_preview(two: bool, t: &Tokens) -> AnyElement {
     let bar = |w: f32, color: Hsla| div().w(px(w)).h(px(S4)).rounded(px(R_BAR)).bg(color);
     div()
