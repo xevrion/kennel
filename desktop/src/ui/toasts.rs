@@ -9,9 +9,7 @@ use gpui_kit::*;
 use kennel::snapshots::Restored;
 use kennel::text::io_words;
 
-use super::controls::{
-    Kind, Size, button_sized, icon, icon_button_revealed, tooltip, tooltip_delay,
-};
+use super::controls::{Kind, Size, button_sized, icon, keyable, ring, tooltip, tooltip_delay};
 use super::forms::{PATH_CHARS, prose};
 use super::fx::{Presence, ToastFx};
 use super::settings::Section;
@@ -19,9 +17,9 @@ use super::spring::Spring;
 use super::style::design;
 use super::style::px;
 use super::style::{
-    DIM_TOAST, DROP_TOAST, FLICK_TOAST, H_TOAST, ICON, ICON_SM, INSET_TOAST, PEEK_TOAST,
-    PEEKS_TOAST, PULL_TOAST, R_LG, RISE, RISE_TOAST, S2, S4, S8, S12, SLOP_TOAST, SWIPE_TOAST,
-    Type, TypeExt,
+    DIM_TOAST, DROP_TOAST, FLICK_TOAST, H_BADGE, H_TOAST, ICON, ICON_SM, ICON_XS, INSET_TOAST,
+    PEEK_TOAST, PEEKS_TOAST, PULL_TOAST, R_LG, RISE, RISE_TOAST, S2, S8, S12, SLOP_TOAST,
+    SWIPE_TOAST, Type, TypeExt,
 };
 use super::theme::{Elevation, Tokens};
 use super::workspace::Workspace;
@@ -37,8 +35,9 @@ const SHOW_ERROR_FOR: Duration = Duration::from_secs(12);
 pub(super) const MOST: usize = 3;
 // Hovering a toast shows its close button.
 const TOAST: &str = "toast";
-// The first line's type, which the icon, the action and the close button
-// are centered on.
+// The close button's own group, which lights its cross under the pointer.
+const CLOSE: &str = "toast-close";
+// The first line's type, which the icon and the action are centered on.
 const LEAD: Type = Type::Body;
 // How long an error's "copy" reads "copied" once clicked.
 const COPIED: Duration = Duration::from_millis(1200);
@@ -272,6 +271,10 @@ pub struct Toasts {
     // KENNEL_DEMO's toast-fan: the stack stays fanned out with no pointer.
     #[cfg(debug_assertions)]
     fan_held: bool,
+    // KENNEL_DEMO's toast-hover: the newest toast as under the pointer,
+    // its close badge showing.
+    #[cfg(debug_assertions)]
+    hover_held: bool,
     // The window is in the background, so no toast goes on a timer.
     away: bool,
     // What kennel could not save last time it tried (Workspace::saved).
@@ -763,6 +766,15 @@ impl Workspace {
         cx.notify();
     }
 
+    // KENNEL_DEMO's toast-hover: the stack fanned out with the pointer on
+    // its newest toast.
+    #[cfg(debug_assertions)]
+    pub(super) fn hover_newest_toast(&mut self, cx: &mut Context<Workspace>) {
+        self.toasts.fan_held = true;
+        self.toasts.hover_held = true;
+        cx.notify();
+    }
+
     // KENNEL_DEMO's toast-swipe=PX: the newest toast held `dx` px along
     // its swipe, as a pointer would hold it.
     #[cfg(debug_assertions)]
@@ -957,6 +969,12 @@ impl Workspace {
         let height = self.place_toasts(window, cx);
         let width = self.toasts.width.get();
         let mut whole = Vec::with_capacity(serials.len());
+        #[cfg(debug_assertions)]
+        let pointed = (self.toasts.list.iter().rev())
+            .find(|t| !t.leaving && self.toasts.hover_held)
+            .map(|t| t.serial);
+        #[cfg(not(debug_assertions))]
+        let pointed: Option<u64> = None;
         let toasts: Vec<AnyElement> = self
             .toasts
             .list
@@ -971,24 +989,44 @@ impl Workspace {
                     swipe: fx.swipe.value,
                 });
                 whole.push(look.height.is_none());
-                render_toast(toast, look, width, t, cx)
+                render_toast(toast, look, width, pointed == Some(toast.serial), t, cx)
             })
             .collect();
         let heights = self.toasts.heights.clone();
         let widths = self.toasts.width.clone();
         let me = cx.entity_id();
         let watch = self.toasts.swipe.is_some().then(|| swipe_watch(cx));
+        // The close badge reaches past the stack's top and left edges, so
+        // the pointer is over the stack there too: on its way to the badge
+        // it never folds the stack away under it.
+        let reach = px(-badge_overhang());
+        let rim = div()
+            .id("toasts-rim")
+            .absolute()
+            .top(reach)
+            .left(reach)
+            .right_0()
+            .bottom_0()
+            .when(standing, |el| {
+                el.occlude()
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        this.hover_stack(*hovered, cx);
+                    }))
+            });
         Some(
             div()
                 .relative()
                 .w_full()
                 .h(px(height))
+                .child(rim)
                 .children(toasts)
                 .children(watch)
                 .on_children_prepainted(move |bounds, window, _| {
+                    // The rim comes first, then the toasts.
+                    let bounds = bounds.get(1..).unwrap_or_default();
                     let mut known = heights.borrow_mut();
                     let mut changed = false;
-                    for ((serial, whole), bounds) in serials.iter().zip(&whole).zip(&bounds) {
+                    for ((serial, whole), bounds) in serials.iter().zip(&whole).zip(bounds) {
                         if !whole {
                             continue;
                         }
@@ -1005,15 +1043,10 @@ impl Workspace {
                         window.on_next_frame(move |_, cx| cx.notify(me));
                     }
                 })
-                .id("toasts")
-                // The stack as a whole is under the pointer, gaps and all,
-                // so moving from one toast to the next keeps it fanned out.
-                .when(standing, |el| {
-                    el.occlude()
-                        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                            this.hover_stack(*hovered, cx);
-                        }))
-                }),
+                // The stack as a whole is under the pointer, gaps and all
+                // (the rim), so moving from one toast to the next keeps it
+                // fanned out.
+                .id("toasts"),
         )
     }
 
@@ -1147,16 +1180,17 @@ fn swipe_watch(cx: &mut Context<Workspace>) -> AnyElement {
 // Where a toast's words start, past its mark.
 const TEXT_INDENT: f32 = ICON + S8;
 
-// A toast's insides. The first line holds the mark, the lead, the action
-// and the close button; what follows runs under it, from the lead's edge to
-// the toast's, so a toast with an action wraps its words as widely as one
-// without (beside the button and the cross, a cut-off turn's toast was a
-// column of a word or two a line).
+// A toast's insides. The first line holds the mark, the lead and the
+// action, which ends at the padding; what follows runs under it, from the
+// lead's edge to the toast's, so a toast with an action wraps its words as
+// widely as one without (beside the button, a cut-off turn's toast was a
+// column of a word or two a line). The close button is no part of it: it
+// sits on the toast's corner (close_badge), so nothing here moves when it
+// shows.
 fn toast_face(
     mark: AnyElement,
     lead: AnyElement,
     action: Option<AnyElement>,
-    close: AnyElement,
     rest: Option<AnyElement>,
 ) -> Div {
     let first_line = div()
@@ -1165,8 +1199,7 @@ fn toast_face(
         .gap(px(S8))
         .child(div().flex_none().child(mark))
         .child(div().flex_1().min_w_0().child(lead))
-        .children(action)
-        .child(close);
+        .children(action);
     div()
         .flex()
         .flex_col()
@@ -1177,11 +1210,69 @@ fn toast_face(
         .children(rest.map(|rest| div().pl(px(TEXT_INDENT)).child(rest)))
 }
 
+// How far the close badge reaches past the toast's top and left edges: its
+// center sits on the rounded corner's curve, where the eye puts the corner.
+fn badge_overhang() -> f32 {
+    H_BADGE / 2. - R_LG * (1. - std::f32::consts::FRAC_1_SQRT_2)
+}
+
+// The close button, a round badge on the toast's top left corner, outside
+// the flow, as the system's notifications have it. It shows while the
+// pointer is on the toast or on the badge itself (part of it is outside
+// the toast), and with the keys on it, when it also wears the ring.
+fn close_badge(
+    serial: u64,
+    leaving: bool,
+    t: &Tokens,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
+    let shadow = ring(None, t);
+    let (edge, lit) = (t.border_strong, t.text_primary);
+    let out = px(-badge_overhang());
+    keyable(
+        div().id(("toast-close", serial)),
+        Role::Button,
+        "Dismiss",
+        move |s| s.opacity(1.).shadow(shadow),
+    )
+    .absolute()
+    .top(out)
+    .left(out)
+    .size(px(H_BADGE))
+    .flex()
+    .items_center()
+    .justify_center()
+    .rounded_full()
+    .border_1()
+    .border_color(t.border)
+    .bg(t.overlay)
+    .opacity(0.)
+    .group_hover(TOAST, |s| s.opacity(1.))
+    .hover(move |s| s.opacity(1.).border_color(edge))
+    .group(CLOSE)
+    .child(
+        icon("icons/close.svg", ICON_XS, t.text_secondary)
+            .group_hover(CLOSE, move |s| s.text_color(lit)),
+    )
+    // A press here is no press on the toast, which would start a swipe.
+    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    .when(!leaving, |el| {
+        el.on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            if !this.swipe_ate_click(serial, e.is_keyboard()) {
+                this.dismiss_toast(serial, cx);
+            }
+        }))
+    })
+}
+
 // `width` is the stack's, how far a swipe has to go to have it gone.
+// `pointed`: KENNEL_DEMO holds the pointer on it, so its close badge shows.
 fn render_toast(
     toast: &Toast,
     look: Look,
     width: f32,
+    pointed: bool,
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
@@ -1209,12 +1300,16 @@ fn render_toast(
     // The action is a quiet button, as a native notification's is, with a
     // fill under the pointer instead of an underline. It is centered on the
     // first line and hangs over the padding, so it doesn't make the toast
-    // taller.
+    // taller, and into the right padding as far, so its fill under the
+    // pointer is as far from the toast's top as from its side.
     let line = LEAD.metrics().1;
     let step = Size::Sm.ladder();
     let hang = px(-(step.height - line) / 2.);
-    let action_look =
-        |label: &'static str| button_sized("toast-act", label, Kind::Ghost, Size::Sm, t).my(hang);
+    let action_look = |label: &'static str| {
+        button_sized("toast-act", label, Kind::Ghost, Size::Sm, t)
+            .my(hang)
+            .mr(hang)
+    };
     let action = if let Some(act) = &toast.act {
         Some(action_look(act.label()).when(!toast.leaving, |el| {
             el.on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
@@ -1237,6 +1332,7 @@ fn render_toast(
                 .gap(px(step.gap))
                 .h(px(step.height))
                 .my(hang)
+                .mr(hang)
                 .px(px(step.pad))
                 .typ(step.text)
                 .text_color(t.text_secondary)
@@ -1255,30 +1351,6 @@ fn render_toast(
     } else {
         None
     };
-    // The close button keeps its place in the top right corner, centered on
-    // the first line, so nothing moves when it shows: under the pointer, or
-    // with the keys on it, when it also wears the ring. Its hit area hangs
-    // into the padding, which puts its cross as far in from the corner as
-    // the text is from the edge.
-    let close_hit = Size::Xs.ladder().height + 2. * S2;
-    let close = icon_button_revealed(
-        ("toast-close", serial),
-        "icons/close.svg",
-        "Dismiss",
-        Size::Xs,
-        TOAST,
-        t,
-    )
-    .my(px(-(close_hit - line) / 2.))
-    .mr(px(-S4))
-    .when(!toast.leaving, |el| {
-        el.on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-            cx.stop_propagation();
-            if !this.swipe_ate_click(serial, e.is_keyboard()) {
-                this.dismiss_toast(serial, cx);
-            }
-        }))
-    });
     // A toast with more to say leads with a medium first line, as a
     // notification's title over its body; one line alone stays regular.
     let lead_type = if rest.is_some() {
@@ -1308,10 +1380,12 @@ fn render_toast(
         mark,
         lead.into_any_element(),
         action.map(IntoElement::into_any_element),
-        close.into_any_element(),
         rest,
     )
     .opacity(says);
+    let close = close_badge(serial, toast.leaving, t, cx)
+        .when(pointed, |el| el.opacity(1.))
+        .when(says < 1., |el| el.invisible());
     div()
         .id(("toast", serial))
         .group(TOAST)
@@ -1326,6 +1400,7 @@ fn render_toast(
         .shadow(t.shadow(Elevation::Popover))
         .when_some(look.height, |el, height| el.h(px(height)).overflow_hidden())
         .child(row)
+        .child(close)
         .when(shortened, |el| {
             el.tooltip(tooltip(toast.text.clone(), None))
                 .tooltip_show_delay(tooltip_delay())
@@ -1404,11 +1479,12 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
 mod tests {
     use std::time::{Duration, Instant};
 
-    // A window holding one toast's insides, 320 px wide, with a button and
-    // a close button on its first line, that notes how wide the words under
-    // that line were laid out.
+    // A window holding one toast's insides, 320 px wide, with a button on
+    // its first line, that notes how wide the words under that line were
+    // laid out and where the button ends.
     struct Face {
         under: std::rc::Rc<std::cell::Cell<f32>>,
+        action_ends: std::rc::Rc<std::cell::Cell<f32>>,
     }
 
     impl gpui_kit::Render for Face {
@@ -1418,42 +1494,68 @@ mod tests {
             _: &mut gpui_kit::Context<Self>,
         ) -> impl gpui_kit::IntoElement {
             use gpui_kit::{IntoElement, ParentElement, Styled, canvas, div, px};
-            let under = self.under.clone();
             let block = |w: f32| div().w(px(w)).h(px(20.)).into_any_element();
+            let noting = |cell: std::rc::Rc<std::cell::Cell<f32>>, right: bool| {
+                canvas(
+                    move |bounds, _, _| {
+                        cell.set(f32::from(if right {
+                            bounds.right()
+                        } else {
+                            bounds.size.width
+                        }))
+                    },
+                    |_, _, _, _| {},
+                )
+                .size_full()
+            };
             let rest = div()
                 .w_full()
                 .h(px(10.))
-                .child(
-                    canvas(
-                        move |bounds, _, _| under.set(f32::from(bounds.size.width)),
-                        |_, _, _, _| {},
-                    )
-                    .size_full(),
-                )
+                .child(noting(self.under.clone(), false))
+                .into_any_element();
+            let action = div()
+                .w(px(100.))
+                .h(px(20.))
+                .child(noting(self.action_ends.clone(), true))
                 .into_any_element();
             let face = super::toast_face(
                 block(16.),
                 div().child("1 tab cut off").into_any_element(),
-                Some(block(100.)),
-                block(20.),
+                Some(action),
                 Some(rest),
             );
             div().w(px(320.)).child(face)
         }
     }
 
-    // What a toast says past its first sentence runs under the action and
-    // the close button, as wide as on a toast with neither, instead of a
-    // narrow column beside them.
+    // What a toast says past its first sentence runs under the action, as
+    // wide as on a toast without one, instead of a narrow column beside
+    // it, and the action ends at the padding: the close button takes no
+    // room on the line.
     #[test]
-    fn the_words_under_the_lead_take_the_toasts_width() {
+    fn the_words_under_the_lead_take_the_toasts_width_and_the_action_ends_at_the_padding() {
         let under = std::rc::Rc::new(std::cell::Cell::new(0.));
+        let action_ends = std::rc::Rc::new(std::cell::Cell::new(0.));
         let mut app = gpui_kit::TestApp::new();
         let mut window = app.open_window(|_, _| Face {
             under: under.clone(),
+            action_ends: action_ends.clone(),
         });
         window.draw();
         assert_eq!(under.get(), 320. - 2. * S12 - super::TEXT_INDENT);
+        assert_eq!(action_ends.get(), 320. - S12);
+    }
+
+    // The close badge sits on the toast's rounded corner, mostly inside
+    // it, and reaches no further out than the stack's inset from the
+    // window's edge, so the window never cuts it off.
+    #[test]
+    fn the_close_badge_sits_on_the_corner_inside_the_window() {
+        use crate::ui::style::{H_BADGE, R_LG};
+        let out = super::badge_overhang();
+        assert!(out > 0. && out < H_BADGE / 2., "{out}");
+        assert!(out + R_LG > H_BADGE / 2.);
+        assert!(out < S8, "{out} reaches past the stack's inset");
     }
 
     use super::{
@@ -1463,23 +1565,20 @@ mod tests {
     use crate::ui::controls::Size;
     use crate::ui::headless::Headless;
     use crate::ui::style::{
-        DIM_TOAST, FLICK_TOAST, H_TOAST, PEEK_TOAST, PEEKS_TOAST, PULL_TOAST, S2, S8, S12,
-        SLOP_TOAST, SWIPE_TOAST,
+        DIM_TOAST, FLICK_TOAST, H_TOAST, PEEK_TOAST, PEEKS_TOAST, PULL_TOAST, S8, S12, SLOP_TOAST,
+        SWIPE_TOAST,
     };
 
-    // A one-line toast is its line and the padding, and the controls
-    // centered on that line hang into the padding without reaching the
+    // A one-line toast is its line and the padding, and the action
+    // centered on that line hangs into the padding without reaching the
     // card's edge, so a toast with a button is no taller than one without.
     #[test]
     fn a_one_line_toast_is_as_tall_as_its_line_and_padding() {
         let line = LEAD.metrics().1;
         assert_eq!(H_TOAST, 2. * S12 + line);
-        let action = Size::Sm.ladder().height;
-        let close = Size::Xs.ladder().height + 2. * S2;
-        for tall in [action, close] {
-            let hang = (tall - line) / 2.;
-            assert!(hang > 0. && hang < S12, "{tall} hangs {hang}");
-        }
+        let tall = Size::Sm.ladder().height;
+        let hang = (tall - line) / 2.;
+        assert!(hang > 0. && hang < S12, "{tall} hangs {hang}");
     }
 
     // An error's buttons are reached with the keys, the copy first and

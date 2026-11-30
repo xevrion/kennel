@@ -51,6 +51,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   ago from a claude tab"), an account with no figures yet says why (codex not answering
   too), and with tabs on more than
   one account each tab in the list names its account.
+- A toast's button ends at its edge, and its close button is a round badge on its top left
+  corner that shows under the pointer, so nothing on the toast moves or leaves a gap for it.
 
 ### Fixed
 

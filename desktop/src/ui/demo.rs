@@ -1235,6 +1235,9 @@ impl Workspace {
                 self.toast("Copied ~/code/kennel/src/edits.rs".into(), false, cx);
             }
             "toast-fan" => self.fan_toasts(cx),
+            // toast-hover: the pointer on the newest toast, its close
+            // badge showing.
+            "toast-hover" => self.hover_newest_toast(cx),
             "toast-swipe" => self.swipe_newest_toast(arg.parse().unwrap_or(-48.), cx),
             // As if the window went to the background: toasts stay.
             "away" => self.hold_toasts(true, cx),
