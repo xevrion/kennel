@@ -206,11 +206,11 @@ impl Workspace {
         });
     }
 
-    // The time at the end of a row's second line: how long the agent has
-    // waited on you, as an amber pill (with the ring, the only amber on the
-    // row), or how long it has worked, as plain text in the path's size.
-    // The tooltip says since when. Comes with the px it takes, gap and all,
-    // so the path can give way to it.
+    // The time at the end of a row's first line: how long the agent has
+    // waited on you, as an amber pill that says so (with the ring, the only
+    // amber on the row), or how long it has worked, as plain text. The
+    // tooltip says since when. Comes with the px it takes, gap and all, so
+    // the name can give way to it.
     pub(super) fn row_timer(
         &self,
         tab: &Tab,
@@ -234,9 +234,9 @@ impl Workspace {
             tooltip(format!("{doing} since {since}"), None)(window, cx)
         };
         let (face, width) = if waiting {
-            // As tall as the path's line, so the row's height and baselines
-            // stay.
-            let (_, line, _) = Type::Mono.metrics();
+            // A step shorter than the name's line, so it sits inside it
+            // and the row's height and baselines stay.
+            let (_, line, _) = Type::Small.metrics();
             let pill = badge(label, Tone::Warn, t)
                 .text_color(t.warn_pill_text)
                 .h(px(line))

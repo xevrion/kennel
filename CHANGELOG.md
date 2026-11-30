@@ -11,8 +11,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 - Every tab shows the logo of what it runs, before its name: Claude's orange starburst,
   Codex's cloud, Gemini's spark and the logos of 26 more agents kennel knows, in their own
   colors, or in the theme's text color for the ones that are black or white. A shell shows a
-  terminal. They sit before the name in the sidebar (while it holds more than one program),
-  the pane header and the quick switcher, and beside sessions in the picker, the library and
+  terminal. They sit before the name in the sidebar (on the tabs that run something other
+  than most of its tabs, so one shell among claude tabs stands out), the pane header and the quick switcher, and beside sessions in the picker, the library and
   the new tab dialog.
 
 - More ways to install kennel, each tried in CI against the published release:
@@ -153,6 +153,23 @@ Every change you can see or feel in kennel, newest first. The format follows
   Background is now two sections, Notifications and Usage, the brakes under Usage.
 - Settings › Agents lists your agents and one "Add agent…" button, whose list holds the
   presets you haven't added, each with its logo, and your own command, in place of a wall of 30 preset chips.
+- A tab waiting on you keeps its amber ring and "Waiting 3m" pill, but its row is no longer
+  washed in amber, which read as a second selection. With two lines per row the pill sits at
+  the end of the name's line, where pointing at the row swaps in its buttons.
+- A tab stopped by the usage limit says "Limit" at the end of its row in amber, and "Resumes
+  8:42pm" in the accent once kennel will continue it (in the text color where the accent is
+  kennel's orange, which means a tab waits on you), in the same type as the row's timer
+  instead of grey monospace. "Queued", "Braked", the 5-hour share and a dev server's port match.
+- A tab on screen in a split no longer repeats the layout's little map on its sidebar row: its
+  quieter fill says it is on screen, and the map in its pane header says where.
+- Dragging tabs in the sidebar no longer lights up in kennel's orange, which means a tab
+  waits on you: the line where they will land takes the color that marks where you are (the
+  text color where the accent is that orange), the counts on the dragged card and on the
+  folder they go into sit on quiet badges, and that folder is tinted as picked tabs are.
+- A tab row's second line reads at a glance: a note, else the branch when it isn't main or
+  master, else the folder the tab works in, in the interface's font instead of a shortened
+  monospace path like `~/c/w/packages/charts`. It says nothing when the folder only repeats
+  the name of the sidebar folder the tab sits in, and its tooltip has the whole path.
 
 ### Fixed
 

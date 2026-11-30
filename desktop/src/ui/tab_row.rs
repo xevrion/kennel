@@ -10,7 +10,8 @@ use gpui_kit::*;
 use kennel::folders::AccountLabel;
 use kennel::git::Head;
 use kennel::paths::tilde;
-use kennel::text::{columns, fit, short_path};
+use kennel::provider::Provider;
+use kennel::text::{columns, fit, last_folder};
 
 use super::controls::{
     TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, bare_input, field_shadow, icon, icon_button,
@@ -29,7 +30,7 @@ use super::style::{
     H_BADGE, ICON, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, Type, TypeExt, small_width,
     stroke, text_width,
 };
-use super::theme::{self, Elevation, MONO_AVG, Tokens, UI_AVG};
+use super::theme::{self, Elevation, Tokens, UI_AVG};
 use super::watch::{WATCH_MARK, watch_mark};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
@@ -41,13 +42,12 @@ use crate::{platform, procs};
 // status slot and its gap, under the name.
 pub(super) const PAD_RIGHT: f32 = 10.;
 pub(super) const LINE_2: f32 = STATUS_SLOT + S8;
-// The program mark before the name, and its gap, while the list mixes
-// programs: the second line, and a note being written there, move in past
-// it too.
+// The program mark before the name, and its gap, on a row that shows it:
+// the second line, and a note being written there, move in past it too.
 pub(super) const LEAD_MARK: f32 = ICON + S8;
 
-pub(super) fn lead(tabs: &[Tab]) -> f32 {
-    if mixes_programs(tabs) { LEAD_MARK } else { 0. }
+pub(super) fn lead(tab: &Tab, tabs: &[Tab]) -> f32 {
+    if stands_out(tab, tabs) { LEAD_MARK } else { 0. }
 }
 // The box a row's status glyph, a folder's chevron and the sleeping tabs'
 // ring sit centered in, so every first mark lines up down the list.
@@ -59,9 +59,56 @@ pub(super) fn mixes_programs(tabs: &[Tab]) -> bool {
     let Some(first) = tabs.first() else {
         return false;
     };
-    let same =
-        |tab: &Tab| tab.spec.provider == first.spec.provider && tab.spec.agent == first.spec.agent;
-    !tabs.iter().all(same)
+    !tabs.iter().all(|tab| program_of(tab) == program_of(first))
+}
+
+// What a tab runs, as its mark tells it: the program, and the agent of
+// its own when it runs one.
+fn program_of(tab: &Tab) -> (Provider, Option<&str>) {
+    (tab.spec.provider, tab.spec.agent.as_deref())
+}
+
+// The program most of the tabs run, the one first in the list on a tie.
+// Only the rows that run something else show their mark: one shell among
+// thirty claude tabs reads at once when the claude rows stay quiet.
+pub(super) fn usual_program(tabs: &[Tab]) -> Option<(Provider, Option<&str>)> {
+    let mut counts: Vec<((Provider, Option<&str>), usize)> = Vec::new();
+    for tab in tabs {
+        let program = program_of(tab);
+        match counts.iter_mut().find(|(p, _)| *p == program) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((program, 1)),
+        }
+    }
+    let most = counts.iter().map(|(_, n)| *n).max()?;
+    counts.into_iter().find(|(_, n)| *n == most).map(|(p, _)| p)
+}
+
+// Whether a tab's row shows its program's mark.
+pub(super) fn stands_out(tab: &Tab, tabs: &[Tab]) -> bool {
+    mixes_programs(tabs) && usual_program(tabs) != Some(program_of(tab))
+}
+
+// The color of a word at a row's end: quiet, waiting on you (a limit
+// stop), or lit for what kennel will do by itself (a resume it is armed
+// for). Lit is the marker's color, so where the accent is the waiting
+// orange it is the text's, and never reads as your move.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Ink {
+    Muted,
+    Warn,
+    Lit,
+}
+
+impl Ink {
+    fn color(self, muted: Hsla, t: &Tokens) -> Hsla {
+        match self {
+            Ink::Muted => muted,
+            Ink::Warn => t.warn_text,
+            Ink::Lit if t.marker == t.accent => t.accent_text,
+            Ink::Lit => t.marker,
+        }
+    }
 }
 
 // A mark centered in the status slot.
@@ -88,13 +135,9 @@ const ACTIONS_W: f32 = 2. * 28. + ACTIONS_RIGHT - PAD_RIGHT;
 const RENAME_H: f32 = 24.;
 const RENAME_X: f32 = 5.;
 
-// Between a row's branch and its path. With the branch icon (12 px and a
-// 4 px gap) it comes to about three mono characters, which split_line
-// counts it as.
-const BRANCH_GAP: f32 = 6.;
-const BRANCH_EXTRA: usize = 3;
-// Less path than this says nothing, so the branch gets the whole line.
-const MIN_PATH: usize = 10;
+// Less of the second line than this says nothing: the account and the
+// uncommitted count give way rather than leave it.
+const MIN_LINE: f32 = 64.;
 // The most of an account's name a row shows; the tooltip has all of it.
 const ACCOUNT_CHARS: usize = 12;
 
@@ -106,17 +149,27 @@ pub(super) fn account_tip(tab: &Tab, label: &AccountLabel, home: &Path) -> Strin
     format!("{agent} runs on the {} account, in {dir}", label.name)
 }
 
-// How a row's second line splits its room, in characters, between the
-// branch and the path: the branch comes first and the path gives way to it,
-// down to nothing on a narrow sidebar.
-fn split_line(room: usize, branch: usize) -> (usize, usize) {
-    if branch == 0 {
-        return (0, room);
+// What a two-line row's second line says about where the tab works: its
+// branch when that says something, else the folder its path ends in, and
+// nothing when that folder only repeats the name of the sidebar folder the
+// tab sits in.
+#[derive(Debug, PartialEq, Eq)]
+enum Where {
+    Branch(String),
+    Folder(String),
+}
+
+fn where_it_works(
+    branch: Option<&str>,
+    folder: String,
+    sidebar_folder: Option<&str>,
+) -> Option<Where> {
+    if let Some(branch) = branch {
+        return Some(Where::Branch(branch.to_string()));
     }
-    match room.checked_sub(branch + BRANCH_EXTRA) {
-        Some(left) if left >= MIN_PATH => (branch, left),
-        _ => (room.saturating_sub(BRANCH_EXTRA - 1).max(4), 0),
-    }
+    let repeats =
+        sidebar_folder.is_some_and(|name| name.trim().to_lowercase() == folder.to_lowercase());
+    (!repeats).then_some(Where::Folder(folder))
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -346,7 +399,10 @@ impl Workspace {
             // Several tabs move: how many sits on the card's corner.
             .when(tabs.len() > 1 && !into, |el| {
                 el.child(
-                    badge(tabs.len().to_string(), Tone::Accent, &t)
+                    // Opaque, as it sits half over the card's edge.
+                    badge(tabs.len().to_string(), Tone::Neutral, &t)
+                        .bg(t.overlay.blend(t.fill_rest))
+                        .text_color(t.text_primary)
                         .absolute()
                         .top(px(-S6))
                         .right(px(-S6)),
@@ -370,7 +426,7 @@ impl Workspace {
                     .top(px(line_y))
                     .h(px(LINE))
                     .rounded(px(1.))
-                    .bg(t.accent)
+                    .bg(t.marker)
                     .into_any_element(),
             );
         }
@@ -384,8 +440,8 @@ impl Workspace {
         let tab = &self.kennel.tabs[index];
         let id = tab.id;
         let active = index == self.kennel.active;
-        // Its pane while the workspace on screen is split, for the map of
-        // the layout at the row's end.
+        // Its pane while the workspace on screen is split: the row is on
+        // screen, which its fill says. The pane header's map says where.
         let place = (self.kennel.places() > 1)
             .then(|| self.kennel.place_of(index))
             .flatten();
@@ -396,23 +452,18 @@ impl Workspace {
         let two_lines = self.prefs.two_line_rows;
         // The active row is lifted out of the list as controls::lift does,
         // and opaque: it is drawn over the rows it passes while it glides to
-        // a new place. A tab waiting on you gets a warm wash, unless it is
-        // the one you are on, kept quiet so it never reads as a second
-        // selection.
-        let wash = t.warn_wash;
+        // a new place. A tab waiting on you says so with its ring and its
+        // pill alone: a wash over the whole row read as a second selection.
         // A picked row is tinted and edged in the accent; the open one keeps
         // its own lifted fill under the edge. The lifted copy is drawn as
         // the row it was.
         let picked = !lifted && self.selection.contains(id);
         // The pointer lights nothing on the sidebar's plane, as on a
-        // native sidebar: the row's actions come in, and a second line
-        // brightens.
+        // native sidebar: only the row's actions come in.
         let fill = if active {
             t.bg_chrome.blend(t.selected)
         } else if picked {
             t.bg_chrome.blend(t.picked)
-        } else if shape == Shape::Waiting {
-            t.bg_chrome.blend(wash)
         } else if place.is_some() {
             // On screen in another pane: the hover's fill, quieter than the
             // row with the keys.
@@ -430,7 +481,8 @@ impl Workspace {
         // beside it.
         let ink = t.text_secondary;
         // Memory says something only once it is a lot; then it sits at the
-        // end of the path line, and the path gives way to it.
+        // end of the second line, and where the tab works, or its note,
+        // gives way to it.
         // A tab running away (runaway.rs) says so in the warning's text
         // color, in the memory figure's place when memory is why.
         let runaway = self.runaway_mark(tab);
@@ -439,13 +491,13 @@ impl Workspace {
             .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
             .filter(|_| !runaway.as_ref().is_some_and(|(.., memory)| *memory))
             .map(procs::size);
-        // The marks on the second line are the path's mono; the memory
-        // figure and the timer are figures in the sans (Caption), centered
-        // on the path's line.
-        let room_of = |m: &String| px(MONO_AVG) * m.chars().count() as f32 + px(S8);
+        // Every word at a row's end is in the sans at 12 px (Caption), as
+        // the timer is, so a limit stop, a port and a share read as one
+        // family.
+        let room_of = |m: &String| px(small_width(m) + S8);
         let memory_room = memory.as_ref().map_or(px(0.), |m| px(small_width(m) + S8));
         // A port its dev server listens on (ports.rs) comes first, since it
-        // says what the tab is, like the path.
+        // says what the tab is, like where it works.
         let port = self.port_mark(tab, cx);
         // "queued" or a limit stop (composer.rs) sits after it.
         let prompt = self.prompt_row_mark(tab);
@@ -455,7 +507,7 @@ impl Workspace {
         let marks = [
             port.as_ref().map(|(m, _)| m),
             runaway.as_ref().map(|(m, ..)| m),
-            prompt.as_ref(),
+            prompt.as_ref().map(|(m, _)| m),
             share.as_ref().map(|(m, _)| m),
         ];
         let memory_room = memory_room + marks.into_iter().flatten().map(room_of).sum::<Pixels>();
@@ -467,7 +519,7 @@ impl Workspace {
             .map(|(m, _)| m.clone());
         let one_line_room = [
             runaway.as_ref().map(|(m, ..)| m),
-            prompt.as_ref(),
+            prompt.as_ref().map(|(m, _)| m),
             braked.as_ref(),
         ]
         .into_iter()
@@ -484,31 +536,29 @@ impl Workspace {
                 .tooltip_show_delay(tooltip_delay())
                 .child(mark)
         });
-        // While the list mixes programs, each row's program mark leads its
-        // name, past the status slot: thirty rows of one program would
-        // only repeat it.
-        let mixed = mixes_programs(&self.kennel.tabs);
-        let lead = lead(&self.kennel.tabs);
+        // While the list mixes programs, the rows that run something other
+        // than most of them show its mark before the name, past the status
+        // slot, and their name moves in past it.
+        let lead = lead(tab, &self.kennel.tabs);
         // The list's side padding, the row's own and the second line's indent.
         let row_room = px(self.sidebar.width
             - LIST_LEFT
             - indent
             - LIST_RIGHT
             - (ROW_X + PAD_RIGHT + LINE_2 + lead));
-        // How long it has waited on you or worked, at the very end, or till
-        // when it is snoozed (snooze.rs).
+        // How long it has waited on you or worked, at the end of the first
+        // line, or till when it is snoozed (snooze.rs).
         let (timer, timer_room) = self
             .row_snooze(tab, muted)
             .or_else(|| self.row_timer(tab, muted, &t))
             .map_or((None, px(0.)), |(timer, room)| (Some(timer), room));
         // What the agent left uncommitted (changes.rs), after the memory:
-        // the count while the line keeps some path beside it, else a dot.
+        // the count while the line keeps some room beside it, else a dot.
         // "Not counted" gets no dot, since nothing says the folder is dirty.
         let changes = self.changes.of(tab).and_then(|count| {
             let label = count.label()?;
-            let free = row_room - memory_room - timer_room - room_of(&label);
-            let fits =
-                two_lines && (free / px(MONO_AVG)).floor() >= (MIN_PATH + BRANCH_EXTRA) as f32;
+            let free = row_room - memory_room - room_of(&label);
+            let fits = two_lines && free >= px(MIN_LINE);
             if !fits && !count.dirty() {
                 return None;
             }
@@ -531,21 +581,25 @@ impl Workspace {
             Some((mark, room))
         });
         let (changes, changes_room) = changes.map_or((None, px(0.)), |(m, r)| (Some(m), r));
-        let line_chars =
-            ((row_room - memory_room - timer_room - changes_room) / px(MONO_AVG)).floor() as usize;
+        let line_room = row_room - memory_room - changes_room;
+        // The second line is in the sans, a step quieter than the name.
+        let second = if asleep {
+            t.asleep_muted
+        } else {
+            t.text_secondary
+        };
         // A tab on another account than kennel's own says which first, so
         // two tabs in one project on two accounts read apart. It goes on a
-        // sidebar too narrow to leave the branch or path some room.
+        // sidebar too narrow to leave the rest of the line some room.
         let account = self.kennel.tab_account(tab).filter(|a| !a.own);
-        let account_chars = account
+        let account_name = account
             .as_ref()
-            .map_or(0, |a| columns(&a.name).min(ACCOUNT_CHARS));
-        let account = account.filter(|_| line_chars >= account_chars + BRANCH_EXTRA + MIN_PATH);
-        let line_chars = match account {
-            Some(_) => line_chars - account_chars - BRANCH_EXTRA,
-            None => line_chars,
-        };
-        let account = account.map(|label| {
+            .map(|a| fit(&a.name, columns(&a.name).min(ACCOUNT_CHARS)));
+        let account_room = account_name.as_ref().map_or(px(0.), |name| {
+            px(ICON_SM + S4 + text_width(name, UI_AVG) + S8)
+        });
+        let account = account.filter(|_| line_room - account_room >= px(MIN_LINE));
+        let account = account.zip(account_name).map(|(label, name)| {
             // A click opens the account menu (ui/account_menu.rs), not the
             // row.
             div()
@@ -561,8 +615,8 @@ impl Workspace {
                 }))
                 .tooltip(tooltip(account_tip(tab, &label, &self.kennel.home), None))
                 .tooltip_show_delay(tooltip_delay())
-                .child(icon(USER, ICON_SM, muted))
-                .child(fit(&label.name, account_chars))
+                .child(icon(USER, ICON_SM, second))
+                .child(name)
         });
         // main and master go without saying; a worktree always says which.
         let branch = self.branches.of(tab).and_then(|place| {
@@ -570,33 +624,40 @@ impl Workspace {
             let usual = matches!(place.head, Head::Branch(_)) && USUAL.contains(&label);
             (place.worktree.is_some() || !usual).then_some(label)
         });
-        let branch_len = branch.map_or(0, columns);
-        let (branch_chars, path_chars) = split_line(line_chars, branch_len);
-        let branch = branch.map(|name| {
+        let sidebar_folder = (tab.spec.folder.as_deref())
+            .and_then(|f| self.kennel.folder(f))
+            .map(|f| f.name.as_str());
+        let folder = last_folder(&tab.spec.cwd, &self.kennel.home);
+        // The whole path, cut nowhere, is the tooltip's.
+        let full = tilde(&tab.spec.cwd, &self.kennel.home);
+        let place = where_it_works(branch, folder, sidebar_folder).map(|place| {
+            let (text, mark, tip) = match place {
+                Where::Branch(name) => {
+                    let tip = format!("{name}, in {full}");
+                    (name, Some(icon(GIT_BRANCH, ICON_SM, second)), tip)
+                }
+                Where::Folder(name) => (name, None, full),
+            };
             div()
+                .id(("row-place", id))
                 .flex()
-                .flex_none()
+                .flex_1()
+                .min_w_0()
                 .items_center()
                 .gap(px(S4))
-                .child(icon(GIT_BRANCH, ICON_SM, muted))
-                .child(fit(name, branch_chars))
+                .children(mark)
+                .child(div().min_w_0().truncate().child(text))
+                .tooltip(tooltip(tip, None))
+                .tooltip_show_delay(tooltip_delay())
         });
-        let path = (path_chars > 0).then(|| {
-            div().flex_1().min_w_0().overflow_hidden().child(short_path(
-                &tab.spec.cwd,
-                &self.kennel.home,
-                path_chars.max(4),
-            ))
-        });
-        // A note says more than the path, so it takes the path's place, and
-        // what the agent waits on you for, or was cut off doing, says more
-        // than the note (turns.rs). The branch stays: it tells apart rows
-        // in one repo.
+        // A note says more than where the tab works, so it takes its place,
+        // and what the agent waits on you for, or was cut off doing, says
+        // more than the note (turns.rs).
         let note = self
-            .row_turn(tab, muted)
-            .or_else(|| self.row_note(tab, muted));
+            .row_turn(tab, second)
+            .or_else(|| self.row_note(tab, second));
         let note_field = (!lifted).then(|| self.row_note_field(tab, cx)).flatten();
-        let path = if note.is_some() { None } else { path };
+        let place = if note.is_some() { None } else { place };
         let renaming = self.renaming(&Renaming::Tab(id));
         // While ctrl is held the row's number stands in for its mark and
         // its actions.
@@ -618,8 +679,10 @@ impl Workspace {
             true => px(ICON + S8),
             false => px(0.),
         };
+        // The timer has the end of the first line on either kind of row,
+        // so the pointer swaps the actions in for it.
         let trailing_room = match two_lines {
-            true => mark_room,
+            true => mark_room + timer_room,
             false => mark_room + timer_room + changes_room + one_line_room,
         };
         let trailing_room = match actions {
@@ -647,17 +710,6 @@ impl Workspace {
                 .children(pin)
                 .children(eye)
         });
-        // So does the map of its pane while it is on screen in a split.
-        let map = place.map(|at| {
-            let (columns, focus) = (self.kennel.columns(), self.kennel.focused_place());
-            div()
-                .flex_none()
-                .child(super::panes::layout_map(columns, at, focus, &t))
-        });
-        let name_room = match map {
-            Some(_) => name_room - px(super::panes::MAP_ROOM),
-            None => name_room,
-        };
         let name = match renaming {
             Some(input) => rename_input(input, Type::Body, name_weight(tab), &t),
             None => name_label(tab, text, name_room, marked),
@@ -669,7 +721,7 @@ impl Workspace {
             None if unseen_end => Some(marks::unseen(&t)),
             None => None,
         };
-        let program = mixed.then(|| marks::tab(&tab.spec, &self.kennel.agents, ink, &t));
+        let program = (lead > 0.).then(|| marks::tab(&tab.spec, &self.kennel.agents, ink, &t));
         let now = Instant::now();
         let halo = self.fx.halo(id, now);
         // A bigger target than the glyph, without moving it: the padding
@@ -715,17 +767,16 @@ impl Workspace {
         // What follows the name, invisible while the actions show.
         let has_actions = actions.is_some();
         let gap = |el: Div| el.flex_none().ml(px(S8));
+        let word =
+            |text: String, color: Hsla| gap(div()).typ(Type::Caption).text_color(color).child(text);
         let (extras, line_2) = if two_lines {
             let line_2 = div()
                 .flex()
                 .items_center()
-                .h(px(Type::Mono.metrics().1))
+                .h(px(Type::Small.metrics().1))
                 .pl(px(LINE_2 + lead))
-                .typ(Type::Mono)
-                .text_color(muted)
-                .when(!asleep, |el| {
-                    el.group_hover(group.clone(), |s| s.text_color(t.text_secondary))
-                })
+                .typ(Type::Small)
+                .text_color(second)
                 .whitespace_nowrap()
                 .child(
                     div()
@@ -733,34 +784,33 @@ impl Workspace {
                         .flex_1()
                         .min_w_0()
                         .overflow_hidden()
-                        .gap(px(BRANCH_GAP))
+                        .items_center()
+                        .gap(px(S8))
                         .children(account)
-                        .children(branch)
-                        .children(path)
+                        .children(place)
                         .children(note),
                 )
-                .children(port.map(|(_, mark)| mark.ml(px(S8))))
+                .children(port.map(|(_, mark)| mark.ml(px(S8)).typ(Type::Caption)))
                 .children(memory.map(|m| gap(div()).typ(Type::Caption).child(m)))
-                .children(changes)
-                .children(runaway)
-                .children(prompt.map(|m| gap(div()).child(m)))
+                .children(changes.map(|m| m.typ(Type::Caption)))
+                .children(runaway.map(|m| m.typ(Type::Caption)))
+                .children(prompt.map(|(m, ink)| word(m, ink.color(muted, &t))))
                 .children(share.map(|(m, braked)| {
-                    gap(div())
-                        .when(braked, |el| el.text_color(t.warn_text))
-                        .child(m)
-                }))
-                .children(timer);
-            (None, Some(line_2))
+                    let ink = if braked { Ink::Warn } else { Ink::Muted };
+                    word(m, ink.color(muted, &t))
+                }));
+            let extras = div().flex().items_center().children(timer);
+            (Some(extras), Some(line_2))
         } else {
             let extras = div()
                 .flex()
                 .items_center()
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(muted)
                 .whitespace_nowrap()
                 .children(runaway)
-                .children(prompt.map(|m| gap(div()).child(m)))
-                .children(braked.map(|m| gap(div()).text_color(t.warn_text).child(m)))
+                .children(prompt.map(|(m, ink)| word(m, ink.color(muted, &t))))
+                .children(braked.map(|m| word(m, Ink::Warn.color(muted, &t))))
                 .children(changes)
                 .children(timer);
             (Some(extras), None)
@@ -803,7 +853,6 @@ impl Workspace {
                     .children(program)
                     .child(name)
                     .children(name_marks)
-                    .children(map)
                     .child(trailing),
             )
             .children(line_2)
@@ -852,8 +901,8 @@ impl Workspace {
             .tooltip(action_tooltip("Close tab", "close-tab"))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
-        // On the first line only, so the path's end and the memory on the
-        // second line always show.
+        // On the first line only, so the end of the second line, with the
+        // memory and the marks, always shows.
         div()
             .absolute()
             .right(px(ACTIONS_RIGHT))
@@ -1000,9 +1049,10 @@ impl Workspace {
             .flatten();
         // Opaque, so tabs unfolding from under the header stay hidden. The
         // pointer lights nothing, as on the tabs' rows: the add button
-        // comes in instead of the count.
+        // comes in instead of the count. A drop target is tinted as picked
+        // rows are, never in the waiting color's orange.
         let fill = if highlight {
-            t.bg_chrome.blend(t.accent_soft)
+            t.bg_chrome.blend(t.picked)
         } else {
             t.bg_chrome
         };
@@ -1031,7 +1081,7 @@ impl Workspace {
             }
         }));
         // Tabs or a folder dragged over the header: the count it would have
-        // with them dropped in, in the accent.
+        // with them dropped in, on a quiet badge.
         let count = if highlight {
             let joining = match &self.sidebar.drag {
                 Some(RowDrag {
@@ -1053,7 +1103,7 @@ impl Workspace {
                     .count(),
                 None => 0,
             };
-            badge((tabs.len() + joining).to_string(), Tone::Accent, &t)
+            badge((tabs.len() + joining).to_string(), Tone::Neutral, &t)
         } else {
             // A plain figure after the name, quiet text rather than a pill:
             // the name leads. Every tab in it asleep makes it quieter still.
@@ -1217,7 +1267,8 @@ pub(super) fn rename_input(
 #[cfg(test)]
 mod tests {
     use super::{
-        ACCOUNT_CHARS, UI_AVG, folder_name_room, mixes_programs, name_clipped, split_line,
+        ACCOUNT_CHARS, UI_AVG, Where, folder_name_room, mixes_programs, name_clipped, stands_out,
+        usual_program, where_it_works,
     };
     use crate::app::Tab;
     use kennel::provider::Provider;
@@ -1266,6 +1317,30 @@ mod tests {
         assert!(mixes_programs(&agent));
     }
 
+    // Only the rows that run something other than most of the list show
+    // their mark; on a tie, the program first in the list is the usual one.
+    #[test]
+    fn only_the_rows_that_differ_show_their_program() {
+        let list = [
+            tab(1, Provider::Claude, None),
+            tab(2, Provider::Shell, None),
+            tab(3, Provider::Claude, None),
+            tab(4, Provider::Shell, Some("mine")),
+        ];
+        assert_eq!(usual_program(&list), Some((Provider::Claude, None)));
+        let shown: Vec<bool> = list.iter().map(|t| stands_out(t, &list)).collect();
+        assert_eq!(shown, [false, true, false, true]);
+        let tie = [
+            tab(1, Provider::Codex, None),
+            tab(2, Provider::Claude, None),
+        ];
+        assert_eq!(usual_program(&tie), Some((Provider::Codex, None)));
+        assert!(stands_out(&tie[1], &tie));
+        let one = [tab(1, Provider::Claude, None)];
+        assert!(!stands_out(&one[0], &one));
+        assert_eq!(usual_program(&[]), None);
+    }
+
     // A nested folder in a narrow sidebar, with a race's tally, leaves its
     // name little room: two long names that differ only at the end offer
     // their full names.
@@ -1281,16 +1356,14 @@ mod tests {
     use crate::ui::style::px;
     use kennel::text::{columns, fit};
 
-    // The row's budget for an account or a branch is in the columns fit
-    // cuts in: a 6 character Japanese account takes 12 and comes back whole.
+    // The row's budget for an account is in the columns fit cuts in: a 6
+    // character Japanese account takes 12 and comes back whole.
     #[test]
-    fn a_cjk_account_or_branch_is_budgeted_in_columns() {
+    fn a_cjk_account_is_budgeted_in_columns() {
         let name = "日本語のタブ";
         let budget = columns(name).min(ACCOUNT_CHARS);
         assert_eq!(budget, 12);
         assert_eq!(fit(name, budget), name);
-        let (branch, _) = split_line(40, columns("機能/ログイン"));
-        assert_eq!(fit("機能/ログイン", branch), "機能/ログイン");
     }
 
     // A row 100 px wide holds about 15 latin letters at 12 px but only 7
@@ -1306,15 +1379,24 @@ mod tests {
         assert!(name_clipped("🚀🚀🚀🚀🚀🚀🚀🚀", UI_AVG, room));
     }
 
+    // The second line names the branch when it says something, else the
+    // folder the tab works in, and nothing when that is only the name of
+    // the sidebar folder the tab sits in.
     #[test]
-    fn the_path_gives_way_to_the_branch() {
-        // No branch: all of it is path.
-        assert_eq!(split_line(30, 0), (0, 30));
-        // Room for both: the branch whole, the rest for the path.
-        assert_eq!(split_line(30, 4), (4, 23));
-        // Too little path left to read: the branch alone, cut if need be.
-        assert_eq!(split_line(20, 10), (18, 0));
-        assert_eq!(split_line(12, 30), (10, 0));
-        assert_eq!(split_line(2, 30), (4, 0));
+    fn the_second_line_says_where_the_tab_works_once() {
+        let folder = || "kennel".to_string();
+        assert_eq!(
+            where_it_works(Some("fix-resume"), folder(), Some("kennel")),
+            Some(Where::Branch("fix-resume".into()))
+        );
+        assert_eq!(where_it_works(None, folder(), Some("Kennel ")), None);
+        assert_eq!(
+            where_it_works(None, folder(), Some("client: acme")),
+            Some(Where::Folder("kennel".into()))
+        );
+        assert_eq!(
+            where_it_works(None, folder(), None),
+            Some(Where::Folder("kennel".into()))
+        );
     }
 }
