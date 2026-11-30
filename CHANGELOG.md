@@ -73,8 +73,8 @@ on that system.
 
 - A sidebar of named tabs, each running the real `claude`, `codex`, your shell or any other
   agent CLI, exactly as it ships. Quit, reboot or crash, and every tab comes back asleep with
-  its name and folder; only the one you were on wakes. `tabs.json` is written on every change,
-  so even `kill -9` loses no tab.
+  its name and folder; only the one you were on wakes. `tabs.json` is written whole on every
+  change, so a crash never leaves a half-written tab list.
 - claude and codex tabs resume their exact session (`claude --resume <id>`,
   `codex resume <id>`). qwen, pi and goose tabs are given a session id when they start and
   resume it by the flags their docs give (checked against their docs, not tried with those
@@ -114,8 +114,8 @@ on that system.
   in the last 10 minutes shows dimmed under "Elsewhere" at the foot of the sidebar, and a
   click opens it on its exact session. Before opening any session no tab has (from the
   picker, the library, "Who wrote this?", `why --open` or a reopened tab), kennel looks through
-  the running programs and asks first when another claude or codex may have it open, so a
-  session never gets two programs. Settings › Tabs › "Show sessions running elsewhere" turns
+  the running programs and asks first when another claude or codex may have it open (not yet
+  tried on a real screen). Settings › Tabs › "Show sessions running elsewhere" turns
   the group off.
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
   `ctrl+shift+t` reopens the tab you closed last into the same session, and the picker lists
@@ -126,12 +126,13 @@ on that system.
 - Tabs sleep: an idle tab can stop its process, use no memory, and wake into the same session
   when you press `enter`. Idle tabs can sleep on their own after 15 minutes, 1 hour or 4 hours,
   and `alt+shift+z` sleeps every idle tab now and says how much it freed. kennel never sleeps
-  the tab you're on, one working, waiting on you or running a build, one with text you typed
-  and haven't sent, one on screen in a split, or one armed to continue at its limit's reset.
+  the tab you're on, one working, waiting on you or running a build, one on screen in a split,
+  or one armed to continue at its limit's reset.
 - When the computer runs short of memory, kennel puts idle tabs that wake into their exact
   session to sleep, the one idle longest first, about 10 seconds apart, and one toast names
   them with a button to wake them (on a Mac also the moment macOS says memory pressure is
-  critical). Never a shell, or an agent that can't resume its own session by id. On by
+  critical). Never a shell, a tab with text you typed and haven't sent, or an agent that
+  can't resume its own session by id. On by
   default; Settings › Tabs turns it off.
 - A tab whose programs use more than 4 GB, or average 80% of a core for 5 minutes while idle,
   gets its figure in the warning color, one toast and one notification; kennel never stops it
@@ -206,8 +207,8 @@ on that system.
 - `alt+a` queues your next message while an agent works; kennel types it in when the turn
   ends. A message queued for an agent that doesn't report its status becomes a draft again
   rather than going in by itself.
-- A tab stopped by its usage limit shows "Continue at 3:40pm"; kennel types continue the
-  minute the limit resets (for every stopped tab with Settings › "Continue tabs when the
+- A tab stopped by its usage limit shows "Continue at 3:40pm"; kennel types continue about
+  30 seconds after the limit resets (for every stopped tab with Settings › "Continue tabs when the
   limit resets"). The reset time is read in the time zone claude names beside it, on Linux
   and macOS. A tab still busy then is tried each minute five times; a tab its brake holds
   goes on when the brake lets go.
@@ -498,7 +499,7 @@ on that system.
   Window and Help menus with every item's key. Where the desktop leaves the frame to kennel,
   as GNOME on Wayland does, kennel draws one with resizable edges and round window buttons
   that follow the desktop's layout.
-- Motion only while something moves: nothing redraws while kennel is idle, spinners hold still
+- Motion only while something moves: animations stop while kennel is idle, spinners hold still
   while another app is in front or under reduced motion, and a window in the background draws
   its output four times a second.
 - Fast with many tabs: a long sidebar, the timeline and a race's diffs draw only what is in

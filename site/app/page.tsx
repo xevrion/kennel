@@ -43,12 +43,12 @@ export default function Home() {
       <main className="relative isolate">
         <Rails />
         <Hero />
-        <Did />
         <Agents />
         <Sessions />
         <Restart />
         <Sleep />
         <NeedsYou />
+        <Did />
         <SideBySide />
         <Details />
         <Numbers />

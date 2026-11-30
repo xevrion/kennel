@@ -4,12 +4,12 @@
 // app/page.tsx together.
 
 export const SECTIONS = {
-  did: { id: "take-it-back", index: "01", name: "take it back" },
-  agents: { id: "agents", index: "02", name: "any agent cli" },
-  sessions: { id: "sessions", index: "03", name: "sessions", keys: "alt+g" },
-  restart: { id: "restart", index: "04", name: "restarts" },
-  sleep: { id: "sleep", index: "05", name: "sleep", keys: "alt+shift+z" },
-  needs: { id: "needs", index: "06", name: "needs you", keys: "alt+u" },
+  agents: { id: "agents", index: "01", name: "any agent cli" },
+  sessions: { id: "sessions", index: "02", name: "sessions", keys: "alt+g" },
+  restart: { id: "restart", index: "03", name: "restarts" },
+  sleep: { id: "sleep", index: "04", name: "sleep", keys: "alt+shift+z" },
+  needs: { id: "needs", index: "05", name: "needs you", keys: "alt+u" },
+  did: { id: "take-it-back", index: "06", name: "take it back" },
   side: { id: "side-by-side", index: "07", name: "side by side" },
   details: { id: "details", index: "08", name: "small things" },
   numbers: { id: "numbers", index: "09", name: "numbers" },

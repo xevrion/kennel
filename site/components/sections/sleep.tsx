@@ -3,7 +3,7 @@ import { BandHead } from "@/components/ui/band";
 import { Section } from "@/components/ui/frame";
 import { SECTIONS } from "@/lib/sections";
 
-// 05 Sleep: the kennel at night, every tab a window.
+// 04 Sleep: the kennel at night, every tab a window.
 export function Sleep() {
   return (
     <Section {...SECTIONS.sleep}>
