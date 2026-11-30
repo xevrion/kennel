@@ -77,12 +77,35 @@ impl Hold {
     }
 }
 
+#[derive(Clone, Copy)]
 enum Loss {
     Nothing,
     Shell,
     // A custom agent keeps its sessions its own way; alt+g can't list them.
     Agent,
     Unsaved,
+}
+
+impl Loss {
+    // What closing stops and what it leaves. An agent at work (`working`)
+    // loses the turn it is on, which reopening doesn't bring back, so that
+    // is said first. A shell has no turn: its words already say that what
+    // runs in it stops.
+    fn words(self, working: bool) -> String {
+        let leaves = match self {
+            Loss::Nothing => reopens(),
+            Loss::Shell => return "The shell and anything running in it stop.".into(),
+            Loss::Agent if working => "Its history stays wherever the agent keeps it.".into(),
+            Loss::Agent => "The agent stops. Its history stays wherever it keeps it.".into(),
+            Loss::Unsaved => {
+                "Nothing was sent in this session yet, so there is nothing to reopen.".into()
+            }
+        };
+        match working {
+            true => format!("{STOPS} {leaves}"),
+            false => leaves,
+        }
+    }
 }
 
 struct Wording {
@@ -211,18 +234,10 @@ impl ConfirmDialog {
     fn wording(&self, kennel: &Kennel) -> Wording {
         match &self.kind {
             Confirm::Close(id) => {
-                let name = kennel.by_id(*id).map(|t| t.name()).unwrap_or_default();
-                let body = match self.loses {
-                    Loss::Nothing => reopens(),
-                    Loss::Shell => "The shell and anything running in it stop.".into(),
-                    Loss::Agent => {
-                        "The agent stops. Its history stays wherever it keeps it.".into()
-                    }
-                    Loss::Unsaved => {
-                        "Nothing was sent in this session yet, so there is nothing to reopen."
-                            .into()
-                    }
-                };
+                let tab = kennel.by_id(*id);
+                let name = tab.map(|t| t.name()).unwrap_or_default();
+                let working = tab.is_some_and(|t| Shape::of(t) == Shape::Working);
+                let body = self.loses.words(working);
                 Wording {
                     quoted: None,
                     title: format!("Close “{}”?", fit(&name, 30)),
@@ -433,6 +448,9 @@ impl Faces {
         }
     }
 }
+
+// What closing a tab at work costs, before what stays.
+const STOPS: &str = "Closing stops this turn.";
 
 // Closing several tabs leaves a toast whose undo opens them all again.
 const UNDO: &str = "Undo on the toast that follows brings the tabs back.";
@@ -879,6 +897,21 @@ mod tests {
         // The root, behind the scrim, heard none of the four presses: what
         // the workspace's own listener missed.
         assert_eq!(root_heard, 0);
+    }
+
+    #[test]
+    fn closing_a_tab_at_work_says_it_stops_the_turn() {
+        let stops = |loss: Loss| loss.words(true);
+        assert!(stops(Loss::Nothing).starts_with("Closing stops this turn. The session stays"));
+        assert_eq!(
+            stops(Loss::Agent),
+            "Closing stops this turn. Its history stays wherever the agent keeps it."
+        );
+        assert!(stops(Loss::Unsaved).starts_with("Closing stops this turn. Nothing was sent"));
+        // A shell has no turn, and an idle tab has none to stop.
+        assert_eq!(stops(Loss::Shell), Loss::Shell.words(false));
+        assert!(!Loss::Nothing.words(false).contains("turn"));
+        assert!(!Loss::Agent.words(false).contains("turn"));
     }
 
     #[test]
