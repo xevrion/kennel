@@ -101,12 +101,15 @@ pub fn cut_off_row(doing: Option<&str>) -> String {
 }
 
 // The toast as kennel starts: a short lead, then what each tab was doing.
-// `cut` is each tab's name and what it was doing.
+// `cut` is each tab's name and what it was doing. One tab leads with its
+// name, on a line of its own (a name can hold a ". "), and says under it
+// what its row says; more lead with how many.
 pub fn offer(cut: &[(String, Option<String>)]) -> String {
-    let lead = match cut.len() {
-        1 => "1 tab cut off".to_string(),
-        n => format!("{n} tabs cut off"),
-    };
+    if let [(name, doing)] = cut {
+        let row = cut_off_row(doing.as_deref());
+        return format!("{}\n{row} when kennel stopped", fit(name, NAME_CHARS));
+    }
+    let lead = format!("{} tabs cut off", cut.len());
     let mut parts: Vec<String> = cut
         .iter()
         .take(NAMED)
@@ -463,7 +466,7 @@ mod tests {
         );
         assert_eq!(
             offer(&[("api".into(), doing(Some(&push)))]),
-            "1 tab cut off. When kennel stopped, api was asking to run git push --force"
+            "api\nCut off while asking to run git push --force when kennel stopped"
         );
         let edit = call(Tool::Edit, "/w/auth.ts");
         assert_eq!(
@@ -478,7 +481,11 @@ mod tests {
         let tab = |name: &str, doing: Option<&str>| (name.to_string(), doing.map(String::from));
         assert_eq!(
             offer(&[tab("api", Some("running cargo test"))]),
-            "1 tab cut off. When kennel stopped, api was running cargo test"
+            "api\nCut off while running cargo test when kennel stopped"
+        );
+        assert_eq!(
+            offer(&[tab("release notes 0.4", None)]),
+            "release notes 0.4\nCut off mid-turn when kennel stopped"
         );
         assert_eq!(
             offer(&[

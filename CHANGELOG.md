@@ -53,6 +53,9 @@ Every change you can see or feel in kennel, newest first. The format follows
   one account each tab in the list names its account.
 - A toast's button ends at its edge, and its close button is a round badge on its top left
   corner that shows under the pointer, so nothing on the toast moves or leaves a gap for it.
+- The toast offering to continue a turn cut off when kennel stopped has the amber alert, as
+  its row in the inbox does, in place of the inbox tray, and for one tab leads with the tab's
+  name: "release notes 0.4", then "Cut off while running cargo test when kennel stopped".
 
 ### Fixed
 

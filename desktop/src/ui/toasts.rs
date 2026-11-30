@@ -55,6 +55,9 @@ pub enum Note {
     Slept,
     // What happened while the window was away; stays as long as an error.
     Away,
+    // Turns cut off when kennel last stopped (turns.rs), with the alert the
+    // inbox's row for them has, in the color that says it is your move.
+    CutOff,
     // A tab uses far more than it should (runaway.rs); stays as long as an
     // error, since its offer is the reason for it.
     Warn,
@@ -1283,6 +1286,7 @@ fn render_toast(
         Note::Error => ("icons/circle-alert.svg", t.danger),
         Note::Slept => ("icons/moon.svg", t.text_muted),
         Note::Away => ("icons/inbox.svg", t.text_muted),
+        Note::CutOff => ("icons/circle-alert.svg", t.warn),
         Note::Warn => ("icons/circle-alert.svg", t.warn),
     };
     let error = toast.note == Note::Error;
@@ -1427,8 +1431,12 @@ fn render_toast(
 
 // The first sentence leads in the body type; the rest follows smaller. An
 // error's first clause leads, so "could not save tabs: <why>" reads as a
-// heading and its reason.
+// heading and its reason. Anything else with a line break leads with the
+// line before it, which may be a tab's name with a ". " of its own.
 fn split(text: &str, error: bool) -> (&str, Option<&str>) {
+    if !error && let Some((lead, rest)) = text.split_once('\n') {
+        return (lead, Some(rest.trim()).filter(|r| !r.is_empty()));
+    }
     let mut cut: Option<(usize, usize)> = None;
     for sep in [". ", "\n"].into_iter().chain(error.then_some(": ")) {
         if let Some(at) = text.find(sep)
@@ -1454,7 +1462,7 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
     if note == Note::Busy {
         return Task::ready(());
     }
-    let wait = if matches!(note, Note::Error | Note::Away | Note::Warn) {
+    let wait = if matches!(note, Note::Error | Note::Away | Note::CutOff | Note::Warn) {
         SHOW_ERROR_FOR
     } else {
         SHOW_FOR
@@ -1520,7 +1528,7 @@ mod tests {
                 .into_any_element();
             let face = super::toast_face(
                 block(16.),
-                div().child("1 tab cut off").into_any_element(),
+                div().child("release notes 0.4").into_any_element(),
                 Some(action),
                 Some(rest),
             );
@@ -1965,6 +1973,17 @@ mod tests {
         assert_eq!(
             split("Couldn't load a. b\nc: d", true),
             ("Couldn't load a", Some("b\nc: d"))
+        );
+        // A tab's name on a line of its own leads whole, its ". " too.
+        assert_eq!(
+            split(
+                "Fix login. Add tests\nCut off mid-turn when kennel stopped",
+                false
+            ),
+            (
+                "Fix login. Add tests",
+                Some("Cut off mid-turn when kennel stopped")
+            )
         );
     }
 }
