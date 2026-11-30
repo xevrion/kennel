@@ -522,6 +522,20 @@ impl Workspace {
         }
     }
 
+    // A tab dragged from its row has reached the panes: the tab its press
+    // replaced comes back, so the preview and the drop go by what was on
+    // screen before. Over the list the press stands, so reordering a tab
+    // still leaves it open.
+    pub(super) fn reopen_under_drag(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.panes.held.as_ref().is_none_or(|h| h.over.is_none()) {
+            return;
+        }
+        let back = self.sidebar.opened_by_press.take();
+        if let Some(index) = back.and_then(|id| self.kennel.index_of(id)) {
+            self.show(index, window, cx);
+        }
+    }
+
     // The button came up with something held: it lands where the preview
     // said. A tab over the list is the list's to drop (drop_row).
     pub(super) fn let_go(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -1120,10 +1134,14 @@ pub(super) fn layout_map(columns: &[Column], place: usize, focus: usize, t: &Tok
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{Bounds, point, px, size};
+    use gpui_kit::{
+        Bounds, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+        Point, point, px, size,
+    };
 
     use super::{Held, press_takes_keys};
     use crate::app::Aim;
+    use crate::ui::headless::Headless;
     use kennel::spaces::Rect;
 
     #[test]
@@ -1262,5 +1280,127 @@ mod tests {
             body(&tabs, "pub(super) fn send_news(")
                 .contains("in_sight: tab_in_sight(&self.kennel, id),")
         );
+    }
+
+    // Shell tabs in folders that aren't there: opened, they start nothing.
+    fn sleeping(name: &str) -> kennel::state::TabSpec {
+        kennel::state::TabSpec {
+            name: Some(name.to_string()),
+            cwd: format!("/nonexistent/{name}").into(),
+            provider: kennel::provider::Provider::Shell,
+            session: None,
+            folder: None,
+            above: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+            not_run: None,
+            workspace: None,
+            pane: None,
+            account: None,
+            chosen_account: None,
+        }
+    }
+
+    // api and web, web open, and where api's row is and a point on the
+    // right half of the pane.
+    fn api_and_web(h: &mut Headless) -> ((u64, u64), Point<Pixels>, Point<Pixels>) {
+        let (api, web) = h.window.update(|this, window, cx| {
+            let a = this.kennel.insert(sleeping("api"), None);
+            let b = this.kennel.insert(sleeping("web"), None);
+            this.show(b, window, cx);
+            (this.kennel.tabs[a].id, this.kennel.tabs[b].id)
+        });
+        h.window.draw();
+        let (row, pane) = h.read(|this, _, _| {
+            let list = this.sidebar.list.get().expect("the sidebar is drawn");
+            let index = this.kennel.index_of(api).unwrap();
+            let placed = (this.rows().into_iter())
+                .find(|p| p.row == crate::ui::sidebar::Row::Tab(index))
+                .expect("api has a row");
+            let row = point(
+                list.origin.x + list.size.width / 2.,
+                list.origin.y + placed.top + placed.height / 2.,
+            );
+            let area = this.panes.area.get().expect("the panes are drawn");
+            let pane = point(
+                area.origin.x + area.size.width * 0.85,
+                area.origin.y + area.size.height / 2.,
+            );
+            (row, pane)
+        });
+        ((api, web), row, pane)
+    }
+
+    // A press at `from`, moves until the row lifts, then on to `to` in a
+    // few steps, and the button let go there.
+    fn drag(h: &mut Headless, from: Point<Pixels>, to: Point<Pixels>) {
+        let held = |position| MouseMoveEvent {
+            position,
+            pressed_button: Some(MouseButton::Left),
+            modifiers: Modifiers::default(),
+        };
+        h.window.simulate_mouse_move(from);
+        h.window.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position: from,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            first_mouse: false,
+        });
+        h.window.draw();
+        for step in 1..=4 {
+            h.window
+                .simulate_event(held(from + point(px(0.), px(2. * step as f32))));
+            h.window.draw();
+        }
+        assert!(h.read(|_, _, cx| cx.has_active_drag()), "the row lifts");
+        for step in 1..=4 {
+            h.window
+                .simulate_event(held(from + (to - from) * (step as f32 / 4.)));
+            h.window.draw();
+        }
+        h.window.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position: to,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+        });
+        h.window.draw();
+    }
+
+    fn shown_ids(h: &mut Headless) -> Vec<u64> {
+        h.read(|this, _, _| {
+            let layout = this.kennel.shown().expect("a layout");
+            (layout.shown.iter())
+                .map(|&i| this.kennel.tabs[i].id)
+                .collect()
+        })
+    }
+
+    // The press on api's row opens it in web's place; carried onto the
+    // right half of the pane, web comes back and api lands beside it.
+    #[test]
+    fn a_row_dropped_on_the_open_tabs_pane_opens_beside_it() {
+        let mut h = Headless::new();
+        let ((api, web), row, pane) = api_and_web(&mut h);
+        drag(&mut h, row, pane);
+        assert_eq!(shown_ids(&mut h), vec![web, api]);
+        assert_eq!(
+            h.read(|this, _, _| this.kennel.tab().map(|t| t.id)),
+            Some(api)
+        );
+    }
+
+    // Let go in the list, the press stands: api is open, alone.
+    #[test]
+    fn a_row_let_go_in_the_list_stays_open() {
+        let mut h = Headless::new();
+        let ((api, _), row, _) = api_and_web(&mut h);
+        drag(&mut h, row, row + point(px(0.), px(40.)));
+        assert_eq!(shown_ids(&mut h), vec![api]);
     }
 }

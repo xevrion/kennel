@@ -1273,6 +1273,7 @@ impl Render for Workspace {
                     return;
                 };
                 this.held_moved(tabs, false, e.event.position, e.bounds, window, cx);
+                this.reopen_under_drag(window, cx);
             }))
             .on_drag_move(cx.listener(
                 |this, e: &DragMoveEvent<super::panes::DragPane>, window, cx| {

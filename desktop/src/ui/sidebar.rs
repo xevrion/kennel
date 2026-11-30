@@ -329,6 +329,10 @@ pub struct SidebarState {
     // back to one finds it where you left it. Kept while kennel runs.
     kept: HashMap<String, Point<Pixels>>,
     pub drag: Option<RowDrag>,
+    // The tab that was open when a press on another's row opened that one.
+    // A tab dragged from the row onto the panes lands beside it, so it
+    // comes back once the drag gets there.
+    pub opened_by_press: Option<u64>,
     // The active tab and the switcher's ring the list last scrolled for, so
     // it scrolls once for each and leaves the rest to you.
     revealed: Option<u64>,
@@ -358,6 +362,7 @@ impl SidebarState {
             scroll: ScrollHandle::new(),
             kept: HashMap::new(),
             drag: None,
+            opened_by_press: None,
             revealed: None,
             rang: None,
             peek: false,

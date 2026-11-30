@@ -705,7 +705,13 @@ commit once it lands and is tried on a real screen.
       of 75bef98, pressing a tab row and moving the mouse only opens the
       row; nothing lifts, so no reordering, no drop on a folder, a
       workspace or a pane. A 2026-11-06 build dragged fine. Being fixed on
-      `fix-tab-drag`; check folder rows and pane header drags too.
+      `fix-tab-drag`; check folder rows and pane header drags too. A drop on
+      the pane did nothing even where rows lift: the press on a row opens
+      its tab in the focused pane, so the tab was dropped on itself.
+      `sidebar-drop-split` brings back the tab the press replaced once the
+      drag reaches the panes (`reopen_under_drag`, headless tested in
+      `ui/panes.rs`). Left: try it on a Mac, and if rows still don't lift
+      there at all, that part is between AppKit and GPUI, not found yet.
 - [ ] **The key sheet on a real screen** (S): its right column ran off the
       sheet with its keys cut off; 75bef98 lets both columns shrink. Look at
       it again in a window as wide as the sheet's limit and in a narrow one.

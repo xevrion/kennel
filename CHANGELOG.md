@@ -18,6 +18,9 @@ Every change you can see or feel in kennel, newest first. The format follows
 
 ### Fixed
 
+- A tab dragged from the sidebar onto the pane showing another tab opens beside it, or in its
+  place over its middle, as the preview shows. The press on its row had already put it in that
+  pane, so letting go there changed nothing.
 - On Windows, "Undo this turn" removes the files the turn made again; it had read every file
   as there before the turn began and left them all in place.
 - On Windows, `in:~/coding/api` in the session search finds sessions whatever slash their

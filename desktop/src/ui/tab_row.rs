@@ -208,6 +208,7 @@ impl Workspace {
         row.on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                this.sidebar.opened_by_press = None;
                 if this
                     .rename
                     .as_ref()
@@ -226,6 +227,8 @@ impl Workspace {
                     this.select_row(id, how, window, cx);
                 }
                 if let Some(index) = this.kennel.index_of(id) {
+                    let open = this.kennel.tab().map(|t| t.id);
+                    this.sidebar.opened_by_press = open.filter(|&open| open != id);
                     this.show(index, window, cx);
                 }
                 if e.click_count == 2 {
