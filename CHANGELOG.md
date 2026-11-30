@@ -113,6 +113,10 @@ Every change you can see or feel in kennel, newest first. The format follows
   waits on you: the line where they will land takes the color that marks where you are (the
   text color where the accent is that orange), the counts on the dragged card and on the
   folder they go into sit on quiet badges, and that folder is tinted as picked tabs are.
+- A tab row's second line reads at a glance: a note, else the branch when it isn't main or
+  master, else the folder the tab works in, in the interface's font instead of a shortened
+  monospace path like `~/c/w/packages/charts`. It says nothing when the folder only repeats
+  the name of the sidebar folder the tab sits in, and its tooltip has the whole path.
 
 ### Fixed
 

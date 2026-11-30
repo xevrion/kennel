@@ -11,7 +11,7 @@ use kennel::folders::AccountLabel;
 use kennel::git::Head;
 use kennel::paths::tilde;
 use kennel::provider::Provider;
-use kennel::text::{columns, fit, short_path};
+use kennel::text::{columns, fit, last_folder};
 
 use super::controls::{
     TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, bare_input, field_shadow, icon, icon_button,
@@ -30,7 +30,7 @@ use super::style::{
     H_BADGE, ICON, ICON_SM, MEMORY_WORTH_SHOWING, R_SM, S2, S4, S6, S8, Type, TypeExt, small_width,
     stroke, text_width,
 };
-use super::theme::{self, Elevation, MONO_AVG, Tokens, UI_AVG};
+use super::theme::{self, Elevation, Tokens, UI_AVG};
 use super::watch::{WATCH_MARK, watch_mark};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::OVERLAY;
@@ -133,13 +133,9 @@ const ACTIONS_W: f32 = 2. * 28. + ACTIONS_RIGHT - PAD_RIGHT;
 const RENAME_H: f32 = 24.;
 const RENAME_X: f32 = 5.;
 
-// Between a row's branch and its path. With the branch icon (12 px and a
-// 4 px gap) it comes to about three mono characters, which split_line
-// counts it as.
-const BRANCH_GAP: f32 = 6.;
-const BRANCH_EXTRA: usize = 3;
-// Less path than this says nothing, so the branch gets the whole line.
-const MIN_PATH: usize = 10;
+// Less of the second line than this says nothing: the account and the
+// uncommitted count give way rather than leave it.
+const MIN_LINE: f32 = 64.;
 // The most of an account's name a row shows; the tooltip has all of it.
 const ACCOUNT_CHARS: usize = 12;
 
@@ -151,17 +147,27 @@ pub(super) fn account_tip(tab: &Tab, label: &AccountLabel, home: &Path) -> Strin
     format!("{agent} runs on the {} account, in {dir}", label.name)
 }
 
-// How a row's second line splits its room, in characters, between the
-// branch and the path: the branch comes first and the path gives way to it,
-// down to nothing on a narrow sidebar.
-fn split_line(room: usize, branch: usize) -> (usize, usize) {
-    if branch == 0 {
-        return (0, room);
+// What a two-line row's second line says about where the tab works: its
+// branch when that says something, else the folder its path ends in, and
+// nothing when that folder only repeats the name of the sidebar folder the
+// tab sits in.
+#[derive(Debug, PartialEq, Eq)]
+enum Where {
+    Branch(String),
+    Folder(String),
+}
+
+fn where_it_works(
+    branch: Option<&str>,
+    folder: String,
+    sidebar_folder: Option<&str>,
+) -> Option<Where> {
+    if let Some(branch) = branch {
+        return Some(Where::Branch(branch.to_string()));
     }
-    match room.checked_sub(branch + BRANCH_EXTRA) {
-        Some(left) if left >= MIN_PATH => (branch, left),
-        _ => (room.saturating_sub(BRANCH_EXTRA - 1).max(4), 0),
-    }
+    let repeats =
+        sidebar_folder.is_some_and(|name| name.trim().to_lowercase() == folder.to_lowercase());
+    (!repeats).then_some(Where::Folder(folder))
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -550,8 +556,7 @@ impl Workspace {
         let changes = self.changes.of(tab).and_then(|count| {
             let label = count.label()?;
             let free = row_room - memory_room - room_of(&label);
-            let fits =
-                two_lines && (free / px(MONO_AVG)).floor() >= (MIN_PATH + BRANCH_EXTRA) as f32;
+            let fits = two_lines && free >= px(MIN_LINE);
             if !fits && !count.dirty() {
                 return None;
             }
@@ -574,20 +579,25 @@ impl Workspace {
             Some((mark, room))
         });
         let (changes, changes_room) = changes.map_or((None, px(0.)), |(m, r)| (Some(m), r));
-        let line_chars = ((row_room - memory_room - changes_room) / px(MONO_AVG)).floor() as usize;
+        let line_room = row_room - memory_room - changes_room;
+        // The second line is in the sans, a step quieter than the name.
+        let second = if asleep {
+            t.asleep_muted
+        } else {
+            t.text_secondary
+        };
         // A tab on another account than kennel's own says which first, so
         // two tabs in one project on two accounts read apart. It goes on a
-        // sidebar too narrow to leave the branch or path some room.
+        // sidebar too narrow to leave the rest of the line some room.
         let account = self.kennel.tab_account(tab).filter(|a| !a.own);
-        let account_chars = account
+        let account_name = account
             .as_ref()
-            .map_or(0, |a| columns(&a.name).min(ACCOUNT_CHARS));
-        let account = account.filter(|_| line_chars >= account_chars + BRANCH_EXTRA + MIN_PATH);
-        let line_chars = match account {
-            Some(_) => line_chars - account_chars - BRANCH_EXTRA,
-            None => line_chars,
-        };
-        let account = account.map(|label| {
+            .map(|a| fit(&a.name, columns(&a.name).min(ACCOUNT_CHARS)));
+        let account_room = account_name.as_ref().map_or(px(0.), |name| {
+            px(ICON_SM + S4 + text_width(name, UI_AVG) + S8)
+        });
+        let account = account.filter(|_| line_room - account_room >= px(MIN_LINE));
+        let account = account.zip(account_name).map(|(label, name)| {
             // A click opens the account menu (ui/account_menu.rs), not the
             // row.
             div()
@@ -603,8 +613,8 @@ impl Workspace {
                 }))
                 .tooltip(tooltip(account_tip(tab, &label, &self.kennel.home), None))
                 .tooltip_show_delay(tooltip_delay())
-                .child(icon(USER, ICON_SM, muted))
-                .child(fit(&label.name, account_chars))
+                .child(icon(USER, ICON_SM, second))
+                .child(name)
         });
         // main and master go without saying; a worktree always says which.
         let branch = self.branches.of(tab).and_then(|place| {
@@ -612,33 +622,40 @@ impl Workspace {
             let usual = matches!(place.head, Head::Branch(_)) && USUAL.contains(&label);
             (place.worktree.is_some() || !usual).then_some(label)
         });
-        let branch_len = branch.map_or(0, columns);
-        let (branch_chars, path_chars) = split_line(line_chars, branch_len);
-        let branch = branch.map(|name| {
+        let sidebar_folder = (tab.spec.folder.as_deref())
+            .and_then(|f| self.kennel.folder(f))
+            .map(|f| f.name.as_str());
+        let folder = last_folder(&tab.spec.cwd, &self.kennel.home);
+        // The whole path, cut nowhere, is the tooltip's.
+        let full = tilde(&tab.spec.cwd, &self.kennel.home);
+        let place = where_it_works(branch, folder, sidebar_folder).map(|place| {
+            let (text, mark, tip) = match place {
+                Where::Branch(name) => {
+                    let tip = format!("{name}, in {full}");
+                    (name, Some(icon(GIT_BRANCH, ICON_SM, second)), tip)
+                }
+                Where::Folder(name) => (name, None, full),
+            };
             div()
+                .id(("row-place", id))
                 .flex()
-                .flex_none()
+                .flex_1()
+                .min_w_0()
                 .items_center()
                 .gap(px(S4))
-                .child(icon(GIT_BRANCH, ICON_SM, muted))
-                .child(fit(name, branch_chars))
+                .children(mark)
+                .child(div().min_w_0().truncate().child(text))
+                .tooltip(tooltip(tip, None))
+                .tooltip_show_delay(tooltip_delay())
         });
-        let path = (path_chars > 0).then(|| {
-            div().flex_1().min_w_0().overflow_hidden().child(short_path(
-                &tab.spec.cwd,
-                &self.kennel.home,
-                path_chars.max(4),
-            ))
-        });
-        // A note says more than the path, so it takes the path's place, and
-        // what the agent waits on you for, or was cut off doing, says more
-        // than the note (turns.rs). The branch stays: it tells apart rows
-        // in one repo.
+        // A note says more than where the tab works, so it takes its place,
+        // and what the agent waits on you for, or was cut off doing, says
+        // more than the note (turns.rs).
         let note = self
-            .row_turn(tab, muted)
-            .or_else(|| self.row_note(tab, muted));
+            .row_turn(tab, second)
+            .or_else(|| self.row_note(tab, second));
         let note_field = (!lifted).then(|| self.row_note_field(tab, cx)).flatten();
-        let path = if note.is_some() { None } else { path };
+        let place = if note.is_some() { None } else { place };
         let renaming = self.renaming(&Renaming::Tab(id));
         // While ctrl is held the row's number stands in for its mark and
         // its actions.
@@ -754,13 +771,10 @@ impl Workspace {
             let line_2 = div()
                 .flex()
                 .items_center()
-                .h(px(Type::Mono.metrics().1))
+                .h(px(Type::Small.metrics().1))
                 .pl(px(LINE_2 + lead))
-                .typ(Type::Mono)
-                .text_color(muted)
-                .when(!asleep, |el| {
-                    el.group_hover(group.clone(), |s| s.text_color(t.text_secondary))
-                })
+                .typ(Type::Small)
+                .text_color(second)
                 .whitespace_nowrap()
                 .child(
                     div()
@@ -768,10 +782,10 @@ impl Workspace {
                         .flex_1()
                         .min_w_0()
                         .overflow_hidden()
-                        .gap(px(BRANCH_GAP))
+                        .items_center()
+                        .gap(px(S8))
                         .children(account)
-                        .children(branch)
-                        .children(path)
+                        .children(place)
                         .children(note),
                 )
                 .children(port.map(|(_, mark)| mark.ml(px(S8)).typ(Type::Caption)))
@@ -1251,8 +1265,8 @@ pub(super) fn rename_input(
 #[cfg(test)]
 mod tests {
     use super::{
-        ACCOUNT_CHARS, UI_AVG, folder_name_room, mixes_programs, name_clipped, split_line,
-        stands_out, usual_program,
+        ACCOUNT_CHARS, UI_AVG, Where, folder_name_room, mixes_programs, name_clipped, stands_out,
+        usual_program, where_it_works,
     };
     use crate::app::Tab;
     use kennel::provider::Provider;
@@ -1340,16 +1354,14 @@ mod tests {
     use crate::ui::style::px;
     use kennel::text::{columns, fit};
 
-    // The row's budget for an account or a branch is in the columns fit
-    // cuts in: a 6 character Japanese account takes 12 and comes back whole.
+    // The row's budget for an account is in the columns fit cuts in: a 6
+    // character Japanese account takes 12 and comes back whole.
     #[test]
-    fn a_cjk_account_or_branch_is_budgeted_in_columns() {
+    fn a_cjk_account_is_budgeted_in_columns() {
         let name = "日本語のタブ";
         let budget = columns(name).min(ACCOUNT_CHARS);
         assert_eq!(budget, 12);
         assert_eq!(fit(name, budget), name);
-        let (branch, _) = split_line(40, columns("機能/ログイン"));
-        assert_eq!(fit("機能/ログイン", branch), "機能/ログイン");
     }
 
     // A row 100 px wide holds about 15 latin letters at 12 px but only 7
@@ -1365,15 +1377,24 @@ mod tests {
         assert!(name_clipped("🚀🚀🚀🚀🚀🚀🚀🚀", UI_AVG, room));
     }
 
+    // The second line names the branch when it says something, else the
+    // folder the tab works in, and nothing when that is only the name of
+    // the sidebar folder the tab sits in.
     #[test]
-    fn the_path_gives_way_to_the_branch() {
-        // No branch: all of it is path.
-        assert_eq!(split_line(30, 0), (0, 30));
-        // Room for both: the branch whole, the rest for the path.
-        assert_eq!(split_line(30, 4), (4, 23));
-        // Too little path left to read: the branch alone, cut if need be.
-        assert_eq!(split_line(20, 10), (18, 0));
-        assert_eq!(split_line(12, 30), (10, 0));
-        assert_eq!(split_line(2, 30), (4, 0));
+    fn the_second_line_says_where_the_tab_works_once() {
+        let folder = || "kennel".to_string();
+        assert_eq!(
+            where_it_works(Some("fix-resume"), folder(), Some("kennel")),
+            Some(Where::Branch("fix-resume".into()))
+        );
+        assert_eq!(where_it_works(None, folder(), Some("Kennel ")), None);
+        assert_eq!(
+            where_it_works(None, folder(), Some("client: acme")),
+            Some(Where::Folder("kennel".into()))
+        );
+        assert_eq!(
+            where_it_works(None, folder(), None),
+            Some(Where::Folder("kennel".into()))
+        );
     }
 }

@@ -64,6 +64,18 @@ pub fn short_path(path: &Path, home: &Path, width: usize) -> String {
     shorten(paths::tilde(path, home), platform::SEPARATORS[0], width)
 }
 
+// The folder a path ends in, as a row's second line names it: "~" for the
+// home folder itself, and the whole path where it has no last part ("/").
+pub fn last_folder(path: &Path, home: &Path) -> String {
+    if path == home {
+        return "~".into();
+    }
+    match path.file_name() {
+        Some(name) => name.to_string_lossy().into_owned(),
+        None => path.display().to_string(),
+    }
+}
+
 fn shorten(full: String, separator: char, width: usize) -> String {
     if full.width() <= width {
         return full;
@@ -2027,6 +2039,18 @@ pub(crate) mod tests {
         assert_eq!(short_path(home, home, 10), "~");
         assert_eq!(short_path(Path::new("/tmp/a"), home, 10), "/tmp/a");
         assert_eq!(short_path(p, home, 10).width(), 10);
+    }
+
+    #[test]
+    fn a_path_ends_in_its_last_folder() {
+        let home = Path::new("/home/me");
+        assert_eq!(
+            last_folder(&home.join("code").join("kennel"), home),
+            "kennel"
+        );
+        assert_eq!(last_folder(home, home), "~");
+        assert_eq!(last_folder(Path::new("/"), home), "/");
+        assert_eq!(last_folder(&home.join("日本語"), home), "日本語");
     }
 
     #[test]
