@@ -88,9 +88,9 @@ enum Loss {
 }
 
 impl Loss {
-    // What closing stops and what it leaves. An agent at work (`working`)
-    // loses the turn it is on, which reopening doesn't bring back, so that
-    // is said first. A shell has no turn: its words already say that what
+    // What closing stops and what it leaves. An agent mid-turn (`working`,
+    // at work or waiting on you to allow something) loses the turn it is
+    // on, which reopening doesn't bring back, so that is said first. A shell has no turn: its words already say that what
     // runs in it stops.
     fn words(self, working: bool) -> String {
         let leaves = match self {
@@ -98,6 +98,10 @@ impl Loss {
             Loss::Shell => return "The shell and anything running in it stop.".into(),
             Loss::Agent if working => "Its history stays wherever the agent keeps it.".into(),
             Loss::Agent => "The agent stops. Its history stays wherever it keeps it.".into(),
+            // Mid-turn something was sent, but nothing is in a transcript yet.
+            Loss::Unsaved if working => {
+                "Nothing is saved yet, so there is nothing to reopen.".into()
+            }
             Loss::Unsaved => {
                 "Nothing was sent in this session yet, so there is nothing to reopen.".into()
             }
@@ -261,7 +265,9 @@ impl ConfirmDialog {
             Confirm::Close(id) => {
                 let tab = kennel.by_id(*id);
                 let name = tab.map(|t| t.name()).unwrap_or_default();
-                let working = tab.is_some_and(|t| Shape::of(t) == Shape::Working);
+                // The same tabs closing several counts as busy (busy_and_running).
+                let working =
+                    tab.is_some_and(|t| matches!(Shape::of(t), Shape::Working | Shape::Waiting));
                 let body = self.loses.words(working);
                 Wording {
                     quoted: None,
@@ -976,7 +982,11 @@ mod tests {
             stops(Loss::Agent),
             "Closing stops this turn. Its history stays wherever the agent keeps it."
         );
-        assert!(stops(Loss::Unsaved).starts_with("Closing stops this turn. Nothing was sent"));
+        // Mid-turn something was sent, so it doesn't say nothing was.
+        assert_eq!(
+            stops(Loss::Unsaved),
+            "Closing stops this turn. Nothing is saved yet, so there is nothing to reopen."
+        );
         // A shell has no turn, and an idle tab has none to stop.
         assert_eq!(stops(Loss::Shell), Loss::Shell.words(false));
         assert!(!Loss::Nothing.words(false).contains("turn"));

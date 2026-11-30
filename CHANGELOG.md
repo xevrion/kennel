@@ -51,7 +51,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   ago from a claude tab"), an account with no figures yet says why (codex not answering
   too), and with tabs on more than
   one account each tab in the list names its account.
-- Closing a tab whose agent is working says first that closing stops this turn.
+- Closing a tab whose agent is working, or waiting on you mid-turn, says first that closing
+  stops this turn.
 - Opening a session something else may still have open asks in one short sentence where it
   runs and as which process, and "Open anyway" is a plain button rather than a red one;
   why kennel can't be sure, and what two programs on one session risk, are in its tooltip.
