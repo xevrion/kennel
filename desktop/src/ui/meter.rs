@@ -95,11 +95,6 @@ impl Workspace {
         self.meter.reading(tab, pid)
     }
 
-    // kennel's own memory, without the tabs, from the last reading.
-    pub(super) fn meter_own(&self) -> Option<u64> {
-        self.meter.own
-    }
-
     // "kennel 190 MB, agents 2.4 GB", for the awake counter's tooltip.
     pub(super) fn memory_summary(&self, cx: &App) -> Option<String> {
         let own = self.meter.own?;

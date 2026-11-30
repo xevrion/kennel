@@ -85,6 +85,9 @@ impl Size {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tone {
     Neutral,
+    // Fainter than Neutral, for a figure that is old: a bar that says what
+    // was, not what is.
+    Quiet,
     Accent,
     Ok,
     Warn,
@@ -96,6 +99,7 @@ impl Tone {
     fn colors(self, t: &Tokens) -> (Hsla, Hsla) {
         match self {
             Tone::Neutral => (t.fill_rest, t.text_secondary),
+            Tone::Quiet => (t.fill_rest, t.text_secondary),
             Tone::Accent => (t.accent_soft, t.accent_text),
             Tone::Ok => (t.ok_soft, t.ok_text),
             Tone::Warn => (t.warn_soft, t.warn_text),
@@ -107,6 +111,7 @@ impl Tone {
     fn solid(self, t: &Tokens) -> Hsla {
         match self {
             Tone::Neutral => t.text_secondary,
+            Tone::Quiet => t.text_placeholder,
             Tone::Accent => t.accent,
             Tone::Ok => t.ok,
             Tone::Warn => t.warn,
@@ -2693,8 +2698,9 @@ pub fn icon_button_slot() -> Div {
 #[cfg(test)]
 mod tests {
     use super::{
-        Kind, Named, Rect, Size, TIP_TYPE, Tips, button_order, combo_parts, icon_face, key_joiner,
-        key_tip, middle, ring_needs_line, shared_arrows, split_keys, start, title_cut, wraps,
+        Kind, Named, Rect, Size, TIP_TYPE, Tips, Tone, button_order, combo_parts, icon_face,
+        key_joiner, key_tip, middle, ring_needs_line, shared_arrows, split_keys, start, title_cut,
+        wraps,
     };
     use crate::ui::style::TOOLTIP_WARM;
     use crate::ui::style::px;
@@ -2702,6 +2708,26 @@ mod tests {
     use crate::ui::style::{H_KEYCAP, S4};
     use gpui_kit::{Element, InteractiveElement, Role, accesskit, div};
     use std::time::{Duration, Instant};
+
+    // A quiet bar (old figures) must look unlike a neutral one (new
+    // figures under 80%) in every theme, and still show on its groove.
+    #[test]
+    fn a_quiet_bar_is_fainter_than_a_neutral_one_in_every_theme() {
+        use crate::ui::color::contrast;
+        use crate::ui::palettes::PALETTES;
+        use crate::ui::theme::derive;
+        for p in PALETTES {
+            let t = derive(p, None);
+            let (neutral, quiet) = (Tone::Neutral.solid(&t), Tone::Quiet.solid(&t));
+            assert_ne!(neutral, quiet, "{}", p.id);
+            assert!(
+                contrast(quiet, t.bg_elevated) < contrast(neutral, t.bg_elevated),
+                "{}",
+                p.id
+            );
+            assert!(contrast(quiet, t.bg_elevated) >= 3. - 1e-3, "{}", p.id);
+        }
+    }
 
     // A wrapped tooltip's key is centered on the first line. Should the
     // keycap ever be taller than that line, it may hang into the padding

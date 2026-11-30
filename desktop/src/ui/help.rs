@@ -442,7 +442,7 @@ const VIEW: [Line; 22] = [
         RUNS,
     ),
     Line::new(
-        "Plan usage: Claude and Codex limits, each tab's share, memory",
+        "Plan usage: Claude and Codex limits and each tab's share",
         Keys::Main(&["show-usage"]),
         RUNS,
     ),
@@ -1344,7 +1344,7 @@ mod tests {
             ("Between the images", &["left", "right"]),
             ("Hide or show sleeping tabs", &["alt+shift+h"]),
             (
-                "Plan usage: Claude and Codex limits, each tab's share, memory",
+                "Plan usage: Claude and Codex limits and each tab's share",
                 &["alt+l"],
             ),
             (
