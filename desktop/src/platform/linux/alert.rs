@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
 
 use futures_lite::future::block_on;
 use gpui_kit::Window;
@@ -30,10 +31,11 @@ const SERVER_PATH: &str = "/org/freedesktop/Notifications";
 
 // Linux has no one sound API, so a file is played by the first of these
 // that is installed and plays it: PipeWire's, PulseAudio's, ALSA's, then
-// libcanberra's.
+// libcanberra's. The first two say it is a notification, so the desktop's
+// alert volume and event sound settings apply to it.
 const PLAYERS: &[(&str, &[&str])] = &[
-    ("pw-play", &[]),
-    ("paplay", &[]),
+    ("pw-play", &["--media-role=Notification"]),
+    ("paplay", &["--property=media.role=event"]),
     ("aplay", &["-q"]),
     ("canberra-gtk-play", &["-d", "kennel", "-f"]),
 ];
@@ -69,7 +71,8 @@ fn sound(chime: Chime) {
     static FILES: [OnceLock<Option<PathBuf>>; 2] = [OnceLock::new(), OnceLock::new()];
     let file = FILES[chime as usize]
         .get_or_init(|| crate::platform::sound_file(&state::dir().join("sounds"), chime));
-    if file.as_deref().is_some_and(played) {
+    let length = crate::platform::wav_length(chime.wav());
+    if file.as_deref().is_some_and(|file| played(file, length)) {
         return;
     }
     let themed = match chime {
@@ -81,25 +84,44 @@ fn sound(chime: Chime) {
     }
 }
 
-fn played(file: &Path) -> bool {
-    PLAYERS
-        .iter()
-        .any(|(program, args)| ran(Command::new(program).args(*args).arg(file)))
+fn played(file: &Path, length: Duration) -> bool {
+    PLAYERS.iter().any(|(program, args)| {
+        run(Command::new(program).args(*args).arg(file))
+            .is_some_and(|(ok, took)| crate::platform::player_played(ok, took, length))
+    })
 }
 
 // Whether canberra-gtk-play found the theme's sound and played it.
 fn theme(id: &str) -> bool {
-    ran(Command::new("canberra-gtk-play").args(["-i", id, "-d", "kennel"]))
+    run(Command::new("canberra-gtk-play").args(["-i", id, "-d", "kennel"]))
+        .is_some_and(|(ok, _)| ok)
 }
 
-// Whether the program is there and finished without an error.
-fn ran(command: &mut Command) -> bool {
-    command
+// How long a player may take before it is taken for stuck: pw-play waits
+// for ever for an audio device that isn't there.
+const STUCK: Duration = Duration::from_secs(3);
+
+// Whether the program finished without an error, and how long it ran.
+// None when it isn't installed, or was stuck and has been stopped.
+fn run(command: &mut Command) -> Option<(bool, Duration)> {
+    let started = Instant::now();
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+        .spawn()
+        .ok()?;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some((status.success(), started.elapsed())),
+            Ok(None) if started.elapsed() < STUCK => std::thread::sleep(Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
 }
 
 // KDE's notification server, and others that follow it, say whether Do Not

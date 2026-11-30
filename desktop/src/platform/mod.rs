@@ -36,6 +36,7 @@
 //! a crash.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod unix;
@@ -298,6 +299,28 @@ pub fn accepts_notifications(state: i32) -> bool {
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn banners_off(printed: &str) -> bool {
     printed.trim() == "false"
+}
+
+// How long a WAV file plays, from its byte rate and length: the 44 bytes
+// of header scripts/sounds.py writes come first.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn wav_length(wav: &[u8]) -> Duration {
+    let rate = wav
+        .get(28..32)
+        .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    if rate == 0 {
+        return Duration::ZERO;
+    }
+    Duration::from_secs_f64(wav.len().saturating_sub(44) as f64 / f64::from(rate))
+}
+
+// Whether a Linux player that finished played the sound. One that failed
+// before the sound's length can't have played all of it, so the next
+// player tries; one that ran that long played it and only failed at the
+// end, so the next would play it a second time.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn player_played(ok: bool, took: Duration, length: Duration) -> bool {
+    ok || took >= length
 }
 
 // A chime's WAV as a file in `dir`, for Linux's players, which read a
@@ -1751,6 +1774,16 @@ mod tests {
         assert_eq!(std::fs::read(&done).unwrap(), Chime::Done.wav());
         // Nothing left over from writing them.
         assert_eq!(std::fs::read_dir(&sounds).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_player_that_failed_at_once_hands_on_and_one_that_played_does_not() {
+        let length = wav_length(Chime::Done.wav());
+        assert!((length.as_secs_f64() - 0.76).abs() < 0.01, "{length:?}");
+        assert_eq!(wav_length(b"short"), Duration::ZERO);
+        assert!(player_played(true, Duration::from_millis(10), length));
+        assert!(!player_played(false, Duration::from_millis(10), length));
+        assert!(player_played(false, length, length));
     }
 
     #[test]
