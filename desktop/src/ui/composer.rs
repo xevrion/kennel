@@ -14,6 +14,7 @@ use super::controls::{
 };
 use super::style::px;
 use super::style::{H_BUTTON_MD, H_SEGMENT, S2, S8, S10, S12, S16, Type, TypeExt};
+use super::tab_row::Ink;
 use super::theme::{self, Tokens};
 use super::workspace::Workspace;
 use crate::actions::{COMPOSER, CloseComposer, QueueMessage};
@@ -504,12 +505,12 @@ impl Workspace {
         )
     }
 
-    // On a row's second line, after the path: "queued", else a limit stop.
-    pub(super) fn prompt_row_mark(&self, tab: &Tab) -> Option<String> {
+    // At a row's end: "Queued", else a limit stop, with its ink.
+    pub(super) fn prompt_row_mark(&self, tab: &Tab) -> Option<(String, Ink)> {
         self.prompts
             .queue
             .queued(tab.id)
-            .map(|_| "Queued".to_string())
+            .map(|_| ("Queued".to_string(), Ink::Muted))
             .or_else(|| self.resume_row_mark(tab))
     }
 }

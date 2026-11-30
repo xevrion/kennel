@@ -64,6 +64,26 @@ pub(super) fn mixes_programs(tabs: &[Tab]) -> bool {
     !tabs.iter().all(same)
 }
 
+// The color of a word at a row's end: quiet, waiting on you (a limit
+// stop), or lit for what kennel will do by itself (a resume it is armed
+// for).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Ink {
+    Muted,
+    Warn,
+    Lit,
+}
+
+impl Ink {
+    fn color(self, muted: Hsla, t: &Tokens) -> Hsla {
+        match self {
+            Ink::Muted => muted,
+            Ink::Warn => t.warn_text,
+            Ink::Lit => t.accent_text,
+        }
+    }
+}
+
 // A mark centered in the status slot.
 pub(super) fn status_slot(mark: impl IntoElement) -> Div {
     div()
@@ -435,10 +455,10 @@ impl Workspace {
             .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
             .filter(|_| !runaway.as_ref().is_some_and(|(.., memory)| *memory))
             .map(procs::size);
-        // The marks on the second line are the path's mono; the memory
-        // figure and the timer are figures in the sans (Caption), centered
-        // on the path's line.
-        let room_of = |m: &String| px(MONO_AVG) * m.chars().count() as f32 + px(S8);
+        // Every word at a row's end is in the sans at 12 px (Caption), as
+        // the timer is, so a limit stop, a port and a share read as one
+        // family.
+        let room_of = |m: &String| px(small_width(m) + S8);
         let memory_room = memory.as_ref().map_or(px(0.), |m| px(small_width(m) + S8));
         // A port its dev server listens on (ports.rs) comes first, since it
         // says what the tab is, like the path.
@@ -451,7 +471,7 @@ impl Workspace {
         let marks = [
             port.as_ref().map(|(m, _)| m),
             runaway.as_ref().map(|(m, ..)| m),
-            prompt.as_ref(),
+            prompt.as_ref().map(|(m, _)| m),
             share.as_ref().map(|(m, _)| m),
         ];
         let memory_room = memory_room + marks.into_iter().flatten().map(room_of).sum::<Pixels>();
@@ -463,7 +483,7 @@ impl Workspace {
             .map(|(m, _)| m.clone());
         let one_line_room = [
             runaway.as_ref().map(|(m, ..)| m),
-            prompt.as_ref(),
+            prompt.as_ref().map(|(m, _)| m),
             braked.as_ref(),
         ]
         .into_iter()
@@ -712,6 +732,8 @@ impl Workspace {
         // What follows the name, invisible while the actions show.
         let has_actions = actions.is_some();
         let gap = |el: Div| el.flex_none().ml(px(S8));
+        let word =
+            |text: String, color: Hsla| gap(div()).typ(Type::Caption).text_color(color).child(text);
         let (extras, line_2) = if two_lines {
             let line_2 = div()
                 .flex()
@@ -736,15 +758,14 @@ impl Workspace {
                         .children(path)
                         .children(note),
                 )
-                .children(port.map(|(_, mark)| mark.ml(px(S8))))
+                .children(port.map(|(_, mark)| mark.ml(px(S8)).typ(Type::Caption)))
                 .children(memory.map(|m| gap(div()).typ(Type::Caption).child(m)))
-                .children(changes)
-                .children(runaway)
-                .children(prompt.map(|m| gap(div()).child(m)))
+                .children(changes.map(|m| m.typ(Type::Caption)))
+                .children(runaway.map(|m| m.typ(Type::Caption)))
+                .children(prompt.map(|(m, ink)| word(m, ink.color(muted, &t))))
                 .children(share.map(|(m, braked)| {
-                    gap(div())
-                        .when(braked, |el| el.text_color(t.warn_text))
-                        .child(m)
+                    let ink = if braked { Ink::Warn } else { Ink::Muted };
+                    word(m, ink.color(muted, &t))
                 }));
             let extras = div().flex().items_center().children(timer);
             (Some(extras), Some(line_2))
@@ -752,12 +773,12 @@ impl Workspace {
             let extras = div()
                 .flex()
                 .items_center()
-                .typ(Type::Mono)
+                .typ(Type::Caption)
                 .text_color(muted)
                 .whitespace_nowrap()
                 .children(runaway)
-                .children(prompt.map(|m| gap(div()).child(m)))
-                .children(braked.map(|m| gap(div()).text_color(t.warn_text).child(m)))
+                .children(prompt.map(|(m, ink)| word(m, ink.color(muted, &t))))
+                .children(braked.map(|m| word(m, Ink::Warn.color(muted, &t))))
                 .children(changes)
                 .children(timer);
             (Some(extras), None)

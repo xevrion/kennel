@@ -9,6 +9,7 @@ use kennel::text::fit;
 
 use super::composer::mark_chip;
 use super::controls::{tooltip, tooltip_delay};
+use super::tab_row::Ink;
 use super::theme::Tokens;
 use super::workspace::Workspace;
 use crate::app::Tab;
@@ -314,14 +315,19 @@ impl Workspace {
     }
 
     // On a stalled tab's row: "limit", or when an armed one resumes.
-    pub(super) fn resume_row_mark(&self, tab: &Tab) -> Option<String> {
+    // In the warning's text while it waits on you, in the accent's once
+    // kennel will go on by itself.
+    pub(super) fn resume_row_mark(&self, tab: &Tab) -> Option<(String, Ink)> {
         let stall = self.resume.stalls.get(tab.id).filter(|_| tab.running())?;
         Some(match stall.armed {
-            true => format!(
-                "Resumes {}",
-                resume_at::clock_label(stall.resets_at, usage::now())
+            true => (
+                format!(
+                    "Resumes {}",
+                    resume_at::clock_label(stall.resets_at, usage::now())
+                ),
+                Ink::Lit,
             ),
-            false => "Limit".into(),
+            false => ("Limit".into(), Ink::Warn),
         })
     }
 }

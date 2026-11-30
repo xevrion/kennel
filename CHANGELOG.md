@@ -104,6 +104,9 @@ Every change you can see or feel in kennel, newest first. The format follows
 - A tab waiting on you keeps its amber ring and "Waiting 3m" pill, but its row is no longer
   washed in amber, which read as a second selection. With two lines per row the pill sits at
   the end of the name's line, where pointing at the row swaps in its buttons.
+- A tab stopped by the usage limit says "Limit" at the end of its row in amber, and "Resumes
+  8:42pm" in the accent once kennel will continue it, in the same type as the row's timer
+  instead of grey monospace. "Queued", "Braked", the 5-hour share and a dev server's port match.
 
 ### Fixed
 
