@@ -18,15 +18,14 @@ use super::marks;
 use super::sidebar::FOOTER;
 use super::style::px;
 use super::style::{
-    H_BADGE, H_BAR, H_CTRL_SM, H_LIMIT_ROW, H_MENU_ITEM, ICON, R_SM, R_XS, S2, S4, S6, S8, S12,
-    Type, TypeExt, W_LIMIT_FIGURE, W_LIMIT_NAME, W_LIMIT_RESET, W_USAGE,
+    H_BADGE, H_BAR, H_CTRL_SM, H_LIMIT_ROW, ICON, R_SM, R_XS, S2, S4, S6, S8, S12, Type, TypeExt,
+    W_LIMIT_FIGURE, W_LIMIT_NAME, W_LIMIT_RESET, W_USAGE,
 };
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{OVERLAY, ShowUsage};
 use crate::app::Tab;
 use crate::doorbell;
-use crate::procs;
 use crate::statusline;
 use crate::usage::{self, Limit, Limits, Report};
 
@@ -778,69 +777,9 @@ impl Workspace {
         )
     }
 
-    // The foot: kennel's memory and its tabs', the way to put idle ones to
-    // sleep, then Refresh and the way to the library's usage view, which
-    // has every session on the machine and not only the tabs.
+    // The foot: Refresh and the way to the library's usage view, which has
+    // every session on the machine and not only the tabs.
     fn foot(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
-        let kennel = self.meter_own().map(procs::size);
-        let agents: u64 = self
-            .kennel
-            .tabs
-            .iter()
-            .filter_map(|tab| self.memory(tab, cx))
-            .sum();
-        let running = self.kennel.running_count();
-        let hover = t.hover;
-        let memory = memory_text(
-            kennel.as_deref(),
-            (running > 0).then(|| (running, procs::size(agents))),
-        );
-        let mut memory_row = div().flex().items_center().gap(px(S8)).h(px(H_CTRL_SM));
-        // Nothing running: nothing to go to and nothing to put to sleep.
-        if running == 0 {
-            memory_row = memory_row.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .typ(Type::Small)
-                    .tabular_nums()
-                    .text_color(t.text_secondary)
-                    .child(memory),
-            );
-        } else {
-            // The running tabs are a way to them: the quick switcher, which
-            // lists every tab with its state.
-            let tabs = line("usage-memory", t)
-                .flex_1()
-                .min_w_0()
-                .h(px(H_CTRL_SM))
-                .mx(px(-S12))
-                .typ(Type::Small)
-                .tabular_nums()
-                .text_color(t.text_secondary)
-                .child(div().min_w_0().truncate().child(memory))
-                .map(|el| {
-                    ringed(el, Role::Button, "Go to a tab", t)
-                        .hover(move |s| s.bg(hover))
-                        .tooltip(action_tooltip("Go to a tab", "quick-switch"))
-                        .tooltip_show_delay(tooltip_delay())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.close_overlay(window, cx);
-                            this.open_switcher(window, cx);
-                        }))
-                });
-            let sleep = ghost_sm("usage-sleep", Role::Button, "Sleep idle tabs", t)
-                .mr(px(-S6))
-                .child("Sleep idle")
-                .tooltip(action_tooltip("Sleep idle tabs", "sleep-idle"))
-                .tooltip_show_delay(tooltip_delay())
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.close_overlay(window, cx);
-                    this.sleep_idle_tabs(window, cx);
-                }));
-            memory_row = memory_row.child(tabs).child(sleep);
-        }
         let label = format!("Last {} days…", self.shelf.usage_days());
         let history = ghost_sm("usage-history", Role::Button, label.clone(), t)
             .mr(px(-S6))
@@ -873,11 +812,7 @@ impl Workspace {
             .child(div().flex_1())
             .children(refresh)
             .child(history);
-        block()
-            .py(px(S4))
-            .child(memory_row)
-            .child(foot_row)
-            .into_any_element()
+        block().py(px(S4)).child(foot_row).into_any_element()
     }
 }
 
@@ -1206,21 +1141,6 @@ fn block() -> Div {
     div().flex().flex_col().px(px(S12)).py(px(S8))
 }
 
-// A line that does something, as a menu's: as tall as one, its words where
-// a block's start, a fill under the pointer. Inside a block it reaches out
-// to the panel's padding (the caller's mx).
-fn line(id: &'static str, t: &Tokens) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .h(px(H_MENU_ITEM))
-        .px(px(S12))
-        .rounded(px(R_XS))
-        .typ(Type::Body)
-        .text_color(t.text_primary)
-}
-
 // A menu's separator between the blocks: a hairline across the panel's
 // padding, 2 px clear above and below.
 fn separator(t: &Tokens) -> AnyElement {
@@ -1541,19 +1461,6 @@ fn top_tabs<T>(mut tabs: Vec<(T, Shares)>, all: bool) -> (Vec<(T, Shares)>, usiz
     (tabs, hidden)
 }
 
-// "kennel 210 MB · 1 running tab 440 MB".
-fn memory_text(kennel: Option<&str>, running: Option<(usize, String)>) -> String {
-    let mut text = format!("kennel {}", kennel.unwrap_or("unknown"));
-    if let Some((count, size)) = running {
-        let tabs = match count {
-            1 => "1 running tab".to_string(),
-            n => format!("{n} running tabs"),
-        };
-        text.push_str(&format!(" · {tabs} {size}"));
-    }
-    text
-}
-
 // A tab's share in its column, right-aligned so the figures line up, and
 // quiet when it took next to nothing.
 fn share_figure(share: Option<f64>, t: &Tokens) -> Div {
@@ -1592,8 +1499,8 @@ mod tests {
 
     use super::{
         Report, STALE, Shares, TOP_TABS, Tab, Tone, UsageState, claude_plan, claude_sections,
-        memory_text, meter_order, meter_windows, plan_tag, reports_for, row_name, section_rank,
-        short_left, short_name, stale, tone, top_tabs, updated_note,
+        meter_order, meter_windows, plan_tag, reports_for, row_name, section_rank, short_left,
+        short_name, stale, tone, top_tabs, updated_note,
     };
     use crate::usage::{Limit, Limits, Window};
 
@@ -2043,18 +1950,9 @@ mod tests {
     }
 
     #[test]
-    fn the_plan_and_memory_read_as_short_tags() {
+    fn the_plan_reads_as_a_short_tag() {
         assert_eq!(plan_tag("plus"), "Plus plan");
         assert_eq!(plan_tag("free"), "Free plan");
         assert_eq!(plan_tag(""), "Plan");
-        assert_eq!(memory_text(Some("210 MB"), None), "kennel 210 MB");
-        assert_eq!(
-            memory_text(Some("210 MB"), Some((1, "440 MB".into()))),
-            "kennel 210 MB · 1 running tab 440 MB"
-        );
-        assert_eq!(
-            memory_text(None, Some((3, "1.2 GB".into()))),
-            "kennel unknown · 3 running tabs 1.2 GB"
-        );
     }
 }

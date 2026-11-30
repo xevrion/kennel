@@ -395,7 +395,7 @@ pub const ENTRIES: &[Entry] = &[
     },
     Entry {
         id: "show-usage",
-        name: "Plan usage and memory",
+        name: "Plan usage",
         binds: &[(CONTEXT, &ShowUsage)],
     },
     Entry {
