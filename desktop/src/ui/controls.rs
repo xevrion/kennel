@@ -1456,8 +1456,21 @@ pub fn badge_button(
     t: &Tokens,
 ) -> Stateful<Div> {
     let text: SharedString = text.into();
+    named_badge_button(id, text.clone(), text, tone, t)
+}
+
+// The same with `label` for a screen reader, when the text alone doesn't
+// say what a click does.
+pub fn named_badge_button(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    tone: Tone,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let text: SharedString = text.into();
     let hover = t.hover;
-    ringed(badge_face(tone, t).id(id), Role::Button, text.clone(), t)
+    ringed(badge_face(tone, t).id(id), Role::Button, label.into(), t)
         .group(BADGE)
         .relative()
         .child(

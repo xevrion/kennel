@@ -4,10 +4,10 @@
 
 use gpui_kit::*;
 
-use super::controls::{Tone, badge_button, tooltip, tooltip_delay};
+use super::controls::{Tone, named_badge_button, tooltip, tooltip_delay};
 use super::sidebar::{Row, picked_label};
-use super::style::S2;
 use super::style::px;
+use super::style::{S2, TypeExt};
 use super::theme::Tokens;
 use super::workspace::Workspace;
 use crate::platform::System;
@@ -174,16 +174,25 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Stateful<Div> {
-        let text = picked_label(self.selection.len(), words);
-        badge_button("selected-count", text, Tone::Neutral, t)
-            .ml(px(S2))
-            .tooltip(tooltip("Clear the selection", Some("esc")))
-            .tooltip_show_delay(tooltip_delay())
-            .on_click(cx.listener(|this, _, window, cx| {
-                if this.clear_selection(cx) {
-                    this.focus_active(window, cx);
-                }
-            }))
+        let n = self.selection.len();
+        let label = format!("{n} selected, clear the selection");
+        // Even digits, so the badge keeps its width as the count changes.
+        named_badge_button(
+            "selected-count",
+            picked_label(n, words),
+            label,
+            Tone::Neutral,
+            t,
+        )
+        .tabular_nums()
+        .ml(px(S2))
+        .tooltip(tooltip("Clear the selection", Some("esc")))
+        .tooltip_show_delay(tooltip_delay())
+        .on_click(cx.listener(|this, _, window, cx| {
+            if this.clear_selection(cx) {
+                this.focus_active(window, cx);
+            }
+        }))
     }
 
     // The tabs with a row in the sidebar, top to bottom.
