@@ -129,6 +129,9 @@ Code that differs between systems lives in `src/platform` or
 
 `scripts/check.sh` runs everything a pull request needs:
 
+- no color or size written out in `desktop/src/ui`: colors come from
+  `Tokens`, sizes from `style.rs`, and the few exceptions are listed in the
+  script with why (`scripts/check.sh --literals` runs only this)
 - `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo test --workspace`
 - the core library's tests again on stable Rust, from the repo root

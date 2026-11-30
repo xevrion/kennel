@@ -197,6 +197,9 @@ runs the bridge, named instead of `kennel-desktop statusline`.
 - **Use the design system.** Colors come from `Tokens` (never hard-coded),
   sizes from `style.rs`, and shared pieces from `controls.rs`. Every theme
   must stay readable; `theme.rs` tests contrast for all of them.
+  `scripts/check.sh` fails on a color or size written out in
+  `desktop/src/ui` (`--literals` runs only that, in a second); the few
+  places one belongs are listed there, each with why.
 - **Document what users can see.** A new key or visible feature goes in
   `desktop/README.md`, in the in-app key sheet (`desktop/src/ui/help.rs`),
   and as a line under "Unreleased" in `CHANGELOG.md`. Anything new kennel

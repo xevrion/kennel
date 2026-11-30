@@ -432,6 +432,16 @@ part on GitHub.
 Open as of 2026-11-18, most urgent first. Each moves to "Done" with its
 commit once it lands and is tried on a real screen.
 
+- [ ] **Literals left in views** (S, 2026-12-01, `polish-hold-the-line`).
+      `scripts/check.sh` allows a few sizes not in `style.rs` yet: the
+      more menu's fallback place and the account menu's drop in `pane.rs`,
+      the pane status pill's 18 px height, and the 1 px radii in
+      `panes.rs` and `tab_row.rs`. Each moves to a `style.rs` name and its
+      entry goes. The check doesn't see a literal inside arithmetic
+      (`px(10. + S6)`) or a size constant a view defines for itself.
+      CI (`.github/workflows/ci.yml`) doesn't run `scripts/check.sh`, so
+      the rule holds only when the script is run.
+
 - [ ] **Agent logos** (S, 2026-11-30, `agent-icons`). Each tab shows its
       agent's logo (`ui/logos.rs`, `assets/logos/`, credits in
       `assets/logos/THIRD_PARTY.md`), before its name in the sidebar, the
