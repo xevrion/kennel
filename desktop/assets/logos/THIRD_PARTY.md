@@ -20,9 +20,9 @@ hue kept (`desktop/src/ui/logos.rs`).
 | cursor | Cursor | lobehub/lobe-icons `cursor.svg` | MIT |
 | copilot | GitHub Copilot | lobehub/lobe-icons `githubcopilot.svg` | MIT |
 | grok | Grok | lobehub/lobe-icons `grok.svg` | MIT |
-| antigravity | Google Antigravity | lobehub/lobe-icons `antigravity-color.svg` | MIT |
+| antigravity | Google Antigravity | lobehub/lobe-icons `antigravity-color.svg`, its shape kept and its blurred color fields drawn as two gradients, which look the same at 14 px and draw in a fraction of the time | MIT |
 | amp | Amp | lobehub/lobe-icons `amp-color.svg`, `amp.svg` | MIT |
-| factory | Factory (droid) | Factory-AI/factory `docs/favicon.svg` (white tile dropped) | none stated |
+| factory | Factory (droid) | Factory-AI/factory `docs/favicon.svg` (white tile dropped) | no license stated; used to name the agent |
 | kimi | Kimi | lobehub/lobe-icons `kimi-color.svg`, `kimi.svg` | MIT |
 | kilo | Kilo Code | lobehub/lobe-icons `kilocode.svg` | MIT |
 | crush | Charm (crush) | traced from charmbracelet/crush `internal/ui/notification/crush-icon-solo.png`, on its pixel grid | FSL-1.1-MIT |
@@ -36,7 +36,7 @@ hue kept (`desktop/src/ui/logos.rs`).
 | openhands | OpenHands | lobehub/lobe-icons `openhands-color.svg` (its black outline as `currentColor`), `openhands.svg` | MIT |
 | kiro | Kiro | lobehub/lobe-icons `kiro-color.svg`, `kiro.svg` | MIT |
 | codewhale | Codewhale | codewhale-hq/Codewhale `brand/mark-mono.svg` | MIT |
-| openclaude | OpenClaude | Twigpine/openclaude `web/public/openclaude-logo.svg` (black tile and shadow dropped) | none stated |
+| openclaude | OpenClaude | Twigpine/openclaude `web/public/openclaude-logo.svg` (black tile and shadow dropped) | no license stated; used to name the agent |
 | qoder | Qoder | lobehub/lobe-icons `qoder-color.svg` | MIT |
 | mistral | Mistral AI (vibe) | lobehub/lobe-icons `mistral-color.svg` (`gold` written as `#FFD700`) | MIT |
 | commandcode | Command Code | lobehub/lobe-icons `commandcode.svg` | MIT |
@@ -68,8 +68,9 @@ lobehub/lobe-icons files are from commit
     SOFTWARE.
 
 The other repositories' files are from these commits, under their own
-licenses (MIT and Apache-2.0 texts as above and at
-https://www.apache.org/licenses/LICENSE-2.0):
+licenses. The MIT text is as above. The Apache-2.0 text, for aider's, and
+the FSL-1.1-MIT text, for crush's (also in `FSL-1.1-MIT.txt` here), are in
+THIRD_PARTY_NOTICES.txt:
 
 - Aider-AI/aider `5dc9490bb35f9729ef2c95d00a19ccd30c26339c`, Apache-2.0
 - can1357/oh-my-pi `112c5ec5bed904b75ec998adc3effba0e9fb2847`, MIT
@@ -78,4 +79,5 @@ https://www.apache.org/licenses/LICENSE-2.0):
 - Factory-AI/factory `ddd7d36e2577929ad1a2c1dc5b9ee04580325c3b`
 - charmbracelet/crush `11e29ce16c40355ea9a9c5e1e5ac05218b97d2b1`, FSL-1.1-MIT
 
-The site (`site/public/logos/`) carries the claude and codex files from here.
+The site (`site/components/ui/marks.tsx`, `site/app/_og/card.tsx`) draws
+the claude and codex logos from here.
