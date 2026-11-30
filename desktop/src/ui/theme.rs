@@ -100,7 +100,7 @@ pub struct Tokens {
     pub warn: Hsla,
     pub warn_text: Hsla,
     pub warn_soft: Hsla,
-    // The warm wash on a sidebar row that waits on you, kept below hover.
+    // The warm wash on a mini row that waits on you, kept below hover.
     pub warn_wash: Hsla,
     // The text of the waiting timer's pill (warn_soft) on a sidebar row:
     // warn_text, pushed further where the row's own fills under the pill
@@ -789,7 +789,7 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         .flat_map(|&fill| reading.iter().map(move |&s| over(fill, s)))
         .collect();
     let danger_text = ensure(danger_text, &danger_faces, 4.5, dark);
-    // A waiting row's wash is lighter on dark, where the pale warn lifts
+    // A waiting mini row's wash is lighter on dark, where the pale warn lifts
     // the row more than it warms it.
     let warn_wash = warn.opacity(pick(0.04, 0.06));
     let hover = share_over(fg, pick(0.06, 0.05), &rows, pick(HOVER.0, HOVER.1));
@@ -812,11 +812,12 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         )
     };
     let picked_hover = accent.opacity(pick(0.15, 0.12));
-    // Every fill a waiting row can have under the pill: plain, washed and
-    // hovered, open and hovered, picked, and a lit chip's hover.
+    // Every fill a waiting row can have under the pill: plain, on screen
+    // in another pane (the hover's fill), open and hovered, picked, and a
+    // lit chip's hover. A waiting row has no wash of its own.
     let pill_on = [
         chrome,
-        over(hover, over(warn_wash, chrome)),
+        over(hover, chrome),
         over(selected_hover, chrome),
         over(picked, chrome),
         over(picked_hover, chrome),
@@ -1211,12 +1212,12 @@ mod tests {
                 }
             }
             // The waiting timer's pill reads on every row it can sit on:
-            // a waiting row's warm wash, hovered, the open row (hovered,
-            // its strongest fill) and a picked one.
-            let washed = over(t.warn_wash, t.bg_chrome);
+            // a plain one, one on screen in another pane (the hover's
+            // fill), the open row (hovered, its strongest fill) and a
+            // picked one. A waiting row has no wash of its own.
             for (what, under) in [
-                ("waiting row", washed),
-                ("hovered row", over(t.hover, washed)),
+                ("waiting row", t.bg_chrome),
+                ("row in another pane", over(t.hover, t.bg_chrome)),
                 ("open row", over(t.selected_hover, t.bg_chrome)),
                 ("picked row", over(t.picked, t.bg_chrome)),
                 ("lit chip", over(t.picked_hover, t.bg_chrome)),
