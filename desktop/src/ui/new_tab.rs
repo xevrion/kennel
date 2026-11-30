@@ -242,7 +242,13 @@ impl Repo {
 
 impl NewTab {
     pub fn new(start: &Path, home: &Path, window: &mut Window, cx: &mut App) -> NewTab {
+        // The folder it opens on is looked up here, once, so the first frame
+        // already has the switches a checkout shows and the dialog doesn't
+        // grow under you. It is a tab's own folder, so on local disk;
+        // folders typed later are looked up off the UI thread.
+        let repo = Repo::find(start);
         let start = tilde(start, home);
+        let repo = Some((start.clone(), repo));
         let input = cx.new(|cx| {
             let mut input = InputState::new(window, cx)
                 .placeholder("~/Coding/project")
@@ -272,7 +278,7 @@ impl NewTab {
             checked: false,
             worktree: false,
             branch,
-            repo: None,
+            repo,
             looking: false,
             completing: false,
             refused: None,
