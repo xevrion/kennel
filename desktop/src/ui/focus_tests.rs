@@ -138,19 +138,28 @@ fn the_folder_field_completes_and_the_task_field_moves_on() {
 
 #[test]
 fn the_pickers_search_field_switches_search_inside_and_shift_tab_leaves() {
-    for (steps, sessions, last) in [
-        ("picker", 0, "control:Library"),
+    for (steps, sessions, there, last) in [
+        ("picker", 0, true, "control:Library"),
         // The library's search inside is by its field; with sessions the
         // selected one's buttons end the page, after the toolbar's agent
         // choice and the ··· of copies at the title.
-        ("library", 2, "control:Continue in…"),
+        ("library", 2, true, "control:Continue in…"),
+        // A session whose folder is gone can't go on, so it has none of
+        // those buttons and the ··· of copies ends the page.
+        ("library", 2, false, "control:Copy"),
         // With no sessions it has no toolbar, and its one button ends it.
-        ("library", 0, "control:New tab"),
+        ("library", 0, true, "control:New tab"),
     ] {
         let mut h = Headless::new();
         h.steps(steps);
         if sessions > 0 {
-            give_sessions(&mut h, sessions);
+            let folder = std::env::temp_dir();
+            let folder = if there {
+                folder
+            } else {
+                folder.join("kennel-test-folder-that-is-gone")
+            };
+            give_sessions_in(&mut h, sessions, &folder);
         }
         let inside = |h: &mut Headless| {
             h.read(|this, _, _| match &this.overlay {
@@ -185,15 +194,22 @@ fn the_pickers_search_field_switches_search_inside_and_shift_tab_leaves() {
 
 // `n` sessions in the list the picker and the library read, each with a
 // transcript of its own that isn't there, in place of what the scan of the
-// empty home found.
+// empty home found. They ran in the temporary folder, a folder every
+// system has: "/tmp" isn't one on Windows, where the library would take
+// the sessions' folder for gone.
 fn give_sessions(h: &mut Headless, n: usize) {
+    give_sessions_in(h, n, &std::env::temp_dir());
+}
+
+// The same, run in `cwd`.
+fn give_sessions_in(h: &mut Headless, n: usize, cwd: &std::path::Path) {
     h.window.update(|this, _, cx| {
         let now = std::time::SystemTime::now();
         let list = (0..n)
             .map(|i| kennel::sessions::Session {
                 provider: kennel::provider::Provider::Claude,
                 id: format!("00000000-0000-4000-8000-{i:012}"),
-                cwd: "/tmp".into(),
+                cwd: cwd.to_path_buf(),
                 title: format!("session {i}"),
                 modified: now,
                 config: "/tmp/.claude".into(),
