@@ -396,10 +396,8 @@ impl Workspace {
         let two_lines = self.prefs.two_line_rows;
         // The active row is lifted out of the list as controls::lift does,
         // and opaque: it is drawn over the rows it passes while it glides to
-        // a new place. A tab waiting on you gets a warm wash, unless it is
-        // the one you are on, kept quiet so it never reads as a second
-        // selection.
-        let wash = t.warn_wash;
+        // a new place. A tab waiting on you says so with its ring and its
+        // pill alone: a wash over the whole row read as a second selection.
         // A picked row is tinted and edged in the accent; the open one keeps
         // its own lifted fill under the edge. The lifted copy is drawn as
         // the row it was.
@@ -411,8 +409,6 @@ impl Workspace {
             t.bg_chrome.blend(t.selected)
         } else if picked {
             t.bg_chrome.blend(t.picked)
-        } else if shape == Shape::Waiting {
-            t.bg_chrome.blend(wash)
         } else if place.is_some() {
             // On screen in another pane: the hover's fill, quieter than the
             // row with the keys.
@@ -495,8 +491,8 @@ impl Workspace {
             - indent
             - LIST_RIGHT
             - (ROW_X + PAD_RIGHT + LINE_2 + lead));
-        // How long it has waited on you or worked, at the very end, or till
-        // when it is snoozed (snooze.rs).
+        // How long it has waited on you or worked, at the end of the first
+        // line, or till when it is snoozed (snooze.rs).
         let (timer, timer_room) = self
             .row_snooze(tab, muted)
             .or_else(|| self.row_timer(tab, muted, &t))
@@ -506,7 +502,7 @@ impl Workspace {
         // "Not counted" gets no dot, since nothing says the folder is dirty.
         let changes = self.changes.of(tab).and_then(|count| {
             let label = count.label()?;
-            let free = row_room - memory_room - timer_room - room_of(&label);
+            let free = row_room - memory_room - room_of(&label);
             let fits =
                 two_lines && (free / px(MONO_AVG)).floor() >= (MIN_PATH + BRANCH_EXTRA) as f32;
             if !fits && !count.dirty() {
@@ -531,8 +527,7 @@ impl Workspace {
             Some((mark, room))
         });
         let (changes, changes_room) = changes.map_or((None, px(0.)), |(m, r)| (Some(m), r));
-        let line_chars =
-            ((row_room - memory_room - timer_room - changes_room) / px(MONO_AVG)).floor() as usize;
+        let line_chars = ((row_room - memory_room - changes_room) / px(MONO_AVG)).floor() as usize;
         // A tab on another account than kennel's own says which first, so
         // two tabs in one project on two accounts read apart. It goes on a
         // sidebar too narrow to leave the branch or path some room.
@@ -618,8 +613,10 @@ impl Workspace {
             true => px(ICON + S8),
             false => px(0.),
         };
+        // The timer has the end of the first line on either kind of row,
+        // so the pointer swaps the actions in for it.
         let trailing_room = match two_lines {
-            true => mark_room,
+            true => mark_room + timer_room,
             false => mark_room + timer_room + changes_room + one_line_room,
         };
         let trailing_room = match actions {
@@ -748,9 +745,9 @@ impl Workspace {
                     gap(div())
                         .when(braked, |el| el.text_color(t.warn_text))
                         .child(m)
-                }))
-                .children(timer);
-            (None, Some(line_2))
+                }));
+            let extras = div().flex().items_center().children(timer);
+            (Some(extras), Some(line_2))
         } else {
             let extras = div()
                 .flex()

@@ -101,6 +101,9 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The usage popover's foot is one line, Refresh and Last 7 days: kennel's memory left it
   (Settings › About shows it, with each tab's), and so did Sleep idle, which keeps its key and
   its menu entry.
+- A tab waiting on you keeps its amber ring and "Waiting 3m" pill, but its row is no longer
+  washed in amber, which read as a second selection. With two lines per row the pill sits at
+  the end of the name's line, where pointing at the row swaps in its buttons.
 
 ### Fixed
 
