@@ -613,6 +613,7 @@ mod tests {
         let tabs = platform::OwnTabs {
             kennel: 10,
             on: Default::default(),
+            ..Default::default()
         };
         let claude = platform::Running {
             pid: 30,
@@ -646,6 +647,7 @@ mod tests {
         let tabs = platform::OwnTabs {
             kennel: 10,
             on: Default::default(),
+            ..Default::default()
         };
         let claude = platform::Running {
             pid: 30,

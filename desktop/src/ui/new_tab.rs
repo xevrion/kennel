@@ -1884,10 +1884,16 @@ fn program_thumb(
         })
 }
 
+// The figure after "More agents": none at all for none, which would read as
+// a list of nothing.
+fn more_count(count: usize) -> Option<String> {
+    (count > 0).then(|| count.to_string())
+}
+
 // "More agents" under the run choice, a quiet row like a menu's line, with
 // how many there are after its words and its key in its tooltip. Open, it is
 // lifted like any chosen row. Without other agents it stays at half
-// strength, so the dialog keeps its height.
+// strength, with no count, so the dialog keeps its height.
 fn more_button(
     dialog: &NewTab,
     offered: &[Agent],
@@ -1932,7 +1938,7 @@ fn more_button(
                 .typ(Type::Body)
                 .tabular_nums()
                 .text_color(t.text_muted)
-                .child(count.to_string()),
+                .children(more_count(count)),
         );
     if !usable {
         return row
@@ -2385,8 +2391,15 @@ mod tests {
 
     use super::{
         EnterTakes, Listed, Places, SetOffer, dialog_path, enter_takes, enter_text, matches_filter,
-        matching_sets, next_place, others, place_words, tab_joins, top_row,
+        matching_sets, more_count, next_place, others, place_words, tab_joins, top_row,
     };
+
+    #[test]
+    fn more_agents_shows_no_count_when_there_are_none() {
+        assert_eq!(more_count(0), None);
+        assert_eq!(more_count(1), Some("1".into()));
+        assert_eq!(more_count(12), Some("12".into()));
+    }
     use crate::app::Kennel;
     use kennel::agents::{self, Agent, Program};
     use kennel::platform;

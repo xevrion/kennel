@@ -255,7 +255,6 @@ impl Workspace {
             // What kennel's own close button does, which a headless
             // compositor cannot click.
             "close-window" => window.dispatch_action(Box::new(crate::actions::CloseWindow), cx),
-            "live" => self.confirm(Confirm::OpenLive(fake_session()), window, cx),
             "fork-live" => self.confirm(Confirm::ForkLive(fake_session()), window, cx),
             // hand-off=codex: "Continue in..." for the active tab, with a
             // made-up brief and that place picked (a label such as

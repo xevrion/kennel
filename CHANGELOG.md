@@ -84,6 +84,16 @@ Every change you can see or feel in kennel, newest first. The format follows
   session's title or taken for your prompt. An edit made after one names no prompt, `log`
   says it was asked in a message codex encrypted, and a sub-agent whose task is encrypted
   isn't credited to the session that started it.
+- Sleeping a new codex tab by hand before codex says which session it is leaves it running
+  and says so, as sleeping idle tabs does; asleep, it would have woken on a new session.
+- Opening an old claude session no longer asks "may have it open" because of a claude tab of
+  kennel's in the same folder whose status line says it is on another session, as long as
+  nothing was typed into that tab since.
+- Opening a session you just quit in another terminal opens it, where kennel asked whenever a
+  session was written in the last 2 minutes even though no program had it open.
+- A sleeping tab whose folder was deleted says "Folder missing" on its card, with how to bring
+  it back, instead of a normal Wake button that only then failed.
+- The new tab dialog's "More agents" row shows no "0" when no other agent is installed.
 
 ## 0.1.0 - 2026-11-28
 

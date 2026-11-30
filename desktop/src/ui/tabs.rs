@@ -52,6 +52,7 @@ impl Workspace {
         let Some(id) = self.kennel.tabs.get(index).map(|t| t.id) else {
             return;
         };
+        self.forget_folder(id);
         // Nothing starts in a folder git is deleting.
         if (self.kennel.tabs.get(index)).is_some_and(|t| self.branches.removing(&t.spec.cwd)) {
             self.toast("That worktree is being removed".into(), true, cx);
@@ -632,6 +633,7 @@ impl Workspace {
         }
         self.attention.seen_tab(self.kennel.tabs[index].id);
         self.shown.seen(self.kennel.tabs[index].id);
+        self.forget_folder(self.kennel.tabs[index].id);
         self.tab_changes(self.kennel.tabs[index].id, cx);
         // Opening it ended a snooze until you did (Kennel::focus).
         self.sync_nudges(cx);
@@ -687,6 +689,16 @@ impl Workspace {
     }
 
     pub(super) fn sleep(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
+        if let Some(tab) = self
+            .kennel
+            .by_id(id)
+            .filter(|t| t.running() && loses_session(t))
+        {
+            let name = fit(&tab.name(), 24);
+            let text = format!("{name} hasn't found its session yet, so kennel left it running");
+            self.notice(Note::Info, text, None, cx);
+            return;
+        }
         self.keep_screen(id, cx);
         self.drop_held_screen(id, cx);
         if let Some(tab) = self.kennel.by_id_mut(id)
@@ -957,7 +969,7 @@ impl Workspace {
     // A session from before one of a tab's /clears, resumed in a new tab
     // of its own (Kennel::open_earlier), or shown if it has one. The new
     // tab starts only after the processes running now say nothing else has
-    // the session open (start_earlier_looked); until then, or when kennel
+    // the session open (start_looked); until then, or when kennel
     // asks, it waits asleep.
     pub(super) fn open_earlier(
         &mut self,
@@ -970,7 +982,7 @@ impl Workspace {
         self.report_blur(cx);
         let (index, new) = self.kennel.open_earlier(session, wanted);
         if new {
-            self.start_earlier_looked(index, session.modified, window, cx);
+            self.start_looked(index, window, cx);
             self.read_branches(cx);
             self.locate_active();
         } else {
@@ -1178,6 +1190,14 @@ pub(super) fn folder_for_path(
     best.map(|(folder, _)| folder.to_string())
 }
 
+// Whether sleeping the tab now would lose its session: a codex tab that
+// hasn't learned it yet wakes as a new one. The timer and low memory leave
+// such a tab awake (Idle::may_sleep), and so does sleeping it by hand. One
+// still waiting for its first copy never ran, so it has nothing to lose.
+pub(super) fn loses_session(tab: &Tab) -> bool {
+    !tab.holding() && !tab.resumable()
+}
+
 // Puts `tab` to sleep (sleep above). False when it slept already. One
 // still waiting for undo's copy never ran its agent: a task held back from
 // its command line (Queue::set_starting) goes from the queue, since the tab
@@ -1351,7 +1371,8 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{
-        HOLD_SAYS, HeldKey, Status, WakeKey, held_key, offers_start_now, put_to_sleep, tab_in_sight,
+        HOLD_SAYS, HeldKey, Status, WakeKey, held_key, loses_session, offers_start_now,
+        put_to_sleep, tab_in_sight,
     };
     use super::{open_program, opened, starting_grace};
     use crate::doorbell::Open;
@@ -1669,6 +1690,51 @@ mod tests {
         // Asked for a new session instead, it starts without it.
         assert_eq!(tab.starts_new(true, None), (true, None));
         assert!(!put_to_sleep(&mut tab, &mut queue), "it slept already");
+    }
+
+    // Slept by hand before codex said which session it is, a codex tab
+    // would wake as a new one, so it stays awake as it does for the timer.
+    #[test]
+    fn sleeping_a_codex_tab_that_has_no_session_yet_is_refused() {
+        let tab = |provider, session: Option<&str>| {
+            let mut tab = Tab::new(
+                7,
+                TabSpec {
+                    chosen_account: None,
+                    name: None,
+                    cwd: PathBuf::from("/p"),
+                    provider,
+                    session: session.map(str::to_string),
+                    folder: None,
+                    above: None,
+                    agent: None,
+                    note: None,
+                    pinned: false,
+                    screen: None,
+                    brake: None,
+                    forked_from: None,
+                    not_run: None,
+                    workspace: None,
+                    pane: None,
+                    account: None,
+                },
+            );
+            tab.status = Status::Sleeping;
+            tab
+        };
+        assert!(loses_session(&tab(Provider::Codex, None)));
+        assert!(!loses_session(&tab(Provider::Codex, Some("019a"))));
+        assert!(!loses_session(&tab(Provider::Claude, None)));
+        assert!(!loses_session(&tab(Provider::Shell, None)));
+        // Still waiting for its first copy, it never ran: it may sleep.
+        let mut waiting = tab(Provider::Codex, None);
+        waiting.status = holding(Instant::now());
+        assert!(!loses_session(&waiting));
+        // The hand sleep asks before it stops anything.
+        let code = include_str!("tabs.rs");
+        let sleep = &code[code.find("pub(super) fn sleep(&mut self").unwrap()..];
+        let refused = sleep.find("loses_session(t)").expect("sleep never asks");
+        assert!(refused < sleep.find("put_to_sleep(tab").unwrap());
     }
 
     fn holding(since: Instant) -> Status {

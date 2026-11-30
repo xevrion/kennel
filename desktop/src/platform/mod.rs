@@ -1364,6 +1364,10 @@ pub struct OwnTabs {
     // tab's claude last reported from its status line, since that process
     // started. Tabs that report nothing aren't here.
     pub on: std::collections::HashMap<u32, String>,
+    // The tabs in `on` whose report came well after anything was last
+    // typed into them. Only /resume, which takes keys, moves claude onto a
+    // session it had before, so such a tab is still on the one it reported.
+    pub settled: std::collections::HashSet<u32>,
 }
 
 // How sure a process is to have the session, best first.
@@ -1458,10 +1462,11 @@ fn runs(p: &Running, program: &str) -> Option<bool> {
 
 // Who has `session` open among `running`, for a claude or codex
 // (`program`) that started in `folder`. A process under `tabs.kennel` runs
-// in a tab; a claude tab's own claude that reports the session has it. A
-// report of another session clears nothing: the report may be older than
-// a /clear or /resume, so that claude may have this one all the same, and
-// the claudes and codexes a tab's agent starts report nothing. `same` says
+// in a tab; a claude tab's own claude that reports the session has it, and
+// one that reports another, with nothing typed into it since (`settled`),
+// hasn't. Any other report clears nothing: it may be older than a /resume,
+// so that claude may have this one all the same, and the claudes and
+// codexes a tab's agent starts report nothing. `same` says
 // whether two folders are one (kennel::platform::same_path, which on
 // Windows ignores case and the slashes), and `reaches` whether a claude in another folder may list the
 // session in its /resume all the same (another worktree of its
@@ -1510,7 +1515,7 @@ pub fn holder(
     // The session `p`'s tab reports, if `p` is the claude that reports it:
     // the tab's agent, the first claude down from the tab's first process,
     // not one that agent started (from its Bash tool, say).
-    let reported = |p: &Running| {
+    let reported = |p: &Running| -> Option<(u32, &String)> {
         if program != "claude" {
             return None;
         }
@@ -1521,7 +1526,7 @@ pub fn holder(
         if !outermost {
             return None;
         }
-        tabs.on.get(&tab)
+        tabs.on.get(&tab).map(|on| (tab, on))
     };
     let mut found: Vec<(Kind, Holding)> = Vec::new();
     for p in running.iter().filter(|p| p.pid != own) {
@@ -1529,9 +1534,16 @@ pub fn holder(
         if runs == Some(false) {
             continue;
         }
-        if runs == Some(true) && reported(p).is_some_and(|on| on == session) {
-            found.push((Kind::Named, holding(p)));
-            continue;
+        if runs == Some(true)
+            && let Some((tab, on)) = reported(p)
+        {
+            if on == session {
+                found.push((Kind::Named, holding(p)));
+                continue;
+            }
+            if tabs.settled.contains(&tab) {
+                continue;
+            }
         }
         let kind = match runs {
             None => Kind::Unreadable,
@@ -2176,6 +2188,7 @@ mod tests {
         OwnTabs {
             kennel: KENNEL,
             on: on.iter().map(|(pid, id)| (*pid, id.to_string())).collect(),
+            ..OwnTabs::default()
         }
     }
 
@@ -2461,13 +2474,46 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_that_reports_another_session_may_still_hold_it() {
+    fn a_tab_that_reports_another_session_holds_it_only_if_typed_into_since() {
         let running = two_tabs();
-        // Its report may be older than a /clear or /resume.
+        // Typed into since, its report may be older than a /resume.
         let both = tabs(&[(20, OTHER), (30, "another")]);
         assert_eq!(
             who(held_with("claude", &running, &both)),
             Holder::Folder(in_tab(21))
+        );
+        // With nothing typed since, it is on the session it reported, since
+        // only /resume, which takes keys, moves claude onto an older one.
+        let mut settled = both.clone();
+        settled.settled = [20, 30].into();
+        assert_eq!(held_with("claude", &running, &settled), Holder::Free);
+        // Only those two: one typed into since still counts.
+        settled.settled = [30].into();
+        assert_eq!(
+            who(held_with("claude", &running, &settled)),
+            Holder::Folder(in_tab(21))
+        );
+        // A claude outside kennel in the folder counts whatever the tabs say.
+        let mut outside = running.clone();
+        outside.push(proc(40, 1, "claude", Some(&["claude"]), Some("/work/app")));
+        settled.settled = [20, 30].into();
+        assert_eq!(held("claude", &outside[4..]), Holder::Folder(by(40)));
+        assert_eq!(
+            who(held_with("claude", &outside, &settled)),
+            Holder::Folder(by(40))
+        );
+        // So does what a settled tab's claude starts: its report is its own.
+        let mut child = running.clone();
+        child.push(proc(
+            22,
+            21,
+            "claude",
+            Some(&["claude", "-p"]),
+            Some("/work/app"),
+        ));
+        assert_eq!(
+            who(held_with("claude", &child, &settled)),
+            Holder::Folder(in_tab(22))
         );
         // A tab that reports this one has it, even started on another.
         let one = tabs(&[(20, OTHER), (30, SESSION)]);

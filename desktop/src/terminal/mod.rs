@@ -430,6 +430,9 @@ pub struct TerminalView {
     links: LinkContext,
     // What the child was last told about focus, so it hears each change once.
     focus_reported: Cell<bool>,
+    // When anything but a focus report was last sent to the program: keys,
+    // pastes, mouse reports and what kennel types for you.
+    sent_at: Cell<Option<Instant>>,
     // The find bar while it is open, and the query it last had, offered
     // again when it reopens, with whether it matched case or read a regex.
     find: Option<find::FindBar>,
@@ -564,6 +567,7 @@ impl TerminalView {
             lookup: None,
             links: LinkContext::default(),
             focus_reported: Cell::new(false),
+            sent_at: Cell::new(None),
             find: None,
             last_query: String::new(),
             find_mode: Default::default(),
@@ -658,8 +662,19 @@ impl TerminalView {
     }
 
     pub fn write(&self, bytes: Vec<u8>) {
+        self.sent_at.set(Some(Instant::now()));
+        self.send(bytes);
+    }
+
+    fn send(&self, bytes: Vec<u8>) {
         self.status.sent(Instant::now());
         self.pty.send(bytes);
+    }
+
+    // When the program was last sent anything that could change what it
+    // does (write), None when nothing was since it started.
+    pub fn sent_at(&self) -> Option<Instant> {
+        self.sent_at.get()
     }
 
     // What the screen shows now, as a screen file (see kennel::still).
@@ -826,7 +841,7 @@ impl TerminalView {
     // shell can call this too; a state the child already has is not resent.
     pub fn report_focus(&self, focused: bool) {
         if self.focus_reported.replace(focused) != focused && self.screen.modes().focus {
-            self.write(if focused { b"\x1b[I" } else { b"\x1b[O" }.to_vec());
+            self.send(if focused { b"\x1b[I" } else { b"\x1b[O" }.to_vec());
         }
     }
 

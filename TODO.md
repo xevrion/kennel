@@ -451,6 +451,24 @@ commit once it lands and is tried on a real screen.
         (off by default, under development) turns rollouts older than 7
         days into `.jsonl.zst`, which no reader opens.
 
+- [ ] **A look before waking a tab** (M, 2026-11-30): waking a sleeping
+      claude or codex tab, and the tab kennel starts on at launch, start its
+      session without asking whether another terminal resumed it meanwhile,
+      or whether its old program outlived a crash. Routing both through
+      `start_after_look` (tried on `daily-fixes`, taken out again) asked far
+      too often. A version that lands must:
+      - Leave out kennel's own processes: `kind_of` counts any codex with a
+        readable folder as `Kind::Reach`, so another codex tab, or the
+        `codex app-server` usage probe (`ui/usage.rs`), made every wake of a
+        codex tab ask.
+      - Count only the same folder for a wake: any other claude tab there
+        with no status line report gives `Holder::Folder` and asks.
+      - Ask once for a batch: in `wake_all` and `Act::Wake(ids)` the first
+        question's dialog turns every later look into `Step::Later`, so those
+        tabs stay asleep without a word.
+      - Not wait on the tab's own dying process: slept and woken quickly,
+        the look finds the tab's old program still going (`Holder::Named`
+        with its own pid) and toasts "try again".
 - [ ] **Claude's usage goes stale** (S, bug, 2026-11-22): on the owner's Mac
       the popover said "As of 5 h ago" for Claude while claude was in use,
       and Refresh changed nothing. Landed on `prelaunch-usage-live`, needs a
@@ -2221,8 +2239,9 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       session only when the process list (`platform::holder`) shows no claude
       or codex may have it, counting any in its folder whatever id its command
       line names, any codex, a claude in another worktree of the repository,
-      and kennel's own tabs the same way, even a claude tab whose status
-      line names another session; otherwise it asks, naming the process and
+      and kennel's own tabs the same way, except a claude tab whose status
+      line named another session with nothing typed into it from 10 s before
+      that report on; otherwise it asks, naming the process and
       its terminal. The picker, library, welcome, "Who wrote this?",
       `why --open`, a session kennel starts with and a closed tab put back
       (`ctrl+shift+t`, the picker, the closed tabs' undo) go through the same
@@ -2238,16 +2257,18 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       a claude in an unrelated folder counts as free, and whether codex's
       `/resume` really offers every folder's; check that a codex tab's
       session follows its `/new` and `/resume`, so codex tabs on another
-      session stop counting; check whether claude reruns its status line
-      right after `/clear` or `/resume` with no new prompt, and only then let
-      a claude tab whose status line names another session stop counting;
+      session stop counting; check on a real claude that its status line
+      names the new session within a few seconds of a `/resume`, which the
+      10 s `SETTLED` rule in `ui/elsewhere.rs` leans on (a claude tab typed
+      into since its last report still counts);
       on Windows, leave out other users' processes, whose command lines
       can't be read, so another user's or an elevated node, bun or deno
       (or a 32-bit one) doesn't make every open ask; run `scripts/check.sh`
       on Linux and the Windows build and clippy, whose `process::running()`
       and `parameter_text` were written without either at hand; waking a
-      sleeping tab still starts its session with no look at the processes
-      (decide whether it should); on the real screen, reopen a closed tab
+      sleeping tab, and the tab kennel starts on at launch, still start
+      their session with no look at the processes (see "A look before
+      waking a tab" under Next up); on the real screen, reopen a closed tab
       whose session another terminal resumed, start kennel on a session
       while the offer of yesterday's sessions comes up, and open a session
       a tab's claude started with `--resume` (the tab should show, or the
@@ -2834,6 +2855,29 @@ Kept from the original PRD, so new ideas stay small:
 
 ## Done
 
+- [x] **Daily fixes from the 2026-11-30 audit** (S, `daily-fixes`), each
+      with a unit test, not yet tried on a real screen:
+      - Sleeping a codex tab by hand before it learned its session leaves it
+        running with a toast (`loses_session` in `ui/tabs.rs`), as the timer,
+        low memory and the brake already did.
+      - A claude tab whose status line named another session, with nothing
+        typed into it from 10 s before that report on, no longer counts as a
+        holder (`OwnTabs::settled`, `platform::holder`). Codex tabs still
+        count: kennel has no fresh word of which session a codex tab is on.
+      - A session no claude or codex may have open opens without a question,
+        however lately it was written (`step` in `ui/elsewhere.rs`); the
+        "active in the last 2 minutes" question is gone. Only a claude or
+        codex kennel can't see at all (in a container or a VM, or on another
+        machine writing a shared folder) was caught by it, and only while it
+        was writing.
+      - A sleeping tab whose folder went says "Folder missing" on its card,
+        with the note a failed wake gives (`folder_gone` in `ui/cards.rs`),
+        read off the UI thread when the card first draws and again on a
+        switch to the tab or a wake. Its sidebar row still looks like any
+        sleeping tab's.
+      - "More agents" in the new tab dialog shows no count at zero
+        (`more_count` in `ui/new_tab.rs`); the dimmed row stays so the
+        dialog keeps its height.
 - [x] **Toasts as a stack** (M, 2026-11-22, `feature-toasts`). Toasts pile
       up with the newest in front and up to `PEEKS_TOAST` older ones peeking
       above it, narrower and dimmer (`ui/toasts.rs` `stack`, `shade`); the
