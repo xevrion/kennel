@@ -91,7 +91,8 @@ pub(super) fn stands_out(tab: &Tab, tabs: &[Tab]) -> bool {
 
 // The color of a word at a row's end: quiet, waiting on you (a limit
 // stop), or lit for what kennel will do by itself (a resume it is armed
-// for).
+// for). Lit is the marker's color, so where the accent is the waiting
+// orange it is the text's, and never reads as your move.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Ink {
     Muted,
@@ -104,7 +105,8 @@ impl Ink {
         match self {
             Ink::Muted => muted,
             Ink::Warn => t.warn_text,
-            Ink::Lit => t.accent_text,
+            Ink::Lit if t.marker == t.accent => t.accent_text,
+            Ink::Lit => t.marker,
         }
     }
 }

@@ -105,7 +105,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   washed in amber, which read as a second selection. With two lines per row the pill sits at
   the end of the name's line, where pointing at the row swaps in its buttons.
 - A tab stopped by the usage limit says "Limit" at the end of its row in amber, and "Resumes
-  8:42pm" in the accent once kennel will continue it, in the same type as the row's timer
+  8:42pm" in the accent once kennel will continue it (in the text color where the accent is
+  kennel's orange, which means a tab waits on you), in the same type as the row's timer
   instead of grey monospace. "Queued", "Braked", the 5-hour share and a dev server's port match.
 - A tab on screen in a split no longer repeats the layout's little map on its sidebar row: its
   quieter fill says it is on screen, and the map in its pane header says where.
