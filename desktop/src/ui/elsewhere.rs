@@ -29,13 +29,13 @@ use kennel::sessions::{self, Session};
 use kennel::text::{fit, short_path};
 use kennel::turn::{self, Turn};
 
-use super::controls::{Tone, badge, icon, tooltip, tooltip_delay};
+use super::controls::{icon, tooltip, tooltip_delay};
 use super::marks;
 use super::motion::{CLOSE, Enter, OPEN};
 // The space above the group is GROUP_GAP, as between the sidebar's own groups.
 use super::sidebar::{FOLDER_ROW, GROUP_GAP, LIST_LEFT, LIST_RIGHT, ROW_GAP, ROW_X};
 use super::style::px;
-use super::style::{ICON_SM, R_SM, S6, S8, Type, TypeExt, small_width};
+use super::style::{H_BADGE, ICON_SM, R_SM, S4, S6, S8, Type, TypeExt, small_width};
 use super::tab_row::{LEAD_MARK, LINE_2, PAD_RIGHT, status_slot};
 use super::theme::{MONO_AVG, Tokens};
 use super::usage::UsageState;
@@ -951,17 +951,29 @@ impl Workspace {
                 icon(IconName::ChevronRight.path(), ICON_SM, t.text_muted)
                     .with_transformation(Transformation::rotate(radians(turn * FRAC_PI_2))),
             ))
+            // A folder's header, as quiet as one whose tabs all sleep: these
+            // sessions run, but not in kennel.
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .typ(Type::Small)
+                    .typ(Type::Heading)
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.text_muted)
+                    .text_color(t.text_secondary)
                     .child("Elsewhere"),
             )
-            .child(badge(count.to_string(), Tone::Neutral, t).text_color(t.asleep_muted))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h(px(H_BADGE))
+                    .px(px(S4))
+                    .typ(Type::Caption)
+                    .text_color(t.asleep_muted)
+                    .child(count.to_string()),
+            )
     }
 
     fn elsewhere_row(

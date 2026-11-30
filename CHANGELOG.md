@@ -57,6 +57,7 @@ Every change you can see or feel in kennel, newest first. The format follows
   why kennel can't be sure, and what two programs on one session risk, are in its tooltip.
   "Fork anyway" is the main button too, since forking only reads the original. A long
   session or tab name in a dialog's title ends on a whole word.
+- The sidebar's "Elsewhere" header looks like a folder's, with its count as a plain figure.
 
 ### Fixed
 
