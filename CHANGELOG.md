@@ -109,6 +109,9 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The picker and the quick switcher mark the row enter takes with the same quiet grey lift
   as the rest of kennel, not a solid orange or violet slab, so its marks, logos, tags and
   matched letters keep their own colors on it.
+- The quick switcher's rows read like the sidebar's: no ring on every sleeping tab, a
+  sleeping tab's name dimmed instead, the unseen dot where the sidebar has it, and the
+  agent's logo before the name.
 
 ### Fixed
 

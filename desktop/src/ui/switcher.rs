@@ -439,13 +439,17 @@ impl Workspace {
         telling(&path, &twins).then(|| middle(&path, chars))
     }
 
-    // A tab reads like its sidebar row: status, name, then its folder as a
-    // quiet tag unless it is listed under its folder's heading, and its
-    // path only when that tells it apart. A folder with nothing typed is
+    // A tab reads like its sidebar row, with the same marks in the same
+    // places: its status (only one worth showing, or the unseen dot), what
+    // it runs while the tabs run more than one program, and its name, dim
+    // asleep and a step heavier with a turn you haven't seen; then its
+    // folder as a quiet tag unless it is listed under its folder's heading,
+    // the unseen pip when the status took the slot, and its path only when
+    // that tells it apart. A folder with nothing typed is
     // the heading of the tabs under it; found by a search, it is a row of
     // its own: its name and how many tabs it holds.
     fn switcher_row(&self, row: Row, ix: usize, look: Look, t: &Tokens) -> Option<Stateful<Div>> {
-        let (mark, program, name, weight, tag, heading) = match row {
+        let (mark, program, name, look_of, tag, pip) = match row {
             Row::Tab(i) => {
                 let tab = self.kennel.tabs.get(i)?;
                 let folder = (tab.spec.folder.as_deref())
@@ -463,18 +467,30 @@ impl Workspace {
                 };
                 let tag = words.map(|w| quiet_tag(w, false, t).max_w(px(TAG_MAX)));
                 let shape = Shape::of(tab);
-                // A running tab that is only running shows no mark, as in the
-                // sidebar: a dot on every awake row said nothing. Asleep keeps
-                // its ring, since the names here don't dim.
-                let mark = match shape {
-                    Shape::Running => Empty.into_any_element(),
-                    shape => marks::status(shape, t),
-                };
-                // What it runs, before the name, while the tabs run more
-                // than one program, as the sidebar shows it.
+                let showing = marks::worth_showing(shape);
+                let unseen_lead = tab.unseen && !showing;
+                let mark = super::tab_row::status_slot(match shape {
+                    _ if unseen_lead => marks::unseen_glyph(t).into_any_element(),
+                    shape if showing => marks::status(shape, t),
+                    _ => Empty.into_any_element(),
+                })
+                .into_any_element();
+                let pip = (tab.unseen && !unseen_lead).then(|| marks::unseen(t));
                 let program = super::tab_row::mixes_programs(&self.kennel.tabs)
                     .then(|| marks::tab(&tab.spec, &self.kennel.agents, t.text_secondary, t));
-                (mark, program, tab.name(), Type::Body, tag, false)
+                let color = match shape {
+                    Shape::Sleeping => t.asleep_text,
+                    _ => t.text_primary,
+                };
+                let weight = super::tab_row::name_weight(tab);
+                (
+                    mark,
+                    program,
+                    tab.name(),
+                    (Type::Body, weight, color),
+                    tag,
+                    pip,
+                )
             }
             Row::Folder(f) => {
                 let folder = self.kennel.folders.get(f)?;
@@ -486,13 +502,18 @@ impl Workspace {
                     .typ(Type::Caption)
                     .text_color(t.text_muted)
                     .child(counted(held, "tab"));
+                let color = match heading {
+                    true => t.text_secondary,
+                    false => t.text_primary,
+                };
+                let strong = Type::BodyStrong;
                 (
                     mark,
                     None,
                     folder.name.clone(),
-                    Type::BodyStrong,
+                    (strong, strong.metrics().2, color),
                     Some(tag),
-                    heading,
+                    None,
                 )
             }
         };
@@ -506,10 +527,7 @@ impl Workspace {
                 .collect(),
         );
         let found = Some(t.accent_text);
-        let name_color = match heading {
-            true => t.text_secondary,
-            false => t.text_primary,
-        };
+        let (weight, name_weight, name_color) = look_of;
         // The palette's one selection style, the neutral lifted row
         // (controls::row), as in the session picker.
         Some(
@@ -539,12 +557,14 @@ impl Workspace {
                                 .min_w_0()
                                 .truncate()
                                 .typ(weight)
+                                .font_weight(name_weight)
                                 .text_color(name_color)
                                 .child(emphasized(name, marks, found)),
                         )
                         .children(tag.map(|tag| tag.overflow_hidden()))
                         .children(current),
                 )
+                .children(pip)
                 .children(look.path.map(|path| {
                     div()
                         .flex_none()
