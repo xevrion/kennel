@@ -27,6 +27,19 @@ Every change you can see or feel in kennel, newest first. The format follows
   when a tab finishes or needs you" in Settings › Background.
 - A claude or codex turn that ends on an error tells you it stopped on an error and waits on
   you, with the needs-you sound, and one you stop with esc no longer says it finished.
+- The usage meter and popover say which agent, account and plan each limit belongs to: the
+  meter reads "✳ Claude  5h 42%  Week 53%" (with the account after a "·" when the agent has
+  more than one), every popover section names its account ("Claude · default") with its plan
+  as a tag for Claude as well as Codex, and the rows read "5-hour" and "Weekly". The
+  meter's thin bars and its tooltip's reset times moved into the popover, which has them for
+  every account.
+- The usage meter shows a line for each agent kennel has figures for, so Claude and Codex
+  sit one above the other (the open tab's account first, at most two lines; the popover lists
+  every account). On a narrow sidebar a line names only the account after the agent's mark.
+  Every popover section says when its figures came and from where ("Updated 3 min
+  ago from a claude tab"), an account with no figures yet says why (codex not answering
+  too), and with tabs on more than
+  one account each tab in the list names its account.
 
 ### Fixed
 

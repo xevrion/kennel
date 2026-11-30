@@ -363,6 +363,14 @@ tests:
   an app starts in for the home folder
   (`platform::env::adopt_login_environment`), before anything starts a
   thread. Keep it first.
+- On macOS, when kennel's stdin isn't a terminal,
+  `platform::env::adopt_login_environment` takes every variable a login
+  shell ends up with, and `/etc/zprofile`'s `path_helper` puts
+  `/etc/paths` and `/etc/paths.d` (Homebrew's folder among them) ahead of
+  the PATH kennel was started with. A headless demo's stand-in `claude`
+  first on a fake PATH then comes after the real one, and the real claude
+  starts. Run demos under `script -q /dev/null`, so stdin is a terminal, or
+  with only shell tabs.
 - alacritty_terminal hangs when a grid holding a wide character is resized
   to one column; `src/term.rs` clamps grids to at least two.
 - On macOS the tray is the menu bar. What says how to quit
