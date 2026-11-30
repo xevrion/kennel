@@ -54,6 +54,9 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The library's detail leaves out "Files changed" and "Commands" for a session that
   changed no files or ran no commands, instead of printing "None" under them, and its
   turns sit on the line under the title, after the folder.
+- The library's "Copy" group of Answer, Id and Path folded into a ··· menu at the end of
+  the selected session's title, with "Copy last answer", "Copy session id" and "Copy
+  transcript path" and their keys.
 
 ### Fixed
 

@@ -24,13 +24,14 @@ use kennel::share::{self, History, Project};
 use kennel::text::{age, days_from_civil};
 
 use super::controls::{
-    Kind, Named, Size, Slide, Tone, action_tooltip, badge, button_group, button_sized, chip_sm,
-    divider, empty_state, ghost_sm, group_part, icon, key_button, lift, quiet_tag, quoted, ringed,
-    scope_toggle, segment, segmented, start, tooltip, tooltip_delay,
+    Kind, Named, Size, Slide, Tone, action_tooltip, badge, button_sized, chip_sm, divider,
+    empty_state, ghost_sm, icon, icon_button_sized, key_button, key_text, lift, popover_surface,
+    quiet_tag, quoted, ringed, scope_toggle, segment, segmented, start, tooltip, tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::fx::SlideKey;
 use super::marks::{self, FOLDER_GONE, SessionTag, Shape};
+use super::menu::MENU_WIDTH;
 use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, ROW_X, busy_line, emphasized, loading_state, modal_width,
     palette_footer, search_row, sheet_height, word_marks,
@@ -38,14 +39,16 @@ use super::overlay::{
 use super::picker;
 use super::style::px;
 use super::style::{
-    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_DAY_BAR, H_HIT_ROW, H_PALETTE_ROW, ICON_SM, INSET_X, R_BAR,
-    R_SM, S2, S4, S6, S8, S12, S16, S24, Type, W_DAY_BAR, W_SHEET,
+    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_DAY_BAR, H_HIT_ROW, H_MENU_LINE, H_PALETTE_ROW, ICON,
+    ICON_SM, INSET_X, R_BAR, R_SM, R_XS, S2, S4, S6, S8, S10, S12, S16, S24, Type, W_DAY_BAR,
+    W_SHEET,
 };
 use super::style::{TypeExt, small_width, text_width};
 use super::theme::{self, MONO_AVG, Tokens, UI_AVG};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{ByDay, NextAgent, NextSpan, ThisFolder};
 use crate::clock::{MONTHS, clock};
+use crate::keys;
 use crate::platform::{self, LocalTime};
 // The project a folder belongs to (stats and small reads: off the UI
 // thread), as `usage` groups by it too.
@@ -458,6 +461,10 @@ pub struct Library {
     stop: Stop,
     // The sessions a `file:` in the query edited (ui/filters.rs).
     pub(super) file: Option<FileLookup>,
+    // The ··· menu at the detail's title, of what can be copied from the
+    // selected session: None while it is shut, else the line lit in it,
+    // none until the pointer or a key picks one.
+    copies: Option<Option<usize>>,
     _changes: Subscription,
 }
 
@@ -489,6 +496,7 @@ impl Library {
             if matches!(event, InputEvent::Change) {
                 if let Some(Overlay::Library(library)) = &mut this.overlay {
                     library.keep = None;
+                    library.copies = None;
                 }
                 this.refilter_library(cx);
                 cx.notify();
@@ -525,6 +533,7 @@ impl Library {
             chain_read: None,
             stop: Stop(Arc::default()),
             file: None,
+            copies: None,
             _changes: changes,
         }
     }
@@ -572,6 +581,11 @@ impl Library {
     }
 
     pub fn step(&mut self, step: isize) {
+        // With the copies' menu open the arrows go round its lines.
+        if let Some(lit) = &mut self.copies {
+            *lit = Some(copies_step(*lit, step));
+            return;
+        }
         self.keep = None;
         self.chosen = true;
         let at = stepped(&self.lines, self.selected, step);
@@ -586,6 +600,17 @@ impl Library {
             _ => at,
         };
         self.scroll.scroll_to_item(shown, ScrollStrategy::Nearest);
+    }
+}
+
+// The copies' menu line an arrow lights after `lit`: one line on, round
+// from either end as a menu goes, and from none the first or the last.
+fn copies_step(lit: Option<usize>, step: isize) -> usize {
+    let lines = COPIES.len() as isize;
+    match lit {
+        None if step < 0 => COPIES.len() - 1,
+        None => 0,
+        Some(at) => (at as isize + step.signum()).rem_euclid(lines) as usize,
     }
 }
 
@@ -1548,6 +1573,10 @@ impl Workspace {
         let Some(Overlay::Library(library)) = &mut self.overlay else {
             return false;
         };
+        if library.copies.take().is_some() {
+            cx.notify();
+            return true;
+        }
         if !library.query(cx).is_empty() {
             let query = library.query.clone();
             query.update(cx, |query, cx| query.set_value("", window, cx));
@@ -1574,6 +1603,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        // Enter in the copies' menu copies what its lit line says.
+        if let Some(lit) = library.copies {
+            self.overlay = Some(Overlay::Library(library));
+            match lit {
+                Some(at) => self.copy_from_menu(at, cx),
+                None => self.shut_copies(cx),
+            }
+            return;
+        }
         let session = library
             .selected_session()
             .and_then(|i| self.sessions.as_ref()?.get(i).cloned());
@@ -1892,7 +1930,21 @@ impl Workspace {
                 .into_any_element()
         };
         let footer = self.library_footer(&query, &t);
+        // While the copies' menu is open, a press anywhere else on the page
+        // only shuts it, as with a menu. The menu is drawn later, above it.
+        let catcher = library.copies.is_some().then(|| {
+            div()
+                .id("library-copies-catcher")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .on_any_mouse_down(cx.listener(|this, _, _, cx| {
+                    this.shut_copies(cx);
+                    cx.stop_propagation();
+                }))
+        });
         let content = div()
+            .relative()
             .flex()
             .flex_col()
             .w(width)
@@ -1903,7 +1955,8 @@ impl Workspace {
             .child(divider(false, &t))
             .children(strip)
             .child(body)
-            .child(footer);
+            .child(footer)
+            .children(catcher);
         self.library_keys(content, cx).into_any_element()
     }
 
@@ -2309,12 +2362,29 @@ impl Workspace {
         // Clamped text hides its overflow, which would let the scrolling
         // column squeeze it to nothing: none of the blocks shrink.
         let title = div()
-            .flex_none()
+            .flex_1()
+            .min_w_0()
             .typ(Type::Title)
             .text_color(t.text_primary)
             .line_clamp(3)
             .text_ellipsis()
             .child(title_text.to_string());
+        // The ··· of copies at the title's end, level with its first line
+        // and its glyph's edge on the column's. Laid over the title's room
+        // rather than beside it, so the taller button doesn't push the
+        // lines under the title down.
+        let title_line = Type::Title.metrics().1;
+        let copies = self
+            .library_copies(t, cx)
+            .absolute()
+            .top(px((title_line - H_CTRL_SM) / 2.))
+            .right(px(-(H_CTRL_SM - ICON) / 2.));
+        let title = div()
+            .relative()
+            .flex_none()
+            .flex()
+            .child(title.pr(px(ICON + S8)))
+            .child(copies);
         // How many turns it ran, once its transcript is read, after the
         // folder: what, where and how long, on one line.
         let turned = self.shelf.facts(s).map(turns);
@@ -2389,15 +2459,7 @@ impl Workspace {
             .children(fork)
             .children(hand_off)
             .children(gone_note);
-        let copies = self.library_copies(t, cx);
-        let more = div()
-            .mt(px(S12))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(S12))
-            .child(copies)
-            .children(state);
+        let more = state.map(|state| div().mt(px(S12)).child(state));
         let chain = self.chain_links(s, list, t, cx);
         let known = self.shelf.get(s).cloned();
         let said = match known {
@@ -2437,7 +2499,7 @@ impl Workspace {
                     .child(title)
                     .child(meta)
                     .child(actions)
-                    .child(more)
+                    .children(more)
                     .children(chain)
                     .children(said),
             ))
@@ -2445,60 +2507,98 @@ impl Workspace {
             .into_any_element()
     }
 
-    // The selected session's copies, one group: the agent's last answer,
-    // the session's id and its transcript's path, each with its key in its
-    // tooltip.
+    // The ··· button at the title's end and, while it is open, its menu
+    // of what can be copied from the selected session: the agent's last
+    // answer, the session's id and its transcript's path, each with its
+    // key. A press opens it from the pointer, enter or space with its first
+    // line lit; a press anywhere else shuts it (render_library).
     fn library_copies(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
-        let part = |id: &'static str, label: &'static str, text: &'static str, key| {
-            group_part(id, label, text, t)
-                .tooltip(action_tooltip(label, key))
-                .tooltip_show_delay(tooltip_delay())
+        let Some(Overlay::Library(library)) = &self.overlay else {
+            return div();
         };
-        let answer = part(
-            "library-copy-answer",
-            "Copy the agent's last answer",
-            "Answer",
-            "copy-answer",
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            if let Some(session) = this.highlighted_session() {
-                this.copy_session_answer(&session, cx);
-            }
-        }));
-        let id = part(
-            "library-copy-id",
-            "Copy the session id",
-            "Id",
-            "session-copy-id",
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            if let Some(session) = this.highlighted_session() {
-                this.copy_session_id(&session, cx);
-            }
-        }));
-        let path = part(
-            "library-copy-path",
-            "Copy the transcript's path",
-            "Path",
-            "session-copy-path",
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            if let Some(session) = this.highlighted_session() {
-                this.copy_transcript_path(&session, cx);
-            }
-        }));
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(S8))
-            .child(
-                div()
-                    .typ(Type::Small)
-                    .text_color(t.text_muted)
-                    .child("Copy"),
+        let open = library.copies;
+        let button = icon_button_sized("library-copies", "icons/ellipsis.svg", "Copy", Size::Sm, t)
+            .aria_expanded(open.is_some())
+            .when(open.is_some(), |el| el.bg(t.hover))
+            .tooltip(tooltip("Copy the answer, id or path", None))
+            .tooltip_show_delay(tooltip_delay())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.open_copies(None, cx);
+                    cx.stop_propagation();
+                }),
             )
-            .child(button_group([answer, id, path], t))
+            .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
+                if e.is_keyboard() {
+                    this.open_copies(Some(0), cx);
+                }
+            }));
+        let menu = open.map(|lit| {
+            let lines = COPIES.iter().enumerate().map(|(at, &(label, path, key))| {
+                copy_line(at, label, path, key, lit == Some(at), t)
+                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                        if let Some(Overlay::Library(library)) = &mut this.overlay
+                            && library.copies.is_some_and(|lit| lit != Some(at))
+                        {
+                            library.copies = Some(Some(at));
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| this.copy_from_menu(at, cx)))
+            });
+            // Under the button, their right edges together, as a pull-down
+            // menu hangs, and moved in to stay in the window.
+            div().absolute().top(px(H_CTRL_SM + S4)).right_0().child(
+                deferred(
+                    anchored()
+                        .anchor(Anchor::TopRight)
+                        .snap_to_window_with_margin(px(S8))
+                        .child(
+                            popover_surface(t)
+                                .id("library-copies-menu")
+                                .role(Role::Menu)
+                                .aria_label("Copy")
+                                .w(px(MENU_WIDTH))
+                                .occlude()
+                                .children(lines),
+                        ),
+                )
+                .with_priority(1),
+            )
+        });
+        div().relative().flex_none().child(button).children(menu)
+    }
+
+    // The copies' menu opens, with `lit` lit.
+    fn open_copies(&mut self, lit: Option<usize>, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Library(library)) = &mut self.overlay {
+            library.copies = Some(lit);
+            cx.notify();
+        }
+    }
+
+    fn shut_copies(&mut self, cx: &mut Context<Workspace>) {
+        if let Some(Overlay::Library(library)) = &mut self.overlay
+            && library.copies.take().is_some()
+        {
+            cx.notify();
+        }
+    }
+
+    // Line `at` of the copies' menu, picked: the menu shuts and the
+    // selected session's answer, id or path goes onto the clipboard, as its
+    // key would put it there.
+    fn copy_from_menu(&mut self, at: usize, cx: &mut Context<Workspace>) {
+        self.shut_copies(cx);
+        let Some(session) = self.highlighted_session() else {
+            return;
+        };
+        match at {
+            0 => self.copy_session_answer(&session, cx),
+            1 => self.copy_session_id(&session, cx),
+            _ => self.copy_transcript_path(&session, cx),
+        }
     }
 
     // "Continued from" the session before its /clear and "Continued in" the
@@ -2751,7 +2851,8 @@ impl Workspace {
     // library-usage=14 to its last 14 days; library-agent=claude, codex or all picks the agent;
     // library-down=N moves the selection, and library-more puts it on the
     // first project's "N more" line; library-open is enter and
-    // library-esc is esc. pick-up offers what was worked on in the last
+    // library-esc is esc; library-copies opens the ··· menu of copies,
+    // and library-copies=N with its line N lit. pick-up offers what was worked on in the last
     // three days, whatever the settings and the day; pick-up-all and
     // pick-up-pick answer it as enter and p do; pick-up-key=e presses e.
     pub(super) fn library_demo(
@@ -2774,6 +2875,7 @@ impl Workspace {
                 }
             }
             "library-folder" => self.library_folder(cx),
+            "library-copies" => self.open_copies(arg.parse().ok(), cx),
             "library-inside" => self.library_inside(window, cx),
             "library-agent" => {
                 let agent = match arg {
@@ -3126,6 +3228,55 @@ fn section(title: &'static str, count: Option<usize>, t: &Tokens) -> Div {
         )
 }
 
+// The copies' menu: each line's words, icon and key.
+const COPIES: [(&str, &str, &str); 3] = [
+    (
+        "Copy last answer",
+        "icons/message-square-text.svg",
+        "copy-answer",
+    ),
+    ("Copy session id", "icons/tag.svg", "session-copy-id"),
+    (
+        "Copy transcript path",
+        "icons/file-text.svg",
+        "session-copy-path",
+    ),
+];
+
+// A line of the copies' menu, drawn as the tab menu's lines are: lit, the
+// menu's solid fill with everything on it in the color drawn there.
+fn copy_line(
+    at: usize,
+    label: &'static str,
+    path: &'static str,
+    key: &str,
+    lit: bool,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let (text, mark, quiet) = if lit {
+        (t.accent_fg, t.accent_fg, t.accent_fg)
+    } else {
+        (t.text_primary, t.text_secondary, t.text_muted)
+    };
+    div()
+        .id(("library-copy", at))
+        .role(Role::MenuItem)
+        .when(lit, |el| el.aria_active_descendant())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(S10))
+        .h(px(H_MENU_LINE))
+        .px(px(S10))
+        .rounded(px(R_XS))
+        .typ(Type::Body)
+        .text_color(text)
+        .when(lit, |el| el.bg(t.accent))
+        .child(icon(path, ICON, mark))
+        .child(div().flex_1().min_w_0().truncate().pr(px(S8)).child(label))
+        .children(keys::first(key).map(|combo| key_text(&combo, quiet)))
+}
+
 fn note(text: &str, t: &Tokens) -> Div {
     div()
         .typ(Type::Small)
@@ -3310,8 +3461,8 @@ impl Row<'_> {
 mod tests {
     use super::{
         Known, Line, ROW_READ_CAP, SHELVED, Shelf, Spent, View, Want, arrange, arrange_usage,
-        count_sessions, day_title, length, listed_count, meta_path_chars, named_once, project_of,
-        short_file, stamp, stepped, whole_title, within, worked,
+        copies_step, count_sessions, day_title, length, listed_count, meta_path_chars, named_once,
+        project_of, short_file, stamp, stepped, whole_title, within, worked,
     };
     use crate::ui::style::px;
     use kennel::share::{Account, History, Used};
@@ -3366,6 +3517,17 @@ mod tests {
     // Every folder its own project.
     fn same(cwd: &Path) -> &Path {
         cwd
+    }
+
+    #[test]
+    fn the_copies_menu_goes_round_its_lines() {
+        assert_eq!(copies_step(None, 1), 0);
+        assert_eq!(copies_step(None, -1), 2);
+        assert_eq!(copies_step(Some(0), 1), 1);
+        assert_eq!(copies_step(Some(2), 1), 0);
+        assert_eq!(copies_step(Some(0), -1), 2);
+        // A page's step moves one line, as in a menu.
+        assert_eq!(copies_step(Some(0), 10), 1);
     }
 
     #[test]
