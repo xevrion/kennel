@@ -51,6 +51,9 @@ Every change you can see or feel in kennel, newest first. The format follows
   ago from a claude tab"), an account with no figures yet says why (codex not answering
   too), and with tabs on more than
   one account each tab in the list names its account.
+- The sidebar's header holds the count, + and hide sidebar: the inbox button shows only
+  while something is new, and New folder moved into the menu a right click on + opens (its
+  key works as before).
 - The keys button left the sidebar's foot; All keys is still on its key (`alt+/`, `cmd+/`
   on a Mac, `f1` on Windows), in the Help menu on a Mac, and every key is in Settings › Keys.
 - The inbox has a footer only when there is something in it to say, and "3 new · 2 earlier"

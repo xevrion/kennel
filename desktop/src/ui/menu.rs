@@ -76,6 +76,9 @@ enum Item {
     RemoveWorktree,
     Close,
     NewTabHere,
+    // The sidebar's + button's own menu: a tab, or a folder to put tabs in.
+    NewTab,
+    NewFolder,
     // The account list for the folder (ui/accounts.rs).
     Account,
     Environment,
@@ -230,6 +233,8 @@ impl Item {
             Item::RemoveWorktree => "Remove worktree…".into(),
             Item::Close => "Close tab".into(),
             Item::NewTabHere => "New tab in this folder…".into(),
+            Item::NewTab => "New tab…".into(),
+            Item::NewFolder => "New folder".into(),
             Item::Account => "Account…".into(),
             Item::Environment => "Folder environment…".into(),
             Item::Fold => "Collapse".into(),
@@ -364,6 +369,8 @@ impl Item {
             Item::Zoom(_) => "zoom-pane",
             Item::ClosePane => "close-pane",
             Item::AccountMenu => "switch-account",
+            Item::NewTab => "new-tab",
+            Item::NewFolder => "new-folder",
             _ => return String::new(),
         };
         keys::key(id)
@@ -396,7 +403,8 @@ impl Item {
             Item::RemoveWorktree | Item::DeleteFolder | Item::DeleteSet => assets::TRASH,
             Item::SaveSet => assets::LIST_CHECKS,
             Item::Close | Item::CloseTabs(_) => "icons/close.svg",
-            Item::NewTabHere => "icons/plus.svg",
+            Item::NewTabHere | Item::NewTab => "icons/plus.svg",
+            Item::NewFolder => assets::FOLDER_PLUS,
             Item::Account => assets::USER,
             Item::Environment => "icons/settings-2.svg",
             Item::Fold => "icons/chevron-up.svg",
@@ -953,6 +961,12 @@ enum Target {
     File(u64, Place),
     // The tab's saved prompts on their own, from their key.
     Prompts(u64),
+    // What the sidebar's + button makes, from a right click on it.
+    New,
+}
+
+fn new_entries() -> Vec<Entry> {
+    vec![Some((Item::NewTab, true)), Some((Item::NewFolder, true))]
 }
 
 fn file_entries() -> Vec<Entry> {
@@ -1037,6 +1051,10 @@ impl Menu {
 
     pub fn folder(id: String, position: Point<Pixels>) -> Menu {
         Menu::at(Target::Folder(id), position)
+    }
+
+    pub fn new_things(position: Point<Pixels>) -> Menu {
+        Menu::at(Target::New, position)
     }
 
     pub fn file(tab: u64, place: Place, position: Point<Pixels>) -> Menu {
@@ -1175,6 +1193,7 @@ impl Menu {
                 .map(|index| folder_entries(kennel, index)),
             Target::File(..) => Some(file_entries()),
             Target::Prompts(_) => Some(prompt_entries(&self.prompts)),
+            Target::New => Some(new_entries()),
         }
         .unwrap_or_default()
     }
@@ -1578,6 +1597,11 @@ impl Workspace {
                 Target::Tabs(ids) => self.run_picked_item(ids, item, window, cx),
                 Target::Folder(id) => self.run_folder_item(id, item, window, cx),
                 Target::File(tab, place) => self.run_file_item(tab, place, item, window, cx),
+                Target::New => match item {
+                    Item::NewTab => self.open_new_tab(window, cx),
+                    Item::NewFolder => self.make_folder(&[], window, cx),
+                    _ => {}
+                },
             }
         }
     }
@@ -2041,7 +2065,8 @@ impl Workspace {
             Target::Tab(id) => {
                 self.kennel.tab().map(|t| t.id) == Some(*id) && self.key_targets() == [*id]
             }
-            Target::Tabs(_) => true,
+            // New tab and New folder are the window's own keys.
+            Target::Tabs(_) | Target::New => true,
             Target::Folder(_) | Target::File(..) | Target::Prompts(_) => false,
         };
         let mut main = lines(&entries, menu.selected, false, keys, &self.kennel);
@@ -2527,6 +2552,27 @@ mod tests {
     use super::{Line, MenuLook, SubLook, focused_line};
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
+
+    // The + button's menu: a tab or a folder, each with its key.
+    #[test]
+    fn the_new_menu_makes_a_tab_or_a_folder() {
+        let missing = "/nonexistent/kennel-state".into();
+        let (kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let menu = Menu::new_things(point(px(0.), px(0.)));
+        let entries = menu.entries(&kennel);
+        let labels: Vec<String> = entries
+            .iter()
+            .flatten()
+            .map(|(item, _)| item.label(&kennel, false))
+            .collect();
+        assert_eq!(labels, ["New tab…", "New folder"]);
+        assert!(
+            entries
+                .iter()
+                .flatten()
+                .all(|&(item, on)| on && !item.keys().is_empty())
+        );
+    }
 
     fn lit_at(n: usize, lit: Option<usize>) -> Vec<Line> {
         (0..n)

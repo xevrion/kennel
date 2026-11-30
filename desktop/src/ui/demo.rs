@@ -806,6 +806,12 @@ impl Workspace {
                     self.select_row(id, how, window, cx);
                 }
             }
+            // new-menu is a right click on the sidebar's + button.
+            "new-menu" => {
+                let at = point(px(self.sidebar.width - 72.), px(48.));
+                let menu = Menu::new_things(at);
+                self.open_overlay(Overlay::Menu(menu), window, cx);
+            }
             "select-clear" => {
                 self.clear_selection(cx);
                 self.focus_active(window, cx);

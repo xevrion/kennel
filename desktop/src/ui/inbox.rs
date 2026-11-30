@@ -410,11 +410,12 @@ impl Workspace {
             .into_any_element()
     }
 
-    // In the sidebar's header: the inbox, with how many events are new in
-    // the accent's text color beside it while there are any. A narrow
-    // sidebar has no room for the number, so a dot on the icon says it.
+    // In the sidebar's header while anything is new: the inbox, with how
+    // many in the accent's text color beside it. A narrow sidebar has no
+    // room for the number, so a dot on the icon says it.
     // How wide that button is, in design pixels, for the header's budget:
-    // an icon button's 28, or with the number its face, padding and ring.
+    // none while nothing is new, an icon button's 28 with its ring, or with
+    // the number its face, padding and ring.
     pub(super) fn inbox_button_width(&self) -> f32 {
         inbox_button_width(self.attention.unread(), self.sidebar.width)
     }
@@ -433,13 +434,6 @@ impl Workspace {
         } else {
             t.text_muted
         };
-        if unread == 0 {
-            return icon_button_tinted("sidebar-inbox", INBOX_ICON, "Inbox", rest, t)
-                .tooltip(action_tooltip("Inbox", "inbox"))
-                .tooltip_show_delay(tooltip_delay())
-                .on_click(open)
-                .into_any_element();
-        }
         let what = format!("{unread} new in the inbox");
         if self.sidebar.width < COUNT_FROM {
             let dot = div()
@@ -500,7 +494,10 @@ fn unread_label(unread: usize) -> String {
 }
 
 pub(super) fn inbox_button_width(unread: usize, sidebar_width: f32) -> f32 {
-    if unread == 0 || sidebar_width < COUNT_FROM {
+    if unread == 0 {
+        return 0.;
+    }
+    if sidebar_width < COUNT_FROM {
         return H_ICON_BUTTON + S4;
     }
     2. * S2 + COUNT_INSET + ICON_LG + S4 + small_width(&unread_label(unread)) + S8
@@ -572,7 +569,8 @@ mod tests {
 
     #[test]
     fn the_inbox_button_is_wider_only_while_it_shows_a_number() {
-        assert_eq!(inbox_button_width(0, COUNT_FROM), 32.);
+        // Nothing new: no button at all.
+        assert_eq!(inbox_button_width(0, COUNT_FROM), 0.);
         assert_eq!(inbox_button_width(5, COUNT_FROM - 1.), 32.);
         // 2 + 5 + 18 + 4 + the figures (7.9 each, 99+ past 99) + 8 + 2.
         assert!((inbox_button_width(5, COUNT_FROM) - 46.9).abs() < 0.01);
