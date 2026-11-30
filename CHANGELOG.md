@@ -117,6 +117,9 @@ Every change you can see or feel in kennel, newest first. The format follows
   it back, instead of a normal Wake button that only then failed.
 - The new tab dialog's "More agents" row shows no "0" when no other agent is installed.
 - A tab that is only starting no longer counts as working at the top of the sidebar.
+- The "N more" cue at the foot or top of a long sidebar counts the rows it covers too, sits
+  centered over a fade ("2 more ↓") instead of looking like a folded folder, and turns amber
+  with a ring when a tab out of sight waits on you.
 
 ## 0.1.0 - 2026-11-28
 

@@ -20,7 +20,7 @@ use super::motion::{self, CLOSE, Enter, OPEN};
 use super::pane::{window_buttons, window_buttons_width};
 use super::style::px;
 use super::style::{
-    H_FOLDER_ROW, H_ICON_BUTTON, H_INPUT, H_PANE_HEADER, H_TAB_ROW, H_TAB_ROW_ONE, ICON, ICON_SM,
+    H_FOLDER_ROW, H_ICON_BUTTON, H_INPUT, H_PANE_HEADER, H_TAB_ROW, H_TAB_ROW_ONE, ICON,
     ISLAND_GAP, R_SM, S2, S4, S6, S8, S10, S12, Type, TypeExt, design, hairline, small_width,
 };
 use super::tab_row::{Renaming, status_slot};
@@ -483,20 +483,14 @@ impl SidebarState {
         Some((top - height * margin, top + height * (1. + margin)))
     }
 
-    // Rows hidden above and below the visible part of the list, as their
-    // tops and bottoms: the list's own and the "Elsewhere" group's.
-    fn hidden(&self, spans: impl Iterator<Item = (Pixels, Pixels)>) -> (usize, usize) {
-        if self.scroll.max_offset().y <= px(0.) {
-            return (0, 0);
-        }
-        let top = -self.scroll.offset().y;
-        let bottom = top + self.scroll.bounds().size.height;
-        spans.fold((0, 0), |(above, below), (from, to)| {
-            (
-                above + usize::from(to <= top + px(1.)),
-                below + usize::from(from >= bottom - px(1.)),
-            )
-        })
+    // The rows out of sight above and below the visible part of the list.
+    fn hidden(&self, spans: impl Iterator<Item = Span>) -> [Edge; 2] {
+        under_cues(
+            -self.scroll.offset().y,
+            self.scroll.bounds().size.height,
+            self.scroll.max_offset().y,
+            spans,
+        )
     }
 
     // The part of the list worth building rows for, in the list's own
@@ -539,6 +533,48 @@ impl SidebarState {
         };
         self.scroll.set_offset(offset);
     }
+}
+
+// A row's top and bottom in the list's content, and whether it (or, for a
+// folded folder, a tab inside it) waits on you.
+type Span = (Pixels, Pixels, bool);
+
+// What the "3 more" cue at one edge of the list says: how many rows are out
+// of sight past it, and whether one of them waits on you.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Edge {
+    count: usize,
+    waiting: bool,
+}
+
+// The rows out of sight above and below a list scrolled `top` down, `view`
+// tall and able to scroll `max`: those past the edge, and those the cue
+// itself would cover most of, as their middle is under it. An edge the list
+// is scrolled all the way to has no cue, so nothing is hidden there.
+fn under_cues(
+    top: Pixels,
+    view: Pixels,
+    max: Pixels,
+    spans: impl Iterator<Item = Span>,
+) -> [Edge; 2] {
+    let mut edges = [Edge::default(); 2];
+    if max <= px(0.) {
+        return edges;
+    }
+    let bottom = top + view;
+    let (at_top, at_end) = (top <= px(1.), top >= max - px(1.));
+    let cue = px(CUE);
+    for (from, to, waiting) in spans {
+        let middle = (from + to) / 2.;
+        let edge = match () {
+            _ if !at_top && middle < top + cue => &mut edges[0],
+            _ if !at_end && middle > bottom - cue => &mut edges[1],
+            _ => continue,
+        };
+        edge.count += 1;
+        edge.waiting |= waiting;
+    }
+    edges
 }
 
 // Whether a row from `span.0` to `span.1` reaches into `view`.
@@ -1418,8 +1454,21 @@ impl Workspace {
             height = height.max(next + px(tall + LIST_PAD));
             group
         });
-        let spans = rows.iter().map(|p| (p.top, p.bottom()));
-        let (above, below) = self.sidebar.hidden(spans.chain(self.elsewhere_spans(next)));
+        let k = &self.kennel;
+        let waits = |row: Row| match row {
+            Row::Tab(i) => Shape::of(&k.tabs[i]) == Shape::Waiting,
+            Row::Folder(f) => {
+                k.folders[f].collapsed
+                    && k.in_tree(&k.folders[f].id)
+                        .any(|tab| Shape::of(tab) == Shape::Waiting)
+            }
+        };
+        let spans = rows.iter().map(|p| (p.top, p.bottom(), waits(p.row)));
+        let outside = self
+            .elsewhere_spans(next)
+            .into_iter()
+            .map(|(from, to)| (from, to, false));
+        let [above, below] = self.sidebar.hidden(spans.chain(outside));
         let lifted = self.render_lifted(drop.as_ref(), cx);
         let content = div()
             .relative()
@@ -1501,8 +1550,12 @@ impl Workspace {
                     .child(content),
             ))
             .vertical_scrollbar(&self.sidebar.scroll)
-            .when(above > 0, |el| el.child(more_cue(above, false, &t, cx)))
-            .when(below > 0, |el| el.child(more_cue(below, true, &t, cx)))
+            .when(above.count > 0, |el| {
+                el.child(more_cue(above, false, &t, cx))
+            })
+            .when(below.count > 0, |el| {
+                el.child(more_cue(below, true, &t, cx))
+            })
     }
 
     // Quiet, with the sleeping tabs' own ring lined up under the rows' marks;
@@ -1823,34 +1876,48 @@ fn quit_button(t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
         .on_click(cx.listener(|this, _, window, cx| this.quit(&Quit, window, cx)))
 }
 
-// "3 more" at a clipped edge of the list; a click scrolls a page that way.
-fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
-    let chevron = if down {
-        IconName::ChevronDown
-    } else {
-        IconName::ChevronUp
+// "2 more ↓" at a clipped edge of the list, centered over a fade from the
+// sidebar's own color, so the rows sink under it instead of meeting a bar;
+// in the waiting color with its ring while a row out of sight waits on you.
+// A click scrolls a page that way.
+fn more_cue(edge: Edge, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    let (arrow, angle) = if down { ("↓", 180.) } else { ("↑", 0.) };
+    let (ink, lifted) = match edge.waiting {
+        true => (t.warn_text, t.warn_text),
+        false => (t.text_muted, t.text_secondary),
     };
-    // Opaque, so the rows it covers never show through its fills.
-    let hover = t.bg_chrome.blend(t.hover);
+    let plane = t.bg_chrome;
     div()
         .id(if down { "more-below" } else { "more-above" })
         .absolute()
         .left_0()
         .right_0()
-        .when(down, |el| el.bottom_0())
-        .when(!down, |el| el.top_0())
+        .when(down, |el| el.bottom_0().items_end().pb(px(S4)))
+        .when(!down, |el| el.top_0().items_start().pt(px(S4)))
         .flex()
-        .items_center()
-        .gap(px(S6))
+        .justify_center()
         .h(px(CUE))
-        // The chevron centers on the rows' glyphs.
-        .px(px(EDGE_X - 1.))
-        .bg(t.bg_chrome)
-        .typ(Type::Small)
-        .text_color(t.text_muted)
-        .hover(move |s| s.bg(hover))
-        .child(icon(chevron.path(), ICON_SM, t.text_muted))
-        .child(format!("{count} more"))
+        // Solid from halfway, under the words, so they never sit on a row's.
+        .bg(linear_gradient(
+            angle,
+            linear_color_stop(plane.opacity(0.), 0.),
+            linear_color_stop(plane, 0.5),
+        ))
+        .typ(Type::Caption)
+        .text_color(ink)
+        .hover(move |s| s.text_color(lifted))
+        // The ring centered on the words' line, as it is on a row's.
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S4))
+                .when(edge.waiting, |el| {
+                    el.child(marks::status(Shape::Waiting, t))
+                })
+                .child(div().tabular_nums().child(edge.count.to_string()))
+                .child(format!("more {arrow}")),
+        )
         .on_click(cx.listener(move |this, _, _, cx| {
             this.sidebar.scroll_page(down);
             cx.notify();
@@ -1861,9 +1928,9 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
-        DEFAULT_WIDTH, HEADER_BUTTON, HeaderFit, HeaderRoom, LIGHTS_SHRINK, Lead, MAX_WIDTH,
+        DEFAULT_WIDTH, Edge, HEADER_BUTTON, HeaderFit, HeaderRoom, LIGHTS_SHRINK, Lead, MAX_WIDTH,
         MIN_WIDTH, S6, count_room, header_fit, header_needs, lead, lead_words, overlaps,
-        picked_label, picked_room, px, start_room, word_room,
+        picked_label, picked_room, px, start_room, under_cues, word_room,
     };
 
     #[test]
@@ -2037,5 +2104,58 @@ mod tests {
         assert!(!header_fit(word.ceil() - 1., three).word);
         assert!(header_fit(needs.ceil(), three).count);
         assert!(!header_fit(needs.ceil() - 1., three).count);
+    }
+
+    fn edges(top: f32, view: f32, max: f32, spans: &[(f32, f32, bool)]) -> [Edge; 2] {
+        let spans = spans.iter().map(|&(a, b, w)| (px(a), px(b), w));
+        under_cues(px(top), px(view), px(max), spans)
+    }
+
+    fn edge(count: usize, waiting: bool) -> Edge {
+        Edge { count, waiting }
+    }
+
+    // Rows 36 tall with 2 px between, from 4 px down: ten of them, 386 px
+    // of list in a 200 px view, which scrolls 186.
+    fn ten(waiting: usize) -> Vec<(f32, f32, bool)> {
+        (0..10)
+            .map(|i| {
+                let top = 4. + 38. * i as f32;
+                (top, top + 36., i == waiting)
+            })
+            .collect()
+    }
+
+    // "N more" counts the rows the cue covers too, not only those past the
+    // edge, and none at an edge the list is scrolled to.
+    #[test]
+    fn the_more_cue_counts_every_row_it_hides() {
+        let rows = ten(usize::MAX);
+        // At the top: rows 0 to 3 show; the fifth, 156 to 192, has its
+        // middle under the cue from 172 to 200, so six are hidden below.
+        assert_eq!(
+            edges(0., 200., 186., &rows),
+            [edge(0, false), edge(6, false)]
+        );
+        // Scrolled to the end, nothing is hidden below.
+        assert_eq!(
+            edges(186., 200., 186., &rows),
+            [edge(6, false), edge(0, false)]
+        );
+        // A list that fits has no cue.
+        assert_eq!(edges(0., 400., 0., &rows), [edge(0, false); 2]);
+        // In between: the first two above (the second's middle, 60, is under
+        // the cue from 40 to 68), the last four below.
+        assert_eq!(
+            edges(40., 200., 186., &rows),
+            [edge(2, false), edge(4, false)]
+        );
+    }
+
+    #[test]
+    fn the_more_cue_says_when_a_hidden_row_waits() {
+        assert_eq!(edges(0., 200., 186., &ten(8))[1], edge(6, true));
+        assert_eq!(edges(0., 200., 186., &ten(2))[1], edge(6, false));
+        assert_eq!(edges(186., 200., 186., &ten(0))[0], edge(6, true));
     }
 }
