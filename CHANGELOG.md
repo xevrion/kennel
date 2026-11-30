@@ -111,6 +111,9 @@ Every change you can see or feel in kennel, newest first. The format follows
   scrolls up under it, the header names that section, in line with the page.
 - A theme's heading in settings names the theme alone. Who made it and its license are on
   its card's tooltip, and under About › Themes for the two in use.
+- Settings lines that named a key first now end with it ("The tab you're on always shows.
+  ⇧⌘H hides or shows them"), and Getting started has a switch like the rows around it in
+  place of a Hide button.
 
 ### Fixed
 

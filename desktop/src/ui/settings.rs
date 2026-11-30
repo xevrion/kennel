@@ -37,7 +37,7 @@ use crate::brake;
 use crate::keys;
 use crate::platform::{self, System};
 use crate::prefs::{
-    self, AccentChoice, CursorChoice, FONT_MAX, FONT_MIN, INTERFACE_SIZES, LINE_HEIGHTS,
+    self, AccentChoice, CursorChoice, FONT_MAX, FONT_MIN, INTERFACE_SIZES, LINE_HEIGHTS, ListState,
     OptionAsMeta, Prefs, RunawayAt, SCROLLBACKS, SleepAfter, THEME_DARK, THEME_LIGHT, ThemeChoice,
     UndoCap,
 };
@@ -90,7 +90,7 @@ const KEY_FOOTER: [&str; 2] = ["settings-key-first", "settings-key-second"];
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 22] = [
+pub(super) const SWITCHES: [&str; 23] = [
     "cursor-blink",
     "sidebar",
     "asleep",
@@ -113,6 +113,7 @@ pub(super) const SWITCHES: [&str; 22] = [
     "plain-click",
     "elsewhere",
     "changes",
+    "getting-started",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -283,7 +284,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::InterfaceSize,
         section: Section::Appearance,
         label: "Interface size",
-        description: "[{interface-bigger} bigger, ][{interface-smaller} smaller, ][{interface-reset} resets]",
+        description: "Text and controls across kennel[: {interface-bigger} bigger][, {interface-smaller} smaller][, {interface-reset} resets]",
         more: "",
         keywords: "scale zoom ui size bigger smaller sidebar text dpi",
     },
@@ -301,7 +302,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::FontSize,
         section: Section::Terminal,
         label: "Font size",
-        description: "[{zoom-in} bigger, ][{zoom-out} smaller, ][{zoom-reset} resets]",
+        description: "The terminal's text[: {zoom-in} bigger][, {zoom-out} smaller][, {zoom-reset} resets]",
         more: "",
         keywords: "terminal zoom text font size bigger smaller",
     },
@@ -373,7 +374,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::HideAsleep,
         section: Section::Tabs,
         label: "Hide sleeping tabs",
-        description: "[{hide-sleeping}. ]The tab you're on always shows",
+        description: "The tab you're on always shows[. {hide-sleeping} hides or shows them]",
         more: "",
         keywords: "asleep sidebar exited",
     },
@@ -413,7 +414,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::GettingStarted,
         section: Section::Tabs,
         label: "Getting started",
-        description: "The first keys, at the foot of the sidebar",
+        description: "The first keys, ticked off at the foot of the sidebar",
         more: "",
         keywords: "getting started onboarding tour checklist learn keys",
     },
@@ -504,7 +505,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::OptionAsMeta,
         section: Section::Tabs,
         label: "Use option as meta",
-        description: "option+b sends esc b, like alt elsewhere",
+        description: "Like alt elsewhere: option+b sends esc b",
         more: "Off, option types characters like é. One side leaves the other for typing",
         keywords: "option alt meta keyboard mac esc accents typing",
     },
@@ -578,7 +579,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::ClaudeUsage,
         section: Section::Background,
         label: "Show Claude usage",
-        description: "[{show-usage}. ]Read from the status line of Claude tabs started from now on",
+        description: "Read from the status line of Claude tabs started from now on[. {show-usage} shows it]",
         more: "Claude tabs started from now on tell kennel through it",
         keywords: "limits usage status line cost context",
     },
@@ -1574,6 +1575,14 @@ impl Workspace {
             }
             "claude-usage" => self.prefs.claude_usage = !self.prefs.claude_usage,
             "tips" => self.prefs.onboarding.tips = !self.prefs.onboarding.tips,
+            // Back from its first item, or put away without a word, since
+            // the switch says it.
+            "getting-started" => {
+                return match self.prefs.onboarding.list == ListState::Showing {
+                    true => self.hide_getting_started(false, cx),
+                    false => self.show_getting_started(cx),
+                };
+            }
             "pick-up" => self.prefs.pick_up = !self.prefs.pick_up,
             "elsewhere" => return self.set_elsewhere(!self.prefs.elsewhere, cx),
             "changes" => return self.set_row_changes(!self.prefs.row_changes, cx),
@@ -2700,7 +2709,10 @@ impl Workspace {
                 )
                 .into_any_element()
             }
-            Setting::GettingStarted => self.getting_started_control(t, cx),
+            Setting::GettingStarted => {
+                let on = self.prefs.onboarding.list == ListState::Showing;
+                knob(self, "getting-started", on)
+            }
             Setting::Tips => {
                 let on = self.prefs.onboarding.tips;
                 knob(self, "tips", on)
