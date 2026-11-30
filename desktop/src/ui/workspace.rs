@@ -1194,6 +1194,7 @@ fn window_title(tab: Option<&str>, space: Option<&str>) -> String {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
         super::style::fit_rem(window);
+        self.plan_meter();
         self.front = window.is_window_active() && !demo_background();
         super::controls::set_key_window(self.front);
         self.title_inset = crate::platform::window::title_inset(window);
