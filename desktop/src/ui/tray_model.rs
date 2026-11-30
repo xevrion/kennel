@@ -2,8 +2,9 @@ use gpui_kit::*;
 use kennel::term::Activity;
 use kennel::text::fit;
 
+use super::marks::Shape;
 use super::workspace::{Overlay, Workspace};
-use crate::actions::{NeedsYou, Quit};
+use crate::actions::{NeedsYou, Quit, Settings};
 use crate::app::Kennel;
 use crate::tray::{NAME_WIDTH, Row, Tray, TrayCommand, TrayModel};
 
@@ -52,10 +53,15 @@ pub fn model(kennel: &Kennel) -> TrayModel {
     let sleepable = kennel.tabs.iter().enumerate().any(|(index, tab)| {
         index != kennel.active && tab.running() && tab.activity == Activity::Idle && tab.resumable()
     });
+    let shapes = || kennel.tabs.iter().map(Shape::of);
     TrayModel {
         waiting: waiting.iter().map(row).collect(),
         finished: finished.iter().map(row).collect(),
         awake: kennel.running_count(),
+        blocked: shapes().filter(|&shape| shape == Shape::Waiting).count(),
+        working: shapes()
+            .filter(|&shape| matches!(shape, Shape::Working | Shape::Starting))
+            .count(),
         sleepable,
         mini: false,
     }
@@ -86,6 +92,11 @@ pub(super) fn run(workspace: &Entity<Workspace>, command: TrayCommand, cx: &mut 
         TrayCommand::SleepIdle => workspace.update(cx, |this, cx| this.sleep_idle_now(cx)),
         // Never brings the main window up: the point is to work elsewhere.
         TrayCommand::Mini => Workspace::toggle_mini(workspace, cx),
+        // As cmd+, or ctrl+, does: settings already open take the keys,
+        // and a dialog that holds them keeps them.
+        TrayCommand::Settings => Workspace::reveal(workspace, cx, |this, window, cx| {
+            this.settings(&Settings, window, cx);
+        }),
         // Nothing to stop, nothing to ask: as alt+q does.
         TrayCommand::Quit if workspace.read(cx).kennel.running_count() == 0 => cx.quit(),
         TrayCommand::Quit => Workspace::reveal(workspace, cx, |this, window, cx| {

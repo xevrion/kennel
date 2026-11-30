@@ -1,7 +1,8 @@
 // The menu kennel's icon in the Dock has on a Mac (a right click, or a
 // long press): the tray's own items, the tabs waiting on you and the ones
 // that finished, a new tab and the mini window, without what the Dock
-// already has, showing kennel and quitting it. Kept current the way the
+// already has, showing kennel and quitting it, or what kennel's own menu
+// has, its settings. Kept current the way the
 // tray is: the model is rebuilt each time the workspace changes and handed
 // on only when it differs, so nothing runs while the tabs stay as they are.
 
@@ -51,7 +52,8 @@ pub fn start(workspace: &Entity<Workspace>, cx: &mut App) {
 }
 
 // The tray's menu without showing kennel and quitting, which the Dock has
-// already, and without the separators those leave at the ends.
+// already, and settings, which kennel's menu has, and without the
+// separators those leave at the ends.
 fn dock_entries(model: &TrayModel) -> Vec<Entry> {
     let mut entries: Vec<Entry> = model
         .entries()
@@ -59,7 +61,10 @@ fn dock_entries(model: &TrayModel) -> Vec<Entry> {
         .filter(|entry| {
             !matches!(
                 entry,
-                Entry::Item(_, Some(TrayCommand::Show | TrayCommand::Quit))
+                Entry::Item(
+                    _,
+                    Some(TrayCommand::Show | TrayCommand::Settings | TrayCommand::Quit)
+                )
             )
         })
         .collect();
@@ -105,13 +110,15 @@ mod tests {
                 .collect(),
             finished: Vec::new(),
             awake: waiting.len(),
+            blocked: waiting.len(),
+            working: 0,
             sleepable: false,
             mini: false,
         }
     }
 
-    // The Dock shows kennel and quits it itself, so the menu leaves those
-    // out and starts on what it adds.
+    // The Dock shows kennel and quits it itself, and kennel's menu opens
+    // settings, so the menu leaves those out and starts on what it adds.
     #[test]
     fn the_dock_menu_is_the_trays_without_show_and_quit() {
         let entries = dock_entries(&model(&[(7, "api · claude")]));
@@ -129,6 +136,7 @@ mod tests {
             .collect();
         assert!(!commands.contains(&TrayCommand::Show));
         assert!(!commands.contains(&TrayCommand::Quit));
+        assert!(!commands.contains(&TrayCommand::Settings));
         assert!(commands.contains(&TrayCommand::NewTab));
         assert!(commands.contains(&TrayCommand::Mini));
         assert_ne!(entries.last(), Some(&Entry::Separator));

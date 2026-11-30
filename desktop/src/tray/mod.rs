@@ -78,7 +78,7 @@ const NOTIFICATION_AREA_ATTENTION: [&[u8]; 3] = [
     include_bytes!("../../assets/tray/win-attention-32.png"),
 ];
 
-// Rows for tabs that need you, before the rest go under "… n more".
+// Rows for tabs that need you, before the rest go under "n more in kennel".
 const ROWS: usize = 5;
 // Tab names longer than this are cut short in the menu.
 pub const NAME_WIDTH: usize = 32;
@@ -92,6 +92,10 @@ pub struct TrayModel {
     pub finished: Vec<Row>,
     // Running tabs. Quitting stops them, so it asks first when there are any.
     pub awake: usize,
+    // Tabs waiting on you and tabs at work, counted as the sidebar's header
+    // counts them: snoozed tabs wait too, though the menu leaves them out.
+    pub blocked: usize,
+    pub working: usize,
     // Whether any tab is idle in the background, so "sleep idle tabs" may
     // have something to do.
     pub sleepable: bool,
@@ -121,6 +125,8 @@ pub enum TrayCommand {
     SleepIdle,
     // Show or hide the mini window.
     Mini,
+    // The window, with settings open, as cmd+, or ctrl+, opens them.
+    Settings,
     Quit,
     // Not picked by anyone: whether something on the bus hosts the icon,
     // said when that changes, so kennel can name other ways to quit.
@@ -140,6 +146,7 @@ impl TrayCommand {
             TrayCommand::Usage => "usage".into(),
             TrayCommand::SleepIdle => "sleep-idle".into(),
             TrayCommand::Mini => "mini".into(),
+            TrayCommand::Settings => "settings".into(),
             TrayCommand::Quit => "quit".into(),
             // Never on a menu.
             TrayCommand::Hosted(_) => String::new(),
@@ -154,6 +161,7 @@ impl TrayCommand {
             "usage" => TrayCommand::Usage,
             "sleep-idle" => TrayCommand::SleepIdle,
             "mini" => TrayCommand::Mini,
+            "settings" => TrayCommand::Settings,
             "quit" => TrayCommand::Quit,
             _ => TrayCommand::ShowTab(id.strip_prefix("tab-")?.parse().ok()?),
         })
@@ -178,13 +186,13 @@ impl TrayModel {
         !self.waiting.is_empty()
     }
 
-    // The icon's tooltip.
+    // The icon's tooltip: the count atop the sidebar, in its words.
     pub fn tooltip(&self) -> String {
-        match (self.waiting.len(), self.awake) {
-            (1, _) => "1 tab waits on you".into(),
-            (0, 0) => "No tabs awake".into(),
-            (0, awake) => format!("{awake} awake"),
-            (waiting, _) => format!("{waiting} tabs wait on you"),
+        match (self.blocked, self.working, self.awake) {
+            (0, 0, 0) => "No tabs awake".into(),
+            (0, 0, awake) => format!("{awake} awake"),
+            (0, working, _) => format!("{working} working"),
+            (blocked, _, _) => format!("{blocked} waiting"),
         }
     }
 
@@ -212,10 +220,12 @@ impl TrayModel {
         }
         group("Waiting on you", &self.waiting, &mut entries);
         group("Finished", &self.finished, &mut entries);
+        // Picked, it goes where alt+u goes, so it names where they are
+        // rather than promising a longer list.
         let more = (self.waiting.len() + self.finished.len()).saturating_sub(ROWS);
         if more > 0 {
             entries.push(Entry::Item(
-                format!("… {more} more"),
+                format!("{more} more in kennel"),
                 Some(TrayCommand::NeedsYou),
             ));
         }
@@ -231,6 +241,8 @@ impl TrayModel {
         let sleep = self.sleepable.then_some(TrayCommand::SleepIdle);
         entries.push(item("Sleep idle tabs", sleep));
         entries.push(Entry::Separator);
+        // Last but for quitting, where menu bar menus keep it.
+        entries.push(item("Settings…", Some(TrayCommand::Settings)));
         // The dots promise a question first, as alt+q asks.
         let quit = if self.awake > 0 {
             "Quit kennel…"
@@ -320,6 +332,7 @@ mod tests {
                 "Show mini window",
                 "(Sleep idle tabs)",
                 "--",
+                "Settings…",
                 "Quit kennel"
             ]
         );
@@ -342,6 +355,8 @@ mod tests {
             waiting: rows(&[3]),
             finished: rows(&[7, 8]),
             awake: 4,
+            blocked: 1,
+            working: 0,
             sleepable: true,
             mini: false,
         };
@@ -361,11 +376,12 @@ mod tests {
                 "Show mini window",
                 "Sleep idle tabs",
                 "--",
+                "Settings…",
                 "Quit kennel…"
             ]
         );
         assert!(model.wants_you());
-        assert_eq!(model.tooltip(), "1 tab waits on you");
+        assert_eq!(model.tooltip(), "1 waiting");
         let entries = model.entries();
         assert_eq!(
             entries[3],
@@ -379,6 +395,8 @@ mod tests {
             waiting: rows(&[1, 2, 3, 4]),
             finished: rows(&[5, 6, 7]),
             awake: 7,
+            blocked: 4,
+            working: 0,
             sleepable: false,
             mini: false,
         };
@@ -393,15 +411,14 @@ mod tests {
                 "tab 4 · claude",
                 "[Finished]",
                 "tab 5 · claude",
-                "… 2 more"
+                "2 more in kennel"
             ]
         );
-        assert!(
-            model
-                .entries()
-                .contains(&Entry::Item("… 2 more".into(), Some(TrayCommand::NeedsYou)))
-        );
-        assert_eq!(model.tooltip(), "4 tabs wait on you");
+        assert!(model.entries().contains(&Entry::Item(
+            "2 more in kennel".into(),
+            Some(TrayCommand::NeedsYou)
+        )));
+        assert_eq!(model.tooltip(), "4 waiting");
 
         // Waiting tabs alone can fill the menu; finished ones are counted.
         let full = TrayModel {
@@ -410,7 +427,7 @@ mod tests {
         };
         let shown = labels(&full);
         assert!(!shown.contains(&"[Finished]".to_string()));
-        assert!(shown.contains(&"… 4 more".to_string()));
+        assert!(shown.contains(&"4 more in kennel".to_string()));
     }
 
     #[test]
@@ -434,6 +451,7 @@ mod tests {
             TrayCommand::Usage,
             TrayCommand::SleepIdle,
             TrayCommand::Mini,
+            TrayCommand::Settings,
             TrayCommand::Quit,
         ];
         for command in commands {
@@ -450,6 +468,8 @@ mod tests {
             waiting: rows(&[1, 2]),
             finished: rows(&[3]),
             awake: 3,
+            blocked: 2,
+            working: 0,
             sleepable: true,
             mini: true,
         };
@@ -478,9 +498,29 @@ mod tests {
     fn the_one_line_tooltip_names_kennel() {
         let model = TrayModel {
             waiting: rows(&[1, 2]),
+            blocked: 2,
             ..TrayModel::default()
         };
-        assert_eq!(tooltip_line(&model), "kennel · 2 tabs wait on you");
+        assert_eq!(tooltip_line(&model), "kennel · 2 waiting");
+    }
+
+    #[test]
+    fn the_tooltip_leads_as_the_sidebar_does() {
+        // Tabs at work come before the plain awake count.
+        let working = TrayModel {
+            awake: 3,
+            working: 2,
+            ..TrayModel::default()
+        };
+        assert_eq!(working.tooltip(), "2 working");
+        // A snoozed tab is out of the menu and puts no dot on the icon,
+        // but the sidebar still counts it as waiting, and so does this.
+        let snoozed = TrayModel {
+            blocked: 1,
+            ..working
+        };
+        assert!(!snoozed.wants_you());
+        assert_eq!(snoozed.tooltip(), "1 waiting");
     }
 
     #[test]
