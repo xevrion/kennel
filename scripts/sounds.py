@@ -2,7 +2,7 @@
 # desktop/assets/sounds: done.wav, E5, G#5 then B5 rising, for a finished
 # turn, and needs-you.wav, B5 then E6, for a tab that needs you. The app
 # carries both inside its binary (platform/*/alert.rs). Plain Python 3, no
-# packages, and the same bytes every run:
+# packages, and byte-identical on every run on the same machine:
 #
 #     python3 -I scripts/sounds.py
 

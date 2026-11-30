@@ -2834,6 +2834,19 @@ Kept from the original PRD, so new ideas stay small:
 
 ## Done
 
+- [x] **kennel's own sounds** (S, 2026-11-30, `signature-sounds`). Two
+      marimba sounds from `scripts/sounds.py` (pure Python, byte-identical
+      on the same machine), 24 kHz mono 16-bit, in
+      `desktop/assets/sounds` and carried in the binary (`Chime::wav`).
+      macOS plays them with NSSound `initWithData:`, Windows with
+      `PlaySoundW` from memory, Linux from a copy in the state folder's
+      `sounds/` through the first of pw-play, paplay, aplay and
+      canberra-gtk-play that plays it, with a 3 second limit on each and
+      a notification or event media role; each falls back to the system's
+      own sound. "Done" and "Needs you" beside the switch play them
+      (`alert::play`, no do-not-disturb check). Played through kennel's
+      code on this Mac by a throwaway test; not yet heard inside the app,
+      or at all on Linux and Windows.
 - [x] **Toasts as a stack** (M, 2026-11-22, `feature-toasts`). Toasts pile
       up with the newest in front and up to `PEEKS_TOAST` older ones peeking
       above it, narrower and dimmer (`ui/toasts.rs` `stack`, `shade`); the
@@ -3351,12 +3364,13 @@ Kept from the original PRD, so new ideas stay small:
       taskbar button, the Unity launcher entry signal on the session bus
       notifications already use. Linux and Windows type-check and pass
       clippy from a Mac (cross `cargo clippy` with stub C headers and
-      pkg-config). Still needs a real screen: hear the sound on each
-      system, see the Dock badge on kennel.app, the flash on a Windows
+      pkg-config). The sounds are kennel's own now (see "kennel's own
+      sounds" above). Still needs a real screen: hear them on Linux and
+      Windows, see the Dock badge on kennel.app, the flash on a Windows
       taskbar, a number in a Linux dock, and check Do Not Disturb holds the
       sound on KDE, GNOME and Windows. Still open: a number on the Windows
-      taskbar (an overlay icon per count), a sound of your own choosing,
-      and Focus on macOS.
+      taskbar (an overlay icon per count), a sound file of your own
+      choosing, and Focus on macOS.
 - [x] **An account per workspace** (2152f37): a workspace's `env` and
       `account` in tabs.json, layered under its folders' (`folders::env_at`,
       `Place`); the switcher's account list and `a`, the workspace

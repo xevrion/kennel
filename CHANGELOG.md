@@ -15,16 +15,20 @@ Every change you can see or feel in kennel, newest first. The format follows
   and an AppImage for any Linux distro (`kennel-<version>-linux-x86_64.AppImage`): make it
   executable and run it, nothing to install. They all carry the same build as the release
   files.
+- "Done" and "Needs you" beside the sound switch in Settings › Background play the two
+  sounds, so you can hear them before you turn them on.
 
 ### Changed
 
 - A tab that finished a turn you haven't seen has a bigger dot in its own blue, apart from
   the working spinner and the amber of waiting, and a turn that ends in the open tab while
   you're in another app gets the dot too, until you come back to kennel.
-- Two sounds instead of the alert beep: one when a turn finishes where you weren't looking,
-  another when a tab needs you, even in another pane (Glass and Ping on macOS). The sound
-  is on for new installs; if you had it off, it stays off until you turn on "Play a sound
-  when a tab finishes or needs you" in Settings › Background.
+- Two sounds instead of the alert beep, kennel's own and the same on Linux, macOS and
+  Windows: three rising marimba notes when a turn finishes where you weren't looking, and
+  two when a tab needs you, even in another pane. Where kennel's sound can't play, the
+  system's own plays instead. The sound is on for new installs; if you had it off, it stays
+  off until you turn on "Play a sound when a tab finishes or needs you" in Settings ›
+  Background.
 - A claude or codex turn that ends on an error tells you it stopped on an error and waits on
   you, with the needs-you sound, and one you stop with esc no longer says it finished.
 - The usage meter and popover say which agent, account and plan each limit belongs to: the
@@ -40,10 +44,6 @@ Every change you can see or feel in kennel, newest first. The format follows
   ago from a claude tab"), an account with no figures yet says why (codex not answering
   too), and with tabs on more than
   one account each tab in the list names its account.
-- The two sounds are kennel's own, the same on Linux, macOS and Windows: three rising
-  marimba notes when a turn finishes, two when a tab needs you. "Done" and "Needs you"
-  beside the switch in Settings › Background play them, so you can hear them first. Where
-  kennel's sound can't play, the system's own plays as before.
 
 ### Fixed
 
