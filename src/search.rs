@@ -45,6 +45,8 @@ struct Messages {
     text: String,
     // Where each message starts in `text`, and whether you typed it.
     turns: Vec<(usize, bool)>,
+    // Whether older messages were dropped to keep within the cap.
+    trimmed: bool,
 }
 
 // One session's messages, ready to search. Only the folded text is kept,
@@ -60,6 +62,10 @@ pub struct Doc {
     // The other letters folding lowered, by where they are, in order.
     lowered: Vec<(usize, char)>,
     turns: Vec<(usize, bool)>,
+    // Whether the session's start was left out, by reading only the file's
+    // end or dropping its oldest messages: its first message kept is then
+    // not its first prompt.
+    trimmed: bool,
 }
 
 // A session that matched: a line of the message around the match.
@@ -68,6 +74,9 @@ pub struct Hit {
     pub snippet: String,
     // Where the match is in `snippet`, in bytes.
     pub mark: Range<usize>,
+    // Whether the match is in the session's first prompt, which is most
+    // often its title too.
+    pub opening: bool,
 }
 
 impl Doc {
@@ -109,6 +118,7 @@ impl Doc {
         };
         if start > from {
             *self = Doc::default();
+            self.trimmed = true;
         }
         let mut messages = Messages::default();
         let read = match provider {
@@ -129,7 +139,17 @@ impl Doc {
         doc
     }
 
-    fn append(&mut self, Messages { text, turns }: Messages) {
+    fn append(
+        &mut self,
+        Messages {
+            text,
+            turns,
+            trimmed,
+        }: Messages,
+    ) {
+        // Messages read on past the cap push out everything kept before
+        // them too, so a drop here always loses the session's start.
+        self.trimmed |= trimmed;
         let base = self.folded.len();
         let folded = fold(&text);
         // Reading on adds to a doc whose buffers are exactly full, and
@@ -164,6 +184,7 @@ impl Doc {
         let Some(first) = first_kept(&self.turns, self.folded.len(), cap) else {
             return;
         };
+        self.trimmed = true;
         let cut = self.turns[first].0;
         self.folded.drain(..cut);
         self.folded.shrink_to_fit();
@@ -226,11 +247,12 @@ impl Doc {
     // The first match in something you typed, since that is how you
     // remember a session; else the first match at all. Your first prompt
     // comes last: it is most often the session's title, which its row
-    // already shows, so a match there would only say the title again. (Of
-    // a session trimmed to its last messages, the first one kept counts.)
+    // already shows, so a match there would only say the title again. Of a
+    // session read without its start, every message you typed counts the
+    // same, since none of them is the first prompt.
     pub fn find(&self, needle: &Finder) -> Option<Hit> {
         let len = needle.needle().len();
-        let opening = self.turns.iter().position(|&(_, user)| user);
+        let opening = self.opening();
         let (mut later, mut opened) = (None, None);
         for at in needle.find_iter(self.folded.as_bytes()) {
             let turn = self.turns.partition_point(|&(start, _)| start <= at) - 1;
@@ -247,14 +269,23 @@ impl Doc {
             .map(|(turn, at)| self.snippet(turn, at..at + len))
     }
 
+    // The turn that holds your first prompt, when it was read.
+    fn opening(&self) -> Option<usize> {
+        let first = self.turns.iter().position(|&(_, user)| user);
+        first.filter(|_| !self.trimmed)
+    }
+
     fn snippet(&self, turn: usize, hit: Range<usize>) -> Hit {
         let start = self.turns[turn].0;
         // Less the newline that ends every message.
         let end = self.turns.get(turn + 1).map_or(self.folded.len(), |t| t.0) - 1;
-        snippet(
-            &self.written(start..end),
-            hit.start - start..hit.end - start,
-        )
+        Hit {
+            opening: Some(turn) == self.opening(),
+            ..snippet(
+                &self.written(start..end),
+                hit.start - start..hit.end - start,
+            )
+        }
     }
 }
 
@@ -314,6 +345,7 @@ impl Messages {
         let Some(first) = first_kept(&self.turns, self.text.len(), cap) else {
             return;
         };
+        self.trimmed = true;
         let cut = self.turns[first].0;
         self.text.drain(..cut);
         self.turns.drain(..first);
@@ -382,6 +414,7 @@ pub(crate) fn snippet(text: &str, hit: Range<usize>) -> Hit {
     Hit {
         snippet: format!("{lead}{}{tail}", &text[from..to]),
         mark: shift..shift + hit.len(),
+        opening: false,
     }
 }
 
@@ -1080,6 +1113,54 @@ mod tests {
         kept.keep_last(10);
         let doc = Doc::new(kept);
         assert_eq!(messages(&doc), [(false, "long ".repeat(19) + "long")]);
+    }
+
+    fn answered(text: &str) -> serde_json::Value {
+        json!({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
+    }
+
+    // Only the session's real first prompt goes behind the agent's words:
+    // of a session read without its start, the first prompt kept is any
+    // other thing you typed, and wins as they do.
+    #[test]
+    fn only_the_real_first_prompt_waits_behind_the_agent() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines = [
+            said("start the deploy"),
+            answered("ok"),
+            said("then check the cache"),
+            answered("the cache is warm"),
+        ];
+        let path = write(dir.path(), "s.jsonl", &lines);
+        let stop = AtomicBool::new(false);
+
+        let whole = Doc::read_last(Provider::Claude, &path, &stop, FILE_CAP, TEXT_CAP).unwrap();
+        let hit = find(&whole, "deploy").unwrap();
+        assert!(hit.opening);
+        let hit = find(&whole, "cache").unwrap();
+        assert_eq!(
+            (hit.snippet.as_str(), hit.opening),
+            ("then check the cache", false)
+        );
+
+        // Room for the last two messages only: "then check the cache" is
+        // the first prompt kept, and is not the session's first.
+        let cut = Doc::read_last(Provider::Claude, &path, &stop, FILE_CAP, 40).unwrap();
+        assert_eq!(
+            messages(&cut)[0],
+            (true, "then check the cache".to_string())
+        );
+        let hit = find(&cut, "cache").unwrap();
+        assert_eq!(
+            (hit.snippet.as_str(), hit.opening),
+            ("then check the cache", false)
+        );
+
+        // The same when only the file's end was read.
+        let tail = Doc::read_last(Provider::Claude, &path, &stop, 120, TEXT_CAP).unwrap();
+        assert!(tail.trimmed);
+        let hit = find(&tail, "cache").unwrap();
+        assert!(!hit.opening);
     }
 
     #[test]

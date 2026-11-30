@@ -2240,6 +2240,7 @@ mod search_tests {
         Hit {
             snippet: text.to_string(),
             mark: 0..text.len(),
+            opening: false,
         }
     }
 
