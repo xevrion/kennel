@@ -118,6 +118,9 @@ pub struct NewTab {
     // "Race": the task in several lanes, each its own agent and worktree
     // (ui/race.rs). None is the dialog as it always was.
     pub race: Option<super::race::RaceForm>,
+    // "More options" is open, showing the race switch. Racing keeps it
+    // open, so the switch that turns the race off stays in sight.
+    options: bool,
     // The account picked with the account row's "Change", for that agent;
     // none runs where the tab's folder, workspace or kennel's default
     // sends it (TabSpec::chosen_account).
@@ -283,6 +286,7 @@ impl NewTab {
             place: None,
             going: None,
             race: None,
+            options: false,
             account: None,
         }
     }
@@ -1449,6 +1453,10 @@ impl Workspace {
             dialog.more = None;
         }
         dialog.refilter_more(cx);
+        // A race turned on by its key shows its switch.
+        if dialog.race.is_some() {
+            dialog.options = true;
+        }
         let knob = self.fx.knob("worktree", dialog.worktree, calm);
         let race_knob = self.fx.knob("race", dialog.race.is_some(), calm);
         let side_knob = (self.fx).knob(
@@ -1533,21 +1541,21 @@ impl Workspace {
                         )
                     })),
             )
-            .child(wake_note(&program, &offered, &t))
+            .children(wake_note(&program, &offered, &t))
             .children(self.account_note(dialog, &home, &t, window, cx));
         let targets = super::hand_off::targets_section(dialog, &t, cx);
         let task = super::task::section(dialog, &t, window, cx);
-        // Handing a session on, the task goes on in its own folder.
-        let worktree = dialog
-            .handoff
-            .is_none()
+        // The worktree switch only in a checkout, and racing is behind
+        // "More options" (Shown::of). Their keys work whatever shows.
+        let shown = Shown::of(dialog);
+        let worktree = shown
+            .worktree
             .then(|| worktree_section(dialog, knob, &home, &t, window, cx));
-        // Racing, the lanes take the run choice's place, and a switch for
-        // it sits over the worktree's.
+        // Racing, the lanes take the run choice's place.
         let lanes = self.race_section(dialog, side_knob, &t, window, cx);
         let racing = lanes.is_some();
-        let race_toggle = (dialog.handoff.is_none() && dialog.set.is_none())
-            .then(|| race_toggle(dialog, race_knob, &t, cx));
+        let options = shown.options.then(|| options_button(dialog, &t, cx));
+        let race_toggle = shown.race.then(|| race_toggle(dialog, race_knob, &t, cx));
         let title = match dialog.handoff {
             Some(_) => "Continue in a new tab",
             None => "New tab",
@@ -1592,8 +1600,9 @@ impl Workspace {
                     .flex_col()
                     .gap(px(S4))
                     .mt(px(FIELD_GAP - S8))
-                    .children(race_toggle)
-                    .children(worktree),
+                    .children(worktree)
+                    .children(options)
+                    .children(race_toggle),
             )
             .child(footer)
             .on_action(cx.listener(Self::focus_task))
@@ -1722,35 +1731,36 @@ impl Workspace {
     }
 }
 
-// Under the run choice: what waking the chosen program's tab does, said
-// plainly, since only claude, codex and the agents that take an id from
-// kennel can resume an exact session.
-fn wake_note(program: &Program, agents: &[Agent], t: &Tokens) -> Div {
-    let text = match program {
+// Under the run choice, only where waking the chosen program's tab does
+// something other than claude's and codex's: they and the agents that take
+// an id from kennel wake into their exact session, which every tab is
+// expected to, so that goes without saying.
+fn wake_note(program: &Program, agents: &[Agent], t: &Tokens) -> Option<Div> {
+    wake_words(program, agents).map(|text| {
+        div()
+            .mt(px(S8))
+            .typ(Type::Prose)
+            .text_color(t.text_muted)
+            .child(text)
+    })
+}
+
+fn wake_words(program: &Program, agents: &[Agent]) -> Option<String> {
+    match program {
         Program::Builtin(Provider::Shell) => {
-            "A shell starts fresh in the folder when its tab wakes".to_string()
+            Some("A shell starts fresh in the folder when its tab wakes".into())
         }
-        Program::Builtin(provider) => {
-            format!(
-                "{} wakes into its exact session after a restart",
-                provider.label()
-            )
-        }
+        Program::Builtin(_) => None,
         Program::Agent(name) => match agents::find(agents, name) {
-            Some(agent) if agent.resume_with_id.is_some() => {
-                format!("{name} wakes into its exact session after a restart")
-            }
-            Some(agent) if agent.resume.is_some() => {
-                format!("{name} continues its latest session in this folder when its tab wakes")
-            }
-            _ => format!("{name} starts a new session each time its tab wakes"),
+            Some(agent) if agent.resume_with_id.is_some() => None,
+            Some(agent) if agent.resume.is_some() => Some(format!(
+                "{name} continues its latest session in this folder when its tab wakes"
+            )),
+            _ => Some(format!(
+                "{name} starts a new session each time its tab wakes"
+            )),
         },
-    };
-    div()
-        .mt(px(S8))
-        .typ(Type::Prose)
-        .text_color(t.text_muted)
-        .child(text)
+    }
 }
 
 // The folder the dialog's text names, resolved the way a tab's folder is
@@ -2193,11 +2203,107 @@ fn more_below(rest: usize, t: &Tokens) -> Div {
         .child(format!("{rest} more"))
 }
 
-// "Race" as a switch with its key, over the worktree's: on, the task starts
-// in two to four lanes (ui/race.rs). Drawn disabled outside a checkout.
+// Which of the dialog's switches show. Each only where it can be used:
+// a switch drawn greyed out asks for attention it can't repay. Racing is
+// rare, so it waits behind "More options".
+#[derive(Debug, PartialEq, Eq)]
+struct Shown {
+    worktree: bool,
+    options: bool,
+    race: bool,
+}
+
+impl Shown {
+    fn of(dialog: &NewTab) -> Shown {
+        Shown::when(Switches {
+            handing_on: dialog.handoff.is_some(),
+            set: dialog.set.is_some(),
+            in_repo: dialog.in_repo(),
+            worktree: dialog.worktree,
+            racing: dialog.race.is_some(),
+            options: dialog.options,
+        })
+    }
+
+    fn when(s: Switches) -> Shown {
+        // Handing a session on, the task goes on in its own folder, with
+        // the edits it left: no worktree, no race. A set opens its own tabs.
+        let worktree = !s.handing_on && (s.in_repo || s.worktree || s.racing);
+        let race = !s.handing_on && !s.set && (s.in_repo || s.racing);
+        Shown {
+            worktree,
+            options: race,
+            race: race && (s.options || s.racing),
+        }
+    }
+}
+
+// What Shown is worked out from.
+struct Switches {
+    handing_on: bool,
+    set: bool,
+    // In a checkout a worktree can be made of.
+    in_repo: bool,
+    // The worktree switch is on, as a set saved from one turns it on.
+    worktree: bool,
+    racing: bool,
+    options: bool,
+}
+
+impl NewTab {
+    // "More options" opens or closes; racing, it stays open.
+    pub(super) fn toggle_options(&mut self) {
+        if self.race.is_none() {
+            self.options = !self.options;
+        }
+    }
+}
+
+// "More options" under the task, drawn as "More agents" is: a quiet row
+// that opens to show the race switch. Racing, it stays open.
+fn options_button(dialog: &NewTab, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    let open = dialog.options;
+    let rest = if open {
+        t.text_primary
+    } else {
+        t.text_secondary
+    };
+    let (hover, lit) = (t.hover, t.text_primary);
+    let chevron = if open {
+        IconName::ChevronUp
+    } else {
+        IconName::ChevronDown
+    };
+    let row = div()
+        .id("more-options")
+        .group("more-options")
+        .flex()
+        .items_center()
+        .gap(px(S8))
+        .h(px(H_MORE))
+        .px(px(S8))
+        .rounded(px(R_SM))
+        .typ(Type::Body)
+        .text_color(rest)
+        .child(
+            icon(chevron.path(), ICON_SM, rest).group_hover("more-options", |s| s.text_color(lit)),
+        )
+        .child("More options");
+    ringed(row, Role::Button, "More options", t)
+        .aria_expanded(open)
+        .hover(move |s| s.bg(hover).text_color(lit))
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+                dialog.toggle_options();
+                cx.notify();
+            }
+        }))
+}
+
+// "Race" as a switch with its key, under "More options": on, the task
+// starts in two to four lanes (ui/race.rs). Shown only in a checkout.
 fn race_toggle(dialog: &NewTab, knob: f32, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
     let on = dialog.race.is_some();
-    let usable = dialog.can_race();
     let label = "Race the task across agents";
     let key = keys::first("toggle-race");
     let row = switch_row(
@@ -2207,33 +2313,22 @@ fn race_toggle(dialog: &NewTab, knob: f32, t: &Tokens, cx: &mut Context<Workspac
         key.as_deref(),
         on,
         knob,
-        usable,
+        true,
         t,
-    );
-    let row = if usable {
-        row.on_click(cx.listener(|this, _, window, cx| {
-            if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
-                dialog.toggle_race(window, cx);
-                cx.notify();
-            }
-            this.look_for_base(cx);
-        }))
-    } else {
-        // The same reason the worktree switch gives, for a submodule.
-        let why = match dialog.repo() {
-            Some(repo) if repo.submodule => Checkout::IN_SUBMODULE,
-            _ => "A race needs a folder in a Git repository",
-        };
-        row.tooltip(tooltip(why, None))
-            .tooltip_show_delay(tooltip_delay())
-    };
+    )
+    .on_click(cx.listener(|this, _, window, cx| {
+        if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
+            dialog.toggle_race(window, cx);
+            cx.notify();
+        }
+        this.look_for_base(cx);
+    }));
     div().child(row)
 }
 
 // "in a new worktree" as a switch with its key, and once it is on, the
 // branch field and a line saying where the worktree goes, or why git said no.
-// The switch is always there, so the dialog keeps its height while the
-// folder changes; outside a checkout it is drawn disabled and says why.
+// Shown only in a checkout, or while it is on (Shown).
 fn worktree_section(
     dialog: &NewTab,
     knob: f32,
@@ -2246,13 +2341,6 @@ fn worktree_section(
     // A race always makes worktrees: on, and not to be turned off.
     let racing = dialog.race.is_some();
     let usable = dialog.can_worktree() && !racing;
-    // Nothing to say until the first lookup is back.
-    let why = match (&dialog.repo, dialog.repo()) {
-        (None, _) => None,
-        (Some(_), None) => Some(Checkout::NOT_A_REPO),
-        (Some(_), Some(repo)) if repo.submodule => Some(Checkout::IN_SUBMODULE),
-        (Some(_), Some(_)) => None,
-    };
     let words = if racing {
         "In new worktrees, one per lane"
     } else {
@@ -2279,15 +2367,13 @@ fn worktree_section(
             }
         }))
     } else {
-        let why = if racing {
-            Some("A race starts every lane in a worktree of its own")
-        } else {
-            why
-        };
-        toggle.when_some(why, |el, why| {
-            el.tooltip(tooltip(why, None))
-                .tooltip_show_delay(tooltip_delay())
-        })
+        // Shown and not usable only while racing.
+        toggle
+            .tooltip(tooltip(
+                "A race starts every lane in a worktree of its own",
+                None,
+            ))
+            .tooltip_show_delay(tooltip_delay())
     };
     let section = div().flex().flex_col().child(toggle);
     if !on {
@@ -2393,6 +2479,112 @@ mod tests {
         EnterTakes, Listed, Places, SetOffer, dialog_path, enter_takes, enter_text, matches_filter,
         matching_sets, more_count, next_place, others, place_words, tab_joins, top_row,
     };
+    use super::{Shown, Switches, wake_words};
+
+    #[test]
+    fn the_worktree_shows_in_a_checkout_and_racing_behind_more_options() {
+        let plain = Switches {
+            handing_on: false,
+            set: false,
+            in_repo: false,
+            worktree: false,
+            racing: false,
+            options: false,
+        };
+        let none = Shown {
+            worktree: false,
+            options: false,
+            race: false,
+        };
+        // Outside a checkout neither can be used, so neither shows.
+        assert_eq!(Shown::when(Switches { ..plain }), none);
+        let repo = || Switches {
+            in_repo: true,
+            ..plain
+        };
+        assert_eq!(
+            Shown::when(repo()),
+            Shown {
+                worktree: true,
+                options: true,
+                race: false,
+            }
+        );
+        assert!(
+            Shown::when(Switches {
+                options: true,
+                ..repo()
+            })
+            .race
+        );
+        // A race turned on by its key shows its switch, and its lanes'
+        // worktree, wherever the folder text has gone.
+        assert_eq!(
+            Shown::when(Switches {
+                racing: true,
+                ..plain
+            }),
+            Shown {
+                worktree: true,
+                options: true,
+                race: true,
+            }
+        );
+        // On from a set saved in a worktree, the switch stays to turn off.
+        assert!(
+            Shown::when(Switches {
+                worktree: true,
+                ..plain
+            })
+            .worktree
+        );
+        // A set opens its own tabs: no race. Handing a session on: neither.
+        let set = Shown::when(Switches {
+            set: true,
+            options: true,
+            ..repo()
+        });
+        assert!(set.worktree && !set.options && !set.race);
+        assert_eq!(
+            Shown::when(Switches {
+                handing_on: true,
+                options: true,
+                ..repo()
+            }),
+            none
+        );
+    }
+
+    #[test]
+    fn only_a_tab_that_wakes_differently_says_how() {
+        use kennel::agents::{Agent, Program};
+        use kennel::provider::Provider;
+        assert_eq!(wake_words(&Program::Builtin(Provider::Claude), &[]), None);
+        assert_eq!(wake_words(&Program::Builtin(Provider::Codex), &[]), None);
+        assert!(wake_words(&Program::Builtin(Provider::Shell), &[]).is_some());
+        let agent = |name: &str, resume: Option<&str>, with_id: Option<&str>| Agent {
+            name: name.into(),
+            command: name.into(),
+            resume: resume.map(Into::into),
+            resume_with_id: with_id.map(Into::into),
+            ..Agent::default()
+        };
+        let agents = [
+            agent("exact", None, Some("exact --resume {id}")),
+            agent("latest", Some("latest --continue"), None),
+            agent("fresh", None, None),
+        ];
+        let words = |name: &str| wake_words(&Program::Agent(name.into()), &agents);
+        assert_eq!(words("exact"), None);
+        assert_eq!(
+            words("latest").as_deref(),
+            Some("latest continues its latest session in this folder when its tab wakes")
+        );
+        assert_eq!(
+            words("fresh").as_deref(),
+            Some("fresh starts a new session each time its tab wakes")
+        );
+    }
 
     #[test]
     fn more_agents_shows_no_count_when_there_are_none() {

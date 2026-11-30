@@ -58,6 +58,11 @@ Every change you can see or feel in kennel, newest first. The format follows
   "Fork anyway" is the main button too, since forking only reads the original. A long
   session or tab name in a dialog's title ends on a whole word.
 - The sidebar's "Elsewhere" header looks like a folder's, with its count as a plain figure.
+- The new tab dialog shows "In a new worktree" only for a folder in a Git checkout, and keeps
+  "Race the task across agents" under "More options" there, instead of greying both out
+  elsewhere; `alt+b` and `alt+r` work as before. The line saying claude and codex wake into
+  their exact session is gone, since every such tab does; a shell or an agent that wakes
+  another way still says how.
 
 ### Fixed
 
