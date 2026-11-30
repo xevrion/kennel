@@ -819,7 +819,8 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     };
     // Finished and unseen is blue, unless blue is what working already
     // wears (a blue accent): then the palette's cyan or magenta, or a bright one.
-    let done_on = [&surfaces[..], &chosen[..]].concat();
+    let open_hovered = [chrome, pane, overlay].map(|plane| over(selected_hover, plane));
+    let done_on = [&surfaces[..], &chosen[..], &open_hovered[..]].concat();
     let done = [4, 6, 5, 12, 14, 13]
         .map(|i| ensure(hex(p.term.ansi[i]), &done_on, 3., dark))
         .into_iter()
@@ -1076,9 +1077,11 @@ mod tests {
             ] {
                 check(what, c, &main, 3.);
             }
-            // The done dot also sits on the open row.
-            let open = [t.bg_chrome, t.bg_pane, t.overlay].map(|plane| over(t.selected, plane));
-            check("done on the open row", t.done, &open, 3.);
+            // The done dot also sits on the open row, hovered or not.
+            for (what, fill) in [("open", t.selected), ("hovered open", t.selected_hover)] {
+                let rows = [t.bg_chrome, t.bg_pane, t.overlay].map(|plane| over(fill, plane));
+                check(&format!("done on the {what} row"), t.done, &rows, 3.);
+            }
             for (what, c) in [
                 ("accent_text", t.accent_text),
                 ("danger_text", t.danger_text),
