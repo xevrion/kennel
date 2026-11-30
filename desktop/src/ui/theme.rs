@@ -122,11 +122,14 @@ pub struct Tokens {
     // selected with a little of the accent laid over it.
     pub selected_focused: Hsla,
     pub selected_hover: Hsla,
-    // Sidebar rows picked to act on together: a tint of the accent with an
-    // edge of it, so they never read as the open tab's neutral fill.
+    // Sidebar rows picked to act on together: a faint tint with an edge,
+    // so they never read as the open tab's fill. Both are the marker's, so
+    // where the accent is the waiting color (kennel's porchlight) a pick is
+    // neutral: orange is for the tab waiting on you.
     pub picked: Hsla,
-    pub picked_hover: Hsla,
     pub picked_edge: Hsla,
+    // The accent's soft fill under the pointer: a lit chip or toggle.
+    pub picked_hover: Hsla,
     pub selection_ui: Hsla,
     pub scrollbar_thumb: Hsla,
     pub scrollbar_thumb_hover: Hsla,
@@ -781,13 +784,31 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     let warn_wash = warn.opacity(pick(0.04, 0.06));
     let hover = share_over(fg, pick(0.06, 0.05), &rows, pick(HOVER.0, HOVER.1));
     let selected_hover = fg.opacity(selected.a + 0.04);
+    // Amber means waiting on you and nothing else, so where the accent is
+    // the waiting color, "you are here" is the text color, and so is a
+    // pick: a faint fill and an edge, a step quieter than the accent's.
+    let accent_is_waiting = hue_dist(accent, warn) < 30.;
+    let marker = if accent_is_waiting {
+        text_primary
+    } else {
+        accent
+    };
+    let (picked, picked_edge) = if accent_is_waiting {
+        (marker.opacity(0.05), marker.opacity(pick(0.30, 0.36)))
+    } else {
+        (
+            accent.opacity(pick(0.10, 0.08)),
+            accent.opacity(pick(0.45, 0.50)),
+        )
+    };
     let picked_hover = accent.opacity(pick(0.15, 0.12));
     // Every fill a waiting row can have under the pill: plain, washed and
-    // hovered, open and hovered, picked and hovered.
+    // hovered, open and hovered, picked, and a lit chip's hover.
     let pill_on = [
         chrome,
         over(hover, over(warn_wash, chrome)),
         over(selected_hover, chrome),
+        over(picked, chrome),
         over(picked_hover, chrome),
     ]
     .map(|row| over(warn_soft, row));
@@ -802,18 +823,8 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     // is too close to waiting or to an error.
     let working = if let Some(own) = p.working {
         ensure(hex(own), &surfaces, 3., dark)
-    } else if hue_dist(accent, warn) < 30.
-        || hue_dist(accent, danger) < 20.
-        || chroma(accent) < 0.04
-    {
+    } else if accent_is_waiting || hue_dist(accent, danger) < 20. || chroma(accent) < 0.04 {
         ensure(hex(p.term.ansi[4]), &surfaces, 3., dark)
-    } else {
-        accent
-    };
-    // Amber means waiting on you and nothing else, so where the accent is
-    // the waiting color, "you are here" is the text color.
-    let marker = if hue_dist(accent, warn) < 30. {
-        text_primary
     } else {
         accent
     };
@@ -966,9 +977,9 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         selected,
         selected_focused: laid_over(accent.opacity(0.18), selected),
         selected_hover,
-        picked: accent.opacity(pick(0.10, 0.08)),
+        picked,
+        picked_edge,
         picked_hover,
-        picked_edge: accent.opacity(pick(0.45, 0.50)),
         selection_ui: accent.opacity(pick(0.30, 0.22)),
         scrollbar_thumb: a(0.14, 0.18),
         scrollbar_thumb_hover: a(0.24, 0.30),
@@ -1178,7 +1189,8 @@ mod tests {
                 ("waiting row", washed),
                 ("hovered row", over(t.hover, washed)),
                 ("open row", over(t.selected_hover, t.bg_chrome)),
-                ("picked row", over(t.picked_hover, t.bg_chrome)),
+                ("picked row", over(t.picked, t.bg_chrome)),
+                ("lit chip", over(t.picked_hover, t.bg_chrome)),
             ] {
                 let ratio = contrast(t.warn_pill_text, over(t.warn_soft, under));
                 assert!(ratio >= 4.5, "{id}: waiting pill on {what} {ratio:.2}");
@@ -1715,13 +1727,19 @@ mod tests {
         }
     }
 
-    // Amber is for waiting on you only: neither "you are here" nor the
-    // done dot wears the waiting color, in any theme.
+    // Amber is for waiting on you only: neither "you are here", rows
+    // picked to act on together nor the done dot wear the waiting color,
+    // in any theme.
     #[test]
     fn only_waiting_wears_the_waiting_color() {
         for p in PALETTES {
             let t = derive(p, None);
-            for (what, c) in [("marker", t.marker), ("done", t.done)] {
+            for (what, c) in [
+                ("marker", t.marker),
+                ("done", t.done),
+                ("picked", t.picked),
+                ("picked_edge", t.picked_edge),
+            ] {
                 let apart = hue_dist(c, t.warn);
                 assert!(
                     apart >= 30. || chroma(c) < 0.04,
