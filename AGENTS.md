@@ -69,6 +69,7 @@ scripts/check-macos.sh  cargo check for macOS, on Linux
 scripts/check-cross.sh  cargo check or clippy for Linux and Windows, from a Mac
 scripts/icons.sh     the app icon's PNGs, kennel.ico and the macOS and Windows tray icons
 scripts/licenses.sh  the THIRD_PARTY_* license files, from Cargo.lock
+scripts/sounds.py    the two notification sounds in desktop/assets/sounds (python3 -I)
 docs/RELEASING.md    the commands for a release
 ```
 

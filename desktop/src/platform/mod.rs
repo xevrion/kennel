@@ -36,6 +36,7 @@
 //! a crash.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod unix;
@@ -234,10 +235,13 @@ pub use imp::notify;
 // A short sound, and the count of tabs waiting on you on the app's icon
 // (notify::say says when the sound plays, ui/badge.rs what the icon counts).
 //
-// - `chime(chime, bus)`: one of the system's own sounds, one for a finished
-//   turn and another for a tab that needs you, without waiting for it to
-//   play, and nothing while the system says not to disturb, where it says
-//   so. `bus` is notifications' own, None until connected.
+// - `chime(chime, bus)`: plays kennel's own sound for a finished turn or
+//   for a tab that needs you (Chime::wav), without waiting for it to play,
+//   and nothing while the system says not to disturb, where it says so.
+//   Where that sound can't play, the system's nearest one does. `bus` is
+//   notifications' own, None until connected.
+// - `play(chime)`: the same sound, whatever the system says about
+//   disturbing, for the settings page's buttons that let you hear it.
 // - `show_count(waiting, grew, bus, window)`: shows `waiting` on the icon
 //   where the system can; 0 takes it away. `grew` says the count just went
 //   up. `window` is kennel's, None while it is closed. Returns false when it
@@ -254,6 +258,17 @@ pub enum Chime {
     Done,
     // A tab waits on you, or its turn ended on an error.
     NeedsYou,
+}
+
+impl Chime {
+    // The sound as a WAV file, carried in the binary: 24 kHz mono 16-bit,
+    // the same on every system. scripts/sounds.py makes them.
+    pub fn wav(self) -> &'static [u8] {
+        match self {
+            Chime::Done => include_bytes!("../../assets/sounds/done.wav"),
+            Chime::NeedsYou => include_bytes!("../../assets/sounds/needs-you.wav"),
+        }
+    }
 }
 
 // Whether the taskbar button starts flashing (Some(true)), stops
@@ -284,6 +299,52 @@ pub fn accepts_notifications(state: i32) -> bool {
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn banners_off(printed: &str) -> bool {
     printed.trim() == "false"
+}
+
+// How long a WAV file plays, from its byte rate and length: the 44 bytes
+// of header scripts/sounds.py writes come first.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn wav_length(wav: &[u8]) -> Duration {
+    let rate = wav
+        .get(28..32)
+        .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    if rate == 0 {
+        return Duration::ZERO;
+    }
+    Duration::from_secs_f64(wav.len().saturating_sub(44) as f64 / f64::from(rate))
+}
+
+// Whether a Linux player that finished played the sound. One that failed
+// before the sound's length can't have played all of it, so the next
+// player tries; one that ran that long played it and only failed at the
+// end, so the next would play it a second time.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn player_played(ok: bool, took: Duration, length: Duration) -> bool {
+    ok || took >= length
+}
+
+// A chime's WAV as a file in `dir`, for Linux's players, which read a
+// file: written once, whole or not at all, and again only when a newer
+// kennel carries a different sound. Its path, or None when it can't be
+// written.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn sound_file(dir: &Path, chime: Chime) -> Option<PathBuf> {
+    let name = match chime {
+        Chime::Done => "done.wav",
+        Chime::NeedsYou => "needs-you.wav",
+    };
+    let file = dir.join(name);
+    if std::fs::read(&file).is_ok_and(|held| held == chime.wav()) {
+        return Some(file);
+    }
+    std::fs::create_dir_all(dir).ok()?;
+    let partial = dir.join(format!(".{name}.{}.partial", std::process::id()));
+    std::fs::write(&partial, chime.wav()).ok()?;
+    if std::fs::rename(&partial, &file).is_err() {
+        let _ = std::fs::remove_file(&partial);
+        return None;
+    }
+    Some(file)
 }
 
 // The primary selection, which middle click pastes: `read_primary` and
@@ -1709,6 +1770,50 @@ mod tests {
         assert!(banners_off("false\n"));
         assert!(!banners_off("true\n"));
         assert!(!banners_off(""));
+    }
+
+    #[test]
+    fn a_sound_file_is_written_once_and_again_when_it_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let sounds = dir.path().join("sounds");
+        let done = sound_file(&sounds, Chime::Done).unwrap();
+        assert_eq!(done, sounds.join("done.wav"));
+        assert_eq!(std::fs::read(&done).unwrap(), Chime::Done.wav());
+        let needs_you = sound_file(&sounds, Chime::NeedsYou).unwrap();
+        assert_eq!(std::fs::read(&needs_you).unwrap(), Chime::NeedsYou.wav());
+        std::fs::write(&done, b"an older sound").unwrap();
+        assert_eq!(sound_file(&sounds, Chime::Done), Some(done.clone()));
+        assert_eq!(std::fs::read(&done).unwrap(), Chime::Done.wav());
+        // Nothing left over from writing them.
+        assert_eq!(std::fs::read_dir(&sounds).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_player_that_failed_at_once_hands_on_and_one_that_played_does_not() {
+        let length = wav_length(Chime::Done.wav());
+        assert!((length.as_secs_f64() - 0.76).abs() < 0.01, "{length:?}");
+        assert_eq!(wav_length(b"short"), Duration::ZERO);
+        assert!(player_played(true, Duration::from_millis(10), length));
+        assert!(!player_played(false, Duration::from_millis(10), length));
+        assert!(player_played(false, length, length));
+    }
+
+    #[test]
+    fn the_sounds_are_kennels_own_small_wavs() {
+        for chime in [Chime::Done, Chime::NeedsYou] {
+            let wav = chime.wav();
+            assert_eq!(&wav[..4], b"RIFF");
+            assert_eq!(&wav[8..16], b"WAVEfmt ");
+            // Mono, 24 kHz, 16-bit.
+            assert_eq!(u16::from_le_bytes([wav[22], wav[23]]), 1);
+            assert_eq!(
+                u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]),
+                24_000
+            );
+            assert_eq!(u16::from_le_bytes([wav[34], wav[35]]), 16);
+            assert!(wav.len() < 48_000, "{chime:?}: {}", wav.len());
+        }
+        assert_ne!(Chime::Done.wav(), Chime::NeedsYou.wav());
     }
 
     #[test]
