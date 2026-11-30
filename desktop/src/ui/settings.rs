@@ -1870,7 +1870,9 @@ impl Workspace {
             );
 
         let esc = self.settings_esc_label(&query);
-        let done = button_sized("settings-esc", esc, Kind::Secondary, Size::Md, &t)
+        // The header's small step, so it sits in the 36 px header with room
+        // round it, as the pane header's buttons do.
+        let done = button_sized("settings-esc", esc, Kind::Secondary, Size::Sm, &t)
             .tooltip(tooltip_keyed(esc, "esc"))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {

@@ -172,7 +172,9 @@ pub const R_CARD: f32 = 10.;
 pub const H_SECTION: f32 = 28.;
 // A list row's height in controls::row, unless the caller passes its own.
 pub const H_ROW: f32 = 34.;
-pub const H_PANE_HEADER: f32 = 44.;
+// The pane's and the sidebar's header: a large control's height, so a
+// 28 px icon button sits in it with 4 px above and below.
+pub const H_PANE_HEADER: f32 = H_CTRL_LG;
 // A one-line toast: its 20 px line with 12 px above and below.
 pub const H_TOAST: f32 = 44.;
 // The bottom of a palette or list sheet with its key hints, and the taller

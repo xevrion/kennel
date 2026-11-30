@@ -130,6 +130,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   buttons only while the pointer is over their header, without anything moving.
 - The pane header measures the tab's name and folder as the font draws them, so a pane in a
   split keeps the path it has room for instead of giving it up early.
+- The pane and sidebar headers are 36 px tall instead of 44, so the terminal starts higher,
+  and on a Mac the window's buttons sit in their middle.
 
 ### Fixed
 
