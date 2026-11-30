@@ -17,16 +17,16 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::spaces::{self, Column, Layout, Line, MAX_PANES, Rect, Side};
 
-use super::controls::{Tone, badge, popover_surface};
+use super::controls::{Tone, badge, ghost_sm, popover_surface, tooltip, tooltip_delay};
 use super::fx;
 use super::marks::{self, Shape};
 use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
-    ICON_SM, R_MD, R_PANE, S2, S4, S6, S8, S12, Type, TypeExt, design, hairline, stroke,
+    ICON_SM, R_MD, R_PANE, S2, S4, S6, S8, S12, Type, TypeExt, design, hairline, stroke, text_width,
 };
 use super::switcher::Switcher;
-use super::theme::{self, Elevation, Tokens};
+use super::theme::{self, Elevation, Tokens, UI_AVG};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{
     ClosePane, FocusPaneDown, FocusPaneLeft, FocusPaneRight, FocusPaneUp, SplitPane, ZoomPane,
@@ -63,6 +63,10 @@ pub struct Frame {
     pub right: bool,
     pub top: bool,
     pub hiding: bool,
+    // How many panes are out of sight, and the tab of the first of them
+    // after this one, which the chip saying so brings in.
+    pub hidden: usize,
+    pub next_hidden: Option<u64>,
 }
 
 #[derive(Default)]
@@ -141,6 +145,8 @@ impl Workspace {
             right: true,
             top: true,
             hiding: false,
+            hidden: 0,
+            next_hidden: None,
         }
     }
 
@@ -244,6 +250,11 @@ impl Workspace {
             self.kennel.zoomed,
         );
         let hiding = shown.len() < layout.places();
+        let hidden = layout.places() - shown.len();
+        let next_hidden = (1..layout.places())
+            .map(|step| (focus + step) % layout.places())
+            .find(|place| shown.iter().all(|&(p, _)| p != *place))
+            .map(|place| self.kennel.tabs[layout.shown[place]].id);
         // A tab that just came into view measures its pane at once, so its
         // program redraws for it before you read it.
         let ids: Vec<u64> = shown
@@ -270,6 +281,8 @@ impl Workspace {
                 top: r.y < 0.5,
                 right: r.x + r.w > area.w - 0.5,
                 hiding,
+                hidden,
+                next_hidden,
             };
             let id = self.kennel.tabs[index].id;
             let label = format!(
@@ -697,6 +710,35 @@ impl Workspace {
             .into_any_element()
     }
 
+    // A layout with more panes than the window has room for shows the
+    // focused one and as many more as fit. The focused pane's header says
+    // how many are out of sight, and a click brings the next one in, as
+    // its key does.
+    pub(super) fn render_hidden_chip(
+        &self,
+        frame: Frame,
+        focused: bool,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Option<Stateful<Div>> {
+        let next = frame.next_hidden.filter(|_| focused && frame.hidden > 0)?;
+        let label = hidden_label(frame.hidden);
+        let tip = match frame.hidden {
+            1 => "1 pane is hidden until there is room. Click to show it".to_string(),
+            n => format!("{n} panes are hidden until there is room. Click to show the next"),
+        };
+        Some(
+            ghost_sm("hidden-panes", Role::Button, label.clone(), t)
+                .tabular_nums()
+                .child(label)
+                .tooltip(tooltip(tip, None))
+                .tooltip_show_delay(tooltip_delay())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.focus_pane_by_press(next, window, cx);
+                })),
+        )
+    }
+
     fn render_pane_divider(
         &self,
         n: usize,
@@ -1046,6 +1088,19 @@ fn holding(cx: &App) -> bool {
         return true;
     }
     cx.has_active_drag()
+}
+
+// "+2 hidden", on the chip in the focused pane's header.
+fn hidden_label(hidden: usize) -> String {
+    format!("+{hidden} hidden")
+}
+
+// What the chip takes in the header, with its gap, before layout.
+pub(super) fn hidden_room(frame: Frame, focused: bool) -> f32 {
+    match frame.next_hidden.filter(|_| focused && frame.hidden > 0) {
+        Some(_) => text_width(&hidden_label(frame.hidden), UI_AVG) + 2. * S6 + S8,
+        None => 0.,
+    }
 }
 
 // Whether a press at `at` in a pane without the keys gives it them: not

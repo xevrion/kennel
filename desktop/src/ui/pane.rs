@@ -445,6 +445,7 @@ impl Workspace {
                 // Three of them (tab_buttons), S2 apart.
                 let taken = 3. * BUTTON
                     + 2. * BUTTONS_GAP
+                    + super::panes::hidden_room(frame, focused)
                     + if split {
                         BUTTON + BUTTONS_GAP + MAP_ROOM
                     } else {
@@ -521,6 +522,7 @@ impl Workspace {
                             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                             .children(self.queue_mark(tab, t, cx))
                             .children(self.resume_mark(tab, t, cx))
+                            .children(self.render_hidden_chip(frame, focused, t, cx))
                             .children(map)
                             .child(self.tab_buttons(tab, focused, split, t, cx)),
                     )

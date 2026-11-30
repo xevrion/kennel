@@ -24,6 +24,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   files.
 - "Done" and "Needs you" beside the sound switch in Settings › Background play the two
   sounds, so you can hear them before you turn them on.
+- A split with more panes than the window has room for says "+2 hidden" in the focused
+  pane's header, and a click on it brings the next hidden pane in.
 
 ### Changed
 
