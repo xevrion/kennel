@@ -120,6 +120,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   into the name and the path.
 - A sleeping tab's pane header no longer has a status dot hanging after the path: the pane
   under it already says the tab is asleep.
+- A tab that is starting says so once, in its pane header where the wake button was, instead
+  of also in the middle of the pane, in a badge over its last screen and beside its path.
 
 ### Fixed
 

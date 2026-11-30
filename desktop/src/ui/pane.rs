@@ -20,9 +20,9 @@ use super::panes::{DragPane, Frame, MAP_ROOM};
 use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON, ICON_LG, ICON_SM, INSET_X, ISLAND_GAP,
-    MEMORY_HIGH, MEMORY_WORTH_SHOWING, R_PANE, R_XS, S2, S4, S6, S8, S10, S12, S20, S24, Type,
-    TypeExt, small_width, stroke, text_width,
+    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON, ICON_LG, ICON_SM, ICON_XS, INSET_X,
+    ISLAND_GAP, MEMORY_HIGH, MEMORY_WORTH_SHOWING, R_PANE, R_XS, S2, S4, S6, S8, S10, S12, S20,
+    S24, Type, TypeExt, small_width, stroke, text_width,
 };
 use super::tab_row::{Renaming, account_tip};
 use super::tabs::{HeldKey, held_key, offers_start_now};
@@ -71,6 +71,12 @@ const CHECK: f32 = ICON_SM;
 // The path's hover fill reaches this far past its text on either side,
 // pulled back by as much so the text stays where it was.
 const PATH_PAD: f32 = S4;
+// What the button slot says while the tab starts, and the room it takes:
+// the spinner, the word and the padding either side.
+const STARTING: &str = "Starting";
+fn starting_width() -> f32 {
+    S6 + ICON_XS + S6 + text_width(STARTING, UI_AVG) + S6
+}
 // The most of an account's name the header's badge shows.
 const ACCOUNT_CHARS: usize = 20;
 // The "·" between the name, the note and the path: about 4 px of glyph
@@ -445,7 +451,13 @@ impl Workspace {
                     } else {
                         window_buttons_width(start.len()) + S8
                     }
-                    + if hidden { BUTTON + S8 } else { 0. };
+                    + if hidden { BUTTON + S8 } else { 0. }
+                    // "Starting" in the wake button's place.
+                    + if Shape::of(tab) == Shape::Starting {
+                        starting_width() - BUTTON
+                    } else {
+                        0.
+                    };
                 let room = frame.w - px(INSET_X + S8 + S8 + taken) - lights.unwrap_or_default();
                 let memory = (self.memory(tab, cx))
                     .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
@@ -600,7 +612,23 @@ impl Workspace {
                     cx.listener(move |this, _, window, cx| this.close_pane_of(id, window, cx)),
                 )
         });
-        let toggle = if tab.awake() {
+        let toggle = if Shape::of(tab) == Shape::Starting {
+            // Where the wake button was, and the one place that says it:
+            // the pane under it stays blank until the program prints.
+            div()
+                .id("pane-starting")
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(S6))
+                .h(px(BUTTON))
+                .px(px(S6))
+                .typ(Type::Small)
+                .text_color(t.text_muted)
+                .child(marks::spinner(t.text_muted))
+                .child(STARTING)
+                .tooltip(tooltip(format!("Starting {}", tab.spec.label()), None))
+        } else if tab.awake() {
             icon_button_bar("pane-sleep", "icons/moon.svg", "Sleep", t)
                 .tooltip(action_tooltip("Sleep", "sleep-tab"))
                 .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx)))
@@ -666,9 +694,9 @@ impl Workspace {
     }
 
     // A tab whose agent waits for undo's copy of its folder (start in
-    // tabs.rs). It reads as starting, as the terminal would, over the tab's
-    // last screen when it has one; a wait longer than a moment says what
-    // for, with "Start now". Until that shows, enter does nothing here, and
+    // tabs.rs). It reads as starting, as the terminal would: the header
+    // says so, over the tab's last screen when it has one; a wait longer
+    // than a moment says what for, with "Start now". Until that shows, enter does nothing here, and
     // after, only a press that began while it showed starts the agent (see
     // WakeKey and held_key in tabs.rs): the enter that woke the tab,
     // pressed again early or held, must not skip the copy without you
@@ -682,12 +710,6 @@ impl Workspace {
         let long = offers_start_now(&tab.status, Instant::now());
         let screen = (!long).then(|| self.render_waiting_screen(t)).flatten();
         let folder = tilde(&tab.spec.cwd, &self.kennel.home);
-        let starting = div()
-            .flex()
-            .items_center()
-            .gap(px(S8))
-            .child(marks::spinner(t.text_muted))
-            .child(format!("Starting {program}"));
         div()
             .id("card")
             .key_context(CARD)
@@ -704,10 +726,7 @@ impl Workspace {
             .bg(t.bg_pane)
             .typ(Type::Small)
             .text_color(t.text_muted)
-            .map(|el| match screen {
-                Some(screen) => el.child(screen),
-                None => el.child(starting),
-            })
+            .children(screen)
             .when(long, |el| {
                 let start_now = key_button(
                     "hold-start",
@@ -748,7 +767,8 @@ impl Workspace {
 
     // The terminal draws its own scrollback marker and scrollbar. Over it,
     // while the tab wakes, its last screen (`held`, see ui/screens.rs), or
-    // without one, "Starting" until the program prints.
+    // without one, a blank pane until the program prints: the header's
+    // button slot says "Starting", once.
     pub(super) fn render_terminal(
         &self,
         index: usize,
@@ -758,7 +778,6 @@ impl Workspace {
     ) -> AnyElement {
         let tab = self.kennel.tabs.get(index);
         let starting = tab.and_then(Tab::run).is_some_and(Run::starting);
-        let provider = tab.map(|tab| tab.spec.label());
         // Cached, so frames drawn for the sidebar (a spinner, a hover) reuse
         // the terminal's last paint instead of laying out its grid again. The
         // terminal pads itself.
@@ -768,21 +787,7 @@ impl Workspace {
             .size_full()
             .child(terminal)
             .when(starting, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(S8))
-                        .rounded(px(R_PANE))
-                        .bg(t.bg_pane)
-                        .typ(Type::Small)
-                        .text_color(t.text_muted)
-                        .child(marks::spinner(t.text_muted))
-                        .child(format!("Starting {}", provider.unwrap_or_default())),
-                )
+                el.child(div().absolute().inset_0().rounded(px(R_PANE)).bg(t.bg_pane))
             })
             .children(held)
             .into_any_element()
@@ -807,6 +812,8 @@ fn says(tab: &Tab, t: &Tokens) -> Says {
         // Running is what a tab is most of the time; the header says
         // nothing about it, so a word there always means something.
         (Shape::Running, _) => Says::Nothing,
+        // The button slot says it, where the wake button was.
+        (Shape::Starting, _) => Says::Nothing,
         (Shape::Waiting, _) => Says::Word("Waiting on you", t.warn_text),
         (Shape::Exited, _) => Says::Word("Exited", t.danger_text),
         (shape, _) => Says::Word(shape.label(), t.text_secondary),
