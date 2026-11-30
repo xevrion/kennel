@@ -39,6 +39,9 @@ use crate::terminal::TerminalView;
 // itself in a narrow window.
 const MIN_W: f32 = 360.;
 const MIN_H: f32 = 200.;
+// How much of the pane's own fill lies over a terminal in a pane without
+// the keys.
+const VEIL: f32 = 0.15;
 // A divider's hit area, centred on its hairline.
 const GRAB: f32 = 6.;
 // The map of the layout in headers and rows: a small screen, wider than
@@ -637,10 +640,18 @@ impl Workspace {
             Some(view) => {
                 let held = self.render_held_of(index, t, cx);
                 let drop = self.render_drop(index, view.clone(), t, cx);
+                // A static veil keeps the pane with the keys the brightest,
+                // as the ring says; it never moves, so it costs no frames.
+                let veil = div()
+                    .absolute()
+                    .inset_0()
+                    .rounded_b(px(R_PANE))
+                    .bg(t.bg_pane.opacity(VEIL));
                 div()
                     .relative()
                     .size_full()
                     .child(self.render_terminal(index, view, held, t))
+                    .child(veil)
                     .child(drop)
                     .into_any_element()
             }
