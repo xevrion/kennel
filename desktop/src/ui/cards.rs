@@ -1134,10 +1134,11 @@ mod tests {
         }
         let home = std::path::Path::new("/home/me");
         let text = crate::app::folder_gone_text(std::path::Path::new("/home/me/api"), home);
-        assert!(
-            text.starts_with("~/api isn't there any more. Move it back"),
-            "{text}"
+        let says = format!(
+            "{} isn't there any more. Move it back",
+            crate::shown("~/api")
         );
+        assert!(text.starts_with(&says), "{text}");
     }
 
     #[test]
