@@ -22,6 +22,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 
 - Tabs you pick to act on together are marked in a quiet grey with an edge in kennel's own
   themes, so orange is left to the tab waiting on you.
+- In light themes the dim behind a dialog or a palette is lighter, so the window behind stays
+  clean instead of going muddy grey, and the dialog's shadow lifts it off the page.
 - A tab that finished a turn you haven't seen has a bigger dot in its own blue, apart from
   the working spinner and the amber of waiting, and a turn that ends in the open tab while
   you're in another app gets the dot too, until you come back to kennel.

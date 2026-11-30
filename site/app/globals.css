@@ -140,7 +140,7 @@
   --app-accent: #7c2fd6;
   --app-ok: #2f8a1e;
   --app-danger: #c4123a;
-  --app-scrim: rgb(10 11 20 / 26%);
+  --app-scrim: rgb(10 11 20 / 12%);
   --app-shadow: 0 1px 2px rgb(16 18 40 / 8%), 0 10px 28px -8px rgb(16 18 40 / 22%);
   color-scheme: light;
 }

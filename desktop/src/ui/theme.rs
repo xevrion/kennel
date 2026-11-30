@@ -279,11 +279,13 @@ impl Tokens {
                     ink(8., 20., -4., 0.12),
                     ink(18., 40., -8., 0.10),
                 ],
+                // The light scrim is faint, so a dialog's own drops say it
+                // floats: deeper than a popover's.
                 Elevation::Modal => vec![
                     edge,
-                    ink(2., 6., 0., 0.04),
-                    ink(12., 24., -6., 0.08),
-                    ink(32., 64., -12., 0.12),
+                    ink(2., 6., 0., 0.06),
+                    ink(12., 24., -6., 0.12),
+                    ink(32., 64., -12., 0.20),
                 ],
             }
         }
@@ -914,11 +916,13 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         // One dim under everything modal that floats over the window,
         // deep enough that the terminal's text behind a dialog or a palette
         // reads as set back, even on a black theme where the dim can't
-        // darken the background itself, only what is drawn on it.
+        // darken the background itself, only what is drawn on it. In the
+        // light a deep dim turns the window to a muddy grey, so it only
+        // sets the window back a step and the dialog's shadow does the rest.
         bg_scrim: if dark {
             black().opacity(0.56)
         } else {
-            mix(fg, black(), 0.5).opacity(0.26)
+            mix(fg, black(), 0.5).opacity(0.12)
         },
         divider: a(0.08, 0.10),
         border_subtle: a(0.08, 0.10),
@@ -1284,7 +1288,7 @@ mod tests {
             let (edge, track, scrim) = if t.dark {
                 (0.07, 0.06, 0.56)
             } else {
-                (0.08, 0.07, 0.26)
+                (0.08, 0.07, 0.12)
             };
             assert!(t.edge.a >= edge - 1e-4, "{id}: edge {}", t.edge.a);
             assert!(t.track.a >= track - 1e-4, "{id}: track {}", t.track.a);
@@ -1364,6 +1368,13 @@ mod tests {
                     !pale || t.shadow_gain > 1.,
                     "{id}: pale without deeper drops"
                 );
+                // The light scrim sets the window back a step, no more,
+                // and a dialog stands well off what it dims.
+                let dimmed = over(t.bg_scrim, t.bg_pane);
+                let back = contrast(dimmed, t.bg_pane);
+                assert!((1.1..1.4).contains(&back), "{id}: scrim {back:.2}");
+                let lifted = contrast(t.overlay, dimmed);
+                assert!(lifted >= 1.15, "{id}: dialog on the scrim {lifted:.2}");
             }
             step("well", t.bg_inset, t.bg_elevated, INSET);
             let rows = [t.bg_chrome, t.bg_pane, t.overlay];
