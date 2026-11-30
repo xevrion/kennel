@@ -2851,6 +2851,9 @@ Kept from the original PRD, so new ideas stay small:
         codex kennel can't see at all (in a container or a VM, or on another
         machine writing a shared folder) was caught by it, and only while it
         was writing.
+      - A sleeping tab whose folder went says "Folder missing" on its card,
+        with the note a failed wake gives (`folder_gone` in `ui/cards.rs`).
+        Its sidebar row still looks like any sleeping tab's.
 - [x] **Toasts as a stack** (M, 2026-11-22, `feature-toasts`). Toasts pile
       up with the newest in front and up to `PEEKS_TOAST` older ones peeking
       above it, narrower and dimmer (`ui/toasts.rs` `stack`, `shade`); the

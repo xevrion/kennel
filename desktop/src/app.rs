@@ -169,6 +169,15 @@ fn span(time: Duration) -> String {
     }
 }
 
+// What a tab whose folder went says, on its card and once waking failed.
+pub fn folder_gone_text(cwd: &Path, home: &Path) -> String {
+    format!(
+        "{} isn't there any more. {}",
+        tilde(cwd, home),
+        crate::keys::fill("Move it back[ and press {wake-tab}], or close this tab.")
+    )
+}
+
 // What deciding to sleep a running tab for being idle looks at.
 #[derive(Clone, Copy, Debug)]
 pub struct Idle {
@@ -2754,11 +2763,7 @@ impl Kennel {
         let tab = self.tabs.get_mut(index).filter(|t| !t.awake())?;
         let cwd = tab.spec.cwd.clone();
         if !cwd.is_dir() {
-            let shown = tilde(&cwd, &home);
-            tab.status = Status::Failed(format!(
-                "{shown} isn't there any more. {}",
-                crate::keys::fill("Move it back[ and press {wake-tab}], or close this tab.")
-            ));
+            tab.status = Status::Failed(folder_gone_text(&cwd, &home));
             return None;
         }
         // Waking it here would start a blank session under this account,

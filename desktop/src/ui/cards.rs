@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::time::SystemTime;
 
 use gpui_kit::prelude::FluentBuilder;
@@ -22,7 +23,7 @@ use super::style::{
 use super::theme::{self, Elevation, MONO_AVG, Tokens};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{RetryTab, WakeTab};
-use crate::app::{Status, Tab};
+use crate::app::{Status, Tab, folder_gone_text};
 use crate::keys;
 use crate::procs;
 
@@ -163,7 +164,9 @@ impl Workspace {
             Status::Failed(_) => "Retry",
             _ => "Wake",
         };
+        let gone = folder_gone(&tab.status, &tab.spec.cwd);
         let state = match &tab.status {
+            _ if gone => ("Folder missing".to_string(), t.danger_text),
             Status::Failed(_) => ("Couldn't start".to_string(), t.danger_text),
             Status::Exited { code, .. } if *code != 0 => {
                 (format!("Exited with code {code}"), t.danger_text)
@@ -181,12 +184,17 @@ impl Workspace {
         let detail = match &tab.status {
             Status::Exited { last_lines, .. } => last_output(last_lines, &t),
             Status::Failed(message) => Some(failure(message, &t)),
+            _ if gone => Some(failure(
+                &folder_gone_text(&tab.spec.cwd, &self.kennel.home),
+                &t,
+            )),
             _ => None,
         };
         // A retry can only fail while the program is missing, so then
         // setting up agents is the filled button and takes enter.
         let (kind, key) = match missing {
             Some(_) => (Kind::Secondary, "retry-tab"),
+            None if gone => (Kind::Secondary, "wake-tab"),
             None => (Kind::Primary, "wake-tab"),
         };
         // A session under another account than the tab's place gives it:
@@ -984,6 +992,13 @@ pub(super) fn missing_program(message: &str) -> Option<&str> {
         .map(|(program, _)| program)
 }
 
+// A sleeping tab whose folder went can't wake until it is back, so its card
+// says so before you press Wake, not after (Kennel::launch). Read as the
+// card draws, so moving the folder back shows at once.
+fn folder_gone(status: &Status, cwd: &Path) -> bool {
+    matches!(status, Status::Sleeping) && !cwd.is_dir()
+}
+
 // Why a start failed. A missing program is set in mono, at the head of its
 // own short sentence, with what to do about it on the line below. Enter
 // sets up agents on this card, so that line names no key: the Retry button
@@ -1059,7 +1074,27 @@ fn last_output(last_lines: &[String], t: &Tokens) -> Option<AnyElement> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Below, Welcome, below, counts, found, found_line, found_opacity, offers_open};
+    use super::{
+        Below, Welcome, below, counts, folder_gone, found, found_line, found_opacity, offers_open,
+    };
+
+    #[test]
+    fn a_sleeping_tab_whose_folder_went_says_so_before_you_wake_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("deleted-proj");
+        let sleeping = crate::app::Status::Sleeping;
+        assert!(folder_gone(&sleeping, &gone));
+        assert!(!folder_gone(&sleeping, dir.path()));
+        // A failed start says it already, in its own words.
+        let failed = crate::app::Status::Failed("gone".into());
+        assert!(!folder_gone(&failed, &gone));
+        let home = std::path::Path::new("/home/me");
+        let text = crate::app::folder_gone_text(std::path::Path::new("/home/me/api"), home);
+        assert!(
+            text.starts_with("~/api isn't there any more. Move it back"),
+            "{text}"
+        );
+    }
 
     #[test]
     fn the_welcome_offers_open_a_session_only_where_it_leads() {

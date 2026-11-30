@@ -91,6 +91,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   nothing was typed into that tab since.
 - Opening a session you just quit in another terminal opens it, where kennel asked whenever a
   session was written in the last 2 minutes even though no program had it open.
+- A sleeping tab whose folder was deleted says "Folder missing" on its card, with how to bring
+  it back, instead of a normal Wake button that only then failed.
 
 ## 0.1.0 - 2026-11-28
 
