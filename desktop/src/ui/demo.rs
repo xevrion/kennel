@@ -1142,10 +1142,14 @@ impl Workspace {
             // The popover's "Last 7 days…", clicked.
             "usage-history" => self.show_usage_history(window, cx),
             // limits=42:91 is a status line saying the open tab's account
-            // used 42% of its 5-hour window and 91% of its week;
+            // used 42% of its 5-hour window and 91% of its week, and
+            // limits=42:91:Max has Claude Code's cache name its plan too;
+            // codex-limits=12:53:plus is codex answering the same for the
+            // codex account of the open tab's place;
             // share=N:12:3 gives the tab at place N those shares;
             // brake=N:20 sets its brake, and braked=N trips it.
             "limits" => self.demo_limits(arg, cx),
+            "codex-limits" => self.demo_codex_limits(arg, cx),
             "share" | "brake" | "braked" => self.demo_brake(name, arg, cx),
             // keys=TEXT types TEXT into the open tab key by key, as a person
             // would, which counts as taking the tab over; no enter.
@@ -1681,8 +1685,10 @@ impl Workspace {
     }
 
     fn demo_limits(&mut self, arg: &str, cx: &mut Context<Workspace>) {
-        let mut parts = arg.split(':').map(|p| p.parse::<f64>().ok());
+        let mut words = arg.split(':');
+        let mut parts = words.by_ref().take(2).map(|p| p.parse::<f64>().ok());
         let (five, week) = (parts.next().flatten(), parts.next().flatten());
+        let plan = words.next().map(String::from);
         let now = crate::usage::now();
         let window = |used: Option<f64>, left: i64| {
             used.map(|used| crate::usage::Window {
@@ -1701,7 +1707,52 @@ impl Workspace {
             seven_day: window(week, 3 * 86_400 + 4 * 3600),
             ..Default::default()
         };
+        if plan.is_some() {
+            let cached = crate::usage::Limits {
+                limits: Vec::new(),
+                as_of: now - 3600,
+                plan,
+                stale: true,
+            };
+            self.usage.cached.insert(root.clone(), cached);
+        }
         self.keep_usage(report, root, cx);
+    }
+
+    fn demo_codex_limits(&mut self, arg: &str, cx: &mut Context<Workspace>) {
+        let mut words = arg.split(':');
+        let five = words.next().and_then(|p| p.parse::<f64>().ok());
+        let week = words.next().and_then(|p| p.parse::<f64>().ok());
+        let plan = words.next().map(String::from);
+        let now = crate::usage::now();
+        let limit = |name: &str, used: Option<f64>, left: i64| {
+            used.map(|used| crate::usage::Limit {
+                name: name.into(),
+                window: crate::usage::Window {
+                    used,
+                    resets_at: Some(now + left),
+                },
+            })
+        };
+        let place = match self.kennel.tab() {
+            Some(tab) => kennel::folders::Place::of(&tab.spec),
+            None => self.kennel.loose_here(),
+        };
+        let root = self.kennel.roots(place).codex;
+        let limits = crate::usage::Limits {
+            limits: [
+                limit(super::brake::FIVE, five, 2 * 3600 + 13 * 60),
+                limit(super::brake::WEEKLY, week, 3 * 86_400 + 11 * 3600),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            as_of: now,
+            plan,
+            stale: false,
+        };
+        self.usage.codex.insert(root, limits);
+        cx.notify();
     }
 
     fn demo_brake(&mut self, name: &str, arg: &str, cx: &mut Context<Workspace>) {

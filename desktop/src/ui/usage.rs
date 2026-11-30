@@ -1,25 +1,25 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use kennel::folders::Place;
+use kennel::folders::{OWN_ACCOUNT, Place};
 use kennel::launch::Launch;
 use kennel::paths::tilde;
 use kennel::provider::Provider;
 
 use super::brake::{ALERT, FIVE, FULL, Shares, WEEKLY, forecast_note};
 use super::controls::{
-    Tone, action_tooltip, divider, ghost_sm, icon, popover_surface, progress, progress_bar,
-    quiet_tag, ringed, tooltip, tooltip_delay,
+    Tone, action_tooltip, divider, ghost_sm, icon, popover_surface, progress_bar, quiet_tag,
+    ringed, tooltip, tooltip_delay,
 };
 use super::marks;
 use super::sidebar::FOOTER;
 use super::style::px;
 use super::style::{
     H_BADGE, H_BAR, H_CTRL_SM, H_LIMIT_ROW, H_MENU_ITEM, ICON, R_SM, R_XS, S2, S4, S6, S8, S12,
-    S16, Type, TypeExt, W_LIMIT_FIGURE, W_LIMIT_NAME, W_LIMIT_RESET, W_USAGE,
+    Type, TypeExt, W_LIMIT_FIGURE, W_LIMIT_NAME, W_LIMIT_RESET, W_USAGE,
 };
 use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
@@ -37,9 +37,9 @@ const FRESH: i64 = 5 * 60;
 // Figures older than this are drawn quiet, as what the account said then
 // rather than what it says now: a 5-hour window moves a lot in half an hour.
 const STALE: i64 = 30 * 60;
-// A share's column in the tabs list ("100%", "Week"), so the figures line
-// up under their headings.
-const W_SHARE: f32 = 44.;
+// A share's column in the tabs list ("100%", "5-hour"), so the figures
+// line up under their headings.
+const W_SHARE: f32 = W_LIMIT_RESET;
 // The tabs listed before the rest fold into "4 more tabs".
 const TOP_TABS: usize = 5;
 // Just under the sidebar's header, where the awake count sits.
@@ -61,7 +61,7 @@ pub struct UsageState {
     // From claude tabs' status lines, by the newest report.
     live: HashMap<PathBuf, Limits>,
     // What Claude Code cached in .claude.json.
-    cached: HashMap<PathBuf, Limits>,
+    pub(super) cached: HashMap<PathBuf, Limits>,
     // From codex app-server, or the newest rollout (ui/brake.rs).
     pub(super) codex: HashMap<PathBuf, Limits>,
     // When each codex account was last asked, and how many asks are out.
@@ -350,6 +350,36 @@ impl Workspace {
         }
     }
 
+    // The plan of a claude account: the status line never says it, so it
+    // comes from what Claude Code cached, kept even once a tab's newer
+    // figures are the ones shown.
+    pub(super) fn claude_plan(&self, account: &PathBuf) -> Option<String> {
+        claude_plan(self.usage.live.get(account), self.usage.cached.get(account))
+    }
+
+    // What the account at `dir` goes by in kennel: the name given it, else
+    // "default" for kennel's own, else its folder.
+    pub(super) fn account_name(&self, provider: Provider, dir: &Path) -> String {
+        let labels = self.kennel.labels();
+        if let Some(name) = labels.name_of(provider, dir) {
+            return name.to_string();
+        }
+        if labels.own(provider).is_none_or(|own| own == dir) {
+            return OWN_ACCOUNT.to_string();
+        }
+        tilde(dir, &self.kennel.home)
+    }
+
+    // Whether the agent runs on more than one account, so a figure has to
+    // say whose it is.
+    fn several_accounts(&self, provider: Provider) -> bool {
+        let known = match provider {
+            Provider::Claude => self.claude_accounts().len(),
+            _ => self.usage.codex.len(),
+        };
+        known > 1 || self.kennel.labels().several(provider)
+    }
+
     // What kennel knows of the limits of the account a tab runs on.
     pub(super) fn limits_of(&self, tab: &Tab) -> Option<&Limits> {
         let roots = self.kennel.tab_roots(tab);
@@ -395,10 +425,6 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let now = usage::now();
-        // Every account's figures shown, for the one line at the foot that
-        // says how old they are.
-        let home = self.kennel.home.clone();
-
         let claude: Vec<(PathBuf, Option<&Limits>)> = self
             .claude_accounts()
             .into_iter()
@@ -410,15 +436,13 @@ impl Workspace {
         // Accounts without a word from claude yet are left out, unless none
         // has one: then the first says why it is empty.
         let any_claude = claude.iter().any(|(_, l)| l.is_some());
-        // With a second account in a folder, each says whose it is.
-        let named = claude.len() > 1;
         let mut sections: Vec<AnyElement> = Vec::new();
         for (dir, limits) in claude
             .iter()
             .filter(|(_, l)| l.is_some() || !any_claude)
             .take(if any_claude { usize::MAX } else { 1 })
         {
-            let label = named.then(|| tilde(dir, &home));
+            let label = self.account_name(Provider::Claude, dir);
             let body = match limits {
                 Some(limits) => {
                     let mut rows = limits_rows(limits, self.forecast(dir, now), now, t);
@@ -434,14 +458,14 @@ impl Workspace {
                     t,
                 )],
             };
-            sections.push(account_block(Provider::Claude, label, None, body, t));
+            let plan = self.claude_plan(dir);
+            sections.push(account_block(Provider::Claude, label, plan, body, t));
         }
 
         let mut codex: Vec<(&PathBuf, &Limits)> = self.usage.codex.iter().collect();
         codex.sort_by(|a, b| a.0.cmp(b.0));
-        let named = self.usage.asked.len() > 1;
         for (dir, limits) in codex {
-            let label = named.then(|| tilde(dir, &home));
+            let label = self.account_name(Provider::Codex, dir);
             let mut rows = limits_rows(limits, self.forecast(dir, now), now, t);
             rows.extend(age_note(Provider::Codex, limits, now).map(|n| age_line(n, t)));
             sections.push(account_block(
@@ -452,12 +476,15 @@ impl Workspace {
                 t,
             ));
         }
-        if self.usage.asking > 0 && self.usage.codex.is_empty() {
+        let first_asked = self.usage.asked.keys().min();
+        if let Some(dir) =
+            first_asked.filter(|_| self.usage.asking > 0 && self.usage.codex.is_empty())
+        {
             sections.push(account_block(
                 Provider::Codex,
+                self.account_name(Provider::Codex, dir),
                 None,
-                None,
-                vec![note("Asking Codex…", t)],
+                vec![note("Asking codex…", t)],
                 t,
             ));
         }
@@ -488,7 +515,7 @@ impl Workspace {
         // edge on the meter's. Else top left, just under the header,
         // whether the awake count or the key opened it.
         let at = if self.usage.from_meter && self.meter_height() > 0. {
-            let top = window.viewport_size().height - px(FOOTER + METER);
+            let top = window.viewport_size().height - px(FOOTER + self.meter_height());
             anchored()
                 .anchor(Anchor::BottomLeft)
                 .position(point(px(S8), top - px(GAP)))
@@ -626,8 +653,8 @@ impl Workspace {
             .gap(px(S8))
             .h(px(H_BADGE))
             .child(heading("Tabs", t).flex_1())
-            .child(column("5h"))
-            .child(column("Week"))
+            .child(column("5-hour"))
+            .child(column("Weekly"))
             .tooltip(tooltip(
                 "Estimates from each session's tokens. The plans don't publish how they count",
                 None,
@@ -744,8 +771,33 @@ impl Workspace {
     }
 }
 
-// The meter at the foot of the sidebar: its row's height, padding included.
-pub const METER: f32 = 48.;
+// A line of the meter at the foot of the sidebar, and the room above its
+// lines: they sit in a box as tall as a small button at least.
+const METER_LINE: f32 = H_BADGE;
+
+// The meter's height, its margin included, for so many lines.
+fn meter_height_for(lines: usize) -> f32 {
+    S4 + (lines as f32 * METER_LINE + 2. * S4).max(H_CTRL_SM)
+}
+
+// One line of the meter: an agent's account and the windows it shows.
+struct MeterLine<'a> {
+    provider: Provider,
+    dir: PathBuf,
+    limits: &'a Limits,
+    shown: Vec<&'a Limit>,
+}
+
+// The two windows a line shows, 5-hour and weekly when the account has
+// them, else its first two. Never a lone figure without its name.
+fn meter_windows(limits: &Limits) -> Vec<&Limit> {
+    let named = |name: &str| limits.limits.iter().find(|l| l.name == name);
+    let shown: Vec<&Limit> = [named(FIVE), named(WEEKLY)].into_iter().flatten().collect();
+    if shown.is_empty() {
+        return limits.limits.iter().take(2).collect();
+    }
+    shown
+}
 
 impl Workspace {
     // Whose usage the meter shows: the open tab's account, a shell's or
@@ -760,80 +812,91 @@ impl Workspace {
         (Provider::Claude, self.kennel.roots(place).claude)
     }
 
-    // The two windows the meter shows, 5-hour and weekly when the account
-    // has them, else its first two.
-    fn meter_limits(&self) -> Option<(Provider, &Limits, Vec<&Limit>)> {
-        let (provider, root) = self.meter_account();
-        let limits = self.account_limits(provider, &root)?;
-        let named = |name: &str| limits.limits.iter().find(|l| l.name == name);
-        let mut shown: Vec<&Limit> = [named(FIVE), named(WEEKLY)].into_iter().flatten().collect();
+    // The meter's lines: the open tab's account, when kennel has figures
+    // for it.
+    fn meter_lines(&self) -> Vec<MeterLine<'_>> {
+        let (provider, dir) = self.meter_account();
+        let Some(limits) = self.account_limits(provider, &dir) else {
+            return Vec::new();
+        };
+        let shown = meter_windows(limits);
         if shown.is_empty() {
-            shown = limits.limits.iter().take(2).collect();
+            return Vec::new();
         }
-        (!shown.is_empty()).then_some((provider, limits, shown))
+        vec![MeterLine {
+            provider,
+            dir,
+            limits,
+            shown,
+        }]
     }
 
     pub(super) fn meter_height(&self) -> f32 {
-        if self.meter_limits().is_some() {
-            METER
-        } else {
-            0.
+        match self.meter_lines().len() {
+            0 => 0.,
+            n => meter_height_for(n),
         }
     }
 
-    // "5h 42%  Week 91%" over thin bars, for the open tab's account, in
-    // porchlight from 80% and flare from 95%. Its tooltip says when each
-    // resets; a click opens the popover.
+    // "✳ Claude  5h 42%  Week 91%" for the open tab's account, its figures
+    // in porchlight from 80% and flare from 95%; a click opens the popover,
+    // which has the bars and when each resets.
     pub(super) fn render_usage_meter(
         &self,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Option<AnyElement> {
-        let (provider, limits, shown) = self.meter_limits()?;
+        let lines = self.meter_lines();
+        if lines.is_empty() {
+            return None;
+        }
         let now = usage::now();
-        let who = match provider {
-            Provider::Codex => "Codex",
-            _ => "Claude",
-        };
-        let mut tip = vec![format!("{who} usage")];
-        // At this pace the 5-hour window runs out before it resets: its
-        // figure turns porchlight, and the tooltip says when.
-        let forecast = self.forecast(&self.meter_account().1, now);
-        let quiet = stale(limits, now);
-        let cells: Vec<AnyElement> = shown
-            .iter()
-            .map(|limit| {
-                let used = shown_used(limit, now);
-                let when = match limit.window.resets_at {
-                    Some(at) => usage::resets(at, now).to_lowercase(),
-                    None => "no reset time yet".into(),
-                };
-                tip.push(format!(
-                    "{}: {}% used, {when}",
-                    long_name(&limit.name),
-                    used.round()
-                ));
-                let early = forecast.filter(|_| limit.name == FIVE);
-                if let Some((out, resets_at)) = early {
-                    tip.push(forecast_note(out, resets_at, now));
-                }
-                meter_cell(short_name(&limit.name), used, early.is_some(), quiet, t)
-            })
-            .collect();
-        tip.extend(age_note(provider, limits, now));
+        // Read out in full for a screen reader, which can't see the popover.
+        let mut said: Vec<String> = Vec::new();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for line in &lines {
+            let who = agent_name(line.provider);
+            let account = self
+                .several_accounts(line.provider)
+                .then(|| self.account_name(line.provider, &line.dir));
+            said.push(match &account {
+                Some(account) => format!("{who} · {account}"),
+                None => who.to_string(),
+            });
+            // At this pace the 5-hour window runs out before it resets: its
+            // figure turns porchlight.
+            let forecast = self.forecast(&line.dir, now);
+            let quiet = stale(line.limits, now);
+            let cells: Vec<AnyElement> = line
+                .shown
+                .iter()
+                .map(|limit| {
+                    let used = shown_used(limit, now);
+                    said.push(format!(
+                        "{}: {}% used",
+                        long_name(&limit.name),
+                        used.round()
+                    ));
+                    let early = forecast.is_some() && limit.name == FIVE;
+                    meter_cell(short_name(&limit.name), used, early, quiet, t)
+                })
+                .collect();
+            rows.push(meter_line(line.provider, account, cells, t));
+        }
         // Quiet like the sidebar's other buttons: the track's fill under the
         // pointer, as a ghost button's.
         let hover = t.track;
         Some(
-            ringed(div().id("usage-meter"), Role::Button, tip.join(". "), t)
+            ringed(div().id("usage-meter"), Role::Button, said.join(". "), t)
                 .flex()
+                .flex_col()
                 .flex_none()
-                .items_center()
-                .gap(px(S16))
-                .h(px(METER - S4))
+                .justify_center()
+                .h(px(meter_height_for(lines.len()) - S4))
                 .mx(px(S8))
                 .mt(px(S4))
                 .px(px(S12))
+                .py(px(S4))
                 .rounded(px(R_SM))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
@@ -842,11 +905,19 @@ impl Workspace {
                         this.open_usage_at(true, window, cx);
                     }
                 }))
-                .tooltip(action_tooltip(tip.join(". "), "show-usage"))
+                .tooltip(action_tooltip("Plan usage", "show-usage"))
                 .tooltip_show_delay(tooltip_delay())
-                .children(cells)
+                .children(rows)
                 .into_any_element(),
         )
+    }
+}
+
+// "Claude", "Codex".
+fn agent_name(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Codex => "Codex",
+        _ => "Claude",
     }
 }
 
@@ -869,11 +940,12 @@ fn tone(used: f64) -> Tone {
     }
 }
 
-// "5h", "Week", for the meter.
+// "5h", "Week", "Month", for the meter, where the room is short.
 fn short_name(name: &str) -> String {
     match name {
         FIVE => "5h".into(),
         WEEKLY => "Week".into(),
+        "Monthly" => "Month".into(),
         other => other.into(),
     }
 }
@@ -886,10 +958,50 @@ fn long_name(name: &str) -> String {
     }
 }
 
+// A line of the meter: the agent's mark and name, whose account it is
+// when the agent has several, and its windows' figures on the right.
+fn meter_line(
+    provider: Provider,
+    account: Option<String>,
+    cells: Vec<AnyElement>,
+    t: &Tokens,
+) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(S8))
+        .h(px(METER_LINE))
+        .typ(Type::Small)
+        .child(marks::provider(provider, t.text_secondary).flex_none())
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(S4))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(t.text_secondary)
+                        .child(agent_name(provider)),
+                )
+                .children(account.map(|account| {
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(t.text_muted)
+                        .child(format!("· {account}"))
+                })),
+        )
+        .child(div().flex().flex_none().gap(px(S12)).children(cells))
+        .into_any_element()
+}
+
+// "5h 42%": a window's short name and its figure on one baseline. The
+// figure keeps a percentage's room, so two lines' cells line up.
 // `quiet`: the figure is old (stale), so it is drawn muted, not as now.
 fn meter_cell(name: String, used: f64, early: bool, quiet: bool, t: &Tokens) -> AnyElement {
-    let tone = if quiet { Tone::Neutral } else { tone(used) };
-    let figure = match tone {
+    let figure = match tone(used) {
         _ if quiet => t.text_muted,
         Tone::Danger => t.danger_text,
         Tone::Warn => t.warn_text,
@@ -898,35 +1010,18 @@ fn meter_cell(name: String, used: f64, early: bool, quiet: bool, t: &Tokens) -> 
     };
     div()
         .flex()
-        .flex_col()
-        .flex_1()
-        .min_w_0()
-        .gap(px(S6))
+        .items_baseline()
+        .gap(px(S4))
+        .child(div().text_color(t.text_secondary).child(name))
         .child(
-            // The name and its figure on one baseline, the figure leading.
             div()
-                .flex()
-                .items_baseline()
-                .gap(px(S6))
-                .typ(Type::Small)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(t.text_secondary)
-                        .child(name),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .font_weight(FontWeight::MEDIUM)
-                        .tabular_nums()
-                        .text_color(figure)
-                        .child(format!("{}%", used.round())),
-                ),
+                .min_w(px(W_LIMIT_FIGURE))
+                .text_right()
+                .font_weight(FontWeight::MEDIUM)
+                .tabular_nums()
+                .text_color(figure)
+                .child(format!("{}%", used.round())),
         )
-        .child(progress((used / 100.) as f32, tone, t))
         .into_any_element()
 }
 
@@ -966,12 +1061,12 @@ fn heading(name: &'static str, t: &Tokens) -> Div {
         .child(name)
 }
 
-// An account's block: its agent's mark and name, whose account it is when
-// there are two, and its plan as a tag on the right, over a line for each
-// of its limits.
+// An account's block: its agent's mark and name, whose account it is
+// (always, since "default" is an answer too), and its plan as a tag on the
+// right, over a line for each of its limits.
 fn account_block(
     provider: Provider,
-    label: Option<String>,
+    label: String,
     plan: Option<String>,
     body: Vec<AnyElement>,
     t: &Tokens,
@@ -988,19 +1083,26 @@ fn account_block(
         .child(marks::provider(provider, t.text_primary).flex_none())
         .child(
             div()
-                .flex_none()
-                .typ(Type::BodyStrong)
-                .text_color(t.text_primary)
-                .child(name),
-        )
-        .child(
-            div()
+                .flex()
                 .flex_1()
                 .min_w_0()
-                .truncate()
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .children(label),
+                .items_baseline()
+                .gap(px(S4))
+                .child(
+                    div()
+                        .flex_none()
+                        .typ(Type::BodyStrong)
+                        .text_color(t.text_primary)
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .typ(Type::Small)
+                        .text_color(t.text_muted)
+                        .child(format!("· {label}")),
+                ),
         )
         .children(plan.map(|plan| quiet_tag(plan_tag(&plan), false, t)));
     block()
@@ -1022,6 +1124,15 @@ fn plan_tag(plan: &str) -> String {
         Some(first) => format!("{}{} plan", first.to_uppercase(), chars.as_str()),
         None => "Plan".into(),
     }
+}
+
+// A claude account's plan, from whichever of its figures said one: the
+// status line's never do, Claude Code's cache does.
+fn claude_plan(live: Option<&Limits>, cached: Option<&Limits>) -> Option<String> {
+    [live, cached]
+        .into_iter()
+        .flatten()
+        .find_map(|limits| limits.plan.clone())
 }
 
 // `forecast` is when the 5-hour window runs out at this pace, and when it
@@ -1105,10 +1216,10 @@ fn figure_color(tone: Tone, t: &Tokens) -> Hsla {
     }
 }
 
-// "5h", "Weekly", "Fable weekly": a limit's name in its line's column.
+// "5-hour", "Weekly", "Fable weekly": a limit's name in its line's column.
 fn row_name(name: &str) -> String {
     match name {
-        FIVE => "5h".into(),
+        FIVE => "5-hour".into(),
         WEEKLY => "Weekly".into(),
         other => match other.strip_prefix("Weekly ") {
             Some(model) => format!("{model} weekly"),
@@ -1282,8 +1393,9 @@ mod tests {
     use kennel::state::TabSpec;
 
     use super::{
-        FRESH, Report, STALE, Shares, TOP_TABS, Tab, Tone, UsageState, age_note, limit_tone,
-        memory_text, plan_tag, reports_for, row_name, short_left, stale, top_tabs,
+        FRESH, Report, STALE, Shares, TOP_TABS, Tab, Tone, UsageState, age_note, claude_plan,
+        limit_tone, memory_text, meter_windows, plan_tag, reports_for, row_name, short_left,
+        short_name, stale, top_tabs,
     };
     use crate::usage::{Limit, Limits, Window};
 
@@ -1505,16 +1617,80 @@ mod tests {
 
     #[test]
     fn a_limit_line_says_its_name_and_reset_in_a_column_s_room() {
-        assert_eq!(row_name("5 h"), "5h");
+        // Spelled out in the popover, short in the meter, never "5h" alone
+        // where there is room for what it means.
+        assert_eq!(row_name("5 h"), "5-hour");
         assert_eq!(row_name("Weekly"), "Weekly");
         assert_eq!(row_name("Weekly Fable"), "Fable weekly");
         assert_eq!(row_name("Monthly"), "Monthly");
+        assert_eq!(row_name("3 days"), "3 days");
+        assert_eq!(short_name("5 h"), "5h");
+        assert_eq!(short_name("Weekly"), "Week");
+        assert_eq!(short_name("Monthly"), "Month");
         assert_eq!(short_left(-5), "<1m");
         assert_eq!(short_left(30), "<1m");
         assert_eq!(short_left(45 * 60), "45m");
         assert_eq!(short_left(3 * 3600 + 10 * 60), "3h 10m");
         assert_eq!(short_left(2 * 86_400 + 59), "2d 0h");
         assert_eq!(short_left(86_400 + 5 * 3600), "1d 5h");
+    }
+
+    // The status line never says the plan, so once a claude tab's figures
+    // are newer than the cache's, the plan still comes from the cache.
+    #[test]
+    fn a_claude_account_keeps_the_plan_its_cache_named() {
+        let plan = |plan: Option<&str>| Limits {
+            plan: plan.map(String::from),
+            ..limits(1000, false)
+        };
+        let live = plan(None);
+        let cached = plan(Some("Max"));
+        assert_eq!(
+            claude_plan(Some(&live), Some(&cached)).as_deref(),
+            Some("Max")
+        );
+        assert_eq!(claude_plan(None, Some(&cached)).as_deref(), Some("Max"));
+        assert_eq!(
+            claude_plan(Some(&plan(Some("Pro"))), Some(&cached)).as_deref(),
+            Some("Pro")
+        );
+        // No plan known is no tag, never a guess.
+        assert_eq!(claude_plan(Some(&live), None), None);
+        assert_eq!(claude_plan(None, None), None);
+        assert_eq!(plan_tag("Max"), "Max plan");
+        assert_eq!(plan_tag("Max plan"), "Max plan");
+    }
+
+    // A window the account lacks is left out of the meter, never drawn as
+    // a lone figure that doesn't say what it is.
+    #[test]
+    fn the_meter_shows_5_hour_and_weekly_else_what_the_account_has() {
+        let named = |names: &[&str]| Limits {
+            limits: names
+                .iter()
+                .map(|name| Limit {
+                    name: name.to_string(),
+                    window: Window {
+                        used: 10.,
+                        resets_at: None,
+                    },
+                })
+                .collect(),
+            ..limits(1000, false)
+        };
+        let names = |limits: &Limits| -> Vec<String> {
+            meter_windows(limits)
+                .iter()
+                .map(|l| l.name.clone())
+                .collect()
+        };
+        assert_eq!(
+            names(&named(&["Weekly Fable", "Weekly", "5 h"])),
+            ["5 h", "Weekly"]
+        );
+        assert_eq!(names(&named(&["Weekly"])), ["Weekly"]);
+        assert_eq!(names(&named(&["Monthly"])), ["Monthly"]);
+        assert!(names(&named(&[])).is_empty());
     }
 
     #[test]

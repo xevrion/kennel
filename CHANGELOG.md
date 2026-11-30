@@ -16,6 +16,13 @@ Every change you can see or feel in kennel, newest first. The format follows
   executable and run it, nothing to install. They all carry the same build as the release
   files.
 
+### Changed
+
+- The usage meter and popover say which agent, account and plan each limit belongs to: the
+  meter reads "✳ Claude  5h 42%  Week 53%" (with the account after a "·" when the agent has
+  more than one), every popover section names its account ("Claude · default") with its plan
+  as a tag for Claude as well as Codex, and the rows read "5-hour" and "Weekly".
+
 ### Fixed
 
 - On Windows, "Undo this turn" removes the files the turn made again; it had read every file
