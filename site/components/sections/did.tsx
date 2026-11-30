@@ -2,7 +2,7 @@ import { DidBand } from "@/components/did/band";
 import { Section } from "@/components/ui/frame";
 import { SECTIONS } from "@/lib/sections";
 
-// 01 Take it back: the three things kennel is built around, in one band that
+// 06 Take it back: the three things kennel is built around, in one band that
 // runs out to the rails, split by dashed lines. The heading's words pick
 // which one plays (components/did/band.tsx). The limits of each live in the
 // FAQ.

@@ -3,7 +3,7 @@ import { BandHead } from "@/components/ui/band";
 import { Section } from "@/components/ui/frame";
 import { SECTIONS } from "@/lib/sections";
 
-// 04 Restarts (DESIGN.md): one band between the section's rules: the
+// 03 Restarts (DESIGN.md): one band between the section's rules: the
 // heading, what just happened and three notes, beside the drawing of kennel
 // corded to the wall (components/restart/unplugged.tsx).
 export function Restart() {

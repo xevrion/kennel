@@ -3,7 +3,7 @@ import { BandHead } from "@/components/ui/band";
 import { Section } from "@/components/ui/frame";
 import { SECTIONS } from "@/lib/sections";
 
-// 06 Needs you: every tab a mailbox, its flag up while it waits on you.
+// 05 Needs you: every tab a mailbox, its flag up while it waits on you.
 export function NeedsYou() {
   return (
     <Section {...SECTIONS.needs}>

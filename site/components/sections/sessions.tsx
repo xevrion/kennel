@@ -3,7 +3,7 @@ import { Band, BandHead, BandNote } from "@/components/ui/band";
 import { Section } from "@/components/ui/frame";
 import { SECTIONS } from "@/lib/sections";
 
-// 03 Sessions (DESIGN.md): every session on disk, one key away. One band
+// 02 Sessions (DESIGN.md): every session on disk, one key away. One band
 // between the section's rules: the heading and four notes, beside the
 // drawing of a session found and lifted into kennel's window
 // (components/sessions/library.tsx).

@@ -311,8 +311,8 @@ marked "may improve"; keep it true.
   and codex` (`t-label`, ash). Not a pill.
 - **H1**: `Every coding agent, one window. / Close it, they come back` +
   `PorchDot` (delay 1100). `RiseLines now`.
-- **Lede**: "kennel keeps your claude and codex sessions as native tabs
-  that survive a restart, and can undo what an agent did."
+- **Lede**: "kennel runs claude, codex and any other agent CLI in native
+  tabs, and brings every session back after a quit, a crash or a reboot."
 - **Laptop heights (lg+)**: the space above the H1, above the buttons and
   above the window follows the screen's height (`svh` clamps in
   `sections/hero.tsx`), so at 1280 x 800 the H1 starts 56 px under the nav

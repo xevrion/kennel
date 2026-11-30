@@ -3,7 +3,7 @@ import { Band, BandHead, BandNote } from "@/components/ui/band";
 import { Section } from "@/components/ui/frame";
 import { SECTIONS } from "@/lib/sections";
 
-// 02 Any agent CLI: one band between the section's rules: the heading and
+// 01 Any agent CLI: one band between the section's rules: the heading and
 // three short notes, beside the drawing of kennel wired to the CLIs it runs.
 
 const NOTES = [

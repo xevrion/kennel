@@ -64,8 +64,8 @@ export function Hero() {
         />
 
         <p className="kh-in kh-lede t-lede mt-5 max-w-[42ch]" style={{ "--d": "380ms" } as React.CSSProperties}>
-          kennel keeps your claude and codex sessions as native tabs that survive a restart, and can undo
-          what an agent did.
+          kennel runs claude, codex and any other agent CLI in native tabs, and brings every session
+          back after a quit, a crash or a reboot.
         </p>
 
         {/* A phone can't install a desktop app, so it gets a way to send
