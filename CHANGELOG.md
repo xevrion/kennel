@@ -116,6 +116,11 @@ Every change you can see or feel in kennel, newest first. The format follows
   place of a Hide button.
 - In Settings › Keys a key's caps reach the row's end: the reset button takes room only on
   a key you changed.
+- The key sheet (All keys) leads with the daily keys: new, switch, sleep and wake, then
+  sessions and the inbox. Worktrees, races, who wrote a line and undo have a group of their
+  own further down, the "There, …" lines sit in under the line they go on from, and on a
+  Mac every key reads the Mac way (⇧↩, not shift+enter). Settings › Keys lists who wrote a
+  line beside undo.
 
 ### Fixed
 

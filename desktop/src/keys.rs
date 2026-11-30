@@ -100,11 +100,6 @@ pub const ENTRIES: &[Entry] = &[
         name: "Every session, in the library",
         binds: &[(CONTEXT, &OpenLibrary)],
     },
-    Entry {
-        id: "who-wrote",
-        name: "Who wrote a line of a file",
-        binds: &[(CONTEXT, &WhoWrote)],
-    },
     // In the picker and the library it copies the highlighted session's
     // answer (picker.rs, session_keys).
     Entry {
@@ -287,6 +282,11 @@ pub const ENTRIES: &[Entry] = &[
         id: "reopen-tab",
         name: "Reopen the tab you closed",
         binds: &[(CONTEXT, &ReopenTab)],
+    },
+    Entry {
+        id: "who-wrote",
+        name: "Who wrote a line of a file",
+        binds: &[(CONTEXT, &WhoWrote)],
     },
     Entry {
         id: "timeline",
