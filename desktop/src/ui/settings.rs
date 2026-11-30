@@ -522,7 +522,7 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Tray,
         section: Section::Background,
-        label: "Show kennel in the tray",
+        label: crate::notify::TRAY_SETTING,
         description: "What waits on you, new tab, quit. From the next start",
         more: "Where the panel has one. From the next start",
         keywords: "tray panel system tray indicator status icon menu bar quit",

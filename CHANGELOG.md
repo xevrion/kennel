@@ -121,6 +121,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   own further down, the "There, …" lines sit in under the line they go on from, and on a
   Mac every key reads the Mac way (⇧↩, not shift+enter). Settings › Keys lists who wrote a
   line beside undo.
+- On a Mac the settings row for kennel's icon says "Show kennel in the menu bar", where it
+  is, instead of the tray.
 
 ### Fixed
 
