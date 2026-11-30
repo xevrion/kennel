@@ -243,7 +243,7 @@ impl Workspace {
             return;
         }
         self.notice(
-            Note::Away,
+            Note::CutOff,
             turns::offer(&named),
             Some(Act::Continue(ids)),
             cx,
@@ -419,7 +419,7 @@ impl Workspace {
             return;
         };
         if cut {
-            let doing = (!text.is_empty()).then(|| text.to_string());
+            let doing = (!text.is_empty()).then(|| text.replace('_', " "));
             self.cut_off_found(vec![(id, doing)], cx);
             return;
         }

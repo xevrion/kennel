@@ -106,6 +106,13 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The usage popover's foot is one line, Refresh and Last 7 days: kennel's memory left it
   (Settings › About shows it, with each tab's), and so did Sleep idle, which keeps its key and
   its menu entry.
+- A toast's button ends at its edge, and its close button is a round badge on its top left
+  corner that shows under the pointer, so nothing on the toast moves or leaves a gap for it.
+- The toast offering to continue a turn cut off when kennel stopped has the amber alert, as
+  its row in the inbox does, in place of the inbox tray, and for one tab leads with the tab's
+  name: "release notes 0.4", then "Cut off while running cargo test when kennel stopped".
+- Toasts that open the inbox, like the "While you were away" summary, say "Open inbox" on
+  their button instead of "Open".
 
 ### Fixed
 

@@ -15,7 +15,6 @@ import {
   Plus,
   Search,
   Settings,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import { Icon, ICON_SM, UnseenPip } from "@/components/ui/app-icons";
@@ -611,7 +610,9 @@ export function UsagePopover({ open }: { open: boolean }) {
 }
 
 // Toasts pile up in one stack above the sidebar's foot, the newest in front
-// and older ones peeking out 8 px above it, a step further back each.
+// and older ones peeking out 8 px above it, a step further back each. As in
+// the app, nothing on the line is a close button: the app shows one on a
+// toast's corner only under the pointer, which this demo never puts there.
 export type Toast = { id: string; text: string; more?: string; action?: string; icon: "sleep" | "copy" };
 
 export function Toasts({ toasts, bottom }: { toasts: Toast[]; bottom: number }) {
@@ -647,11 +648,6 @@ export function Toasts({ toasts, bottom }: { toasts: Toast[]; bottom: number }) 
             {t.action && !back && (
               <span className="flex h-6 flex-none items-center rounded-[6px] bg-app-fg/[0.08] px-2.5 text-[13px] font-medium text-app-fg">
                 {t.action}
-              </span>
-            )}
-            {!back && (
-              <span className="flex h-5 items-center text-app-muted">
-                <Icon of={X} size={ICON_SM} />
               </span>
             )}
           </div>

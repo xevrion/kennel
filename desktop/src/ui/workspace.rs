@@ -73,7 +73,7 @@ const AUTO_SIDEBAR: f32 = 720.;
 const TOASTS_WIDTH: f32 = 320.;
 // How far the stack keeps from the window's left edge, the docked
 // sidebar's right edge and the sidebar's footer.
-const TOASTS_INSET: f32 = S8;
+pub(super) const TOASTS_INSET: f32 = S8;
 // From the window's foot, with no sidebar to sit above.
 const TOASTS_FOOT: f32 = S12;
 
