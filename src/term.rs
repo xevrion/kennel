@@ -1010,10 +1010,13 @@ pub enum Activity {
 
 // Claude and codex report what they are doing with OSC 7501
 // ("state=working:app=claude-code" and so on); claude only does it after the
-// terminal answers its "?" probe. Each report is (state, id): claude keeps
-// one status per id, its own turn without one and one for each background
+// terminal answers its "?" probe. Both end a turn with "done", "error" when
+// it failed or "idle" when it was interrupted, and codex goes from "done" to
+// "idle" on your next key. Each report is (state, id): claude keeps one
+// status per id, its own turn without one and one for each background
 // agent, and sends "state=clear:id=X" when that one is gone. Only reports
-// that have their terminator are read; the rest waits in ActivityScan's carry.
+// that have their terminator are read; the rest waits in ActivityScan's
+// carry.
 fn reports(bytes: &[u8]) -> Vec<(String, String)> {
     bodies(bytes, b"\x1b]7501;")
         .into_iter()
@@ -1243,7 +1246,9 @@ impl ActivityScan {
             let activity = match state.as_str() {
                 "working" => Activity::Working,
                 "blocked" => Activity::Blocked,
-                "idle" => Activity::Idle,
+                // The turn is over either way: done and error only add that
+                // you haven't seen its result yet, which kennel tracks itself.
+                "idle" | "done" | "error" => Activity::Idle,
                 "clear" if id.is_empty() => {
                     self.states.clear();
                     self.heard.clear();
@@ -1710,6 +1715,85 @@ mod tests {
         );
         assert_eq!(activity(b"\x1b]7501;state=clear\x07"), Some(Activity::Idle));
         assert_eq!(activity(b"plain output"), None);
+    }
+
+    // Turns as claude 2.1.326 reports them (BEL ends its reports, msg is
+    // base64), and as codex 0.169 does (ST ends them).
+    #[test]
+    fn a_turn_that_reports_done_or_error_is_over() {
+        let claude: [&[u8]; 4] = [
+            b"\x1b]7501;state=working:app=claude-code:msg=UmVhZGluZyBzcmMvdGVybS5ycw==\x07",
+            b"\x1b]7501;state=blocked:app=claude-code:kind=permission:msg=YWxsb3cgQmFzaA==\x07",
+            b"\x1b]7501;state=working:app=claude-code\x07",
+            b"\x1b]7501;state=done:app=claude-code:msg=Rml4ZWQgdGhlIHRlc3Q=\x07",
+        ];
+        let mut scan = ActivityScan::default();
+        let told: Vec<_> = claude.iter().map(|b| scan.feed(b)).collect();
+        use Activity::*;
+        assert_eq!(
+            told,
+            [Some(Working), Some(Blocked), Some(Working), Some(Idle)]
+        );
+        assert_eq!(scan.own(), Idle);
+        for end in ["error", "idle"] {
+            scan.feed(b"\x1b]7501;state=working:app=claude-code\x07");
+            let report = format!("\x1b]7501;state={end}:app=claude-code\x07");
+            assert_eq!(scan.feed(report.as_bytes()), Some(Idle), "{end}");
+        }
+        // A login that failed waits on you.
+        assert_eq!(
+            scan.feed(b"\x1b]7501;state=blocked:app=claude-code:kind=auth\x07"),
+            Some(Blocked)
+        );
+        // A state kennel doesn't know says nothing.
+        assert_eq!(
+            scan.feed(b"\x1b]7501;state=later:app=claude-code\x07"),
+            None
+        );
+
+        let mut scan = ActivityScan::default();
+        let codex = |body: &str| format!("\x1b]7501;{body}\x1b\\").into_bytes();
+        let told: Vec<_> = [
+            "state=working:app=codex",
+            "state=blocked:app=codex:kind=permission",
+            "state=working:app=codex",
+            "state=done:app=codex",
+            "state=idle:app=codex",
+            "state=working:app=codex",
+            "state=error:app=codex",
+            "state=clear",
+        ]
+        .iter()
+        .map(|body| scan.feed(&codex(body)))
+        .collect();
+        assert_eq!(
+            told,
+            [
+                Some(Working),
+                Some(Blocked),
+                Some(Working),
+                Some(Idle),
+                Some(Idle),
+                Some(Working),
+                Some(Idle),
+                Some(Idle)
+            ]
+        );
+    }
+
+    // claude's own turn done, with a background agent it still says works:
+    // the tab works on, and stops when the agent is done.
+    #[test]
+    fn a_background_agent_done_ends_the_work_it_kept_going() {
+        let mut scan = ActivityScan::default();
+        let report = |body: &str| format!("\x1b]7501;{body}:app=claude-code\x07").into_bytes();
+        scan.feed(&report("state=working"));
+        scan.feed(&report("state=working:id=a1b2c3"));
+        assert_eq!(scan.feed(&report("state=done")), Some(Activity::Working));
+        assert_eq!(
+            scan.feed(&report("state=done:id=a1b2c3")),
+            Some(Activity::Idle)
+        );
     }
 
     fn urls(text: &str) -> Vec<String> {
