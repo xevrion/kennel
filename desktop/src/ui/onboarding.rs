@@ -24,9 +24,7 @@ use kennel::provider::Provider;
 use kennel::state::TabSpec;
 use kennel::text::fit;
 
-use super::controls::{
-    Kind, Size, button_sized, icon, icon_button, key_text, ringed, tooltip, tooltip_delay,
-};
+use super::controls::{icon, icon_button, key_text, ringed, tooltip, tooltip_delay};
 use super::fx::{Presence, TabId};
 use super::marks::{self, Shape};
 use super::spring::Spring;
@@ -1254,8 +1252,8 @@ impl Workspace {
         cx.notify();
     }
 
-    // The list's x, and "hide" in the settings, which says nothing since
-    // the button there changes to "show again".
+    // The list's x, and its switch in the settings, which says nothing
+    // since the switch shows it.
     pub(super) fn hide_getting_started(&mut self, say: bool, cx: &mut Context<Workspace>) {
         self.prefs.onboarding.list = ListState::Hidden;
         self.save_prefs();
@@ -1657,29 +1655,6 @@ impl Workspace {
             .child(icon(assets::LIST_CHECKS, ICON, t.text_secondary))
             .child("Show getting started again"),
         )
-    }
-
-    // The settings row's button: show the list again, or hide it.
-    pub(super) fn getting_started_control(
-        &self,
-        t: &Tokens,
-        cx: &mut Context<Workspace>,
-    ) -> AnyElement {
-        if self.prefs.onboarding.list == ListState::Showing {
-            button_sized("getting-started", "Hide", Kind::Ghost, Size::Md, t)
-                .on_click(cx.listener(|this, _, _, cx| this.hide_getting_started(false, cx)))
-                .into_any_element()
-        } else {
-            button_sized(
-                "getting-started",
-                "Show again",
-                Kind::Secondary,
-                Size::Md,
-                t,
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.show_getting_started(cx)))
-            .into_any_element()
-        }
     }
 
     // fresh starts over as a new install would; learn=ID ticks an item off

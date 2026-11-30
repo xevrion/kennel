@@ -11,10 +11,10 @@ use kennel::paths::tilde;
 use kennel::sets;
 
 use super::controls::{
-    Kind, Named, Size, Slide, button_group, button_sized, chip, empty_state, filter_field,
-    focus_ring, focus_ring_at, group_part, icon, icon_button, popup_button, popup_line, popup_list,
-    quiet_action, quoted, row, segment, segmented, step_button, switch, tooltip, tooltip_delay,
-    tooltip_keyed, track_well,
+    Kind, Named, Size, Slide, button_group, button_sized, empty_state, filter_field, focus_ring,
+    focus_ring_at, group_part, icon, icon_button, popup_button, popup_ink, popup_line,
+    popup_line_led, popup_list, quiet_action, quoted, row, segment, segmented, step_button, switch,
+    tooltip, tooltip_delay, tooltip_keyed, track_well,
 };
 use super::forms::prose_quiet_keys;
 use super::fx::SlideKey;
@@ -37,7 +37,7 @@ use crate::brake;
 use crate::keys;
 use crate::platform::{self, System};
 use crate::prefs::{
-    self, AccentChoice, CursorChoice, FONT_MAX, FONT_MIN, INTERFACE_SIZES, LINE_HEIGHTS,
+    self, AccentChoice, CursorChoice, FONT_MAX, FONT_MIN, INTERFACE_SIZES, LINE_HEIGHTS, ListState,
     OptionAsMeta, Prefs, RunawayAt, SCROLLBACKS, SleepAfter, THEME_DARK, THEME_LIGHT, ThemeChoice,
     UndoCap,
 };
@@ -52,6 +52,12 @@ const COLUMN: f32 = 800.;
 const PAGE_X: f32 = S32;
 // How far down the pane an empty filter's note sits.
 const EMPTY_TOP: f32 = 120.;
+// The room above every section's heading but the first, inside the
+// heading, marking where the last section ended. A jump to a section
+// scrolls past it, so every heading lands where the first one sits.
+const SECTION_GAP: f32 = S32;
+// The room over the first section's heading, at the pane's top.
+const PANE_TOP: f32 = S8;
 // Theme cards: as many of this width as fit side by side, and how tall the
 // window in each one is.
 const CARD: f32 = 168.;
@@ -84,7 +90,7 @@ const KEY_FOOTER: [&str; 2] = ["settings-key-first", "settings-key-second"];
 // How wide "new tabs run" grows before it wraps.
 const PROGRAMS: f32 = 330.;
 // The switches, by the names flip knows them by.
-pub(super) const SWITCHES: [&str; 22] = [
+pub(super) const SWITCHES: [&str; 23] = [
     "cursor-blink",
     "sidebar",
     "asleep",
@@ -107,6 +113,7 @@ pub(super) const SWITCHES: [&str; 22] = [
     "plain-click",
     "elsewhere",
     "changes",
+    "getting-started",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -114,7 +121,8 @@ pub enum Section {
     Appearance,
     Terminal,
     Tabs,
-    Background,
+    Notifications,
+    Usage,
     Undo,
     Agents,
     Accounts,
@@ -123,11 +131,12 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [Section; 9] = [
+    const ALL: [Section; 10] = [
         Section::Appearance,
         Section::Terminal,
         Section::Tabs,
-        Section::Background,
+        Section::Notifications,
+        Section::Usage,
         Section::Undo,
         Section::Agents,
         Section::Accounts,
@@ -149,7 +158,8 @@ impl Section {
             Section::Appearance => "Appearance",
             Section::Terminal => "Terminal",
             Section::Tabs => "Tabs",
-            Section::Background => "Background",
+            Section::Notifications => "Notifications",
+            Section::Usage => "Usage",
             Section::Undo => "Undo",
             Section::Agents => "Agents",
             Section::Accounts => "Accounts",
@@ -164,7 +174,8 @@ impl Section {
             Section::Appearance => "icons/palette.svg",
             Section::Terminal => "icons/square-terminal.svg",
             Section::Tabs => "icons/panel-left.svg",
-            Section::Background => "icons/bell.svg",
+            Section::Notifications => "icons/bell.svg",
+            Section::Usage => "icons/chart-pie.svg",
             Section::Undo => assets::HISTORY,
             Section::Agents => "icons/bot.svg",
             Section::Accounts => assets::USER,
@@ -231,6 +242,14 @@ enum Setting {
     Keys,
     Version,
     Footprint,
+    Themes,
+}
+
+// Which pop-up list is open: the terminal's fonts, or the agents to add.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PopupList {
+    Font,
+    Agents,
 }
 
 // What a stepper on the page steps.
@@ -247,11 +266,9 @@ enum Stepper {
 struct Entry {
     setting: Setting,
     section: Section,
-    // Its mark at the head of its row.
-    icon: &'static str,
     label: &'static str,
-    // One short line under the label; the rest, when there is more to say,
-    // in `more`, which an info mark beside the label shows on hover.
+    // One short line under the label. `more` is only searched: what else
+    // the row is about, in the words someone might look for it by.
     description: &'static str,
     more: &'static str,
     keywords: &'static str,
@@ -261,7 +278,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Mode,
         section: Section::Appearance,
-        icon: "icons/sun-moon.svg",
         label: "Mode",
         description: "System follows your desktop's light or dark setting",
         more: "",
@@ -270,7 +286,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Accent,
         section: Section::Appearance,
-        icon: "icons/paint-bucket.svg",
         label: "Accent",
         description: "The active tab, focus and buttons",
         more: "The theme's own, or one of its colors",
@@ -279,9 +294,8 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::InterfaceSize,
         section: Section::Appearance,
-        icon: "icons/scaling.svg",
         label: "Interface size",
-        description: "[{interface-bigger} bigger, ][{interface-smaller} smaller, ][{interface-reset} resets]",
+        description: "Text and controls across kennel[: {interface-bigger} bigger][, {interface-smaller} smaller][, {interface-reset} resets]",
         more: "",
         keywords: "scale zoom ui size bigger smaller sidebar text dpi",
     },
@@ -290,7 +304,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::FontFamily,
         section: Section::Terminal,
-        icon: "icons/type.svg",
         label: "Font",
         description: "",
         more: "",
@@ -299,25 +312,22 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::FontSize,
         section: Section::Terminal,
-        icon: "icons/a-large-small.svg",
         label: "Font size",
-        description: "[{zoom-in} bigger, ][{zoom-out} smaller, ][{zoom-reset} resets]",
+        description: "The terminal's text[: {zoom-in} bigger][, {zoom-out} smaller][, {zoom-reset} resets]",
         more: "",
         keywords: "terminal zoom text font size bigger smaller",
     },
     Entry {
         setting: Setting::LineHeight,
         section: Section::Terminal,
-        icon: "icons/rows-3.svg",
         label: "Line height",
-        description: "Room between rows, by the font's own height",
+        description: "Room between rows, by the font's own height. Above 1.0, box lines show gaps",
         more: "Above 1.0, box lines show gaps between rows",
         keywords: "terminal line height spacing leading rows",
     },
     Entry {
         setting: Setting::Cursor,
         section: Section::Terminal,
-        icon: "icons/text-cursor.svg",
         label: "Cursor",
         description: "Where the program in the tab doesn't choose its own",
         more: "",
@@ -326,7 +336,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::CursorBlink,
         section: Section::Terminal,
-        icon: "icons/text-cursor-input.svg",
         label: "Blink the cursor",
         description: "It stops 10 seconds after your last key",
         more: "It never blinks with reduce motion on",
@@ -335,16 +344,49 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Scrollback,
         section: Section::Terminal,
-        icon: "icons/scroll-text.svg",
         label: "Scrollback",
-        description: "Lines each tab keeps to scroll back through",
+        description: "Lines each tab keeps. 10,000 of a 200 column tab take about 48 MB once full",
         more: "More takes more memory: 10,000 lines of a 200 column tab are about 48 MB once full",
         keywords: "terminal scrollback history lines buffer memory scroll back",
+    },
+    // Only on a Mac (see the filter in blocks).
+    Entry {
+        setting: Setting::OptionAsMeta,
+        section: Section::Terminal,
+        label: "Use option as meta",
+        description: "Like alt elsewhere: option+b sends esc b",
+        more: "Off, option types characters like é. One side leaves the other for typing",
+        keywords: "terminal option alt meta keyboard mac esc accents typing",
+    },
+    // Its more names this system's link click when drawn
+    // (plain_click_description); the keywords find it by either.
+    Entry {
+        setting: Setting::PlainClick,
+        section: Section::Terminal,
+        label: "Open links with a plain click",
+        description: "Links, files at a line and images open on a click",
+        more: "",
+        keywords: "terminal links url browser open click cmd ctrl hyperlink path mouse",
+    },
+    Entry {
+        setting: Setting::Editor,
+        section: Section::Terminal,
+        label: "Editor",
+        description: "Opens a click on src/foo.rs:42 and the tab's folder",
+        more: "{file} {line} {col} are filled in",
+        keywords: "terminal editor ide open files folder path line click code cursor zed sublime jetbrains idea xcode nvim vim visual",
+    },
+    Entry {
+        setting: Setting::ProgramCopy,
+        section: Section::Terminal,
+        label: "Let programs copy to the clipboard",
+        description: "What vim, tmux or codex copy lands on the clipboard, over ssh too. They can't read it",
+        more: "Also over ssh. They can't read it",
+        keywords: "terminal clipboard copy yank osc 52 ssh vim nvim tmux paste",
     },
     Entry {
         setting: Setting::DarkThemes,
         section: Section::Appearance,
-        icon: "icons/moon.svg",
         label: "Dark theme",
         description: "",
         more: "",
@@ -353,7 +395,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::LightThemes,
         section: Section::Appearance,
-        icon: "icons/sun.svg",
         label: "Light theme",
         description: "",
         more: "",
@@ -362,7 +403,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::NewTabsRun,
         section: Section::Tabs,
-        icon: "icons/square-terminal.svg",
         label: "New tabs run",
         description: "What the new tab dialog starts on",
         more: "",
@@ -371,172 +411,54 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Sidebar,
         section: Section::Tabs,
-        icon: "icons/panel-left.svg",
         label: "Show the sidebar",
         description: "The button at its top[, or {toggle-sidebar}]",
         more: "",
         keywords: "sidebar hide panel",
     },
     Entry {
-        setting: Setting::HideAsleep,
-        section: Section::Tabs,
-        icon: "icons/eye-off.svg",
-        label: "Hide sleeping tabs",
-        description: "[{hide-sleeping}. ]The tab you're on always shows",
-        more: "",
-        keywords: "asleep sidebar exited",
-    },
-    Entry {
-        setting: Setting::ConfirmClose,
-        section: Section::Tabs,
-        icon: "icons/message-circle-question-mark.svg",
-        label: "Ask before closing a running tab",
-        description: "",
-        more: "",
-        keywords: "confirm close[ {close-tab}]",
-    },
-    Entry {
-        setting: Setting::SleepIdle,
-        section: Section::Tabs,
-        icon: "icons/moon.svg",
-        label: "Put idle tabs to sleep after",
-        description: "Skips the tab you're on and any that are busy",
-        more: "",
-        keywords: "asleep memory idle",
-    },
-    Entry {
-        setting: Setting::SleepTight,
-        section: Section::Tabs,
-        icon: "icons/memory-stick.svg",
-        label: "Put idle tabs to sleep when memory is low",
-        description: "Longest idle first, one at a time, until memory frees up",
-        more: "Never the tab you're on, one at work or waiting, a shell, or one with text you haven't sent",
-        keywords: "asleep memory ram pressure swap low tight freeze",
-    },
-    Entry {
-        setting: Setting::Runaway,
-        section: Section::Tabs,
-        icon: "icons/gauge.svg",
-        label: "Warn when a tab uses more memory than",
-        description: "Its row is marked and you're told once",
-        more: "Or when it averages 80% of a core for 5 minutes while idle, never under 40%. Nothing is stopped for you",
-        keywords: "runaway memory ram cpu leak heavy warn notify notification limit",
-    },
-    Entry {
-        setting: Setting::GettingStarted,
-        section: Section::Tabs,
-        icon: assets::LIST_CHECKS,
-        label: "Getting started",
-        description: "The first keys, at the foot of the sidebar",
-        more: "",
-        keywords: "getting started onboarding tour checklist learn keys",
-    },
-    Entry {
-        setting: Setting::Tips,
-        section: Section::Tabs,
-        icon: "icons/lightbulb.svg",
-        label: "Show tips",
-        description: "A one-time note when something new happens",
-        more: "Like a tab waiting on you",
-        keywords: "tips hints onboarding learn",
-    },
-    Entry {
-        setting: Setting::PickUp,
-        section: Section::Tabs,
-        icon: "icons/sunrise.svg",
-        label: "Offer yesterday's sessions when kennel starts",
-        description: "Once a day, the sessions no tab has, back with one key",
-        more: "",
-        keywords: "pick up resume continue left off yesterday sessions library start",
-    },
-    Entry {
-        setting: Setting::Elsewhere,
-        section: Section::Tabs,
-        icon: "icons/app-window.svg",
-        label: "Show sessions running elsewhere",
-        description: "Claude and Codex sessions open in another terminal",
-        more: "At the foot of the sidebar",
-        keywords: "elsewhere outside other terminal editor live sessions sidebar",
-    },
-    Entry {
-        setting: Setting::RowChanges,
-        section: Section::Tabs,
-        icon: "icons/diff.svg",
-        label: "Show uncommitted changes on rows",
-        description: "What a tab's folder has left uncommitted, from Git",
-        more: "For Claude and Codex tabs",
-        keywords: "changes uncommitted diff git dirty lines files added removed row sidebar",
-    },
-    Entry {
         setting: Setting::TwoLineRows,
         section: Section::Tabs,
-        icon: "icons/rows-2.svg",
         label: "Show a second line on tab rows",
         description: "Folder, branch, memory and note under each name",
         more: "Off, rows take one line each",
         keywords: "sidebar row rows line lines two second compact dense path branch folder memory note details",
     },
     Entry {
-        setting: Setting::KeepScreens,
+        setting: Setting::RowChanges,
         section: Section::Tabs,
-        icon: "icons/image.svg",
-        label: "Show where sleeping tabs stopped",
-        description: "Keeps each one's last screen on disk until it wakes or closes",
+        label: "Show uncommitted changes on rows",
+        description: "What a Claude or Codex tab's folder has left uncommitted, from Git",
+        more: "For Claude and Codex tabs",
+        keywords: "changes uncommitted diff git dirty lines files added removed row sidebar",
+    },
+    Entry {
+        setting: Setting::HideAsleep,
+        section: Section::Tabs,
+        label: "Hide sleeping tabs",
+        description: "The tab you're on always shows[. {hide-sleeping} hides or shows them]",
         more: "",
-        keywords: "asleep screen card disk privacy",
+        keywords: "asleep sidebar exited",
     },
     Entry {
-        setting: Setting::Editor,
+        setting: Setting::Elsewhere,
         section: Section::Tabs,
-        icon: assets::CODE,
-        label: "Editor",
-        description: "Opens a click on src/foo.rs:42 and the tab's folder",
-        more: "{file} {line} {col} are filled in",
-        keywords: "editor ide open files folder path line click code cursor zed sublime jetbrains idea xcode nvim vim visual",
+        label: "Show sessions running elsewhere",
+        description: "Claude and Codex sessions open in another terminal, at the foot of the sidebar",
+        more: "At the foot of the sidebar",
+        keywords: "elsewhere outside other terminal editor live sessions sidebar",
     },
-    // Its more names this system's link click when drawn
-    // (plain_click_description); the keywords find it by either.
     Entry {
-        setting: Setting::PlainClick,
+        setting: Setting::ConfirmClose,
         section: Section::Tabs,
-        icon: "icons/mouse-pointer-click.svg",
-        label: "Open links with a plain click",
-        description: "Links, files at a line and images open on a click",
+        label: "Ask before closing a running tab",
+        description: "",
         more: "",
-        keywords: "links url browser open click cmd ctrl hyperlink path mouse",
-    },
-    Entry {
-        setting: Setting::ProgramCopy,
-        section: Section::Tabs,
-        icon: "icons/clipboard-copy.svg",
-        label: "Let programs copy to the clipboard",
-        description: "What vim, tmux or codex copy lands on the clipboard",
-        more: "Also over ssh. They can't read it",
-        keywords: "clipboard copy yank osc 52 ssh vim nvim tmux paste",
-    },
-    Entry {
-        setting: Setting::Sets,
-        section: Section::Tabs,
-        icon: "icons/layers.svg",
-        label: "Project sets",
-        description: "A folder's tabs, saved from its menu",
-        more: "Opened again from the new tab dialog",
-        keywords: "set sets template project layout workspace save open tabs folder",
-    },
-    // Only on a Mac (see the filter in blocks).
-    Entry {
-        setting: Setting::OptionAsMeta,
-        section: Section::Tabs,
-        icon: "icons/option.svg",
-        label: "Use option as meta",
-        description: "option+b sends esc b, like alt elsewhere",
-        more: "Off, option types characters like é. One side leaves the other for typing",
-        keywords: "option alt meta keyboard mac esc accents typing",
+        keywords: "confirm close[ {close-tab}]",
     },
     Entry {
         setting: Setting::KeepRunning,
-        section: Section::Background,
-        icon: assets::POWER,
+        section: Section::Tabs,
         label: "Keep agents running when the window is closed",
         // Workspace::how_to_quit says it, as it knows whether there is a
         // tray, and the search reads it there.
@@ -545,18 +467,80 @@ const ENTRIES: &[Entry] = &[
         keywords: "close window quit background tray sidebar",
     },
     Entry {
-        setting: Setting::Tray,
-        section: Section::Background,
-        icon: "icons/panel-top.svg",
-        label: "Show kennel in the tray",
-        description: "What waits on you, new tab, quit",
-        more: "Where the panel has one. From the next start",
-        keywords: "tray panel system tray indicator status icon menu bar quit",
+        setting: Setting::SleepIdle,
+        section: Section::Tabs,
+        label: "Put idle tabs to sleep after",
+        description: "Skips the tab you're on and any that are busy",
+        more: "",
+        keywords: "asleep memory idle",
+    },
+    Entry {
+        setting: Setting::SleepTight,
+        section: Section::Tabs,
+        label: "Put idle tabs to sleep when memory is low",
+        description: "Longest idle first, never one at work, waiting, or with text you haven't sent",
+        more: "Never the tab you're on, one at work or waiting, a shell, or one with text you haven't sent",
+        keywords: "asleep memory ram pressure swap low tight freeze",
+    },
+    Entry {
+        setting: Setting::KeepScreens,
+        section: Section::Tabs,
+        label: "Show where sleeping tabs stopped",
+        description: "Keeps each one's last screen on disk until it wakes or closes",
+        more: "",
+        keywords: "asleep screen card disk privacy",
+    },
+    Entry {
+        setting: Setting::Runaway,
+        section: Section::Tabs,
+        label: "Warn when a tab uses more memory than",
+        description: "Its row is marked and you're told once. Nothing is stopped for you",
+        more: "Or when it averages 80% of a core for 5 minutes while idle, never under 40%. Nothing is stopped for you",
+        keywords: "runaway memory ram cpu leak heavy warn notify notification limit",
+    },
+    Entry {
+        setting: Setting::KeepAwake,
+        section: Section::Tabs,
+        label: "Keep the computer awake while agents work",
+        description: "The screen still locks, and closing the lid still sleeps",
+        more: "The screen still locks, and closing the lid still sleeps",
+        keywords: "suspend power laptop lid battery inhibit",
+    },
+    Entry {
+        setting: Setting::PickUp,
+        section: Section::Tabs,
+        label: "Offer yesterday's sessions when kennel starts",
+        description: "Once a day, the sessions no tab has, back with one key",
+        more: "",
+        keywords: "pick up resume continue left off yesterday sessions library start",
+    },
+    Entry {
+        setting: Setting::Sets,
+        section: Section::Tabs,
+        label: "Project sets",
+        description: "A folder's tabs, saved from its menu, to open again from the new tab dialog",
+        more: "Opened again from the new tab dialog",
+        keywords: "set sets template project layout workspace save open tabs folder",
+    },
+    Entry {
+        setting: Setting::GettingStarted,
+        section: Section::Tabs,
+        label: "Getting started",
+        description: "The first keys, ticked off at the foot of the sidebar",
+        more: "",
+        keywords: "getting started onboarding tour checklist learn keys",
+    },
+    Entry {
+        setting: Setting::Tips,
+        section: Section::Tabs,
+        label: "Show tips",
+        description: "A one-time note when something new happens",
+        more: "Like a tab waiting on you",
+        keywords: "tips hints onboarding learn",
     },
     Entry {
         setting: Setting::Notify,
-        section: Section::Background,
-        icon: "icons/bell.svg",
+        section: Section::Notifications,
         label: "Notify when a background tab finishes",
         description: "Or when it waits on you. Click to jump to it",
         more: "",
@@ -564,8 +548,7 @@ const ENTRIES: &[Entry] = &[
     },
     Entry {
         setting: Setting::Sound,
-        section: Section::Background,
-        icon: "icons/volume-2.svg",
+        section: Section::Notifications,
         label: "Play a sound when a tab finishes or needs you",
         description: platform::alert::SOUND_IS,
         more: "",
@@ -573,17 +556,23 @@ const ENTRIES: &[Entry] = &[
     },
     Entry {
         setting: Setting::Badge,
-        section: Section::Background,
-        icon: "icons/circle-dot.svg",
+        section: Section::Notifications,
         label: platform::alert::COUNT_IS,
         description: platform::alert::COUNT_SHOWS,
         more: "",
         keywords: "badge count dock taskbar icon flash launcher waiting",
     },
     Entry {
+        setting: Setting::Tray,
+        section: Section::Notifications,
+        label: crate::notify::TRAY_SETTING,
+        description: "What waits on you, new tab, quit. From the next start",
+        more: "Where the panel has one. From the next start",
+        keywords: "tray panel system tray indicator status icon menu bar quit",
+    },
+    Entry {
         setting: Setting::Mini,
-        section: Section::Background,
-        icon: "icons/picture-in-picture-2.svg",
+        section: Section::Notifications,
         label: "Show the mini window",
         description: "A small window of the tabs waiting, working and finished[. {mini-window} shows or hides it]",
         more: "It stays open while you use other apps",
@@ -591,35 +580,23 @@ const ENTRIES: &[Entry] = &[
     },
     Entry {
         setting: Setting::RemindAfter,
-        section: Section::Background,
-        icon: "icons/alarm-clock.svg",
+        section: Section::Notifications,
         label: "Remind me of a tab still waiting after",
         description: "One more notification, saying what the agent asks",
         more: "A snoozed tab waits for its snooze to end[. {snooze-tab} snoozes]",
         keywords: "reminder remind nudge waiting snooze notification",
     },
     Entry {
-        setting: Setting::KeepAwake,
-        section: Section::Background,
-        icon: "icons/coffee.svg",
-        label: "Keep the computer awake while agents work",
-        description: "It won't go to sleep on its own while a tab works",
-        more: "The screen still locks, and closing the lid still sleeps",
-        keywords: "suspend power laptop lid battery inhibit",
-    },
-    Entry {
         setting: Setting::ClaudeUsage,
-        section: Section::Background,
-        icon: "icons/chart-pie.svg",
+        section: Section::Usage,
         label: "Show Claude usage",
-        description: "[{show-usage}. ]Read from Claude's status line",
+        description: "Read from the status line of Claude tabs started from now on[. {show-usage} shows it]",
         more: "Claude tabs started from now on tell kennel through it",
         keywords: "limits usage status line cost context",
     },
     Entry {
         setting: Setting::AutoContinue,
-        section: Section::Background,
-        icon: "icons/play.svg",
+        section: Section::Usage,
         label: "Continue tabs when the limit resets",
         description: "kennel types continue once the usage limit resets",
         more: "Off, the tab's header offers it",
@@ -627,17 +604,15 @@ const ENTRIES: &[Entry] = &[
     },
     Entry {
         setting: Setting::AwayBrake,
-        section: Section::Background,
-        icon: "icons/octagon-pause.svg",
+        section: Section::Usage,
         label: "While you're away, stop any tab past",
-        description: "Its share of the 5-hour window, as kennel estimates it",
+        description: "By kennel's estimate of its 5-hour share. esc, then sleep; its session is kept",
         more: "kennel presses esc, then puts it to sleep if it goes on. Its session is kept",
         keywords: "brake limit usage plan window overnight stop runaway tokens share",
     },
     Entry {
         setting: Setting::AwayAfter,
-        section: Section::Background,
-        icon: "icons/timer.svg",
+        section: Section::Usage,
         label: "You're away after",
         description: "No key or click for this long",
         more: "In kennel, or on a Mac in any app, or a locked screen where kennel can tell",
@@ -645,17 +620,15 @@ const ENTRIES: &[Entry] = &[
     },
     Entry {
         setting: Setting::Reserve,
-        section: Section::Background,
-        icon: "icons/shield-check.svg",
+        section: Section::Usage,
         label: "Keep the end of the 5-hour window for you",
-        description: "Background tabs stop once the account has used the rest",
+        description: "Background tabs stop once the account has used the rest, never the one you're in",
         more: "Never the one you're in. esc first, then sleep if it goes on. Its session is kept",
         keywords: "brake reserve limit usage plan window keep save background stop tokens",
     },
     Entry {
         setting: Setting::LoopStop,
-        section: Section::Background,
-        icon: "icons/repeat.svg",
+        section: Section::Usage,
         label: "Stop a tab stuck in a loop",
         description: "When its agent's same call fails 8 turns in a row",
         more: "With nothing else between. kennel presses esc, then puts it to sleep if it goes on. Never the tab you're in. Its session is kept",
@@ -664,7 +637,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Undo,
         section: Section::Undo,
-        icon: assets::HISTORY,
         label: "Keep copies so agents' changes can be undone",
         description: "Before an agent works, kennel copies its tab's folder[. {timeline} opens the tab's timeline]",
         more: "",
@@ -673,7 +645,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::UndoCap,
         section: Section::Undo,
-        icon: "icons/hard-drive.svg",
         label: "Room for each folder's copies",
         description: "Older copies thin out first, then the oldest go, to stay under it",
         more: "",
@@ -682,25 +653,22 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::UndoExclude,
         section: Section::Undo,
-        icon: "icons/funnel-x.svg",
         label: "Leave out",
-        description: "Patterns like a .gitignore's, with commas between",
+        description: "Patterns like a .gitignore's, with commas between. *.key also matches a Mac's slide decks",
         more: "What the folder's own .gitignore leaves out, .git and files over 50 MB are never copied. Slide decks saved as .key on a Mac match *.key, so take it off to keep them",
         keywords: "undo exclude ignore gitignore pattern node_modules build keys ssh pem slides presentation",
     },
     Entry {
         setting: Setting::UndoCovers,
         section: Section::Undo,
-        icon: "icons/folder-check.svg",
         label: "What it covers",
-        description: "The files under each agent tab's folder, on this computer",
+        description: "The files under each agent tab's folder, kept in kennel's own folder. Nothing outside it",
         more: "Kept in kennel's own folder. Not databases or anything outside the tab's folder, and never your whole home folder",
         keywords: "undo covers database outside privacy clear delete disk",
     },
     Entry {
         setting: Setting::Agents,
         section: Section::Agents,
-        icon: "icons/bot.svg",
         label: "Agents",
         description: "Any coding CLI in a tab",
         more: "",
@@ -709,7 +677,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Accounts,
         section: Section::Accounts,
-        icon: assets::USER,
         label: "Accounts",
         description: "A folder of its own for each Claude or Codex account",
         more: "You sign in inside a tab on it",
@@ -718,7 +685,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Prompts,
         section: Section::Agents,
-        icon: "icons/message-square-text.svg",
         label: "Saved prompts",
         description: "Typed into a tab from its menu[ or with {saved-prompts}]",
         more: "As a paste would go. Only those set to press enter after them are sent",
@@ -729,7 +695,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Keys,
         section: Section::Keys,
-        icon: assets::KEYBOARD,
         label: "Keys",
         description: "Click an action, or tab to it and press enter, then press its new key. \
                       Saved in keys.json",
@@ -740,28 +705,35 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Version,
         section: Section::About,
-        icon: "icons/tag.svg",
         label: "Version",
         description: "",
         more: "",
         keywords: "about release kennel",
     },
+    // Who made the themes in use and under what license, which the
+    // galleries' cards say on hover (theme_credits).
+    Entry {
+        setting: Setting::Themes,
+        section: Section::About,
+        label: "Themes",
+        description: "",
+        more: "",
+        keywords: "theme themes credit credits license licence author made by palette port",
+    },
     // The description names the folder when drawn (folder_description).
     Entry {
         setting: Setting::Folder,
         section: Section::About,
-        icon: "icons/folder-open.svg",
         label: "Settings folder",
         description: "",
         more: "",
         keywords: "config configuration folder file json saved location finder explorer files",
     },
-    // The figures under it come from footprint.rs, which also writes what
-    // its info mark says, since what memory counts differs by system.
+    // The figures under it come from footprint.rs, which also writes its
+    // line, since what memory counts differs by system.
     Entry {
         setting: Setting::Footprint,
         section: Section::About,
-        icon: "icons/activity.svg",
         label: "Footprint",
         description: "What kennel and your running tabs use now",
         more: "",
@@ -780,10 +752,6 @@ impl Entry {
     fn description(&self) -> String {
         keys::fill(self.description)
     }
-
-    fn more(&self) -> String {
-        keys::fill(self.more)
-    }
 }
 
 // What the settings page keeps while it is open.
@@ -794,8 +762,8 @@ pub struct SettingsPage {
     pub(super) gallery: FocusHandle,
     // The card the arrow keys are on.
     pub(super) cursor: Option<&'static str>,
-    // The theme card under the pointer, whose name, author and license its
-    // gallery's heading shows instead of a tooltip over its neighbours.
+    // The theme card under the pointer, whose name its gallery's heading
+    // shows.
     hovered: Option<&'static str>,
     // The list of keys, and its own place for the arrow keys.
     pub(super) keys: KeyChanger,
@@ -832,6 +800,7 @@ pub struct SettingsPage {
     // or the arrow keys are on; whether the frame being drawn has its
     // button, and where the list is scrolled.
     pub(super) popup: Option<usize>,
+    popup_list: PopupList,
     popup_drawn: bool,
     popup_scroll: ScrollHandle,
     _changes: Subscription,
@@ -904,6 +873,7 @@ impl SettingsPage {
             copied: None,
             account_form: None,
             popup: None,
+            popup_list: PopupList::Font,
             popup_drawn: false,
             popup_scroll: ScrollHandle::new(),
             _changes: changes,
@@ -936,21 +906,61 @@ impl SettingsPage {
         }
     }
 
-    // Scrolls a section's heading to the top of the pane, or as near as the
-    // page's end allows, by where it was last drawn.
+    // Scrolls a section's heading to the top of the pane, its title as far
+    // down as the first section's sits, or as near as the page's end
+    // allows, by where it was last drawn.
     fn jump(&mut self, section: Section) {
-        let Some(&(_, at)) = self.starts.iter().find(|(s, _)| *s == section) else {
+        let Some(y) = self.jump_target(section) else {
             return;
         };
-        let Some(heading) = self.scroll.bounds_for_item(at) else {
-            return;
-        };
-        let max = design(self.scroll.max_offset().y);
-        let y = design(self.scroll.bounds().top() - heading.top())
-            .max(-max)
-            .min(0.);
         self.scroll.set_offset(point(px(0.), px(y)));
         self.jumped = Some((section, y));
+    }
+
+    // Where the pane scrolls to for a jump to a section.
+    fn jump_target(&self, section: Section) -> Option<f32> {
+        let &(_, at) = self.starts.iter().find(|(s, _)| *s == section)?;
+        let heading = self.scroll.bounds_for_item(at)?;
+        let gap = if at == 0 { 0. } else { SECTION_GAP - PANE_TOP };
+        let max = design(self.scroll.max_offset().y);
+        Some(
+            (design(self.scroll.bounds().top() - heading.top()) - gap)
+                .max(-max)
+                .min(0.),
+        )
+    }
+
+    // A section jumped to stays where it landed while what is above it
+    // changes size, as the accounts do once they are found, until anything
+    // else moves the pane. Whether it had to move.
+    fn hold_jump(&mut self) -> bool {
+        let Some((section, y)) = self.jumped else {
+            return false;
+        };
+        if (design(self.scroll.offset().y) - y).abs() >= 1. {
+            return false;
+        }
+        match self.jump_target(section) {
+            Some(want) if (want - y).abs() >= 1. => {
+                self.jump(section);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    // Whether a section's title has gone up under the page's header, which
+    // then names the section in its place, so one title shows at a time.
+    fn title_passed(&self, section: Section) -> bool {
+        let Some(&(_, at)) = self.starts.iter().find(|(s, _)| *s == section) else {
+            return false;
+        };
+        let Some(heading) = self.scroll.bounds_for_item(at) else {
+            return false;
+        };
+        let above = if at == 0 { S16 } else { S16 + SECTION_GAP };
+        let middle = above + Type::Title.metrics().1 / 2.;
+        design(heading.top() + self.scroll.offset().y) + middle < design(self.scroll.bounds().top())
     }
 
     // Whether any of a section is in view, by where the pane was last drawn
@@ -1364,7 +1374,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> bool {
-        if self.popup_enter(cx) {
+        if self.popup_enter(window, cx) {
             return true;
         }
         let Some(Overlay::Settings(page)) = &self.overlay else {
@@ -1578,6 +1588,14 @@ impl Workspace {
             }
             "claude-usage" => self.prefs.claude_usage = !self.prefs.claude_usage,
             "tips" => self.prefs.onboarding.tips = !self.prefs.onboarding.tips,
+            // Back from its first item, or put away without a word, since
+            // the switch says it.
+            "getting-started" => {
+                return match self.prefs.onboarding.list == ListState::Showing {
+                    true => self.hide_getting_started(false, cx),
+                    false => self.show_getting_started(cx),
+                };
+            }
             "pick-up" => self.prefs.pick_up = !self.prefs.pick_up,
             "elsewhere" => return self.set_elsewhere(!self.prefs.elsewhere, cx),
             "changes" => return self.set_row_changes(!self.prefs.row_changes, cx),
@@ -1773,14 +1791,20 @@ impl Workspace {
                 window.request_animation_frame();
             }
         }
+        if page.hold_jump() {
+            window.request_animation_frame();
+        }
         // A list whose button the filter took away goes with it.
         if !page.popup_drawn {
             page.popup = None;
         }
         let popup_open = page.popup.is_some();
         let current = page.current();
+        let titled = (!empty && page.title_passed(current)).then(|| current.label());
         let present: Vec<Section> = page.starts.iter().map(|(s, _)| *s).collect();
         let scroll = page.scroll.clone();
+        // Rows scrolled up under the header get a line between them and it.
+        let scrolled = !empty && scroll.offset().y < px(0.);
         let filter = page.filter.clone();
         let gallery = page.gallery.clone();
 
@@ -1878,27 +1902,42 @@ impl Workspace {
                     this.close_overlay(window, cx);
                 }
             }));
-        // The page's header: its title, and the way out on the right, where
-        // a desktop's own settings keep it.
+        // The page's header: the way out on the right, where a desktop's own
+        // settings keep it, and once the section's own title has scrolled
+        // up under it, the section's name, in line with the page's column.
+        let title = div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .justify_center()
+            .px(px(PAGE_X))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .w_full()
+                    .max_w(px(COLUMN))
+                    .px(px(INSET_X))
+                    .typ(Type::Title)
+                    .text_color(t.text_primary)
+                    .children(titled),
+            );
         let header = div()
             .id("settings-header")
+            .relative()
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(S10))
+            .justify_end()
             .h(px(H_PANE_HEADER))
-            .pl(px(PAGE_X))
             .pr(px(S8))
-            .child(icon(IconName::Settings.path(), ICON_LG, t.text_secondary))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .typ(Type::Title)
-                    .text_color(t.text_primary)
-                    .child("Settings"),
-            )
+            .border_b_1()
+            .border_color(if scrolled {
+                t.divider
+            } else {
+                transparent_black()
+            })
+            .child(title)
             .child(done)
             .when(!end.is_empty(), |el| {
                 el.child(div().flex_none().ml(px(S8)).child(window_buttons(
@@ -1944,7 +1983,7 @@ impl Workspace {
                         .flex_col()
                         .items_center()
                         .px(px(PAGE_X))
-                        .pt(px(S8))
+                        .pt(px(PANE_TOP))
                         .pb(px(S40))
                         .overflow_y_scroll()
                         .track_scroll(&scroll)
@@ -1971,7 +2010,7 @@ impl Workspace {
                             // its keyboard click, which does the same.
                             if key == "space"
                                 && this.settings_pane_focused(window)
-                                && this.popup_enter(cx)
+                                && this.popup_enter(window, cx)
                             {
                                 return cx.stop_propagation();
                             }
@@ -2156,10 +2195,8 @@ impl Workspace {
                     }
                     Setting::Accounts => {
                         let words = Words {
-                            icon: entry.icon,
                             label: entry.label,
                             description: entry.description().into(),
-                            more: entry.more().into(),
                         };
                         blocks.row(
                             setting_row(words, div().into_any_element(), true, t)
@@ -2192,23 +2229,20 @@ impl Workspace {
                         let control = self.control(setting, entry.label, window, t, cx);
                         // Whether there is a tray to quit from is only known
                         // while kennel runs.
-                        let (description, more) = match setting {
-                            Setting::KeepRunning => (self.how_to_quit(), entry.more()),
-                            Setting::Footprint => {
-                                (entry.description(), self.footprint_description())
-                            }
-                            Setting::PlainClick => (entry.description(), plain_click_description()),
-                            Setting::FontFamily => (font_family_description(), entry.more()),
-                            Setting::Folder => (self.folder_description(), entry.more()),
-                            _ => (entry.description(), entry.more()),
+                        let description = match setting {
+                            Setting::KeepRunning => self.how_to_quit(),
+                            Setting::Footprint => self.footprint_description(),
+                            Setting::PlainClick => plain_click_description(),
+                            Setting::FontFamily => font_family_description(),
+                            Setting::Folder => self.folder_description(),
+                            Setting::Themes => self.theme_credits(),
+                            _ => entry.description(),
                         };
                         // Read as one: the label names the control beside it.
                         let starts_card = blocks.starts_card();
                         let words = Words {
-                            icon: entry.icon,
                             label: entry.label,
                             description: description.into(),
-                            more: more.into(),
                         };
                         blocks.row(
                             setting_row(words, control, starts_card, t)
@@ -2248,6 +2282,20 @@ impl Workspace {
         }
     }
 
+    // Who made the dark and light themes picked, and their licenses.
+    fn theme_credits(&self) -> String {
+        let credit = |p: &Palette| {
+            format!(
+                "{} by {}, {} license",
+                p.name,
+                short_credit(p.credit),
+                p.license
+            )
+        };
+        let (dark, light) = (picked(&self.prefs, true), picked(&self.prefs, false));
+        format!("{}. {}", credit(dark), credit(light))
+    }
+
     // Where kennel keeps its settings, tabs and keys, as a path.
     fn folder_description(&self) -> String {
         let folder = tilde(self.kennel.state_dir(), &self.kennel.home);
@@ -2277,54 +2325,21 @@ impl Workspace {
 
     fn section_heading(&self, section: Section, first: bool, t: &Tokens) -> AnyElement {
         // Each section heads its part of the page as a title in the
-        // primary tone, with a wide gap above it (inside the heading, so one
-        // scrolled to the top still has room) marking where the last ended.
-        // Its mark from the nav leads it, in the accent's soft tile, so the
-        // place each part starts shows from across the page.
+        // primary tone, in line with the words on its card, with a wide gap
+        // above it (inside the heading, so one scrolled to the top still has
+        // room) marking where the last ended.
         let heading = div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(S10))
-            .px(px(S4))
-            .when(first, |el| el.pt(px(S16)))
-            .when(!first, |el| el.mt(px(S16)).pt(px(S32)))
+            .px(px(INSET_X))
+            .pt(px(if first { S16 } else { S16 + SECTION_GAP }))
             .pb(px(S12))
             .typ(Type::Title)
             .text_color(t.text_primary)
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .size(px(H_CTRL_MD))
-                    .rounded(px(R_MD))
-                    .bg(t.accent_soft)
-                    .child(icon(section.icon(), ICON_LG, t.accent_text)),
-            )
             .child(section.label());
-        if section != Section::Agents {
-            return heading.into_any_element();
-        }
-        let file = tilde(
-            &self.kennel.state_dir().join("agents.json"),
-            &self.kennel.home,
-        );
-        heading
-            .child(
-                div()
-                    .id("agents-file")
-                    .flex()
-                    .items_center()
-                    .child(icon("icons/info.svg", ICON, t.text_muted))
-                    .tooltip(tooltip(
-                        format!("Saved in {file}. Edits there show up here"),
-                        None,
-                    ))
-                    .tooltip_show_delay(tooltip_delay()),
-            )
-            .into_any_element()
+        heading.into_any_element()
     }
 
     // The control on the right of a setting's row; `label` is the row's,
@@ -2707,7 +2722,10 @@ impl Workspace {
                 )
                 .into_any_element()
             }
-            Setting::GettingStarted => self.getting_started_control(t, cx),
+            Setting::GettingStarted => {
+                let on = self.prefs.onboarding.list == ListState::Showing;
+                knob(self, "getting-started", on)
+            }
             Setting::Tips => {
                 let on = self.prefs.onboarding.tips;
                 knob(self, "tips", on)
@@ -2787,7 +2805,8 @@ impl Workspace {
             | Setting::Agents
             | Setting::Accounts
             | Setting::Keys
-            | Setting::Sets => div().into_any_element(),
+            | Setting::Sets
+            | Setting::Themes => div().into_any_element(),
         }
     }
 
@@ -3036,8 +3055,9 @@ impl Workspace {
         let Some(Overlay::Settings(page)) = &mut self.overlay else {
             return div().into_any_element();
         };
-        let lit = page.popup;
-        page.popup_drawn = true;
+        let mine = page.popup_list == PopupList::Font;
+        let lit = page.popup.filter(|_| mine);
+        page.popup_drawn |= mine;
         let scroll = page.popup_scroll.clone();
         let button = popup_button(
             "font-family",
@@ -3053,8 +3073,8 @@ impl Workspace {
         )
         // Space or enter on the button, which press on letting go: they
         // open the list, and with it open use the lit line, as on a menu.
-        .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-            if e.is_keyboard() && !this.popup_enter(cx) {
+        .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+            if e.is_keyboard() && !this.popup_enter(window, cx) {
                 this.open_popup(now, cx);
             }
         }));
@@ -3075,7 +3095,7 @@ impl Workspace {
                         cx.notify();
                     }
                 }))
-                .on_click(cx.listener(move |this, _, _, cx| this.popup_pick(i, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.popup_pick(i, window, cx)))
             });
             // Under the button, its right edge on the button's, and moved
             // up to stay in the window near its foot.
@@ -3100,6 +3120,12 @@ impl Workspace {
             .into_any_element()
     }
 
+    // The add button's list under Agents, for the demo steps.
+    #[cfg(debug_assertions)]
+    pub(super) fn open_agent_list(&mut self, cx: &mut Context<Workspace>) {
+        self.open_list(PopupList::Agents, 0, cx);
+    }
+
     // Where the font in use is in its list, for the demo steps.
     #[cfg(debug_assertions)]
     pub(super) fn font_in_use(&self) -> usize {
@@ -3115,19 +3141,34 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        self.press_list(PopupList::Font, at, window, cx);
+    }
+
+    fn press_list(
+        &mut self,
+        list: PopupList,
+        at: usize,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         if let Some(Overlay::Settings(page)) = &mut self.overlay {
             page.cursor = None;
             page.keys.leave();
             let pane = page.gallery.clone();
             window.focus(&pane, cx);
         }
-        self.open_popup(at, cx);
+        self.open_list(list, at, cx);
     }
 
     // The font's list, open with line `at` lit.
     pub(super) fn open_popup(&mut self, at: usize, cx: &mut Context<Workspace>) {
+        self.open_list(PopupList::Font, at, cx);
+    }
+
+    fn open_list(&mut self, list: PopupList, at: usize, cx: &mut Context<Workspace>) {
         if let Some(Overlay::Settings(page)) = &mut self.overlay {
             page.popup = Some(at);
+            page.popup_list = list;
             page.popup_scroll.scroll_to_item(at);
             cx.notify();
         }
@@ -3147,7 +3188,13 @@ impl Workspace {
 
     // Up or down in the open list, and whether it was open to take them.
     pub(super) fn popup_step(&mut self, by: isize, cx: &mut Context<Workspace>) -> bool {
-        let last = self.font_choices().0.len().saturating_sub(1);
+        let lines = match &self.overlay {
+            Some(Overlay::Settings(page)) if page.popup_list == PopupList::Agents => {
+                self.agent_choices().len()
+            }
+            _ => self.font_choices().0.len(),
+        };
+        let last = lines.saturating_sub(1);
         let Some(Overlay::Settings(page)) = &mut self.overlay else {
             return false;
         };
@@ -3161,9 +3208,27 @@ impl Workspace {
         true
     }
 
-    // The lit line's font, in use and saved, and the list closed.
-    pub(super) fn popup_pick(&mut self, at: usize, cx: &mut Context<Workspace>) {
+    // The lit line's font, in use and saved, or its agent added, and the
+    // list closed.
+    pub(super) fn popup_pick(
+        &mut self,
+        at: usize,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let list = match &self.overlay {
+            Some(Overlay::Settings(page)) => page.popup_list,
+            _ => PopupList::Font,
+        };
         self.close_popup(cx);
+        if list == PopupList::Agents {
+            match self.agent_choices().get(at).cloned() {
+                Some(Some(preset)) => self.add_agent(preset, cx),
+                Some(None) => self.open_agent_form(window, cx),
+                None => {}
+            }
+            return;
+        }
         let Some(family) = self.font_choices().0.get(at).cloned() else {
             return;
         };
@@ -3182,14 +3247,14 @@ impl Workspace {
     }
 
     // Enter while the list is open, and whether it was.
-    fn popup_enter(&mut self, cx: &mut Context<Workspace>) -> bool {
+    fn popup_enter(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> bool {
         let lit = match &self.overlay {
             Some(Overlay::Settings(page)) => page.popup,
             _ => None,
         };
         match lit {
             Some(at) => {
-                self.popup_pick(at, cx);
+                self.popup_pick(at, window, cx);
                 true
             }
             None => false,
@@ -3299,8 +3364,9 @@ impl Workspace {
         actions: AnyElement,
         t: &Tokens,
     ) -> Div {
-        // The card under the pointer, else the one picked: its name, who
-        // made it and its license, and for the side not in use, when that is.
+        // The card under the pointer, else the one picked: its name, and
+        // for the side not in use, when that is. Who made it is the card's
+        // tooltip, and About's.
         let hovered = match &self.overlay {
             Some(Overlay::Settings(page)) => page.hovered.and_then(palettes::by_id),
             _ => None,
@@ -3308,12 +3374,7 @@ impl Workspace {
         let shown = hovered
             .filter(|p| p.dark == dark)
             .unwrap_or_else(|| picked(&self.prefs, dark));
-        let mut description = format!(
-            "{} · by {} · {} license",
-            shown.name,
-            short_credit(shown.credit),
-            shown.license
-        );
+        let mut description = shown.name.to_string();
         if dark != dark_now {
             if self.prefs.theme == ThemeChoice::System {
                 description += &format!(" · used when your desktop is {}", side(dark));
@@ -3417,7 +3478,7 @@ impl Workspace {
 
     // Your agents, each with a remove button, then the presets not added
     // yet and a way to add your own. Changes save to agents.json at once.
-    fn agent_rows(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
+    fn agent_rows(&mut self, t: &Tokens, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
         let agents = &self.kennel.agents;
         let mut rows: Vec<AnyElement> = agents
             .iter()
@@ -3453,64 +3514,127 @@ impl Workspace {
                     .into_any_element()
             })
             .collect();
-        let presets: Vec<Stateful<Div>> = agents::presets()
-            .into_iter()
-            .filter(|p| self.kennel.agent(&p.name).is_none())
-            .enumerate()
-            .map(|(i, preset)| {
-                let mark = marks::program(
-                    &Program::Agent(preset.name.clone()),
-                    std::slice::from_ref(&preset),
-                    t.text_secondary,
-                    t,
-                );
-                chip(("preset", i), preset.name.clone(), Some(mark), t)
-                    .on_click(cx.listener(move |this, _, _, cx| this.add_agent(preset.clone(), cx)))
-            })
-            .collect();
-        let own = chip(
-            "agent-own",
-            "Your own…".into(),
-            Some(div().child(icon(IconName::Plus.path(), ICON_SM, t.text_secondary))),
-            t,
-        )
-        .on_click(cx.listener(|this, _, window, cx| this.open_agent_form(window, cx)));
+        // One button adds the rest: the presets not added yet and your own
+        // command, in a list like the font's, so the card is your agents
+        // and no wall of choices.
         let none = agents.is_empty();
-        // Read like a setting's row, its choices under its words.
         let label = if none { "Add an agent" } else { "Add another" };
+        let choices = self.agent_choices();
+        let add = self.agent_add_control(&choices, t, cx);
         rows.push(
-            div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .gap(px(S10))
-                .py(px(S10))
-                .when(!none, |el| el.border_t_1().border_color(t.divider))
+            item_row("agent-add-row", label, none, t)
+                .child(mark_tile(icon("icons/plus.svg", ICON, t.text_secondary), t))
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(S12))
-                        .child(mark_tile(icon("icons/plus.svg", ICON, t.text_secondary), t))
-                        .child(setting_words(
-                            label,
-                            "Any coding CLI runs in a tab: a preset, or your own command".into(),
-                            t,
-                        )),
+                    setting_words(
+                        label,
+                        "A preset, or any CLI as your own command. Saved in agents.json, \
+                         beside your settings"
+                            .into(),
+                        t,
+                    )
+                    .flex_1()
+                    .pr(px(S12)),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(S8))
-                        .pl(px(UNDER_LABEL))
-                        .children(presets)
-                        .child(own),
-                )
+                .child(add)
                 .into_any_element(),
         );
         rows
+    }
+
+    // What the add button's list offers: each preset not added yet, then
+    // your own command (None).
+    pub(super) fn agent_choices(&self) -> Vec<Option<Agent>> {
+        agents::presets()
+            .into_iter()
+            .filter(|p| self.kennel.agent(&p.name).is_none())
+            .map(Some)
+            .chain(std::iter::once(None))
+            .collect()
+    }
+
+    // "Add…" and, while it is open, its list under it.
+    fn agent_add_control(
+        &mut self,
+        choices: &[Option<Agent>],
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let Some(Overlay::Settings(page)) = &mut self.overlay else {
+            return div().into_any_element();
+        };
+        let mine = page.popup_list == PopupList::Agents;
+        let lit = page.popup.filter(|_| mine);
+        page.popup_drawn |= mine;
+        let scroll = page.popup_scroll.clone();
+        let button = button_sized("agent-add", "Add agent…", Kind::Secondary, Size::Md, t)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.press_list(PopupList::Agents, 0, window, cx)
+                }),
+            )
+            .on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
+                if e.is_keyboard() && !this.popup_enter(window, cx) {
+                    this.open_list(PopupList::Agents, 0, cx);
+                }
+            }));
+        let list = lit.map(|lit| {
+            let lines = choices.iter().enumerate().map(|(i, choice)| {
+                // Each preset leads with its mark, as its row will once
+                // added, and your own command with the plus.
+                let ink = popup_ink(i == lit, t);
+                let (name, lead) = match choice {
+                    Some(preset) => (
+                        preset.name.clone(),
+                        marks::program(
+                            &Program::Agent(preset.name.clone()),
+                            std::slice::from_ref(preset),
+                            ink,
+                            t,
+                        ),
+                    ),
+                    None => (
+                        "Your own command…".to_string(),
+                        div()
+                            .flex()
+                            .flex_none()
+                            .justify_center()
+                            .w(px(ICON))
+                            .child(icon(IconName::Plus.path(), ICON_SM, ink)),
+                    ),
+                };
+                popup_line_led(("agent-add-line", i), name, false, i == lit, lead, t)
+                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                        if let Some(Overlay::Settings(page)) = &mut this.overlay
+                            && page.popup.is_some_and(|at| at != i)
+                        {
+                            page.popup = Some(i);
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.popup_pick(i, window, cx)),
+                    )
+            });
+            div().absolute().top(px(H_CTRL_MD + S4)).right_0().child(
+                deferred(
+                    anchored()
+                        .anchor(Anchor::TopRight)
+                        .snap_to_window_with_margin(px(S8))
+                        .child(
+                            popup_list("agent-add-list", "Agents", W_POPUP, &scroll, t)
+                                .children(lines),
+                        ),
+                )
+                .with_priority(1),
+            )
+        });
+        div()
+            .relative()
+            .flex_none()
+            .child(button)
+            .children(list)
+            .into_any_element()
     }
 
     // Picks up hand edits to agents.json wherever agents are picked from.
@@ -3568,7 +3692,7 @@ fn side(dark: bool) -> &'static str {
 // while it is off, as this system writes it.
 fn plain_click_description() -> String {
     format!(
-        "Also in an agent's tab while it uses the mouse. Off, only {} does",
+        "Links, files at a line and images, in an agent's tab too. Off, only {} does",
         crate::terminal::link_click(platform::SYSTEM)
     )
 }
@@ -3737,37 +3861,16 @@ fn mode_control(
     .into_any_element()
 }
 
-// What a setting's row says: its mark, its label, one short line under it
-// and, when there is more to say, the rest for an info mark's tooltip.
+// What a setting's row says: its label and one short line under it.
 struct Words {
-    icon: &'static str,
     label: &'static str,
     description: SharedString,
-    more: SharedString,
 }
 
-// A setting's mark in its tile, the label and its line beside it, the
-// control on the right, a hairline above every row but a card's first.
-// The marks give a long page something to scan by before the words.
+// A setting's label and its line, the control on the right, a hairline
+// above every row but a card's first.
 fn setting_row(words: Words, control: AnyElement, first: bool, t: &Tokens) -> Div {
-    let Words {
-        icon: path,
-        label,
-        description,
-        more,
-    } = words;
-    // The info mark sits on the label's line, so the row stays two lines
-    // however much there is to say.
-    let info = (!more.is_empty()).then(|| {
-        div()
-            .id(SharedString::from(format!("{label}-more")))
-            .flex()
-            .flex_none()
-            .items_center()
-            .child(icon("icons/info.svg", ICON_SM, t.text_muted))
-            .tooltip(tooltip(more, None))
-            .tooltip_show_delay(tooltip_delay())
-    });
+    let Words { label, description } = words;
     let words = div()
         .flex()
         .flex_col()
@@ -3775,16 +3878,9 @@ fn setting_row(words: Words, control: AnyElement, first: bool, t: &Tokens) -> Di
         .gap(px(S2))
         .child(
             div()
-                .flex()
-                .items_center()
-                .gap(px(S6))
-                .child(
-                    div()
-                        .typ(Type::Body)
-                        .text_color(t.text_primary)
-                        .child(label),
-                )
-                .children(info),
+                .typ(Type::Body)
+                .text_color(t.text_primary)
+                .child(label),
         )
         .when(!description.is_empty(), |el| {
             el.child(prose_quiet_keys(&description, Type::Prose, t.text_muted, t))
@@ -3797,15 +3893,8 @@ fn setting_row(words: Words, control: AnyElement, first: bool, t: &Tokens) -> Di
         .min_h(px(H_SETTING_ROW))
         .py(px(S12))
         .when(!first, |el| el.border_t_1().border_color(t.divider))
-        .child(setting_mark(path, t))
         .child(div().flex_1().min_w_0().pr(px(S12)).child(words))
         .child(control)
-}
-
-// A setting's mark: its icon in a small tile of the quiet fill, so a page
-// of rows lines up on one edge and each reads at a glance.
-fn setting_mark(path: &'static str, t: &Tokens) -> Div {
-    mark_tile(icon(path, ICON, t.text_secondary), t)
 }
 
 // Any mark in a setting's tile: an agent's, an account's.
@@ -3821,9 +3910,9 @@ pub(super) fn mark_tile(mark: impl IntoElement, t: &Tokens) -> Div {
         .child(mark)
 }
 
-// How far a card's rows of things (its sets, its saved prompts) start in,
-// under the label of the setting they belong to rather than its mark.
-pub(super) const UNDER_LABEL: f32 = H_CTRL_SM + S12;
+// How far a card's rows of things (its sets, its saved prompts) start in
+// from the label of the setting they belong to, so they read as its own.
+pub(super) const UNDER_LABEL: f32 = S16;
 
 // Who made a theme, as the gallery's heading names them: the people or
 // group first in its credit, without the links and notes on where its
@@ -3978,8 +4067,11 @@ fn theme_card(
     // Raised off the page like the settings' cards, with the same edge,
     // and a shade lighter under the pointer.
     let hover = t.raised.blend(t.hover);
+    let credit = format!("By {}, {} license", short_credit(p.credit), p.license);
     div()
         .id(SharedString::from(p.id))
+        .tooltip(tooltip(credit, None))
+        .tooltip_show_delay(tooltip_delay())
         .relative()
         .flex()
         .flex_col()
@@ -4122,10 +4214,10 @@ mod tests {
         assert_eq!(Section::ALL.last(), Some(&Section::About));
     }
 
-    // The mini window's switch is under Background, found by what people
+    // The mini window's switch is under Notifications, found by what people
     // call such a window, and names its key.
     #[test]
-    fn the_mini_window_switch_is_found_under_background() {
+    fn the_mini_window_switch_is_found_under_notifications() {
         assert!(SWITCHES.contains(&"mini"));
         for word in ["mini", "always on top", "float"] {
             let found: Vec<_> = ENTRIES.iter().filter(|e| e.matches(word)).collect();
@@ -4135,7 +4227,7 @@ mod tests {
             );
         }
         let entry = ENTRIES.iter().find(|e| e.setting == Setting::Mini).unwrap();
-        assert_eq!(entry.section, Section::Background);
+        assert_eq!(entry.section, Section::Notifications);
         let key = crate::keys::first("mini-window").expect("the key has a default");
         assert!(entry.description().contains(&key));
         // On Linux it is an ordinary window until the desktop is told to
@@ -4214,12 +4306,57 @@ mod tests {
                 Setting::Cursor,
                 Setting::CursorBlink,
                 Setting::Scrollback,
+                Setting::OptionAsMeta,
+                Setting::PlainClick,
+                Setting::Editor,
+                Setting::ProgramCopy,
             ]
         );
         assert!(section.iter().all(|e| e.matches("terminal")));
         assert_eq!(lines_label(1_000), "1,000");
         assert_eq!(lines_label(20_000), "20,000");
         assert_eq!(lines_label(500), "500");
+    }
+
+    // What Background held is under Notifications and Usage, each row
+    // found by its own label, as is every row moved into Terminal.
+    #[test]
+    fn moved_rows_are_found_where_they_went() {
+        let under = |section: Section| -> Vec<Setting> {
+            ENTRIES
+                .iter()
+                .filter(|e| e.section == section)
+                .map(|e| e.setting)
+                .collect()
+        };
+        assert_eq!(
+            under(Section::Notifications),
+            [
+                Setting::Notify,
+                Setting::Sound,
+                Setting::Badge,
+                Setting::Tray,
+                Setting::Mini,
+                Setting::RemindAfter
+            ]
+        );
+        assert_eq!(
+            under(Section::Usage),
+            [
+                Setting::ClaudeUsage,
+                Setting::AutoContinue,
+                Setting::AwayBrake,
+                Setting::AwayAfter,
+                Setting::Reserve,
+                Setting::LoopStop
+            ]
+        );
+        for section in [Section::Terminal, Section::Notifications, Section::Usage] {
+            for entry in ENTRIES.iter().filter(|e| e.section == section) {
+                let label = entry.label.to_lowercase();
+                assert!(entry.matches(&label), "{label}");
+            }
+        }
     }
 
     // The scrollback's note says what 10,000 lines of a 200 column tab
@@ -4233,7 +4370,7 @@ mod tests {
             .find(|e| e.setting == Setting::Scrollback)
             .unwrap();
         assert!(
-            entry.more.contains(&format!("about {megabytes} MB")),
+            entry.description.contains(&format!("about {megabytes} MB")),
             "{megabytes}"
         );
     }

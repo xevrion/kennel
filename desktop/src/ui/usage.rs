@@ -526,7 +526,7 @@ impl Workspace {
                 }
                 None => {
                     let why = if !self.prefs.claude_usage {
-                        "Turn on “Show Claude usage” in Settings › Background"
+                        "Turn on “Show Claude usage” in Settings › Usage"
                     } else if self.usage.answered_without_limits(dir) {
                         "No plan limits for this account"
                     } else {

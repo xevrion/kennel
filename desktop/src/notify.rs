@@ -164,6 +164,16 @@ pub const STILL_RUNNING: &str = "kennel is still running";
 pub const TRAY: &str = tray_words(SYSTEM).0;
 pub const NO_TRAY: &str = tray_words(SYSTEM).1;
 
+// The settings row that turns it on, named the same way.
+pub const TRAY_SETTING: &str = tray_setting(SYSTEM);
+
+const fn tray_setting(system: System) -> &'static str {
+    match system {
+        System::Mac => "Show kennel in the menu bar",
+        System::Linux | System::Windows => "Show kennel in the tray",
+    }
+}
+
 const fn tray_words(system: System) -> (&'static str, &'static str) {
     match system {
         System::Mac => ("menu bar", "No menu bar icon"),
@@ -536,5 +546,9 @@ mod tests {
         assert_eq!(tray_words(System::Linux), ("tray", "No tray here"));
         assert_eq!(tray_words(System::Windows), ("tray", "No tray here"));
         assert_eq!(tray_words(System::Mac), ("menu bar", "No menu bar icon"));
+        // The settings row says it the same way, so on a Mac it says menu bar.
+        for system in [System::Linux, System::Windows, System::Mac] {
+            assert!(tray_setting(system).ends_with(tray_words(system).0));
+        }
     }
 }

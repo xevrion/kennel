@@ -378,7 +378,8 @@ tests:
   (`still_running` in `desktop/src/notify.rs`, `how_to_quit` in
   `ui/workspace.rs`) names it with `notify::TRAY` and `notify::NO_TRAY`,
   never a hand-written "tray"; the quit key there comes from
-  `keys::last("quit")`. The settings row's label still says "tray".
+  `keys::last("quit")`, and the settings row's label is
+  `notify::TRAY_SETTING`.
 - tray-icon lets a process set its menu and click handlers only once, so
   `tray/tray_icon.rs` installs them once and routes them to the `Tray`
   that is up. On macOS picking from the menu bar menu, or the "Quit

@@ -240,8 +240,8 @@ impl Workspace {
             How::Tab { words } => self.edit_in_tab(id, &plan.name, words, window, cx),
             How::Default => self.notice(
                 Note::Error,
-                "No editor found. Pick one in Settings › Tabs › “Editor”".into(),
-                Some(Act::Settings(Section::Tabs)),
+                "No editor found. Pick one in Settings › Terminal › “Editor”".into(),
+                Some(Act::Settings(Section::Terminal)),
                 cx,
             ),
         }

@@ -69,7 +69,7 @@ impl Keys {
                 _ => Vec::new(),
             },
             Keys::Numbers => keys::tab_numbers(),
-            Keys::Fixed(keys) => keys.iter().map(|key| key.to_string()).collect(),
+            Keys::Fixed(keys) => keys.iter().map(|key| fixed(key, keys::system())).collect(),
             Keys::Cancel => cancel_keys(keys::system()),
         }
     }
@@ -82,6 +82,29 @@ impl Keys {
             Keys::Numbers | Keys::Fixed(_) | Keys::Cancel => None,
         }
     }
+}
+
+// A key nobody changes, written as the system writes its keys, as every
+// other line's are: shift+enter is ⇧↩ on a Mac. What isn't a key (agent:codex,
+// 1-9) stays as it is, and a modifier held alone is its glyph there.
+fn fixed(text: &str, system: crate::platform::System) -> String {
+    use crate::platform::System;
+    // The key a Mac calls delete is backspace.
+    let text = match (system, text) {
+        (System::Mac, "delete") => "backspace",
+        _ => text,
+    };
+    if let Ok(key) = keys::Key::parse(text, system) {
+        return key.label(system);
+    }
+    let glyph = match (system, text) {
+        (System::Mac, "ctrl") => "⌃",
+        (System::Mac, "alt") => "⌥",
+        (System::Mac, "shift") => "⇧",
+        (System::Mac, "cmd") => "⌘",
+        _ => text,
+    };
+    glyph.to_string()
 }
 
 // esc, then the system's own, labeled as the system labels keys.
@@ -138,6 +161,11 @@ impl Line {
         }
     }
 
+    // A line about the dialog the line above it opens: "There, …".
+    fn goes_on(&self) -> bool {
+        self.action.starts_with("There, ")
+    }
+
     fn shows(&self) -> bool {
         !self.keyed_only || !self.keys.shown().is_empty()
     }
@@ -157,7 +185,10 @@ impl Line {
 const RUNS: bool = true;
 const TEXT: bool = false;
 
-const TABS: [Line; 47] = [
+// The daily keys first: new, switch, sleep and wake, then sessions, the
+// inbox and what a tab can do. Worktrees, races and undo have a group of
+// their own further on.
+const TABS: [Line; 41] = [
     Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
     // The dialog's field and run choice no longer spell these out over
     // themselves, so they are here.
@@ -172,51 +203,49 @@ const TABS: [Line; 47] = [
         TEXT,
     ),
     Line::new(
-        "New tab in a Git worktree",
-        Keys::Then("new-tab", "toggle-worktree"),
-        TEXT,
-    ),
-    Line::new(
-        "Race one task across agents, each in its own worktree",
-        Keys::Then("new-tab", "toggle-race"),
-        TEXT,
-    ),
-    // No key on Windows unless keys.json gives it one.
-    Line::keyed("Compare a race's lanes", Keys::Main(&["compare-race"])),
-    Line::new(
-        "In a race: a lane's files, keep its work",
-        Keys::Fixed(&["enter", "k"]),
-        TEXT,
-    ),
-    Line::new(
-        "New tab that starts on a task",
-        Keys::Then("new-tab", "focus-task"),
-        TEXT,
-    ),
-    Line::new(
-        "New tab running another agent",
-        Keys::Then("new-tab", "more-agents"),
-        TEXT,
-    ),
-    Line::on_tab(
-        "Send a message when the agent is free",
-        Keys::Main(&["queue-message"]),
+        "Go to a tab or folder by name",
+        Keys::Main(&["quick-switch"]),
         RUNS,
     ),
-    // The composer's foot no longer spells these out, so they are here.
     Line::new(
-        "There, send or queue it, and a new line",
-        Keys::Fixed(&["enter", "shift+enter"]),
-        TEXT,
-    ),
-    Line::on_tab(
-        "Continue the session in another agent or account",
-        Keys::Main(&["hand-off"]),
+        "Go to the tab that needs you",
+        Keys::Main(&["needs-you"]),
         RUNS,
     ),
     Line::on_tab(
-        "Switch this tab's account: continue on another, or a new tab there",
-        Keys::Main(&["switch-account"]),
+        "Next and previous tab",
+        Keys::Main(&["next-tab", "prev-tab"]),
+        RUNS,
+    ),
+    Line::on_tab(
+        "Peek at the tab you were on before, until you let go",
+        Keys::Main(&["peek-tab"]),
+        RUNS,
+    ),
+    Line::new("Jump to a tab", Keys::Numbers, TEXT),
+    Line::new(
+        "Hold to see each tab's number",
+        Keys::Fixed(&["ctrl"]),
+        TEXT,
+    ),
+    Line::new("Sleep the tab", Keys::Main(&["sleep-tab"]), TEXT),
+    Line::new("Wake a sleeping tab", Keys::Main(&["wake-tab"]), TEXT),
+    Line::new(
+        "Sleep every idle tab but this one",
+        Keys::Main(&["sleep-idle"]),
+        RUNS,
+    ),
+    Line::on_tab("Close the tab", Keys::Main(&["close-tab"]), RUNS),
+    Line::new(
+        "Reopen the tab you closed",
+        Keys::Main(&["reopen-tab"]),
+        RUNS,
+    ),
+    Line::on_tab("Rename the tab", Keys::Main(&["rename-tab"]), RUNS),
+    Line::on_tab("Note on the tab", Keys::Main(&["note-tab"]), RUNS),
+    Line::on_tab(
+        "Move the tab down and up",
+        Keys::Main(&["move-tab-down", "move-tab-up"]),
         RUNS,
     ),
     Line::new("Open a session", Keys::Main(&["open-session"]), RUNS),
@@ -271,31 +300,6 @@ const TABS: [Line; 47] = [
         TEXT,
     ),
     Line::new(
-        "Who wrote a line, and ask that agent why",
-        Keys::Main(&["who-wrote"]),
-        RUNS,
-    ),
-    Line::on_tab(
-        "Copy the agent's last answer, as it wrote it",
-        Keys::Main(&["copy-answer"]),
-        RUNS,
-    ),
-    Line::on_tab(
-        "Open the tab's folder in your editor",
-        Keys::Main(&["open-in-editor"]),
-        RUNS,
-    ),
-    Line::new(
-        "Go to a tab or folder by name",
-        Keys::Main(&["quick-switch"]),
-        RUNS,
-    ),
-    Line::new(
-        "Go to the tab that needs you",
-        Keys::Main(&["needs-you"]),
-        RUNS,
-    ),
-    Line::new(
         "Inbox: what finished, asked or exited",
         Keys::Main(&["inbox"]),
         RUNS,
@@ -321,44 +325,74 @@ const TABS: [Line; 47] = [
         RUNS,
     ),
     Line::on_tab(
+        "Send a message when the agent is free",
+        Keys::Main(&["queue-message"]),
+        RUNS,
+    ),
+    // The composer's foot no longer spells these out, so they are here.
+    Line::new(
+        "There, send or queue it, and a new line",
+        Keys::Fixed(&["enter", "shift+enter"]),
+        TEXT,
+    ),
+    Line::on_tab(
         "Type a saved prompt into the tab; a digit picks one",
         Keys::Main(&["saved-prompts"]),
         RUNS,
     ),
     Line::on_tab(
-        "Next and previous tab",
-        Keys::Main(&["next-tab", "prev-tab"]),
+        "Copy the agent's last answer, as it wrote it",
+        Keys::Main(&["copy-answer"]),
         RUNS,
     ),
     Line::on_tab(
-        "Peek at the tab you were on before, until you let go",
-        Keys::Main(&["peek-tab"]),
+        "Open the tab's folder in your editor",
+        Keys::Main(&["open-in-editor"]),
         RUNS,
     ),
-    Line::on_tab(
-        "Move the tab down and up",
-        Keys::Main(&["move-tab-down", "move-tab-up"]),
-        RUNS,
-    ),
-    Line::new("Jump to a tab", Keys::Numbers, TEXT),
     Line::new(
-        "Hold to see each tab's number",
-        Keys::Fixed(&["ctrl"]),
+        "New tab that starts on a task",
+        Keys::Then("new-tab", "focus-task"),
         TEXT,
     ),
-    Line::on_tab("Rename the tab", Keys::Main(&["rename-tab"]), RUNS),
-    Line::on_tab("Note on the tab", Keys::Main(&["note-tab"]), RUNS),
-    Line::new("Sleep the tab", Keys::Main(&["sleep-tab"]), TEXT),
     Line::new(
-        "Sleep every idle tab but this one",
-        Keys::Main(&["sleep-idle"]),
+        "New tab running another agent",
+        Keys::Then("new-tab", "more-agents"),
+        TEXT,
+    ),
+    Line::on_tab(
+        "Continue the session in another agent or account",
+        Keys::Main(&["hand-off"]),
         RUNS,
     ),
-    Line::new("Wake a sleeping tab", Keys::Main(&["wake-tab"]), TEXT),
-    Line::on_tab("Close the tab", Keys::Main(&["close-tab"]), RUNS),
+    Line::on_tab(
+        "Switch this tab's account: continue on another, or a new tab there",
+        Keys::Main(&["switch-account"]),
+        RUNS,
+    ),
+];
+
+const LATER: [Line; 6] = [
     Line::new(
-        "Reopen the tab you closed",
-        Keys::Main(&["reopen-tab"]),
+        "New tab in a Git worktree",
+        Keys::Then("new-tab", "toggle-worktree"),
+        TEXT,
+    ),
+    Line::new(
+        "Race one task across agents, each in its own worktree",
+        Keys::Then("new-tab", "toggle-race"),
+        TEXT,
+    ),
+    // No key on Windows unless keys.json gives it one.
+    Line::keyed("Compare a race's lanes", Keys::Main(&["compare-race"])),
+    Line::new(
+        "In a race: a lane's files, keep its work",
+        Keys::Fixed(&["enter", "k"]),
+        TEXT,
+    ),
+    Line::new(
+        "Who wrote a line, and ask that agent why",
+        Keys::Main(&["who-wrote"]),
         RUNS,
     ),
     Line::on_tab(
@@ -530,11 +564,12 @@ const NOT_ON_THE_SHEET: [&str; 5] = ["copy", "paste", "retry-tab", "close-window
 
 // The groups in the order they are drawn: the first fills column one, the
 // rest stack in column two, and a filter lists what is left in one.
-const GROUPS: [(&str, &[Line]); 5] = [
+const GROUPS: [(&str, &[Line]); 6] = [
     ("Tabs", &TABS),
     ("Folders", &FOLDERS),
     ("Panes and workspaces", &PANES),
     ("View", &VIEW),
+    ("Worktrees, races and undo", &LATER),
     ("App", &APP),
 ];
 
@@ -912,7 +947,10 @@ impl Workspace {
             .typ(Type::Body)
             .text_color(t.text_primary);
         // Laid out from the top, so a line whose words wrap keeps its keys
-        // beside its first line; one line sits centered in ROW.
+        // beside its first line; one line sits centered in ROW. A "There, …"
+        // line goes on from the one above it, so it sits in under it, quieter.
+        let under = line.goes_on();
+        let words = words.when(under, |el| el.text_color(t.text_secondary));
         let el = div()
             .relative()
             .flex()
@@ -922,6 +960,7 @@ impl Workspace {
             .min_h(px(ROW))
             .py(px((ROW - line_height) / 2.))
             .px(px(INSET_X))
+            .when(under, |el| el.pl(px(INSET_X + S16)))
             .rounded(px(R_SM));
         if !line.tryable(has_tab) {
             return el
@@ -1135,6 +1174,59 @@ mod tests {
         }
     }
 
+    // A key nobody changes reads as the Mac writes keys there, as every
+    // other line's do, and stays as it is elsewhere.
+    #[test]
+    fn no_fixed_key_is_written_raw_on_a_mac() {
+        use super::fixed;
+        for (_, lines) in GROUPS {
+            for line in lines.iter() {
+                let Keys::Fixed(texts) = line.keys else {
+                    continue;
+                };
+                for text in texts {
+                    let mac = fixed(text, System::Mac);
+                    assert!(
+                        !mac.contains('+') && !mac.contains("shift") && !mac.contains("ctrl"),
+                        "{}: {text} reads {mac}",
+                        line.action
+                    );
+                    assert_eq!(fixed(text, System::Linux), *text, "{}", line.action);
+                }
+            }
+        }
+        assert_eq!(fixed("shift+enter", System::Mac), "⇧↩");
+        assert_eq!(fixed("shift+up", System::Mac), "⇧ up");
+        assert_eq!(fixed("delete", System::Mac), "⌫");
+        assert_eq!(fixed("ctrl", System::Mac), "⌃");
+        assert_eq!(fixed("agent:codex", System::Mac), "agent:codex");
+        assert_eq!(fixed("1-9", System::Mac), "1-9");
+    }
+
+    // The daily keys come first, and worktrees, races and undo wait in a
+    // group of their own.
+    #[test]
+    fn the_sheet_leads_with_the_daily_keys() {
+        let tabs: Vec<&str> = GROUPS[0].1.iter().map(|line| line.action).collect();
+        assert_eq!(
+            &tabs[..4],
+            [
+                "New tab",
+                "There, recent folders and sets, or the rest of a path",
+                "There, what the tab runs",
+                "Go to a tab or folder by name"
+            ]
+        );
+        for later in ["race", "worktree", "Compare", "Who wrote", "Undo"] {
+            assert!(!tabs.iter().any(|a| a.contains(later)), "{later}");
+        }
+        assert!(
+            GROUPS
+                .iter()
+                .any(|(name, _)| *name == "Worktrees, races and undo")
+        );
+    }
+
     #[test]
     fn the_sheet_gives_the_macs_cmd_period_beside_esc() {
         assert_eq!(super::cancel_keys(System::Mac), ["⎋", "⌘."]);
@@ -1166,8 +1258,8 @@ mod tests {
             found("sleep"),
             [
                 "Sleep the tab",
-                "Sleep every idle tab but this one",
                 "Wake a sleeping tab",
+                "Sleep every idle tab but this one",
                 "Hide or show sleeping tabs",
             ]
         );
@@ -1181,8 +1273,8 @@ mod tests {
             found("folder"),
             [
                 "There, recent folders and sets, or the rest of a path",
-                "Open the tab's folder in your editor",
                 "Go to a tab or folder by name",
+                "Open the tab's folder in your editor",
                 "New folder"
             ]
         );
@@ -1210,28 +1302,23 @@ mod tests {
                 &["tab"],
             ),
             ("There, what the tab runs", &["up", "down"]),
-            ("New tab in a Git worktree", &["alt+n then alt+b"]),
+            ("Go to a tab or folder by name", &["ctrl+shift+k"]),
+            ("Go to the tab that needs you", &["alt+u"]),
+            ("Next and previous tab", &["alt+j", "alt+k"]),
             (
-                "Race one task across agents, each in its own worktree",
-                &["alt+n then alt+r"],
+                "Peek at the tab you were on before, until you let go",
+                &["alt+shift+v"],
             ),
-            ("Compare a race's lanes", &["alt+shift+r"]),
-            ("In a race: a lane's files, keep its work", &["enter", "k"]),
-            ("New tab that starts on a task", &["alt+n then alt+t"]),
-            ("New tab running another agent", &["alt+n then alt+m"]),
-            ("Send a message when the agent is free", &["alt+a"]),
-            (
-                "There, send or queue it, and a new line",
-                &["enter", "shift+enter"],
-            ),
-            (
-                "Continue the session in another agent or account",
-                &["alt+shift+n"],
-            ),
-            (
-                "Switch this tab's account: continue on another, or a new tab there",
-                &["alt+shift+l"],
-            ),
+            ("Jump to a tab", &["ctrl+1–9"]),
+            ("Hold to see each tab's number", &["ctrl"]),
+            ("Sleep the tab", &["alt+z"]),
+            ("Wake a sleeping tab", &["enter"]),
+            ("Sleep every idle tab but this one", &["alt+shift+z"]),
+            ("Close the tab", &["alt+w"]),
+            ("Reopen the tab you closed", &["ctrl+shift+t"]),
+            ("Rename the tab", &["alt+e"]),
+            ("Note on the tab", &["alt+shift+e"]),
+            ("Move the tab down and up", &["alt+shift+j", "alt+shift+k"]),
             ("Open a session", &["alt+g"]),
             ("There, search inside the sessions and tabs", &["tab"]),
             (
@@ -1263,14 +1350,6 @@ mod tests {
                 "Selected session: copy its id, its file's path",
                 &["alt+shift+c", "alt+shift+p"],
             ),
-            ("Who wrote a line, and ask that agent why", &["alt+shift+y"]),
-            (
-                "Copy the agent's last answer, as it wrote it",
-                &["alt+shift+a"],
-            ),
-            ("Open the tab's folder in your editor", &["alt+shift+d"]),
-            ("Go to a tab or folder by name", &["ctrl+shift+k"]),
-            ("Go to the tab that needs you", &["alt+u"]),
             ("Inbox: what finished, asked or exited", &["alt+i"]),
             ("In the inbox: snooze the tab, mark all read", &["s", "r"]),
             (
@@ -1282,28 +1361,29 @@ mod tests {
                 &["alt+shift+s"],
             ),
             ("Notify me when the tab prints some text", &["alt+shift+o"]),
+            ("Send a message when the agent is free", &["alt+a"]),
+            (
+                "There, send or queue it, and a new line",
+                &["enter", "shift+enter"],
+            ),
             (
                 "Type a saved prompt into the tab; a digit picks one",
                 &["alt+shift+t"],
             ),
-            ("Next and previous tab", &["alt+j", "alt+k"]),
             (
-                "Peek at the tab you were on before, until you let go",
-                &["alt+shift+v"],
+                "Copy the agent's last answer, as it wrote it",
+                &["alt+shift+a"],
             ),
-            ("Move the tab down and up", &["alt+shift+j", "alt+shift+k"]),
-            ("Jump to a tab", &["ctrl+1–9"]),
-            ("Hold to see each tab's number", &["ctrl"]),
-            ("Rename the tab", &["alt+e"]),
-            ("Note on the tab", &["alt+shift+e"]),
-            ("Sleep the tab", &["alt+z"]),
-            ("Sleep every idle tab but this one", &["alt+shift+z"]),
-            ("Wake a sleeping tab", &["enter"]),
-            ("Close the tab", &["alt+w"]),
-            ("Reopen the tab you closed", &["ctrl+shift+t"]),
+            ("Open the tab's folder in your editor", &["alt+shift+d"]),
+            ("New tab that starts on a task", &["alt+n then alt+t"]),
+            ("New tab running another agent", &["alt+n then alt+m"]),
             (
-                "Undo what an agent did, from the tab's timeline",
-                &["alt+shift+u"],
+                "Continue the session in another agent or account",
+                &["alt+shift+n"],
+            ),
+            (
+                "Switch this tab's account: continue on another, or a new tab there",
+                &["alt+shift+l"],
             ),
             ("New folder", &["ctrl+shift+n"]),
             (
@@ -1368,6 +1448,18 @@ mod tests {
             ("Label paths, links, hashes and ids to open", &["alt+h"]),
             ("With a label's keys, copy instead of open", &["shift"]),
             ("Before a label, ask who wrote that file", &["w"]),
+            ("New tab in a Git worktree", &["alt+n then alt+b"]),
+            (
+                "Race one task across agents, each in its own worktree",
+                &["alt+n then alt+r"],
+            ),
+            ("Compare a race's lanes", &["alt+shift+r"]),
+            ("In a race: a lane's files, keep its work", &["enter", "k"]),
+            ("Who wrote a line, and ask that agent why", &["alt+shift+y"]),
+            (
+                "Undo what an agent did, from the tab's timeline",
+                &["alt+shift+u"],
+            ),
             ("Settings", &["ctrl+,"]),
             ("All keys", &["alt+/"]),
             ("To the buttons, then tab between them", &["ctrl+f6"]),

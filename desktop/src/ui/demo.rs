@@ -1281,6 +1281,15 @@ impl Workspace {
                 let section = super::settings::Section::named(arg);
                 self.open_settings_at(section, window, cx);
             }
+            // settings-scroll=300 scrolls the page down that far, as the
+            // wheel would.
+            "settings-scroll" => {
+                if let (Some(Overlay::Settings(page)), Ok(by)) = (&self.overlay, arg.parse::<f32>())
+                {
+                    let at = page.scroll.offset();
+                    page.scroll.set_offset(point(at.x, at.y - px(by)));
+                }
+            }
             "settings-filter" => {
                 if let Some(Overlay::Settings(page)) = &self.overlay {
                     let filter = page.filter.clone();
@@ -1322,6 +1331,8 @@ impl Workspace {
                     self.key_list_key(key, cx);
                 }
             },
+            // agent-list opens the list under Agents' add button.
+            "agent-list" => self.open_agent_list(cx),
             // font-list opens the terminal font's list in settings, on the
             // font in use, as a press on its button does; font-list=down,
             // up, enter or esc are those keys on it.

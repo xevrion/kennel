@@ -398,7 +398,7 @@ impl Workspace {
 
     pub(super) fn footprint_description(&self) -> String {
         format!(
-            "Read every 5 seconds while the window is on screen. Memory is {}.",
+            "What kennel and your running tabs use now, read every 5 seconds. Memory is {}",
             procs::METHOD
         )
     }

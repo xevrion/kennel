@@ -14,7 +14,7 @@ use super::controls::{
 };
 use super::forms::prose;
 use super::style::px;
-use super::style::{H_ICON_BUTTON, H_LIST_ROW, R_XS, S2, S4, S6, S8, S12, Type, TypeExt};
+use super::style::{H_ICON_BUTTON, R_XS, S2, S4, S6, S8, S12, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::{Overlay, Workspace};
 use crate::keymap_file;
@@ -608,7 +608,9 @@ impl Workspace {
                 .children(labels(&now[i]).iter().map(|label| keycap(label, t)))
                 .into_any_element()
         };
-        let reset: AnyElement = if changed && !recording {
+        // Only a key you changed has the way back, and no room is kept for
+        // it on the others, so their keys reach the row's end.
+        let reset = (changed && !recording).then(|| {
             let own = match labels(&defaults[i]).as_slice() {
                 [] => "no key".to_string(),
                 own => own.join(", "),
@@ -618,15 +620,7 @@ impl Workspace {
                 .tooltip(tooltip(back, None))
                 .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, _, _, cx| this.reset_key(i, cx)))
-                .into_any_element()
-        } else {
-            // As wide as the button with its margin, so the keys line up
-            // either way.
-            div()
-                .flex_none()
-                .size(px(H_ICON_BUTTON + 2. * S2))
-                .into_any_element()
-        };
+        });
         let hover = if lit || recording {
             t.selected_hover
         } else {
@@ -641,14 +635,15 @@ impl Workspace {
             .flex_none()
             .items_center()
             .gap(px(S12))
-            .min_h(px(H_LIST_ROW))
+            // As tall as a row with the reset button and its margin, so a
+            // key changed or not, every row is one height.
+            .min_h(px(H_ICON_BUTTON + 2. * S2 + 2. * S4))
             .py(px(S4))
             // In its list card (settings.rs, Page::list_row), 4 px in: the
             // words line up with the settings' words on the cards above,
-            // the reset button's face with their controls, and the fill's
-            // corners follow the card's.
-            .pl(px(S8))
-            .pr(px(S6))
+            // the keys and the reset button with their controls, and the
+            // fill's corners follow the card's.
+            .px(px(S8))
             .rounded(px(R_XS))
             .when(recording && !lit, |el| el.bg(t.selected))
             .when(lit, |el| lift(el, t))
@@ -671,7 +666,7 @@ impl Workspace {
                     .children(note.map(|(text, color)| prose(&text, Type::Small, color, t))),
             )
             .child(keys_now)
-            .child(reset)
+            .children(reset)
             .on_click(cx.listener(move |this, _, window, cx| {
                 window.focus(&gallery, cx);
                 if let Some(Overlay::Settings(page)) = &mut this.overlay {

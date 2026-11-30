@@ -22,7 +22,7 @@ Every change you can see or feel in kennel, newest first. The format follows
   and an AppImage for any Linux distro (`kennel-<version>-linux-x86_64.AppImage`): make it
   executable and run it, nothing to install. They all carry the same build as the release
   files.
-- "Done" and "Needs you" beside the sound switch in Settings › Background play the two
+- "Done" and "Needs you" beside the sound switch in Settings › Notifications play the two
   sounds, so you can hear them before you turn them on.
 - "Settings…" in the tray's menu (the menu bar's on a Mac), just above quitting, opens
   kennel on its settings.
@@ -126,6 +126,33 @@ Every change you can see or feel in kennel, newest first. The format follows
   elsewhere, and in a submodule a line says why neither is there; `alt+b` and `alt+r` work as
   before. The line saying claude and codex wake into their exact session is gone, since every
   such tab does; a shell or an agent that wakes another way still says how.
+- Settings rows no longer carry an icon in a tile, and section headings no tile of their
+  own: the page reads by its words. Agents and accounts keep their marks.
+- The (i) marks beside settings are gone: what they said that matters is in each row's line
+  now, and the settings search still finds a row by it.
+- In settings, a line under the header appears once the page scrolls under it, and a
+  section picked in the nav lands with its title at the same height as the first one's.
+- The settings header no longer says "Settings" beside a gear: once a section's own title
+  scrolls up under it, the header names that section, in line with the page.
+- A theme's heading in settings names the theme alone. Who made it and its license are on
+  its card's tooltip, and under About › Themes for the two in use.
+- Settings lines that named a key first now end with it ("The tab you're on always shows.
+  ⇧⌘H hides or shows them"), and Getting started has a switch like the rows around it in
+  place of a Hide button.
+- In Settings › Keys a key's caps reach the row's end: the reset button takes room only on
+  a key you changed.
+- The key sheet (All keys) leads with the daily keys: new, switch, sleep and wake, then
+  sessions and the inbox. Worktrees, races, who wrote a line and undo have a group of their
+  own further down, the "There, …" lines sit in under the line they go on from, and on a
+  Mac every key reads the Mac way (⇧↩, not shift+enter). Settings › Keys lists who wrote a
+  line beside undo.
+- On a Mac the settings row for kennel's icon says "Show kennel in the menu bar", where it
+  is, instead of the tray.
+- Settings regroup their rows: Terminal holds what the terminal does with keys, links,
+  files and copies (option as meta, plain clicks, the editor, programs' copies), and
+  Background is now two sections, Notifications and Usage, the brakes under Usage.
+- Settings › Agents lists your agents and one "Add agent…" button, whose list holds the
+  presets you haven't added, each with its logo, and your own command, in place of a wall of 30 preset chips.
 
 ### Fixed
 
