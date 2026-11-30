@@ -105,6 +105,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   own: the page reads by its words. Agents and accounts keep their marks.
 - The (i) marks beside settings are gone: what they said that matters is in each row's line
   now, and the settings search still finds a row by it.
+- In settings, a line under the header appears once the page scrolls under it, and a
+  section picked in the nav lands with its title at the same height as the first one's.
 
 ### Fixed
 

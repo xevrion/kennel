@@ -52,6 +52,12 @@ const COLUMN: f32 = 800.;
 const PAGE_X: f32 = S32;
 // How far down the pane an empty filter's note sits.
 const EMPTY_TOP: f32 = 120.;
+// The room above every section's heading but the first, inside the
+// heading, marking where the last section ended. A jump to a section
+// scrolls past it, so every heading lands where the first one sits.
+const SECTION_GAP: f32 = S32;
+// The room over the first section's heading, at the pane's top.
+const PANE_TOP: f32 = S8;
 // Theme cards: as many of this width as fit side by side, and how tall the
 // window in each one is.
 const CARD: f32 = 168.;
@@ -875,21 +881,47 @@ impl SettingsPage {
         }
     }
 
-    // Scrolls a section's heading to the top of the pane, or as near as the
-    // page's end allows, by where it was last drawn.
+    // Scrolls a section's heading to the top of the pane, its title as far
+    // down as the first section's sits, or as near as the page's end
+    // allows, by where it was last drawn.
     fn jump(&mut self, section: Section) {
-        let Some(&(_, at)) = self.starts.iter().find(|(s, _)| *s == section) else {
+        let Some(y) = self.jump_target(section) else {
             return;
         };
-        let Some(heading) = self.scroll.bounds_for_item(at) else {
-            return;
-        };
-        let max = design(self.scroll.max_offset().y);
-        let y = design(self.scroll.bounds().top() - heading.top())
-            .max(-max)
-            .min(0.);
         self.scroll.set_offset(point(px(0.), px(y)));
         self.jumped = Some((section, y));
+    }
+
+    // Where the pane scrolls to for a jump to a section.
+    fn jump_target(&self, section: Section) -> Option<f32> {
+        let &(_, at) = self.starts.iter().find(|(s, _)| *s == section)?;
+        let heading = self.scroll.bounds_for_item(at)?;
+        let gap = if at == 0 { 0. } else { SECTION_GAP - PANE_TOP };
+        let max = design(self.scroll.max_offset().y);
+        Some(
+            (design(self.scroll.bounds().top() - heading.top()) - gap)
+                .max(-max)
+                .min(0.),
+        )
+    }
+
+    // A section jumped to stays where it landed while what is above it
+    // changes size, as the accounts do once they are found, until anything
+    // else moves the pane. Whether it had to move.
+    fn hold_jump(&mut self) -> bool {
+        let Some((section, y)) = self.jumped else {
+            return false;
+        };
+        if (design(self.scroll.offset().y) - y).abs() >= 1. {
+            return false;
+        }
+        match self.jump_target(section) {
+            Some(want) if (want - y).abs() >= 1. => {
+                self.jump(section);
+                true
+            }
+            _ => false,
+        }
     }
 
     // Whether any of a section is in view, by where the pane was last drawn
@@ -1712,6 +1744,9 @@ impl Workspace {
                 window.request_animation_frame();
             }
         }
+        if page.hold_jump() {
+            window.request_animation_frame();
+        }
         // A list whose button the filter took away goes with it.
         if !page.popup_drawn {
             page.popup = None;
@@ -1720,6 +1755,8 @@ impl Workspace {
         let current = page.current();
         let present: Vec<Section> = page.starts.iter().map(|(s, _)| *s).collect();
         let scroll = page.scroll.clone();
+        // Rows scrolled up under the header get a line between them and it.
+        let scrolled = !empty && scroll.offset().y < px(0.);
         let filter = page.filter.clone();
         let gallery = page.gallery.clone();
 
@@ -1828,6 +1865,12 @@ impl Workspace {
             .h(px(H_PANE_HEADER))
             .pl(px(PAGE_X))
             .pr(px(S8))
+            .border_b_1()
+            .border_color(if scrolled {
+                t.divider
+            } else {
+                transparent_black()
+            })
             .child(icon(IconName::Settings.path(), ICON_LG, t.text_secondary))
             .child(
                 div()
@@ -1883,7 +1926,7 @@ impl Workspace {
                         .flex_col()
                         .items_center()
                         .px(px(PAGE_X))
-                        .pt(px(S8))
+                        .pt(px(PANE_TOP))
                         .pb(px(S40))
                         .overflow_y_scroll()
                         .track_scroll(&scroll)
@@ -2219,8 +2262,7 @@ impl Workspace {
             .items_center()
             .gap(px(S10))
             .px(px(INSET_X))
-            .when(first, |el| el.pt(px(S16)))
-            .when(!first, |el| el.mt(px(S16)).pt(px(S32)))
+            .pt(px(if first { S16 } else { S16 + SECTION_GAP }))
             .pb(px(S12))
             .typ(Type::Title)
             .text_color(t.text_primary)
