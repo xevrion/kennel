@@ -1094,9 +1094,16 @@ impl Workspace {
             let g = &mut self.onboarding;
             g.squeezed = squeeze(g.squeezed, content, room, rows);
         }
-        let showing = self.prefs.onboarding.list == ListState::Showing;
+        // The welcome (or a workspace's empty pane) already says how to
+        // start a tab, so the list waits for one: two calls to the same
+        // first step would compete.
+        let welcome = self.kennel.tab().is_none();
+        let showing = self.prefs.onboarding.list == ListState::Showing && !welcome;
         let folded = self.prefs.onboarding.folded || self.onboarding.squeezed;
         let g = &mut self.onboarding;
+        // Waiting from the first window on, it rises in with the first tab
+        // instead of just being there.
+        g.entered |= welcome;
         if showing && !g.corner.shown() {
             if !g.entered {
                 // The first window of a run: it is just there, with the

@@ -26,6 +26,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 - Getting started ends at "All set" once its five daily keys are ticked, instead of going
   on to undo, who wrote a line and the brake, and the "kennel kept a copy" tip is gone. A
   list an older kennel left on those three is done.
+- The getting started list waits for your first tab, so the welcome is the one place that
+  says how to start.
 - A tab that finished a turn you haven't seen has a bigger dot in its own blue, apart from
   the working spinner and the amber of waiting, and a turn that ends in the open tab while
   you're in another app gets the dot too, until you come back to kennel.
