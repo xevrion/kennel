@@ -506,6 +506,16 @@ mod tests {
     }
 
     #[test]
+    fn claudes_corner_becomes_a_quad() {
+        // As Claude prints a tool's result: "  ⎿  Read 142 lines".
+        let f = fixture(20, 2, "  \u{23bf}  Read");
+        let layout = f.layout(true);
+        assert_eq!(texts(&layout), [(0, 5, "Read", true)]);
+        let blocks: Vec<_> = layout.blocks.iter().map(|b| (b.col, b.c)).collect();
+        assert_eq!(blocks, [(2, '\u{23bf}')]);
+    }
+
+    #[test]
     fn underlines_and_strikeout() {
         let f = fixture(
             20,

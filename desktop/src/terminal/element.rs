@@ -435,6 +435,10 @@ pub(super) fn paint_block(block: &BlockCell, g: &Geometry, window: &mut Window) 
         );
         window.paint_quad(fill(part, color));
     }
+    for stroke in shape.strokes {
+        let part = blocks::stroke_bounds(stroke, cell, window.scale_factor());
+        window.paint_quad(fill(part, color));
+    }
 }
 
 // The composition drawn over the cursor's cell, underlined as composing

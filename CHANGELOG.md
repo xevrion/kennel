@@ -159,6 +159,12 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The "N more" cue at the foot or top of a long sidebar counts the rows it covers too, sits
   centered over a fade ("2 more ↓") instead of looking like a folded folder, turns amber
   with a ring when a tab out of sight waits on you, and lights under the pointer either way.
+- The ⎿ Claude hangs under every tool call draws as a bracket joining the line above, as
+  heavy as the text around it, instead of a small "L" sitting on the line. The scan lines
+  ⎺ ⎻ ⎼ ⎽ and the corner ⎾ draw the same way.
+- With nothing typed, the find bar's field runs up to the arrows, instead of stopping
+  short of a gap kept for the count. Once you type, the field keeps one width, so new
+  output, stepping and the case and regex toggles never move it.
 
 ## 0.1.0 - 2026-11-28
 
