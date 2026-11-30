@@ -2854,6 +2854,9 @@ Kept from the original PRD, so new ideas stay small:
       - A sleeping tab whose folder went says "Folder missing" on its card,
         with the note a failed wake gives (`folder_gone` in `ui/cards.rs`).
         Its sidebar row still looks like any sleeping tab's.
+      - "More agents" in the new tab dialog shows no count at zero
+        (`more_count` in `ui/new_tab.rs`); the dimmed row stays so the
+        dialog keeps its height.
 - [x] **Toasts as a stack** (M, 2026-11-22, `feature-toasts`). Toasts pile
       up with the newest in front and up to `PEEKS_TOAST` older ones peeking
       above it, narrower and dimmer (`ui/toasts.rs` `stack`, `shade`); the

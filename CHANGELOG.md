@@ -93,6 +93,7 @@ Every change you can see or feel in kennel, newest first. The format follows
   session was written in the last 2 minutes even though no program had it open.
 - A sleeping tab whose folder was deleted says "Folder missing" on its card, with how to bring
   it back, instead of a normal Wake button that only then failed.
+- The new tab dialog's "More agents" row shows no "0" when no other agent is installed.
 
 ## 0.1.0 - 2026-11-28
 
