@@ -25,7 +25,7 @@ use kennel::text::{age, days_from_civil};
 
 use super::controls::{
     Kind, Named, Size, Slide, Tone, action_tooltip, badge, button_group, button_sized, chip_sm,
-    divider, empty_state, ghost_sm, group_part, icon, key_button, lift, quoted, ringed,
+    divider, empty_state, ghost_sm, group_part, icon, key_button, lift, quiet_tag, quoted, ringed,
     scope_toggle, segment, segmented, start, tooltip, tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
@@ -2228,6 +2228,7 @@ impl Workspace {
                     live: open.is_none() && s.is_live(),
                     gone: open.is_none() && self.shelf.folder_gone(s),
                     unknown: edited.as_ref().is_some_and(|e| e.unknown(s)),
+                    archived: s.archived(),
                     hit: library.hits.get(&i).filter(|_| inside),
                     words: &words,
                     selected,
@@ -3157,6 +3158,8 @@ struct Row<'a> {
     gone: bool,
     // Under `file:`, kennel can't fully read it (picker.rs has the same).
     unknown: bool,
+    // Archived in codex (picker.rs has the same).
+    archived: bool,
     hit: Option<&'a Hit>,
     words: &'a [String],
     selected: bool,
@@ -3177,6 +3180,11 @@ impl Row<'_> {
                     None,
                 ))
         });
+        let archived = self.archived.then(|| {
+            quiet_tag(marks::ARCHIVED, false, t)
+                .id("archived")
+                .tooltip(tooltip(marks::ARCHIVED_TIP, None))
+        });
         let marks = word_marks(&self.label, self.words);
         let title = div()
             .flex()
@@ -3193,6 +3201,7 @@ impl Row<'_> {
                     .child(emphasized(self.label, marks, None)),
             )
             .children(unknown)
+            .children(archived)
             .children(tag);
         let column = |width: f32, text: String| {
             div()

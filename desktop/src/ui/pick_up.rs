@@ -415,7 +415,7 @@ fn left_off(
     };
     found
         .into_iter()
-        .filter(|s| !s.headless && !has_tab(&s.id))
+        .filter(|s| !s.headless && !s.archived() && !has_tab(&s.id))
         .filter(|s| !s.is_live() && !closed_on_purpose(s))
         .collect()
 }
@@ -573,15 +573,21 @@ mod tests {
     }
 
     #[test]
-    fn the_offer_leaves_out_tabs_live_closed_and_headless_sessions() {
+    fn the_offer_leaves_out_tabs_live_closed_headless_and_archived_sessions() {
         let mut printed = session("printed", 5);
         printed.headless = true;
+        // Archived in codex, which won't resume it.
+        let mut archived = session("archived", 5);
+        archived.provider = Provider::Codex;
+        archived.config = "/home/me/.codex".into();
+        archived.path = "/home/me/.codex/archived_sessions/rollout-archived.jsonl".into();
         let found = vec![
             session("live", 0),
             session("tabbed", 2),
             session("closed", 3),
             session("closed-then-worked", 4),
             printed,
+            archived,
             session("left", 6),
         ];
         // "closed" was closed after its last line, "closed-then-worked" a

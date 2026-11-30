@@ -3336,11 +3336,12 @@ impl Lookups {
     // `open_files` names the files a tab's program and its children hold
     // open. A codex tab's own codex holds its rollout open, which tells it
     // apart from one another tab or a terminal started in the same folder
-    // at the same moment; only where that can't be read does a new tab go
-    // by time (launch::discover_codex). A tab whose files could be read but
-    // that holds no rollout yet waits for its codex to open one: by time,
-    // with the other tabs' rollouts taken, a codex in a terminal there
-    // could look like its only match.
+    // at the same moment; only where that can't be read, or where codex's
+    // shared server writes every rollout (launch::codex_served), does a new
+    // tab go by time (launch::discover_codex). A tab whose files could be
+    // read but that holds no rollout yet waits for its codex to open one:
+    // by time, with the other tabs' rollouts taken, a codex in a terminal
+    // there could look like its only match.
     fn look_up_with(mut self, open_files: impl Fn(u32) -> Option<Vec<PathBuf>>) -> Vec<Found> {
         let mut held: HashMap<u64, String> = HashMap::new();
         let mut read: HashSet<u64> = HashSet::new();
@@ -3351,6 +3352,11 @@ impl Lookups {
             let Some(open) = job.pid.and_then(&open_files) else {
                 continue;
             };
+            // Under codex's shared server no tab's tree holds a rollout, and
+            // a tab goes by time as where open files can't be read.
+            if launch::codex_served(&job.roots, &open) {
+                continue;
+            }
             read.insert(job.tab);
             let current = job.session.as_deref();
             if let Some(id) = launch::codex_held(&job.roots, &open, current, &self.taken) {
@@ -7967,5 +7973,40 @@ mod tests {
         let later = now + Duration::from_secs(5);
         assert!(work_and_look(&mut k, later, |_| None));
         assert_eq!(k.tabs[0].spec.session.as_deref(), Some(theirs));
+    }
+
+    // codex 0.157 and later run one shared server per account, which
+    // writes every rollout: no tab's tree holds one, and the tabs go by
+    // time. Two tabs that began together in one folder see two new
+    // rollouts there and take neither, so neither resumes the other's;
+    // once one learned its own, the other's is the only one left.
+    #[test]
+    fn codex_tabs_under_codexs_shared_server_learn_their_sessions_by_time() {
+        let home = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let now = Instant::now();
+        let mut k = two_codex(home.path(), work.path(), now);
+        let codex = home.path().join(".codex");
+        let server = codex.join("app-server-daemon");
+        fs::create_dir_all(&server).unwrap();
+        fs::write(server.join("daemon.pid"), r#"{"pid":4242}"#).unwrap();
+        let one = "c0dec0de-0000-4000-8000-000000000001";
+        let two = "c0dec0de-0000-4000-8000-000000000002";
+        held_rollout(&codex, one, work.path(), "2999-01-01T00:00:01.000Z");
+        held_rollout(&codex, two, work.path(), "2999-01-01T00:00:02.000Z");
+        // The trees hold the tabs' terminals and nothing of codex's.
+        let clients = |_| Some(vec![PathBuf::from("/dev/null")]);
+        assert!(!work_and_look(&mut k, now, clients));
+        let sessions: Vec<Option<&str>> =
+            (k.tabs.iter()).map(|t| t.spec.session.as_deref()).collect();
+        assert_eq!(sessions, [None, None]);
+        // The first tab learned its own some other way (a restart that
+        // resumed it); the second's is then the one left by time.
+        k.tabs[0].spec.session = Some(one.into());
+        k.tabs[0].discovery = None;
+        let later = now + Duration::from_secs(5);
+        assert!(work_and_look(&mut k, later, clients));
+        assert_eq!(k.tabs[1].spec.session.as_deref(), Some(two));
+        assert_eq!(k.tabs[0].spec.session.as_deref(), Some(one));
     }
 }

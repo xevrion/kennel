@@ -6,6 +6,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use kennel::sessions;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -451,7 +452,9 @@ fn converse(child: &mut Child, wait: Duration) -> Result<Limits, String> {
 // timestamp wins.
 pub fn codex_rollouts(home: &Path) -> Option<Limits> {
     let mut files = Vec::new();
-    rollouts_under(&home.join("sessions"), 3, &mut files);
+    rollouts_under(&home.join(sessions::CODEX_SESSIONS), 3, &mut files);
+    // A session archived since its last turn still carried the newest limits.
+    rollouts_under(&home.join(sessions::CODEX_ARCHIVED), 0, &mut files);
     files.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
     files
         .iter()
@@ -460,7 +463,8 @@ pub fn codex_rollouts(home: &Path) -> Option<Limits> {
         .max_by_key(|limits| limits.as_of)
 }
 
-// sessions/YYYY/MM/DD/rollout-*.jsonl, with their modification times.
+// sessions/YYYY/MM/DD/rollout-*.jsonl (depth 3) or archived_sessions/
+// rollout-*.jsonl (depth 0), with their modification times.
 fn rollouts_under(dir: &Path, depth: u32, out: &mut Vec<(SystemTime, PathBuf)>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -813,6 +817,13 @@ mod tests {
         assert_eq!(limits.plan.as_deref(), Some("go"));
         assert_eq!(limits.as_of, 1783081751);
         assert!(limits.stale);
+        // The session codex archived since carried newer limits.
+        let archived = tmp.path().join("archived_sessions");
+        fs::create_dir_all(&archived).unwrap();
+        let newest = at("2026-07-03T13:00:00.000Z", 17);
+        fs::write(archived.join("rollout-c.jsonl"), newest + "\n").unwrap();
+        let limits = codex_rollouts(tmp.path()).unwrap();
+        assert_eq!(limits.limits[0].window.used, 17.);
     }
 
     #[test]

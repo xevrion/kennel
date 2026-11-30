@@ -172,6 +172,37 @@ pub fn parse_iso_ms(text: &str) -> Option<i64> {
     Some(secs * 1000 + fraction)
 }
 
+// Whether a message codex recorded is ciphertext rather than words. Codex
+// encrypts what one of its agents sends another (a sub-agent's task, its
+// follow-ups, and its messages back; openai/codex#28058) as a Fernet token,
+// "gAAAAA" and then URL-safe base64, which it writes alone or as the
+// `encrypted_content` of the message between agents written out as JSON.
+// What such a message said is unknown to kennel: it is never shown,
+// searched, made a title, or taken for something you typed.
+pub fn encrypted(text: &str) -> bool {
+    let text = text.trim();
+    if fernet(text) {
+        return true;
+    }
+    text.starts_with('{')
+        && text.contains("\"encrypted_content\"")
+        && serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| {
+            v.get("encrypted_content")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|c| !c.is_empty())
+        })
+}
+
+// A Fernet token: a version byte of 0x80 and a time whose top bytes are
+// zero ("gAAAAA"), an IV, at least one block and a MAC, in URL-safe base64.
+fn fernet(text: &str) -> bool {
+    text.len() >= 100
+        && text.starts_with("gAAAAA")
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'='))
+}
+
 // A block you pasted into Claude's prompt is logged inside it between
 // `<pasted_content id="...">` and `</pasted_content id="...">` (or a bare
 // `</pasted_content>`); a prompt shown on a line or two says "[pasted text]"
@@ -1142,8 +1173,38 @@ fn said(text: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    // The token codex wrote for a sub-agent's task (from the rollout in
+    // openai/codex#28058), alone and inside the message between agents.
+    pub(crate) const FERNET: &str = "gAAAAABqX-4sHqBIZDocMrHIVGfgRXFH7T3QM0m0Ah8pvkACK8PwauGPcM5a6ncszWezLZkwiLZNlS149hOXSqYsGLv4EtR4IpELdaiBrs8vIqyFQPtml2E2TqsCLXrYqUMv2gu794P8HHyp_n6ZA66xamMz_xtqW1cqQmwQs4kWrDDQkdFrcO9KWtbb8eq9QR9lGocNj8pPQ7QxwvyRsc0LC_s9TJY85S2fGiYtDgA3TkbArr6--H5OnUvBDsco2w6F6PBc76yb";
+
+    #[test]
+    fn codexs_encrypted_messages_are_told_from_words() {
+        assert!(encrypted(FERNET));
+        assert!(encrypted(&format!("  {FERNET}\n")));
+        let between = serde_json::json!({
+            "author": "/root/worker", "recipient": "/root", "other_recipients": [],
+            "content": "", "encrypted_content": FERNET, "trigger_turn": true,
+        });
+        assert!(encrypted(&between.to_string()));
+        // Words, and a message between agents sent in the clear.
+        let clear = serde_json::json!({
+            "author": "/root", "recipient": "/root/worker",
+            "content": "Run the tests", "trigger_turn": true,
+        });
+        for words in [
+            "fix the login bug",
+            "gAAAAA is how a Fernet token starts",
+            &FERNET[..60],
+            &clear.to_string(),
+            r#"{"encrypted_content": ""}"#,
+            "{not json \"encrypted_content\"",
+        ] {
+            assert!(!encrypted(words), "{words}");
+        }
+    }
 
     #[test]
     fn wide_characters_take_two_columns_as_fit_counts_them() {

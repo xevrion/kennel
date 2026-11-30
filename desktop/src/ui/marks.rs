@@ -342,6 +342,11 @@ fn agent(agent: Option<&Agent>, color: Hsla) -> AnyElement {
 // session in another terminal isn't.
 pub const FOLDER_GONE: &str = "Folder gone";
 
+// Beside the title of a codex session archived in codex (Session::archived),
+// which codex won't resume until it is unarchived.
+pub const ARCHIVED: &str = "Archived";
+pub const ARCHIVED_TIP: &str = "Archived in codex: run codex unarchive to resume it";
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SessionTag {
     Open(Shape),

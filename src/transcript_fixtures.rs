@@ -1023,6 +1023,8 @@ fn no_transcript_cut_short_or_garbled_makes_a_reader_panic() {
         (Provider::Codex, "codex/newer-format.jsonl", "notes.txt"),
         (Provider::Claude, "claude/deletes.jsonl", "retry.py"),
         (Provider::Codex, "codex/deletes.jsonl", "list.txt"),
+        (Provider::Codex, "codex/encrypted-parent.jsonl", "notes.txt"),
+        (Provider::Codex, "codex/encrypted-child.jsonl", "helper.txt"),
     ];
     for (provider, name, file) in fixtures {
         let h = Home::new();
@@ -1050,6 +1052,66 @@ fn no_transcript_cut_short_or_garbled_makes_a_reader_panic() {
             read_everything(&h, provider, &path, file);
         }
     }
+}
+
+// Codex encrypts what its agents send each other (openai/codex#28058): a
+// sub-agent's task, follow-ups and answers. No reader shows that ciphertext
+// as words, makes it a title or a prompt, or guesses what it asked for:
+// an edit made after it names no prompt, and the sub-agent, whose only
+// task is encrypted, is no session kennel lists, so the lines it wrote
+// are unknown rather than put down to the session that started it.
+#[test]
+fn codexs_encrypted_agent_messages_are_never_read_as_words() {
+    let h = Home::new();
+    let parent = h.codex("p", &h.fixture("codex/encrypted-parent.jsonl"));
+    let child = h.codex("c", &h.fixture("codex/encrypted-child.jsonl"));
+    h.write("notes.txt", "alpha\nBETA\ngamma\n");
+    h.write("helper.txt", "from the helper\n");
+    let found: Vec<(String, String)> = sessions::scan(&h.roots())
+        .into_iter()
+        .map(|s| (s.id, s.title))
+        .collect();
+    assert_eq!(
+        found,
+        [(
+            "019a0000-0000-7000-8000-000000000010".to_string(),
+            "start the notes and get a helper on it".to_string()
+        )]
+    );
+    assert_eq!(
+        h.authors("notes.txt"),
+        rows(&[
+            ("start the notes and get a helper on it", E),
+            ("?", E),
+            ("?", E)
+        ])
+    );
+    assert_eq!(h.authors("helper.txt"), rows(&[("-", U)]));
+    let stop = AtomicBool::new(false);
+    let sealed = |text: &str| text.contains("gAAAAA") || text.contains("encrypted_content");
+    for path in [&parent, &child] {
+        if let Some(f) = facts::read(Provider::Codex, path, &stop) {
+            assert!(f.first.as_deref().is_none_or(|t| !sealed(t)), "{f:?}");
+            assert!(f.last.iter().all(|s| !sealed(&s.text)), "{f:?}");
+        }
+        let doc = Doc::read(Provider::Codex, path, &stop).unwrap();
+        let needle = memchr::memmem::Finder::new(b"gaaaaa");
+        assert_eq!(doc.find(&needle), None);
+        assert_eq!(turn::ending(Provider::Codex, path), turn::Ending::Unknown);
+    }
+    let f = facts::read(Provider::Codex, &parent, &stop).unwrap();
+    assert_eq!(f.turns, 1);
+    // The turn's last words, after the encrypted answer that came between.
+    let said: Vec<&str> = f.last.iter().map(|s| s.text.as_str()).collect();
+    assert_eq!(
+        said,
+        [
+            "start the notes and get a helper on it",
+            "Done: the notes have a third line."
+        ]
+    );
+    let brief = brief_of(&h, Provider::Codex, &parent);
+    assert!(!sealed(&brief), "{brief}");
 }
 
 // The brief "Continue in..." types into the new tab (handoff.rs), from

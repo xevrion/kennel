@@ -168,7 +168,8 @@ belong to Claude and Codex.
 ## What kennel reads
 
 - **Your session transcripts**, from where Claude and Codex keep them (`~/.claude/projects`,
-  `~/.codex/sessions`), to list your sessions in `alt+g` and to search inside them. The search
+  `~/.codex/sessions`, and `~/.codex/archived_sessions` for the codex sessions you
+  archived), to list your sessions in `alt+g` and to search inside them. The search
   index lives in memory only and is never written to disk. The same search looks through
   what your tabs printed, in each awake tab's scrollback in memory and in the last screens
   sleeping tabs already keep; what it finds is kept only while the picker is open and never
@@ -242,6 +243,10 @@ belong to Claude and Codex.
   that isn't there, so adding a codex account makes that folder (`~/.codex-NAME`), empty,
   only when it is missing. kennel writes nothing inside it, and never removes it. For
   claude kennel makes nothing; claude makes its folder on its first run.
+- **Whether codex's shared server runs for an account**: for a new codex tab whose own
+  processes hold no rollout, kennel asks whether `app-server-daemon/daemon.pid` or
+  `app-server-daemon/app-server.pid` is in the account's codex folder, to know it should
+  find the tab's session by its folder and start time. It opens neither file.
 - **The claude or codex version each transcript names**, read with its edits and token
   counts, to tell a format kennel was checked on from a newer one. The range it was checked on
   is built into kennel; it looks nothing up, and the version is kept in memory only.

@@ -897,7 +897,9 @@ impl Format for Codex {
             Some("agent_message") => false,
             _ => return None,
         };
-        Some((user, r.payload.message?))
+        // Ciphertext between codex's agents says nothing to search for.
+        let message = r.payload.message.filter(|m| !crate::text::encrypted(m))?;
+        Some((user, message))
     }
 }
 

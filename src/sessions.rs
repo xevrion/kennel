@@ -58,7 +58,20 @@ impl Session {
     pub fn is_live(&self) -> bool {
         live(self.modified)
     }
+
+    // A codex session someone archived (`codex archive`, or the archive
+    // button of codex's other apps), which codex keeps in archived_sessions/
+    // and won't resume until it is unarchived.
+    pub fn archived(&self) -> bool {
+        self.provider == Provider::Codex && self.path.starts_with(self.config.join(CODEX_ARCHIVED))
+    }
 }
+
+// The folders under a codex folder (CODEX_HOME) that hold its rollouts:
+// sessions/YYYY/MM/DD, and archived_sessions/, where codex moves the ones
+// it archives under the same file names, all in one folder.
+pub const CODEX_SESSIONS: &str = "sessions";
+pub const CODEX_ARCHIVED: &str = "archived_sessions";
 
 // Whether a transcript last written at `modified` is probably still open
 // somewhere else.
@@ -92,7 +105,7 @@ pub fn scan_since_without(roots: &[Roots], since: SystemTime, skip: &[String]) -
         }
         if !seen.contains(&r.codex.as_path()) {
             seen.push(&r.codex);
-            walk_codex(&r.codex, &r.codex.join("sessions"), &mut files);
+            codex_files(&r.codex, &mut files);
         }
     }
     files.retain(|t| t.modified >= since && !named_in(&t.path, skip));
@@ -160,7 +173,7 @@ pub fn near(roots: &[Roots], folders: &[PathBuf]) -> Vec<Session> {
         }
         if !seen.contains(&r.codex.as_path()) {
             seen.push(&r.codex);
-            walk_codex(&r.codex, &r.codex.join("sessions"), &mut files);
+            codex_files(&r.codex, &mut files);
         }
     }
     let mut sessions = read_all(&files);
@@ -260,6 +273,17 @@ fn read_all(files: &[Transcript]) -> Vec<Session> {
             .flat_map(|h| h.join().unwrap_or_default())
             .collect()
     });
+    // A rollout codex is moving to archived_sessions/ can be seen in both
+    // folders for a moment: the copy still in sessions/ is the one listed.
+    if sessions.iter().any(Session::archived) {
+        let unarchived: std::collections::HashSet<(PathBuf, String)> = sessions
+            .iter()
+            .filter(|s| s.provider == Provider::Codex && !s.archived())
+            .map(|s| (s.config.clone(), s.id.clone()))
+            .collect();
+        sessions
+            .retain(|s| !s.archived() || !unarchived.contains(&(s.config.clone(), s.id.clone())));
+    }
     sessions.sort_by_key(|s| Reverse(s.modified));
     sessions
 }
@@ -276,7 +300,7 @@ pub fn find(roots: &Roots, provider: Provider, id: &str) -> Option<Session> {
     }
     let path = match provider {
         Provider::Claude => launch::claude_transcript(roots, id)?,
-        Provider::Codex => find_rollout(&roots.codex.join("sessions"), &format!("-{id}.jsonl"))?,
+        Provider::Codex => rollout_anywhere(&roots.codex, id)?,
         Provider::Shell => return None,
     };
     let config = roots.dir(provider)?.to_path_buf();
@@ -316,6 +340,14 @@ fn claude_files(config: &Path) -> Vec<Transcript> {
     out
 }
 
+// Every rollout under a codex folder, archived ones last. Codex moves a
+// rollout when it archives it, but one caught between the two folders is
+// listed once, from sessions/ (read_all).
+fn codex_files(config: &Path, out: &mut Vec<Transcript>) {
+    walk_codex(config, &config.join(CODEX_SESSIONS), out);
+    walk_codex(config, &config.join(CODEX_ARCHIVED), out);
+}
+
 fn walk_codex(config: &Path, dir: &Path, out: &mut Vec<Transcript>) {
     for path in entries(dir) {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -338,13 +370,16 @@ pub fn rollout_in(codex: &Path, id: &str) -> Option<PathBuf> {
     rollout_on_its_day(codex, id).or_else(|| rollout_anywhere(codex, id))
 }
 
-// The whole walk of sessions/, which takes tens of milliseconds on a big
-// one (codex_find_bench): never on the UI thread for a tab that wakes.
+// The whole walk of sessions/, then archived_sessions/, which takes tens
+// of milliseconds on a big one (codex_find_bench): never on the UI thread
+// for a tab that wakes.
 pub fn rollout_anywhere(codex: &Path, id: &str) -> Option<PathBuf> {
     if !launch::is_session_id(id) {
         return None;
     }
-    find_rollout(&codex.join("sessions"), &format!("-{id}.jsonl"))
+    let suffix = format!("-{id}.jsonl");
+    find_rollout(&codex.join(CODEX_SESSIONS), &suffix)
+        .or_else(|| find_rollout(&codex.join(CODEX_ARCHIVED), &suffix))
 }
 
 // A rollout looked for only in the day folders its id's time names. codex
@@ -359,7 +394,7 @@ pub fn rollout_on_its_day(codex: &Path, id: &str) -> Option<PathBuf> {
         return None;
     }
     let suffix = format!("-{id}.jsonl");
-    let sessions = codex.join("sessions");
+    let sessions = codex.join(CODEX_SESSIONS);
     let day = id_day(id)?;
     (day - 1..=day + 1).find_map(|day| {
         let (year, month, date) = crate::text::civil_from_days(day);
@@ -667,8 +702,10 @@ fn codex(file: &mut File) -> Option<CodexHead> {
                 version = r.payload.cli_version;
                 meta = r.payload.id.zip(r.payload.cwd);
             }
+            // A task codex sent encrypted is no title (text::encrypted).
             ("event_msg", Some("user_message")) => {
-                prompt = r.payload.message.filter(|m| !m.trim().is_empty());
+                prompt = (r.payload.message)
+                    .filter(|m| !m.trim().is_empty() && !crate::text::encrypted(m));
             }
             _ => {}
         }
@@ -1363,6 +1400,71 @@ mod tests {
         assert_eq!(rollout_on_its_day(&codex, old), None);
         assert_eq!(rollout_in(&codex, old), Some(path));
         assert_eq!(rollout_on_its_day(&codex, &v7_on(2026, 5, 5)), None);
+    }
+
+    // codex moves a rollout it archives from sessions/YYYY/MM/DD to
+    // archived_sessions/, keeping its name, and the session goes on being
+    // listed, found by id and near its folder, marked archived. One seen in
+    // both folders while codex moves it is listed once, unarchived.
+    #[test]
+    fn archived_codex_sessions_are_listed_and_found_marked_archived() {
+        let home = tempfile::tempdir().unwrap();
+        let codex = home.path().join(".codex");
+        let day = codex.join("sessions/2026/08/22");
+        let archived = codex.join("archived_sessions");
+        let name = |id: &str| format!("rollout-2026-08-22T08-04-05-{id}.jsonl");
+        write(
+            &day.join(name("019d-aaaa")),
+            &[codex_meta("019d-aaaa"), codex_user("kept")],
+            60,
+        );
+        write(
+            &archived.join(name("019d-bbbb")),
+            &[codex_meta("019d-bbbb"), codex_user("put away")],
+            120,
+        );
+        for dir in [&day, &archived] {
+            write(
+                &dir.join(name("019d-cccc")),
+                &[codex_meta("019d-cccc"), codex_user("moving")],
+                30,
+            );
+        }
+        let found: Vec<_> = scan(home.path())
+            .into_iter()
+            .map(|s| (s.id.clone(), s.title.clone(), s.archived()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("019d-cccc".into(), "moving".into(), false),
+                ("019d-aaaa".into(), "kept".into(), false),
+                ("019d-bbbb".into(), "put away".into(), true),
+            ]
+        );
+        let roots = Roots::home(home.path());
+        let one = super::find(&roots, Provider::Codex, "019d-bbbb").unwrap();
+        assert!(one.archived());
+        assert_eq!(one.path, archived.join(name("019d-bbbb")));
+        assert_eq!(
+            rollout(&roots, "019d-bbbb"),
+            Some(archived.join(name("019d-bbbb")))
+        );
+        assert_eq!(
+            title(home.path(), Provider::Codex, "019d-bbbb").as_deref(),
+            Some("put away")
+        );
+        let near: Vec<_> = super::near(std::slice::from_ref(&roots), &[PathBuf::from("/work/cli")])
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(near, ["019d-cccc", "019d-aaaa", "019d-bbbb"]);
+        let since = SystemTime::now() - Duration::from_secs(90);
+        let recent: Vec<_> = super::scan_since(&[roots], since)
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(recent, ["019d-cccc", "019d-aaaa"]);
     }
 
     #[test]

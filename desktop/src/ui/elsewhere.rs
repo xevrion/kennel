@@ -256,6 +256,16 @@ fn look_now(session: Session, holder: impl FnOnce(&Session) -> Holder) -> (Sessi
     (session, holder, there)
 }
 
+// What opening a codex session codex archived says instead: how to bring it
+// back, as codex itself says it when asked to resume one.
+pub(super) fn archived_note(session: &Session) -> String {
+    let title = fit(&session.title, 30);
+    format!(
+        "“{title}” is archived in codex. Run codex unarchive {} to resume it",
+        session.id
+    )
+}
+
 // The session a closed tab put back would resume, as its transcript says
 // now, so one written moments ago asks first. Never written, it is looked
 // for by its id and folder alone, and isn't live. Off the UI thread.
@@ -557,6 +567,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        // codex refuses to resume an archived session, and the tab would
+        // only show that it quit; kennel never unarchives it itself.
+        if session.archived() && self.kennel.with_session(&session.id).is_none() {
+            self.toast(archived_note(&session), false, cx);
+            return;
+        }
         if self.kennel.with_session(&session.id).is_none() {
             self.open_checked(session, then, cx);
             return;
@@ -1089,6 +1105,26 @@ mod tests {
     };
     use crate::platform::Running;
     use crate::usage::Report;
+
+    #[test]
+    fn an_archived_codex_session_says_how_to_bring_it_back() {
+        let session = Session {
+            provider: Provider::Codex,
+            id: "019d-aaaa".into(),
+            cwd: "/w".into(),
+            title: "fix the flaky test".into(),
+            modified: SystemTime::now(),
+            config: "/h/.codex".into(),
+            path: "/h/.codex/archived_sessions/rollout-2026-01-01T00-00-00-019d-aaaa.jsonl".into(),
+            headless: false,
+            version: None,
+        };
+        assert!(session.archived());
+        assert_eq!(
+            super::archived_note(&session),
+            "“fix the flaky test” is archived in codex. Run codex unarchive 019d-aaaa to resume it"
+        );
+    }
 
     #[test]
     fn a_tabs_report_counts_only_from_the_process_that_sent_it() {
