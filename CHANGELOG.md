@@ -73,6 +73,18 @@ Every change you can see or feel in kennel, newest first. The format follows
   only when it lists both.
 - The highlighted row in the inbox is lifted like every other list's, so its mark keeps the
   color that says what happened.
+- The library's detail leaves out "Files changed" and "Commands" for a session that
+  changed no files or ran no commands, instead of printing "None" under them, and its
+  turns sit on the line under the title, after the folder.
+- The library's "Copy" group of Answer, Id and Path folded into a ··· menu at the end of
+  the selected session's title, with "Copy last answer", "Copy session id" and "Copy
+  transcript path" and their keys.
+- The library with no sessions yet is one icon, one line and a "New tab" button, without the
+  views and agent filters it showed before, and a library page with nothing listed no longer
+  draws an empty foot.
+- The library's usage view with no token counts shows a chart icon instead of the inbox's,
+  and says only that there are none: the note that the figures are estimated stays over
+  the list.
 
 ### Fixed
 

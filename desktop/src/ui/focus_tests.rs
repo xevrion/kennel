@@ -138,14 +138,20 @@ fn the_folder_field_completes_and_the_task_field_moves_on() {
 
 #[test]
 fn the_pickers_search_field_switches_search_inside_and_shift_tab_leaves() {
-    for (steps, last) in [
-        ("picker", "control:Library"),
-        // The library's search inside is by its field, and its agent
-        // choice ends the toolbar under it.
-        ("library", "control:Codex"),
+    for (steps, sessions, last) in [
+        ("picker", 0, "control:Library"),
+        // The library's search inside is by its field; with sessions the
+        // selected one's buttons end the page, after the toolbar's agent
+        // choice and the ··· of copies at the title.
+        ("library", 2, "control:Continue in…"),
+        // With no sessions it has no toolbar, and its one button ends it.
+        ("library", 0, "control:New tab"),
     ] {
         let mut h = Headless::new();
         h.steps(steps);
+        if sessions > 0 {
+            give_sessions(&mut h, sessions);
+        }
         let inside = |h: &mut Headless| {
             h.read(|this, _, _| match &this.overlay {
                 Some(Overlay::Picker(picker)) => picker.inside,
@@ -175,6 +181,31 @@ fn the_pickers_search_field_switches_search_inside_and_shift_tab_leaves() {
         h.press("tab");
         assert_eq!(h.focused(), "field:search");
     }
+}
+
+// `n` sessions in the list the picker and the library read, each with a
+// transcript of its own that isn't there, in place of what the scan of the
+// empty home found.
+fn give_sessions(h: &mut Headless, n: usize) {
+    h.window.update(|this, _, cx| {
+        let now = std::time::SystemTime::now();
+        let list = (0..n)
+            .map(|i| kennel::sessions::Session {
+                provider: kennel::provider::Provider::Claude,
+                id: format!("00000000-0000-4000-8000-{i:012}"),
+                cwd: "/tmp".into(),
+                title: format!("session {i}"),
+                modified: now,
+                config: "/tmp/.claude".into(),
+                path: format!("/tmp/.claude/projects/-tmp/{i}.jsonl").into(),
+                headless: false,
+                version: None,
+            })
+            .collect();
+        this.sessions = Some(list);
+        this.refilter_library(cx);
+    });
+    h.window.draw();
 }
 
 #[test]
@@ -514,4 +545,84 @@ fn the_new_tab_dialog_who_wrote_this_and_the_usage_popover_draw_in_their_states(
         assert!(is_open(&mut h), "{steps}");
         assert!(h.inside(), "{steps}");
     }
+}
+
+// The library's ··· menu of copies: None when shut or the library closed,
+// else the line lit in it.
+fn copies(h: &mut Headless) -> Option<Option<usize>> {
+    h.read(|this, _, _| match &this.overlay {
+        Some(Overlay::Library(library)) => library.copies,
+        _ => None,
+    })
+}
+
+fn clipboard(h: &mut Headless) -> Option<String> {
+    h.read(|_, _, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+}
+
+fn selected_id(h: &mut Headless) -> String {
+    h.read(|this, _, _| this.highlighted_session().unwrap().id)
+}
+
+// With the keys on the ··· button, enter and space press it: they open the
+// menu on its first line, and once a line is lit they copy it.
+#[test]
+fn enter_on_the_copies_button_copies_the_lit_line() {
+    for open in ["space", "enter"] {
+        let mut h = Headless::new();
+        h.steps("library");
+        give_sessions(&mut h, 2);
+        // Back from the field, past the selected session's buttons.
+        while h.focused() != "control:Copy" {
+            h.press("shift-tab");
+        }
+        h.press(open);
+        assert_eq!(copies(&mut h), Some(Some(0)), "{open}");
+        h.press("down");
+        assert_eq!(copies(&mut h), Some(Some(1)), "{open}");
+        h.press("enter");
+        assert_eq!(copies(&mut h), None, "{open}");
+        assert!(is_open(&mut h));
+        let id = selected_id(&mut h);
+        assert_eq!(clipboard(&mut h), Some(id), "{open}");
+    }
+}
+
+// From the search field, enter copies the lit line, esc shuts the menu and
+// leaves the library open, and a click elsewhere on the page or typing
+// shuts it.
+#[test]
+fn the_copies_menu_copies_with_enter_and_shuts_with_esc_a_click_or_typing() {
+    let mut h = Headless::new();
+    h.steps("library");
+    give_sessions(&mut h, 2);
+    assert_eq!(h.focused(), "field:search");
+    h.steps("library-copies=1");
+    assert_eq!(copies(&mut h), Some(Some(1)));
+    h.press("enter");
+    assert_eq!(copies(&mut h), None);
+    let id = selected_id(&mut h);
+    assert_eq!(clipboard(&mut h), Some(id));
+
+    h.steps("library-copies=0");
+    h.press("escape");
+    assert_eq!(copies(&mut h), None);
+    assert!(is_open(&mut h));
+
+    h.steps("library-copies=0");
+    let middle = h.read(|_, window, _| {
+        let size = window.viewport_size();
+        point(size.width / 2., size.height / 2.)
+    });
+    h.window.simulate_click(middle, gpui_kit::MouseButton::Left);
+    h.window.draw();
+    assert_eq!(copies(&mut h), None);
+    assert!(is_open(&mut h));
+
+    h.steps("library-copies");
+    assert_eq!(copies(&mut h), Some(None));
+    h.window.simulate_input("s");
+    h.window.draw();
+    assert_eq!(copies(&mut h), None);
+    assert!(is_open(&mut h));
 }
