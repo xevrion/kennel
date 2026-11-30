@@ -17,22 +17,22 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::spaces::{self, Column, Layout, Line, MAX_PANES, Rect, Side};
 
-use super::controls::{Kind, Size, Tone, badge, button_sized, popover_surface};
+use super::controls::{Tone, badge, ghost_sm, popover_surface, tooltip, tooltip_delay};
 use super::fx;
 use super::marks::{self, Shape};
 use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
-    H_PANE_HEADER, ICON_SM, R_MD, R_PANE, S2, S4, S6, S8, S12, S24, Type, TypeExt, design,
-    hairline, stroke,
+    H_PANE_HEADER, ICON_SM, R_MD, R_PANE, S2, S4, S6, S8, S12, Type, TypeExt, design, hairline,
+    stroke, text_width,
 };
 use super::switcher::Switcher;
-use super::theme::{self, Elevation, Tokens};
+use super::theme::{self, Elevation, Tokens, UI_AVG};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{
     ClosePane, FocusPaneDown, FocusPaneLeft, FocusPaneRight, FocusPaneUp, SplitPane, ZoomPane,
 };
-use crate::app::{Aim, Kennel, Status};
+use crate::app::{Aim, Kennel};
 use crate::terminal::{Room, TerminalView};
 
 // A pane needs room to be useful: its header and about eight rows. Below
@@ -40,6 +40,9 @@ use crate::terminal::{Room, TerminalView};
 // itself in a narrow window.
 const MIN_W: f32 = 360.;
 const MIN_H: f32 = 200.;
+// How much of the pane's own fill lies over a terminal in a pane without
+// the keys.
+const VEIL: f32 = 0.15;
 // A divider's hit area, centred on its hairline.
 const GRAB: f32 = 6.;
 // The map of the layout in headers and rows: a small screen, wider than
@@ -61,6 +64,10 @@ pub struct Frame {
     pub right: bool,
     pub top: bool,
     pub hiding: bool,
+    // How many panes are out of sight, and the tab of the first of them
+    // after this one, which the chip saying so brings in.
+    pub hidden: usize,
+    pub next_hidden: Option<u64>,
 }
 
 #[derive(Default)]
@@ -139,6 +146,8 @@ impl Workspace {
             right: true,
             top: true,
             hiding: false,
+            hidden: 0,
+            next_hidden: None,
         }
     }
 
@@ -259,6 +268,10 @@ impl Workspace {
             self.kennel.zoomed,
         );
         let hiding = shown.len() < layout.places();
+        let places: Vec<usize> = shown.iter().map(|&(p, _)| p).collect();
+        let (hidden, next_hidden) =
+            out_of_room(layout.places(), focus, &places, self.kennel.zoomed);
+        let next_hidden = next_hidden.map(|place| self.kennel.tabs[layout.shown[place]].id);
         // A tab that just came into view measures its pane at once, so its
         // program redraws for it before you read it.
         let ids: Vec<u64> = shown
@@ -285,6 +298,8 @@ impl Workspace {
                 top: r.y < 0.5,
                 right: r.x + r.w > area.w - 0.5,
                 hiding,
+                hidden,
+                next_hidden,
             };
             let id = self.kennel.tabs[index].id;
             let label = format!(
@@ -655,10 +670,18 @@ impl Workspace {
             Some(view) => {
                 let held = self.render_held_of(index, t, cx);
                 let drop = self.render_drop(index, view.clone(), t, cx);
+                // A static veil keeps the pane with the keys the brightest,
+                // as the ring says; it never moves, so it costs no frames.
+                let veil = div()
+                    .absolute()
+                    .inset_0()
+                    .rounded_b(px(R_PANE))
+                    .bg(t.bg_pane.opacity(VEIL));
                 div()
                     .relative()
                     .size_full()
                     .child(self.render_terminal(index, view, held, t))
+                    .child(veil)
                     .child(drop)
                     .into_any_element()
             }
@@ -683,10 +706,10 @@ impl Workspace {
             .child(div().relative().flex_1().min_h_0().child(body))
     }
 
-    // A sleeping, exited or failed tab in a pane without the keys: what it
-    // is, how it is, and the way back. Its pane taking the keys shows the
-    // whole card.
-    // `button` is where its button was drawn.
+    // A sleeping, exited or failed tab in a pane without the keys: its last
+    // screen and the same state bar as the pane with the keys, with a quieter
+    // button. Its pane taking the keys shows the whole card where there is
+    // more to say. `button` is where its buttons were drawn.
     fn render_side_card(
         &mut self,
         index: usize,
@@ -694,71 +717,43 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
-        let still = self.render_still_of(index, cx);
-        let tab = &self.kennel.tabs[index];
-        let id = tab.id;
-        // Waiting for undo's copy of its folder before it starts: nothing
-        // to wake, it is on its way.
-        let holding = tab.holding();
-        let (state, color) = match &tab.status {
-            Status::Holding { .. } => (format!("Starting {}", tab.spec.label()), t.text_muted),
-            Status::Failed(_) => ("Couldn't start".to_string(), t.danger_text),
-            Status::Exited { code, .. } if *code != 0 => {
-                (format!("Exited with code {code}"), t.danger_text)
-            }
-            Status::Exited { .. } => ("Exited".to_string(), t.text_muted),
-            _ => ("Asleep".to_string(), t.text_muted),
-        };
-        let action = match &tab.status {
-            Status::Failed(_) => "Retry",
-            Status::Exited { .. } if tab.spec.is_shell() => "Start again",
-            Status::Exited { .. } => "Resume",
-            _ => "Wake",
-        };
+        let still = self.render_still_of(index, true, cx);
+        let bar = self.render_state_bar(index, false, Some(button), t, cx);
         div()
             .relative()
             .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(S8))
-            .px(px(S24))
             .children(still)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(S8))
-                    .max_w_full()
-                    .child(marks::status(Shape::of(tab), t))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .typ(Type::BodyStrong)
-                            .text_color(t.text_primary)
-                            .child(tab.name()),
-                    ),
-            )
-            .child(div().typ(Type::Small).text_color(color).child(state))
-            .when(!holding, |el| {
-                el.child(
-                    div()
-                        .mt(px(S6))
-                        .on_children_prepainted(move |children, _, _| {
-                            button.set(children.first().copied())
-                        })
-                        .child(
-                            button_sized(("side-wake", id), action, Kind::Secondary, Size::Md, t)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.focus_pane_by_press(id, window, cx);
-                                    this.wake(id, window, cx);
-                                })),
-                        ),
-                )
-            })
+            .child(bar)
             .into_any_element()
+    }
+
+    // A layout with more panes than the window has room for shows the
+    // focused one and as many more as fit. The focused pane's header says
+    // how many are out of sight, and a click brings the next one in, as
+    // its key does.
+    pub(super) fn render_hidden_chip(
+        &self,
+        frame: Frame,
+        focused: bool,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Option<Stateful<Div>> {
+        let next = frame.next_hidden.filter(|_| focused && frame.hidden > 0)?;
+        let label = hidden_label(frame.hidden);
+        let tip = match frame.hidden {
+            1 => "1 pane is hidden until there is room. Click to show it".to_string(),
+            n => format!("{n} panes are hidden until there is room. Click to show the next"),
+        };
+        Some(
+            ghost_sm("hidden-panes", Role::Button, label.clone(), t)
+                .tabular_nums()
+                .child(label)
+                .tooltip(tooltip(tip, None))
+                .tooltip_show_delay(tooltip_delay())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.focus_pane_by_press(next, window, cx);
+                })),
+        )
     }
 
     fn render_pane_divider(
@@ -849,7 +844,12 @@ impl Workspace {
     // Everything show does, but the keys move once the press is over: the
     // terminal pressed takes them itself, so a plain click on a link in a
     // pane you were not in only gives it the keys.
-    fn focus_pane_by_press(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
+    pub(super) fn focus_pane_by_press(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         let Some(index) = self.kennel.index_of(id) else {
             return;
         };
@@ -1107,6 +1107,37 @@ fn holding(cx: &App) -> bool {
     cx.has_active_drag()
 }
 
+// How many of a split's `places` panes are out of sight for want of room,
+// with `shown` on screen, and the first of them after the focused one. A
+// zoomed split hides the others because you asked it to, so none count.
+fn out_of_room(
+    places: usize,
+    focus: usize,
+    shown: &[usize],
+    zoomed: bool,
+) -> (usize, Option<usize>) {
+    if zoomed || places == 0 {
+        return (0, None);
+    }
+    let next = (1..places)
+        .map(|step| (focus + step) % places)
+        .find(|place| !shown.contains(place));
+    (places.saturating_sub(shown.len()), next)
+}
+
+// "+2 hidden", on the chip in the focused pane's header.
+fn hidden_label(hidden: usize) -> String {
+    format!("+{hidden} hidden")
+}
+
+// What the chip takes in the header, with its gap, before layout.
+pub(super) fn hidden_room(frame: Frame, focused: bool) -> f32 {
+    match frame.next_hidden.filter(|_| focused && frame.hidden > 0) {
+        Some(_) => text_width(&hidden_label(frame.hidden), UI_AVG) + 2. * S6 + S8,
+        None => 0.,
+    }
+}
+
 // Whether a press at `at` in a pane without the keys gives it them: not
 // on one of the `spared` buttons, which do their own thing with the keys.
 fn press_takes_keys(at: Point<Pixels>, spared: &[Option<Bounds<Pixels>>]) -> bool {
@@ -1169,10 +1200,10 @@ mod tests {
         Point, point, px, size,
     };
 
-    use super::{Held, press_takes_keys};
+    use super::{Held, MIN_H, MIN_W, out_of_room, press_takes_keys};
     use crate::app::Aim;
     use crate::ui::headless::Headless;
-    use kennel::spaces::Rect;
+    use kennel::spaces::{Column, Rect, fitted};
 
     #[test]
     fn what_is_held_lands_on_the_panes_or_as_a_pane_on_the_list() {
@@ -1221,6 +1252,36 @@ mod tests {
     }
 
     #[test]
+    fn only_panes_left_out_for_room_count_as_hidden() {
+        // Four panes, two columns of two, focus on the third.
+        let columns = vec![
+            Column {
+                width: 0.5,
+                split: Some(0.5),
+            };
+            2
+        ];
+        let rect = |w: f32, h: f32| Rect { x: 0., y: 0., w, h };
+        let count = |area: Rect, zoomed: bool| {
+            let shown: Vec<usize> = fitted(&columns, 2, area, MIN_W, MIN_H, zoomed)
+                .into_iter()
+                .map(|(p, _)| p)
+                .collect();
+            out_of_room(4, 2, &shown, zoomed)
+        };
+        // Room for all of them: nothing hidden.
+        assert_eq!(count(rect(2000., 1200.), false), (0, None));
+        // Too narrow for two columns: the focused column shows, and the
+        // next one out of sight after the third pane is the first.
+        assert_eq!(count(rect(MIN_W * 1.5, 1200.), false), (2, Some(0)));
+        // Zoomed, the others are out of sight because you asked.
+        assert_eq!(count(rect(2000., 1200.), true), (0, None));
+        assert_eq!(count(rect(MIN_W * 1.5, 1200.), true), (0, None));
+        // Too short for two stacked panes, in a wide window.
+        assert_eq!(count(rect(2000., MIN_H * 1.5), false), (2, Some(3)));
+    }
+
+    #[test]
     fn a_press_on_a_spared_button_leaves_the_keys_alone() {
         let wake = Bounds::new(point(px(10.), px(10.)), size(px(80.), px(24.)));
         let close = Bounds::new(point(px(200.), px(4.)), size(px(24.), px(24.)));
@@ -1259,7 +1320,10 @@ mod tests {
         let side = body(code, "fn render_side_pane(");
         assert!(side.contains("this.panes.closes.borrow().get(&id)"));
         assert!(side.contains("press_takes_keys(e.position, &[button.get(), close])"));
-        assert!(body(code, "fn render_side_card(").contains("button.set(children.first()"));
+        assert!(body(code, "fn render_side_card(").contains("(index, false, Some(button), t, cx)"));
+        let cards = read("cards.rs");
+        let bar = body(&cards, "pub(super) fn render_state_bar(");
+        assert!(bar.contains("spared.set(first.zip(children.last())"));
         let pane = read("pane.rs");
         let buttons = body(&pane, "fn tab_buttons(");
         assert!(buttons.contains("closes.insert(id, bounds)"));

@@ -1,3 +1,5 @@
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::SystemTime;
 
 use gpui_kit::prelude::FluentBuilder;
@@ -10,19 +12,19 @@ use kennel::text::{age, fit};
 use super::app_mark;
 use super::controls::{
     Kind, Named, Size, Tone, action_tooltip, badge, button_sized, ghost_sm, icon, key_button_with,
-    middle, quiet_action, row, section_label, start, tooltip, tooltip_delay, tooltip_keyed,
+    middle, row, section_label, start, tooltip, tooltip_delay, tooltip_keyed,
 };
-use super::marks::{self, Shape};
+use super::marks;
 use super::settings::Section;
 use super::style::px;
 use super::style::{
-    H_LIST_ROW, ICON, ICON_EMPTY, ICON_SM, R_LG, R_MD, S2, S4, S6, S8, S12, S16, S24, S32, Type,
-    TypeExt, W_EMPTY_LINE,
+    H_BUTTON_MD, H_LIST_ROW, ICON, ICON_EMPTY, ICON_SM, R_LG, R_MD, S2, S4, S6, S8, S12, S16, S24,
+    S32, Type, TypeExt, W_EMPTY_LINE,
 };
 use super::theme::{self, Elevation, MONO_AVG, Tokens};
-use super::workspace::{Overlay, SidebarMode, Workspace};
+use super::workspace::{SidebarMode, Workspace};
 use crate::actions::{RetryTab, WakeTab};
-use crate::app::{Status, Tab, folder_gone_text};
+use crate::app::{Slept, Status, Tab, folder_gone_text};
 use crate::keys;
 use crate::procs;
 
@@ -30,6 +32,11 @@ use crate::procs;
 // for the recent sessions' titles.
 pub(super) const CARD: f32 = 480.;
 const CARD_MIN: f32 = 320.;
+// The state bar's height: a medium button with room round it, the same
+// with buttons or only words.
+const BAR_H: f32 = H_BUTTON_MD + 2. * S8;
+// The most characters of state the narrowest pane's bar always shows whole.
+const BAR_SHORT: usize = 20;
 const WELCOME: f32 = 440.;
 const WELCOME_WIDE: f32 = 480.;
 // Their heights, near enough for the pane to place them before layout: the
@@ -38,13 +45,10 @@ const WELCOME_WIDE: f32 = 480.;
 // padding, then a line at a time.
 const FOUND_GAP: f32 = S8;
 const FOUND_LINE: f32 = 16.;
-pub(super) const WELCOME_HEIGHT: f32 = 514. + FOUND_GAP + FOUND_LINE;
+pub(super) const WELCOME_HEIGHT: f32 = 474. + FOUND_GAP + FOUND_LINE;
 const CARD_HEIGHT: f32 = 180.;
 const CARD_WELL: f32 = 42.;
 const CARD_LINE: f32 = 16.;
-// The status glyph the card's meta line hangs under, as wide as it is drawn,
-// so the meta line starts right under the name.
-const GLYPH: f32 = marks::GLYPH;
 // How many sessions the welcome offers to reopen, and from how many on it
 // says how many there are in all.
 const RECENT: usize = 5;
@@ -172,6 +176,105 @@ impl Workspace {
         self.folders.borrow_mut().remove(&id);
     }
 
+    // What a pane shows over a tab that isn't running: the bar for the
+    // plain cases, the card for the ones with more to tell.
+    pub(super) fn shows(&self, tab: &Tab, cx: &mut Context<Workspace>) -> Shows {
+        let moved = tab.moved.is_some() || self.kennel.resume_account(tab.id).is_some();
+        shows(&tab.status, self.folder_gone(tab, cx), moved)
+    }
+
+    // The way back for a tab that isn't running, as its button says it. An
+    // agent that can't resume this tab's session starts over too.
+    fn wake_label(&self, tab: &Tab) -> &'static str {
+        let session = tab.spec.session.as_deref();
+        let fresh = tab.spec.is_shell()
+            || (tab.spec.agent.as_deref())
+                .is_some_and(|name| self.kennel.agent(name).is_none_or(|a| !a.resumes(session)));
+        match &tab.status {
+            Status::Exited { .. } if fresh => "Start again",
+            Status::Exited { .. } => "Resume",
+            Status::Failed(_) => "Retry",
+            _ => "Wake",
+        }
+    }
+
+    // The bar at the foot of a pane whose tab is asleep or exited, over its
+    // last screen: what state it is in, the way back and Close.
+    // The filled button, which takes enter, is only in the pane with the
+    // keys; another pane's bar is the same with a quieter button, and
+    // `spared` is where its buttons are drawn, so a press on them leaves
+    // the keys to their click. A tab on its way has no bar: its pane
+    // header says "Starting", the one place that does.
+    pub(super) fn render_state_bar(
+        &self,
+        index: usize,
+        focused: bool,
+        spared: Option<Rc<Cell<Option<Bounds<Pixels>>>>>,
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> Div {
+        let Some(tab) = self.kennel.tabs.get(index) else {
+            return div();
+        };
+        let id = tab.id;
+        if tab.holding() {
+            return div();
+        }
+        let gone = self.folder_gone(tab, cx);
+        let words = match state_words(&tab.status, tab.slept, gone, true) {
+            (words, true) => (words, t.danger_text),
+            (words, false) => (words, t.text_secondary),
+        };
+        let label = self.wake_label(tab);
+        let wake = match focused {
+            true => key_button_with(
+                "bar-wake",
+                label,
+                &keys::key("wake-tab"),
+                Kind::Primary,
+                Size::Md,
+                false,
+                t,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx))),
+            false => button_sized(("side-wake", id), label, Kind::Secondary, Size::Md, t).on_click(
+                cx.listener(move |this, _, window, cx| {
+                    this.focus_pane_by_press(id, window, cx);
+                    this.wake(id, window, cx);
+                }),
+            ),
+        };
+        // The close key closes the focused pane's tab, so only that pane's
+        // button names it.
+        let close = match focused {
+            true => key_button_with(
+                ("bar-close", id),
+                "Close tab",
+                &keys::key("close-tab"),
+                Kind::Ghost,
+                Size::Md,
+                false,
+                t,
+            ),
+            false => button_sized(("bar-close", id), "Close tab", Kind::Ghost, Size::Md, t),
+        }
+        .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
+        let buttons = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(S4))
+            .child(wake)
+            .child(close)
+            .when_some(spared, |el, spared| {
+                el.on_children_prepainted(move |children, _, _| {
+                    let first = children.first().copied();
+                    spared.set(first.zip(children.last()).map(|(a, b)| a.union(b)));
+                })
+            });
+        state_bar(None, words, Some(buttons.into_any_element()), t)
+    }
+
     // A sleeping, exited or failed tab: what it is, where, what happened,
     // and the way back. Never more than one filled button.
     pub(super) fn render_card(
@@ -185,26 +288,11 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let id = tab.id;
-        // An agent that can't resume this tab's session starts over too.
-        let session = tab.spec.session.as_deref();
-        let fresh = tab.spec.is_shell()
-            || (tab.spec.agent.as_deref())
-                .is_some_and(|name| self.kennel.agent(name).is_none_or(|a| !a.resumes(session)));
-        let action = match &tab.status {
-            Status::Exited { .. } if fresh => "Start again",
-            Status::Exited { .. } => "Resume",
-            Status::Failed(_) => "Retry",
-            _ => "Wake",
-        };
+        let action = self.wake_label(tab);
         let gone = self.folder_gone(tab, cx);
-        let state = match &tab.status {
-            _ if gone => ("Folder missing".to_string(), t.danger_text),
-            Status::Failed(_) => ("Couldn't start".to_string(), t.danger_text),
-            Status::Exited { code, .. } if *code != 0 => {
-                (format!("Exited with code {code}"), t.danger_text)
-            }
-            Status::Exited { .. } => ("Exited".to_string(), t.text_muted),
-            _ => ("Asleep".to_string(), t.text_muted),
+        let state = match state_words(&tab.status, tab.slept, gone, false) {
+            (words, true) => (words, t.danger_text),
+            (words, false) => (words, t.text_primary),
         };
         let width = px(CARD)
             .min(self.pane_width(mode, window) - px(2. * S24))
@@ -272,16 +360,16 @@ impl Workspace {
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)))
         });
         // The meta line's room for the path, from average advances: the
-        // glyph's hang, the program, the state and their separators take
-        // the rest.
+        // program and its separator take the rest.
         let program = tab.spec.label().to_string();
         let path = tilde(&tab.spec.cwd, &self.kennel.home);
-        let words = program.len() + state.0.len() + 6;
-        let path_room = width - px(2. * S24 + GLYPH + S8) - px(6.5 * words as f32);
+        let words = program.len() + 3;
+        let path_room = width - px(2. * S24) - px(6.5 * words as f32);
         let path_chars = (path_room / px(MONO_AVG)).floor().max(8.) as usize;
         let shown = start(&path, path_chars);
         let shortened = shown != path;
-        let dot = || div().child("·");
+        // The card leads with what is new, what happened; the tab's name
+        // and mark are in the header and the sidebar already.
         div()
             .flex()
             .flex_col()
@@ -293,41 +381,31 @@ impl Workspace {
             .shadow(t.shadow(Elevation::Raised))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(S8))
-                    .child(marks::status(Shape::of(tab), &t))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .typ(Type::Title)
-                            .text_color(t.text_primary)
-                            .child(tab.name()),
-                    ),
+                    .min_w_0()
+                    .truncate()
+                    .typ(Type::Title)
+                    .text_color(state.1)
+                    .child(state.0),
             )
-            // Hung under the name, past the glyph.
             .child(
                 div()
                     .id("card-meta")
                     .mt(px(S4))
-                    .pl(px(GLYPH + S8))
                     .flex()
                     .items_center()
                     .gap(px(S6))
                     .typ(Type::Small)
                     .text_color(t.text_muted)
                     .child(program)
-                    .child(dot())
+                    .child(div().child("·"))
                     .child(div().min_w_0().truncate().typ(Type::Mono).child(shown))
-                    .child(dot())
-                    .child(div().flex_none().text_color(state.1).child(state.0))
                     .when(shortened, |el| {
                         el.tooltip(tooltip(path.clone(), None))
                             .tooltip_show_delay(tooltip_delay())
                     }),
             )
-            .children(self.card_note(tab, GLYPH, &t))
+            // Flush with the state, which no glyph hangs before.
+            .children(self.card_note(tab, -S8, &t))
             // Asleep without you asking: say so, so it doesn't look like a
             // crash.
             .when_some(tab.slept.map(|s| s.describe()), |el, slept| {
@@ -570,34 +648,20 @@ impl Workspace {
                 }
             }))
         });
-        // The way to every other key: a quiet word, its key in its tooltip.
-        let all_keys = quiet_action("empty-help", "All keys", keys::first("help"), &t).on_click(
-            cx.listener(|this, _, window, cx| {
-                if this.overlay.is_none() {
-                    this.open_overlay(Overlay::Help, window, cx);
-                }
-            }),
-        );
         let header = match first_run {
             true => self.welcome_header(width, found_line, found_opacity, window, &t),
             false => empty_space_header(&self.kennel, &t),
         };
-        let actions = div()
-            .mt(px(S24))
-            .flex()
-            .flex_col()
-            .items_center()
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .justify_center()
-                    .gap(px(S8))
-                    .child(new)
-                    .children(open)
-                    .children(add_in_actions),
-            )
-            .child(div().mt(px(S12)).child(all_keys));
+        let actions = div().mt(px(S24)).flex().flex_col().items_center().child(
+            div()
+                .flex()
+                .flex_wrap()
+                .justify_center()
+                .gap(px(S8))
+                .child(new)
+                .children(open)
+                .children(add_in_actions),
+        );
         div()
             .flex()
             .flex_col()
@@ -1024,6 +1088,99 @@ pub(super) fn missing_program(message: &str) -> Option<&str> {
         .map(|(program, _)| program)
 }
 
+// What a pane shows over a tab that isn't running.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Shows {
+    // The bar at its foot, over the last screen: asleep, or exited with
+    // nothing to show for it.
+    Bar,
+    // The whole card: a failed start, exited with its last lines, a folder
+    // that went, or a session under another account.
+    Card,
+}
+
+fn shows(status: &Status, gone: bool, moved: bool) -> Shows {
+    match status {
+        _ if gone || moved => Shows::Card,
+        Status::Failed(_) => Shows::Card,
+        Status::Exited { last_lines, .. } if last_lines.iter().any(|l| !l.trim().is_empty()) => {
+            Shows::Card
+        }
+        _ => Shows::Bar,
+    }
+}
+
+// A tab's state in words, and whether it went wrong. A tab kennel put to
+// sleep says why, so it doesn't look like a crash, when `why` (the card
+// says it on a line of its own).
+fn state_words(status: &Status, slept: Option<Slept>, gone: bool, why: bool) -> (String, bool) {
+    match status {
+        _ if gone => ("Folder missing".into(), true),
+        Status::Failed(_) => ("Couldn't start".into(), true),
+        Status::Exited { code, .. } if *code != 0 => (format!("Exited with code {code}"), true),
+        Status::Exited { .. } => ("Exited".into(), false),
+        Status::Holding { .. } => ("Starting".into(), false),
+        _ => match slept.filter(|_| why) {
+            Some(slept) => (slept.describe(), false),
+            None => ("Asleep".into(), false),
+        },
+    }
+}
+
+// One bar for every state a pane can be in without its program: S16 above
+// the pane's foot, as wide as a card at most, floating as a menu does. It
+// keeps its height with or without buttons, so waking a tab changes only
+// what it says.
+fn state_bar(
+    lead: Option<AnyElement>,
+    words: (String, Hsla),
+    buttons: Option<AnyElement>,
+    t: &Tokens,
+) -> Div {
+    // Words that may not fit a narrow pane's bar keep all of them in a
+    // tooltip; "Asleep" needs none.
+    let tip = (words.0.chars().count() > BAR_SHORT).then(|| words.0.clone());
+    let bar = div()
+        .flex()
+        .items_center()
+        .gap(px(S12))
+        .w_full()
+        .max_w(px(CARD))
+        .h(px(BAR_H))
+        .pl(px(S16))
+        .pr(px(if buttons.is_some() { S8 } else { S16 }))
+        .rounded(px(R_LG))
+        .bg(t.overlay)
+        .shadow(t.shadow(Elevation::Popover))
+        .child(
+            div()
+                .id("state-words")
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(S8))
+                .typ(Type::Body)
+                .text_color(words.1)
+                .when_some(tip, |el, tip| {
+                    el.tooltip(tooltip(tip, None))
+                        .tooltip_show_delay(tooltip_delay())
+                })
+                .children(lead)
+                .child(div().min_w_0().truncate().child(words.0)),
+        )
+        .children(buttons);
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom(px(S16))
+        .px(px(S16))
+        .flex()
+        .justify_center()
+        .child(bar)
+}
+
 // A sleeping tab whose folder went can't wake until it is back, so its card
 // says so before you press Wake, not after (Kennel::launch). `there` is
 // what the last read found, None before it.
@@ -1107,8 +1264,81 @@ fn last_output(last_lines: &[String], t: &Tokens) -> Option<AnyElement> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Below, Welcome, below, counts, folder_gone, found, found_line, found_opacity, offers_open,
+        Below, Shows, Welcome, below, counts, folder_gone, found, found_line, found_opacity,
+        offers_open, shows, state_words,
     };
+    use crate::app::{Slept, Status};
+    use std::time::Duration;
+
+    #[test]
+    fn the_plain_states_get_the_bar_and_the_rest_the_card() {
+        let exited = |lines: &[&str]| Status::Exited {
+            code: 1,
+            last_lines: lines.iter().map(|l| l.to_string()).collect(),
+        };
+        // Asleep, or exited with nothing to show for it: the bar over the
+        // last screen.
+        assert_eq!(shows(&Status::Sleeping, false, false), Shows::Bar);
+        assert_eq!(shows(&exited(&[]), false, false), Shows::Bar);
+        assert_eq!(shows(&exited(&["", "  "]), false, false), Shows::Bar);
+        // Anything with more to tell: the card.
+        assert_eq!(
+            shows(&exited(&["error: lost connection"]), false, false),
+            Shows::Card
+        );
+        assert_eq!(
+            shows(&Status::Failed("gone".into()), false, false),
+            Shows::Card
+        );
+        assert_eq!(shows(&Status::Sleeping, true, false), Shows::Card);
+        assert_eq!(shows(&Status::Sleeping, false, true), Shows::Card);
+    }
+
+    #[test]
+    fn the_bar_and_the_card_say_what_happened() {
+        let words = |status: &Status, slept: Option<Slept>, gone: bool, why: bool| {
+            state_words(status, slept, gone, why)
+        };
+        let exited = |code: u32| Status::Exited {
+            code,
+            last_lines: Vec::new(),
+        };
+        let slept = Some(Slept {
+            after: Duration::from_secs(3600),
+            freed: None,
+            tight: false,
+        });
+        assert_eq!(
+            words(&exited(1), None, false, false),
+            ("Exited with code 1".into(), true)
+        );
+        assert_eq!(
+            words(&exited(0), None, false, false),
+            ("Exited".into(), false)
+        );
+        assert_eq!(
+            words(&Status::Failed("gone".into()), None, false, false),
+            ("Couldn't start".into(), true)
+        );
+        assert_eq!(
+            words(&Status::Sleeping, None, true, true),
+            ("Folder missing".into(), true)
+        );
+        // The bar says why kennel put a tab to sleep; the card says it on
+        // a line of its own, so its headline stays "Asleep".
+        assert_eq!(
+            words(&Status::Sleeping, slept, false, true),
+            ("Slept after 1 h idle".into(), false)
+        );
+        assert_eq!(
+            words(&Status::Sleeping, slept, false, false),
+            ("Asleep".into(), false)
+        );
+        assert_eq!(
+            words(&Status::Sleeping, None, false, true),
+            ("Asleep".into(), false)
+        );
+    }
 
     #[test]
     fn a_sleeping_tab_whose_folder_went_says_so_before_you_wake_it() {

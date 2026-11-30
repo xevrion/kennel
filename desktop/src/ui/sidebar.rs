@@ -1495,13 +1495,7 @@ impl Workspace {
                 false
             }
         };
-        // The pane says what to do next; the list only says why it is empty.
-        // A workspace with none while others have tabs says it is this one.
-        let line = match self.kennel.tabs.is_empty() {
-            true => "No tabs yet",
-            false => "No tabs in this workspace yet",
-        };
-        let empty = rows.is_empty().then(|| {
+        let empty = empty_line(rows.is_empty(), self.kennel.tabs.len()).map(|line| {
             div()
                 .absolute()
                 .top(px(S12))
@@ -1936,14 +1930,31 @@ fn more_cue(edge: Edge, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -> 
         }))
 }
 
+// What the list says with no rows: the pane says what to do next, so a
+// first launch's list says nothing, and a workspace with none while others
+// have tabs says it is this one.
+fn empty_line(no_rows: bool, tabs: usize) -> Option<&'static str> {
+    (no_rows && tabs > 0).then_some("No tabs in this workspace yet")
+}
+
 #[cfg(test)]
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
         DEFAULT_WIDTH, Edge, HEADER_BUTTON, HeaderFit, HeaderRoom, LIGHTS_SHRINK, Lead, MAX_WIDTH,
-        MIN_WIDTH, S6, count_room, header_fit, header_needs, lead, lead_words, overlaps,
-        picked_label, picked_room, px, start_room, under_cues, word_room,
+        MIN_WIDTH, S6, count_room, empty_line, header_fit, header_needs, lead, lead_words,
+        overlaps, picked_label, picked_room, px, start_room, under_cues, word_room,
     };
+
+    #[test]
+    fn an_empty_list_speaks_only_for_a_workspace_with_none() {
+        // A first launch: the pane says how to start, the list nothing.
+        assert_eq!(empty_line(true, 0), None);
+        // Tabs elsewhere, none here.
+        assert_eq!(empty_line(true, 3), Some("No tabs in this workspace yet"));
+        // Rows to show.
+        assert_eq!(empty_line(false, 3), None);
+    }
 
     #[test]
     fn each_workspace_keeps_its_own_place_in_the_list() {

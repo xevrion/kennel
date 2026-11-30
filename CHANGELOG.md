@@ -26,6 +26,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   sounds, so you can hear them before you turn them on.
 - "Settings…" in the tray's menu (the menu bar's on a Mac), just above quitting, opens
   kennel on its settings.
+- A split with more panes than the window has room for says "+2 hidden" in the focused
+  pane's header, and a click on it brings the next hidden pane in.
 
 ### Changed
 
@@ -216,6 +218,19 @@ Every change you can see or feel in kennel, newest first. The format follows
   split keeps the path it has room for instead of giving it up early.
 - The pane and sidebar headers are 36 px tall instead of 44, so the terminal starts higher,
   and on a Mac the window's buttons sit in their middle.
+- A sleeping tab shows its last screen dimmed but readable, with one bar at the foot of the
+  pane that says "Asleep", or why kennel put it to sleep, and holds Wake and Close tab, in
+  place of a card that repeated the header, and a tab that exited with nothing to show gets
+  the bar too.
+- A sleeping or exited tab in a pane without the keys shows the same bar as the pane with
+  them, with a quieter button, in place of a smaller card of its own.
+- The card of a tab that exited or couldn't start leads with what happened ("Exited with
+  code 1"), without the tab's name and mark that the header and the sidebar already show.
+- Panes without the keys sit under a faint veil that never moves, so the one you type into
+  stands out.
+- A first launch says how to start once: the welcome no longer has an "All keys" link (the
+  key sheet keeps its key, settings and, on a Mac, the Help menu), and the empty sidebar no
+  longer says "No tabs yet".
 
 ### Fixed
 

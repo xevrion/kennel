@@ -7,7 +7,7 @@ use gpui_kit::*;
 use kennel::paths::tilde;
 use kennel::text::fit;
 
-use super::cards::{CARD as CARD_W, WELCOME_HEIGHT, card_height, missing_program};
+use super::cards::{CARD as CARD_W, Shows, WELCOME_HEIGHT, card_height, missing_program};
 use super::chrome::{across, moves_window};
 use super::controls::{
     Kind, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, caption_button, icon, icon_button_bar,
@@ -125,6 +125,22 @@ impl Workspace {
                 self.render_terminal(self.kennel.active, view, held, &t)
             }
             None if self.kennel.tab().is_some_and(Tab::holding) => self.render_holding(&t, cx),
+            // Asleep, or exited with nothing to show: the last screen with
+            // the state bar at its foot.
+            None if (self.kennel.tab()).is_some_and(|tab| self.shows(tab, cx) == Shows::Bar) => {
+                let still = self.render_still(true, cx);
+                let bar = self.render_state_bar(self.kennel.active, true, None, &t, cx);
+                div()
+                    .id("card")
+                    .key_context(CARD)
+                    .track_focus(&self.card_focus)
+                    .relative()
+                    .size_full()
+                    .map(|el| self.card_keys(el, cx))
+                    .children(still)
+                    .child(bar)
+                    .into_any_element()
+            }
             None => {
                 let height = frame.h - px(HEADER);
                 let (content, share, tall) = match self.kennel.tab().map(card_height) {
@@ -140,7 +156,7 @@ impl Workspace {
                 let top = (height * share).min(((height - px(tall)) / 2.).max(px(S24)));
                 let empty = self.kennel.tab().is_none();
                 // A sleeping tab's last screen, dimmed behind its card.
-                let still = self.render_still(cx);
+                let still = self.render_still(false, cx);
                 div()
                     .id("card")
                     .key_context(CARD)
@@ -437,10 +453,12 @@ impl Workspace {
                 let split = self.kennel.places() > 1;
                 // Everything but the heading: the buttons and, without
                 // server decorations, the window's own.
-                // The buttons (tab_buttons), S2 apart, and a split's map.
+                // The buttons (tab_buttons), S2 apart, a split's map, and
+                // "+2 hidden" when panes are left out for room.
                 let count = buttons(split).len() as f32;
                 let taken = count * BUTTON
                     + (count - 1.) * BUTTONS_GAP
+                    + super::panes::hidden_room(frame, focused)
                     + if split { MAP_ROOM } else { 0. }
                     + if end.is_empty() {
                         0.
@@ -524,6 +542,7 @@ impl Workspace {
                             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                             .children(self.queue_mark(tab, t, cx))
                             .children(self.resume_mark(tab, t, cx))
+                            .children(self.render_hidden_chip(frame, focused, t, cx))
                             .children(map)
                             .child(self.tab_buttons(tab, focused, split, t, cx)),
                     )
