@@ -153,12 +153,14 @@ impl Lead {
     }
 }
 
+// A tab still starting is not at work yet: its agent hasn't been asked
+// anything, so it counts only as awake.
 fn lead(shapes: impl IntoIterator<Item = Shape>, awake: usize) -> (usize, Lead) {
     let (mut waiting, mut working) = (0, 0);
     for shape in shapes {
         match shape {
             Shape::Waiting => waiting += 1,
-            Shape::Working | Shape::Starting => working += 1,
+            Shape::Working => working += 1,
             _ => {}
         }
     }
@@ -1905,7 +1907,8 @@ mod tests {
     fn the_header_count_leads_with_what_wants_you() {
         use super::Shape::*;
         assert_eq!(lead([Running, Sleeping], 1), (1, Lead::Awake));
-        assert_eq!(lead([Working, Starting, Running], 3), (2, Lead::Working));
+        assert_eq!(lead([Working, Starting, Running], 3), (1, Lead::Working));
+        assert_eq!(lead([Starting, Starting], 2), (2, Lead::Awake));
         assert_eq!(lead([Working, Waiting, Running], 3), (1, Lead::Waiting));
         assert_eq!(lead([], 0), (0, Lead::Awake));
         assert_eq!(
