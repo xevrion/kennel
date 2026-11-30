@@ -391,7 +391,10 @@ impl Workspace {
             // Several tabs move: how many sits on the card's corner.
             .when(tabs.len() > 1 && !into, |el| {
                 el.child(
-                    badge(tabs.len().to_string(), Tone::Accent, &t)
+                    // Opaque, as it sits half over the card's edge.
+                    badge(tabs.len().to_string(), Tone::Neutral, &t)
+                        .bg(t.overlay.blend(t.fill_rest))
+                        .text_color(t.text_primary)
                         .absolute()
                         .top(px(-S6))
                         .right(px(-S6)),
@@ -415,7 +418,7 @@ impl Workspace {
                     .top(px(line_y))
                     .h(px(LINE))
                     .rounded(px(1.))
-                    .bg(t.accent)
+                    .bg(t.marker)
                     .into_any_element(),
             );
         }
@@ -1030,9 +1033,10 @@ impl Workspace {
             .flatten();
         // Opaque, so tabs unfolding from under the header stay hidden. The
         // pointer lights nothing, as on the tabs' rows: the add button
-        // comes in instead of the count.
+        // comes in instead of the count. A drop target is tinted as picked
+        // rows are, never in the waiting color's orange.
         let fill = if highlight {
-            t.bg_chrome.blend(t.accent_soft)
+            t.bg_chrome.blend(t.picked)
         } else {
             t.bg_chrome
         };
@@ -1061,7 +1065,7 @@ impl Workspace {
             }
         }));
         // Tabs or a folder dragged over the header: the count it would have
-        // with them dropped in, in the accent.
+        // with them dropped in, on a quiet badge.
         let count = if highlight {
             let joining = match &self.sidebar.drag {
                 Some(RowDrag {
@@ -1083,7 +1087,7 @@ impl Workspace {
                     .count(),
                 None => 0,
             };
-            badge((tabs.len() + joining).to_string(), Tone::Accent, &t)
+            badge((tabs.len() + joining).to_string(), Tone::Neutral, &t)
         } else {
             // A plain figure after the name, quiet text rather than a pill:
             // the name leads. Every tab in it asleep makes it quieter still.

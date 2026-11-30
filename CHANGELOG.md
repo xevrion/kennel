@@ -109,6 +109,10 @@ Every change you can see or feel in kennel, newest first. The format follows
   instead of grey monospace. "Queued", "Braked", the 5-hour share and a dev server's port match.
 - A tab on screen in a split no longer repeats the layout's little map on its sidebar row: its
   quieter fill says it is on screen, and the map in its pane header says where.
+- Dragging tabs in the sidebar no longer lights up in kennel's orange, which means a tab
+  waits on you: the line where they will land takes the color that marks where you are (the
+  text color where the accent is that orange), the counts on the dragged card and on the
+  folder they go into sit on quiet badges, and that folder is tinted as picked tabs are.
 
 ### Fixed
 
