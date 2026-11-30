@@ -2590,8 +2590,36 @@ pub fn popup_line(
     lit: bool,
     t: &Tokens,
 ) -> Stateful<Div> {
+    let text = popup_ink(lit, t);
+    let check = div()
+        .flex()
+        .flex_none()
+        .justify_center()
+        .w(px(ICON_SM))
+        .when(chosen, |el| {
+            el.child(icon("icons/check.svg", ICON_SM, text))
+        });
+    popup_line_led(id, label, chosen, lit, check, t)
+}
+
+// The color a pop-up line's words and marks are drawn in.
+pub fn popup_ink(lit: bool, t: &Tokens) -> Hsla {
+    if lit { t.accent_fg } else { t.text_primary }
+}
+
+// A pop-up line that opens on `lead`, a mark like an agent's logo, in
+// place of the check slot, for a list of things to add rather than a
+// choice held.
+pub fn popup_line_led(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    chosen: bool,
+    lit: bool,
+    lead: impl IntoElement,
+    t: &Tokens,
+) -> Stateful<Div> {
     let label: SharedString = label.into();
-    let text = if lit { t.accent_fg } else { t.text_primary };
+    let text = popup_ink(lit, t);
     div()
         .id(id)
         .option(lit)
@@ -2610,16 +2638,7 @@ pub fn popup_line(
         .typ(Type::Small)
         .text_color(text)
         .when(lit, |el| el.bg(t.accent))
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .justify_center()
-                .w(px(ICON_SM))
-                .when(chosen, |el| {
-                    el.child(icon("icons/check.svg", ICON_SM, text))
-                }),
-        )
+        .child(lead)
         .child(div().flex_1().min_w_0().truncate().child(label))
 }
 

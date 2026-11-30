@@ -12,9 +12,9 @@ use kennel::sets;
 
 use super::controls::{
     Kind, Named, Size, Slide, button_group, button_sized, empty_state, filter_field, focus_ring,
-    focus_ring_at, group_part, icon, icon_button, popup_button, popup_line, popup_list,
-    quiet_action, quoted, row, segment, segmented, step_button, switch, tooltip, tooltip_delay,
-    tooltip_keyed, track_well,
+    focus_ring_at, group_part, icon, icon_button, popup_button, popup_ink, popup_line,
+    popup_line_led, popup_list, quiet_action, quoted, row, segment, segmented, step_button, switch,
+    tooltip, tooltip_delay, tooltip_keyed, track_well,
 };
 use super::forms::prose_quiet_keys;
 use super::fx::SlideKey;
@@ -3580,11 +3580,30 @@ impl Workspace {
             }));
         let list = lit.map(|lit| {
             let lines = choices.iter().enumerate().map(|(i, choice)| {
-                let name = match choice {
-                    Some(preset) => preset.name.clone(),
-                    None => "Your own command…".to_string(),
+                // Each preset leads with its mark, as its row will once
+                // added, and your own command with the plus.
+                let ink = popup_ink(i == lit, t);
+                let (name, lead) = match choice {
+                    Some(preset) => (
+                        preset.name.clone(),
+                        marks::program(
+                            &Program::Agent(preset.name.clone()),
+                            std::slice::from_ref(preset),
+                            ink,
+                            t,
+                        ),
+                    ),
+                    None => (
+                        "Your own command…".to_string(),
+                        div()
+                            .flex()
+                            .flex_none()
+                            .justify_center()
+                            .w(px(ICON))
+                            .child(icon(IconName::Plus.path(), ICON_SM, ink)),
+                    ),
                 };
-                popup_line(("agent-add-line", i), name, false, i == lit, t)
+                popup_line_led(("agent-add-line", i), name, false, i == lit, lead, t)
                     .on_mouse_move(cx.listener(move |this, _, _, cx| {
                         if let Some(Overlay::Settings(page)) = &mut this.overlay
                             && page.popup.is_some_and(|at| at != i)
