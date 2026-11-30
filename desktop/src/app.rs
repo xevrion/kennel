@@ -7217,7 +7217,7 @@ mod tests {
         let (mut k, _) = Kennel::load(dir.clone(), "/home/me".into(), "/".into());
         k.prefs_unread = true;
         let changed = Prefs {
-            undo: false,
+            undo: true,
             ..Prefs::default()
         };
         k.save_prefs(&changed);

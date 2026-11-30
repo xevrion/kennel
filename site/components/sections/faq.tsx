@@ -17,7 +17,7 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "What can undo bring back?",
-        a: "Files in the tab's folder that git's ignore rules don't exclude (read even in a folder that isn't a repository), up to 50 MB each; node_modules, .venv and __pycache__ are left out unless you change that. Not databases, and nothing outside the folder. An agent tab's agent waits for the first copy of its folder, which takes seconds for a big folder, unless you press Start now.",
+        a: "Files in the tab's folder that git's ignore rules don't exclude (read even in a folder that isn't a repository), up to 50 MB each; node_modules, .venv and __pycache__ are left out unless you change that. Not databases, and nothing outside the folder. Undo is off until you turn it on in Settings › Undo. While it is on, an agent tab's agent waits for the first copy of its folder, which takes seconds for a big folder, unless you press Start now.",
     },
     {
         q: "How does kennel know which agent wrote a line?",

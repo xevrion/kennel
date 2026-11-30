@@ -606,7 +606,10 @@ pub struct Prefs {
     // after turn (kennel::calls).
     pub loop_stop: bool,
     // Whether kennel copies an agent tab's folder before the agent works,
-    // so the tab's timeline can undo what it did (ui/timeline.rs).
+    // so the tab's timeline can undo what it did (ui/timeline.rs). Off
+    // unless you turn it on: while it is on, a tab's agent waits for the
+    // first copy of its folder (undo::begin). Every kennel writes it, so a
+    // file that has it keeps what it says.
     pub undo: bool,
     #[serde(deserialize_with = "lenient_cap")]
     pub undo_cap: UndoCap,
@@ -751,7 +754,7 @@ impl Default for Prefs {
             away_after: 30,
             reserve: None,
             loop_stop: false,
-            undo: true,
+            undo: false,
             undo_cap: UndoCap::Gb2,
             undo_exclude: undo_exclude(),
             tripwire_alarm: Some(crate::tripwire::ALARM),
@@ -1177,11 +1180,16 @@ mod tests {
             let loaded = load(tmp.path()).0;
             assert_eq!((loaded.reserve, loaded.loop_stop), (None, true), "{odd}");
         }
-        // Undo is on for a file from before it, with the default cap and
-        // the default folders left out.
-        assert!(load(tmp.path()).0.undo);
+        // Undo is off for a file without it, as for a new install, with
+        // the default cap and the default folders left out.
+        assert!(!load(tmp.path()).0.undo);
         assert_eq!(load(tmp.path()).0.undo_cap, UndoCap::Gb2);
         assert_eq!(load(tmp.path()).0.undo_exclude, undo_exclude());
+        // A file that says undo is on, as every earlier kennel wrote it,
+        // keeps it on.
+        fs::write(tmp.path().join(FILE), r#"{"undo": true}"#).unwrap();
+        assert!(load(tmp.path()).0.undo);
+        assert!(!Prefs::default().undo);
     }
 
     // The list an older kennel wrote and you never changed gains the keys
@@ -1212,7 +1220,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let prefs = Prefs {
             away_brake: Some(25),
-            undo: false,
+            undo: true,
             onboarding: Onboarding::veteran(),
             ..Prefs::default()
         };
@@ -1443,7 +1451,7 @@ mod tests {
     fn undo_settings_round_trip_and_an_unknown_cap_is_the_default() {
         let tmp = tempfile::tempdir().unwrap();
         let prefs = Prefs {
-            undo: false,
+            undo: true,
             undo_cap: UndoCap::Gb5,
             undo_exclude: vec!["*.sqlite".into()],
             ..Prefs::default()
