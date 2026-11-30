@@ -44,6 +44,11 @@ pub struct Tokens {
     // The recessed groove a knob sits in: a segmented control, a ghost
     // button's hover.
     pub track: Hsla,
+    // The one-pixel rim of a chosen segment's knob. In the light a knob is
+    // the pane's own white on a groove barely darker, so the rim is at
+    // least the strong border; in the dark the edge. Either takes more of
+    // the text color where it would melt into the groove (nord).
+    pub knob_edge: Hsla,
     // The one-pixel ring of light round anything raised or floating, drawn
     // as a shadow (see shadow), so floating surfaces need no CSS border.
     pub edge: Hsla,
@@ -583,6 +588,9 @@ pub const SELECTED: (f32, f32) = (1.25, 1.25);
 pub const TRACK: (f32, f32) = (1.12, 1.09);
 pub const EDGE: (f32, f32) = (1.15, 1.14);
 pub const FLOAT_EDGE: (f32, f32) = (1.30, 1.22);
+// How far a chosen segment's rim stands off the groove round it, dark then
+// light, so which one is chosen shows at a glance.
+pub const KNOB_EDGE: (f32, f32) = (1.40, 1.30);
 // A light theme whose cards stand less than this off its pane is pale: its
 // edge is held to PALE_EDGE and its drops are PALE_SHADOW times as dark.
 pub const PALE_FILL: f32 = 1.04;
@@ -892,6 +900,27 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         pick(FLOAT_EDGE.0, FLOAT_EDGE.1),
     );
 
+    let track = share_over(
+        text_primary,
+        pick(0.06, 0.07),
+        &[pane, raised],
+        pick(TRACK.0, TRACK.1),
+    );
+    let border_strong = a(0.20, 0.25);
+    // In the light the knob starts from the strong border, in the dark
+    // from the edge, and takes more of the ink until it stands off the
+    // groove on a card and on the pane.
+    let wells = [raised, pane].map(|plane| over(track, plane));
+    let mut share = if dark { edge.a } else { border_strong.a };
+    while wells.iter().any(|&well| {
+        contrast(over(text_primary.opacity(share), knob), well)
+            < pick(KNOB_EDGE.0, KNOB_EDGE.1) - 1e-3
+    }) && share < 0.6
+    {
+        share += 0.005;
+    }
+    let knob_edge = text_primary.opacity(share);
+
     Tokens {
         id: p.id,
         dark,
@@ -903,12 +932,8 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         field,
         overlay,
         knob,
-        track: share_over(
-            text_primary,
-            pick(0.06, 0.07),
-            &[pane, raised],
-            pick(TRACK.0, TRACK.1),
-        ),
+        track,
+        knob_edge,
         edge,
         border_float,
         outside_rim,
@@ -927,7 +952,7 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         divider: a(0.08, 0.10),
         border_subtle: a(0.08, 0.10),
         border: a(0.12, 0.15),
-        border_strong: a(0.20, 0.25),
+        border_strong,
         text_primary,
         text_secondary,
         text_muted,
@@ -1308,8 +1333,8 @@ mod tests {
     #[test]
     fn the_planes_stand_apart_in_every_theme() {
         use super::{
-            APART, EDGE, FIELD, FLOAT_EDGE, HOVER, INSET, KNOB, OVER_FIELD, OVERLAY, PALE_EDGE,
-            PALE_FILL, RAISED, SELECTED, Step, TRACK, stands_off,
+            APART, EDGE, FIELD, FLOAT_EDGE, HOVER, INSET, KNOB, KNOB_EDGE, OVER_FIELD, OVERLAY,
+            PALE_EDGE, PALE_FILL, RAISED, SELECTED, Step, TRACK, stands_off,
         };
         for p in PALETTES {
             let t = derive(p, None);
@@ -1381,6 +1406,14 @@ mod tests {
             fill("hover", t.hover, &rows, pick(HOVER));
             fill("selected", t.selected, &rows, pick(SELECTED));
             fill("track", t.track, &[t.bg_pane, t.raised], pick(TRACK));
+            // A chosen segment shows in its groove: its rim stands off the
+            // track, on a card and on the pane.
+            for under in [t.raised, t.bg_pane] {
+                let well = over(t.track, under);
+                let rim = contrast(over(t.knob_edge, t.knob), well);
+                let floor = pick(KNOB_EDGE);
+                assert!(rim >= floor - 1e-3, "{id}: knob rim {rim:.3} < {floor}");
+            }
             // Each state over a row deepens the one before it.
             assert!(t.pressed.a > t.hover.a && t.selected_hover.a > t.selected.a);
             // The island shows on the chrome: by its own plane, or by the
