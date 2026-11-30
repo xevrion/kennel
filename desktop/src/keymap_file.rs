@@ -621,33 +621,33 @@ mod tests {
             }}"#,
             linux,
         );
-        assert_eq!(keys_of(&keys, "next-tab", linux), ["alt+j", "ctrl+pgdn"]);
+        assert_eq!(keys_of(&keys, "next-tab", linux), ["Alt+J", "Ctrl+PgDn"]);
         assert!(keys_of(&keys, "sleep-tab", linux).is_empty());
         assert!(keys_of(&keys, "close-tab", linux).is_empty());
         // ctrl+p moves up in claude's own lists, which it says.
-        assert_eq!(keys_of(&keys, "quick-switch", linux), ["ctrl+p"]);
+        assert_eq!(keys_of(&keys, "quick-switch", linux), ["Ctrl+P"]);
         assert!(errors(&problems).is_empty());
         assert_eq!(problems.len(), 1);
-        assert!(problems[0].text.contains("ctrl+p"));
+        assert!(problems[0].text.contains("Ctrl+P"));
         // The rest keep theirs.
-        assert_eq!(keys_of(&keys, "new-tab", linux), ["alt+n"]);
+        assert_eq!(keys_of(&keys, "new-tab", linux), ["Alt+N"]);
     }
 
     #[test]
     fn a_key_moved_to_another_action_leaves_the_first() {
         let linux = System::Linux;
         let (keys, problems) = read(r#"{"keys": {"new-tab": "ctrl+shift+t"}}"#, linux);
-        assert_eq!(keys_of(&keys, "new-tab", linux), ["ctrl+shift+t"]);
+        assert_eq!(keys_of(&keys, "new-tab", linux), ["Ctrl+Shift+T"]);
         assert!(keys_of(&keys, "reopen-tab", linux).is_empty());
         assert_eq!(
             problems,
             [Problem::warning(
-                "ctrl+shift+t was reopen-tab's and is new-tab's now".into()
+                "Ctrl+Shift+T was reopen-tab's and is new-tab's now".into()
             )]
         );
         // A default that loses one key keeps its others.
         let (keys, _) = read(r#"{"keys": {"new-tab": "ctrl+shift+w"}}"#, linux);
-        assert_eq!(keys_of(&keys, "close-tab", linux), ["alt+w"]);
+        assert_eq!(keys_of(&keys, "close-tab", linux), ["Alt+W"]);
     }
 
     #[test]
@@ -657,11 +657,11 @@ mod tests {
             r#"{"keys": {"new-tab": "ctrl+t", "reopen-tab": ["ctrl+t", "ctrl+shift+t"]}}"#,
             linux,
         );
-        assert_eq!(keys_of(&keys, "new-tab", linux), ["ctrl+t"]);
-        assert_eq!(keys_of(&keys, "reopen-tab", linux), ["ctrl+shift+t"]);
+        assert_eq!(keys_of(&keys, "new-tab", linux), ["Ctrl+T"]);
+        assert_eq!(keys_of(&keys, "reopen-tab", linux), ["Ctrl+Shift+T"]);
         assert_eq!(
             errors(&problems),
-            ["keys.json: ctrl+t is already new-tab's, so reopen-tab goes without it"]
+            ["keys.json: Ctrl+T is already new-tab's, so reopen-tab goes without it"]
         );
     }
 
@@ -670,8 +670,8 @@ mod tests {
         // alt+b in the new tab dialog and alt+b on a card never meet.
         let linux = System::Linux;
         let (keys, problems) = read(r#"{"keys": {"retry-tab": "alt+b"}}"#, linux);
-        assert_eq!(keys_of(&keys, "retry-tab", linux), ["alt+b"]);
-        assert_eq!(keys_of(&keys, "toggle-worktree", linux), ["alt+b"]);
+        assert_eq!(keys_of(&keys, "retry-tab", linux), ["Alt+B"]);
+        assert_eq!(keys_of(&keys, "toggle-worktree", linux), ["Alt+B"]);
         assert!(problems.is_empty());
     }
 
@@ -693,16 +693,16 @@ mod tests {
             [
                 "keys.json: \"nxt-tab\" is not one of kennel's actions. Did you mean next-tab?",
                 "keys.json: new-tab: banana in \"ctrl+banana\" is not a key kennel knows",
-                "keys.json: y has no ctrl or alt, so it would take typing away from the tab \
+                "keys.json: Y has no ctrl or alt, so it would take typing away from the tab \
                  or the dialog's fields, so sleep-tab keeps its keys",
                 "keys.json: rename-tab takes a key, a list of keys, or null for none",
             ]
         );
-        assert_eq!(keys_of(&keys, "new-tab", linux), ["alt+n"]);
-        assert_eq!(keys_of(&keys, "sleep-tab", linux), ["alt+z"]);
-        assert_eq!(keys_of(&keys, "rename-tab", linux), ["alt+e"]);
+        assert_eq!(keys_of(&keys, "new-tab", linux), ["Alt+N"]);
+        assert_eq!(keys_of(&keys, "sleep-tab", linux), ["Alt+Z"]);
+        assert_eq!(keys_of(&keys, "rename-tab", linux), ["Alt+E"]);
         // The good entry still applies.
-        assert_eq!(keys_of(&keys, "show-usage", linux), ["alt+shift+l"]);
+        assert_eq!(keys_of(&keys, "show-usage", linux), ["Alt+Shift+L"]);
     }
 
     // GPUI runs a dialog's key before its text field gets the character, so
@@ -725,7 +725,7 @@ mod tests {
     #[test]
     fn plain_keys_are_fine_where_nothing_takes_typing() {
         let (keys, problems) = read(r#"{"keys": {"wake-tab": ["enter", "w"]}}"#, System::Linux);
-        assert_eq!(keys_of(&keys, "wake-tab", System::Linux), ["enter", "w"]);
+        assert_eq!(keys_of(&keys, "wake-tab", System::Linux), ["Enter", "W"]);
         assert!(problems.is_empty());
     }
 
@@ -733,9 +733,9 @@ mod tests {
     fn keys_json_can_give_ctrl_v_back_to_the_program_on_windows() {
         let windows = System::Windows;
         let (keys, _) = read(r#"{"keys": {}}"#, windows);
-        assert!(keys_of(&keys, "paste", windows).contains(&"ctrl+v".to_string()));
+        assert!(keys_of(&keys, "paste", windows).contains(&"Ctrl+V".to_string()));
         let (keys, problems) = read(r#"{"keys": {"paste": ["ctrl+shift+v"]}}"#, windows);
-        assert_eq!(keys_of(&keys, "paste", windows), ["ctrl+shift+v"]);
+        assert_eq!(keys_of(&keys, "paste", windows), ["Ctrl+Shift+V"]);
         assert!(errors(&problems).is_empty());
     }
 
@@ -743,12 +743,12 @@ mod tests {
     fn insert_needs_shift_and_function_keys_come_with_a_warning() {
         let linux = System::Linux;
         let (keys, problems) = read(r#"{"keys": {"paste": ["shift+insert", "f6"]}}"#, linux);
-        assert_eq!(keys_of(&keys, "paste", linux), ["shift+insert", "f6"]);
+        assert_eq!(keys_of(&keys, "paste", linux), ["Shift+Insert", "F6"]);
         assert!(errors(&problems).is_empty());
         assert_eq!(
             problems,
             [Problem::warning(
-                "kennel takes f6 from every tab. htop, mc and other full-screen programs use it"
+                "kennel takes F6 from every tab. htop, mc and other full-screen programs use it"
                     .into()
             )]
         );
@@ -789,7 +789,7 @@ mod tests {
             r#"{"key": {}, "keys": {"new-tab": "ctrl+t", "new-tab": "ctrl+shift+y"}}"#,
             linux,
         );
-        assert_eq!(keys_of(&keys, "new-tab", linux), ["ctrl+shift+y"]);
+        assert_eq!(keys_of(&keys, "new-tab", linux), ["Ctrl+Shift+Y"]);
         assert!(errors(&problems).is_empty());
         assert_eq!(problems.len(), 3, "{problems:?}");
     }
@@ -838,7 +838,7 @@ mod tests {
         assert_eq!(
             problems,
             [Problem::warning(
-                "kennel takes ctrl+r from every tab. Claude and your shell search history \
+                "kennel takes Ctrl+R from every tab. Claude and your shell search history \
                  with it"
                     .into()
             )]
@@ -850,7 +850,7 @@ mod tests {
             System::Linux,
         );
         assert_eq!(problems.len(), 1);
-        assert!(problems[0].text.contains(" alt+y "));
+        assert!(problems[0].text.contains(" Alt+Y "));
     }
 
     // No two actions that can be live at once start with the same key, on
@@ -991,7 +991,7 @@ mod tests {
         let linux = System::Linux;
         let old = r#"{"keys": {"new-tab": "ctrl+shift+y", "new-tab": "ctrl+typo"}}"#;
         let (before, _) = read(old, linux);
-        assert_eq!(keys_of(&before, "new-tab", linux), ["ctrl+shift+y"]);
+        assert_eq!(keys_of(&before, "new-tab", linux), ["Ctrl+Shift+Y"]);
         let after = with(&before, "sleep-tab", &["ctrl+shift+u"]);
         let text = write(old, &before, &after, linux).unwrap();
         assert!(text.contains("\"new-tab\": \"ctrl+shift+y\""), "{text}");

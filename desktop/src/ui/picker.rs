@@ -2329,7 +2329,7 @@ mod search_tests {
     fn an_empty_list_reads_without_a_key() {
         let with =
             "Claude and Codex save each session on this computer, and kennel lists them here";
-        assert_eq!(no_sessions_line(), format!("{with}. alt+n starts one"));
+        assert_eq!(no_sessions_line(), format!("{with}. Alt+N starts one"));
         crate::keys::set_for_test("new-tab", &[]);
         let line = no_sessions_line();
         assert_eq!(line, with);

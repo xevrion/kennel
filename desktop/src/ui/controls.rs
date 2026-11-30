@@ -316,8 +316,8 @@ pub fn area_frame(t: &Tokens, focused: bool) -> Div {
     input_frame(t, focused).h_auto().rounded(px(R_AREA))
 }
 
-// The keys in a combo: "alt+shift+k" is alt, shift, k, and a Mac's "⇧⌘
-// down" is ⇧⌘ and down, which draws as an arrow.
+// The keys in a combo: "Alt+Shift+K" is Alt, Shift, K, and a Mac's "⇧⌘
+// Down" is ⇧⌘ and Down, which draws as an arrow.
 fn split_keys(combo: &str) -> Vec<&str> {
     keys::label_parts(combo)
 }
@@ -325,14 +325,7 @@ fn split_keys(combo: &str) -> Vec<&str> {
 // One key inside a cap: arrows are drawn, never typed as glyphs. An svg
 // takes no color from its parent, so the cap's text color is passed in.
 fn key_face(key: &str, color: Hsla) -> AnyElement {
-    let arrow = match key {
-        "up" => Some("icons/arrow-up.svg"),
-        "down" => Some("icons/arrow-down.svg"),
-        "left" => Some("icons/arrow-left.svg"),
-        "right" => Some("icons/arrow-right.svg"),
-        _ => None,
-    };
-    match arrow {
+    match arrow_icon(key) {
         Some(path) => svg()
             .path(path)
             .size(px(ICON_XS))
@@ -343,8 +336,20 @@ fn key_face(key: &str, color: Hsla) -> AnyElement {
     }
 }
 
+// The icon an arrow key draws as. Labels write them Up and Down, and the
+// keys a surface names itself up and down, so case doesn't count.
+fn arrow_icon(key: &str) -> Option<&'static str> {
+    match key.to_ascii_lowercase().as_str() {
+        "up" => Some("icons/arrow-up.svg"),
+        "down" => Some("icons/arrow-down.svg"),
+        "left" => Some("icons/arrow-left.svg"),
+        "right" => Some("icons/arrow-right.svg"),
+        _ => None,
+    }
+}
+
 // The parts of a combo as it is written in one chip, and what goes between
-// them: "alt+shift+k" is alt, shift and k joined by its pluses, and a Mac's
+// them: "Alt+Shift+K" is Alt, Shift and K joined by its pluses, and a Mac's
 // "⇧⌘T" is ⇧⌘ and T with nothing between, one run of glyphs.
 fn combo_parts(combo: &str) -> (Vec<&str>, &'static str) {
     (split_keys(combo), key_joiner(combo))
@@ -383,7 +388,7 @@ fn cap_face(key: AnyElement, fill: Option<Hsla>, text: Hsla, role: Type) -> Div 
         .child(key)
 }
 
-// The one key chip: a whole combo in one quiet chip ("⇧⌘T", "ctrl+shift+k"),
+// The one key chip: a whole combo in one quiet chip ("⇧⌘T", "Ctrl+Shift+K"),
 // never a box per key, so a list of them reads as a column of short words.
 // No combo, as for an action keys.json took every key from, draws nothing.
 fn cap(combo: &str, fill: Option<Hsla>, text: Hsla) -> Div {
@@ -398,7 +403,7 @@ fn cap(combo: &str, fill: Option<Hsla>, text: Hsla) -> Div {
     )
 }
 
-// "alt+shift+k" draws one chip with the three keys in it.
+// "Alt+Shift+K" draws one chip with the three keys in it.
 pub fn keycap(combo: &str, t: &Tokens) -> Div {
     cap(combo, Some(t.hover), t.text_secondary)
 }
@@ -415,7 +420,7 @@ pub fn keys(combo: &str, t: &Tokens) -> Div {
 }
 
 // A combo as plain text, the way native menus show keys at a line's right
-// end: no box, Small in text_muted, arrows still drawn. "alt+shift+k" keeps
+// end: no box, Small in text_muted, arrows still drawn. "Alt+Shift+K" keeps
 // its pluses and a Mac's "⇧⌘K" stays one run of glyphs.
 pub fn key_text(combo: &str, color: Hsla) -> Div {
     combo_run(combo, color).typ(Type::Small)
@@ -466,7 +471,7 @@ pub fn chord(combos: &[&str], t: &Tokens) -> Div {
 // arrow: the modifiers as written once and the arrows after them, or None
 // when the combos differ in more than their arrow.
 fn shared_arrows<'a>(combos: &[&'a str]) -> Option<(String, Vec<&'a str>)> {
-    let arrow = |key: &str| matches!(key, "up" | "down" | "left" | "right");
+    let arrow = |key: &str| arrow_icon(key).is_some();
     let (first, joiner) = combo_parts(combos.first()?);
     let (last, mods) = first.split_last()?;
     if combos.len() < 2 || mods.is_empty() || !arrow(last) {

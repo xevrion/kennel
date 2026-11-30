@@ -1261,26 +1261,22 @@ impl Key {
         parts.join("-")
     }
 
-    // How the key is shown on a system. Linux and Windows write keys the
-    // way kennel always has, lowercase between plusses (alt+shift+k); the
-    // Mac writes them as its menus do, ⌃⌥⇧⌘ in that order and the key after
-    // (⇧⌘T). Arrows stay words: a keycap draws them, never a glyph.
+    // How the key is shown on a system. Linux and Windows write keys as
+    // their own guides do, words with a capital between plusses
+    // (Alt+Shift+K, Ctrl+Esc); the Mac writes them as its menus do, ⌃⌥⇧⌘ in
+    // that order and the key after (⇧⌘T). Arrows stay words: a keycap draws
+    // them, never a glyph. keys.json keeps its own lowercase spelling.
     pub fn label(&self, system: System) -> String {
         match system {
             System::Linux | System::Windows => {
                 let cmd = if system == System::Linux {
-                    "super"
+                    "Super"
                 } else {
-                    "win"
+                    "Win"
                 };
-                let mut parts = self.modifiers(["ctrl", "alt", "shift", cmd]);
-                let name = match self.name.as_str() {
-                    "pageup" => "pgup",
-                    "pagedown" => "pgdn",
-                    "escape" => "esc",
-                    name => name,
-                };
-                parts.push(name);
+                let mut parts = self.modifiers(["Ctrl", "Alt", "Shift", cmd]);
+                let name = key_word(&self.name);
+                parts.push(&name);
                 parts.join("+")
             }
             System::Mac => {
@@ -1291,14 +1287,10 @@ impl Key {
                     "escape" => "⎋".to_string(),
                     "backspace" => "⌫".to_string(),
                     "delete" => "⌦".to_string(),
-                    "pageup" => "pgup".to_string(),
-                    "pagedown" => "pgdn".to_string(),
-                    name if function_key(name).is_some() => name.to_uppercase(),
-                    name if NAMED.contains(&name) => name.to_string(),
-                    name => name.to_uppercase(),
+                    name => key_word(name),
                 };
-                // A word after the glyphs reads as one: ⇧⌘ down.
-                if name.chars().count() > 1 && !mods.is_empty() && !name.starts_with('F') {
+                // A word after the glyphs reads as one: ⇧⌘ Down.
+                if name.chars().count() > 1 && !mods.is_empty() && !self.is_function_key() {
                     format!("{mods} {name}")
                 } else {
                     format!("{mods}{name}")
@@ -1362,9 +1354,9 @@ const MAC_MODIFIERS: [(char, &[&str]); 4] = [
     ('⌘', &["cmd", "command"]),
 ];
 
-// The parts of a key's label, as a keycap draws them: "alt+shift+k" is alt,
-// shift and k, and "ctrl++" ctrl and +. A Mac label keeps its glyphs
-// together, as its menus do: "⇧⌘T" is ⇧⌘ and T, "⇧⌘ down" ⇧⌘ and down,
+// The parts of a key's label, as a keycap draws them: "Alt+Shift+K" is Alt,
+// Shift and K, and "Ctrl++" Ctrl and +. A Mac label keeps its glyphs
+// together, as its menus do: "⇧⌘T" is ⇧⌘ and T, "⇧⌘ Down" ⇧⌘ and Down,
 // and "⌘+" ⌘ and +.
 pub fn label_parts(label: &str) -> Vec<&str> {
     let glyphs = label
@@ -1451,6 +1443,23 @@ fn us_unshifted(name: &str) -> Option<&'static str> {
 }
 
 // f1 to f24, as a number.
+// A key's name as a label writes it: a capital first (Enter, PgUp, F5), a
+// letter as a capital, any other character as it is.
+fn key_word(name: &str) -> String {
+    match name {
+        "pageup" => "PgUp".to_string(),
+        "pagedown" => "PgDn".to_string(),
+        "escape" => "Esc".to_string(),
+        name if function_key(name).is_some() || name.chars().count() == 1 => name.to_uppercase(),
+        name => {
+            let mut chars = name.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(chars).collect()
+            })
+        }
+    }
+}
+
 fn function_key(name: &str) -> Option<u8> {
     let n: u8 = name.strip_prefix('f')?.parse().ok()?;
     (1..=24).contains(&n).then_some(n)
@@ -1653,7 +1662,7 @@ pub fn is(id: &str, keystroke: &gpui_kit::Keystroke) -> bool {
 }
 
 // A key a surface binds itself (enter, tab, esc: see the top of this file),
-// as the system writes keys: ↩ and ⇥ on a Mac, enter and tab elsewhere.
+// as the system writes keys: ↩ and ⇥ on a Mac, Enter and Tab elsewhere.
 pub fn fixed(spelling: &str) -> String {
     fixed_on(spelling, system())
 }
@@ -2030,8 +2039,8 @@ mod tests {
     #[test]
     fn fixed_keys_are_written_as_each_system_writes_them() {
         for (system, enter, tab, back) in [
-            (System::Linux, "enter", "tab", "shift+tab"),
-            (System::Windows, "enter", "tab", "shift+tab"),
+            (System::Linux, "Enter", "Tab", "Shift+Tab"),
+            (System::Windows, "Enter", "Tab", "Shift+Tab"),
             (System::Mac, "↩", "⇥", "⇧⇥"),
         ] {
             assert_eq!(fixed_on("enter", system), enter, "{system:?}");
@@ -2289,16 +2298,38 @@ mod tests {
     #[test]
     fn each_system_writes_keys_its_own_way() {
         let key = |text| Key::parse(text, System::Linux).unwrap();
-        assert_eq!(key("alt+shift+k").label(System::Linux), "alt+shift+k");
-        assert_eq!(key("shift+pageup").label(System::Linux), "shift+pgup");
-        assert_eq!(key("super+k").label(System::Linux), "super+k");
-        assert_eq!(key("cmd+k").label(System::Windows), "win+k");
-        assert_eq!(key("ctrl+escape").label(System::Windows), "ctrl+esc");
+        assert_eq!(key("alt+shift+k").label(System::Linux), "Alt+Shift+K");
+        assert_eq!(key("shift+pageup").label(System::Linux), "Shift+PgUp");
+        assert_eq!(key("super+k").label(System::Linux), "Super+K");
+        assert_eq!(key("cmd+k").label(System::Windows), "Win+K");
+        assert_eq!(key("ctrl+escape").label(System::Windows), "Ctrl+Esc");
+        assert_eq!(key("ctrl+enter").label(System::Linux), "Ctrl+Enter");
+        assert_eq!(
+            key("ctrl+shift+backspace").label(System::Linux),
+            "Ctrl+Shift+Backspace"
+        );
+        assert_eq!(
+            key("alt+shift+down").label(System::Windows),
+            "Alt+Shift+Down"
+        );
+        assert_eq!(key("ctrl+f6").label(System::Linux), "Ctrl+F6");
+        assert_eq!(key("ctrl++").label(System::Linux), "Ctrl++");
+        assert_eq!(key("ctrl+,").label(System::Windows), "Ctrl+,");
+        assert_eq!(
+            key("alt+shift+pagedown").label(System::Linux),
+            "Alt+Shift+PgDn"
+        );
+        assert_eq!(key("shift+insert").label(System::Linux), "Shift+Insert");
+        assert_eq!(key("escape").label(System::Linux), "Esc");
+        // keys.json keeps its own spelling, lowercase.
+        assert_eq!(key("ctrl+shift+k").spelling(), "ctrl+shift+k");
         assert_eq!(key("shift+cmd+t").label(System::Mac), "⇧⌘T");
         assert_eq!(key("cmd+alt+s").label(System::Mac), "⌥⌘S");
         assert_eq!(key("cmd+,").label(System::Mac), "⌘,");
         assert_eq!(key("ctrl+shift+tab").label(System::Mac), "⌃⇧⇥");
-        assert_eq!(key("shift+cmd+down").label(System::Mac), "⇧⌘ down");
+        assert_eq!(key("shift+cmd+down").label(System::Mac), "⇧⌘ Down");
+        assert_eq!(key("shift+pageup").label(System::Mac), "⇧ PgUp");
+        assert_eq!(key("cmd+space").label(System::Mac), "⌘ Space");
         assert_eq!(key("cmd+f5").label(System::Mac), "⌘F5");
         assert_eq!(key("enter").label(System::Mac), "↩");
     }
@@ -2486,7 +2517,7 @@ mod tests {
         assert_eq!(mac("word-forward"), ["alt+right"]);
         let key = |text| Key::parse(text, System::Mac).unwrap();
         assert_eq!(key("cmd+backspace").label(System::Mac), "⌘⌫");
-        assert_eq!(key("alt+left").label(System::Mac), "⌥ left");
+        assert_eq!(key("alt+left").label(System::Mac), "⌥ Left");
         assert_eq!(key("cmd+left").gpui(System::Mac), "cmd-left");
     }
 
@@ -2525,6 +2556,8 @@ mod tests {
         assert_eq!(label_parts("⌥⌘S"), ["⌥⌘", "S"]);
         assert_eq!(label_words("⇧⌘T"), ["shift", "cmd", "command", "t"]);
         assert_eq!(label_words("win+k"), ["win", "k"]);
+        assert_eq!(label_parts("Alt+Shift+K"), ["Alt", "Shift", "K"]);
+        assert_eq!(label_words("Ctrl+Shift+PgUp"), ["ctrl", "shift", "pgup"]);
         assert_eq!(label_words("⌃⇥"), ["ctrl", "control", "⇥"]);
     }
 
@@ -2540,7 +2573,7 @@ mod tests {
             "ctrl+9",
         ];
         assert_eq!(number_ranges(&keys(ctrl)), ["ctrl+1–9"]);
-        assert_eq!(tab_numbers(), ["ctrl+1–9"]);
+        assert_eq!(tab_numbers(), ["Ctrl+1–9"]);
         let mut moved = ctrl;
         moved[2] = "alt+3";
         assert_eq!(
@@ -2561,15 +2594,15 @@ mod tests {
 
     #[test]
     fn lookups_follow_the_live_keys() {
-        assert_eq!(shown("quit"), ["alt+q", "ctrl+shift+q"]);
-        assert_eq!(first("new-tab").as_deref(), Some("alt+n"));
+        assert_eq!(shown("quit"), ["Alt+Q", "Ctrl+Shift+Q"]);
+        assert_eq!(first("new-tab").as_deref(), Some("Alt+N"));
         assert_eq!(first("close-window"), None);
-        assert_eq!(last("quit").as_deref(), Some("ctrl+shift+q"));
+        assert_eq!(last("quit").as_deref(), Some("Ctrl+Shift+Q"));
         assert_eq!(last("close-window"), None);
         assert_eq!(key("close-window"), "");
         assert_eq!(
             fill("{zoom-in} bigger, {zoom-out} smaller"),
-            "ctrl+= bigger, ctrl+- smaller"
+            "Ctrl+= bigger, Ctrl+- smaller"
         );
         assert_eq!(fill("{close-window} closes"), "no key closes");
         assert_eq!(fill("{file}:{line} {"), "{file}:{line} {");
@@ -2578,14 +2611,14 @@ mod tests {
             fill("[{close-window}, or ]the button at its top"),
             "the button at its top"
         );
-        assert_eq!(fill("see them[. {quit} quits]"), "see them. alt+q quits");
+        assert_eq!(fill("see them[. {quit} quits]"), "see them. Alt+Q quits");
         assert_eq!(
             fill("[{zoom-in} bigger, ][{close-window} closes, ][{zoom-reset} resets]"),
-            "ctrl+= bigger, ctrl+0 resets"
+            "Ctrl+= bigger, Ctrl+0 resets"
         );
         assert_eq!(
             fill("[{zoom-in} bigger, ][{close-window} closes]"),
-            "ctrl+= bigger"
+            "Ctrl+= bigger"
         );
         assert_eq!(fill("[a note] and [{nothing}]"), "[a note] and [{nothing}]");
         assert_eq!(action("new-tab").unwrap().name(), "kennel::NewTab");

@@ -85,7 +85,7 @@ impl Keys {
 }
 
 // A key nobody changes, written as the system writes its keys, as every
-// other line's are: shift+enter is ⇧↩ on a Mac. What isn't a key (agent:codex,
+// other line's are: shift+enter is ⇧↩ on a Mac and Shift+Enter elsewhere. What isn't a key (agent:codex,
 // 1-9) stays as it is, and a modifier held alone is its glyph there.
 fn fixed(text: &str, system: crate::platform::System) -> String {
     use crate::platform::System;
@@ -102,6 +102,11 @@ fn fixed(text: &str, system: crate::platform::System) -> String {
         (System::Mac, "alt") => "⌥",
         (System::Mac, "shift") => "⇧",
         (System::Mac, "cmd") => "⌘",
+        (_, "ctrl") => "Ctrl",
+        (_, "alt") => "Alt",
+        (_, "shift") => "Shift",
+        (System::Linux, "cmd") => "Super",
+        (System::Windows, "cmd") => "Win",
         _ => text,
     };
     glyph.to_string()
@@ -1191,12 +1196,24 @@ mod tests {
                         "{}: {text} reads {mac}",
                         line.action
                     );
-                    assert_eq!(fixed(text, System::Linux), *text, "{}", line.action);
+                    let linux = fixed(text, System::Linux);
+                    let key = crate::keys::Key::parse(text, System::Linux).is_ok();
+                    if key || ["ctrl", "alt", "shift"].contains(text) {
+                        assert!(
+                            !linux.starts_with(|c: char| c.is_ascii_lowercase()),
+                            "{linux}"
+                        );
+                    } else {
+                        assert_eq!(linux, *text, "{}", line.action);
+                    }
                 }
             }
         }
         assert_eq!(fixed("shift+enter", System::Mac), "⇧↩");
-        assert_eq!(fixed("shift+up", System::Mac), "⇧ up");
+        assert_eq!(fixed("shift+up", System::Mac), "⇧ Up");
+        assert_eq!(fixed("shift+up", System::Linux), "Shift+Up");
+        assert_eq!(fixed("ctrl", System::Linux), "Ctrl");
+        assert_eq!(fixed("cmd", System::Windows), "Win");
         assert_eq!(fixed("delete", System::Mac), "⌫");
         assert_eq!(fixed("ctrl", System::Mac), "⌃");
         assert_eq!(fixed("agent:codex", System::Mac), "agent:codex");
@@ -1230,8 +1247,8 @@ mod tests {
     #[test]
     fn the_sheet_gives_the_macs_cmd_period_beside_esc() {
         assert_eq!(super::cancel_keys(System::Mac), ["⎋", "⌘."]);
-        assert_eq!(super::cancel_keys(System::Linux), ["esc"]);
-        assert_eq!(super::cancel_keys(System::Windows), ["esc"]);
+        assert_eq!(super::cancel_keys(System::Linux), ["Esc"]);
+        assert_eq!(super::cancel_keys(System::Windows), ["Esc"]);
     }
 
     #[test]
@@ -1296,31 +1313,31 @@ mod tests {
             .map(|line| (line.action, line.keys.shown()))
             .collect();
         let before: [(&str, &[&str]); 83] = [
-            ("New tab", &["alt+n"]),
+            ("New tab", &["Alt+N"]),
             (
                 "There, recent folders and sets, or the rest of a path",
-                &["tab"],
+                &["Tab"],
             ),
-            ("There, what the tab runs", &["up", "down"]),
-            ("Go to a tab or folder by name", &["ctrl+shift+k"]),
-            ("Go to the tab that needs you", &["alt+u"]),
-            ("Next and previous tab", &["alt+j", "alt+k"]),
+            ("There, what the tab runs", &["Up", "Down"]),
+            ("Go to a tab or folder by name", &["Ctrl+Shift+K"]),
+            ("Go to the tab that needs you", &["Alt+U"]),
+            ("Next and previous tab", &["Alt+J", "Alt+K"]),
             (
                 "Peek at the tab you were on before, until you let go",
-                &["alt+shift+v"],
+                &["Alt+Shift+V"],
             ),
-            ("Jump to a tab", &["ctrl+1–9"]),
-            ("Hold to see each tab's number", &["ctrl"]),
-            ("Sleep the tab", &["alt+z"]),
-            ("Wake a sleeping tab", &["enter"]),
-            ("Sleep every idle tab but this one", &["alt+shift+z"]),
-            ("Close the tab", &["alt+w"]),
-            ("Reopen the tab you closed", &["ctrl+shift+t"]),
-            ("Rename the tab", &["alt+e"]),
-            ("Note on the tab", &["alt+shift+e"]),
-            ("Move the tab down and up", &["alt+shift+j", "alt+shift+k"]),
-            ("Open a session", &["alt+g"]),
-            ("There, search inside the sessions and tabs", &["tab"]),
+            ("Jump to a tab", &["Ctrl+1–9"]),
+            ("Hold to see each tab's number", &["Ctrl"]),
+            ("Sleep the tab", &["Alt+Z"]),
+            ("Wake a sleeping tab", &["Enter"]),
+            ("Sleep every idle tab but this one", &["Alt+Shift+Z"]),
+            ("Close the tab", &["Alt+W"]),
+            ("Reopen the tab you closed", &["Ctrl+Shift+T"]),
+            ("Rename the tab", &["Alt+E"]),
+            ("Note on the tab", &["Alt+Shift+E"]),
+            ("Move the tab down and up", &["Alt+Shift+J", "Alt+Shift+K"]),
+            ("Open a session", &["Alt+G"]),
+            ("There, search inside the sessions and tabs", &["Tab"]),
             (
                 "Filter sessions by agent, by where they ran",
                 &["agent:codex", "in:api"],
@@ -1336,135 +1353,135 @@ mod tests {
             ("Filter sessions that edited a file", &["file:src/x.rs"]),
             (
                 "Every session, by project, by day or what it used",
-                &["alt+shift+g"],
+                &["Alt+Shift+G"],
             ),
             (
                 "Library: this project, agent, view, usage's days",
-                &["alt+f", "alt+c", "alt+d", "alt+p"],
+                &["Alt+F", "Alt+C", "Alt+D", "Alt+P"],
             ),
             (
                 "Selected session: fork a claude one into a tab",
-                &["alt+shift+b"],
+                &["Alt+Shift+B"],
             ),
             (
                 "Selected session: copy its id, its file's path",
-                &["alt+shift+c", "alt+shift+p"],
+                &["Alt+Shift+C", "Alt+Shift+P"],
             ),
-            ("Inbox: what finished, asked or exited", &["alt+i"]),
-            ("In the inbox: snooze the tab, mark all read", &["s", "r"]),
+            ("Inbox: what finished, asked or exited", &["Alt+I"]),
+            ("In the inbox: snooze the tab, mark all read", &["S", "R"]),
             (
                 "Inbox and timeline: copy what the turn did as Markdown",
-                &["m"],
+                &["M"],
             ),
             (
                 "Snooze the tab: 30 min, 1 hour, until you open it, off",
-                &["alt+shift+s"],
+                &["Alt+Shift+S"],
             ),
-            ("Notify me when the tab prints some text", &["alt+shift+o"]),
-            ("Send a message when the agent is free", &["alt+a"]),
+            ("Notify me when the tab prints some text", &["Alt+Shift+O"]),
+            ("Send a message when the agent is free", &["Alt+A"]),
             (
                 "There, send or queue it, and a new line",
-                &["enter", "shift+enter"],
+                &["Enter", "Shift+Enter"],
             ),
             (
                 "Type a saved prompt into the tab; a digit picks one",
-                &["alt+shift+t"],
+                &["Alt+Shift+T"],
             ),
             (
                 "Copy the agent's last answer, as it wrote it",
-                &["alt+shift+a"],
+                &["Alt+Shift+A"],
             ),
-            ("Open the tab's folder in your editor", &["alt+shift+d"]),
-            ("New tab that starts on a task", &["alt+n then alt+t"]),
-            ("New tab running another agent", &["alt+n then alt+m"]),
+            ("Open the tab's folder in your editor", &["Alt+Shift+D"]),
+            ("New tab that starts on a task", &["Alt+N then Alt+T"]),
+            ("New tab running another agent", &["Alt+N then Alt+M"]),
             (
                 "Continue the session in another agent or account",
-                &["alt+shift+n"],
+                &["Alt+Shift+N"],
             ),
             (
                 "Switch this tab's account: continue on another, or a new tab there",
-                &["alt+shift+l"],
+                &["Alt+Shift+L"],
             ),
-            ("New folder", &["ctrl+shift+n"]),
+            ("New folder", &["Ctrl+Shift+N"]),
             (
                 "Split the pane, and pick a tab for the new one",
-                &["ctrl+shift+\\"],
+                &["Ctrl+Shift+\\"],
             ),
-            ("Close the pane, its tab keeps running", &["alt+shift+w"]),
+            ("Close the pane, its tab keeps running", &["Alt+Shift+W"]),
             (
                 "Go to the pane left, right, above, below",
                 &[
-                    "alt+shift+left",
-                    "alt+shift+right",
-                    "alt+shift+up",
-                    "alt+shift+down",
+                    "Alt+Shift+Left",
+                    "Alt+Shift+Right",
+                    "Alt+Shift+Up",
+                    "Alt+Shift+Down",
                 ],
             ),
-            ("Show only this pane, or every pane again", &["alt+shift+f"]),
+            ("Show only this pane, or every pane again", &["Alt+Shift+F"]),
             (
                 "Workspaces: switch, make, rename, delete",
-                &["alt+shift+space"],
+                &["Alt+Shift+Space"],
             ),
             (
                 "Next and previous workspace",
-                &["alt+shift+pgdn", "alt+shift+pgup"],
+                &["Alt+Shift+PgDn", "Alt+Shift+PgUp"],
             ),
             (
                 "In the workspaces: go to one, new, rename, account",
-                &["1-9", "n", "r", "a"],
+                &["1-9", "N", "R", "A"],
             ),
             (
                 "In the workspaces: reorder, delete",
-                &["shift+up", "shift+down", "delete"],
+                &["Shift+Up", "Shift+Down", "Delete"],
             ),
-            ("Show or hide the sidebar", &["alt+s"]),
-            ("Full screen", &["alt+shift+enter"]),
-            ("Show or hide the mini window", &["alt+shift+m"]),
-            ("Look at the tab's images", &["alt+shift+i"]),
-            ("Between the images", &["left", "right"]),
-            ("Hide or show sleeping tabs", &["alt+shift+h"]),
+            ("Show or hide the sidebar", &["Alt+S"]),
+            ("Full screen", &["Alt+Shift+Enter"]),
+            ("Show or hide the mini window", &["Alt+Shift+M"]),
+            ("Look at the tab's images", &["Alt+Shift+I"]),
+            ("Between the images", &["Left", "Right"]),
+            ("Hide or show sleeping tabs", &["Alt+Shift+H"]),
             (
                 "Plan usage: Claude and Codex limits and each tab's share",
-                &["alt+l"],
+                &["Alt+L"],
             ),
             (
                 "Terminal font bigger, smaller, reset",
-                &["ctrl+=", "ctrl+-", "ctrl+0"],
+                &["Ctrl+=", "Ctrl+-", "Ctrl+0"],
             ),
             (
                 "Everything bigger, smaller, reset",
-                &["alt+=", "alt+-", "alt+0"],
+                &["Alt+=", "Alt+-", "Alt+0"],
             ),
-            ("Scroll back", &["shift+pgup"]),
-            ("Clear the screen and scrollback", &["ctrl+shift+l"]),
-            ("Reset a terminal a program left stuck", &["ctrl+shift+r"]),
-            ("Select all the terminal's text", &["ctrl+shift+a"]),
+            ("Scroll back", &["Shift+PgUp"]),
+            ("Clear the screen and scrollback", &["Ctrl+Shift+L"]),
+            ("Reset a terminal a program left stuck", &["Ctrl+Shift+R"]),
+            ("Select all the terminal's text", &["Ctrl+Shift+A"]),
             ("To the line's start and end", &[]),
             ("Back and forward a word", &[]),
-            ("Delete back to the line's start", &["ctrl+shift+backspace"]),
-            ("Find in the terminal", &["ctrl+shift+f"]),
-            ("Older and newer match", &["enter", "shift+enter"]),
-            ("Match case and regex in find", &["alt+c", "alt+r"]),
-            ("Label paths, links, hashes and ids to open", &["alt+h"]),
-            ("With a label's keys, copy instead of open", &["shift"]),
-            ("Before a label, ask who wrote that file", &["w"]),
-            ("New tab in a Git worktree", &["alt+n then alt+b"]),
+            ("Delete back to the line's start", &["Ctrl+Shift+Backspace"]),
+            ("Find in the terminal", &["Ctrl+Shift+F"]),
+            ("Older and newer match", &["Enter", "Shift+Enter"]),
+            ("Match case and regex in find", &["Alt+C", "Alt+R"]),
+            ("Label paths, links, hashes and ids to open", &["Alt+H"]),
+            ("With a label's keys, copy instead of open", &["Shift"]),
+            ("Before a label, ask who wrote that file", &["W"]),
+            ("New tab in a Git worktree", &["Alt+N then Alt+B"]),
             (
                 "Race one task across agents, each in its own worktree",
-                &["alt+n then alt+r"],
+                &["Alt+N then Alt+R"],
             ),
-            ("Compare a race's lanes", &["alt+shift+r"]),
-            ("In a race: a lane's files, keep its work", &["enter", "k"]),
-            ("Who wrote a line, and ask that agent why", &["alt+shift+y"]),
+            ("Compare a race's lanes", &["Alt+Shift+R"]),
+            ("In a race: a lane's files, keep its work", &["Enter", "K"]),
+            ("Who wrote a line, and ask that agent why", &["Alt+Shift+Y"]),
             (
                 "Undo what an agent did, from the tab's timeline",
-                &["alt+shift+u"],
+                &["Alt+Shift+U"],
             ),
-            ("Settings", &["ctrl+,"]),
-            ("All keys", &["alt+/"]),
-            ("To the buttons, then tab between them", &["ctrl+f6"]),
-            ("Close a dialog, menu or sheet", &["esc"]),
-            ("Quit", &["alt+q", "ctrl+shift+q"]),
+            ("Settings", &["Ctrl+,"]),
+            ("All keys", &["Alt+/"]),
+            ("To the buttons, then tab between them", &["Ctrl+F6"]),
+            ("Close a dialog, menu or sheet", &["Esc"]),
+            ("Quit", &["Alt+Q", "Ctrl+Shift+Q"]),
         ];
         let before: Vec<(&str, Vec<String>)> = before
             .iter()
@@ -1529,7 +1546,7 @@ mod tests {
     #[test]
     fn a_pair_missing_one_key_says_so_in_its_place() {
         crate::keys::set_for_test("prev-tab", &[]);
-        assert_eq!(keys_of("Next and previous tab"), ["alt+j", "No key"]);
+        assert_eq!(keys_of("Next and previous tab"), ["Alt+J", "No key"]);
         crate::keys::set_for_test("next-tab", &[]);
         assert!(keys_of("Next and previous tab").is_empty());
         // The placeholder is not a key to search by.
@@ -1537,7 +1554,7 @@ mod tests {
         assert!(!found("no").contains(&"Next and previous tab"));
         // Tab numbers pulled apart group into ranges.
         crate::keys::set_for_test("select-tab-3", &["alt+3"]);
-        assert_eq!(keys_of("Jump to a tab"), ["ctrl+1–2", "alt+3", "ctrl+4–9"]);
+        assert_eq!(keys_of("Jump to a tab"), ["Ctrl+1–2", "Alt+3", "Ctrl+4–9"]);
     }
 
     // Four errors and two warnings fit the three toasts that show at once,

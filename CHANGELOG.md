@@ -31,6 +31,10 @@ Every change you can see or feel in kennel, newest first. The format follows
 
 ### Changed
 
+- On Linux and Windows keys read as those systems write them: Alt+Shift+K, Ctrl+Esc and
+  Super+K (Win+K on Windows), on keycaps, in tooltips and in the key sheet. keys.json is
+  written as before, lowercase. On a Mac a named key after the glyphs takes a capital too
+  (⇧⌘ Down).
 - Tabs you pick to act on together are marked in a quiet grey with an edge in kennel's own
   themes, so orange is left to the tab waiting on you.
 - In light themes the dim behind a dialog or a palette is lighter, so the window behind stays
