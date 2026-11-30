@@ -125,6 +125,9 @@ Every change you can see or feel in kennel, newest first. The format follows
 - "Undo changes…" in the tab menu shows only where it can bring something back: not for a
   shell, and not while undo is off. It sits below View now, and alt+shift+u still opens the
   timeline.
+- The pane header has fewer buttons: Open in editor left it (it stays in the tab menu under
+  Working folder and on alt+shift+d), and in a split the panes without the keys show their
+  buttons only while the pointer is over their header, without anything moving.
 
 ### Fixed
 

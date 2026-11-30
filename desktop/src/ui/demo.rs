@@ -953,6 +953,25 @@ impl Workspace {
             // drop-over draws the pane as if files were dragged over it,
             // which a headless compositor can't do for real.
             "drop-over" => DROP_OVER.store(true, std::sync::atomic::Ordering::Relaxed),
+            // pointer=X:Y moves the pointer to that point of the window, in
+            // design px, as a mouse would: hover states for screenshots,
+            // such as an unfocused pane's header buttons. After a wait, once
+            // the window is drawn.
+            "pointer" => {
+                if let Some((x, y)) = arg.split_once(':')
+                    && let (Ok(x), Ok(y)) = (x.parse::<f32>(), y.parse::<f32>())
+                {
+                    let event = MouseMoveEvent {
+                        position: point(px(x), px(y)),
+                        pressed_button: None,
+                        modifiers: Modifiers::default(),
+                    };
+                    // Outside this update, which the move's handlers need.
+                    window.defer(cx, move |window, cx| {
+                        window.dispatch_event(PlatformInput::MouseMove(event), cx);
+                    });
+                }
+            }
             // Split view (panes.rs). split=right or split=down brings the
             // next tab off screen in beside the focused pane, as picking it
             // after split-pane would; split-key opens that switcher.

@@ -30,7 +30,6 @@ use super::theme::{self, Tokens, UI_AVG};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{CARD, WakeTab};
 use crate::app::{Run, Status, Tab};
-use crate::assets;
 use crate::keys;
 use crate::procs;
 use crate::terminal::TerminalView;
@@ -71,6 +70,10 @@ const CHECK: f32 = ICON_SM;
 // The path's hover fill reaches this far past its text on either side,
 // pulled back by as much so the text stays where it was.
 const PATH_PAD: f32 = S4;
+// The header's hover group: in a pane without the keys its buttons show
+// only while the pointer is over it (waits).
+const HEADER_GROUP: &str = "pane-header";
+
 // What the button slot says while the tab starts, and the room it takes:
 // the spinner, the word and the padding either side.
 const STARTING: &str = "Starting";
@@ -390,6 +393,7 @@ impl Workspace {
         let id = tab.map_or(0, |t| t.id);
         div()
             .id(("pane-header", id))
+            .group(HEADER_GROUP)
             .flex()
             .flex_none()
             .items_center()
@@ -433,9 +437,9 @@ impl Workspace {
                 let split = self.kennel.places() > 1;
                 // Everything but the heading: the buttons and, without
                 // server decorations, the window's own.
-                // Three of them (tab_buttons), S2 apart.
-                let taken = 3. * BUTTON
-                    + 2. * BUTTONS_GAP
+                // Two of them (tab_buttons), S2 apart.
+                let taken = 2. * BUTTON
+                    + BUTTONS_GAP
                     + if split {
                         BUTTON + BUTTONS_GAP + MAP_ROOM
                     } else {
@@ -488,7 +492,7 @@ impl Workspace {
                     let tip = super::panes::map_label(&self.kennel, at, frame.hiding);
                     // The map is the pane's handle in every header: the
                     // rest of a top header moves the window.
-                    div()
+                    let map = div()
                         .id(("pane-map", id))
                         .flex_none()
                         .cursor_grab()
@@ -500,7 +504,8 @@ impl Workspace {
                             at,
                             self.kennel.focused_place(),
                             t,
-                        ))
+                        ));
+                    waits(map, focused)
                 });
                 // The marks and buttons keep a right click from the window
                 // menu, as the name and path do, and a left press from the
@@ -612,7 +617,8 @@ impl Workspace {
                     cx.listener(move |this, _, window, cx| this.close_pane_of(id, window, cx)),
                 )
         });
-        let toggle = if Shape::of(tab) == Shape::Starting {
+        let starting = Shape::of(tab) == Shape::Starting;
+        let toggle = if starting {
             // Where the wake button was, and the one place that says it:
             // the pane under it stays blank until the program prints.
             div()
@@ -664,29 +670,28 @@ impl Workspace {
                 let menu = this.more_menu(id, focused, e.position());
                 this.open_overlay(Overlay::Menu(menu), window, cx);
             }));
-        let editor = icon_button_bar("pane-editor", assets::CODE, "Open in editor", t)
-            .tooltip(action_tooltip("Open in editor", "open-in-editor"))
-            .tooltip_show_delay(tooltip_delay())
-            .on_click(
-                cx.listener(move |this, _, window, cx| this.open_folder_in_editor(id, window, cx)),
-            );
+        // "Starting" is news, not a button: it shows in every pane.
+        let toggle = match starting {
+            true => toggle,
+            false => waits(toggle, focused),
+        };
         let drawn = self.more_button.clone();
         let closes = self.panes.closes.clone();
-        // The more button, third, is the one its menu opens under.
+        // The more button, second, is the one its menu opens under. Open in
+        // editor is in it, under Working folder, and on its key.
         div()
             .flex()
             .flex_none()
             .gap(px(BUTTONS_GAP))
-            .child(editor)
             .child(toggle.tooltip_show_delay(tooltip_delay()))
-            .child(more)
-            .children(close)
+            .child(waits(more, focused))
+            .children(close.map(|close| waits(close, focused)))
             .on_children_prepainted(move |children, _, _| {
                 if focused {
-                    drawn.set(children.get(2).copied());
+                    drawn.set(children.get(1).copied());
                 }
                 let mut closes = closes.borrow_mut();
-                match children.get(3).filter(|_| split) {
+                match children.get(2).filter(|_| split) {
                     Some(bounds) => closes.insert(id, *bounds),
                     None => closes.remove(&id),
                 };
@@ -696,8 +701,9 @@ impl Workspace {
     // A tab whose agent waits for undo's copy of its folder (start in
     // tabs.rs). It reads as starting, as the terminal would: the header
     // says so, over the tab's last screen when it has one; a wait longer
-    // than a moment says what for, with "Start now". Until that shows, enter does nothing here, and
-    // after, only a press that began while it showed starts the agent (see
+    // than a moment says what for, with "Start now". Until that shows,
+    // enter does nothing here, and after, only a press that began while it
+    // showed starts the agent (see
     // WakeKey and held_key in tabs.rs): the enter that woke the tab,
     // pressed again early or held, must not skip the copy without you
     // seeing what it skips. With tabs picked, the key wakes those instead.
@@ -1136,6 +1142,19 @@ pub(super) fn window_buttons_width(count: usize) -> f32 {
 // not pushed out, and never past NAME_MAX.
 fn name_width(name: &str) -> f32 {
     text_width(name, UI_AVG).min(NAME_MAX)
+}
+
+// A header button in a pane without the keys: it keeps its place, unseen,
+// until the pointer comes over that header, so a split reads as names and
+// not as rows of toolbars. Opacity only, so nothing moves when it shows;
+// the focused pane's buttons are always there.
+fn waits(button: Stateful<Div>, focused: bool) -> Stateful<Div> {
+    match focused {
+        true => button,
+        false => button
+            .opacity(0.)
+            .group_hover(HEADER_GROUP, |s| s.opacity(1.)),
+    }
 }
 
 // The tab's folder as the header has room for it: the whole path, else
