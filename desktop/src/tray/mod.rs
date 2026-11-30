@@ -78,7 +78,7 @@ const NOTIFICATION_AREA_ATTENTION: [&[u8]; 3] = [
     include_bytes!("../../assets/tray/win-attention-32.png"),
 ];
 
-// Rows for tabs that need you, before the rest go under "… n more".
+// Rows for tabs that need you, before the rest go under "n more in kennel".
 const ROWS: usize = 5;
 // Tab names longer than this are cut short in the menu.
 pub const NAME_WIDTH: usize = 32;
@@ -182,13 +182,12 @@ impl TrayModel {
         !self.waiting.is_empty()
     }
 
-    // The icon's tooltip.
+    // The icon's tooltip, in the words of the count atop the sidebar.
     pub fn tooltip(&self) -> String {
         match (self.waiting.len(), self.awake) {
-            (1, _) => "1 tab waits on you".into(),
             (0, 0) => "No tabs awake".into(),
             (0, awake) => format!("{awake} awake"),
-            (waiting, _) => format!("{waiting} tabs wait on you"),
+            (waiting, _) => format!("{waiting} waiting"),
         }
     }
 
@@ -216,10 +215,12 @@ impl TrayModel {
         }
         group("Waiting on you", &self.waiting, &mut entries);
         group("Finished", &self.finished, &mut entries);
+        // Picked, it goes where alt+u goes, so it names where they are
+        // rather than promising a longer list.
         let more = (self.waiting.len() + self.finished.len()).saturating_sub(ROWS);
         if more > 0 {
             entries.push(Entry::Item(
-                format!("… {more} more"),
+                format!("{more} more in kennel"),
                 Some(TrayCommand::NeedsYou),
             ));
         }
@@ -373,7 +374,7 @@ mod tests {
             ]
         );
         assert!(model.wants_you());
-        assert_eq!(model.tooltip(), "1 tab waits on you");
+        assert_eq!(model.tooltip(), "1 waiting");
         let entries = model.entries();
         assert_eq!(
             entries[3],
@@ -401,15 +402,14 @@ mod tests {
                 "tab 4 · claude",
                 "[Finished]",
                 "tab 5 · claude",
-                "… 2 more"
+                "2 more in kennel"
             ]
         );
-        assert!(
-            model
-                .entries()
-                .contains(&Entry::Item("… 2 more".into(), Some(TrayCommand::NeedsYou)))
-        );
-        assert_eq!(model.tooltip(), "4 tabs wait on you");
+        assert!(model.entries().contains(&Entry::Item(
+            "2 more in kennel".into(),
+            Some(TrayCommand::NeedsYou)
+        )));
+        assert_eq!(model.tooltip(), "4 waiting");
 
         // Waiting tabs alone can fill the menu; finished ones are counted.
         let full = TrayModel {
@@ -418,7 +418,7 @@ mod tests {
         };
         let shown = labels(&full);
         assert!(!shown.contains(&"[Finished]".to_string()));
-        assert!(shown.contains(&"… 4 more".to_string()));
+        assert!(shown.contains(&"4 more in kennel".to_string()));
     }
 
     #[test]
@@ -489,7 +489,7 @@ mod tests {
             waiting: rows(&[1, 2]),
             ..TrayModel::default()
         };
-        assert_eq!(tooltip_line(&model), "kennel · 2 tabs wait on you");
+        assert_eq!(tooltip_line(&model), "kennel · 2 waiting");
     }
 
     #[test]
