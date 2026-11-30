@@ -250,11 +250,10 @@ impl Workspace {
             self.kennel.zoomed,
         );
         let hiding = shown.len() < layout.places();
-        let hidden = layout.places() - shown.len();
-        let next_hidden = (1..layout.places())
-            .map(|step| (focus + step) % layout.places())
-            .find(|place| shown.iter().all(|&(p, _)| p != *place))
-            .map(|place| self.kennel.tabs[layout.shown[place]].id);
+        let places: Vec<usize> = shown.iter().map(|&(p, _)| p).collect();
+        let (hidden, next_hidden) =
+            out_of_room(layout.places(), focus, &places, self.kennel.zoomed);
+        let next_hidden = next_hidden.map(|place| self.kennel.tabs[layout.shown[place]].id);
         // A tab that just came into view measures its pane at once, so its
         // program redraws for it before you read it.
         let ids: Vec<u64> = shown
@@ -1090,6 +1089,24 @@ fn holding(cx: &App) -> bool {
     cx.has_active_drag()
 }
 
+// How many of a split's `places` panes are out of sight for want of room,
+// with `shown` on screen, and the first of them after the focused one. A
+// zoomed split hides the others because you asked it to, so none count.
+fn out_of_room(
+    places: usize,
+    focus: usize,
+    shown: &[usize],
+    zoomed: bool,
+) -> (usize, Option<usize>) {
+    if zoomed || places == 0 {
+        return (0, None);
+    }
+    let next = (1..places)
+        .map(|step| (focus + step) % places)
+        .find(|place| !shown.contains(place));
+    (places.saturating_sub(shown.len()), next)
+}
+
 // "+2 hidden", on the chip in the focused pane's header.
 fn hidden_label(hidden: usize) -> String {
     format!("+{hidden} hidden")
@@ -1165,10 +1182,10 @@ mod tests {
         Point, point, px, size,
     };
 
-    use super::{Held, press_takes_keys};
+    use super::{Held, MIN_H, MIN_W, out_of_room, press_takes_keys};
     use crate::app::Aim;
     use crate::ui::headless::Headless;
-    use kennel::spaces::Rect;
+    use kennel::spaces::{Column, Rect, fitted};
 
     #[test]
     fn what_is_held_lands_on_the_panes_or_as_a_pane_on_the_list() {
@@ -1214,6 +1231,36 @@ mod tests {
             ..pane
         };
         assert_eq!(nowhere.aim(), None);
+    }
+
+    #[test]
+    fn only_panes_left_out_for_room_count_as_hidden() {
+        // Four panes, two columns of two, focus on the third.
+        let columns = vec![
+            Column {
+                width: 0.5,
+                split: Some(0.5),
+            };
+            2
+        ];
+        let rect = |w: f32, h: f32| Rect { x: 0., y: 0., w, h };
+        let count = |area: Rect, zoomed: bool| {
+            let shown: Vec<usize> = fitted(&columns, 2, area, MIN_W, MIN_H, zoomed)
+                .into_iter()
+                .map(|(p, _)| p)
+                .collect();
+            out_of_room(4, 2, &shown, zoomed)
+        };
+        // Room for all of them: nothing hidden.
+        assert_eq!(count(rect(2000., 1200.), false), (0, None));
+        // Too narrow for two columns: the focused column shows, and the
+        // next one out of sight after the third pane is the first.
+        assert_eq!(count(rect(MIN_W * 1.5, 1200.), false), (2, Some(0)));
+        // Zoomed, the others are out of sight because you asked.
+        assert_eq!(count(rect(2000., 1200.), true), (0, None));
+        assert_eq!(count(rect(MIN_W * 1.5, 1200.), true), (0, None));
+        // Too short for two stacked panes, in a wide window.
+        assert_eq!(count(rect(2000., MIN_H * 1.5), false), (2, Some(3)));
     }
 
     #[test]
