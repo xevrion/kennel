@@ -457,7 +457,7 @@ impl Workspace {
                     }
                     + if hidden { BUTTON + S8 } else { 0. }
                     // "Starting" in the wake button's place.
-                    + if Shape::of(tab) == Shape::Starting {
+                    + if focused && Shape::of(tab) == Shape::Starting {
                         starting_width() - BUTTON
                     } else {
                         0.
@@ -487,6 +487,7 @@ impl Workspace {
                     copied,
                     note,
                     account,
+                    focused,
                     front: self.front && focused,
                 };
                 let map = split.then(|| {
@@ -619,7 +620,7 @@ impl Workspace {
                     cx.listener(move |this, _, window, cx| this.close_pane_of(id, window, cx)),
                 )
         });
-        let starting = Shape::of(tab) == Shape::Starting;
+        let starting = focused && Shape::of(tab) == Shape::Starting;
         let toggle = if starting {
             // Where the wake button was, and the one place that says it:
             // the pane under it stays blank until the program prints.
@@ -811,7 +812,7 @@ enum Says {
     Word(&'static str, Hsla),
 }
 
-fn says(tab: &Tab, t: &Tokens) -> Says {
+fn says(tab: &Tab, focused: bool, t: &Tokens) -> Says {
     if tab.view().is_none() {
         return Says::Nothing;
     }
@@ -820,8 +821,10 @@ fn says(tab: &Tab, t: &Tokens) -> Says {
         // Running is what a tab is most of the time; the header says
         // nothing about it, so a word there always means something.
         (Shape::Running, _) => Says::Nothing,
-        // The button slot says it, where the wake button was.
-        (Shape::Starting, _) => Says::Nothing,
+        // The button slot says it, where the wake button was. A pane
+        // without the keys keeps its buttons out of sight, so its status
+        // says it there instead.
+        (Shape::Starting, _) if focused => Says::Nothing,
         (Shape::Waiting, _) => Says::Word("Waiting on you", t.warn_text),
         (Shape::Exited, _) => Says::Word("Exited", t.danger_text),
         (shape, _) => Says::Word(shape.label(), t.text_secondary),
@@ -851,6 +854,8 @@ struct Place<'a> {
     // The window is in front; behind another app the name goes quieter, as
     // a native title does.
     front: bool,
+    // The pane has the keys, and its header shows its buttons.
+    focused: bool,
 }
 
 // Name, path, status and memory on one line, in `room`. The path gives way
@@ -876,11 +881,12 @@ fn tab_heading(
         account,
         mark,
         front,
+        focused,
     } = place;
     let id = tab.id;
     let name = tab.name();
     let path = tilde(&tab.spec.cwd, home);
-    let says = says(tab, t);
+    let says = says(tab, focused, t);
     // Widths worked out before layout: the name and the path as the font
     // draws them, the rest from average advances. The mark before the name
     // counts as part of it.
