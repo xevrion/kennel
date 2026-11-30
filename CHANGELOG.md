@@ -114,6 +114,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 - Settings lines that named a key first now end with it ("The tab you're on always shows.
   ⇧⌘H hides or shows them"), and Getting started has a switch like the rows around it in
   place of a Hide button.
+- In Settings › Keys a key's caps reach the row's end: the reset button takes room only on
+  a key you changed.
 
 ### Fixed
 
