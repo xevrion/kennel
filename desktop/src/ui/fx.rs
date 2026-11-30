@@ -346,8 +346,9 @@ impl Thumb {
     }
 }
 
-// Menus, popovers, dialogs, palettes and sheets have no place here: they
-// open and close in one frame, as a desktop's own do.
+// Dialogs and sheets have no place here: they open and close in one frame,
+// as a desktop's own do. Menus, popovers and palettes close that way too,
+// and come in on `popover`'s short fade.
 pub struct Fx {
     pub toasts: Vec<ToastFx>,
     // The settings' switches, 0 off to 1 on, by name.
