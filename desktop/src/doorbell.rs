@@ -582,9 +582,8 @@ impl Resume {
     }
 
     // As the session picker would hand it over: with when its transcript
-    // last changed and its title, read from it, so opening it can ask first
-    // when another terminal is probably still writing it (Session::is_live).
-    // One kennel can't find counts as just written, so it asks then too.
+    // last changed and its title, read from it. One kennel can't find
+    // counts as just written (Session::is_live).
     pub fn session(&self) -> Session {
         let found = self.find();
         Session {

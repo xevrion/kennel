@@ -104,8 +104,7 @@ impl ConfirmDialog {
             matches!(&kind, Confirm::CloseTabs(ids) if busy_and_running(kennel, ids).0 > 0);
         let yes_focused = !matches!(
             kind,
-            Confirm::OpenLive(_)
-                | Confirm::OpenElsewhere(..)
+            Confirm::OpenElsewhere(..)
                 | Confirm::RemoveWorktree { .. }
                 | Confirm::ClearCopies
                 | Confirm::DeleteSet(_)
@@ -264,26 +263,6 @@ impl ConfirmDialog {
                     yes: "Quit",
                 }
             }
-            Confirm::OpenLive(session) => Wording {
-                quoted: None,
-                title: format!("Open “{}”?", fit(&doorbell::quoted(&session.title), 30)),
-                // A session asked for by `why --open` whose transcript
-                // kennel couldn't find (doorbell::Resume::session).
-                body: if session.path.as_os_str().is_empty() {
-                    "kennel couldn't find this session's file to see when it was last \
-                     written, so another terminal may still be writing it. Two copies \
-                     writing one session can corrupt it."
-                        .into()
-                } else {
-                    format!(
-                        "This session was active in the last {} minutes, probably in another \
-                         terminal. Two copies writing one session can corrupt it.",
-                        LIVE.as_secs() / 60
-                    )
-                },
-                no: "Cancel",
-                yes: "Open anyway",
-            },
             // Saying yes risks nothing: the original is only read.
             Confirm::ForkLive(session) => Wording {
                 quoted: None,
@@ -797,9 +776,9 @@ mod tests {
             headless: false,
             version: None,
         };
-        let live = ConfirmDialog::new(Confirm::OpenLive(session), &kennel).wording(&kennel);
+        let live = ConfirmDialog::new(Confirm::ForkLive(session), &kennel).wording(&kennel);
         assert!(
-            live.title.starts_with("Open “tidy[U+202E]fdp"),
+            live.title.starts_with("Fork “tidy[U+202E]fdp"),
             "{}",
             live.title
         );

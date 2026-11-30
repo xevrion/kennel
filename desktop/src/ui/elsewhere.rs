@@ -284,8 +284,8 @@ pub(super) fn archived_note(session: &Session) -> String {
 }
 
 // The session a closed tab put back would resume, as its transcript says
-// now, so one written moments ago asks first. Never written, it is looked
-// for by its id and folder alone, and isn't live. Off the UI thread.
+// now. Never written, it is looked for by its id and folder alone. Off the
+// UI thread.
 fn put_back(roots: &Roots, provider: Provider, id: String, cwd: PathBuf, title: String) -> Session {
     sessions::find(roots, provider, &id).unwrap_or(Session {
         provider,
@@ -300,23 +300,11 @@ fn put_back(roots: &Roots, provider: Provider, id: String, cwd: PathBuf, title: 
     })
 }
 
-// What the look for a tab about to start found (start_after_look), with
-// `listed` as start_earlier_looked has it.
+// What the look for a tab about to start found (start_after_look).
 struct Looked {
     session: Session,
     holder: Holder,
-    listed: Option<SystemTime>,
     clicked: Instant,
-}
-
-// Whether a session about to start may be in use by a program kennel
-// can't name: written in the last 2 minutes, or for an earlier session
-// listed at `listed`, written since then.
-fn live_since(session: &Session, listed: Option<SystemTime>) -> bool {
-    match listed {
-        Some(at) => session.modified != at,
-        None => session.is_live(),
-    }
 }
 
 // What runs once a checked session opened without a question.
@@ -337,9 +325,7 @@ struct Checked {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Step {
     Open,
-    // Ask first, saying what may have it open (who_may_hold). Free when
-    // nothing seems to but it was written moments ago, by something kennel
-    // doesn't know.
+    // Ask first, saying what may have it open (who_may_hold).
     Ask(Holder),
     // One of kennel's own tabs has it, the one with this first process:
     // show that tab and leave the session there. A tab that only may have
@@ -360,12 +346,15 @@ pub(super) fn went_on(typed: bool, dialog: Option<&Overlay>) -> bool {
     typed || dialog.is_some_and(|d| !matches!(d, Overlay::PickUp(_)))
 }
 
-fn step(holder: Holder, live: bool, folder_there: bool, moved_on: bool) -> Step {
+// A session no process may have opens without a question, however lately
+// it was written: the list was read whole, so whatever wrote it has gone,
+// as after you quit claude in a terminal to open it here.
+fn step(holder: Holder, folder_there: bool, moved_on: bool) -> Step {
     match holder {
         Holder::Named(Holding { tab: Some(tab), .. }) => Step::InTab(tab),
         _ if !folder_there => Step::Gone,
         _ if moved_on => Step::Later,
-        Holder::Free if !live => Step::Open,
+        Holder::Free => Step::Open,
         holder => Step::Ask(holder),
     }
 }
@@ -379,16 +368,15 @@ fn settle(checked: &Checked, latest: u64, open_in: Option<usize>, moved_on: bool
     if checked.check != latest || open_in.is_some() {
         return None;
     }
-    let live = checked.session.is_live();
-    Some(step(checked.holder.clone(), live, checked.there, moved_on))
+    Some(step(checked.holder.clone(), checked.there, moved_on))
 }
 
 // What a look for a closed tab put back comes to, with `running` whether
 // the tab runs now: None when you woke it while kennel looked, since
 // starting it again could put two of its program on one session. Its
 // folder is not looked at: a tab whose folder went says so as it starts.
-fn start_step(running: bool, holder: Holder, live: bool, moved_on: bool) -> Option<Step> {
-    (!running).then(|| step(holder, live, true, moved_on))
+fn start_step(running: bool, holder: Holder, moved_on: bool) -> Option<Step> {
+    (!running).then(|| step(holder, true, moved_on))
 }
 
 // The tab to show for a session one of kennel's tabs has, at `index` when
@@ -683,11 +671,7 @@ impl Workspace {
             self.prefs.picked_up_on = None;
             self.save_prefs();
         }
-        let kind = match holder {
-            Holder::Free => Confirm::OpenLive(session),
-            holder => Confirm::OpenElsewhere(session, holder),
-        };
-        self.confirm(kind, window, cx);
+        self.confirm(Confirm::OpenElsewhere(session, holder), window, cx);
     }
 
     // How ctrl+shift+t, a "recently closed" row in the picker and the
@@ -702,31 +686,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        self.start_after_look(index, None, window, cx);
+        self.start_after_look(index, window, cx);
     }
 
-    // How a new tab on one of a tab's earlier sessions starts
-    // (Workspace::open_earlier): after the same look, with `listed` its
-    // transcript's time when the menu's list was read. That session ended
-    // with its /clear, so it was written just now and the 2 minute test
-    // would ask every time; it counts as live once written since instead.
-    pub(super) fn start_earlier_looked(
-        &mut self,
-        index: usize,
-        listed: SystemTime,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) {
-        self.start_after_look(index, Some(listed), window, cx);
-    }
-
-    fn start_after_look(
-        &mut self,
-        index: usize,
-        listed: Option<SystemTime>,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) {
+    fn start_after_look(&mut self, index: usize, window: &mut Window, cx: &mut Context<Workspace>) {
         let Some(tab) = self.kennel.tabs.get(index) else {
             return;
         };
@@ -756,7 +719,6 @@ impl Workspace {
                     let looked = Looked {
                         session,
                         holder,
-                        listed,
                         clicked,
                     };
                     this.looked_before_start(tab_id, looked, window, cx)
@@ -773,12 +735,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let live = live_since(&looked.session, looked.listed);
         let Looked {
             session,
             holder,
             clicked,
-            ..
         } = looked;
         // Closed again, or woken by you, while kennel looked.
         let Some(index) = self.kennel.index_of(tab_id) else {
@@ -788,7 +748,7 @@ impl Workspace {
         let running = tab.running();
         let name = fit(&tab.name(), 30);
         let moved_on = went_on(self.input_since(clicked), self.overlay.as_ref());
-        let Some(step) = start_step(running, holder, live, moved_on) else {
+        let Some(step) = start_step(running, holder, moved_on) else {
             return;
         };
         match step {
@@ -1116,8 +1076,8 @@ mod tests {
 
     use super::{
         Checked, Elsewhere, Holder, Holding, OwnTabs, Owners, Seen, Step, UsageState, in_tab_text,
-        keep, keep_free, live_since, look, own_tabs_of, row_tip, settle, shown_tab, start_step,
-        step, to_wake, who_may_hold,
+        keep, keep_free, look, own_tabs_of, row_tip, settle, shown_tab, start_step, step, to_wake,
+        who_may_hold,
     };
     use crate::platform::Running;
     use crate::usage::Report;
@@ -1357,29 +1317,18 @@ mod tests {
             },
         ];
         for holder in outside {
-            for live in [false, true] {
-                assert_eq!(
-                    step(holder.clone(), live, true, false),
-                    Step::Ask(holder.clone())
-                );
-            }
+            assert_eq!(step(holder.clone(), true, false), Step::Ask(holder.clone()));
         }
-        // Nothing has it, but something wrote it moments ago.
-        assert_eq!(
-            step(Holder::Free, true, true, false),
-            Step::Ask(Holder::Free)
-        );
-        assert_eq!(step(Holder::Free, false, true, false), Step::Open);
+        // Nothing has it, however lately it was written: what wrote it went.
+        assert_eq!(step(Holder::Free, true, false), Step::Open);
     }
 
     #[test]
     fn one_a_tab_has_is_left_there() {
         let holder = Holder::Named(by(7, true, None));
-        for live in [false, true] {
-            for moved_on in [false, true] {
-                for there in [false, true] {
-                    assert_eq!(step(holder.clone(), live, there, moved_on), Step::InTab(3));
-                }
+        for moved_on in [false, true] {
+            for there in [false, true] {
+                assert_eq!(step(holder.clone(), there, moved_on), Step::InTab(3));
             }
         }
     }
@@ -1394,11 +1343,8 @@ mod tests {
             check,
         };
         assert_eq!(settle(&checked(600, 3), 3, None, false), Some(Step::Open));
-        // Written to moments ago: asked about, though nothing seems to have it.
-        assert_eq!(
-            settle(&checked(1, 3), 3, None, false),
-            Some(Step::Ask(Holder::Free))
-        );
+        // Written to moments ago by something that has gone: opened too.
+        assert_eq!(settle(&checked(1, 3), 3, None, false), Some(Step::Open));
         // A later click replaced it.
         assert_eq!(settle(&checked(600, 3), 4, None, false), None);
         assert_eq!(settle(&checked(1, 3), 4, None, false), None);
@@ -1508,10 +1454,10 @@ mod tests {
     }
 
     #[test]
-    fn a_click_asks_about_a_session_written_since_the_row_was_read() {
+    fn a_click_looks_at_the_session_as_of_now_and_opens_one_nothing_holds() {
         let dir = tempfile::tempdir().unwrap();
-        // The row read it an hour ago; something kennel doesn't know wrote
-        // it a moment ago.
+        // The row read it an hour ago; claude in a terminal wrote it a
+        // moment ago, and has quit since.
         let mut s = session("s", Provider::Claude, &dir.path().to_string_lossy(), 3600);
         s.path = dir.path().join("s.jsonl");
         fs::write(&s.path, "{}\n").unwrap();
@@ -1534,17 +1480,14 @@ mod tests {
             clicked: Instant::now(),
             check: 1,
         };
-        assert_eq!(
-            settle(&checked, 1, None, false),
-            Some(Step::Ask(Holder::Free))
-        );
+        assert_eq!(settle(&checked, 1, None, false), Some(Step::Open));
         // Its folder gone while kennel looked.
         let gone = session("g", Provider::Claude, "/nowhere/kennel-test", 3600);
         assert!(!super::look_now(gone, |_| Holder::Free).2);
     }
 
     #[test]
-    fn a_closed_tab_put_back_asks_about_a_session_written_moments_ago() {
+    fn a_closed_tab_put_back_starts_on_a_session_written_moments_ago_that_nothing_holds() {
         let home = tempfile::tempdir().unwrap();
         let project = home.path().join("app");
         fs::create_dir_all(&project).unwrap();
@@ -1562,17 +1505,8 @@ mod tests {
                 .join(format!(".claude/projects/-app/{id}.jsonl"))
         );
         assert!(written.is_live());
-        assert_eq!(
-            start_step(false, Holder::Free, written.is_live(), false),
-            Some(Step::Ask(Holder::Free))
-        );
-        // Written long ago, it starts.
-        transcript(home.path(), id, &project, "cli", 3600);
-        assert_eq!(
-            start_step(false, Holder::Free, put_back(id).is_live(), false),
-            Some(Step::Open)
-        );
-        // Never written: by its id and folder alone, not live.
+        assert_eq!(start_step(false, Holder::Free, false), Some(Step::Open));
+        // Never written: by its id and folder alone.
         let never = put_back("0a1b2c3d-0000-4000-8000-000000000002");
         assert_eq!(never.cwd, project);
         assert_eq!(never.modified, SystemTime::UNIX_EPOCH);
@@ -1657,7 +1591,7 @@ mod tests {
         // So does a new tab on one of a tab's earlier sessions, which the
         // tab menu opens only through open_earlier.
         let earlier = body(&tabs, "pub(super) fn open_earlier(");
-        assert!(earlier.contains("self.start_earlier_looked(index, session.modified, window, cx)"));
+        assert!(earlier.contains("self.start_looked(index, window, cx)"));
         assert!(!earlier.contains("self.start("));
         // Workspace::open_earlier in menu.rs, and Kennel's in tabs.rs and
         // the tests of app.rs and app/accounts_tests.rs, nowhere else.
@@ -1736,16 +1670,10 @@ mod tests {
         }
         assert!(body(&text, "fn open_checked(").contains("this.checked_elsewhere(checked,"));
         assert!(body(&text, "fn start_after_look(").contains("this.looked_before_start("));
-        // Both ways in to that look go through it, and only it starts.
-        for (sig, listed) in [
-            ("pub(super) fn start_looked(", "None"),
-            ("pub(super) fn start_earlier_looked(", "Some(listed)"),
-        ] {
-            let way = body(&text, sig);
-            let call = format!("self.start_after_look(index, {listed}, window, cx);");
-            assert!(way.contains(&call), "{sig}");
-            assert!(!way.contains("self.start("), "{sig}");
-        }
+        // The way in to that look goes through it, and only it starts.
+        let way = body(&text, "pub(super) fn start_looked(");
+        assert!(way.contains("self.start_after_look(index, window, cx);"));
+        assert!(!way.contains("self.start("));
         // Each answer that may be held asks, and only Open opens or starts.
         let ask = "Step::Ask(holder) => self.ask_open(session, holder, window, cx),";
         let checked = body(&text, "fn checked_elsewhere(");
@@ -1754,14 +1682,15 @@ mod tests {
         assert_eq!(checked.matches("self.bring_here(").count(), 1);
         assert!(checked.contains("Step::Open => {\n                self.bring_here("));
         let start = body(&text, "fn looked_before_start(");
-        assert!(start.contains("let live = live_since(&looked.session, looked.listed);"));
-        assert!(start.contains("start_step(running, holder, live, moved_on)"));
+        assert!(start.contains("start_step(running, holder, moved_on)"));
         assert!(start.contains("let running = tab.running();"));
         assert!(start.contains(ask));
         assert_eq!(start.matches("self.start(").count(), 1);
         assert!(start.contains("Step::Open | Step::Gone => self.start("));
         let asked = body(&text, "fn ask_open(");
-        assert!(asked.contains("self.confirm(kind, window, cx)"));
+        assert!(
+            asked.contains("self.confirm(Confirm::OpenElsewhere(session, holder), window, cx)")
+        );
         assert!(body(&text, "fn show_holding_tab(").contains("shown_tab(index, moved_on)"));
         assert!(body(&text, "pub(super) fn read_elsewhere(").contains("if !e.due() {"));
         // "Open anyway" wakes the closed tab put back asleep while kennel
@@ -1774,34 +1703,6 @@ mod tests {
         ));
     }
 
-    // An earlier session ended with its /clear, which claude wrote just
-    // now: it counts as live only once written since its list was read.
-    // A session the look can't find (put_back) never matches the list.
-    #[test]
-    fn an_earlier_session_is_live_once_written_since_its_list() {
-        let at = |secs| SystemTime::now() - Duration::from_secs(secs);
-        let session = |modified| Session {
-            provider: Provider::Claude,
-            id: "a".into(),
-            cwd: PathBuf::from("/p"),
-            title: String::new(),
-            modified,
-            config: PathBuf::new(),
-            path: PathBuf::new(),
-            headless: false,
-            version: None,
-        };
-        let just_now = at(5);
-        assert!(live_since(&session(just_now), None));
-        assert!(!live_since(&session(just_now), Some(just_now)));
-        assert!(live_since(&session(at(1)), Some(just_now)));
-        assert!(live_since(&session(SystemTime::UNIX_EPOCH), Some(just_now)));
-        let old = at(3600);
-        assert!(!live_since(&session(old), None));
-        assert!(!live_since(&session(old), Some(old)));
-        assert!(live_since(&session(old), Some(at(7200))));
-    }
-
     #[test]
     fn a_tab_woken_while_kennel_looked_is_not_started_again() {
         let holders = [
@@ -1811,24 +1712,15 @@ mod tests {
             Holder::Free,
         ];
         for holder in holders {
-            for live in [false, true] {
-                for moved_on in [false, true] {
-                    assert_eq!(start_step(true, holder.clone(), live, moved_on), None);
-                    assert_eq!(
-                        start_step(false, holder.clone(), live, moved_on),
-                        Some(step(holder.clone(), live, true, moved_on))
-                    );
-                }
+            for moved_on in [false, true] {
+                assert_eq!(start_step(true, holder.clone(), moved_on), None);
+                assert_eq!(
+                    start_step(false, holder.clone(), moved_on),
+                    Some(step(holder.clone(), true, moved_on))
+                );
             }
         }
-        assert_eq!(
-            start_step(false, Holder::Free, false, false),
-            Some(Step::Open)
-        );
-        assert_eq!(
-            start_step(false, Holder::Free, true, false),
-            Some(Step::Ask(Holder::Free))
-        );
+        assert_eq!(start_step(false, Holder::Free, false), Some(Step::Open));
     }
 
     #[test]
@@ -1873,11 +1765,9 @@ mod tests {
             Holder::Free,
         ];
         for holder in holders {
-            for live in [false, true] {
-                assert_eq!(step(holder.clone(), live, true, true), Step::Later);
-                assert_eq!(step(holder.clone(), live, false, false), Step::Gone);
-                assert_eq!(step(holder.clone(), live, false, true), Step::Gone);
-            }
+            assert_eq!(step(holder.clone(), true, true), Step::Later);
+            assert_eq!(step(holder.clone(), false, false), Step::Gone);
+            assert_eq!(step(holder.clone(), false, true), Step::Gone);
         }
     }
 

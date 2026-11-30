@@ -2845,6 +2845,12 @@ Kept from the original PRD, so new ideas stay small:
         typed into it from 10 s before that report on, no longer counts as a
         holder (`OwnTabs::settled`, `platform::holder`). Codex tabs still
         count: kennel has no fresh word of which session a codex tab is on.
+      - A session no claude or codex may have open opens without a question,
+        however lately it was written (`step` in `ui/elsewhere.rs`); the
+        "active in the last 2 minutes" question is gone. Only a claude or
+        codex kennel can't see at all (in a container or a VM, or on another
+        machine writing a shared folder) was caught by it, and only while it
+        was writing.
 - [x] **Toasts as a stack** (M, 2026-11-22, `feature-toasts`). Toasts pile
       up with the newest in front and up to `PEEKS_TOAST` older ones peeking
       above it, narrower and dimmer (`ui/toasts.rs` `stack`, `shade`); the

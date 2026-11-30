@@ -89,6 +89,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 - Opening an old claude session no longer asks "may have it open" because of a claude tab of
   kennel's in the same folder whose status line says it is on another session, as long as
   nothing was typed into that tab since.
+- Opening a session you just quit in another terminal opens it, where kennel asked whenever a
+  session was written in the last 2 minutes even though no program had it open.
 
 ## 0.1.0 - 2026-11-28
 

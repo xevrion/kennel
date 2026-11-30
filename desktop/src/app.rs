@@ -479,7 +479,6 @@ pub enum Confirm {
     // Picked tabs, closed together after one question.
     CloseTabs(Vec<u64>),
     Quit,
-    OpenLive(Session),
     // Forking a session another terminal is probably still writing.
     ForkLive(Session),
     // A session no tab has that another claude or codex may have open, by

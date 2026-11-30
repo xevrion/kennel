@@ -982,7 +982,7 @@ impl Workspace {
             Confirm::Close(id) => self.close(id, window, cx),
             Confirm::CloseTabs(ids) => self.close_all(&ids, window, cx),
             Confirm::Quit => cx.quit(),
-            Confirm::OpenLive(session) | Confirm::OpenElsewhere(session, _) => {
+            Confirm::OpenElsewhere(session, _) => {
                 // A closed tab put back asleep while kennel asked
                 // (start_looked) wakes; a session no tab has opens in one.
                 let had = self
