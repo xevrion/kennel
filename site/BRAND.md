@@ -38,9 +38,13 @@ If a choice doesn't fit the picture, it isn't kennel.
 
 ## Name
 
-Always **kennel**, lowercase, even at the start of a sentence or a title.
-Never "Kennel", "KENNEL", "kennel.app" or "Kennel AI". In code and paths it
-is `kennel`; the binary is `kennel-desktop`.
+**Kennel**, with a capital K, in every sentence, title and label, also
+mid-sentence: "Kennel is still running", "Quit Kennel". Never "KENNEL",
+"Kennel app", "Kennel AI" or "the Kennel". It stays `kennel` where it is an
+identifier: the binary `kennel-desktop`, paths, package names, URLs and env
+vars. The wordmark beside the logo is lowercase **kennel** as styling, and so
+are the small mono labels (below); that is lettering, not how the name is
+spelled.
 
 ## Logo
 
@@ -144,8 +148,8 @@ All are free (Google Fonts via `next/font/google`).
 
 - Headlines are weight 500, never bold, set tight (-0.035em to -0.045em)
   with leading under 1. Body text is never tracked tighter than -0.006em.
-- Labels are **lowercase** Martian Mono, like the app's UI copy. Not
-  uppercase, not wide-tracked.
+- The small labels are **lowercase** Martian Mono, as styling, the way
+  the wordmark is. Not uppercase, not wide-tracked.
 - Every number that matters is Martian Mono with tabular figures.
 - Keys are always keycaps (`<Keys keys="alt+g" />`), never plain text.
 - Exact sizes are in DESIGN.md, "Type scale".
@@ -285,12 +289,15 @@ Plain, short, true. Outcome first. Words a twelve-year-old knows.
   session persistence".
 - **Short sentences.** One idea each. Cut every word that isn't working.
 - **Concrete over clever**: real ids, real keys, real numbers.
-  `claude --resume 0f4f834e`, `alt+g`, `about 160 MB with five shell tabs`.
+  `claude --resume 0f4f834e`, Alt+G, `about 160 MB with five shell tabs`.
 - **Every claim is true and checkable.** Numbers say how they were
   measured. A system is named only once kennel has run on it; one that
   hasn't is "in testing", never "available" or "coming soon".
-- **UI labels are lowercase** ("3 awake", "open a session"); headlines are
-  sentence case; keys are written `alt+g`, `ctrl+shift+t`.
+- **Buttons and menu items are Title Case** ("Open Session…", "Keep
+  Copy"); labels, status and sentences are sentence case ("3 awake", "Ask
+  before closing a running tab"); headlines are sentence case. Keys are
+  written as each system does: Ctrl+Shift+T on Linux and Windows, ⇧⌘T
+  on a Mac. keys.json keeps its own lowercase syntax.
 - **Compare by category, never by name.** "web dashboards", "editors with
   agents built in". Never name a rival product, company or a real person
   in copy or code comments. The CLIs kennel runs (claude, codex and the
