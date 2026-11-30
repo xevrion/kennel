@@ -55,6 +55,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   on a Mac, `f1` on Windows), in the Help menu on a Mac, and every key is in Settings › Keys.
 - The inbox has a footer only when there is something in it to say, and "3 new · 2 earlier"
   only when it lists both.
+- The highlighted row in the inbox is lifted like every other list's, so its mark keeps the
+  color that says what happened.
 
 ### Fixed
 

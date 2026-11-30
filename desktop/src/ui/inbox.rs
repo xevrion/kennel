@@ -5,8 +5,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    Named, action_tooltip, divider, empty_state, icon, icon_button_tinted, lit, on_lit,
-    quiet_action, ringed, section_label, sheet_header, tooltip, tooltip_delay,
+    Named, action_tooltip, divider, empty_state, icon, icon_button_tinted, lift, quiet_action,
+    ringed, section_label, sheet_header, tooltip, tooltip_delay,
 };
 use super::marks::{self, Shape};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty, palette_footer_with};
@@ -325,9 +325,9 @@ impl Workspace {
         } else {
             (FontWeight::MEDIUM, t.text_primary, t.text_secondary)
         };
-        // The chosen row is lit in the accent, its words all in accent_fg.
-        let on = |rest: Hsla| on_lit(selected, rest, t);
-        let (named, said, aged) = (on(named), on(said), on(t.text_muted));
+        // The chosen row is lifted as in every list, so its mark keeps the
+        // color that says what happened.
+        let aged = t.text_muted;
         let label = event.label() + &self.snooze_note(event.tab).unwrap_or_default();
         let age = ago(now.saturating_duration_since(event.at));
         let at = format!("At {}", clock(event.wall, wall_now));
@@ -344,17 +344,14 @@ impl Workspace {
             .h(px(ROW))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .when(selected, |el| lit(el, t))
+            .when(selected, |el| lift(el, t))
             .child(
                 div()
                     .flex()
                     .flex_none()
                     .justify_center()
                     .w(px(MARK))
-                    .child(match selected {
-                        true => lit_glyph(event.what, t),
-                        false => glyph(event.what, t),
-                    }),
+                    .child(glyph(event.what, t)),
             )
             .child(
                 div()
@@ -546,24 +543,6 @@ fn tally(unread: usize, total: usize, t: &Tokens) -> Option<Div> {
             .child("·")
             .child(count(total - unread, "earlier")),
     )
-}
-
-// The same shapes as `glyph`, all in accent_fg, on the lit row.
-fn lit_glyph(what: What, t: &Tokens) -> AnyElement {
-    let ink = t.accent_fg;
-    match what {
-        What::Finished => icon("icons/check.svg", ICON_SM, ink).into_any_element(),
-        What::Waiting => marks::status_on(Shape::Waiting, ink, t),
-        What::Failed => marks::status_on(Shape::Exited, ink, t),
-        What::Exited(0) => marks::status_on(Shape::Ended, ink, t),
-        What::Exited(_) => marks::status_on(Shape::Exited, ink, t),
-        What::Slept(_) => marks::status_on(Shape::Sleeping, ink, t),
-        What::Braked { .. } => icon("icons/pause.svg", ICON_SM, ink).into_any_element(),
-        What::CutOff | What::Errored => {
-            icon("icons/circle-alert.svg", ICON_SM, ink).into_any_element()
-        }
-        What::Printed => icon(super::watch::EYE, ICON_SM, ink).into_any_element(),
-    }
 }
 
 // The same vocabulary as the sidebar: the waiting ring, the exit crosses,
