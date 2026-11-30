@@ -2838,6 +2838,9 @@ impl Kennel {
         let looking = focused && self.in_sight(index);
         let tab = &mut self.tabs[index];
         let news = match (tab.activity, activity) {
+            // A turn you stopped with esc stays quiet even when a background
+            // agent kept the tab working and finishes later: you were there
+            // to stop it, and background agents never alert on their own.
             (Activity::Working, Activity::Idle) => match ended {
                 Some(Ended::Stopped) => None,
                 Some(Ended::Error) => Some(News::Failed),
