@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -32,8 +32,6 @@ use crate::usage::{self, Limit, Limits, Report};
 
 // Codex is asked at most this often, and only while the popover is open.
 const CODEX_EVERY: Duration = Duration::from_secs(5 * 60);
-// Live numbers older than this say how old they are, like cached ones do.
-const FRESH: i64 = 5 * 60;
 // Figures older than this are drawn quiet, as what the account said then
 // rather than what it says now: a 5-hour window moves a lot in half an hour.
 const STALE: i64 = 30 * 60;
@@ -64,9 +62,10 @@ pub struct UsageState {
     pub(super) cached: HashMap<PathBuf, Limits>,
     // From codex app-server, or the newest rollout (ui/brake.rs).
     pub(super) codex: HashMap<PathBuf, Limits>,
-    // When each codex account was last asked, and how many asks are out.
+    // When each codex account was last asked, and the ones asked that
+    // haven't answered yet.
     asked: HashMap<PathBuf, Instant>,
-    asking: usize,
+    asking: HashSet<PathBuf>,
     // Whether the meter at the sidebar's foot opened the popover, which
     // then opens above it; else it hangs under the header.
     from_meter: bool,
@@ -296,7 +295,7 @@ impl Workspace {
         }
         for dir in codex {
             self.usage.asked.insert(dir.clone(), now);
-            self.usage.asking += 1;
+            self.usage.asking.insert(dir.clone());
             cx.spawn(async move |this, cx| {
                 let asked = dir.clone();
                 let limits = cx
@@ -307,7 +306,7 @@ impl Workspace {
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| {
-                    this.usage.asking -= 1;
+                    this.usage.asking.remove(&dir);
                     if let Some(limits) = limits {
                         // An old rollout never hides a newer answer.
                         let older = this
@@ -348,6 +347,16 @@ impl Workspace {
             (Some(l), Some(c)) => Some(if c.as_of > l.as_of { c } else { l }),
             (l, c) => l.or(c),
         }
+    }
+
+    // Whether a claude tab on the account has had an answer whose status
+    // line came with no limits: an API key's, which has none to report.
+    fn answered_without_limits(&self, account: &Path) -> bool {
+        self.usage.tabs.values().any(|report| {
+            let answered = report.api_ms.is_some_and(|ms| ms > 0.);
+            let on_it = (self.kennel.by_id(report.tab).and_then(reports_for)) == Some(account);
+            answered && on_it && report.five_hour.is_none() && report.seven_day.is_none()
+        })
     }
 
     // The plan of a claude account: the status line never says it, so it
@@ -433,61 +442,75 @@ impl Workspace {
                 (dir, limits)
             })
             .collect();
-        // Accounts without a word from claude yet are left out, unless none
-        // has one: then the first says why it is empty.
+        let (open, open_dir) = self.meter_account();
+        // Accounts without a word from claude yet are left out, unless it
+        // is the open tab's or none has one: then the first says why it is
+        // empty.
         let any_claude = claude.iter().any(|(_, l)| l.is_some());
-        let mut sections: Vec<AnyElement> = Vec::new();
-        for (dir, limits) in claude
-            .iter()
-            .filter(|(_, l)| l.is_some() || !any_claude)
-            .take(if any_claude { usize::MAX } else { 1 })
-        {
-            let label = self.account_name(Provider::Claude, dir);
+        let mut empty_shown = false;
+        let mut sections: Vec<(Provider, PathBuf, AnyElement)> = Vec::new();
+        for (dir, limits) in &claude {
+            let open_here = open == Provider::Claude && *dir == open_dir;
+            if limits.is_none() && !open_here && (any_claude || empty_shown) {
+                continue;
+            }
             let body = match limits {
                 Some(limits) => {
                     let mut rows = limits_rows(limits, self.forecast(dir, now), now, t);
-                    rows.extend(age_note(Provider::Claude, limits, now).map(|n| age_line(n, t)));
+                    let (text, tip) = updated_note(Provider::Claude, limits, false, now);
+                    rows.push(updated_line(sections.len(), text, tip, t));
                     rows
                 }
-                None if self.prefs.claude_usage => vec![note(
-                    "Nothing yet. It shows once a Claude tab gets an answer",
-                    t,
-                )],
-                None => vec![note(
-                    "Turn on “Show Claude usage” in Settings › Background",
-                    t,
-                )],
+                None => {
+                    empty_shown = true;
+                    let why = if !self.prefs.claude_usage {
+                        "Turn on “Show Claude usage” in Settings › Background"
+                    } else if self.answered_without_limits(dir) {
+                        "No plan limits for this account"
+                    } else {
+                        "Nothing yet. It shows once a claude tab on this account gets an answer"
+                    };
+                    vec![note(why, t)]
+                }
             };
+            let label = self.account_name(Provider::Claude, dir);
             let plan = self.claude_plan(dir);
-            sections.push(account_block(Provider::Claude, label, plan, body, t));
+            let block = account_block(Provider::Claude, label, plan, body, t);
+            sections.push((Provider::Claude, dir.clone(), block));
         }
 
-        let mut codex: Vec<(&PathBuf, &Limits)> = self.usage.codex.iter().collect();
-        codex.sort_by(|a, b| a.0.cmp(b.0));
-        for (dir, limits) in codex {
+        // Every codex account with figures, and those asked that haven't
+        // answered yet.
+        let mut codex: Vec<&PathBuf> = self.usage.codex.keys().collect();
+        codex.extend(
+            self.usage
+                .asking
+                .iter()
+                .filter(|d| !self.usage.codex.contains_key(*d)),
+        );
+        codex.sort();
+        for dir in codex {
+            let body = match self.usage.codex.get(dir) {
+                Some(limits) => {
+                    let mut rows = limits_rows(limits, self.forecast(dir, now), now, t);
+                    // Asked and answered with nothing better than a rollout.
+                    let unanswered =
+                        self.usage.asked.contains_key(dir) && !self.usage.asking.contains(dir);
+                    let (text, tip) = updated_note(Provider::Codex, limits, unanswered, now);
+                    rows.push(updated_line(sections.len(), text, tip, t));
+                    rows
+                }
+                None => vec![note("Asking codex…", t)],
+            };
             let label = self.account_name(Provider::Codex, dir);
-            let mut rows = limits_rows(limits, self.forecast(dir, now), now, t);
-            rows.extend(age_note(Provider::Codex, limits, now).map(|n| age_line(n, t)));
-            sections.push(account_block(
-                Provider::Codex,
-                label,
-                limits.plan.clone(),
-                rows,
-                t,
-            ));
+            let plan = self.usage.codex.get(dir).and_then(|l| l.plan.clone());
+            let block = account_block(Provider::Codex, label, plan, body, t);
+            sections.push((Provider::Codex, dir.clone(), block));
         }
-        let first_asked = self.usage.asked.keys().min();
-        if let Some(dir) =
-            first_asked.filter(|_| self.usage.asking > 0 && self.usage.codex.is_empty())
-        {
-            sections.push(account_block(
-                Provider::Codex,
-                self.account_name(Provider::Codex, dir),
-                None,
-                vec![note("Asking codex…", t)],
-                t,
-            ));
-        }
+        // The open tab's account first, as the meter's first line, then
+        // the rest of its agent's, then the other agent's.
+        sections.sort_by_key(|(provider, dir, _)| (*provider != open, *dir != open_dir));
+        let mut sections: Vec<AnyElement> = sections.into_iter().map(|(_, _, s)| s).collect();
         sections.extend(self.tabs_section(t, cx));
         sections.push(self.foot(t, cx));
 
@@ -551,12 +574,26 @@ impl Workspace {
             return None;
         }
         let (tabs, hidden) = top_tabs(tabs, self.usage.all_tabs);
+        // With tabs of one agent on more than one account, each says whose,
+        // so its share isn't read against the other account's figures.
+        let in_use: Vec<(Provider, PathBuf)> = self
+            .kennel
+            .tabs
+            .iter()
+            .filter_map(|tab| self.account_of(tab))
+            .collect();
+        let account_of = |tab: &Tab| {
+            let (provider, dir) = self.account_of(tab)?;
+            let several = in_use.iter().any(|(p, d)| *p == provider && *d != dir);
+            several.then(|| self.account_name(provider, &dir))
+        };
         let hover = t.hover;
         let mut rows: Vec<AnyElement> = tabs
             .into_iter()
             .map(|(tab, shares)| {
                 let id = tab.id;
                 let brake = self.brake_note(tab);
+                let account = account_of(tab);
                 div()
                     .id(("usage-tab", id))
                     .flex()
@@ -574,12 +611,26 @@ impl Workspace {
                             .gap(px(S8))
                             .child(
                                 div()
+                                    .flex()
                                     .flex_1()
                                     .min_w_0()
-                                    .truncate()
-                                    .typ(Type::Body)
-                                    .text_color(t.text_primary)
-                                    .child(tab.name()),
+                                    .items_baseline()
+                                    .gap(px(S4))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .typ(Type::Body)
+                                            .text_color(t.text_primary)
+                                            .child(tab.name()),
+                                    )
+                                    .children(account.map(|account| {
+                                        div()
+                                            .flex_none()
+                                            .typ(Type::Small)
+                                            .text_color(t.text_muted)
+                                            .child(format!("· {account}"))
+                                    })),
                             )
                             .child(share_figure(shares.five, t))
                             .child(share_figure(shares.week, t)),
@@ -744,7 +795,7 @@ impl Workspace {
         // tab's answers, which nothing kennel may do brings sooner, so
         // without a codex account there is nothing for Refresh to do, and
         // each Claude block says how its figures update instead.
-        let asking = self.usage.asking > 0;
+        let asking = !self.usage.asking.is_empty();
         let refresh_label = if asking { "Refreshing…" } else { "Refresh" };
         let refresh = (!self.usage.asked.is_empty()).then(|| {
             ghost_sm("usage-refresh", Role::Button, refresh_label, t)
@@ -771,9 +822,10 @@ impl Workspace {
     }
 }
 
-// A line of the meter at the foot of the sidebar, and the room above its
-// lines: they sit in a box as tall as a small button at least.
+// A line of the meter at the foot of the sidebar: they sit in a box as tall
+// as a small button at least, and two fit before it grows too tall.
 const METER_LINE: f32 = H_BADGE;
+const METER_LINES: usize = 2;
 
 // The meter's height, its margin included, for so many lines.
 fn meter_height_for(lines: usize) -> f32 {
@@ -812,33 +864,61 @@ impl Workspace {
         (Provider::Claude, self.kennel.roots(place).claude)
     }
 
-    // The meter's lines: the open tab's account, when kennel has figures
-    // for it.
-    fn meter_lines(&self) -> Vec<MeterLine<'_>> {
-        let (provider, dir) = self.meter_account();
-        let Some(limits) = self.account_limits(provider, &dir) else {
-            return Vec::new();
-        };
-        let shown = meter_windows(limits);
-        if shown.is_empty() {
-            return Vec::new();
+    // The meter's lines, one per agent account kennel has figures for:
+    // the open tab's account first, then the one nearest its limit, the
+    // other agent's on a tie, and how many more there are.
+    fn meter_lines(&self) -> (Vec<MeterLine<'_>>, usize) {
+        let mut all: Vec<MeterLine<'_>> = Vec::new();
+        let claude = self
+            .claude_accounts()
+            .into_iter()
+            .map(|d| (Provider::Claude, d));
+        let mut codex: Vec<PathBuf> = self.usage.codex.keys().cloned().collect();
+        codex.sort();
+        for (provider, dir) in claude.chain(codex.into_iter().map(|d| (Provider::Codex, d))) {
+            let Some(limits) = self.account_limits(provider, &dir) else {
+                continue;
+            };
+            let shown = meter_windows(limits);
+            if !shown.is_empty() {
+                all.push(MeterLine {
+                    provider,
+                    dir,
+                    limits,
+                    shown,
+                });
+            }
         }
-        vec![MeterLine {
-            provider,
-            dir,
-            limits,
-            shown,
-        }]
+        let (open, open_dir) = self.meter_account();
+        let first = all
+            .iter()
+            .position(|l| l.provider == open && l.dir == open_dir)
+            .map(|i| all.remove(i));
+        let now = usage::now();
+        let nearest = |l: &MeterLine| {
+            let used = l.shown.iter().map(|w| shown_used(w, now));
+            used.fold(0., f64::max)
+        };
+        all.sort_by(|a, b| {
+            nearest(b)
+                .total_cmp(&nearest(a))
+                .then((a.provider == open).cmp(&(b.provider == open)))
+        });
+        let mut lines: Vec<MeterLine<'_>> = first.into_iter().chain(all).collect();
+        let more = lines.len().saturating_sub(METER_LINES);
+        lines.truncate(METER_LINES);
+        (lines, more)
     }
 
     pub(super) fn meter_height(&self) -> f32 {
-        match self.meter_lines().len() {
+        match self.meter_lines().0.len() {
             0 => 0.,
             n => meter_height_for(n),
         }
     }
 
-    // "✳ Claude  5h 42%  Week 91%" for the open tab's account, its figures
+    // "✳ Claude  5h 42%  Week 91%" for the open tab's account, and the same
+    // for one more account under it, its figures
     // in porchlight from 80% and flare from 95%; a click opens the popover,
     // which has the bars and when each resets.
     pub(super) fn render_usage_meter(
@@ -846,7 +926,7 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Option<AnyElement> {
-        let lines = self.meter_lines();
+        let (lines, more) = self.meter_lines();
         if lines.is_empty() {
             return None;
         }
@@ -881,7 +961,13 @@ impl Workspace {
                     meter_cell(short_name(&limit.name), used, early, quiet, t)
                 })
                 .collect();
-            rows.push(meter_line(line.provider, account, cells, t));
+            // The last line says how many accounts are left out.
+            let last = rows.len() + 1 == lines.len();
+            let more = if last { more } else { 0 };
+            rows.push(meter_line(line.provider, account, cells, more, t));
+        }
+        if more > 0 {
+            said.push(format!("{more} more in the popover"));
         }
         // Quiet like the sidebar's other buttons: the track's fill under the
         // pointer, as a ghost button's.
@@ -960,10 +1046,13 @@ fn long_name(name: &str) -> String {
 
 // A line of the meter: the agent's mark and name, whose account it is
 // when the agent has several, and its windows' figures on the right.
+// `more`: the accounts left out, a quiet "+1" after the name, where it
+// leaves the figures in line with the line above.
 fn meter_line(
     provider: Provider,
     account: Option<String>,
     cells: Vec<AnyElement>,
+    more: usize,
     t: &Tokens,
 ) -> AnyElement {
     div()
@@ -991,14 +1080,21 @@ fn meter_line(
                         .truncate()
                         .text_color(t.text_muted)
                         .child(format!("· {account}"))
-                })),
+                }))
+                .when(more > 0, |el| {
+                    el.child(
+                        div()
+                            .flex_none()
+                            .text_color(t.text_muted)
+                            .child(format!("+{more}")),
+                    )
+                }),
         )
-        .child(div().flex().flex_none().gap(px(S12)).children(cells))
+        .child(div().flex().flex_none().gap(px(S8)).children(cells))
         .into_any_element()
 }
 
-// "5h 42%": a window's short name and its figure on one baseline. The
-// figure keeps a percentage's room, so two lines' cells line up.
+// "5h 42%": a window's short name and its figure on one baseline.
 // `quiet`: the figure is old (stale), so it is drawn muted, not as now.
 fn meter_cell(name: String, used: f64, early: bool, quiet: bool, t: &Tokens) -> AnyElement {
     let figure = match tone(used) {
@@ -1015,8 +1111,6 @@ fn meter_cell(name: String, used: f64, early: bool, quiet: bool, t: &Tokens) -> 
         .child(div().text_color(t.text_secondary).child(name))
         .child(
             div()
-                .min_w(px(W_LIMIT_FIGURE))
-                .text_right()
                 .font_weight(FontWeight::MEDIUM)
                 .tabular_nums()
                 .text_color(figure)
@@ -1137,7 +1231,7 @@ fn claude_plan(live: Option<&Limits>, cached: Option<&Limits>) -> Option<String>
 
 // `forecast` is when the 5-hour window runs out at this pace, and when it
 // resets (brake.rs), said under its line. How old the figures are is said
-// under the account's lines (age_note).
+// under the account's lines (updated_note).
 fn limits_rows(
     limits: &Limits,
     forecast: Option<(i64, i64)>,
@@ -1156,45 +1250,52 @@ fn limits_rows(
         .collect()
 }
 
-// Whether figures are old enough to say so: cached ones once they are a
-// minute old, live ones past FRESH. "As of just now" would only be noise.
-fn old(limits: &Limits, now: i64) -> bool {
-    let age = now - limits.as_of;
-    age > FRESH || (limits.stale && age >= 60)
-}
-
 // Whether figures are too old to draw as the account's state now.
 fn stale(limits: &Limits, now: i64) -> bool {
     now - limits.as_of > STALE
 }
 
-// How old an account's figures are, where they come from and what brings
-// newer ones, or None while they are new. Each account says its own: one
-// account's old figures never make another's new ones look old.
-fn age_note(provider: Provider, limits: &Limits, now: i64) -> Option<String> {
-    if !old(limits, now) {
-        return None;
-    }
+// How old an account's figures are and where they come from, always said,
+// since knowing they are new is part of trusting them; and for its
+// tooltip, what brings newer ones. `unanswered`: codex was asked and
+// didn't answer, so its figures are its last turn's.
+fn updated_note(
+    provider: Provider,
+    limits: &Limits,
+    unanswered: bool,
+    now: i64,
+) -> (String, &'static str) {
     let ago = usage::ago(limits.as_of, now);
-    Some(match (provider, limits.stale) {
-        (Provider::Codex, true) => format!("As of {ago}, from codex's last turn"),
-        (Provider::Codex, false) => format!("As of {ago}"),
-        (_, true) => format!(
-            "As of {ago}, from Claude Code's own cache. Updates while a claude tab works in kennel"
+    let claude = "Updates while a claude tab works in kennel";
+    match (provider, limits.stale) {
+        (Provider::Codex, true) => (
+            format!("Updated {ago} from codex's last turn"),
+            if unanswered {
+                "Codex didn't answer. Showing its last turn"
+            } else {
+                "From the newest codex session on this account"
+            },
         ),
-        (_, false) => format!(
-            "As of {ago}, from a claude tab's last answer. Updates while a claude tab works in kennel"
+        (Provider::Codex, false) => (
+            format!("Updated {ago} from codex"),
+            "Asked when this opens, at most every 5 min",
         ),
-    })
+        (_, true) => (format!("Updated {ago} from Claude Code's cache"), claude),
+        (_, false) => (format!("Updated {ago} from a claude tab"), claude),
+    }
 }
 
-// An account's age note under its lines: small and quiet, and it may wrap.
-fn age_line(text: String, t: &Tokens) -> AnyElement {
+// An account's updated line under its limits: small and quiet, and it may
+// wrap. `index` tells its tooltip from the other accounts'.
+fn updated_line(index: usize, text: String, tip: &'static str, t: &Tokens) -> AnyElement {
     div()
+        .id(("usage-updated", index))
         .pt(px(S2))
         .typ(Type::Small)
         .text_color(t.text_muted)
         .child(text)
+        .tooltip(tooltip(tip, None))
+        .tooltip_show_delay(tooltip_delay())
         .into_any_element()
 }
 
@@ -1393,9 +1494,9 @@ mod tests {
     use kennel::state::TabSpec;
 
     use super::{
-        FRESH, Report, STALE, Shares, TOP_TABS, Tab, Tone, UsageState, age_note, claude_plan,
-        limit_tone, memory_text, meter_windows, plan_tag, reports_for, row_name, short_left,
-        short_name, stale, top_tabs,
+        Report, STALE, Shares, TOP_TABS, Tab, Tone, UsageState, claude_plan, limit_tone,
+        memory_text, meter_windows, plan_tag, reports_for, row_name, short_left, short_name, stale,
+        top_tabs, updated_note,
     };
     use crate::usage::{Limit, Limits, Window};
 
@@ -1415,44 +1516,38 @@ mod tests {
     }
 
     #[test]
-    fn each_account_says_how_old_its_figures_are_and_how_they_update() {
+    fn each_account_says_when_its_figures_came_and_from_where() {
         let now = 10_000;
-        // New live figures and cached ones under a minute old: nothing.
+        let said = |provider, as_of, stale, unanswered| {
+            updated_note(provider, &limits(as_of, stale), unanswered, now)
+        };
+        // Said even when new: knowing they are is part of trusting them.
         assert_eq!(
-            age_note(Provider::Claude, &limits(now - 30, false), now),
-            None
-        );
-        assert_eq!(
-            age_note(Provider::Claude, &limits(now - 30, true), now),
-            None
-        );
-        assert_eq!(
-            age_note(Provider::Claude, &limits(now - 120, false), now),
-            None
-        );
-        // Cached from a minute on, live only past FRESH, each with where it
-        // comes from.
-        assert_eq!(
-            age_note(Provider::Claude, &limits(now - 2 * 86_400, true), now).as_deref(),
-            Some(
-                "As of 2 days ago, from Claude Code's own cache. \
-                 Updates while a claude tab works in kennel"
+            said(Provider::Claude, now - 30, false, false),
+            (
+                "Updated just now from a claude tab".to_string(),
+                "Updates while a claude tab works in kennel"
             )
         );
         assert_eq!(
-            age_note(Provider::Claude, &limits(now - FRESH - 60, false), now).as_deref(),
-            Some(
-                "As of 6 min ago, from a claude tab's last answer. \
-                 Updates while a claude tab works in kennel"
-            )
+            said(Provider::Claude, now - 180, false, false).0,
+            "Updated 3 min ago from a claude tab"
         );
         assert_eq!(
-            age_note(Provider::Codex, &limits(now - 5 * 3600, true), now).as_deref(),
-            Some("As of 5 h ago, from codex's last turn")
+            said(Provider::Claude, now - 3600, true, false).0,
+            "Updated 1 h ago from Claude Code's cache"
         );
         assert_eq!(
-            age_note(Provider::Codex, &limits(now - 600, false), now).as_deref(),
-            Some("As of 10 min ago")
+            said(Provider::Codex, now, false, false).0,
+            "Updated just now from codex"
+        );
+        let rollout = said(Provider::Codex, now - 2 * 3600, true, true);
+        assert_eq!(rollout.0, "Updated 2 h ago from codex's last turn");
+        assert_eq!(rollout.1, "Codex didn't answer. Showing its last turn");
+        // Read from a rollout without asking, it doesn't say codex failed.
+        assert_ne!(
+            said(Provider::Codex, now - 60, true, false).1,
+            "Codex didn't answer. Showing its last turn"
         );
         // Drawn quiet only past STALE.
         assert!(!stale(&limits(now - STALE, false), now));

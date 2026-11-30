@@ -22,6 +22,11 @@ Every change you can see or feel in kennel, newest first. The format follows
   meter reads "✳ Claude  5h 42%  Week 53%" (with the account after a "·" when the agent has
   more than one), every popover section names its account ("Claude · default") with its plan
   as a tag for Claude as well as Codex, and the rows read "5-hour" and "Weekly".
+- The usage meter shows a line for each agent kennel has figures for, so Claude and Codex
+  sit one above the other (the open tab's account first, at most two lines and a "+1" for
+  the rest). Every popover section says when its figures came and from where ("Updated 3 min
+  ago from a claude tab"), an account with no figures yet says why, and with tabs on more than
+  one account each tab in the list names its account.
 
 ### Fixed
 
