@@ -991,12 +991,10 @@ pub fn lift<E: Styled>(el: E, t: &Tokens) -> E {
     el.bg(t.selected).shadow(t.shadow(Elevation::Inset))
 }
 
-// The row the keys are on in a palette (the quick switcher, the session
-// picker, the inbox): the accent, solid, with its text in accent_fg, as a
-// desktop's own lists mark the line enter takes. A palette is one list the
-// keys drive, so its row can be loud where lift stays neutral in a list
-// that sits among other content. What a lit row draws in a color of its own
-// (a mark, a path, a tag) takes on_lit's color in its place.
+// The row the keys are on in the workspaces and account lists: the accent,
+// solid, with its text in accent_fg, as a desktop's own lists mark the line
+// enter takes. What a lit row draws in a color of its own (a mark, a path, a
+// tag) takes on_lit's color in its place.
 pub fn lit<E: Styled>(el: E, t: &Tokens) -> E {
     el.bg(t.accent).text_color(t.accent_fg)
 }

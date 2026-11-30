@@ -121,32 +121,21 @@ pub fn status(shape: Shape, t: &Tokens) -> AnyElement {
 
 // The glyph with the waiting halo behind it at `halo` alpha, while it plays.
 pub fn status_with(shape: Shape, halo: Option<f32>, t: &Tokens) -> AnyElement {
-    status_in(shape, halo, None, t)
-}
-
-// The same shape all in `ink`: on a row lit in the accent, where the
-// status colors would clash with the fill, the shape alone says it.
-pub fn status_on(shape: Shape, ink: Hsla, t: &Tokens) -> AnyElement {
-    status_in(shape, None, Some(ink), t)
-}
-
-fn status_in(shape: Shape, halo: Option<f32>, ink: Option<Hsla>, t: &Tokens) -> AnyElement {
-    let c = |color: Hsla| ink.unwrap_or(color);
     let glyph = match shape {
-        Shape::Starting => spinner(c(t.text_muted)).into_any_element(),
-        Shape::Working => spinner(c(t.working)).into_any_element(),
+        Shape::Starting => spinner(t.text_muted).into_any_element(),
+        Shape::Working => spinner(t.working).into_any_element(),
         // The shape says running; a quiet color leaves the waiting ring the
         // only saturated mark in a long list.
-        Shape::Running => dot(6., c(t.text_muted)).into_any_element(),
-        Shape::Waiting => ring(GLYPH, c(t.warn))
+        Shape::Running => dot(6., t.text_muted).into_any_element(),
+        Shape::Waiting => ring(GLYPH, t.warn)
             .flex()
             .items_center()
             .justify_center()
-            .child(dot(4., c(t.warn)))
+            .child(dot(4., t.warn))
             .into_any_element(),
-        Shape::Sleeping => ring(8., c(t.asleep_muted)).into_any_element(),
-        Shape::Ended => icon(assets::CROSS, 8., c(t.text_muted)).into_any_element(),
-        Shape::Exited => icon(assets::CROSS, 8., c(t.danger)).into_any_element(),
+        Shape::Sleeping => ring(8., t.asleep_muted).into_any_element(),
+        Shape::Ended => icon(assets::CROSS, 8., t.text_muted).into_any_element(),
+        Shape::Exited => icon(assets::CROSS, 8., t.danger).into_any_element(),
     };
     let inset = (GLYPH - HALO) / 2.;
     div()
