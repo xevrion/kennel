@@ -459,8 +459,7 @@ impl Workspace {
         // the row it was.
         let picked = !lifted && self.selection.contains(id);
         // The pointer lights nothing on the sidebar's plane, as on a
-        // native sidebar: the row's actions come in, and a second line
-        // brightens.
+        // native sidebar: only the row's actions come in.
         let fill = if active {
             t.bg_chrome.blend(t.selected)
         } else if picked {
@@ -482,7 +481,8 @@ impl Workspace {
         // beside it.
         let ink = t.text_secondary;
         // Memory says something only once it is a lot; then it sits at the
-        // end of the path line, and the path gives way to it.
+        // end of the second line, and where the tab works, or its note,
+        // gives way to it.
         // A tab running away (runaway.rs) says so in the warning's text
         // color, in the memory figure's place when memory is why.
         let runaway = self.runaway_mark(tab);
@@ -497,7 +497,7 @@ impl Workspace {
         let room_of = |m: &String| px(small_width(m) + S8);
         let memory_room = memory.as_ref().map_or(px(0.), |m| px(small_width(m) + S8));
         // A port its dev server listens on (ports.rs) comes first, since it
-        // says what the tab is, like the path.
+        // says what the tab is, like where it works.
         let port = self.port_mark(tab, cx);
         // "queued" or a limit stop (composer.rs) sits after it.
         let prompt = self.prompt_row_mark(tab);
@@ -553,7 +553,7 @@ impl Workspace {
             .or_else(|| self.row_timer(tab, muted, &t))
             .map_or((None, px(0.)), |(timer, room)| (Some(timer), room));
         // What the agent left uncommitted (changes.rs), after the memory:
-        // the count while the line keeps some path beside it, else a dot.
+        // the count while the line keeps some room beside it, else a dot.
         // "Not counted" gets no dot, since nothing says the folder is dirty.
         let changes = self.changes.of(tab).and_then(|count| {
             let label = count.label()?;
@@ -901,8 +901,8 @@ impl Workspace {
             .tooltip(action_tooltip("Close tab", "close-tab"))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
-        // On the first line only, so the path's end and the memory on the
-        // second line always show.
+        // On the first line only, so the end of the second line, with the
+        // memory and the marks, always shows.
         div()
             .absolute()
             .right(px(ACTIONS_RIGHT))
