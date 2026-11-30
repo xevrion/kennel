@@ -138,14 +138,20 @@ fn the_folder_field_completes_and_the_task_field_moves_on() {
 
 #[test]
 fn the_pickers_search_field_switches_search_inside_and_shift_tab_leaves() {
-    for (steps, last) in [
-        ("picker", "control:Library"),
-        // The library's search inside is by its field, and its agent
-        // choice ends the toolbar under it.
-        ("library", "control:Codex"),
+    for (steps, sessions, last) in [
+        ("picker", 0, "control:Library"),
+        // The library's search inside is by its field; with sessions the
+        // selected one's buttons end the page, after the toolbar's agent
+        // choice and the ··· of copies at the title.
+        ("library", 2, "control:Continue in…"),
+        // With no sessions it has no toolbar, and its one button ends it.
+        ("library", 0, "control:New tab"),
     ] {
         let mut h = Headless::new();
         h.steps(steps);
+        if sessions > 0 {
+            give_sessions(&mut h, sessions);
+        }
         let inside = |h: &mut Headless| {
             h.read(|this, _, _| match &this.overlay {
                 Some(Overlay::Picker(picker)) => picker.inside,
@@ -175,6 +181,31 @@ fn the_pickers_search_field_switches_search_inside_and_shift_tab_leaves() {
         h.press("tab");
         assert_eq!(h.focused(), "field:search");
     }
+}
+
+// `n` sessions in the list the picker and the library read, each with a
+// transcript of its own that isn't there, in place of what the scan of the
+// empty home found.
+fn give_sessions(h: &mut Headless, n: usize) {
+    h.window.update(|this, _, cx| {
+        let now = std::time::SystemTime::now();
+        let list = (0..n)
+            .map(|i| kennel::sessions::Session {
+                provider: kennel::provider::Provider::Claude,
+                id: format!("00000000-0000-4000-8000-{i:012}"),
+                cwd: "/tmp".into(),
+                title: format!("session {i}"),
+                modified: now,
+                config: "/tmp/.claude".into(),
+                path: format!("/tmp/.claude/projects/-tmp/{i}.jsonl").into(),
+                headless: false,
+                version: None,
+            })
+            .collect();
+        this.sessions = Some(list);
+        this.refilter_library(cx);
+    });
+    h.window.draw();
 }
 
 #[test]

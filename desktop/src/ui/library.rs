@@ -47,6 +47,7 @@ use super::style::{TypeExt, small_width, text_width};
 use super::theme::{self, MONO_AVG, Tokens, UI_AVG};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{ByDay, NextAgent, NextSpan, ThisFolder};
+use crate::assets;
 use crate::clock::{MONTHS, clock};
 use crate::keys;
 use crate::platform::{self, LocalTime};
@@ -1886,8 +1887,14 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let header = self.library_header(library, busy, &t, cx);
-        let toolbar = self.library_toolbar(library, &slides, days_slide.as_ref(), &t, cx);
-        let strip = days_slide.map(|_| usage_strip(&library.usage, &t));
+        // With no sessions at all there is nothing to group or narrow: the
+        // views and agents stay out until there is.
+        let none = self.sessions.as_ref().is_some_and(Vec::is_empty);
+        let toolbar =
+            (!none).then(|| self.library_toolbar(library, &slides, days_slide.as_ref(), &t, cx));
+        let strip = days_slide
+            .filter(|_| !none)
+            .map(|_| usage_strip(&library.usage, &t));
         let body = if let Some(detail) = detail {
             let list = uniform_list(
                 "library",
@@ -1926,7 +1933,7 @@ impl Workspace {
                 .flex_1()
                 .items_center()
                 .justify_center()
-                .child(self.library_empty(&query, &t))
+                .child(self.library_empty(&query, &t, cx))
                 .into_any_element()
         };
         let footer = self.library_footer(&query, &t);
@@ -1951,11 +1958,11 @@ impl Workspace {
             .h(height)
             .child(header)
             .children(chips)
-            .child(toolbar)
+            .children(toolbar)
             .child(divider(false, &t))
             .children(strip)
             .child(body)
-            .child(footer)
+            .children(footer)
             .children(catcher);
         self.library_keys(content, cx).into_any_element()
     }
@@ -2078,7 +2085,7 @@ impl Workspace {
     }
 
     // What the page says with nothing to list: why, and what to do next.
-    fn library_empty(&self, query: &str, t: &Tokens) -> AnyElement {
+    fn library_empty(&self, query: &str, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
         let Some(Overlay::Library(library)) = &self.overlay else {
             return Empty.into_any_element();
         };
@@ -2092,6 +2099,26 @@ impl Workspace {
         }
         let inside_icon = IconName::FileText.path();
         let narrowed = library.folder.is_some() || library.agent.is_some();
+        // No session on this computer yet: what the page is for, and the
+        // one thing to do about it, a new tab, its key in the tooltip.
+        let none = self.sessions.as_ref().is_some_and(Vec::is_empty);
+        if none && query.is_empty() && !library.inside {
+            let new_tab = key_button(
+                "library-new-tab",
+                "New tab",
+                &keys::first("new-tab").unwrap_or_default(),
+                Kind::Primary,
+                t,
+            )
+            .mt(px(S16))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.close_overlay(window, cx);
+                this.open_new_tab(window, cx);
+            }));
+            return empty_state(assets::HISTORY, picker::NO_SESSIONS, "", t)
+                .child(new_tab)
+                .into_any_element();
+        }
         if library.view == View::Usage && !library.inside {
             let days = library.usage.days;
             if library.usage.history.is_none() {
@@ -2822,24 +2849,24 @@ impl Workspace {
     }
 
     // The foot: how many sessions are listed, and the keys that work here.
-    fn library_footer(&self, query: &str, t: &Tokens) -> Div {
+    fn library_footer(&self, query: &str, t: &Tokens) -> Option<Div> {
         let Some(Overlay::Library(library)) = &self.overlay else {
-            return div();
+            return None;
         };
         let list = self.sessions.as_deref().unwrap_or_default();
         let narrowed =
             library.folder.is_some() || library.agent.is_some() || !query.trim().is_empty();
-        // An empty list says so itself, so it has no count.
-        let count = if self.sessions.is_none() || library.lines.is_empty() {
-            String::new()
-        } else {
-            let found = library.inside.then_some(library.end);
-            listed_count(&library.lines, library.view, found, narrowed, list.len())
-        };
+        // An empty list says so itself, so it has no count, and a foot
+        // with nothing on it isn't drawn.
+        if self.sessions.is_none() || library.lines.is_empty() {
+            return None;
+        }
+        let found = library.inside.then_some(library.end);
+        let count = listed_count(&library.lines, library.view, found, narrowed, list.len());
         // What tab flips the search to sits by the search, and the view,
         // project and agent keys are on the key sheet, so the foot is only
         // the count.
-        palette_footer(count, iter::empty(), t)
+        Some(palette_footer(count, iter::empty(), t))
     }
 }
 

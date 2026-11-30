@@ -57,6 +57,9 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The library's "Copy" group of Answer, Id and Path folded into a ··· menu at the end of
   the selected session's title, with "Copy last answer", "Copy session id" and "Copy
   transcript path" and their keys.
+- The library with no sessions yet is one icon, one line and a "New tab" button, without the
+  views and agent filters it showed before, and a library page with nothing listed no longer
+  draws an empty foot.
 
 ### Fixed
 
