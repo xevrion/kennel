@@ -21,7 +21,7 @@ pub use hints::{Picked, ShowHints};
 pub use input::{PlainClick, link_click, link_held, plain_click};
 #[cfg(test)]
 pub use metrics::offer_for_test;
-pub use metrics::{Look, family, monospace_families, own_family, pick_family, set_family};
+pub use metrics::{Look, Room, family, monospace_families, own_family, pick_family, set_family};
 pub use spots::{CLICK_WAIT, LinkContext, Target, on_own_thread};
 
 use std::cell::Cell;
@@ -949,15 +949,8 @@ impl TerminalView {
                 metrics
             }
         };
-        let (cols, rows) = metrics.grid(bounds.size);
-        // Programs that ask for the cell size draw images in device pixels.
-        let device = |v: Pixels| (f32::from(v) * scale).round() as u16;
-        let size = GridSize {
-            cols,
-            rows,
-            cell_width: device(metrics.cell_w),
-            cell_height: device(metrics.line_h),
-        };
+        let size = metrics.size(bounds.size, scale);
+        let (cols, rows) = (size.cols, size.rows);
         if self.set_size(size, cx) {
             cx.emit(TerminalEvent::GridChanged(size));
         }

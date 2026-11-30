@@ -7,7 +7,10 @@ use gpui_kit::{
 };
 use std::sync::{OnceLock, PoisonError, RwLock};
 
+use kennel::spaces::Rect;
 use kennel::term::{GRID_MIN_COLS, GRID_MIN_ROWS};
+
+use super::GridSize;
 
 use crate::platform::fonts;
 use crate::prefs::{CursorChoice, Prefs};
@@ -308,6 +311,21 @@ impl Metrics {
         }
     }
 
+    // The grid a terminal of `size` lays out, with its cells in device
+    // pixels for programs that ask for them (they draw images in those).
+    // What a terminal takes on each draw (TerminalView::prepare), and what
+    // a tab that has not drawn yet starts at (Room::grid), so the two agree.
+    pub fn size(&self, size: Size<Pixels>, scale: f32) -> GridSize {
+        let (cols, rows) = self.grid(size);
+        let device = |v: Pixels| (f32::from(v) * scale).round() as u16;
+        GridSize {
+            cols,
+            rows,
+            cell_width: device(self.cell_w),
+            cell_height: device(self.line_h),
+        }
+    }
+
     pub fn grid(&self, size: Size<Pixels>) -> (u16, u16) {
         let fit = |space: Pixels, cell: Pixels, min: u16| {
             let n = (space / cell).floor().max(0.) as u16;
@@ -324,6 +342,90 @@ impl Metrics {
 // logical pixels. The one pixel is the screen's, never scaled.
 fn on_pixels(length: Pixels, scale: f32) -> Pixels {
     (length * scale).round().max(gpui_kit::px(1.)) / scale
+}
+
+// The pane area as the window last laid it out, and the cells the
+// terminals' font has at its scale: a tab that has not drawn yet works out
+// from these the grid its pane will measure, and its program starts at
+// that size rather than one it is told about only after its first screen.
+// zsh marks a last line without an end (PROMPT_SP) with a "%" and a row of
+// spaces as wide as it was told, which wraps in a narrower grid and leaves
+// the "%" above the prompt.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Room {
+    // In design pixels, as kennel::spaces lays panes out in it.
+    pub area: Rect,
+    // A pane's header above its terminal, and the smallest pane the area
+    // draws (spaces::fitted), in design pixels.
+    pub header: f32,
+    pub min: (f32, f32),
+    look: Look,
+    family: SharedString,
+    scale: f32,
+    metrics: Metrics,
+}
+
+impl Room {
+    // The font is measured again only when the settings or the screen's
+    // scale changed since `last`.
+    pub fn at(
+        last: Option<Room>,
+        area: Rect,
+        header: f32,
+        min: (f32, f32),
+        look: Look,
+        window: &Window,
+    ) -> Room {
+        let scale = window.scale_factor();
+        let family = family();
+        let metrics = match last {
+            Some(last) if last.look == look && last.family == family && last.scale == scale => {
+                last.metrics
+            }
+            _ => Metrics::measure(window, &TermFont::new(look.size, look.line_height)),
+        };
+        Room {
+            area,
+            header,
+            min,
+            look,
+            family,
+            scale,
+            metrics,
+        }
+    }
+
+    // A room with cells `cell_w` by `line_h` wide and high, for tests that
+    // have no window to measure a font in.
+    #[cfg(test)]
+    pub fn sized(area: Rect, header: f32, min: (f32, f32), cells: (f32, f32), scale: f32) -> Room {
+        let (cell_w, line_h) = (gpui_kit::px(cells.0), gpui_kit::px(cells.1));
+        Room {
+            area,
+            header,
+            min,
+            look: Look {
+                size: gpui_kit::px(13.),
+                line_height: 1.,
+                cursor: CursorShape::Block,
+                blink: false,
+                scrollback: 0,
+            },
+            family: SharedString::new_static(""),
+            scale,
+            metrics: Metrics {
+                cell_w,
+                line_h,
+                baseline: line_h,
+            },
+        }
+    }
+
+    // The grid of the terminal in the pane at `pane`, below its header.
+    pub fn grid(&self, pane: Rect) -> GridSize {
+        let body = size(px(pane.w), px(pane.h - self.header));
+        self.metrics.size(body, self.scale)
+    }
 }
 
 // Where the grid was last painted, for turning pointer positions into cells

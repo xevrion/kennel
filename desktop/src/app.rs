@@ -29,7 +29,7 @@ use crate::attention::{self, Nudges};
 use crate::notify::News;
 use crate::prefs::{self, Prefs};
 use crate::procs;
-use crate::terminal::{GridSize, TerminalView};
+use crate::terminal::{GridSize, Room, TerminalView};
 use crate::turns::Asked;
 use crate::writes;
 
@@ -694,6 +694,9 @@ pub struct Kennel {
     pub home: PathBuf,
     pub default_dir: PathBuf,
     pub grid: GridSize,
+    // The pane area and the terminals' cells, from the last frame: what a
+    // tab that has not drawn yet works its first size out from.
+    pub room: Option<Room>,
     // The reminders for tabs that wait on you, and the snoozed tabs. The
     // snoozes are saved beside each tab in tabs.json (see Kennel::save).
     pub nudges: Nudges,
@@ -830,6 +833,7 @@ impl Kennel {
             home,
             default_dir,
             grid: GridSize::default(),
+            room: None,
             nudges: Nudges::default(),
             tabs_unread: warning.as_ref().is_some_and(|t| t.unread),
             tabs_loaded: warning.is_none(),
@@ -4495,14 +4499,34 @@ impl Kennel {
         }
     }
 
-    // The size the tab at `index` starts at: its pane's last measure while
-    // it has one on screen, else the focused pane's. The keys moving to a
-    // pane of another size need not have measured anything.
+    // The size the tab at `index` starts at: the grid of the pane it is
+    // in, or of the focused pane, where it shows once you pick it, worked
+    // out from the last frame's pane area (Room). Its program then draws
+    // its first screen for the grid you see. Before the window has laid
+    // anything out: its pane's last measure while it has one on screen,
+    // else the focused pane's.
     pub fn start_grid(&self, index: usize) -> GridSize {
+        if let Some(size) = (self.room.as_ref()).and_then(|room| self.room_grid(room, index)) {
+            return size;
+        }
         let own = (self.tabs.get(index)).filter(|_| self.on_screen(index));
         (own.and_then(|t| t.grid))
             .or_else(|| self.tab().and_then(|t| t.grid))
             .unwrap_or(self.grid)
+    }
+
+    // The panes as render_split lays them out in `room`, zoom and a window
+    // too small for all of them included, and the one the tab is drawn in.
+    fn room_grid(&self, room: &Room, index: usize) -> Option<GridSize> {
+        let Some(layout) = self.shown().filter(|l| l.places() > 1) else {
+            return Some(room.grid(room.area));
+        };
+        let focus = self.focused_place();
+        let (min_w, min_h) = room.min;
+        let drawn = spaces::fitted(&layout.columns, focus, room.area, min_w, min_h, self.zoomed);
+        let pane = |place: usize| drawn.iter().find(|(p, _)| *p == place).map(|(_, r)| *r);
+        let own = layout.shown.iter().position(|&i| i == index).and_then(pane);
+        own.or_else(|| pane(focus)).map(|rect| room.grid(rect))
     }
 
     // Two to four tabs of the workspace on screen in a fresh layout, the
@@ -5762,6 +5786,76 @@ mod tests {
         assert_eq!(k.start_grid(c).cols, 100);
         // A tab in a pane starts at its own pane's size.
         assert_eq!(k.start_grid(index(&k, "b")).cols, 60);
+    }
+
+    // What zsh writes before each prompt (PROMPT_SP): a "%" and spaces to
+    // the last column of the width it was told, a return, and a space over
+    // the "%". Kept, it shows only when the line before had no end; here
+    // there was none, so nothing of it may show.
+    fn prompt_sp(told: u16) -> Vec<u8> {
+        let mut bytes = b"\x1b[7m%\x1b[27m".to_vec();
+        bytes.extend(std::iter::repeat_n(b' ', usize::from(told - 1)));
+        bytes.extend(b"\r \r$ ");
+        bytes
+    }
+
+    #[test]
+    fn zsh_leaves_a_percent_above_its_prompt_when_told_more_columns_than_drawn() {
+        let colors = kennel::term::Colors {
+            fg: kennel::term::Rgb { r: 0, g: 0, b: 0 },
+            bg: kennel::term::Rgb { r: 0, g: 0, b: 0 },
+        };
+        // The first row's first character, and the row the prompt is on.
+        let start = |told: u16, drawn: u16| {
+            use alacritty_terminal::index::{Column, Line};
+            let mut screen = kennel::term::Screen::new(drawn, 4);
+            screen.feed(&prompt_sp(told), &colors);
+            let first = screen.grid()[Line(0)][Column(0)].c;
+            (first, screen.cursor().map(|(_, row)| row))
+        };
+        // Told the width it is drawn at, or less: the prompt on the first row.
+        assert_eq!(start(111, 111), ('$', Some(0)));
+        assert_eq!(start(100, 111), ('$', Some(0)));
+        // Told 120 by a terminal opened at the old default and drawn at 111:
+        // the row of spaces wraps and the "%" stays above the prompt.
+        assert_eq!(start(120, 111), ('%', Some(1)));
+    }
+
+    #[test]
+    fn a_tab_starts_at_the_size_its_pane_will_draw() {
+        use crate::terminal::Room;
+        let area = kennel::spaces::Rect {
+            x: 0.,
+            y: 0.,
+            w: 1000.,
+            h: 800.,
+        };
+        let room = Room::sized(area, 44., (360., 200.), (8., 16.), 2.);
+        let whole = room.grid(area);
+        // 976 px across after the padding, 740 down after the header.
+        assert_eq!((whole.cols, whole.rows), (122, 46));
+        assert_eq!((whole.cell_width, whole.cell_height), (16, 32));
+        let mut k = kennel(&["a", "b", "c"]);
+        // Nothing has measured yet, as at start: the pane's size, not the
+        // terminal's default.
+        assert_eq!(k.start_grid(index(&k, "a")), GridSize::default());
+        k.room = Some(room.clone());
+        assert_eq!(k.start_grid(index(&k, "a")), whole);
+        // A tab woken in a pane of a split starts at that pane's size, even
+        // with a measure from before the window changed.
+        k.focus(index(&k, "a"));
+        k.split_pane(Side::Right, index(&k, "b"));
+        let b = index(&k, "b");
+        k.tabs[b].grid = Some(GridSize::default());
+        let half = k.start_grid(b);
+        assert!(half.cols < whole.cols / 2 + 1 && half.cols > 50, "{half:?}");
+        assert_eq!(half.rows, whole.rows);
+        // One off screen starts at the pane with the keys, where it shows.
+        let keys = k.active;
+        assert_eq!(k.start_grid(index(&k, "c")), k.start_grid(keys));
+        // Zoomed, the pane with the keys fills the area.
+        k.zoomed = true;
+        assert_eq!(k.start_grid(keys), whole);
     }
 
     #[test]
