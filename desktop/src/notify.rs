@@ -20,6 +20,8 @@ const CHIME_GAP: Duration = Duration::from_secs(2);
 pub enum News {
     Finished,
     Waiting,
+    // Its turn ended on an error, which waits on you to try again.
+    Failed,
     // Its brake stopped the agent (brake.rs).
     Braked,
     // It has waited on you for the reminder's time, once per wait
@@ -38,6 +40,7 @@ impl News {
         match self {
             News::Finished => format!("{who} finished"),
             News::Waiting => format!("{who} is waiting on you"),
+            News::Failed => format!("{who} stopped on an error"),
             News::Braked => format!("{who} stopped by its brake"),
             News::StillWaiting => format!("{who} is still waiting on you"),
             News::Runaway => format!("{who} passed its memory or CPU warning"),
@@ -46,12 +49,12 @@ impl News {
     }
 
     // Which sound the sound setting plays for it: one for a turn over, one
-    // for a wait on you and its reminder. The brake, runaway and
+    // for a wait on you, its reminder and an error. The brake, runaway and
     // watch notices say so in words.
     fn chime(self) -> Option<Chime> {
         match self {
             News::Finished => Some(Chime::Done),
-            News::Waiting | News::StillWaiting => Some(Chime::NeedsYou),
+            News::Waiting | News::StillWaiting | News::Failed => Some(Chime::NeedsYou),
             News::Braked | News::Runaway | News::Printed => None,
         }
     }
@@ -91,10 +94,11 @@ impl Say {
 // A notification goes for a tab you are not looking at (the open one while
 // the window has focus), but not for a finish you saw happen in a pane on screen. A snoozed tab
 // keeps quiet but for its brake, its runaway warning and a watch you set.
-// The sound is stricter: only for a finish or a wait, never for a snoozed
-// tab. A finish rings only where you didn't see it happen; a wait rings
-// unless it is the open tab while kennel has focus, since one in another
-// pane still needs your keys.
+// The sound is stricter: only for a finish, a wait or an error, never for a
+// snoozed tab. A finish rings only where you didn't see it happen, as its
+// dot shows (Kennel::set_activity_as); a wait or an error rings unless it
+// is the open tab while kennel has focus, since one in another pane still
+// needs your keys.
 pub fn say(news: News, at: Moment) -> Say {
     let loud = !at.snoozed || matches!(news, News::Braked | News::Runaway | News::Printed);
     let looking = at.focused && at.in_sight;
@@ -369,12 +373,14 @@ mod tests {
         assert_eq!(say(News::Finished, ELSEWHERE), both(Done));
         assert_eq!(say(News::Waiting, ELSEWHERE), both(NeedsYou));
         assert_eq!(say(News::StillWaiting, ELSEWHERE), both(NeedsYou));
+        assert_eq!(say(News::Failed, ELSEWHERE), both(NeedsYou));
         // With the sound off only the words go.
         let quiet = Moment {
             sound: false,
             ..ELSEWHERE
         };
         assert_eq!(say(News::Finished, quiet), WORDS);
+        assert_eq!(say(News::Failed, quiet), WORDS);
     }
 
     #[test]
@@ -399,16 +405,18 @@ mod tests {
             in_sight: true,
             ..ELSEWHERE
         };
-        for news in [News::Waiting, News::Finished] {
+        for news in [News::Waiting, News::Finished, News::Failed] {
             assert_eq!(say(news, open), NOTHING, "{news:?}");
         }
-        // In another pane on screen: a wait still needs your keys, so it
-        // notifies and rings; a finish you saw happen says nothing.
+        // In another pane on screen: a wait or an error still needs your
+        // keys, so it notifies and rings; a finish you saw happen says
+        // nothing.
         let beside = Moment {
             in_sight: true,
             ..ELSEWHERE
         };
         assert_eq!(say(News::Waiting, beside), both(NeedsYou));
+        assert_eq!(say(News::Failed, beside), both(NeedsYou));
         assert_eq!(say(News::Finished, beside), NOTHING);
         // On screen but with kennel behind, or in a pane hidden by zoom, a
         // finish is news.
@@ -442,6 +450,7 @@ mod tests {
         assert_eq!(say(News::Finished, snoozed), NOTHING);
         assert_eq!(say(News::Waiting, snoozed), NOTHING);
         assert_eq!(say(News::StillWaiting, snoozed), NOTHING);
+        assert_eq!(say(News::Failed, snoozed), NOTHING);
         assert_eq!(say(News::Braked, snoozed), WORDS);
         assert_eq!(say(News::Runaway, snoozed), WORDS);
         assert_eq!(say(News::Printed, snoozed), WORDS);
@@ -478,6 +487,7 @@ mod tests {
     fn the_text_names_the_program() {
         assert_eq!(News::Finished.text("claude"), "claude finished");
         assert_eq!(News::Waiting.text("opencode"), "opencode is waiting on you");
+        assert_eq!(News::Failed.text("codex"), "codex stopped on an error");
     }
 
     #[test]

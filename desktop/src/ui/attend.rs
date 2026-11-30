@@ -53,6 +53,7 @@ impl Workspace {
         let what = match news {
             News::Finished => What::Finished,
             News::Waiting => What::Waiting,
+            News::Failed => What::Errored,
             // Noted with the share it stopped at, where the brake trips.
             News::Braked => return,
             // The inbox has the wait already.
@@ -67,13 +68,15 @@ impl Workspace {
 
     // The window came to the front or went to the back (or closed). Back
     // after 10 minutes or more, one toast sums up what happened meanwhile,
-    // and the tab you are on counts as seen.
+    // and the tab you are on counts as seen, with what finished in the
+    // panes beside it.
     pub(super) fn focus_changed(&mut self, active: bool, cx: &mut Context<Workspace>) {
         let now = Instant::now();
         if !active {
             self.attention.left(now);
             return;
         }
+        self.kennel.seen_in_sight();
         if let Some(since) = self.attention.back(now) {
             self.say_while_away(since, now, cx);
         }

@@ -19,11 +19,14 @@ Every change you can see or feel in kennel, newest first. The format follows
 ### Changed
 
 - A tab that finished a turn you haven't seen has a bigger dot in its own blue, apart from
-  the working spinner and the amber of waiting.
+  the working spinner and the amber of waiting, and a turn that ends in the open tab while
+  you're in another app gets the dot too, until you come back to kennel.
 - Two sounds instead of the alert beep: one when a turn finishes where you weren't looking,
   another when a tab needs you, even in another pane (Glass and Ping on macOS). The sound
   is on for new installs; if you had it off, it stays off until you turn on "Play a sound
   when a tab finishes or needs you" in Settings › Background.
+- A claude or codex turn that ends on an error tells you it stopped on an error and waits on
+  you, with the needs-you sound, and one you stop with esc no longer says it finished.
 
 ### Fixed
 

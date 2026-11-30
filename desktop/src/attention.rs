@@ -26,6 +26,8 @@ pub enum What {
     Finished,
     // It asks you something, or waits for a permission.
     Waiting,
+    // Its turn ended on an error.
+    Errored,
     // The program could not start.
     Failed,
     // The program ended, with this exit code.
@@ -50,6 +52,7 @@ impl What {
         match self {
             What::Finished => "finished".into(),
             What::Waiting => "waiting on you".into(),
+            What::Errored => "stopped on an error".into(),
             What::Failed => "couldn't start".into(),
             What::Exited(0) => "exited".into(),
             What::Exited(code) => format!("exited with code {code}"),
