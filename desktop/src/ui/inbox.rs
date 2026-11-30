@@ -291,13 +291,16 @@ impl Workspace {
                 )
                 .into_any_element()
         });
+        // A footer only while it has something to say.
+        let footer = (tally.is_some() || read.is_some())
+            .then(|| palette_footer_with(tally.unwrap_or_else(div), read, &t));
         div()
             .flex()
             .flex_col()
             .min_h_0()
             .child(header)
             .child(body)
-            .child(palette_footer_with(tally, read, &t))
+            .children(footer)
             .into_any_element()
     }
 
@@ -517,8 +520,12 @@ pub(super) fn empty_line() -> String {
 }
 
 // "3 new · 12 earlier", with the digits one width like the picker's count
-// (ux-spec PA3); the footer is the only place the inbox says how many.
-fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
+// (ux-spec PA3). Only with both sections: with one, its heading and the
+// sidebar's button say it already.
+fn tally(unread: usize, total: usize, t: &Tokens) -> Option<Div> {
+    if unread == 0 || unread == total {
+        return None;
+    }
     let count = |n: usize, word: &'static str| {
         div()
             .flex()
@@ -528,28 +535,17 @@ fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
             .child(word)
             .into_any_element()
     };
-    let mut parts = Vec::new();
-    if unread > 0 {
-        parts.push(count(unread, "new"));
-    } else if total > 0 {
-        parts.push("Nothing new".into_any_element());
-    }
-    if total > unread {
-        parts.push(count(total - unread, "earlier"));
-    }
-    let mut row = div()
-        .flex()
-        .items_baseline()
-        .gap(px(S6))
-        .typ(Type::Small)
-        .text_color(t.text_muted);
-    for (i, part) in parts.into_iter().enumerate() {
-        if i > 0 {
-            row = row.child("·");
-        }
-        row = row.child(part);
-    }
-    row
+    Some(
+        div()
+            .flex()
+            .items_baseline()
+            .gap(px(S6))
+            .typ(Type::Small)
+            .text_color(t.text_muted)
+            .child(count(unread, "new"))
+            .child("·")
+            .child(count(total - unread, "earlier")),
+    )
 }
 
 // The same shapes as `glyph`, all in accent_fg, on the lit row.
@@ -591,7 +587,7 @@ fn glyph(what: What, t: &Tokens) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{COUNT_FROM, Inbox, Line, empty_line, inbox_button_width, lines};
+    use super::{COUNT_FROM, Inbox, Line, empty_line, inbox_button_width, lines, tally};
     use crate::attention::{Event, What};
     use std::time::{Instant, SystemTime};
 
@@ -677,6 +673,17 @@ mod tests {
         h.tab_to("control:Mark all read");
         h.press("enter");
         assert_eq!(h.read(|this, _, _| this.attention.unread()), 0);
+    }
+
+    // "3 new · 2 earlier" only with both sections; with one, its heading
+    // says it, and an inbox with nothing to tally or mark has no footer.
+    #[test]
+    fn the_tally_shows_only_with_both_sections() {
+        let t = crate::ui::theme::dark();
+        assert!(tally(3, 5, &t).is_some());
+        assert!(tally(0, 0, &t).is_none());
+        assert!(tally(0, 4, &t).is_none());
+        assert!(tally(4, 4, &t).is_none());
     }
 
     #[test]
