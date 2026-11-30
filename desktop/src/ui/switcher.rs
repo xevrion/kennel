@@ -391,7 +391,7 @@ impl Workspace {
                     under_folder: under_folder(&switcher.matches, ix, |f, i| {
                         self.folder_holds(f, i)
                     }),
-                    path: self.telling_path(&switcher.matches, row, path_chars),
+                    path: self.shown_path(&switcher.matches, row, &words, path_chars),
                     path_width,
                     words: &words,
                 };
@@ -417,26 +417,53 @@ impl Workspace {
             .collect()
     }
 
-    // A tab's path, cut in the middle, when it tells the tab from another
-    // listed under the same name; None when the name says enough, or the
-    // path is the home folder alone.
-    fn telling_path(&self, rows: &[Row], row: Row, chars: usize) -> Option<String> {
+    // A tab's path, cut in the middle, with the letters to set in bold:
+    // when a word of the query was found only there, so the row says why it
+    // is listed, or when it tells the tab from another listed under the same
+    // name. None when the name says enough, or the path is the home folder
+    // alone.
+    fn shown_path(
+        &self,
+        rows: &[Row],
+        row: Row,
+        words: &[&str],
+        chars: usize,
+    ) -> Option<(String, Vec<Range<usize>>)> {
         let Row::Tab(i) = row else {
             return None;
         };
-        let home = &self.kennel.home;
-        let tabs = &self.kennel.tabs;
+        let k = &self.kennel;
+        let home = &k.home;
+        let tabs = &k.tabs;
         let tab = tabs.get(i)?;
         let path = tilde(&tab.spec.cwd, home);
-        let named = rows.iter().filter_map(|r| match *r {
-            Row::Tab(j) if j != i => tabs.get(j),
-            _ => None,
-        });
-        let twins: Vec<String> = named
-            .filter(|other| other.name() == tab.name())
-            .map(|other| tilde(&other.spec.cwd, home))
+        let folder = (tab.spec.folder.as_deref())
+            .and_then(|id| k.folder(id))
+            .map(|f| f.name.clone())
+            .unwrap_or_default();
+        let space = match k.spaces.len() > 1 {
+            true => k.spaces[k.space_of(i)].name.clone(),
+            false => String::new(),
+        };
+        let only_there = in_path_only(words, &[&tab.name(), &folder, &space], &path);
+        if only_there.is_empty() {
+            let named = rows.iter().filter_map(|r| match *r {
+                Row::Tab(j) if j != i => tabs.get(j),
+                _ => None,
+            });
+            let twins: Vec<String> = named
+                .filter(|other| other.name() == tab.name())
+                .map(|other| tilde(&other.spec.cwd, home))
+                .collect();
+            return telling(&path, &twins).then(|| (middle(&path, chars), Vec::new()));
+        }
+        let shown = middle(&path, chars);
+        let marks = only_there
+            .iter()
+            .filter_map(|word| fuzzy_marks(word, &shown))
+            .flatten()
             .collect();
-        telling(&path, &twins).then(|| middle(&path, chars))
+        Some((shown, join(marks)))
     }
 
     // A tab reads like its sidebar row, with the same marks in the same
@@ -565,14 +592,14 @@ impl Workspace {
                         .children(current),
                 )
                 .children(pip)
-                .children(look.path.map(|path| {
+                .children(look.path.map(|(path, marks)| {
                     div()
                         .flex_none()
                         .max_w(look.path_width)
                         .truncate()
                         .typ(Type::Small)
                         .text_color(t.text_secondary)
-                        .child(path)
+                        .child(emphasized(path, marks, found))
                 })),
         )
     }
@@ -585,8 +612,9 @@ struct Look<'a> {
     searching: bool,
     // The tab is listed under its folder's heading, which names the folder.
     under_folder: bool,
-    // The path, when it tells the tab apart, already cut to fit.
-    path: Option<String>,
+    // The path, when it says why the tab is listed or tells it apart,
+    // already cut to fit, with the letters a query found in it.
+    path: Option<(String, Vec<Range<usize>>)>,
     path_width: Pixels,
     // The query's words, lowercase, to set in bold where they matched.
     words: &'a [&'a str],
@@ -607,6 +635,18 @@ fn under_folder(rows: &[Row], ix: usize, holds: impl Fn(usize, usize) -> bool) -
         Some(Row::Folder(f)) => holds(f, tab),
         _ => false,
     }
+}
+
+// The words of a query found in a tab's path and in none of its other
+// texts (its name, its folder's, its workspace's): the reason the row is
+// listed that only its path can show.
+fn in_path_only<'a>(words: &[&'a str], texts: &[&str], path: &str) -> Vec<&'a str> {
+    words
+        .iter()
+        .copied()
+        .filter(|word| texts.iter().all(|text| fuzzy(word, text).is_none()))
+        .filter(|word| fuzzy(word, path).is_some())
+        .collect()
 }
 
 // A path tells a tab apart when another tab listed under the same name sits
@@ -712,7 +752,7 @@ mod tests {
 
     use kennel::term::Activity;
 
-    use super::{Row, fuzzy, fuzzy_marks, ranked, telling, under_folder, up_order};
+    use super::{Row, fuzzy, fuzzy_marks, in_path_only, ranked, telling, under_folder, up_order};
 
     #[test]
     fn marks_follow_the_fuzzy_letters() {
@@ -822,6 +862,48 @@ mod tests {
         // A loose tab after a folder's tabs is not in it.
         assert!(!under_folder(&rows, 4, holds));
         assert!(!under_folder(&rows, 1, holds));
+    }
+
+    #[test]
+    fn a_word_found_only_in_the_path_is_why_it_shows() {
+        let texts = ["build logs", "kennel", ""];
+        let path = "~/Coding/kennel/desktop";
+        // "desk" is only in the path; "logs" is in the name, "kennel" in
+        // the folder (and the path), so neither needs the path to say it.
+        assert_eq!(in_path_only(&["desk", "logs"], &texts, path), ["desk"]);
+        assert!(in_path_only(&["kennel", "logs"], &texts, path).is_empty());
+        assert!(in_path_only(&["zebra"], &texts, path).is_empty());
+    }
+
+    // The switcher with 500 tabs: ranking them all for a query, then the
+    // path reasons of every row, as if all were in view. Prints the time.
+    #[test]
+    #[ignore]
+    fn switcher_bench() {
+        let names = ["api", "billing", "charts", "docs", "infra", "mobile", "web"];
+        let rows: Vec<(Row, Vec<String>)> = (0..500)
+            .map(|i| {
+                let name = format!("{} task {i}", names[i % names.len()]);
+                let folder = format!("folder {}", i % 20);
+                let path = format!("~/code/{}-service/src/part{}", names[(i / 7) % 7], i % 13);
+                (Row::Tab(i), vec![name, folder, path])
+            })
+            .collect();
+        let start = std::time::Instant::now();
+        let runs = 50;
+        for _ in 0..runs {
+            for query in ["bil", "service src", "zz", "web part1"] {
+                let ranked = ranked(&rows, query, &[]);
+                let words: Vec<&str> = query.split_whitespace().collect();
+                for row in ranked {
+                    let Row::Tab(i) = row else { continue };
+                    let texts = &rows[i].1;
+                    let _ = in_path_only(&words, &[&texts[0], &texts[1]], &texts[2]);
+                }
+            }
+        }
+        let each = start.elapsed() / (runs * 4);
+        println!("500 tabs: {each:?} a query, ranked and every row's path reason");
     }
 
     #[test]

@@ -124,6 +124,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 - Searching inside sessions shows the next place the word was said rather than the first
   prompt, which is usually the title already above it; a word said only in the title is
   marked in the title, with no second line repeating it.
+- A tab the quick switcher found by its path shows that path, with the letters found in bold,
+  so the row says why it is listed.
 
 ### Fixed
 
