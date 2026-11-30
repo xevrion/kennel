@@ -11,8 +11,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 - Every tab shows the logo of what it runs, before its name: Claude's orange starburst,
   Codex's cloud, Gemini's spark and the logos of 26 more agents kennel knows, in their own
   colors, or in the theme's text color for the ones that are black or white. A shell shows a
-  terminal. They sit before the name in the sidebar (while it holds more than one program),
-  the pane header and the quick switcher, and beside sessions in the picker, the library and
+  terminal. They sit before the name in the sidebar (on the tabs that run something other
+  than most of its tabs, so one shell among claude tabs stands out), the pane header and the quick switcher, and beside sessions in the picker, the library and
   the new tab dialog.
 
 - More ways to install kennel, each tried in CI against the published release:

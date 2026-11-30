@@ -10,6 +10,7 @@ use gpui_kit::*;
 use kennel::folders::AccountLabel;
 use kennel::git::Head;
 use kennel::paths::tilde;
+use kennel::provider::Provider;
 use kennel::text::{columns, fit, short_path};
 
 use super::controls::{
@@ -41,13 +42,12 @@ use crate::{platform, procs};
 // status slot and its gap, under the name.
 pub(super) const PAD_RIGHT: f32 = 10.;
 pub(super) const LINE_2: f32 = STATUS_SLOT + S8;
-// The program mark before the name, and its gap, while the list mixes
-// programs: the second line, and a note being written there, move in past
-// it too.
+// The program mark before the name, and its gap, on a row that shows it:
+// the second line, and a note being written there, move in past it too.
 pub(super) const LEAD_MARK: f32 = ICON + S8;
 
-pub(super) fn lead(tabs: &[Tab]) -> f32 {
-    if mixes_programs(tabs) { LEAD_MARK } else { 0. }
+pub(super) fn lead(tab: &Tab, tabs: &[Tab]) -> f32 {
+    if stands_out(tab, tabs) { LEAD_MARK } else { 0. }
 }
 // The box a row's status glyph, a folder's chevron and the sleeping tabs'
 // ring sit centered in, so every first mark lines up down the list.
@@ -59,9 +59,34 @@ pub(super) fn mixes_programs(tabs: &[Tab]) -> bool {
     let Some(first) = tabs.first() else {
         return false;
     };
-    let same =
-        |tab: &Tab| tab.spec.provider == first.spec.provider && tab.spec.agent == first.spec.agent;
-    !tabs.iter().all(same)
+    !tabs.iter().all(|tab| program_of(tab) == program_of(first))
+}
+
+// What a tab runs, as its mark tells it: the program, and the agent of
+// its own when it runs one.
+fn program_of(tab: &Tab) -> (Provider, Option<&str>) {
+    (tab.spec.provider, tab.spec.agent.as_deref())
+}
+
+// The program most of the tabs run, the one first in the list on a tie.
+// Only the rows that run something else show their mark: one shell among
+// thirty claude tabs reads at once when the claude rows stay quiet.
+pub(super) fn usual_program(tabs: &[Tab]) -> Option<(Provider, Option<&str>)> {
+    let mut counts: Vec<((Provider, Option<&str>), usize)> = Vec::new();
+    for tab in tabs {
+        let program = program_of(tab);
+        match counts.iter_mut().find(|(p, _)| *p == program) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((program, 1)),
+        }
+    }
+    let most = counts.iter().map(|(_, n)| *n).max()?;
+    counts.into_iter().find(|(_, n)| *n == most).map(|(p, _)| p)
+}
+
+// Whether a tab's row shows its program's mark.
+pub(super) fn stands_out(tab: &Tab, tabs: &[Tab]) -> bool {
+    mixes_programs(tabs) && usual_program(tabs) != Some(program_of(tab))
 }
 
 // The color of a word at a row's end: quiet, waiting on you (a limit
@@ -500,11 +525,10 @@ impl Workspace {
                 .tooltip_show_delay(tooltip_delay())
                 .child(mark)
         });
-        // While the list mixes programs, each row's program mark leads its
-        // name, past the status slot: thirty rows of one program would
-        // only repeat it.
-        let mixed = mixes_programs(&self.kennel.tabs);
-        let lead = lead(&self.kennel.tabs);
+        // While the list mixes programs, the rows that run something other
+        // than most of them show its mark before the name, past the status
+        // slot, and their name moves in past it.
+        let lead = lead(tab, &self.kennel.tabs);
         // The list's side padding, the row's own and the second line's indent.
         let row_room = px(self.sidebar.width
             - LIST_LEFT
@@ -686,7 +710,7 @@ impl Workspace {
             None if unseen_end => Some(marks::unseen(&t)),
             None => None,
         };
-        let program = mixed.then(|| marks::tab(&tab.spec, &self.kennel.agents, ink, &t));
+        let program = (lead > 0.).then(|| marks::tab(&tab.spec, &self.kennel.agents, ink, &t));
         let now = Instant::now();
         let halo = self.fx.halo(id, now);
         // A bigger target than the glyph, without moving it: the padding
@@ -1236,6 +1260,7 @@ pub(super) fn rename_input(
 mod tests {
     use super::{
         ACCOUNT_CHARS, UI_AVG, folder_name_room, mixes_programs, name_clipped, split_line,
+        stands_out, usual_program,
     };
     use crate::app::Tab;
     use kennel::provider::Provider;
@@ -1282,6 +1307,30 @@ mod tests {
             tab(2, Provider::Claude, Some("mine")),
         ];
         assert!(mixes_programs(&agent));
+    }
+
+    // Only the rows that run something other than most of the list show
+    // their mark; on a tie, the program first in the list is the usual one.
+    #[test]
+    fn only_the_rows_that_differ_show_their_program() {
+        let list = [
+            tab(1, Provider::Claude, None),
+            tab(2, Provider::Shell, None),
+            tab(3, Provider::Claude, None),
+            tab(4, Provider::Shell, Some("mine")),
+        ];
+        assert_eq!(usual_program(&list), Some((Provider::Claude, None)));
+        let shown: Vec<bool> = list.iter().map(|t| stands_out(t, &list)).collect();
+        assert_eq!(shown, [false, true, false, true]);
+        let tie = [
+            tab(1, Provider::Codex, None),
+            tab(2, Provider::Claude, None),
+        ];
+        assert_eq!(usual_program(&tie), Some((Provider::Codex, None)));
+        assert!(stands_out(&tie[1], &tie));
+        let one = [tab(1, Provider::Claude, None)];
+        assert!(!stands_out(&one[0], &one));
+        assert_eq!(usual_program(&[]), None);
     }
 
     // A nested folder in a narrow sidebar, with a race's tally, leaves its
