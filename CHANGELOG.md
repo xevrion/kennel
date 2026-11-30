@@ -44,6 +44,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   ago from a claude tab"), an account with no figures yet says why (codex not answering
   too), and with tabs on more than
   one account each tab in the list names its account.
+- The usage popover's bars stay grey until a limit is 80% used, then turn amber, and red
+  from 95%, the way the meter's figures do, so orange no longer shows on a limit with room.
 
 ### Fixed
 

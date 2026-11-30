@@ -1405,15 +1405,6 @@ fn updated_line(index: usize, text: String, tip: Option<&'static str>, t: &Token
         .into_any_element()
 }
 
-// A limit's bar: the accent until 80%, porchlight from there, flare from
-// 95%, as the meter's figures turn.
-fn limit_tone(used: f64) -> Tone {
-    match tone(used) {
-        Tone::Neutral => Tone::Accent,
-        high => high,
-    }
-}
-
 // A limit's figure: the text's own color until its bar turns.
 fn figure_color(tone: Tone, t: &Tokens) -> Hsla {
     match tone {
@@ -1461,11 +1452,9 @@ fn limit_row(
 ) -> AnyElement {
     let used = shown_used(limit, now);
     let reset = limit.window.resets_at.is_some_and(|at| at <= now);
-    let tone = if quiet {
-        Tone::Neutral
-    } else {
-        limit_tone(used)
-    };
+    // Quiet until 80%, as the meter is, so the orange keeps meaning your
+    // move and a bar turns only when the window runs short.
+    let tone = if quiet { Tone::Neutral } else { tone(used) };
     // A window that has started over since says so, not its old figure.
     let (left, when) = match (reset, limit.window.resets_at) {
         (true, _) => ("Reset".to_string(), "has reset".to_string()),
@@ -1603,8 +1592,8 @@ mod tests {
 
     use super::{
         Report, STALE, Shares, TOP_TABS, Tab, Tone, UsageState, claude_plan, claude_sections,
-        limit_tone, memory_text, meter_order, meter_windows, plan_tag, reports_for, row_name,
-        section_rank, short_left, short_name, stale, top_tabs, updated_note,
+        memory_text, meter_order, meter_windows, plan_tag, reports_for, row_name, section_rank,
+        short_left, short_name, stale, tone, top_tabs, updated_note,
     };
     use crate::usage::{Limit, Limits, Window};
 
@@ -1917,17 +1906,17 @@ mod tests {
     }
 
     #[test]
-    fn a_limit_is_the_accent_until_80_then_warns_and_at_95_is_danger() {
+    fn a_limit_is_quiet_until_80_then_warns_and_at_95_is_danger() {
         let tones: Vec<Tone> = [0., 42., 79.4, 80., 94.9, 95., 100.]
             .into_iter()
-            .map(limit_tone)
+            .map(tone)
             .collect();
         assert!(matches!(
             tones.as_slice(),
             [
-                Tone::Accent,
-                Tone::Accent,
-                Tone::Accent,
+                Tone::Neutral,
+                Tone::Neutral,
+                Tone::Neutral,
                 Tone::Warn,
                 Tone::Warn,
                 Tone::Danger,
