@@ -116,11 +116,12 @@ Every change you can see or feel in kennel, newest first. The format follows
 - A sleeping tab whose folder was deleted says "Folder missing" on its card, with how to bring
   it back, instead of a normal Wake button that only then failed.
 - The new tab dialog's "More agents" row shows no "0" when no other agent is installed.
-- The ⎿ claude hangs under every tool call draws as a bracket joining the line above, as
+- The ⎿ Claude hangs under every tool call draws as a bracket joining the line above, as
   heavy as the text around it, instead of a small "L" sitting on the line. The scan lines
   ⎺ ⎻ ⎼ ⎽ and the corner ⎾ draw the same way.
-- The find bar's field runs up to the count, instead of stopping short of a gap kept for
-  the longest thing the counter can say. Stepping through matches still moves nothing.
+- With nothing typed, the find bar's field runs up to the arrows, instead of stopping
+  short of a gap kept for the count. Once you type, the field keeps one width, so new
+  output, stepping and the case and regex toggles never move it.
 
 ## 0.1.0 - 2026-11-28
 

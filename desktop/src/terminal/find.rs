@@ -28,12 +28,11 @@ use crate::ui::theme;
 
 pub const FIND_CONTEXT: &str = "Find";
 
-// The query field's width, its two toggles in it, and the counter's at
-// most: "Regex too complex", the longest it says, in the caption. The
-// field takes whatever of COUNTER the count leaves, so the two always come
-// to the same width and the bar's edge never moves. It gives up width down
-// to FIELD_MIN in a narrow pane (two side by side in a 1280 px window), so
-// the bar never runs past the pane's left edge.
+// The query field's width, its two toggles in it, and the counter's:
+// "Regex too complex", the longest it says, in the caption. With nothing
+// typed the field also takes the counter's room (find_widths). It gives up
+// width down to FIELD_MIN in a narrow pane (two side by side in a 1280 px
+// window), so the bar never runs past the pane's left edge.
 const FIELD: f32 = 264.;
 const FIELD_MIN: f32 = 160.;
 const COUNTER: f32 = 132.;
@@ -404,25 +403,11 @@ impl TerminalView {
         }
         let query = find.input.read(cx).value();
         let focused = find.input.focus_handle(cx).is_focused(window);
-        let nothing = !query.is_empty() && find.matches.is_empty();
-        // A regex half typed is not a mistake yet, so it is said quietly,
-        // not in red.
-        let (count, count_color) = if let Some(bad) = find.bad {
-            (bad_label(bad, find.mode).to_string(), t.text_muted)
-        } else if nothing {
-            ("No matches".to_string(), t.danger_text)
-        } else if query.is_empty() {
-            (String::new(), t.text_muted)
-        } else {
-            (count(find.current, find.matches.len()), t.text_muted)
-        };
-        // Room for the widest count of this many matches, so stepping
-        // through them never moves the field's edge.
-        let counter = if find.bad.is_none() && !nothing && !query.is_empty() {
-            counter_width(&self::count(Some(0), find.matches.len()))
-        } else {
-            counter_width(&count)
-        };
+        let typed = !query.is_empty();
+        let (count, danger) =
+            counter_text(typed, find.bad, find.mode, find.current, find.matches.len());
+        let count_color = if danger { t.danger_text } else { t.text_muted };
+        let (field, counter) = find_widths(typed);
         let mode = self.find_mode;
         let toggle = |id: &'static str, glyph, label: &'static str, key: &'static str, on| {
             field_toggle(id, glyph, label, on, &t)
@@ -492,7 +477,7 @@ impl TerminalView {
                 input_frame(&t, focused)
                     .relative()
                     .left(px(shake.unwrap_or(0.)))
-                    .w(px(FIELD + COUNTER - counter))
+                    .w(px(field))
                     .min_w(px(FIELD_MIN))
                     .flex_shrink(1.)
                     .h(px(H_INPUT))
@@ -519,7 +504,7 @@ impl TerminalView {
                 div()
                     .flex_none()
                     .w(px(counter))
-                    .pr(px(COUNTER_PAD.1))
+                    .pr(px(COUNTER_PAD))
                     .whitespace_nowrap()
                     .text_right()
                     .typ(Type::Caption)
@@ -627,21 +612,39 @@ fn step(current: Option<usize>, len: usize, older: bool) -> Option<usize> {
     })
 }
 
-// The counter's padding: from the field to its text, and from its text to
-// the step buttons, whose icons sit 7 px inside their own edge, so the
-// count sits about evenly between the field and the first arrow.
-const COUNTER_PAD: (f32, f32) = (S8, S4);
+// The counter's padding from its text to the step buttons, whose icons sit
+// 7 px inside their own edge.
+const COUNTER_PAD: f32 = S4;
 
-// How wide the counter is drawn for `text`, the most it will say until the
-// matches change: only its right padding when it says nothing, and never
-// more than COUNTER, where the longest labels give up some of the gap on
-// their left. The text is set right, so that gap is what is left over.
-fn counter_width(text: &str) -> f32 {
-    use crate::ui::style::small_width;
-    if text.is_empty() {
-        return COUNTER_PAD.1;
+// What the counter says, and whether it says it in red: why the query
+// can't be searched for, that it found nothing, nothing before anything is
+// typed, or which match is current. A regex half typed is not a mistake
+// yet, so it is said quietly, not in red.
+fn counter_text(
+    typed: bool,
+    bad: Option<BadPattern>,
+    mode: FindMode,
+    current: Option<usize>,
+    len: usize,
+) -> (String, bool) {
+    match bad {
+        _ if !typed => (String::new(), false),
+        Some(bad) => (bad_label(bad, mode).to_string(), false),
+        None if len == 0 => ("No matches".to_string(), true),
+        None => (count(current, len), false),
     }
-    (COUNTER_PAD.0 + small_width(text).ceil() + COUNTER_PAD.1).min(COUNTER)
+}
+
+// The widths of the field and the counter, which always add up to the
+// same, so the bar's left edge stays put. With nothing typed the counter
+// says nothing and the field runs up to the step buttons. Once something
+// is typed the counter keeps room for the longest thing it can say,
+// whatever it says now, so a count that grows with output, or a toggle
+// that makes the query invalid, never moves the field or the toggle under
+// the pointer. Only typing the first character or deleting the last does.
+fn find_widths(typed: bool) -> (f32, f32) {
+    let counter = if typed { COUNTER } else { COUNTER_PAD };
+    (FIELD + COUNTER - counter, counter)
 }
 
 // "3 of 17", counted from the newest match, where find starts, so enter
@@ -885,23 +888,56 @@ mod tests {
     }
 
     #[test]
-    fn the_field_runs_up_to_the_count() {
-        use super::{COUNTER, COUNTER_PAD, counter_width};
-        // With nothing typed the field reaches the step buttons.
-        assert_eq!(counter_width(""), COUNTER_PAD.1);
-        // A short count leaves the field most of the counter's room.
-        let short = counter_width(&count(Some(0), 4));
-        assert!(short < COUNTER / 2., "{short}");
-        // Every place in the same matches takes the same room, so stepping
-        // never moves the field's edge: the counter is sized for the
-        // widest, and its figures are all one width.
-        let widest = counter_width(&count(Some(0), 17));
-        for i in 0..17 {
-            assert!(counter_width(&count(Some(i), 17)) <= widest);
+    fn the_field_runs_up_to_the_count_only_with_nothing_typed() {
+        use super::{COUNTER, COUNTER_PAD, FIELD, counter_text, find_widths};
+        // With nothing typed the counter is empty and the field reaches the
+        // step buttons.
+        let mode = FindMode::default();
+        assert_eq!(
+            counter_text(false, None, mode, None, 0),
+            (String::new(), false)
+        );
+        let bad = Some(BadPattern::Invalid);
+        assert_eq!(
+            counter_text(false, bad, mode, None, 0),
+            (String::new(), false)
+        );
+        assert_eq!(
+            find_widths(false),
+            (FIELD + COUNTER - COUNTER_PAD, COUNTER_PAD)
+        );
+        // Typed, the widths are the same whatever the counter says, so
+        // neither output nor a toggle moves the field.
+        assert_eq!(find_widths(true), (FIELD, COUNTER));
+        for typed in [false, true] {
+            let (field, counter) = find_widths(typed);
+            assert_eq!(field + counter, FIELD + COUNTER);
         }
-        assert!(crate::ui::style::Type::Caption.tabular());
-        // More matches, more room.
-        assert!(counter_width(&count(Some(0), 1_000)) > widest);
+        // And everything it can say once something is typed fits that room,
+        // with at least S4 between it and the field.
+        let fits = |text: &str| small_width(text) + COUNTER_PAD + S4 <= COUNTER;
+        for len in [1, 9, 10, 99, 100, 999, FIND_LIMIT] {
+            for i in 0..len {
+                let (text, danger) = counter_text(true, None, mode, Some(i), len);
+                assert!(!danger);
+                assert!(fits(&text), "{text}");
+            }
+            assert!(fits(&counter_text(true, None, mode, None, len).0));
+        }
+        assert_eq!(
+            counter_text(true, None, mode, None, 0),
+            ("No matches".to_string(), true)
+        );
+        assert!(fits("No matches"));
+        for regex in [false, true] {
+            let mode = FindMode { case: false, regex };
+            for bad in [BadPattern::Invalid, BadPattern::TooComplex] {
+                let (text, danger) = counter_text(true, Some(bad), mode, Some(0), 4);
+                assert_eq!(text, bad_label(bad, mode));
+                assert!(!danger);
+                assert!(fits(&text), "{text}");
+            }
+        }
     }
 
     #[test]
@@ -909,18 +945,6 @@ mod tests {
         assert_eq!(FIND_LIMIT, 1_000);
         assert_eq!(count(Some(FIND_LIMIT - 1), FIND_LIMIT), "1 of 1,000+");
         assert_eq!(count(Some(0), FIND_LIMIT), "1,000 of 1,000+");
-        // The longest count fits the counter's width, in the 12 px caption.
-        let w = super::counter_width(&count(Some(0), FIND_LIMIT));
-        assert!(w < super::COUNTER, "{w}");
-        // And so does what it says when the query can't be searched for.
-        for regex in [false, true] {
-            let mode = FindMode { case: false, regex };
-            for bad in [BadPattern::Invalid, BadPattern::TooComplex] {
-                // With at least S4 between it and the field.
-                let w = small_width(bad_label(bad, mode)) + super::COUNTER_PAD.1 + S4;
-                assert!(w <= super::COUNTER, "{w}");
-            }
-        }
     }
 
     #[test]
