@@ -476,8 +476,10 @@ impl Workspace {
                     let tip = account_tip(tab, &label, &self.kennel.home);
                     (label.name, tip)
                 });
+                let measure = |text: &str, role: Type| drawn(window, text, role);
                 let place = Place {
                     room,
+                    measure: &measure,
                     mark: marks::tab(&tab.spec, &self.kennel.agents, t.text_secondary, t),
                     folder,
                     memory,
@@ -827,8 +829,10 @@ fn says(tab: &Tab, t: &Tokens) -> Says {
 }
 
 // What the heading has to fit and say besides the tab itself.
-struct Place {
+struct Place<'a> {
     room: Pixels,
+    // How wide a text is drawn in a role, in design px (drawn).
+    measure: &'a dyn Fn(&str, Type) -> f32,
     // The sidebar folder the tab is in, first in the trail.
     folder: Option<String>,
     // The figure, and whether it is high enough to show beside the name
@@ -857,12 +861,13 @@ struct Place {
 fn tab_heading(
     tab: &Tab,
     home: &std::path::Path,
-    place: Place,
+    place: Place<'_>,
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> Div {
     let Place {
         room,
+        measure,
         folder,
         memory,
         usage,
@@ -876,9 +881,10 @@ fn tab_heading(
     let name = tab.name();
     let path = tilde(&tab.spec.cwd, home);
     let says = says(tab, t);
-    // Widths estimated before layout, from average advances. The mark
-    // before the name counts as part of it.
-    let name_width = px(name_width(&name) + ICON + S8);
+    // Widths worked out before layout: the name and the path as the font
+    // draws them, the rest from average advances. The mark before the name
+    // counts as part of it.
+    let name_width = px(measure(&name, Type::BodyStrong).min(NAME_MAX) + ICON + S8);
     let says_width = match &says {
         Says::Nothing => px(0.),
         Says::Word(word, _) => px(10. + S6 + text_width(word, 7.1) + S8 + S4),
@@ -910,7 +916,9 @@ fn tab_heading(
     let note_width = note_width.map_or(px(0.), |w| w + px(2. * DOT_W));
     let path_room = room - name_width - px(S8) - note_width - says_width - memory_width;
     let last = tab.spec.cwd.file_name().map(|f| f.to_string_lossy());
-    let shown = fit_path(&path, last.as_deref(), path_room);
+    let shown = fit_path(&path, last.as_deref(), path_room, |text| {
+        measure(text, Type::Small)
+    });
     let shortened = shown.as_deref() != Some(path.as_str());
     let status = match says {
         Says::Nothing => None,
@@ -956,7 +964,7 @@ fn tab_heading(
     // and grows by a few px to fit it.
     // A path too long for its room shows its last part alone, or nothing.
     let copy = shown.map(|shown| {
-        let word = px(text_width(&shown, UI_AVG)) >= px(COPIED_W);
+        let word = px(measure(&shown, Type::Small)) >= px(COPIED_W);
         let hover = t.hover;
         ringed(div().id("pane-path"), Role::Button, "Copy path", t)
             .relative()
@@ -1137,11 +1145,30 @@ pub(super) fn window_buttons_width(count: usize) -> f32 {
     }
 }
 
-// The room the header gives the tab's name, before layout: a CJK or emoji
-// name counted at its drawn width (text_width), so the path beside it is
-// not pushed out, and never past NAME_MAX.
-fn name_width(name: &str) -> f32 {
-    text_width(name, UI_AVG).min(NAME_MAX)
+// How wide `text` is drawn in `role`, in design px, by the font in use:
+// the header fits its name and path to what they take, not to an average
+// advance that has to allow for the widest font. The text system keeps
+// lines it shaped from frame to frame, so this costs a lookup at rest.
+fn drawn(window: &Window, text: &str, role: Type) -> f32 {
+    let (size, _, weight) = role.metrics();
+    let run = TextRun {
+        len: text.len(),
+        font: Font {
+            family: super::style::sans().unwrap_or_else(|| window.text_style().font_family),
+            features: FontFeatures::default(),
+            fallbacks: None,
+            weight,
+            style: FontStyle::Normal,
+        },
+        color: transparent_black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = window
+        .text_system()
+        .shape_line(text.to_string().into(), px(size), &[run], None);
+    super::style::design(line.width)
 }
 
 // A header button in a pane without the keys: it keeps its place, unseen,
@@ -1160,8 +1187,13 @@ fn waits(button: Stateful<Div>, focused: bool) -> Stateful<Div> {
 // The tab's folder as the header has room for it: the whole path, else
 // its last part alone, else nothing. A path cut mid-word, or down to a lone
 // "…", says nothing you can read; the tooltip and Copy path keep it whole.
-fn fit_path(path: &str, last: Option<&str>, room: Pixels) -> Option<String> {
-    let fits = |text: &str| px(text_width(text, UI_AVG)) <= room;
+fn fit_path(
+    path: &str,
+    last: Option<&str>,
+    room: Pixels,
+    width: impl Fn(&str) -> f32,
+) -> Option<String> {
+    let fits = |text: &str| px(width(text)) <= room;
     if fits(path) {
         return Some(path.to_string());
     }
@@ -1197,37 +1229,35 @@ fn account_width(name: &str) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{NAME_MAX, UI_AVG, account_width, fit_path, keeps_crumb, name_width};
+    use super::{UI_AVG, account_width, fit_path, keeps_crumb};
     use gpui::px;
 
     #[test]
     fn a_path_fits_by_its_parts_and_never_shows_a_lone_ellipsis() {
         let path = "~/code/billing-service";
         let room = |chars: usize| px(chars as f32 * UI_AVG);
-        assert_eq!(
-            fit_path(path, Some("billing-service"), room(40)).as_deref(),
-            Some(path)
-        );
-        assert_eq!(
-            fit_path(path, Some("billing-service"), room(22)).as_deref(),
-            Some(path)
-        );
+        // A character as wide as UI_AVG, standing in for the font.
+        let fit = |path, last, chars| {
+            fit_path(path, last, room(chars), |s: &str| {
+                s.chars().count() as f32 * UI_AVG
+            })
+        };
+        let last = Some("billing-service");
+        assert_eq!(fit(path, last, 40).as_deref(), Some(path));
+        assert_eq!(fit(path, last, 22).as_deref(), Some(path));
         // Too narrow for the whole of it: the folder it ends in.
-        assert_eq!(
-            fit_path(path, Some("billing-service"), room(21)).as_deref(),
-            Some("billing-service")
-        );
+        assert_eq!(fit(path, last, 21).as_deref(), Some("billing-service"));
         // Too narrow for that too: nothing, rather than "…" or "…ice".
-        assert_eq!(fit_path(path, Some("billing-service"), room(14)), None);
-        assert_eq!(fit_path(path, None, room(14)), None);
-        // Home and the root have no last part, and fit anywhere there is room.
-        assert_eq!(fit_path("~", None, room(1)).as_deref(), Some("~"));
-        assert_eq!(fit_path("/", None, room(0)), None);
+        assert_eq!(fit(path, last, 14), None);
+        assert_eq!(fit(path, None, 14), None);
+        // Home has no last part, and fits anywhere there is room for it.
+        assert_eq!(fit("~", None, 1).as_deref(), Some("~"));
+        assert_eq!(fit("/", None, 0), None);
     }
 
     #[test]
     fn the_folder_gives_way_before_the_name_in_a_narrow_pane() {
-        let name = px(name_width("a long tab name for the api"));
+        let name = px(27. * UI_AVG);
         // A wide pane keeps "folder / tab".
         assert!(keeps_crumb(px(900.), name, "kennel"));
         // About the room a split pane near its narrowest leaves.
@@ -1244,14 +1274,5 @@ mod tests {
         // A CJK character is about a square, as wide as the widest letter.
         assert_eq!(account_width("日本語"), account_width("MWm"));
         assert!(account_width("日本語") > account_width("abcde"));
-    }
-
-    #[test]
-    fn a_cjk_tab_name_takes_the_room_it_is_drawn_in() {
-        assert_eq!(name_width("api"), 3. * UI_AVG);
-        // Six wide characters draw as wide as twelve Latin ones.
-        assert_eq!(name_width("日本語のタブ"), name_width("abcdefghijkl"));
-        assert_eq!(name_width("ship 🚀"), 7. * UI_AVG);
-        assert_eq!(name_width(&"名".repeat(100)), NAME_MAX);
     }
 }

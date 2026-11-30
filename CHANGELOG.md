@@ -128,6 +128,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The pane header has fewer buttons: Open in editor left it (it stays in the tab menu under
   Working folder and on alt+shift+d), and in a split the panes without the keys show their
   buttons only while the pointer is over their header, without anything moving.
+- The pane header measures the tab's name and folder as the font draws them, so a pane in a
+  split keeps the path it has room for instead of giving it up early.
 
 ### Fixed
 
