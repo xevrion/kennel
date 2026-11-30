@@ -243,15 +243,20 @@ impl Workspace {
                 }),
             ),
         };
-        let close = key_button_with(
-            ("bar-close", id),
-            "Close tab",
-            &keys::key("close-tab"),
-            Kind::Ghost,
-            Size::Md,
-            false,
-            t,
-        )
+        // The close key closes the focused pane's tab, so only that pane's
+        // button names it.
+        let close = match focused {
+            true => key_button_with(
+                ("bar-close", id),
+                "Close tab",
+                &keys::key("close-tab"),
+                Kind::Ghost,
+                Size::Md,
+                false,
+                t,
+            ),
+            false => button_sized(("bar-close", id), "Close tab", Kind::Ghost, Size::Md, t),
+        }
         .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
         let buttons = div()
             .flex()
