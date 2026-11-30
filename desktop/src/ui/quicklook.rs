@@ -241,7 +241,7 @@ impl Workspace {
             How::Default => self.notice(
                 Note::Error,
                 "No editor found. Pick one in Settings › Terminal › “Editor”".into(),
-                Some(Act::Settings(Section::Tabs)),
+                Some(Act::Settings(Section::Terminal)),
                 cx,
             ),
         }
