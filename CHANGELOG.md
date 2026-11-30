@@ -26,6 +26,10 @@ Every change you can see or feel in kennel, newest first. The format follows
   clean instead of going muddy grey, and the dialog's shadow lifts it off the page.
 - The chosen choice in a segmented control (Settings, the new tab dialog) has a crisp edge, so
   it shows at a glance in light themes and in Nord, where it had nearly melted into its groove.
+- kennel light wears kennel's orange, darkened to read on its pale panes, where it was violet:
+  for the tab waiting on you, focus and the main button, as in the dark. Work going on spins
+  in the ink, as it does in lamplight in the dark, and selected terminal text is grey.
+  Catppuccin Latte keeps the violet for anyone who liked it.
 - A tab that finished a turn you haven't seen has a bigger dot in its own blue, apart from
   the working spinner and the amber of waiting, and a turn that ends in the open tab while
   you're in another app gets the dot too, until you come back to kennel.

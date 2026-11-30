@@ -29,7 +29,7 @@ const WT_COMMITS = [11.6, 13.4];
 // kennel's dark theme in the dark, kennel light in the light
 // (desktop/src/ui/palettes.rs).
 const COLOURS =
-  "[--k-top:#eff1f5] [--k-front:#e3e6ed] [--k-right:#d5d9e2] [--k-fg:#2b2d42] [--k-muted:#4c4f69] [--k-accent:#7c2fd6] [--k-edge:rgb(0_0_0/0.18)] " +
+  "[--k-top:#eff1f5] [--k-front:#e3e6ed] [--k-right:#d5d9e2] [--k-fg:#2b2d42] [--k-muted:#4c4f69] [--k-accent:#a85400] [--k-edge:rgb(0_0_0/0.18)] " +
   "dark:[--k-top:#1a1a1c] dark:[--k-front:#121213] dark:[--k-right:#0c0c0d] dark:[--k-fg:#edece7] dark:[--k-muted:#a4a39d] dark:[--k-accent:#ffa21a] dark:[--k-edge:rgb(255_255_255/0.16)]";
 
 type V3 = [number, number, number];

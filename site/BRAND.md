@@ -86,7 +86,7 @@ and in conversation.
 | **ash** | `#a4a39d` | body text, secondary text | 7.7 : 1 |
 | **smoke** | `#7f7e78` | labels, footnotes, the asleep mark | 4.8 : 1 (4.5 on graphite, 4.2 on pane: large text only there) |
 | **soot** | `#3a3a37` | sleeping outlines, never text | 1.8 : 1 |
-| **porchlight** | `#ffa21a` | waiting on you; the one action; focus; selection | 9.7 : 1 |
+| **porchlight** | `#ffa21a` | waiting on you; the one action; focus | 9.7 : 1 |
 | **porch-hi** | `#ffb648` | porchlight under the pointer | — |
 | **ember** | `#c26a00` | the lip of a porchlight button | — |
 | **lamplight** | `#f6f1e4` | working, lit, on | 17.3 : 1 |

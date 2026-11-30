@@ -1676,10 +1676,16 @@ mod tests {
             (t.bg_chrome, "#e6e9ef"),
             (t.text_primary, "#2b2d42"),
             (t.text_secondary, "#4c4f69"),
-            (t.accent, "#7c2fd6"),
-            (t.working, "#7c2fd6"),
+            // Porchlight as ember ink, the waiting color too, with white
+            // on it; the ink for work going on, the blue for done; and a
+            // grey selection, untinted.
+            (t.accent, "#a85400"),
+            (t.accent_fg, "#ffffff"),
+            (t.warn, "#a85400"),
+            (t.working, "#2b2d42"),
+            (t.done, "#135cea"),
             (t.danger, "#c4123a"),
-            (t.terminal.selection_bg, "#ccc0f0"),
+            (t.terminal.selection_bg, "#c2c6d2"),
         ] {
             let (want, got) = (parse(want), rgb_of(c));
             assert!(
@@ -1792,11 +1798,14 @@ mod tests {
                 );
             }
         }
-        // kennel's porchlight accent leaves the marker to the text color; a
-        // violet accent keeps it.
-        let kennel = derived(THEME_DARK);
-        assert_eq!(rgb_of(kennel.marker), rgb_of(kennel.text_primary));
-        let violet = light();
+        // kennel's porchlight accent leaves the marker and a pick to the
+        // text color, in the dark and in the light; a violet accent keeps
+        // them.
+        for kennel in [derived(THEME_DARK).clone(), light()] {
+            assert_eq!(rgb_of(kennel.marker), rgb_of(kennel.text_primary));
+            assert_eq!(rgb_of(kennel.picked_edge), rgb_of(kennel.text_primary));
+        }
+        let violet = derive(palettes::by_id("catppuccin-latte").unwrap(), None);
         assert_eq!(rgb_of(violet.marker), rgb_of(violet.accent));
     }
 

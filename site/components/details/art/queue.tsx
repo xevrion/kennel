@@ -14,7 +14,7 @@ import { usePrefersReducedMotion, useVisible } from "@/lib/use-visible";
 // kennel's palettes (desktop/src/ui/palettes.rs), as variables the drawings
 // share: kennel light by default, kennel in the dark.
 export const APP = [
-  "[--k-bg:#eff1f5] [--k-side:#e6e9ef] [--k-deep:#d7dbe4] [--k-fg:#2b2d42] [--k-muted:#4c4f69] [--k-accent:#7c2fd6] [--k-ok:#2f8a1e] [--k-warn:#9a6010] [--k-edge:rgb(0_0_0/0.2)] [--k-row:rgb(0_0_0/0.05)]",
+  "[--k-bg:#eff1f5] [--k-side:#e6e9ef] [--k-deep:#d7dbe4] [--k-fg:#2b2d42] [--k-muted:#4c4f69] [--k-accent:#a85400] [--k-ok:#2f8a1e] [--k-warn:#a85400] [--k-edge:rgb(0_0_0/0.2)] [--k-row:rgb(0_0_0/0.05)]",
   "dark:[--k-bg:#141415] dark:[--k-side:#0e0e0f] dark:[--k-deep:#08080a] dark:[--k-fg:#edece7] dark:[--k-muted:#a4a39d] dark:[--k-accent:#ffa21a] dark:[--k-ok:#7ed9a0] dark:[--k-warn:#ffa21a] dark:[--k-edge:rgb(255_255_255/0.2)] dark:[--k-row:rgb(255_255_255/0.06)]",
 ].join(" ");
 
