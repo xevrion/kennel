@@ -1144,6 +1144,39 @@ fn swipe_watch(cx: &mut Context<Workspace>) -> AnyElement {
     .into_any_element()
 }
 
+// Where a toast's words start, past its mark.
+const TEXT_INDENT: f32 = ICON + S8;
+
+// A toast's insides. The first line holds the mark, the lead, the action
+// and the close button; what follows runs under it, from the lead's edge to
+// the toast's, so a toast with an action wraps its words as widely as one
+// without (beside the button and the cross, a cut-off turn's toast was a
+// column of a word or two a line).
+fn toast_face(
+    mark: AnyElement,
+    lead: AnyElement,
+    action: Option<AnyElement>,
+    close: AnyElement,
+    rest: Option<AnyElement>,
+) -> Div {
+    let first_line = div()
+        .flex()
+        .items_start()
+        .gap(px(S8))
+        .child(div().flex_none().child(mark))
+        .child(div().flex_1().min_w_0().child(lead))
+        .children(action)
+        .child(close);
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(S2))
+        .min_h(px(H_TOAST))
+        .p(px(S12))
+        .child(first_line)
+        .children(rest.map(|rest| div().pl(px(TEXT_INDENT)).child(rest)))
+}
+
 // `width` is the stack's, how far a swipe has to go to have it gone.
 fn render_toast(
     toast: &Toast,
@@ -1261,36 +1294,24 @@ fn render_toast(
     let gone = (look.swipe.min(0.).abs() / width.max(H_TOAST)).min(1.);
     let opacity = look.opacity * shade(look.depth) * (1. - gone);
     let says = (1. - look.depth).clamp(0., 1.);
-    let row = div()
+    let mark = div()
         .flex()
-        .items_start()
-        .gap(px(S8))
-        .min_h(px(H_TOAST))
-        .p(px(S12))
-        .opacity(says)
-        .child(
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .h(px(line))
-                .map(|el| match toast.note {
-                    Note::Busy => el.child(super::marks::spinner(color).size(px(ICON))),
-                    _ => el.child(icon(path, ICON, color)),
-                }),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(S2))
-                .child(lead)
-                .children(rest.map(|rest| prose(rest, Type::Prose, t.text_secondary, t))),
-        )
-        .children(action)
-        .child(close);
+        .items_center()
+        .h(px(line))
+        .map(|el| match toast.note {
+            Note::Busy => el.child(super::marks::spinner(color).size(px(ICON))),
+            _ => el.child(icon(path, ICON, color)),
+        })
+        .into_any_element();
+    let rest = rest.map(|rest| prose(rest, Type::Prose, t.text_secondary, t).into_any_element());
+    let row = toast_face(
+        mark,
+        lead.into_any_element(),
+        action.map(IntoElement::into_any_element),
+        close.into_any_element(),
+        rest,
+    )
+    .opacity(says);
     div()
         .id(("toast", serial))
         .group(TOAST)
@@ -1382,6 +1403,58 @@ fn dismiss_later(serial: u64, note: Note, cx: &mut Context<Workspace>) -> Task<(
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
+
+    // A window holding one toast's insides, 320 px wide, with a button and
+    // a close button on its first line, that notes how wide the words under
+    // that line were laid out.
+    struct Face {
+        under: std::rc::Rc<std::cell::Cell<f32>>,
+    }
+
+    impl gpui_kit::Render for Face {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            use gpui_kit::{IntoElement, ParentElement, Styled, canvas, div, px};
+            let under = self.under.clone();
+            let block = |w: f32| div().w(px(w)).h(px(20.)).into_any_element();
+            let rest = div()
+                .w_full()
+                .h(px(10.))
+                .child(
+                    canvas(
+                        move |bounds, _, _| under.set(f32::from(bounds.size.width)),
+                        |_, _, _, _| {},
+                    )
+                    .size_full(),
+                )
+                .into_any_element();
+            let face = super::toast_face(
+                block(16.),
+                div().child("1 tab cut off").into_any_element(),
+                Some(block(100.)),
+                block(20.),
+                Some(rest),
+            );
+            div().w(px(320.)).child(face)
+        }
+    }
+
+    // What a toast says past its first sentence runs under the action and
+    // the close button, as wide as on a toast with neither, instead of a
+    // narrow column beside them.
+    #[test]
+    fn the_words_under_the_lead_take_the_toasts_width() {
+        let under = std::rc::Rc::new(std::cell::Cell::new(0.));
+        let mut app = gpui_kit::TestApp::new();
+        let mut window = app.open_window(|_, _| Face {
+            under: under.clone(),
+        });
+        window.draw();
+        assert_eq!(under.get(), 320. - 2. * S12 - super::TEXT_INDENT);
+    }
 
     use super::{
         Act, LEAD, Note, Place, Saving, Showing, Swipe, follow, keys_moved, merges, pushed_out,

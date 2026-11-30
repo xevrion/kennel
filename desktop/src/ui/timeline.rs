@@ -1468,9 +1468,13 @@ fn note_row(mark: impl IntoElement, text: impl Into<SharedString>, color: Hsla) 
 }
 
 // A group's heading in the files and preview lists, as tall as their rows,
-// its count at the right in figures of one width.
+// its count at the right in figures of one width. A uniform_list lays its
+// rows out as wide as what they hold, so each row asks for the list's whole
+// width: without it the count sits against the label ("Deleted since3").
 fn group_head(label: &'static str, n: usize, color: Hsla, t: &Tokens) -> AnyElement {
     section_label(label, t)
+        .w_full()
+        .gap(px(S8))
         .h(px(FILE_ROW))
         .px(px(ROW_X))
         .text_color(color)
@@ -1720,6 +1724,7 @@ fn file_row(row: FileRow, path: &str, t: &Tokens, cx: &mut Context<Workspace>) -
         .id(("since", ix))
         .flex()
         .flex_none()
+        .w_full()
         .items_center()
         .gap(px(S8))
         .h(px(FILE_ROW))
@@ -1806,6 +1811,7 @@ fn plan_row(path: &str, note: Option<After>, chars: usize, t: &Tokens) -> Div {
     div()
         .flex()
         .flex_none()
+        .w_full()
         .items_center()
         .gap(px(S8))
         .h(px(FILE_ROW))
@@ -1833,6 +1839,63 @@ mod tests {
         since_count, since_line,
     };
     use kennel::snapshots::{Diff, Label, Left, Skipped, Snapshot};
+
+    // A uniform_list lays each row out as a root of its own, in the list's
+    // width (gpui's uniform_list prepaint): this does the same, in a test
+    // window, and says how wide each row came out.
+    struct Rows {
+        widths: std::rc::Rc<std::cell::RefCell<Vec<f32>>>,
+    }
+
+    impl gpui_kit::Render for Rows {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            use gpui_kit::{
+                AvailableSpace, IntoElement, ParentElement, Styled, canvas, div, px, size,
+            };
+            let widths = self.widths.clone();
+            let t = super::theme::derived("kennel").clone();
+            div().size_full().child(
+                canvas(
+                    move |_, window, cx| {
+                        let rows = [
+                            super::group_head("Deleted since", 3, t.danger_text, &t),
+                            super::plan_row("src/a.rs", None, 40, &t).into_any_element(),
+                        ];
+                        let room = size(
+                            AvailableSpace::Definite(px(400.)),
+                            AvailableSpace::Definite(px(super::FILE_ROW)),
+                        );
+                        let mut widths = widths.borrow_mut();
+                        widths.clear();
+                        for mut row in rows {
+                            let laid = row.layout_as_root(room, window, cx);
+                            widths.push(f32::from(laid.width));
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .size_full(),
+            )
+        }
+    }
+
+    // A group's heading keeps its count at the right of the list, not
+    // against its label ("Deleted since3"), and the rows under it span the
+    // list as their hover does.
+    #[test]
+    fn rows_take_the_lists_whole_width() {
+        let widths = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut app = gpui_kit::TestApp::new();
+        let mut window = app.open_window(|_, _| Rows {
+            widths: widths.clone(),
+        });
+        window.draw();
+        assert_eq!(*widths.borrow(), [400., 400.]);
+    }
 
     fn moment(diff: Diff, skipped: Vec<Skipped>) -> Moment {
         Moment {

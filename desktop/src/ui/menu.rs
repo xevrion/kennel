@@ -2185,11 +2185,15 @@ fn draw_menu(
     sub_bounds: SubBounds,
 ) -> Div {
     let opened = look.sub.as_ref().map(|sub| sub.at);
+    let read_as_focused = focused_line(look);
     let main: Vec<AnyElement> = look
         .lines
         .iter()
         .enumerate()
-        .map(|(i, line)| draw_line(i, line, false, opened, t, cx))
+        .map(|(i, line)| {
+            let focused = read_as_focused == Some((false, i));
+            draw_line(i, line, false, opened, focused, t, cx)
+        })
         .collect();
     let sub = look.sub.as_ref().map(|sub| {
         // Lined up so its first folder sits level with "move to", unless
@@ -2205,7 +2209,10 @@ fn draw_menu(
             .lines
             .iter()
             .enumerate()
-            .map(|(i, line)| draw_line(i, line, true, None, t, cx))
+            .map(|(i, line)| {
+                let focused = read_as_focused == Some((true, i));
+                draw_line(i, line, true, None, focused, t, cx)
+            })
             .collect();
         // A menu of its own, named by the line that opens it.
         let name = look.lines.get(sub.at).map(|line| line.label.clone());
@@ -2239,12 +2246,26 @@ fn draw_menu(
         .on_children_prepainted(move |children, _, _| sub_bounds.set(children.get(1).copied()))
 }
 
+// The one line a screen reader reads as focused, as (in the submenu,
+// index): the submenu's highlighted line while it has one, else the menu's.
+// The line that opened the submenu stays highlighted beside it, but only one
+// element in a frame may be the focused menu's active descendant.
+fn focused_line(look: &MenuLook) -> Option<(bool, usize)> {
+    let lit = |lines: &[Line]| lines.iter().position(|line| line.selected);
+    match look.sub.as_ref().and_then(|sub| lit(&sub.lines)) {
+        Some(i) => Some((true, i)),
+        None => lit(&look.lines).map(|i| (false, i)),
+    }
+}
+
 fn draw_line(
     index: usize,
     line: &Line,
     sub: bool,
     // The line whose submenu is open.
     opened: Option<usize>,
+    // Read as the focused line (focused_line).
+    focused: bool,
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
@@ -2287,7 +2308,7 @@ fn draw_line(
     let el = div()
         .id((id, index))
         .role(Role::MenuItem)
-        .when(line.selected, |el| el.aria_active_descendant())
+        .when(focused, |el| el.aria_active_descendant())
         .when(item.opens_sub(), |el| {
             el.aria_expanded(opened == Some(index))
         })
@@ -2503,8 +2524,63 @@ mod tests {
         account_entries, clear_of, dragged, in_triangle, lines, menu_top, next_usable, quote,
         resume_vars, sub_side, sub_top, tab_entries,
     };
+    use super::{Line, MenuLook, SubLook, focused_line};
     use kennel::provider::Provider;
     use kennel::state::TabSpec;
+
+    fn lit_at(n: usize, lit: Option<usize>) -> Vec<Line> {
+        (0..n)
+            .map(|i| Line {
+                item: Some(Item::Rename),
+                label: format!("line {i}"),
+                keys: String::new(),
+                detail: String::new(),
+                why_off: "",
+                enabled: true,
+                selected: lit == Some(i),
+            })
+            .collect()
+    }
+
+    fn look(main: Vec<Line>, sub: Option<SubLook>) -> MenuLook {
+        MenuLook {
+            position: point(px(0.), px(0.)),
+            anchor: super::Anchor::TopLeft,
+            lines: main,
+            sub,
+            flip: false,
+            sub_max: SUB_MAX,
+            sub_bottom: 400.,
+            sub_ceiling: 0.,
+        }
+    }
+
+    // The brake's or the accounts' submenu opened by the keys highlights
+    // its first line while the line that opened it stays lit: only the
+    // submenu's line is read as focused, so no two lines claim it in one
+    // frame (gpui's accessibility tree refuses that).
+    #[test]
+    fn one_line_is_read_as_focused_with_a_submenu_open() {
+        let sub = |lit| SubLook {
+            at: 2,
+            lines: lit_at(3, lit),
+        };
+        assert_eq!(
+            focused_line(&look(lit_at(4, Some(2)), None)),
+            Some((false, 2))
+        );
+        assert_eq!(
+            focused_line(&look(lit_at(4, Some(2)), Some(sub(Some(0))))),
+            Some((true, 0))
+        );
+        // Open under the pointer with nothing in it lit yet: the line that
+        // opened it is still the one.
+        assert_eq!(
+            focused_line(&look(lit_at(4, Some(2)), Some(sub(None)))),
+            Some((false, 2))
+        );
+        assert_eq!(focused_line(&look(lit_at(4, None), None)), None);
+    }
 
     // A release on the spot is a click that leaves the menu open; one after
     // a drag to a line picks it.
