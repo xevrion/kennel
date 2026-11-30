@@ -789,19 +789,18 @@ impl Workspace {
     }
 }
 
-// How a tab's state reads in the header, if it says anything: a healthy shell
-// says nothing, an idle agent only shows its dot, and every other state says
-// its name, in the color of its news. Over a card, which says it already,
-// the header keeps only the glyph.
+// How a tab's state reads in the header, if it says anything: a running tab
+// says nothing, and every other state says its name, in the color of its
+// news. Over a card or a wait for undo's copy the pane says how the tab is,
+// so the header says nothing again: no asleep dot hanging after the path.
 enum Says {
     Nothing,
-    Dot,
     Word(&'static str, Hsla),
 }
 
 fn says(tab: &Tab, t: &Tokens) -> Says {
     if tab.view().is_none() {
-        return Says::Dot;
+        return Says::Nothing;
     }
     match (Shape::of(tab), &tab.status) {
         (_, Status::Failed(_)) => Says::Word("Couldn't start", t.danger_text),
@@ -869,7 +868,6 @@ fn tab_heading(
     let name_width = px(name_width(&name) + ICON + S8);
     let says_width = match &says {
         Says::Nothing => px(0.),
-        Says::Dot => px(10. + S8 + S4),
         Says::Word(word, _) => px(10. + S6 + text_width(word, 7.1) + S8 + S4),
     };
     // Below MEMORY_HIGH the figure goes in the path's tooltip only.
@@ -903,7 +901,6 @@ fn tab_heading(
     let shortened = shown.as_deref() != Some(path.as_str());
     let status = match says {
         Says::Nothing => None,
-        Says::Dot => Some(div().child(marks::status(Shape::of(tab), t))),
         Says::Word(word, color) => Some(
             div()
                 .gap(px(S6))

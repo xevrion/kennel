@@ -118,6 +118,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   still holds the whole path.
 - A tab's note in the pane header sits between muted "·" separators, so it no longer runs
   into the name and the path.
+- A sleeping tab's pane header no longer has a status dot hanging after the path: the pane
+  under it already says the tab is asleep.
 
 ### Fixed
 
