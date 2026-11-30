@@ -592,6 +592,7 @@ pub fn quiet_action(
             let tip = Tip {
                 text: label.into(),
                 keys: keys.clone(),
+                note: None,
             };
             tip_view(tip, window, cx)
         })
@@ -759,7 +760,12 @@ fn key_tip(
     );
     Some(move |_: &mut Window, cx: &mut App| {
         let (text, keys) = (text.clone(), Some(keys.clone()));
-        cx.new(|_| Tip { text, keys }).into()
+        cx.new(|_| Tip {
+            text,
+            keys,
+            note: None,
+        })
+        .into()
     })
 }
 
@@ -1456,8 +1462,21 @@ pub fn badge_button(
     t: &Tokens,
 ) -> Stateful<Div> {
     let text: SharedString = text.into();
+    named_badge_button(id, text.clone(), text, tone, t)
+}
+
+// The same with `label` for a screen reader, when the text alone doesn't
+// say what a click does.
+pub fn named_badge_button(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    tone: Tone,
+    t: &Tokens,
+) -> Stateful<Div> {
+    let text: SharedString = text.into();
     let hover = t.hover;
-    ringed(badge_face(tone, t).id(id), Role::Button, text.clone(), t)
+    ringed(badge_face(tone, t).id(id), Role::Button, label.into(), t)
         .group(BADGE)
         .relative()
         .child(
@@ -1995,7 +2014,15 @@ pub fn tooltip(
     move |window, cx| {
         let text = text.clone();
         let keys = keys.map(SharedString::from);
-        tip_view(Tip { text, keys }, window, cx)
+        tip_view(
+            Tip {
+                text,
+                keys,
+                note: None,
+            },
+            window,
+            cx,
+        )
     }
 }
 
@@ -2009,6 +2036,7 @@ pub fn tooltip_keyed(
         let tip = Tip {
             text: text.clone(),
             keys: Some(keys.clone()),
+            note: None,
         };
         tip_view(tip, window, cx)
     }
@@ -2032,6 +2060,24 @@ pub fn last_key_tooltip(
     looked_up_tooltip(text, id, keys::last)
 }
 
+// An action's tooltip with a muted line under its text: "Right-click for
+// a new folder" under + in the sidebar.
+pub fn action_tooltip_noted(
+    text: impl Into<SharedString>,
+    id: &'static str,
+    note: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let (text, note) = (text.into(), note.into());
+    move |window, cx| {
+        let tip = Tip {
+            text: text.clone(),
+            keys: keys::first(id).map(SharedString::from),
+            note: Some(note.clone()),
+        };
+        tip_view(tip, window, cx)
+    }
+}
+
 fn looked_up_tooltip(
     text: impl Into<SharedString>,
     id: &'static str,
@@ -2041,7 +2087,15 @@ fn looked_up_tooltip(
     move |window, cx| {
         let text = text.clone();
         let keys = look_up(id).map(SharedString::from);
-        tip_view(Tip { text, keys }, window, cx)
+        tip_view(
+            Tip {
+                text,
+                keys,
+                note: None,
+            },
+            window,
+            cx,
+        )
     }
 }
 
@@ -2102,6 +2156,9 @@ fn tip_view<V: Render>(tip: V, window: &mut Window, cx: &mut App) -> AnyView {
 struct Tip {
     text: SharedString,
     keys: Option<SharedString>,
+    // A muted line under the text, for what the pointer can do besides a
+    // click.
+    note: Option<SharedString>,
 }
 
 // A tooltip with a line of text over a list in mono, one item a line: the
@@ -2187,7 +2244,14 @@ impl Render for Tip {
                 .items_start()
                 .gap(px(S8))
                 .max_w(px(W_TOOLTIP))
-                .child(div().min_w_0().child(self.text.clone()))
+                .child(
+                    div()
+                        .min_w_0()
+                        .child(self.text.clone())
+                        .when_some(self.note.clone(), |el, note| {
+                            el.child(div().text_color(t.text_muted).child(note))
+                        }),
+                )
                 .when_some(self.keys.clone(), |el, combo| {
                     el.child(keycap(&combo, t).flex_none().my(nudge))
                 }),

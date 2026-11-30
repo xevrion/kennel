@@ -10,17 +10,18 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    action_tooltip, ghost_sm, icon, icon_button_bar, icon_button_tinted, last_key_tooltip, ringed,
-    tooltip_delay,
+    action_tooltip, action_tooltip_noted, ghost_sm, icon, icon_button_bar, icon_button_tinted,
+    last_key_tooltip, ringed, tooltip_delay,
 };
 use super::elsewhere;
 use super::marks::{self, Shape};
+use super::menu::Menu;
 use super::motion::{self, CLOSE, Enter, OPEN};
 use super::pane::{window_buttons, window_buttons_width};
 use super::style::px;
 use super::style::{
-    H_FOLDER_ROW, H_ICON_BUTTON, H_INPUT, H_PANE_HEADER, H_TAB_ROW, H_TAB_ROW_ONE, ICON, ICON_SM,
-    ISLAND_GAP, R_SM, S2, S4, S6, S8, S10, S12, Type, TypeExt, design, hairline,
+    H_BADGE, H_FOLDER_ROW, H_ICON_BUTTON, H_INPUT, H_PANE_HEADER, H_TAB_ROW, H_TAB_ROW_ONE, ICON,
+    ISLAND_GAP, R_SM, S2, S4, S6, S8, S10, S12, Type, TypeExt, design, hairline, small_width,
 };
 use super::tab_row::{Renaming, status_slot};
 use super::theme::{self, Elevation, Tokens, UI_AVG};
@@ -62,13 +63,13 @@ pub const LINE: f32 = 2.;
 const CUE: f32 = 28.;
 // The "3 asleep" line under the list while sleeping tabs are hidden.
 const ASLEEP: f32 = 28.;
-// The footer's one row: the jump field and three icon buttons (four without
+// The footer's one row: the jump field and two icon buttons (three without
 // a tray), 32 px hit areas with 8 px padding. Toasts sit just above it.
 pub const FOOTER: f32 = 48.;
 // The jump field says "jump to a tab" from this width on and just "jump"
 // under it, so its words never get cut; its key is in its tooltip, as
 // every button's is. The quit button takes QUIT_ROOM from it.
-const JUMP_WORDS_FROM: f32 = 260.;
+const JUMP_WORDS_FROM: f32 = 228.;
 // The quit button's hit area, which the footer adds without a tray.
 const QUIT_ROOM: f32 = HEADER_BUTTON;
 // About how wide "kennel" is in the header's type. Window buttons kennel
@@ -82,12 +83,15 @@ const HEADER_BUTTON: f32 = H_ICON_BUTTON + 2. * S2;
 const LIGHTS_SHRINK: f32 = 0.85;
 
 // What the sidebar's header has room for beside what sits at its start and
-// its inbox, new tab and hide buttons, which always show.
+// its new tab and hide buttons, which always show, and the inbox button,
+// which shows while something is new.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct HeaderFit {
     word: bool,
     count: bool,
-    new_folder: bool,
+    // The badge saying how many tabs are selected, and its word.
+    picked: bool,
+    picked_word: bool,
 }
 
 // What the header holds, in design pixels, worked out before layout from
@@ -101,7 +105,12 @@ struct HeaderRoom {
     // The count's pill (none without one), and its word with the gap before it.
     count: f32,
     word: f32,
-    // The inbox button, wider while it shows how many are new.
+    // The selection's badge with its word and with its digits alone, and
+    // the gap before it; none while nothing is selected.
+    picked: f32,
+    picked_short: f32,
+    // The inbox button, wider while it shows how many are new; none while
+    // nothing is.
     inbox: f32,
 }
 
@@ -128,9 +137,29 @@ fn count_room(digits: usize) -> f32 {
     S2 + 2. * S6 + theme::FIGURE_LABEL * digits as f32
 }
 
-// "awake" or "selected" after the count's digits.
+// "awake" or "waiting" after the count's digits, in Small: Body's average
+// advance scaled to its size.
 fn word_room(word: &str) -> f32 {
-    S4 + UI_AVG * word.len() as f32
+    let (small, body) = (Type::Small.metrics().0, Type::Body.metrics().0);
+    S4 + UI_AVG * small / body * word.len() as f32
+}
+
+// What the selection's badge says: "3 selected", or "3" when the header is
+// short of room.
+pub(super) fn picked_label(count: usize, word: bool) -> String {
+    match word {
+        true => format!("{count} selected"),
+        false => count.to_string(),
+    }
+}
+
+// The selection's badge, 2 px after the count's padding; none while nothing
+// is selected.
+fn picked_room(count: usize, word: bool) -> f32 {
+    if count == 0 {
+        return 0.;
+    }
+    S2 + 2. * S8 + small_width(&picked_label(count, word))
 }
 
 // What the header's count leads with: tabs waiting on you, else tabs at
@@ -153,12 +182,14 @@ impl Lead {
     }
 }
 
+// A tab still starting is not at work yet: its agent hasn't been asked
+// anything, so it counts only as awake.
 fn lead(shapes: impl IntoIterator<Item = Shape>, awake: usize) -> (usize, Lead) {
     let (mut waiting, mut working) = (0, 0);
     for shape in shapes {
         match shape {
             Shape::Waiting => waiting += 1,
-            Shape::Working | Shape::Starting => working += 1,
+            Shape::Working => working += 1,
             _ => {}
         }
     }
@@ -178,20 +209,47 @@ fn lead_words(count: usize, lead: Lead, awake: usize, total: usize) -> String {
     }
 }
 
-// When everything doesn't fit, the word goes first, then the new folder
-// button (it has a key, and a tab's menu moves tabs into a new one), then
-// the count (the usage key still opens what it does), so the buttons that
-// always show stay inside the header.
-fn header_fit(width: f32, room: HeaderRoom) -> HeaderFit {
-    // The inbox, the new tab and hide buttons and maybe the new folder one,
-    // then the 6 px before the header's right edge.
-    let end = |buttons: f32| room.inbox + buttons * HEADER_BUTTON + S6;
-    let all = room.start + room.count + end(3.);
-    HeaderFit {
-        word: all + room.word <= width,
-        new_folder: all <= width,
-        count: room.start + room.count + end(2.) <= width,
+// Everything the header shows with `fit`, left to right, in design pixels:
+// what sits at its start, the count, the selection's badge, the inbox, the
+// new tab and hide buttons and the 6 px before its right edge.
+fn header_needs(fit: HeaderFit, room: HeaderRoom) -> f32 {
+    let mut needs = room.start;
+    if fit.count {
+        needs += room.count;
+        if fit.word {
+            needs += room.word;
+        }
     }
+    if fit.picked {
+        needs += if fit.picked_word {
+            room.picked
+        } else {
+            room.picked_short
+        };
+    }
+    needs + room.inbox + 2. * HEADER_BUTTON + S6
+}
+
+// When everything doesn't fit, the selection's word goes first (the rows
+// show what is picked), then the count's word, then the selection's badge,
+// then the count (the usage key still opens what it does), so the buttons
+// that always show stay inside the header and "1 waiting" stays longest.
+fn header_fit(width: f32, room: HeaderRoom) -> HeaderFit {
+    let fit = |word, picked_word, picked, count| HeaderFit {
+        word,
+        count,
+        picked,
+        picked_word,
+    };
+    [
+        fit(true, true, true, true),
+        fit(true, false, true, true),
+        fit(false, false, true, true),
+        fit(false, false, false, true),
+    ]
+    .into_iter()
+    .find(|&f| header_needs(f, room) <= width)
+    .unwrap_or(fit(false, false, false, false))
 }
 
 // How long ctrl is held on its own before the rows show their numbers: long
@@ -425,20 +483,14 @@ impl SidebarState {
         Some((top - height * margin, top + height * (1. + margin)))
     }
 
-    // Rows hidden above and below the visible part of the list, as their
-    // tops and bottoms: the list's own and the "Elsewhere" group's.
-    fn hidden(&self, spans: impl Iterator<Item = (Pixels, Pixels)>) -> (usize, usize) {
-        if self.scroll.max_offset().y <= px(0.) {
-            return (0, 0);
-        }
-        let top = -self.scroll.offset().y;
-        let bottom = top + self.scroll.bounds().size.height;
-        spans.fold((0, 0), |(above, below), (from, to)| {
-            (
-                above + usize::from(to <= top + px(1.)),
-                below + usize::from(from >= bottom - px(1.)),
-            )
-        })
+    // The rows out of sight above and below the visible part of the list.
+    fn hidden(&self, spans: impl Iterator<Item = Span>) -> [Edge; 2] {
+        under_cues(
+            -self.scroll.offset().y,
+            self.scroll.bounds().size.height,
+            self.scroll.max_offset().y,
+            spans,
+        )
     }
 
     // The part of the list worth building rows for, in the list's own
@@ -481,6 +533,48 @@ impl SidebarState {
         };
         self.scroll.set_offset(offset);
     }
+}
+
+// A row's top and bottom in the list's content, and whether it (or, for a
+// folded folder, a tab inside it) waits on you.
+type Span = (Pixels, Pixels, bool);
+
+// What the "3 more" cue at one edge of the list says: how many rows are out
+// of sight past it, and whether one of them waits on you.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Edge {
+    count: usize,
+    waiting: bool,
+}
+
+// The rows out of sight above and below a list scrolled `top` down, `view`
+// tall and able to scroll `max`: those past the edge, and those the cue
+// itself would cover most of, as their middle is under it. An edge the list
+// is scrolled all the way to has no cue, so nothing is hidden there.
+fn under_cues(
+    top: Pixels,
+    view: Pixels,
+    max: Pixels,
+    spans: impl Iterator<Item = Span>,
+) -> [Edge; 2] {
+    let mut edges = [Edge::default(); 2];
+    if max <= px(0.) {
+        return edges;
+    }
+    let bottom = top + view;
+    let (at_top, at_end) = (top <= px(1.), top >= max - px(1.));
+    let cue = px(CUE);
+    for (from, to, waiting) in spans {
+        let middle = (from + to) / 2.;
+        let edge = match () {
+            _ if !at_top && middle < top + cue => &mut edges[0],
+            _ if !at_end && middle > bottom - cue => &mut edges[1],
+            _ => continue,
+        };
+        edge.count += 1;
+        edge.waiting |= waiting;
+    }
+    edges
 }
 
 // Whether a row from `span.0` to `span.1` reaches into `view`.
@@ -1068,19 +1162,20 @@ impl Workspace {
         let lights = self.title_inset > Pixels::ZERO;
         let start = &self.caption.start;
         let wordmark_shown = !lights && start.is_empty();
-        // The count the header shows, and its word.
+        // The count the header shows, and its word. Selecting tabs never
+        // takes its place: how many wait on you is the one glance at the
+        // top of the list that says something needs you.
         let (count, lead) = lead(self.kennel.tabs.iter().map(Shape::of), awake);
-        let shown = if !self.selection.is_empty() {
-            Some((self.selection.len(), "selected"))
-        } else {
-            (total > 0).then_some((count, lead.word()))
-        };
+        let shown = (total > 0).then_some((count, lead.word()));
+        let picked = self.selection.len();
         let fit = header_fit(
             self.sidebar.width,
             HeaderRoom {
                 start: start_room(design(self.title_inset * LIGHTS_SHRINK), start.len()),
                 count: shown.map_or(0., |(n, _)| count_room(n.to_string().len())),
                 word: shown.map_or(0., |(_, word)| word_room(word)),
+                picked: picked_room(picked, true),
+                picked_short: picked_room(picked, false),
                 inbox: self.inbox_button_width(),
             },
         );
@@ -1119,11 +1214,7 @@ impl Workspace {
                         .child("kennel"),
                 )
             })
-            // While tabs are selected, how many takes the awake count's place.
-            .when(fit.count && !self.selection.is_empty(), |el| {
-                el.child(self.render_selected_count(fit.word, t, cx))
-            })
-            .when(fit.count && total > 0 && self.selection.is_empty(), |el| {
+            .when(fit.count && total > 0, |el| {
                 // How many tabs cost memory right now; a click shows what
                 // they cost, the usage limits and a way to sleep idle tabs.
                 let words = lead_words(count, lead, awake, total);
@@ -1157,35 +1248,41 @@ impl Workspace {
                         ),
                 )
             })
-            .child(drag_area("sidebar-drag", cx).flex_1().h_full())
-            .child(self.render_inbox_button(t, cx))
-            .when(fit.new_folder, |el| {
-                el.child(
-                    icon_button_tinted(
-                        "sidebar-new-folder",
-                        assets::FOLDER_PLUS,
-                        "New folder",
-                        buttons,
-                        t,
-                    )
-                    .tooltip(action_tooltip("New folder", "new-folder"))
-                    .tooltip_show_delay(tooltip_delay())
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if this.overlay.is_none() {
-                            this.make_folder(&[], window, cx);
-                        }
-                    })),
-                )
+            // How many tabs are selected, beside the count; a click clears
+            // the selection, as esc does.
+            .when(fit.picked && picked > 0, |el| {
+                el.child(self.render_selected_count(fit.picked_word, t, cx))
             })
+            .child(drag_area("sidebar-drag", cx).flex_1().h_full())
+            // Only while something is new: an empty inbox has nothing to
+            // say, and its key and the tray still open it.
+            .children((self.attention.unread() > 0).then(|| self.render_inbox_button(t, cx)))
+            // A right click offers a folder too, which the header no longer
+            // has a button of its own for.
             .child(
                 icon_button_tinted("sidebar-new", IconName::Plus.path(), "New tab", buttons, t)
-                    .tooltip(action_tooltip("New tab", "new-tab"))
+                    .tooltip(action_tooltip_noted(
+                        "New tab",
+                        "new-tab",
+                        "Right-click for a new folder",
+                    ))
                     .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(|this, _, window, cx| {
                         if this.overlay.is_none() {
                             this.open_new_tab(window, cx);
                         }
-                    })),
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            if this.overlay.is_none() {
+                                let menu =
+                                    Menu::new_things(e.position).pressed(e.button, e.position);
+                                this.open_overlay(Overlay::Menu(menu), window, cx);
+                            }
+                        }),
+                    ),
             )
             .child(
                 icon_button_tinted(
@@ -1361,8 +1458,21 @@ impl Workspace {
             height = height.max(next + px(tall + LIST_PAD));
             group
         });
-        let spans = rows.iter().map(|p| (p.top, p.bottom()));
-        let (above, below) = self.sidebar.hidden(spans.chain(self.elsewhere_spans(next)));
+        let k = &self.kennel;
+        let waits = |row: Row| match row {
+            Row::Tab(i) => Shape::of(&k.tabs[i]) == Shape::Waiting,
+            Row::Folder(f) => {
+                k.folders[f].collapsed
+                    && k.in_tree(&k.folders[f].id)
+                        .any(|tab| Shape::of(tab) == Shape::Waiting)
+            }
+        };
+        let spans = rows.iter().map(|p| (p.top, p.bottom(), waits(p.row)));
+        let outside = self
+            .elsewhere_spans(next)
+            .into_iter()
+            .map(|(from, to)| (from, to, false));
+        let [above, below] = self.sidebar.hidden(spans.chain(outside));
         let lifted = self.render_lifted(drop.as_ref(), cx);
         let content = div()
             .relative()
@@ -1444,8 +1554,12 @@ impl Workspace {
                     .child(content),
             ))
             .vertical_scrollbar(&self.sidebar.scroll)
-            .when(above > 0, |el| el.child(more_cue(above, false, &t, cx)))
-            .when(below > 0, |el| el.child(more_cue(below, true, &t, cx)))
+            .when(above.count > 0, |el| {
+                el.child(more_cue(above, false, &t, cx))
+            })
+            .when(below.count > 0, |el| {
+                el.child(more_cue(below, true, &t, cx))
+            })
     }
 
     // Quiet, with the sleeping tabs' own ring lined up under the rows' marks;
@@ -1583,8 +1697,9 @@ impl Workspace {
         cx.notify();
     }
 
-    // One row: a field that jumps to a tab (the switcher), then sessions,
-    // settings and the keys. New tab lives in the header.
+    // One row: a field that jumps to a tab (the switcher), then sessions and
+    // settings. New tab lives in the header; All keys has its key, the Help menu
+    // and settings.
     fn render_sidebar_footer(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
         let lit = t.text_secondary;
         // With no tray to quit from, quitting gets a button here too, and
@@ -1648,14 +1763,6 @@ impl Workspace {
                     this.open_settings(window, cx);
                 }
             }));
-        let keys = icon_button_bar("footer-keys", assets::KEYBOARD, "All keys", t)
-            .tooltip(action_tooltip("All keys", "help"))
-            .tooltip_show_delay(tooltip_delay())
-            .on_click(cx.listener(|this, _, window, cx| {
-                if this.overlay.is_none() {
-                    this.open_overlay(Overlay::Help, window, cx);
-                }
-            }));
         div()
             .flex()
             .flex_none()
@@ -1671,7 +1778,6 @@ impl Workspace {
                     .flex_none()
                     .child(sessions)
                     .child(settings)
-                    .child(keys)
                     .children(quit),
             )
     }
@@ -1774,34 +1880,56 @@ fn quit_button(t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
         .on_click(cx.listener(|this, _, window, cx| this.quit(&Quit, window, cx)))
 }
 
-// "3 more" at a clipped edge of the list; a click scrolls a page that way.
-fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
-    let chevron = if down {
-        IconName::ChevronDown
-    } else {
-        IconName::ChevronUp
+// "2 more ↓" at a clipped edge of the list, centered over a fade from the
+// sidebar's own color, so the rows sink under it instead of meeting a bar;
+// in the waiting color with its ring while a row out of sight waits on you.
+// A click scrolls a page that way. Under the pointer the words sit on the
+// hover fill, which shows in the waiting color too, where the text can't
+// lift any further.
+fn more_cue(edge: Edge, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    const CUE_GROUP: &str = "more-cue";
+    let (arrow, angle) = if down { ("↓", 180.) } else { ("↑", 0.) };
+    let (ink, lifted) = match edge.waiting {
+        true => (t.warn_text, t.warn_text),
+        false => (t.text_muted, t.text_secondary),
     };
-    // Opaque, so the rows it covers never show through its fills.
-    let hover = t.bg_chrome.blend(t.hover);
+    let (plane, hover) = (t.bg_chrome, t.hover);
     div()
         .id(if down { "more-below" } else { "more-above" })
+        .group(CUE_GROUP)
         .absolute()
         .left_0()
         .right_0()
-        .when(down, |el| el.bottom_0())
-        .when(!down, |el| el.top_0())
+        .when(down, |el| el.bottom_0().items_end().pb(px(S4)))
+        .when(!down, |el| el.top_0().items_start().pt(px(S4)))
         .flex()
-        .items_center()
-        .gap(px(S6))
+        .justify_center()
         .h(px(CUE))
-        // The chevron centers on the rows' glyphs.
-        .px(px(EDGE_X - 1.))
-        .bg(t.bg_chrome)
-        .typ(Type::Small)
-        .text_color(t.text_muted)
-        .hover(move |s| s.bg(hover))
-        .child(icon(chevron.path(), ICON_SM, t.text_muted))
-        .child(format!("{count} more"))
+        // Solid from halfway, under the words, so they never sit on a row's.
+        .bg(linear_gradient(
+            angle,
+            linear_color_stop(plane.opacity(0.), 0.),
+            linear_color_stop(plane, 0.5),
+        ))
+        .typ(Type::Caption)
+        .text_color(ink)
+        .hover(move |s| s.text_color(lifted))
+        // The ring centered on the words' line, as it is on a row's.
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(S4))
+                .h(px(H_BADGE))
+                .px(px(S8))
+                .rounded_full()
+                .group_hover(CUE_GROUP, move |s| s.bg(hover))
+                .when(edge.waiting, |el| {
+                    el.child(marks::status(Shape::Waiting, t))
+                })
+                .child(div().tabular_nums().child(edge.count.to_string()))
+                .child(format!("more {arrow}")),
+        )
         .on_click(cx.listener(move |this, _, _, cx| {
             this.sidebar.scroll_page(down);
             cx.notify();
@@ -1812,9 +1940,9 @@ fn more_cue(count: usize, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -
 mod tests {
     // Not super::*: that brings in GPUI's own test attribute.
     use super::{
-        DEFAULT_WIDTH, HEADER_BUTTON, HeaderFit, HeaderRoom, LIGHTS_SHRINK, Lead, MAX_WIDTH,
-        MIN_WIDTH, S6, count_room, header_fit, lead, lead_words, overlaps, px, start_room,
-        word_room,
+        DEFAULT_WIDTH, Edge, HEADER_BUTTON, HeaderFit, HeaderRoom, LIGHTS_SHRINK, Lead, MAX_WIDTH,
+        MIN_WIDTH, S6, count_room, header_fit, header_needs, lead, lead_words, overlaps,
+        picked_label, picked_room, px, start_room, under_cues, word_room,
     };
 
     #[test]
@@ -1862,29 +1990,15 @@ mod tests {
         80. * LIGHTS_SHRINK * 100. / percent as f32
     }
 
-    fn room(start: f32, count: Option<(usize, &str)>, inbox: f32) -> HeaderRoom {
+    fn room(start: f32, count: Option<(usize, &str)>, picked: usize, inbox: f32) -> HeaderRoom {
         HeaderRoom {
             start,
             count: count.map_or(0., |(n, _)| count_room(n.to_string().len())),
             word: count.map_or(0., |(_, word)| word_room(word)),
+            picked: picked_room(picked, true),
+            picked_short: picked_room(picked, false),
             inbox,
         }
-    }
-
-    // Everything the header shows, element by element, left to right.
-    fn needs(fit: HeaderFit, room: HeaderRoom) -> f32 {
-        let mut needs = room.start;
-        if fit.count {
-            needs += room.count;
-            if fit.word {
-                needs += room.word;
-            }
-        }
-        needs += room.inbox;
-        if fit.new_folder {
-            needs += HEADER_BUTTON;
-        }
-        needs + 2. * HEADER_BUTTON + S6
     }
 
     #[test]
@@ -1899,13 +2013,18 @@ mod tests {
         assert_eq!(start_room(lights(100), 0), 68.);
         assert_eq!(count_room(0), 0.);
         assert!((count_room(2) - 29.8).abs() < 0.01);
+        assert_eq!(picked_room(0, true), 0.);
+        assert_eq!(picked_label(3, true), "3 selected");
+        assert_eq!(picked_label(3, false), "3");
     }
 
+    // Starting is not at work yet: a tab only starting counts as awake.
     #[test]
     fn the_header_count_leads_with_what_wants_you() {
         use super::Shape::*;
         assert_eq!(lead([Running, Sleeping], 1), (1, Lead::Awake));
-        assert_eq!(lead([Working, Starting, Running], 3), (2, Lead::Working));
+        assert_eq!(lead([Working, Starting, Running], 3), (1, Lead::Working));
+        assert_eq!(lead([Starting, Starting], 2), (2, Lead::Awake));
         assert_eq!(lead([Working, Waiting, Running], 3), (1, Lead::Waiting));
         assert_eq!(lead([], 0), (0, Lead::Awake));
         assert_eq!(
@@ -1926,80 +2045,129 @@ mod tests {
             Some((120, "awake")),
             Some((12, "waiting")),
             Some((12, "working")),
-            Some((4, "selected")),
-            Some((40, "selected")),
         ];
         for start in starts {
             for count in counts {
-                for unread in [0, 5, 140] {
-                    let mut width = MIN_WIDTH;
-                    while width <= MAX_WIDTH {
-                        let room = room(start, count, inbox_button_width(unread, width));
-                        let fit = header_fit(width, room);
-                        assert!(needs(fit, room) <= width, "{room:?} at {width} px: {fit:?}");
-                        // The word goes first, then the button, then the count.
-                        if !fit.new_folder {
-                            assert!(!fit.word);
+                for picked in [0, 3, 40] {
+                    // Only tabs are selected, so a count shows with them.
+                    if count.is_none() && picked > 0 {
+                        continue;
+                    }
+                    for unread in [0, 5, 140] {
+                        let mut width = MIN_WIDTH;
+                        while width <= MAX_WIDTH {
+                            let inbox = inbox_button_width(unread, width);
+                            let room = room(start, count, picked, inbox);
+                            let fit = header_fit(width, room);
+                            let needs = header_needs(fit, room);
+                            assert!(needs <= width, "{room:?} at {width} px: {fit:?}");
+                            // The selection's word goes first, then the
+                            // count's, then the badge, then the count.
+                            let order = match picked {
+                                0 => vec![fit.word, fit.count],
+                                _ => vec![fit.picked_word, fit.word, fit.picked, fit.count],
+                            };
+                            assert!(order.is_sorted(), "{room:?} at {width} px: {fit:?}");
+                            width += 1.;
                         }
-                        if !fit.count {
-                            assert!(!fit.new_folder);
-                        }
-                        width += 1.;
                     }
                 }
             }
         }
     }
 
+    // With nothing new the header holds the count, + and hide sidebar.
     #[test]
-    fn on_a_mac_the_lights_make_the_new_folder_button_go_first() {
-        let two = room(start_room(lights(100), 0), Some((12, "awake")), 32.);
-        // 68 + 29.8 + four buttons + 6.
-        assert!(!header_fit(231., two).new_folder);
-        assert!(header_fit(232., two).new_folder);
-        assert!(header_fit(MIN_WIDTH, two).count);
-        let one = room(start_room(lights(100), 0), Some((3, "awake")), 32.);
-        assert!(!header_fit(223., one).new_folder);
-        assert!(header_fit(224., one).new_folder);
-        // At 80% the lights take 85 design px, and the count goes under 217 px.
-        let small = room(start_room(lights(80), 0), Some((12, "awake")), 32.);
-        assert!(!header_fit(216., small).count);
-        assert!(header_fit(217., small).count);
-        assert!(header_fit(DEFAULT_WIDTH, small).new_folder);
+    fn an_empty_inbox_takes_no_room_in_the_header() {
+        assert_eq!(inbox_button_width(0, DEFAULT_WIDTH), 0.);
+        let calm = room(start_room(lights(100), 0), Some((12, "awake")), 0, 0.);
+        // The lights, "12 awake", two buttons and 6 px fit the narrowest.
+        let needs = 68. + count_room(2) + word_room("awake") + 2. * HEADER_BUTTON + S6;
+        assert!(header_fit(MIN_WIDTH, calm).word);
+        assert!((header_needs(header_fit(MIN_WIDTH, calm), calm) - needs).abs() < 0.01);
     }
 
+    // On a Mac at the default width, "1 waiting" and "3 selected" fit
+    // side by side; narrower, the selection's word goes before "waiting".
     #[test]
-    fn three_window_buttons_at_the_start_give_up_the_word_then_a_button_then_the_count() {
-        let three = room(start_room(0., 3), Some((12, "awake")), 32.);
-        assert!(header_fit(320., three).word);
-        assert!(!header_fit(319., three).word);
-        assert!(header_fit(278., three).new_folder);
-        assert!(!header_fit(277., three).new_folder);
-        assert!(header_fit(246., three).count);
-        assert!(!header_fit(245., three).count);
-    }
-
-    #[test]
-    fn with_the_wordmark_the_default_width_shows_everything() {
-        let wordmark = room(start_room(0., 0), Some((12, "awake")), 32.);
+    fn selecting_keeps_the_waiting_count() {
+        let mac = room(start_room(lights(100), 0), Some((1, "waiting")), 3, 0.);
         assert_eq!(
-            header_fit(DEFAULT_WIDTH, wordmark),
+            header_fit(DEFAULT_WIDTH, mac),
             HeaderFit {
                 word: true,
                 count: true,
-                new_folder: true
+                picked: true,
+                picked_word: true
             }
         );
-        // 70 + 29.8 + four buttons + 6 is more than the narrowest sidebar.
+        let narrow = header_fit(260., mac);
+        assert!(narrow.word && narrow.picked && !narrow.picked_word);
+        let narrowest = header_fit(MIN_WIDTH, mac);
+        assert!(narrowest.count && narrowest.picked && !narrowest.word);
+    }
+
+    #[test]
+    fn three_window_buttons_at_the_start_give_up_the_word_then_the_count() {
+        let three = room(start_room(0., 3), Some((12, "awake")), 0, 32.);
+        let needs = 114. + count_room(2) + 32. + 2. * HEADER_BUTTON + S6;
+        let word = needs + word_room("awake");
+        assert!(header_fit(word.ceil(), three).word);
+        assert!(!header_fit(word.ceil() - 1., three).word);
+        assert!(header_fit(needs.ceil(), three).count);
+        assert!(!header_fit(needs.ceil() - 1., three).count);
+    }
+
+    fn edges(top: f32, view: f32, max: f32, spans: &[(f32, f32, bool)]) -> [Edge; 2] {
+        let spans = spans.iter().map(|&(a, b, w)| (px(a), px(b), w));
+        under_cues(px(top), px(view), px(max), spans)
+    }
+
+    fn edge(count: usize, waiting: bool) -> Edge {
+        Edge { count, waiting }
+    }
+
+    // Rows 36 tall with 2 px between, from 4 px down: ten of them, 386 px
+    // of list in a 200 px view, which scrolls 186.
+    fn ten(waiting: usize) -> Vec<(f32, f32, bool)> {
+        (0..10)
+            .map(|i| {
+                let top = 4. + 38. * i as f32;
+                (top, top + 36., i == waiting)
+            })
+            .collect()
+    }
+
+    // "N more" counts the rows the cue covers too, not only those past the
+    // edge, and none at an edge the list is scrolled to.
+    #[test]
+    fn the_more_cue_counts_every_row_it_hides() {
+        let rows = ten(usize::MAX);
+        // At the top: rows 0 to 3 show; the fifth, 156 to 192, has its
+        // middle under the cue from 172 to 200, so six are hidden below.
         assert_eq!(
-            header_fit(MIN_WIDTH, wordmark),
-            HeaderFit {
-                word: false,
-                count: true,
-                new_folder: false
-            }
+            edges(0., 200., 186., &rows),
+            [edge(0, false), edge(6, false)]
         );
-        let none = room(start_room(0., 0), None, 32.);
-        assert!(header_fit(MIN_WIDTH, none).new_folder);
+        // Scrolled to the end, nothing is hidden below.
+        assert_eq!(
+            edges(186., 200., 186., &rows),
+            [edge(6, false), edge(0, false)]
+        );
+        // A list that fits has no cue.
+        assert_eq!(edges(0., 400., 0., &rows), [edge(0, false); 2]);
+        // In between: the first two above (the second's middle, 60, is under
+        // the cue from 40 to 68), the last four below.
+        assert_eq!(
+            edges(40., 200., 186., &rows),
+            [edge(2, false), edge(4, false)]
+        );
+    }
+
+    #[test]
+    fn the_more_cue_says_when_a_hidden_row_waits() {
+        assert_eq!(edges(0., 200., 186., &ten(8))[1], edge(6, true));
+        assert_eq!(edges(0., 200., 186., &ten(2))[1], edge(6, false));
+        assert_eq!(edges(186., 200., 186., &ten(0))[0], edge(6, true));
     }
 }

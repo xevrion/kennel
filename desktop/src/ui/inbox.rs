@@ -5,8 +5,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    Named, action_tooltip, divider, empty_state, icon, icon_button_tinted, lit, on_lit,
-    quiet_action, ringed, section_label, sheet_header, tooltip, tooltip_delay,
+    Named, action_tooltip, divider, empty_state, icon, icon_button_tinted, lift, quiet_action,
+    ringed, section_label, sheet_header, tooltip, tooltip_delay,
 };
 use super::marks::{self, Shape};
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_empty, palette_footer_with};
@@ -291,13 +291,16 @@ impl Workspace {
                 )
                 .into_any_element()
         });
+        // A footer only while it has something to say.
+        let footer = (tally.is_some() || read.is_some())
+            .then(|| palette_footer_with(tally.unwrap_or_else(div), read, &t));
         div()
             .flex()
             .flex_col()
             .min_h_0()
             .child(header)
             .child(body)
-            .child(palette_footer_with(tally, read, &t))
+            .children(footer)
             .into_any_element()
     }
 
@@ -322,9 +325,9 @@ impl Workspace {
         } else {
             (FontWeight::MEDIUM, t.text_primary, t.text_secondary)
         };
-        // The chosen row is lit in the accent, its words all in accent_fg.
-        let on = |rest: Hsla| on_lit(selected, rest, t);
-        let (named, said, aged) = (on(named), on(said), on(t.text_muted));
+        // The chosen row is lifted as in every list, so its mark keeps the
+        // color that says what happened.
+        let aged = t.text_muted;
         let label = event.label() + &self.snooze_note(event.tab).unwrap_or_default();
         let age = ago(now.saturating_duration_since(event.at));
         let at = format!("At {}", clock(event.wall, wall_now));
@@ -341,17 +344,14 @@ impl Workspace {
             .h(px(ROW))
             .px(px(INSET_X))
             .rounded(px(R_SM))
-            .when(selected, |el| lit(el, t))
+            .when(selected, |el| lift(el, t))
             .child(
                 div()
                     .flex()
                     .flex_none()
                     .justify_center()
                     .w(px(MARK))
-                    .child(match selected {
-                        true => lit_glyph(event.what, t),
-                        false => glyph(event.what, t),
-                    }),
+                    .child(glyph(event.what, t)),
             )
             .child(
                 div()
@@ -410,11 +410,12 @@ impl Workspace {
             .into_any_element()
     }
 
-    // In the sidebar's header: the inbox, with how many events are new in
-    // the accent's text color beside it while there are any. A narrow
-    // sidebar has no room for the number, so a dot on the icon says it.
+    // In the sidebar's header while anything is new: the inbox, with how
+    // many in the accent's text color beside it. A narrow sidebar has no
+    // room for the number, so a dot on the icon says it.
     // How wide that button is, in design pixels, for the header's budget:
-    // an icon button's 28, or with the number its face, padding and ring.
+    // none while nothing is new, an icon button's 28 with its ring, or with
+    // the number its face, padding and ring.
     pub(super) fn inbox_button_width(&self) -> f32 {
         inbox_button_width(self.attention.unread(), self.sidebar.width)
     }
@@ -433,13 +434,6 @@ impl Workspace {
         } else {
             t.text_muted
         };
-        if unread == 0 {
-            return icon_button_tinted("sidebar-inbox", INBOX_ICON, "Inbox", rest, t)
-                .tooltip(action_tooltip("Inbox", "inbox"))
-                .tooltip_show_delay(tooltip_delay())
-                .on_click(open)
-                .into_any_element();
-        }
         let what = format!("{unread} new in the inbox");
         if self.sidebar.width < COUNT_FROM {
             let dot = div()
@@ -500,7 +494,10 @@ fn unread_label(unread: usize) -> String {
 }
 
 pub(super) fn inbox_button_width(unread: usize, sidebar_width: f32) -> f32 {
-    if unread == 0 || sidebar_width < COUNT_FROM {
+    if unread == 0 {
+        return 0.;
+    }
+    if sidebar_width < COUNT_FROM {
         return H_ICON_BUTTON + S4;
     }
     2. * S2 + COUNT_INSET + ICON_LG + S4 + small_width(&unread_label(unread)) + S8
@@ -517,8 +514,12 @@ pub(super) fn empty_line() -> String {
 }
 
 // "3 new · 12 earlier", with the digits one width like the picker's count
-// (ux-spec PA3); the footer is the only place the inbox says how many.
-fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
+// (ux-spec PA3). Only with both sections: with one, its heading and the
+// sidebar's button say it already.
+fn tally(unread: usize, total: usize, t: &Tokens) -> Option<Div> {
+    if unread == 0 || unread == total {
+        return None;
+    }
     let count = |n: usize, word: &'static str| {
         div()
             .flex()
@@ -528,46 +529,17 @@ fn tally(unread: usize, total: usize, t: &Tokens) -> Div {
             .child(word)
             .into_any_element()
     };
-    let mut parts = Vec::new();
-    if unread > 0 {
-        parts.push(count(unread, "new"));
-    } else if total > 0 {
-        parts.push("Nothing new".into_any_element());
-    }
-    if total > unread {
-        parts.push(count(total - unread, "earlier"));
-    }
-    let mut row = div()
-        .flex()
-        .items_baseline()
-        .gap(px(S6))
-        .typ(Type::Small)
-        .text_color(t.text_muted);
-    for (i, part) in parts.into_iter().enumerate() {
-        if i > 0 {
-            row = row.child("·");
-        }
-        row = row.child(part);
-    }
-    row
-}
-
-// The same shapes as `glyph`, all in accent_fg, on the lit row.
-fn lit_glyph(what: What, t: &Tokens) -> AnyElement {
-    let ink = t.accent_fg;
-    match what {
-        What::Finished => icon("icons/check.svg", ICON_SM, ink).into_any_element(),
-        What::Waiting => marks::status_on(Shape::Waiting, ink, t),
-        What::Failed => marks::status_on(Shape::Exited, ink, t),
-        What::Exited(0) => marks::status_on(Shape::Ended, ink, t),
-        What::Exited(_) => marks::status_on(Shape::Exited, ink, t),
-        What::Slept(_) => marks::status_on(Shape::Sleeping, ink, t),
-        What::Braked { .. } => icon("icons/pause.svg", ICON_SM, ink).into_any_element(),
-        What::CutOff | What::Errored => {
-            icon("icons/circle-alert.svg", ICON_SM, ink).into_any_element()
-        }
-        What::Printed => icon(super::watch::EYE, ICON_SM, ink).into_any_element(),
-    }
+    Some(
+        div()
+            .flex()
+            .items_baseline()
+            .gap(px(S6))
+            .typ(Type::Small)
+            .text_color(t.text_muted)
+            .child(count(unread, "new"))
+            .child("·")
+            .child(count(total - unread, "earlier")),
+    )
 }
 
 // The same vocabulary as the sidebar: the waiting ring, the exit crosses,
@@ -591,13 +563,14 @@ fn glyph(what: What, t: &Tokens) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{COUNT_FROM, Inbox, Line, empty_line, inbox_button_width, lines};
+    use super::{COUNT_FROM, Inbox, Line, empty_line, inbox_button_width, lines, tally};
     use crate::attention::{Event, What};
     use std::time::{Instant, SystemTime};
 
     #[test]
     fn the_inbox_button_is_wider_only_while_it_shows_a_number() {
-        assert_eq!(inbox_button_width(0, COUNT_FROM), 32.);
+        // Nothing new: no button at all.
+        assert_eq!(inbox_button_width(0, COUNT_FROM), 0.);
         assert_eq!(inbox_button_width(5, COUNT_FROM - 1.), 32.);
         // 2 + 5 + 18 + 4 + the figures (7.9 each, 99+ past 99) + 8 + 2.
         assert!((inbox_button_width(5, COUNT_FROM) - 46.9).abs() < 0.01);
@@ -677,6 +650,17 @@ mod tests {
         h.tab_to("control:Mark all read");
         h.press("enter");
         assert_eq!(h.read(|this, _, _| this.attention.unread()), 0);
+    }
+
+    // "3 new · 2 earlier" only with both sections; with one, its heading
+    // says it, and an inbox with nothing to tally or mark has no footer.
+    #[test]
+    fn the_tally_shows_only_with_both_sections() {
+        let t = crate::ui::theme::dark();
+        assert!(tally(3, 5, &t).is_some());
+        assert!(tally(0, 0, &t).is_none());
+        assert!(tally(0, 4, &t).is_none());
+        assert!(tally(4, 4, &t).is_none());
     }
 
     #[test]

@@ -2,11 +2,10 @@
 // or move them together. The open tab is something else: it is the one the
 // pane shows, and a selection may hold it or not.
 
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::controls::{ghost_sm, tooltip, tooltip_delay};
-use super::sidebar::Row;
+use super::controls::{Tone, named_badge_button, tooltip, tooltip_delay};
+use super::sidebar::{Row, picked_label};
 use super::style::px;
 use super::style::{S2, TypeExt};
 use super::theme::Tokens;
@@ -166,28 +165,34 @@ impl Workspace {
         }
     }
 
-    // "3 selected" in the sidebar's header, or just the number when it is
-    // narrow; a click clears the selection, as esc does.
+    // "3 selected" in the sidebar's header, a small badge beside the count,
+    // or just the number when it is narrow; a click clears the selection,
+    // as esc does.
     pub(super) fn render_selected_count(
         &self,
         words: bool,
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Stateful<Div> {
-        let count = self.selection.len();
-        let label = format!("{count} selected, clear the selection");
-        ghost_sm("selected-count", Role::Button, label, t)
-            // Where the awake count sits, 8 px after the wordmark.
-            .ml(px(S2))
-            .tooltip(tooltip("Clear the selection", Some("esc")))
-            .tooltip_show_delay(tooltip_delay())
-            .on_click(cx.listener(|this, _, window, cx| {
-                if this.clear_selection(cx) {
-                    this.focus_active(window, cx);
-                }
-            }))
-            .child(div().tabular_nums().child(count.to_string()))
-            .when(words, |el| el.child("selected"))
+        let n = self.selection.len();
+        let label = format!("{n} selected, clear the selection");
+        // Even digits, so the badge keeps its width as the count changes.
+        named_badge_button(
+            "selected-count",
+            picked_label(n, words),
+            label,
+            Tone::Neutral,
+            t,
+        )
+        .tabular_nums()
+        .ml(px(S2))
+        .tooltip(tooltip("Clear the selection", Some("esc")))
+        .tooltip_show_delay(tooltip_delay())
+        .on_click(cx.listener(|this, _, window, cx| {
+            if this.clear_selection(cx) {
+                this.focus_active(window, cx);
+            }
+        }))
     }
 
     // The tabs with a row in the sidebar, top to bottom.

@@ -62,6 +62,17 @@ Every change you can see or feel in kennel, newest first. The format follows
   ago from a claude tab"), an account with no figures yet says why (codex not answering
   too), and with tabs on more than
   one account each tab in the list names its account.
+- The sidebar's header holds the count, + and hide sidebar: the inbox button shows only
+  while something is new, and New folder moved into the menu a right click on + opens (its
+  key works as before, and +'s tooltip says so).
+- The keys button left the sidebar's foot; All keys is still on its key (`alt+/`, `cmd+/`
+  on a Mac, `f1` on Windows), in the Help menu on a Mac, and every key is in Settings › Keys.
+- Selecting tabs no longer hides how many wait on you: "3 selected" is a small badge beside
+  "1 waiting", and a click on it clears the selection.
+- The inbox has a footer only when there is something in it to say, and "3 new · 2 earlier"
+  only when it lists both.
+- The highlighted row in the inbox is lifted like every other list's, so its mark keeps the
+  color that says what happened.
 
 ### Fixed
 
@@ -116,6 +127,10 @@ Every change you can see or feel in kennel, newest first. The format follows
 - A sleeping tab whose folder was deleted says "Folder missing" on its card, with how to bring
   it back, instead of a normal Wake button that only then failed.
 - The new tab dialog's "More agents" row shows no "0" when no other agent is installed.
+- A tab that is only starting no longer counts as working at the top of the sidebar.
+- The "N more" cue at the foot or top of a long sidebar counts the rows it covers too, sits
+  centered over a fade ("2 more ↓") instead of looking like a folded folder, turns amber
+  with a ring when a tab out of sight waits on you, and lights under the pointer either way.
 
 ## 0.1.0 - 2026-11-28
 
