@@ -2315,6 +2315,10 @@ impl Workspace {
             .line_clamp(3)
             .text_ellipsis()
             .child(title_text.to_string());
+        // How many turns it ran, once its transcript is read, after the
+        // folder: what, where and how long, on one line.
+        let turned = self.shelf.facts(s).map(turns);
+        let chars = meta_path_chars(width, agent, turned.as_deref(), gone);
         let meta = div()
             .mt(px(S4))
             .flex()
@@ -2328,9 +2332,12 @@ impl Workspace {
             .child(shortened_path(
                 "library-detail-folder",
                 &tilde(&s.cwd, home),
-                meta_path_chars(width, agent, gone),
+                chars,
                 t,
             ))
+            .when_some(turned, |el, turned| {
+                el.child("·").child(div().flex_none().child(turned))
+            })
             .when(gone, |el| el.child(badge(FOLDER_GONE, Tone::Neutral, t)));
         let label = self.enter_label(s);
         // A session whose folder is gone can't start there: no button
@@ -2564,22 +2571,28 @@ impl Workspace {
     ) -> Vec<AnyElement> {
         let home = &self.kennel.home;
         let mut blocks = Vec::new();
-        let mut when = vec![turns(facts)];
-        when.extend(worked(facts.active).map(|time| format!("{time} of work")));
+        // Its turns are on the line under the title; how long it was worked
+        // on and when it began are here, when there is either.
+        let mut when: Vec<String> = worked(facts.active)
+            .map(|time| format!("{time} of work"))
+            .into_iter()
+            .collect();
         if let Some(started) = facts.started.and_then(|at| u64::try_from(at).ok()) {
             when.push(format!(
                 "Started {}",
                 clock(UNIX_EPOCH + Duration::from_secs(started), now)
             ));
         }
-        blocks.push(
-            div()
-                .mt(px(S12))
-                .typ(Type::Small)
-                .text_color(t.text_secondary)
-                .child(when.join(" · "))
-                .into_any_element(),
-        );
+        if !when.is_empty() {
+            blocks.push(
+                div()
+                    .mt(px(S12))
+                    .typ(Type::Small)
+                    .text_color(t.text_secondary)
+                    .child(when.join(" · "))
+                    .into_any_element(),
+            );
+        }
         // Shown here only when the title is something else, such as a name
         // the tab was given.
         let label = self.kennel.label(s);
@@ -2646,9 +2659,10 @@ impl Workspace {
                     .into_any_element(),
             );
         }
-        blocks.push(section("Files changed", Some(facts.files_total), t).into_any_element());
-        if facts.files.is_empty() {
-            blocks.push(note("None", t).into_any_element());
+        // A session that changed no files or ran no commands has no
+        // heading for them: an empty section says nothing.
+        if facts.files_total > 0 {
+            blocks.push(section("Files changed", Some(facts.files_total), t).into_any_element());
         }
         for (n, file) in facts.files.iter().take(FILES_SHOWN).enumerate() {
             let short = short_file(&file.what, &s.cwd, home);
@@ -2681,9 +2695,8 @@ impl Workspace {
         {
             blocks.push(note(&format!("{more} more"), t).into_any_element());
         }
-        blocks.push(section("Commands", Some(facts.commands_total), t).into_any_element());
-        if facts.commands.is_empty() {
-            blocks.push(note("None", t).into_any_element());
+        if facts.commands_total > 0 {
+            blocks.push(section("Commands", Some(facts.commands_total), t).into_any_element());
         }
         for command in facts.commands.iter().take(COMMANDS_SHOWN) {
             blocks.push(counted(&command.what, command.times, t).into_any_element());
@@ -2822,20 +2835,29 @@ impl Workspace {
 }
 
 // How many characters of the folder fit in the detail pane's line under
-// the title, after the agent's mark and name and a "Folder gone" badge.
-fn meta_path_chars(width: Pixels, agent: &str, gone: bool) -> usize {
+// the title, after the agent's mark and name, and before its turns and a
+// "Folder gone" badge. The turns' room is kept before they are read, as
+// wide as a session of up to 99 turns needs, so the folder doesn't lose
+// its start when they arrive.
+fn meta_path_chars(width: Pixels, agent: &str, turned: Option<&str>, gone: bool) -> usize {
+    let word = |text: &str| text_width(text, 6.5) + S6;
     let badge = match gone {
         true => small_width(FOLDER_GONE) + 2. * S6 + S6,
         false => 0.,
     };
+    let turns = word("·") + word(turned.unwrap_or_default()).max(word(TURNS_ROOM));
     let room = width
         - px(2. * S24)
         - px(ICON_SM + S6)
-        - px(text_width(agent, 6.5) + S6)
-        - px(text_width("·", 6.5) + S6)
+        - px(word(agent))
+        - px(word("·"))
+        - px(turns)
         - px(badge);
     (room / px(MONO_AVG)).floor().max(0.) as usize
 }
+
+// What the line under the title keeps room for while its turns are read.
+const TURNS_ROOM: &str = "99 turns";
 
 // A path in `chars` characters, losing its start first as everywhere else
 // so the last folder stays in view, and whole in a tooltip when cut.
@@ -3348,12 +3370,19 @@ mod tests {
 
     #[test]
     fn the_detail_folder_is_budgeted_from_the_room_it_has() {
-        let wide = meta_path_chars(px(420.), "claude", false);
-        let narrow = meta_path_chars(px(300.), "claude", false);
+        let wide = meta_path_chars(px(420.), "claude", None, false);
+        let narrow = meta_path_chars(px(300.), "claude", None, false);
         assert!(wide > narrow && narrow > 0);
         // The "Folder gone" badge takes its share of the line.
-        assert!(meta_path_chars(px(420.), "claude", true) < wide);
-        assert_eq!(meta_path_chars(px(40.), "claude", true), 0);
+        assert!(meta_path_chars(px(420.), "claude", None, true) < wide);
+        assert_eq!(meta_path_chars(px(40.), "claude", None, true), 0);
+        // The turns' room is kept before they are read, so the folder
+        // keeps its length when a short count lands; a long one takes more.
+        assert_eq!(
+            meta_path_chars(px(420.), "claude", Some("12 turns"), false),
+            wide
+        );
+        assert!(meta_path_chars(px(420.), "claude", Some("1200+ turns"), false) < wide);
     }
 
     #[test]
