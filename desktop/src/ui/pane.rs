@@ -457,7 +457,7 @@ impl Workspace {
                     }
                     + if hidden { BUTTON + S8 } else { 0. }
                     // "Starting" in the wake button's place.
-                    + if focused && Shape::of(tab) == Shape::Starting {
+                    + if slot(self.header_shape(tab), tab.awake(), focused) == Slot::Starting {
                         starting_width(window) - BUTTON
                     } else {
                         0.
@@ -489,6 +489,7 @@ impl Workspace {
                     account,
                     focused,
                     front: self.front && focused,
+                    held: self.held_screen(tab.id).is_some(),
                 };
                 let map = split.then(|| {
                     let at = self.kennel.place_of(index).unwrap_or(0);
@@ -580,6 +581,12 @@ impl Workspace {
         cx.notify();
     }
 
+    // How the tab reads in its pane header: starting for as long as its
+    // last screen stands in, even once its program has printed under it.
+    fn header_shape(&self, tab: &Tab) -> Shape {
+        shape_of(tab, self.held_screen(tab.id).is_some())
+    }
+
     // The focused pane's width: the pane area's, or its share of a split.
     pub(super) fn pane_width(&self, mode: SidebarMode, window: &Window) -> Pixels {
         match self.panes.frame {
@@ -620,36 +627,39 @@ impl Workspace {
                     cx.listener(move |this, _, window, cx| this.close_pane_of(id, window, cx)),
                 )
         });
-        let starting = focused && Shape::of(tab) == Shape::Starting;
-        let toggle = if starting {
-            // Where the wake button was, and the one place that says it:
-            // the pane under it stays blank until the program prints.
-            div()
-                .id("pane-starting")
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(S6))
-                .h(px(BUTTON))
-                .px(px(S6))
-                .typ(Type::Small)
-                .text_color(t.text_muted)
-                .child(marks::spinner(t.text_muted))
-                .child(STARTING)
-                .tooltip(tooltip(format!("Starting {}", tab.spec.label()), None))
-        } else if tab.awake() {
-            icon_button_bar("pane-sleep", "icons/moon.svg", "Sleep", t)
+        let slot = slot(self.header_shape(tab), tab.awake(), focused);
+        let toggle = match slot {
+            Slot::Starting => {
+                // Where the wake button was, and the one place that says it:
+                // the pane under it stays blank, or shows the tab's last
+                // screen dimmed, until the program draws.
+                div()
+                    .id("pane-starting")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(S6))
+                    .h(px(BUTTON))
+                    .px(px(S6))
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child(marks::spinner(t.text_muted))
+                    .child(STARTING)
+                    .tooltip(tooltip(format!("Starting {}", tab.spec.label()), None))
+            }
+            Slot::Sleep => icon_button_bar("pane-sleep", "icons/moon.svg", "Sleep", t)
                 .tooltip(action_tooltip("Sleep", "sleep-tab"))
-                .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx)))
-        } else {
-            // Over a card for a missing program enter sets up agents.
-            let key = match &tab.status {
-                Status::Failed(message) if missing_program(message).is_some() => "retry-tab",
-                _ => "wake-tab",
-            };
-            icon_button_bar("pane-wake", IconName::Play.path(), "Wake", t)
-                .tooltip(action_tooltip("Wake", key))
-                .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx))),
+            Slot::Wake => {
+                // Over a card for a missing program enter sets up agents.
+                let key = match &tab.status {
+                    Status::Failed(message) if missing_program(message).is_some() => "retry-tab",
+                    _ => "wake-tab",
+                };
+                icon_button_bar("pane-wake", IconName::Play.path(), "Wake", t)
+                    .tooltip(action_tooltip("Wake", key))
+                    .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)))
+            }
         };
         let more = icon_button_bar("pane-more", IconName::Ellipsis.path(), "More", t)
             .tooltip(tooltip("More", None))
@@ -674,9 +684,9 @@ impl Workspace {
                 this.open_overlay(Overlay::Menu(menu), window, cx);
             }));
         // "Starting" is news, not a button: it shows in every pane.
-        let toggle = match starting {
-            true => toggle,
-            false => waits(toggle, focused),
+        let toggle = match slot {
+            Slot::Starting => toggle,
+            _ => waits(toggle, focused),
         };
         let drawn = self.more_button.clone();
         let closes = self.panes.closes.clone();
@@ -812,11 +822,13 @@ enum Says {
     Word(&'static str, Hsla),
 }
 
-fn says(tab: &Tab, focused: bool, t: &Tokens) -> Says {
-    if tab.view().is_none() {
+// `live` is whether the tab has a terminal; without one a card or the wait
+// for undo's copy fills the pane.
+fn says(shape: Shape, status: &Status, live: bool, focused: bool, t: &Tokens) -> Says {
+    if !live {
         return Says::Nothing;
     }
-    match (Shape::of(tab), &tab.status) {
+    match (shape, status) {
         (_, Status::Failed(_)) => Says::Word("Couldn't start", t.danger_text),
         // Running is what a tab is most of the time; the header says
         // nothing about it, so a word there always means something.
@@ -828,6 +840,31 @@ fn says(tab: &Tab, focused: bool, t: &Tokens) -> Says {
         (Shape::Waiting, _) => Says::Word("Waiting on you", t.warn_text),
         (Shape::Exited, _) => Says::Word("Exited", t.danger_text),
         (shape, _) => Says::Word(shape.label(), t.text_secondary),
+    }
+}
+
+fn shape_of(tab: &Tab, held: bool) -> Shape {
+    match held {
+        true => Shape::Starting,
+        false => Shape::of(tab),
+    }
+}
+
+// What fills the header's first button slot.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Slot {
+    // "Starting", in the focused pane only: elsewhere the buttons wait for
+    // the pointer, so the status beside the name says it (says).
+    Starting,
+    Sleep,
+    Wake,
+}
+
+fn slot(shape: Shape, awake: bool, focused: bool) -> Slot {
+    match (shape, awake) {
+        (Shape::Starting, _) if focused => Slot::Starting,
+        (_, true) => Slot::Sleep,
+        (_, false) => Slot::Wake,
     }
 }
 
@@ -856,6 +893,8 @@ struct Place<'a> {
     front: bool,
     // The pane has the keys, and its header shows its buttons.
     focused: bool,
+    // Its last screen still stands in for the live terminal while it wakes.
+    held: bool,
 }
 
 // Name, path, status and memory on one line, in `room`. The path gives way
@@ -882,11 +921,13 @@ fn tab_heading(
         mark,
         front,
         focused,
+        held,
     } = place;
     let id = tab.id;
     let name = tab.name();
     let path = tilde(&tab.spec.cwd, home);
-    let says = says(tab, focused, t);
+    let shape = shape_of(tab, held);
+    let says = says(shape, &tab.status, tab.view().is_some(), focused, t);
     // Widths worked out before layout: the name and the path as the font
     // draws them, the rest from average advances. The mark before the name
     // counts as part of it.
@@ -933,7 +974,7 @@ fn tab_heading(
                 .gap(px(S6))
                 .typ(Type::Small)
                 .text_color(color)
-                .child(marks::status(Shape::of(tab), t))
+                .child(marks::status(shape, t))
                 .child(word),
         ),
     };
@@ -1235,8 +1276,57 @@ fn account_width(name: &str) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{UI_AVG, account_width, fit_path, keeps_crumb};
+    use super::{Says, Shape, Slot, UI_AVG, account_width, fit_path, keeps_crumb, says, slot};
+    use crate::app::Status;
+    use crate::ui::theme;
     use gpui::px;
+
+    // Starting shows once: in the focused pane's button slot, and beside
+    // the name in a pane without the keys, whose buttons wait unseen.
+    #[test]
+    fn a_starting_tab_says_so_once() {
+        let t = theme::dark();
+        let word =
+            |shape, status: &Status, live, focused| match says(shape, status, live, focused, &t) {
+                Says::Nothing => None,
+                Says::Word(word, _) => Some(word),
+            };
+        // says reads the status only for a failed start; the shape says
+        // the rest, so any other status stands in for a running one.
+        let running = Status::Sleeping;
+        // Starting, or its last screen still standing in.
+        assert_eq!(slot(Shape::Starting, true, true), Slot::Starting);
+        assert_eq!(word(Shape::Starting, &running, true, true), None);
+        assert_eq!(slot(Shape::Starting, true, false), Slot::Sleep);
+        assert_eq!(
+            word(Shape::Starting, &running, true, false),
+            Some("Starting")
+        );
+        // Waiting for undo's copy: no terminal yet. The focused pane's slot
+        // says it; another pane's card does, so its header says nothing.
+        for focused in [true, false] {
+            assert_eq!(word(Shape::Starting, &running, false, focused), None);
+        }
+        // Asleep: the card says so, with no dot after the path, and the
+        // slot wakes the tab.
+        for focused in [true, false] {
+            assert_eq!(
+                word(Shape::Sleeping, &Status::Sleeping, false, focused),
+                None
+            );
+            assert_eq!(slot(Shape::Sleeping, false, focused), Slot::Wake);
+        }
+        // Running says nothing; the other states say their name, and the
+        // slot sleeps the tab.
+        for focused in [true, false] {
+            assert_eq!(word(Shape::Running, &running, true, focused), None);
+            assert_eq!(
+                word(Shape::Waiting, &running, true, focused),
+                Some("Waiting on you")
+            );
+            assert_eq!(slot(Shape::Running, true, focused), Slot::Sleep);
+        }
+    }
 
     #[test]
     fn a_path_fits_by_its_parts_and_never_shows_a_lone_ellipsis() {
