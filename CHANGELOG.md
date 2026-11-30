@@ -101,6 +101,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The usage popover's foot is one line, Refresh and Last 7 days: kennel's memory left it
   (Settings › About shows it, with each tab's), and so did Sleep idle, which keeps its key and
   its menu entry.
+- Settings rows no longer carry an icon in a tile, and section headings no tile of their
+  own: the page reads by its words. Agents and accounts keep their marks.
 
 ### Fixed
 

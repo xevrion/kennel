@@ -247,8 +247,6 @@ enum Stepper {
 struct Entry {
     setting: Setting,
     section: Section,
-    // Its mark at the head of its row.
-    icon: &'static str,
     label: &'static str,
     // One short line under the label; the rest, when there is more to say,
     // in `more`, which an info mark beside the label shows on hover.
@@ -261,7 +259,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Mode,
         section: Section::Appearance,
-        icon: "icons/sun-moon.svg",
         label: "Mode",
         description: "System follows your desktop's light or dark setting",
         more: "",
@@ -270,7 +267,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Accent,
         section: Section::Appearance,
-        icon: "icons/paint-bucket.svg",
         label: "Accent",
         description: "The active tab, focus and buttons",
         more: "The theme's own, or one of its colors",
@@ -279,7 +275,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::InterfaceSize,
         section: Section::Appearance,
-        icon: "icons/scaling.svg",
         label: "Interface size",
         description: "[{interface-bigger} bigger, ][{interface-smaller} smaller, ][{interface-reset} resets]",
         more: "",
@@ -290,7 +285,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::FontFamily,
         section: Section::Terminal,
-        icon: "icons/type.svg",
         label: "Font",
         description: "",
         more: "",
@@ -299,7 +293,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::FontSize,
         section: Section::Terminal,
-        icon: "icons/a-large-small.svg",
         label: "Font size",
         description: "[{zoom-in} bigger, ][{zoom-out} smaller, ][{zoom-reset} resets]",
         more: "",
@@ -308,7 +301,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::LineHeight,
         section: Section::Terminal,
-        icon: "icons/rows-3.svg",
         label: "Line height",
         description: "Room between rows, by the font's own height",
         more: "Above 1.0, box lines show gaps between rows",
@@ -317,7 +309,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Cursor,
         section: Section::Terminal,
-        icon: "icons/text-cursor.svg",
         label: "Cursor",
         description: "Where the program in the tab doesn't choose its own",
         more: "",
@@ -326,7 +317,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::CursorBlink,
         section: Section::Terminal,
-        icon: "icons/text-cursor-input.svg",
         label: "Blink the cursor",
         description: "It stops 10 seconds after your last key",
         more: "It never blinks with reduce motion on",
@@ -335,7 +325,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Scrollback,
         section: Section::Terminal,
-        icon: "icons/scroll-text.svg",
         label: "Scrollback",
         description: "Lines each tab keeps to scroll back through",
         more: "More takes more memory: 10,000 lines of a 200 column tab are about 48 MB once full",
@@ -344,7 +333,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::DarkThemes,
         section: Section::Appearance,
-        icon: "icons/moon.svg",
         label: "Dark theme",
         description: "",
         more: "",
@@ -353,7 +341,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::LightThemes,
         section: Section::Appearance,
-        icon: "icons/sun.svg",
         label: "Light theme",
         description: "",
         more: "",
@@ -362,7 +349,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::NewTabsRun,
         section: Section::Tabs,
-        icon: "icons/square-terminal.svg",
         label: "New tabs run",
         description: "What the new tab dialog starts on",
         more: "",
@@ -371,7 +357,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Sidebar,
         section: Section::Tabs,
-        icon: "icons/panel-left.svg",
         label: "Show the sidebar",
         description: "The button at its top[, or {toggle-sidebar}]",
         more: "",
@@ -380,7 +365,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::HideAsleep,
         section: Section::Tabs,
-        icon: "icons/eye-off.svg",
         label: "Hide sleeping tabs",
         description: "[{hide-sleeping}. ]The tab you're on always shows",
         more: "",
@@ -389,7 +373,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::ConfirmClose,
         section: Section::Tabs,
-        icon: "icons/message-circle-question-mark.svg",
         label: "Ask before closing a running tab",
         description: "",
         more: "",
@@ -398,7 +381,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::SleepIdle,
         section: Section::Tabs,
-        icon: "icons/moon.svg",
         label: "Put idle tabs to sleep after",
         description: "Skips the tab you're on and any that are busy",
         more: "",
@@ -407,7 +389,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::SleepTight,
         section: Section::Tabs,
-        icon: "icons/memory-stick.svg",
         label: "Put idle tabs to sleep when memory is low",
         description: "Longest idle first, one at a time, until memory frees up",
         more: "Never the tab you're on, one at work or waiting, a shell, or one with text you haven't sent",
@@ -416,7 +397,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Runaway,
         section: Section::Tabs,
-        icon: "icons/gauge.svg",
         label: "Warn when a tab uses more memory than",
         description: "Its row is marked and you're told once",
         more: "Or when it averages 80% of a core for 5 minutes while idle, never under 40%. Nothing is stopped for you",
@@ -425,7 +405,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::GettingStarted,
         section: Section::Tabs,
-        icon: assets::LIST_CHECKS,
         label: "Getting started",
         description: "The first keys, at the foot of the sidebar",
         more: "",
@@ -434,7 +413,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Tips,
         section: Section::Tabs,
-        icon: "icons/lightbulb.svg",
         label: "Show tips",
         description: "A one-time note when something new happens",
         more: "Like a tab waiting on you",
@@ -443,7 +421,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::PickUp,
         section: Section::Tabs,
-        icon: "icons/sunrise.svg",
         label: "Offer yesterday's sessions when kennel starts",
         description: "Once a day, the sessions no tab has, back with one key",
         more: "",
@@ -452,7 +429,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Elsewhere,
         section: Section::Tabs,
-        icon: "icons/app-window.svg",
         label: "Show sessions running elsewhere",
         description: "Claude and Codex sessions open in another terminal",
         more: "At the foot of the sidebar",
@@ -461,7 +437,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::RowChanges,
         section: Section::Tabs,
-        icon: "icons/diff.svg",
         label: "Show uncommitted changes on rows",
         description: "What a tab's folder has left uncommitted, from Git",
         more: "For Claude and Codex tabs",
@@ -470,7 +445,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::TwoLineRows,
         section: Section::Tabs,
-        icon: "icons/rows-2.svg",
         label: "Show a second line on tab rows",
         description: "Folder, branch, memory and note under each name",
         more: "Off, rows take one line each",
@@ -479,7 +453,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::KeepScreens,
         section: Section::Tabs,
-        icon: "icons/image.svg",
         label: "Show where sleeping tabs stopped",
         description: "Keeps each one's last screen on disk until it wakes or closes",
         more: "",
@@ -488,7 +461,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Editor,
         section: Section::Tabs,
-        icon: assets::CODE,
         label: "Editor",
         description: "Opens a click on src/foo.rs:42 and the tab's folder",
         more: "{file} {line} {col} are filled in",
@@ -499,7 +471,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::PlainClick,
         section: Section::Tabs,
-        icon: "icons/mouse-pointer-click.svg",
         label: "Open links with a plain click",
         description: "Links, files at a line and images open on a click",
         more: "",
@@ -508,7 +479,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::ProgramCopy,
         section: Section::Tabs,
-        icon: "icons/clipboard-copy.svg",
         label: "Let programs copy to the clipboard",
         description: "What vim, tmux or codex copy lands on the clipboard",
         more: "Also over ssh. They can't read it",
@@ -517,7 +487,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Sets,
         section: Section::Tabs,
-        icon: "icons/layers.svg",
         label: "Project sets",
         description: "A folder's tabs, saved from its menu",
         more: "Opened again from the new tab dialog",
@@ -527,7 +496,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::OptionAsMeta,
         section: Section::Tabs,
-        icon: "icons/option.svg",
         label: "Use option as meta",
         description: "option+b sends esc b, like alt elsewhere",
         more: "Off, option types characters like é. One side leaves the other for typing",
@@ -536,7 +504,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::KeepRunning,
         section: Section::Background,
-        icon: assets::POWER,
         label: "Keep agents running when the window is closed",
         // Workspace::how_to_quit says it, as it knows whether there is a
         // tray, and the search reads it there.
@@ -547,7 +514,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Tray,
         section: Section::Background,
-        icon: "icons/panel-top.svg",
         label: "Show kennel in the tray",
         description: "What waits on you, new tab, quit",
         more: "Where the panel has one. From the next start",
@@ -556,7 +522,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Notify,
         section: Section::Background,
-        icon: "icons/bell.svg",
         label: "Notify when a background tab finishes",
         description: "Or when it waits on you. Click to jump to it",
         more: "",
@@ -565,7 +530,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Sound,
         section: Section::Background,
-        icon: "icons/volume-2.svg",
         label: "Play a sound when a tab finishes or needs you",
         description: platform::alert::SOUND_IS,
         more: "",
@@ -574,7 +538,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Badge,
         section: Section::Background,
-        icon: "icons/circle-dot.svg",
         label: platform::alert::COUNT_IS,
         description: platform::alert::COUNT_SHOWS,
         more: "",
@@ -583,7 +546,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Mini,
         section: Section::Background,
-        icon: "icons/picture-in-picture-2.svg",
         label: "Show the mini window",
         description: "A small window of the tabs waiting, working and finished[. {mini-window} shows or hides it]",
         more: "It stays open while you use other apps",
@@ -592,7 +554,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::RemindAfter,
         section: Section::Background,
-        icon: "icons/alarm-clock.svg",
         label: "Remind me of a tab still waiting after",
         description: "One more notification, saying what the agent asks",
         more: "A snoozed tab waits for its snooze to end[. {snooze-tab} snoozes]",
@@ -601,7 +562,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::KeepAwake,
         section: Section::Background,
-        icon: "icons/coffee.svg",
         label: "Keep the computer awake while agents work",
         description: "It won't go to sleep on its own while a tab works",
         more: "The screen still locks, and closing the lid still sleeps",
@@ -610,7 +570,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::ClaudeUsage,
         section: Section::Background,
-        icon: "icons/chart-pie.svg",
         label: "Show Claude usage",
         description: "[{show-usage}. ]Read from Claude's status line",
         more: "Claude tabs started from now on tell kennel through it",
@@ -619,7 +578,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::AutoContinue,
         section: Section::Background,
-        icon: "icons/play.svg",
         label: "Continue tabs when the limit resets",
         description: "kennel types continue once the usage limit resets",
         more: "Off, the tab's header offers it",
@@ -628,7 +586,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::AwayBrake,
         section: Section::Background,
-        icon: "icons/octagon-pause.svg",
         label: "While you're away, stop any tab past",
         description: "Its share of the 5-hour window, as kennel estimates it",
         more: "kennel presses esc, then puts it to sleep if it goes on. Its session is kept",
@@ -637,7 +594,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::AwayAfter,
         section: Section::Background,
-        icon: "icons/timer.svg",
         label: "You're away after",
         description: "No key or click for this long",
         more: "In kennel, or on a Mac in any app, or a locked screen where kennel can tell",
@@ -646,7 +602,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Reserve,
         section: Section::Background,
-        icon: "icons/shield-check.svg",
         label: "Keep the end of the 5-hour window for you",
         description: "Background tabs stop once the account has used the rest",
         more: "Never the one you're in. esc first, then sleep if it goes on. Its session is kept",
@@ -655,7 +610,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::LoopStop,
         section: Section::Background,
-        icon: "icons/repeat.svg",
         label: "Stop a tab stuck in a loop",
         description: "When its agent's same call fails 8 turns in a row",
         more: "With nothing else between. kennel presses esc, then puts it to sleep if it goes on. Never the tab you're in. Its session is kept",
@@ -664,7 +618,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Undo,
         section: Section::Undo,
-        icon: assets::HISTORY,
         label: "Keep copies so agents' changes can be undone",
         description: "Before an agent works, kennel copies its tab's folder[. {timeline} opens the tab's timeline]",
         more: "",
@@ -673,7 +626,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::UndoCap,
         section: Section::Undo,
-        icon: "icons/hard-drive.svg",
         label: "Room for each folder's copies",
         description: "Older copies thin out first, then the oldest go, to stay under it",
         more: "",
@@ -682,7 +634,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::UndoExclude,
         section: Section::Undo,
-        icon: "icons/funnel-x.svg",
         label: "Leave out",
         description: "Patterns like a .gitignore's, with commas between",
         more: "What the folder's own .gitignore leaves out, .git and files over 50 MB are never copied. Slide decks saved as .key on a Mac match *.key, so take it off to keep them",
@@ -691,7 +642,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::UndoCovers,
         section: Section::Undo,
-        icon: "icons/folder-check.svg",
         label: "What it covers",
         description: "The files under each agent tab's folder, on this computer",
         more: "Kept in kennel's own folder. Not databases or anything outside the tab's folder, and never your whole home folder",
@@ -700,7 +650,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Agents,
         section: Section::Agents,
-        icon: "icons/bot.svg",
         label: "Agents",
         description: "Any coding CLI in a tab",
         more: "",
@@ -709,7 +658,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Accounts,
         section: Section::Accounts,
-        icon: assets::USER,
         label: "Accounts",
         description: "A folder of its own for each Claude or Codex account",
         more: "You sign in inside a tab on it",
@@ -718,7 +666,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Prompts,
         section: Section::Agents,
-        icon: "icons/message-square-text.svg",
         label: "Saved prompts",
         description: "Typed into a tab from its menu[ or with {saved-prompts}]",
         more: "As a paste would go. Only those set to press enter after them are sent",
@@ -729,7 +676,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Keys,
         section: Section::Keys,
-        icon: assets::KEYBOARD,
         label: "Keys",
         description: "Click an action, or tab to it and press enter, then press its new key. \
                       Saved in keys.json",
@@ -740,7 +686,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Version,
         section: Section::About,
-        icon: "icons/tag.svg",
         label: "Version",
         description: "",
         more: "",
@@ -750,7 +695,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Folder,
         section: Section::About,
-        icon: "icons/folder-open.svg",
         label: "Settings folder",
         description: "",
         more: "",
@@ -761,7 +705,6 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::Footprint,
         section: Section::About,
-        icon: "icons/activity.svg",
         label: "Footprint",
         description: "What kennel and your running tabs use now",
         more: "",
@@ -2156,7 +2099,6 @@ impl Workspace {
                     }
                     Setting::Accounts => {
                         let words = Words {
-                            icon: entry.icon,
                             label: entry.label,
                             description: entry.description().into(),
                             more: entry.more().into(),
@@ -2205,7 +2147,6 @@ impl Workspace {
                         // Read as one: the label names the control beside it.
                         let starts_card = blocks.starts_card();
                         let words = Words {
-                            icon: entry.icon,
                             label: entry.label,
                             description: description.into(),
                             more: more.into(),
@@ -2277,32 +2218,20 @@ impl Workspace {
 
     fn section_heading(&self, section: Section, first: bool, t: &Tokens) -> AnyElement {
         // Each section heads its part of the page as a title in the
-        // primary tone, with a wide gap above it (inside the heading, so one
-        // scrolled to the top still has room) marking where the last ended.
-        // Its mark from the nav leads it, in the accent's soft tile, so the
-        // place each part starts shows from across the page.
+        // primary tone, in line with the words on its card, with a wide gap
+        // above it (inside the heading, so one scrolled to the top still has
+        // room) marking where the last ended.
         let heading = div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(S10))
-            .px(px(S4))
+            .px(px(INSET_X))
             .when(first, |el| el.pt(px(S16)))
             .when(!first, |el| el.mt(px(S16)).pt(px(S32)))
             .pb(px(S12))
             .typ(Type::Title)
             .text_color(t.text_primary)
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .size(px(H_CTRL_MD))
-                    .rounded(px(R_MD))
-                    .bg(t.accent_soft)
-                    .child(icon(section.icon(), ICON_LG, t.accent_text)),
-            )
             .child(section.label());
         if section != Section::Agents {
             return heading.into_any_element();
@@ -3737,21 +3666,18 @@ fn mode_control(
     .into_any_element()
 }
 
-// What a setting's row says: its mark, its label, one short line under it
+// What a setting's row says: its label, one short line under it
 // and, when there is more to say, the rest for an info mark's tooltip.
 struct Words {
-    icon: &'static str,
     label: &'static str,
     description: SharedString,
     more: SharedString,
 }
 
-// A setting's mark in its tile, the label and its line beside it, the
-// control on the right, a hairline above every row but a card's first.
-// The marks give a long page something to scan by before the words.
+// A setting's label and its line, the control on the right, a hairline
+// above every row but a card's first.
 fn setting_row(words: Words, control: AnyElement, first: bool, t: &Tokens) -> Div {
     let Words {
-        icon: path,
         label,
         description,
         more,
@@ -3797,15 +3723,8 @@ fn setting_row(words: Words, control: AnyElement, first: bool, t: &Tokens) -> Di
         .min_h(px(H_SETTING_ROW))
         .py(px(S12))
         .when(!first, |el| el.border_t_1().border_color(t.divider))
-        .child(setting_mark(path, t))
         .child(div().flex_1().min_w_0().pr(px(S12)).child(words))
         .child(control)
-}
-
-// A setting's mark: its icon in a small tile of the quiet fill, so a page
-// of rows lines up on one edge and each reads at a glance.
-fn setting_mark(path: &'static str, t: &Tokens) -> Div {
-    mark_tile(icon(path, ICON, t.text_secondary), t)
 }
 
 // Any mark in a setting's tile: an agent's, an account's.
@@ -3821,9 +3740,9 @@ pub(super) fn mark_tile(mark: impl IntoElement, t: &Tokens) -> Div {
         .child(mark)
 }
 
-// How far a card's rows of things (its sets, its saved prompts) start in,
-// under the label of the setting they belong to rather than its mark.
-pub(super) const UNDER_LABEL: f32 = H_CTRL_SM + S12;
+// How far a card's rows of things (its sets, its saved prompts) start in
+// from the label of the setting they belong to, so they read as its own.
+pub(super) const UNDER_LABEL: f32 = S16;
 
 // Who made a theme, as the gallery's heading names them: the people or
 // group first in its credit, without the links and notes on where its
