@@ -11,7 +11,7 @@ use super::cards::{CARD as CARD_W, WELCOME_HEIGHT, card_height, missing_program}
 use super::chrome::{across, moves_window};
 use super::controls::{
     Kind, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, caption_button, icon, icon_button_bar,
-    key_button, popover_surface, ringed, start, tooltip, tooltip_delay,
+    key_button, popover_surface, ringed, tooltip, tooltip_delay,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
@@ -20,9 +20,9 @@ use super::panes::{DragPane, Frame, MAP_ROOM};
 use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON, ICON_LG, ICON_SM, INSET_X, ISLAND_GAP,
-    MEMORY_HIGH, MEMORY_WORTH_SHOWING, R_PANE, R_XS, S2, S4, S6, S8, S10, S12, S20, S24, Type,
-    TypeExt, small_width, stroke, text_width,
+    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON, ICON_LG, ICON_SM, ICON_XS, INSET_X,
+    ISLAND_GAP, MEMORY_HIGH, MEMORY_WORTH_SHOWING, R_PANE, R_XS, S2, S4, S6, S8, S10, S12, S20,
+    S24, Type, TypeExt, small_width, stroke, text_width,
 };
 use super::tab_row::{Renaming, account_tip};
 use super::tabs::{HeldKey, held_key, offers_start_now};
@@ -30,7 +30,6 @@ use super::theme::{self, Tokens, UI_AVG};
 use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{CARD, WakeTab};
 use crate::app::{Run, Status, Tab};
-use crate::assets;
 use crate::keys;
 use crate::procs;
 use crate::terminal::TerminalView;
@@ -71,8 +70,21 @@ const CHECK: f32 = ICON_SM;
 // The path's hover fill reaches this far past its text on either side,
 // pulled back by as much so the text stays where it was.
 const PATH_PAD: f32 = S4;
+// The header's hover group: in a pane without the keys its buttons show
+// only while the pointer is over it (waits).
+const HEADER_GROUP: &str = "pane-header";
+
+// What the button slot says while the tab starts, and the room it takes:
+// the spinner, the word and the padding either side.
+const STARTING: &str = "Starting";
+fn starting_width(window: &Window) -> f32 {
+    S6 + ICON_XS + S6 + drawn(window, STARTING, Type::Small) + S6
+}
 // The most of an account's name the header's badge shows.
 const ACCOUNT_CHARS: usize = 20;
+// The "·" between the name, the note and the path: about 4 px of glyph
+// and the gap after it.
+const DOT_W: f32 = S4 + S8;
 
 impl Workspace {
     // The more button's menu, under the button where it was drawn, else
@@ -381,6 +393,7 @@ impl Workspace {
         let id = tab.map_or(0, |t| t.id);
         div()
             .id(("pane-header", id))
+            .group(HEADER_GROUP)
             .flex()
             .flex_none()
             .items_center()
@@ -424,14 +437,11 @@ impl Workspace {
                 let split = self.kennel.places() > 1;
                 // Everything but the heading: the buttons and, without
                 // server decorations, the window's own.
-                // Three of them (tab_buttons), S2 apart.
-                let taken = 3. * BUTTON
-                    + 2. * BUTTONS_GAP
-                    + if split {
-                        BUTTON + BUTTONS_GAP + MAP_ROOM
-                    } else {
-                        0.
-                    }
+                // The buttons (tab_buttons), S2 apart, and a split's map.
+                let count = buttons(split).len() as f32;
+                let taken = count * BUTTON
+                    + (count - 1.) * BUTTONS_GAP
+                    + if split { MAP_ROOM } else { 0. }
                     + if end.is_empty() {
                         0.
                     } else {
@@ -442,7 +452,13 @@ impl Workspace {
                     } else {
                         window_buttons_width(start.len()) + S8
                     }
-                    + if hidden { BUTTON + S8 } else { 0. };
+                    + if hidden { BUTTON + S8 } else { 0. }
+                    // "Starting" in the wake button's place.
+                    + if slot(self.header_shape(tab), tab.awake(), focused) == Slot::Starting {
+                        starting_width(window) - BUTTON
+                    } else {
+                        0.
+                    };
                 let room = frame.w - px(INSET_X + S8 + S8 + taken) - lights.unwrap_or_default();
                 let memory = (self.memory(tab, cx))
                     .filter(|bytes| *bytes >= MEMORY_WORTH_SHOWING)
@@ -457,8 +473,10 @@ impl Workspace {
                     let tip = account_tip(tab, &label, &self.kennel.home);
                     (label.name, tip)
                 });
+                let measure = |text: &str, role: Type| drawn(window, text, role);
                 let place = Place {
                     room,
+                    measure: &measure,
                     mark: marks::tab(&tab.spec, &self.kennel.agents, t.text_secondary, t),
                     folder,
                     memory,
@@ -466,14 +484,16 @@ impl Workspace {
                     copied,
                     note,
                     account,
+                    focused,
                     front: self.front && focused,
+                    held: self.held_screen(tab.id).is_some(),
                 };
                 let map = split.then(|| {
                     let at = self.kennel.place_of(index).unwrap_or(0);
                     let tip = super::panes::map_label(&self.kennel, at, frame.hiding);
                     // The map is the pane's handle in every header: the
                     // rest of a top header moves the window.
-                    div()
+                    let map = div()
                         .id(("pane-map", id))
                         .flex_none()
                         .cursor_grab()
@@ -485,7 +505,8 @@ impl Workspace {
                             at,
                             self.kennel.focused_place(),
                             t,
-                        ))
+                        ));
+                    waits(map, focused)
                 });
                 // The marks and buttons keep a right click from the window
                 // menu, as the name and path do, and a left press from the
@@ -557,6 +578,12 @@ impl Workspace {
         cx.notify();
     }
 
+    // How the tab reads in its pane header: starting for as long as its
+    // last screen stands in, even once its program has printed under it.
+    fn header_shape(&self, tab: &Tab) -> Shape {
+        shape_of(tab, self.held_screen(tab.id).is_some())
+    }
+
     // The focused pane's width: the pane area's, or its share of a split.
     pub(super) fn pane_width(&self, mode: SidebarMode, window: &Window) -> Pixels {
         match self.panes.frame {
@@ -586,7 +613,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Div {
         let id = tab.id;
-        let close = split.then(|| {
+        let mut close = split.then(|| {
             icon_button_bar("pane-close", "icons/close.svg", "Close pane", t)
                 .tooltip(action_tooltip(
                     "Close pane, the tab keeps running",
@@ -597,19 +624,39 @@ impl Workspace {
                     cx.listener(move |this, _, window, cx| this.close_pane_of(id, window, cx)),
                 )
         });
-        let toggle = if tab.awake() {
-            icon_button_bar("pane-sleep", "icons/moon.svg", "Sleep", t)
+        let slot = slot(self.header_shape(tab), tab.awake(), focused);
+        let toggle = match slot {
+            Slot::Starting => {
+                // Where the wake button was, and the one place that says it:
+                // the pane under it stays blank, or shows the tab's last
+                // screen dimmed, until the program draws.
+                div()
+                    .id("pane-starting")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(S6))
+                    .h(px(BUTTON))
+                    .px(px(S6))
+                    .typ(Type::Small)
+                    .text_color(t.text_muted)
+                    .child(marks::spinner(t.text_muted))
+                    .child(STARTING)
+                    .tooltip(tooltip(format!("Starting {}", tab.spec.label()), None))
+            }
+            Slot::Sleep => icon_button_bar("pane-sleep", "icons/moon.svg", "Sleep", t)
                 .tooltip(action_tooltip("Sleep", "sleep-tab"))
-                .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx)))
-        } else {
-            // Over a card for a missing program enter sets up agents.
-            let key = match &tab.status {
-                Status::Failed(message) if missing_program(message).is_some() => "retry-tab",
-                _ => "wake-tab",
-            };
-            icon_button_bar("pane-wake", IconName::Play.path(), "Wake", t)
-                .tooltip(action_tooltip("Wake", key))
-                .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.sleep(id, window, cx))),
+            Slot::Wake => {
+                // Over a card for a missing program enter sets up agents.
+                let key = match &tab.status {
+                    Status::Failed(message) if missing_program(message).is_some() => "retry-tab",
+                    _ => "wake-tab",
+                };
+                icon_button_bar("pane-wake", IconName::Play.path(), "Wake", t)
+                    .tooltip(action_tooltip("Wake", key))
+                    .on_click(cx.listener(move |this, _, window, cx| this.wake(id, window, cx)))
+            }
         };
         let more = icon_button_bar("pane-more", IconName::Ellipsis.path(), "More", t)
             .tooltip(tooltip("More", None))
@@ -633,40 +680,48 @@ impl Workspace {
                 let menu = this.more_menu(id, focused, e.position());
                 this.open_overlay(Overlay::Menu(menu), window, cx);
             }));
-        let editor = icon_button_bar("pane-editor", assets::CODE, "Open in editor", t)
-            .tooltip(action_tooltip("Open in editor", "open-in-editor"))
-            .tooltip_show_delay(tooltip_delay())
-            .on_click(
-                cx.listener(move |this, _, window, cx| this.open_folder_in_editor(id, window, cx)),
-            );
+        // "Starting" is news, not a button: it shows in every pane.
+        let mut toggle = Some(match slot {
+            Slot::Starting => toggle,
+            _ => waits(toggle, focused),
+        });
+        let mut more = Some(waits(more, focused));
+        let order = buttons(split);
         let drawn = self.more_button.clone();
         let closes = self.panes.closes.clone();
-        // The more button, third, is the one its menu opens under.
+        // The more button is the one its menu opens under. Open in editor
+        // is in it, under Working folder, and on its key.
         div()
             .flex()
             .flex_none()
             .gap(px(BUTTONS_GAP))
-            .child(editor)
-            .child(toggle.tooltip_show_delay(tooltip_delay()))
-            .child(more)
-            .children(close)
+            .children(order.iter().filter_map(|button| match button {
+                Button::Toggle => toggle.take().map(|b| b.tooltip_show_delay(tooltip_delay())),
+                Button::More => more.take(),
+                Button::Close => close.take().map(|close| waits(close, focused)),
+            }))
             .on_children_prepainted(move |children, _, _| {
+                let at = |button| {
+                    let i = order.iter().position(|b| *b == button)?;
+                    children.get(i).copied()
+                };
                 if focused {
-                    drawn.set(children.get(2).copied());
+                    drawn.set(at(Button::More));
                 }
                 let mut closes = closes.borrow_mut();
-                match children.get(3).filter(|_| split) {
-                    Some(bounds) => closes.insert(id, *bounds),
+                match at(Button::Close) {
+                    Some(bounds) => closes.insert(id, bounds),
                     None => closes.remove(&id),
                 };
             })
     }
 
     // A tab whose agent waits for undo's copy of its folder (start in
-    // tabs.rs). It reads as starting, as the terminal would, over the tab's
-    // last screen when it has one; a wait longer than a moment says what
-    // for, with "Start now". Until that shows, enter does nothing here, and
-    // after, only a press that began while it showed starts the agent (see
+    // tabs.rs). It reads as starting, as the terminal would: the header
+    // says so, over the tab's last screen when it has one; a wait longer
+    // than a moment says what for, with "Start now". Until that shows,
+    // enter does nothing here, and after, only a press that began while it
+    // showed starts the agent (see
     // WakeKey and held_key in tabs.rs): the enter that woke the tab,
     // pressed again early or held, must not skip the copy without you
     // seeing what it skips. With tabs picked, the key wakes those instead.
@@ -679,12 +734,6 @@ impl Workspace {
         let long = offers_start_now(&tab.status, Instant::now());
         let screen = (!long).then(|| self.render_waiting_screen(t)).flatten();
         let folder = tilde(&tab.spec.cwd, &self.kennel.home);
-        let starting = div()
-            .flex()
-            .items_center()
-            .gap(px(S8))
-            .child(marks::spinner(t.text_muted))
-            .child(format!("Starting {program}"));
         div()
             .id("card")
             .key_context(CARD)
@@ -701,10 +750,7 @@ impl Workspace {
             .bg(t.bg_pane)
             .typ(Type::Small)
             .text_color(t.text_muted)
-            .map(|el| match screen {
-                Some(screen) => el.child(screen),
-                None => el.child(starting),
-            })
+            .children(screen)
             .when(long, |el| {
                 let start_now = key_button(
                     "hold-start",
@@ -745,7 +791,8 @@ impl Workspace {
 
     // The terminal draws its own scrollback marker and scrollbar. Over it,
     // while the tab wakes, its last screen (`held`, see ui/screens.rs), or
-    // without one, "Starting" until the program prints.
+    // without one, a blank pane until the program prints: the header's
+    // button slot says "Starting", once.
     pub(super) fn render_terminal(
         &self,
         index: usize,
@@ -755,7 +802,6 @@ impl Workspace {
     ) -> AnyElement {
         let tab = self.kennel.tabs.get(index);
         let starting = tab.and_then(Tab::run).is_some_and(Run::starting);
-        let provider = tab.map(|tab| tab.spec.label());
         // Cached, so frames drawn for the sidebar (a spinner, a hover) reuse
         // the terminal's last paint instead of laying out its grid again. The
         // terminal pads itself.
@@ -765,55 +811,89 @@ impl Workspace {
             .size_full()
             .child(terminal)
             .when(starting, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(S8))
-                        .rounded(px(R_PANE))
-                        .bg(t.bg_pane)
-                        .typ(Type::Small)
-                        .text_color(t.text_muted)
-                        .child(marks::spinner(t.text_muted))
-                        .child(format!("Starting {}", provider.unwrap_or_default())),
-                )
+                el.child(div().absolute().inset_0().rounded(px(R_PANE)).bg(t.bg_pane))
             })
             .children(held)
             .into_any_element()
     }
 }
 
-// How a tab's state reads in the header, if it says anything: a healthy shell
-// says nothing, an idle agent only shows its dot, and every other state says
-// its name, in the color of its news. Over a card, which says it already,
-// the header keeps only the glyph.
+// How a tab's state reads in the header, if it says anything: a running tab
+// says nothing, and every other state says its name, in the color of its
+// news. Over a card or a wait for undo's copy the pane says how the tab is,
+// so the header says nothing again: no asleep dot hanging after the path.
 enum Says {
     Nothing,
-    Dot,
     Word(&'static str, Hsla),
 }
 
-fn says(tab: &Tab, t: &Tokens) -> Says {
-    if tab.view().is_none() {
-        return Says::Dot;
+// `live` is whether the tab has a terminal; without one a card or the wait
+// for undo's copy fills the pane.
+fn says(shape: Shape, status: &Status, live: bool, focused: bool, t: &Tokens) -> Says {
+    if !live {
+        return Says::Nothing;
     }
-    match (Shape::of(tab), &tab.status) {
+    match (shape, status) {
         (_, Status::Failed(_)) => Says::Word("Couldn't start", t.danger_text),
         // Running is what a tab is most of the time; the header says
         // nothing about it, so a word there always means something.
         (Shape::Running, _) => Says::Nothing,
+        // The button slot says it, where the wake button was. A pane
+        // without the keys keeps its buttons out of sight, so its status
+        // says it there instead.
+        (Shape::Starting, _) if focused => Says::Nothing,
         (Shape::Waiting, _) => Says::Word("Waiting on you", t.warn_text),
         (Shape::Exited, _) => Says::Word("Exited", t.danger_text),
         (shape, _) => Says::Word(shape.label(), t.text_secondary),
     }
 }
 
+fn shape_of(tab: &Tab, held: bool) -> Shape {
+    match held {
+        true => Shape::Starting,
+        false => Shape::of(tab),
+    }
+}
+
+// What fills the header's first button slot.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Slot {
+    // "Starting", in the focused pane only: elsewhere the buttons wait for
+    // the pointer, so the status beside the name says it (says).
+    Starting,
+    Sleep,
+    Wake,
+}
+
+// The header's buttons, left to right: sleep or wake, more, and in a split
+// the pane's close.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Button {
+    Toggle,
+    More,
+    Close,
+}
+
+fn buttons(split: bool) -> &'static [Button] {
+    match split {
+        true => &[Button::Toggle, Button::More, Button::Close],
+        false => &[Button::Toggle, Button::More],
+    }
+}
+
+fn slot(shape: Shape, awake: bool, focused: bool) -> Slot {
+    match (shape, awake) {
+        (Shape::Starting, _) if focused => Slot::Starting,
+        (_, true) => Slot::Sleep,
+        (_, false) => Slot::Wake,
+    }
+}
+
 // What the heading has to fit and say besides the tab itself.
-struct Place {
+struct Place<'a> {
     room: Pixels,
+    // How wide a text is drawn in a role, in design px (drawn).
+    measure: &'a dyn Fn(&str, Type) -> f32,
     // The sidebar folder the tab is in, first in the trail.
     folder: Option<String>,
     // The figure, and whether it is high enough to show beside the name
@@ -832,22 +912,27 @@ struct Place {
     // The window is in front; behind another app the name goes quieter, as
     // a native title does.
     front: bool,
+    // The pane has the keys, and its header shows its buttons.
+    focused: bool,
+    // Its last screen still stands in for the live terminal while it wakes.
+    held: bool,
 }
 
 // Name, path, status and memory on one line, in `room`. The path gives way
-// first, shortened from its start so the folder at its end stays readable,
-// with the whole of it in a tooltip. A click copies it; a double click on
+// first: whole, then only the folder it ends in, then not at all, with the
+// whole of it in a tooltip. A click copies it; a double click on
 // the name renames the tab. A claude tab's context and cost (`usage`) show
 // when you hover its status.
 fn tab_heading(
     tab: &Tab,
     home: &std::path::Path,
-    place: Place,
+    place: Place<'_>,
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> Div {
     let Place {
         room,
+        measure,
         folder,
         memory,
         usage,
@@ -856,17 +941,20 @@ fn tab_heading(
         account,
         mark,
         front,
+        focused,
+        held,
     } = place;
     let id = tab.id;
     let name = tab.name();
     let path = tilde(&tab.spec.cwd, home);
-    let says = says(tab, t);
-    // Widths estimated before layout, from average advances. The mark
-    // before the name counts as part of it.
-    let name_width = px(name_width(&name) + ICON + S8);
+    let shape = shape_of(tab, held);
+    let says = says(shape, &tab.status, tab.view().is_some(), focused, t);
+    // Widths worked out before layout: the name and the path as the font
+    // draws them, the rest from average advances. The mark before the name
+    // counts as part of it.
+    let name_width = px(measure(&name, Type::BodyStrong).min(NAME_MAX) + ICON + S8);
     let says_width = match &says {
         Says::Nothing => px(0.),
-        Says::Dot => px(10. + S8 + S4),
         Says::Word(word, _) => px(10. + S6 + text_width(word, 7.1) + S8 + S4),
     };
     // Below MEMORY_HIGH the figure goes in the path's tooltip only.
@@ -888,22 +976,26 @@ fn tab_heading(
     let crumb_width = folder.as_ref().map_or(px(0.), |f| px(crumb_width(f)));
     let name_width = name_width + account_width + crumb_width;
     // In a narrow pane the note gives way too, after the path.
-    let note_room = room - name_width - px(S8) - says_width - memory_width - px(S8);
+    let note_room = room - name_width - px(S8 + DOT_W) - says_width - memory_width - px(S8);
     let (note, note_width) = note.and_then(|n| n.fit(note_room)).unzip();
-    let note_width = note_width.map_or(px(0.), |w| w + px(S8));
+    let has_note = note.is_some();
+    // The note sits between dots: one after the name, and one before the
+    // path when the path shows.
+    let note_width = note_width.map_or(px(0.), |w| w + px(2. * DOT_W));
     let path_room = room - name_width - px(S8) - note_width - says_width - memory_width;
-    let path_chars = (path_room / px(UI_AVG)).floor().max(0.) as usize;
-    let shown = start(&path, path_chars);
-    let shortened = shown != path;
+    let last = tab.spec.cwd.file_name().map(|f| f.to_string_lossy());
+    let shown = fit_path(&path, last.as_deref(), path_room, |text| {
+        measure(text, Type::Small)
+    });
+    let shortened = shown.as_deref() != Some(path.as_str());
     let status = match says {
         Says::Nothing => None,
-        Says::Dot => Some(div().child(marks::status(Shape::of(tab), t))),
         Says::Word(word, color) => Some(
             div()
                 .gap(px(S6))
                 .typ(Type::Small)
                 .text_color(color)
-                .child(marks::status(Shape::of(tab), t))
+                .child(marks::status(shape, t))
                 .child(word),
         ),
     };
@@ -938,57 +1030,60 @@ fn tab_heading(
     // The path keeps its width while it says "copied", so nothing after it
     // moves; the words sit over it. Only `~` is narrower than the check,
     // and grows by a few px to fit it.
-    let word = px(text_width(&shown, UI_AVG)) >= px(COPIED_W);
-    let hover = t.hover;
-    let copy = ringed(div().id("pane-path"), Role::Button, "Copy path", t)
-        .relative()
-        .min_w_0()
-        .overflow_hidden()
-        .whitespace_nowrap()
-        .px(px(PATH_PAD))
-        .mx(px(-PATH_PAD))
-        .rounded(px(R_XS))
-        .typ(Type::Small)
-        .text_color(if copied {
-            transparent_black()
-        } else {
-            t.text_muted
-        })
-        .hover(move |s| s.bg(hover))
-        .tooltip(tooltip(
-            {
-                let copy = if shortened {
-                    format!("Copy {path}")
-                } else {
-                    "Copy path".to_string()
-                };
-                match &quiet_memory {
-                    Some(m) => format!("{copy} · {m} in memory"),
-                    None => copy,
-                }
-            },
-            None,
-        ))
-        .tooltip_show_delay(tooltip_delay())
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |this, _, _, cx| this.copy_path(id, cx)))
-        .child(shown)
-        .when(copied, |el| {
-            el.min_w(px(CHECK + 2. * PATH_PAD)).child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .px(px(PATH_PAD))
-                    .flex()
-                    .items_center()
-                    .gap(px(S4))
-                    .typ(Type::Small)
-                    .text_color(t.text_secondary)
-                    .child(icon("icons/check.svg", CHECK, t.ok))
-                    .when(word, |el| el.child("Copied")),
-            )
-        });
+    // A path too long for its room shows its last part alone, or nothing.
+    let copy = shown.map(|shown| {
+        let word = px(measure(&shown, Type::Small)) >= px(COPIED_W);
+        let hover = t.hover;
+        ringed(div().id("pane-path"), Role::Button, "Copy path", t)
+            .relative()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .px(px(PATH_PAD))
+            .mx(px(-PATH_PAD))
+            .rounded(px(R_XS))
+            .typ(Type::Small)
+            .text_color(if copied {
+                transparent_black()
+            } else {
+                t.text_muted
+            })
+            .hover(move |s| s.bg(hover))
+            .tooltip(tooltip(
+                {
+                    let copy = if shortened {
+                        format!("Copy {path}")
+                    } else {
+                        "Copy path".to_string()
+                    };
+                    match &quiet_memory {
+                        Some(m) => format!("{copy} · {m} in memory"),
+                        None => copy,
+                    }
+                },
+                None,
+            ))
+            .tooltip_show_delay(tooltip_delay())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| this.copy_path(id, cx)))
+            .child(shown)
+            .when(copied, |el| {
+                el.min_w(px(CHECK + 2. * PATH_PAD)).child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .px(px(PATH_PAD))
+                        .flex()
+                        .items_center()
+                        .gap(px(S4))
+                        .typ(Type::Small)
+                        .text_color(t.text_secondary)
+                        .child(icon("icons/check.svg", CHECK, t.ok))
+                        .when(word, |el| el.child("Copied")),
+                )
+            })
+    });
     // The trail: the tab's folder, a slash, then the tab, which leads.
     let crumb = folder.map(|folder| {
         div()
@@ -1027,8 +1122,11 @@ fn tab_heading(
                     this.open_account_menu(id, at, window, cx);
                 }))
         }))
-        .children(note)
-        .child(copy);
+        // Name · note · path, the note only when there is one.
+        .when_some(note, |el, note| el.child(dot(t)).child(note))
+        .when_some(copy, |el, copy| {
+            el.when(has_note, |el| el.child(dot(t))).child(copy)
+        });
     div()
         .flex()
         .flex_1()
@@ -1115,11 +1213,69 @@ pub(super) fn window_buttons_width(count: usize) -> f32 {
     }
 }
 
-// The room the header gives the tab's name, before layout: a CJK or emoji
-// name counted at its drawn width (text_width), so the path beside it is
-// not pushed out, and never past NAME_MAX.
-fn name_width(name: &str) -> f32 {
-    text_width(name, UI_AVG).min(NAME_MAX)
+// How wide `text` is drawn in `role`, in design px, by the font in use:
+// the header fits its name and path to what they take, not to an average
+// advance that has to allow for the widest font. The text system keeps
+// lines it shaped from frame to frame, so this costs a lookup at rest.
+fn drawn(window: &Window, text: &str, role: Type) -> f32 {
+    let (size, _, weight) = role.metrics();
+    let run = TextRun {
+        len: text.len(),
+        font: Font {
+            family: super::style::sans().unwrap_or_else(|| window.text_style().font_family),
+            features: FontFeatures::default(),
+            fallbacks: None,
+            weight,
+            style: FontStyle::Normal,
+        },
+        color: transparent_black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = window
+        .text_system()
+        .shape_line(text.to_string().into(), px(size), &[run], None);
+    super::style::design(line.width)
+}
+
+// A header button in a pane without the keys: it keeps its place, unseen,
+// until the pointer comes over that header, so a split reads as names and
+// not as rows of toolbars. Opacity only, so nothing moves when it shows;
+// the focused pane's buttons are always there.
+fn waits(button: Stateful<Div>, focused: bool) -> Stateful<Div> {
+    match focused {
+        true => button,
+        false => button
+            .opacity(0.)
+            .group_hover(HEADER_GROUP, |s| s.opacity(1.)),
+    }
+}
+
+// The tab's folder as the header has room for it: the whole path, else
+// its last part alone, else nothing. A path cut mid-word, or down to a lone
+// "…", says nothing you can read; the tooltip and Copy path keep it whole.
+fn fit_path(
+    path: &str,
+    last: Option<&str>,
+    room: Pixels,
+    width: impl Fn(&str) -> f32,
+) -> Option<String> {
+    let fits = |text: &str| px(width(text)) <= room;
+    if fits(path) {
+        return Some(path.to_string());
+    }
+    last.filter(|last| !last.is_empty() && fits(last))
+        .map(str::to_string)
+}
+
+// The muted "·" between the parts of the heading.
+fn dot(t: &Tokens) -> Div {
+    div()
+        .flex_none()
+        .typ(Type::Small)
+        .text_color(t.text_muted)
+        .child("·")
 }
 
 // The trail's folder and slash, in design px.
@@ -1141,12 +1297,94 @@ fn account_width(name: &str) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{NAME_MAX, UI_AVG, account_width, keeps_crumb, name_width};
+    use super::{
+        Button, Says, Shape, Slot, UI_AVG, account_width, buttons, fit_path, keeps_crumb, says,
+        slot,
+    };
+    use crate::app::Status;
+    use crate::ui::theme;
     use gpui::px;
+
+    // Starting shows once: in the focused pane's button slot, and beside
+    // the name in a pane without the keys, whose buttons wait unseen.
+    #[test]
+    fn a_starting_tab_says_so_once() {
+        let t = theme::dark();
+        let word =
+            |shape, status: &Status, live, focused| match says(shape, status, live, focused, &t) {
+                Says::Nothing => None,
+                Says::Word(word, _) => Some(word),
+            };
+        // says reads the status only for a failed start; the shape says
+        // the rest, so any other status stands in for a running one.
+        let running = Status::Sleeping;
+        // Starting, or its last screen still standing in.
+        assert_eq!(slot(Shape::Starting, true, true), Slot::Starting);
+        assert_eq!(word(Shape::Starting, &running, true, true), None);
+        assert_eq!(slot(Shape::Starting, true, false), Slot::Sleep);
+        assert_eq!(
+            word(Shape::Starting, &running, true, false),
+            Some("Starting")
+        );
+        // Waiting for undo's copy: no terminal yet. The focused pane's slot
+        // says it; another pane's card does, so its header says nothing.
+        for focused in [true, false] {
+            assert_eq!(word(Shape::Starting, &running, false, focused), None);
+        }
+        // Asleep: the card says so, with no dot after the path, and the
+        // slot wakes the tab.
+        for focused in [true, false] {
+            assert_eq!(
+                word(Shape::Sleeping, &Status::Sleeping, false, focused),
+                None
+            );
+            assert_eq!(slot(Shape::Sleeping, false, focused), Slot::Wake);
+        }
+        // Running says nothing; the other states say their name, and the
+        // slot sleeps the tab.
+        for focused in [true, false] {
+            assert_eq!(word(Shape::Running, &running, true, focused), None);
+            assert_eq!(
+                word(Shape::Waiting, &running, true, focused),
+                Some("Waiting on you")
+            );
+            assert_eq!(slot(Shape::Running, true, focused), Slot::Sleep);
+        }
+    }
+
+    // No Open in editor; the close button only in a split.
+    #[test]
+    fn the_header_has_sleep_or_wake_more_and_in_a_split_close() {
+        assert_eq!(buttons(false), [Button::Toggle, Button::More]);
+        assert_eq!(buttons(true), [Button::Toggle, Button::More, Button::Close]);
+    }
+
+    #[test]
+    fn a_path_fits_by_its_parts_and_never_shows_a_lone_ellipsis() {
+        let path = "~/code/billing-service";
+        let room = |chars: usize| px(chars as f32 * UI_AVG);
+        // A character as wide as UI_AVG, standing in for the font.
+        let fit = |path, last, chars| {
+            fit_path(path, last, room(chars), |s: &str| {
+                s.chars().count() as f32 * UI_AVG
+            })
+        };
+        let last = Some("billing-service");
+        assert_eq!(fit(path, last, 40).as_deref(), Some(path));
+        assert_eq!(fit(path, last, 22).as_deref(), Some(path));
+        // Too narrow for the whole of it: the folder it ends in.
+        assert_eq!(fit(path, last, 21).as_deref(), Some("billing-service"));
+        // Too narrow for that too: nothing, rather than "…" or "…ice".
+        assert_eq!(fit(path, last, 14), None);
+        assert_eq!(fit(path, None, 14), None);
+        // Home has no last part, and fits anywhere there is room for it.
+        assert_eq!(fit("~", None, 1).as_deref(), Some("~"));
+        assert_eq!(fit("/", None, 0), None);
+    }
 
     #[test]
     fn the_folder_gives_way_before_the_name_in_a_narrow_pane() {
-        let name = px(name_width("a long tab name for the api"));
+        let name = px(27. * UI_AVG);
         // A wide pane keeps "folder / tab".
         assert!(keeps_crumb(px(900.), name, "kennel"));
         // About the room a split pane near its narrowest leaves.
@@ -1163,14 +1401,5 @@ mod tests {
         // A CJK character is about a square, as wide as the widest letter.
         assert_eq!(account_width("日本語"), account_width("MWm"));
         assert!(account_width("日本語") > account_width("abcde"));
-    }
-
-    #[test]
-    fn a_cjk_tab_name_takes_the_room_it_is_drawn_in() {
-        assert_eq!(name_width("api"), 3. * UI_AVG);
-        // Six wide characters draw as wide as twelve Latin ones.
-        assert_eq!(name_width("日本語のタブ"), name_width("abcdefghijkl"));
-        assert_eq!(name_width("ship 🚀"), 7. * UI_AVG);
-        assert_eq!(name_width(&"名".repeat(100)), NAME_MAX);
     }
 }

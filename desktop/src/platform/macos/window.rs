@@ -41,10 +41,14 @@ pub const MENU_LINE: f32 = 26.;
 pub const DOCK_MENU: bool = true;
 // The traffic lights' left edge, and their top: AppKit's buttons are 14 px
 // frames (12 px lights), and GPUI centers them in a bar twice this top plus
-// their height, so 19 puts their middle 26 px down, in the middle of the
-// sidebar's and the pane's 40 px header below the 6 px gap above the
-// island (ui/chrome.rs), at the designed size.
-const LIGHTS: (f32, f32) = (14., 19.);
+// their height, so their middle sits in the middle of the sidebar's and the
+// pane's header, below the gap above the island (ui/chrome.rs), at the
+// designed size.
+const LIGHT_FRAME: f32 = 14.;
+const LIGHTS: (f32, f32) = (
+    14.,
+    crate::ui::style::ISLAND_GAP + crate::ui::style::H_PANE_HEADER / 2. - LIGHT_FRAME / 2.,
+);
 
 // Where a window opens: where placement.rs says, on that display, and full
 // screen again if it was. The title bar is see-through and the lights sit

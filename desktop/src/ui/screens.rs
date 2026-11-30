@@ -21,11 +21,9 @@ use gpui_kit::*;
 use kennel::still;
 use kennel::term::Screen;
 
-use super::controls::popover_surface;
 use super::fx::Presence;
-use super::marks;
+use super::style::R_PANE;
 use super::style::px;
-use super::style::{H_BUTTON_MD, R_PANE, S6, S10, S12, S20, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::Workspace;
 use crate::app::{Status, Tab};
@@ -435,7 +433,7 @@ impl Workspace {
         let held = self.screens.held.get(&tab.id)?;
         let id = tab.id;
         Some(
-            self.held_look(held.screen.clone(), tab, t)
+            self.held_look(held.screen.clone(), t)
                 .opacity(1. - held.live.opacity())
                 .when(!held.live.shown(), |el| {
                     el.occlude().on_mouse_down(
@@ -457,27 +455,15 @@ impl Workspace {
         let tab = self.kennel.tab()?;
         let screen = self.screens.waiting.get(&tab.id)?;
         Some(
-            self.held_look(screen.clone(), tab, t)
+            self.held_look(screen.clone(), t)
                 .occlude()
                 .into_any_element(),
         )
     }
 
-    fn held_look(&self, screen: Rc<Screen>, tab: &Tab, t: &Tokens) -> Div {
-        let badge = popover_surface(t)
-            .absolute()
-            .top(px(S12))
-            .right(px(S20))
-            .flex_row()
-            .items_center()
-            .gap(px(S6))
-            .h(px(H_BUTTON_MD))
-            .px(px(S10))
-            .py_0()
-            .typ(Type::Small)
-            .text_color(t.text_secondary)
-            .child(marks::spinner(t.text_secondary))
-            .child(format!("Starting {}", tab.spec.label()));
+    // Dimmed, with no badge of its own: the pane header says "Starting"
+    // where the wake button was (pane.rs).
+    fn held_look(&self, screen: Rc<Screen>, t: &Tokens) -> Div {
         div()
             .absolute()
             .inset_0()
@@ -490,7 +476,6 @@ impl Workspace {
                     .opacity(HELD_DIM)
                     .child(terminal::still(screen, self.term_look())),
             )
-            .child(badge)
     }
 
     fn read_screen(&mut self, name: String, cx: &mut Context<Workspace>) {

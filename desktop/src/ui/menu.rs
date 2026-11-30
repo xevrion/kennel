@@ -532,8 +532,9 @@ type Entry = Option<(Item, bool)>;
 
 // The top level keeps to what a tab is right clicked for, about a dozen
 // lines in four groups: the tab itself, its agent, what it may do on its
-// own, and where it sits. The rarer lines wait in the submenus.
-fn tab_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
+// own, and where it sits. The rarer lines wait in the submenus. `undo` is
+// whether undo keeps copies (Prefs::undo).
+fn tab_entries(kennel: &Kennel, index: usize, undo: bool) -> Vec<Entry> {
     let tab = &kennel.tabs[index];
     let toggle = if tab.awake() { Item::Sleep } else { Item::Wake };
     let note = match tab.spec.note {
@@ -550,7 +551,7 @@ fn tab_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     if tab.spec.agent.is_some() && resumes(kennel, tab) && !tab.awake() {
         entries.push(Some((Item::NewSession, true)));
     }
-    entries.extend([None, Some((Item::Timeline, true))]);
+    entries.push(None);
     // An agent of your own may run claude or codex, but kennel can't tell
     // which session is its.
     if !tab.spec.is_shell() {
@@ -578,6 +579,14 @@ fn tab_entries(kennel: &Kennel, index: usize) -> Vec<Entry> {
     entries.push(None);
     if !view_entries(kennel, index).is_empty() {
         entries.push(Some((Item::ViewMenu, true)));
+    }
+    // Undo where it keeps copies: a shell's folder is never copied, and
+    // with undo off no new copy is kept. Copies kept before it went off
+    // stay on disk, and its key still opens the timeline, which lists and
+    // restores them; reading the store to know whether a folder has any is
+    // too slow for a menu that opens on a press.
+    if undo && !tab.spec.is_shell() {
+        entries.push(Some((Item::Timeline, true)));
     }
     entries.extend([
         Some((Item::MoveMenu, true)),
@@ -1009,6 +1018,9 @@ pub struct Menu {
     _earlier: Task<()>,
     // The saved prompts as they were when the menu opened (open_overlay).
     pub(super) prompts: Vec<SavedPrompt>,
+    // Whether undo keeps copies, as the settings said when the menu opened
+    // (open_overlay): a tab's menu offers "Undo changes…" only then.
+    pub(super) undo: bool,
     // Whether the tab's folder is there (tab_entries).
     there: OnceCell<bool>,
     // The press that opened it, until its button goes up: let go over a
@@ -1076,10 +1088,13 @@ impl Menu {
 
     // The tab's menu with its account submenu open (ui/account_menu.rs):
     // the badge, the row's account and the switch-account key.
-    pub fn account(tab: u64, position: Point<Pixels>, kennel: &Kennel) -> Menu {
-        let mut menu = Menu::new(tab, position);
+    pub fn account(tab: u64, position: Point<Pixels>, kennel: &Kennel, undo: bool) -> Menu {
+        let mut menu = Menu {
+            undo,
+            ..Menu::new(tab, position)
+        };
         let entries = (kennel.index_of(tab))
-            .map(|i| tab_entries(kennel, i))
+            .map(|i| tab_entries(kennel, i, undo))
             .unwrap_or_default();
         menu.selected = entries
             .iter()
@@ -1136,6 +1151,7 @@ impl Menu {
             earlier_fork: false,
             _earlier: Task::ready(()),
             prompts: Vec::new(),
+            undo: true,
             there: OnceCell::new(),
             opened_by: None,
         }
@@ -1199,7 +1215,9 @@ impl Menu {
 
     fn entries(&self, kennel: &Kennel) -> Vec<Entry> {
         match &self.target {
-            Target::Tab(id) => kennel.index_of(*id).map(|index| tab_entries(kennel, index)),
+            Target::Tab(id) => kennel
+                .index_of(*id)
+                .map(|index| tab_entries(kennel, index, self.undo)),
             Target::Tabs(ids) => Some(picked_entries(kennel, ids)),
             Target::Folder(id) => kennel
                 .folder_index(id)
@@ -2865,7 +2883,7 @@ mod tests {
             None,
         );
         let id = kennel.tabs[index].id;
-        let entries = tab_entries(&kennel, index);
+        let entries = tab_entries(&kennel, index, true);
         let shown: Vec<Item> = entries.iter().flatten().map(|(item, _)| *item).collect();
         assert!(shown.len() <= 12, "{shown:?}");
         // No separator first, last or twice in a row.
@@ -2978,8 +2996,62 @@ mod tests {
             chosen_account: None,
         };
         kennel.insert(shell, None);
-        let entries = tab_entries(&kennel, 0);
+        let entries = tab_entries(&kennel, 0, true);
         assert!(!entries.contains(&Some((Item::PromptsMenu, true))));
+    }
+
+    // Undo changes… only where undo keeps copies, and below
+    // View, out of the lead group.
+    #[test]
+    fn undo_is_offered_only_for_an_agent_with_undo_on() {
+        let missing = "/nonexistent/kennel-state".into();
+        let (mut kennel, _) = Kennel::load(missing, "/home/me".into(), "/".into());
+        let spec = |provider: Provider, agent: Option<&str>| TabSpec {
+            name: None,
+            cwd: "/".into(),
+            provider,
+            session: None,
+            folder: None,
+            above: None,
+            agent: agent.map(String::from),
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+            not_run: None,
+            workspace: None,
+            pane: None,
+            account: None,
+            chosen_account: None,
+        };
+        let claude = kennel.insert(spec(Provider::Claude, None), None);
+        let shell = kennel.insert(spec(Provider::Shell, None), None);
+        let own = kennel.insert(spec(Provider::Shell, Some("my-agent")), None);
+        let items = |index: usize, undo: bool| -> Vec<Item> {
+            tab_entries(&kennel, index, undo)
+                .into_iter()
+                .flatten()
+                .map(|(item, _)| item)
+                .collect()
+        };
+        for index in [claude, own] {
+            let on = items(index, true);
+            let at = on.iter().position(|i| *i == Item::Timeline).unwrap();
+            assert_eq!(on[at + 1], Item::MoveMenu, "{on:?}");
+            assert!(!items(index, false).contains(&Item::Timeline));
+        }
+        assert!(!items(shell, true).contains(&Item::Timeline));
+        // The menu reads it from the settings as it opens.
+        let menu = Menu {
+            undo: false,
+            ..Menu::new(kennel.tabs[claude].id, point(px(0.), px(0.)))
+        };
+        assert!(
+            !menu
+                .entries(&kennel)
+                .contains(&Some((Item::Timeline, true)))
+        );
     }
 
     #[test]
@@ -3112,7 +3184,7 @@ mod tests {
             kennel.insert(s, None);
         }
         let line = |index: usize| {
-            let entries = tab_entries(&kennel, index);
+            let entries = tab_entries(&kennel, index, true);
             lines(&entries, None, false, false, &kennel)
                 .into_iter()
                 .find(|l| l.item == Some(Item::CopyAnswer))

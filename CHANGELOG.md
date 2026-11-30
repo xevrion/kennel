@@ -195,6 +195,27 @@ Every change you can see or feel in kennel, newest first. The format follows
   separators that stop short of the edges. Everything else that floats (tooltips, toasts, the
   find bar, a tab being dragged) gets the same line of light in dark themes. They come in on a short fade, about 140 ms, from
   the side they open from, and close at once; with reduced motion they just appear.
+- The pane header fits a long folder by its parts: the whole path, then only the folder it
+  ends in, then nothing, instead of cutting it mid-word down to a lone "…". Its tooltip
+  still holds the whole path.
+- A tab's note in the pane header sits between muted "·" separators, so it no longer runs
+  into the name and the path.
+- A sleeping tab's pane header no longer has a status dot hanging after the path: the pane
+  under it already says the tab is asleep.
+- A tab that is starting says so once, in its pane header where the wake button was (beside
+  its name in a pane without the keys, whose buttons wait for the pointer), instead of also
+  in the middle of the pane, in a badge over its last screen and beside its path. It keeps
+  saying so for as long as that last screen stands in, even once the program has printed.
+- "Undo changes…" in the tab menu shows only where undo keeps copies: not for a shell, and
+  not while undo is off. It sits below View now, and alt+shift+u still opens the timeline,
+  which still lists and restores the copies kept before undo was turned off.
+- The pane header has fewer buttons: Open in editor left it (it stays in the tab menu under
+  Working folder and on alt+shift+d), and in a split the panes without the keys show their
+  buttons only while the pointer is over their header, without anything moving.
+- The pane header measures the tab's name and folder as the font draws them, so a pane in a
+  split keeps the path it has room for instead of giving it up early.
+- The pane and sidebar headers are 36 px tall instead of 44, so the terminal starts higher,
+  and on a Mac the window's buttons sit in their middle.
 
 ### Fixed
 
