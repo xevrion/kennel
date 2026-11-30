@@ -587,3 +587,42 @@ fn enter_on_the_copies_button_copies_the_lit_line() {
         assert_eq!(clipboard(&mut h), Some(id), "{open}");
     }
 }
+
+// From the search field, enter copies the lit line, esc shuts the menu and
+// leaves the library open, and a click elsewhere on the page or typing
+// shuts it.
+#[test]
+fn the_copies_menu_copies_with_enter_and_shuts_with_esc_a_click_or_typing() {
+    let mut h = Headless::new();
+    h.steps("library");
+    give_sessions(&mut h, 2);
+    assert_eq!(h.focused(), "field:search");
+    h.steps("library-copies=1");
+    assert_eq!(copies(&mut h), Some(Some(1)));
+    h.press("enter");
+    assert_eq!(copies(&mut h), None);
+    let id = selected_id(&mut h);
+    assert_eq!(clipboard(&mut h), Some(id));
+
+    h.steps("library-copies=0");
+    h.press("escape");
+    assert_eq!(copies(&mut h), None);
+    assert!(is_open(&mut h));
+
+    h.steps("library-copies=0");
+    let middle = h.read(|_, window, _| {
+        let size = window.viewport_size();
+        point(size.width / 2., size.height / 2.)
+    });
+    h.window.simulate_click(middle, gpui_kit::MouseButton::Left);
+    h.window.draw();
+    assert_eq!(copies(&mut h), None);
+    assert!(is_open(&mut h));
+
+    h.steps("library-copies");
+    assert_eq!(copies(&mut h), Some(None));
+    h.window.simulate_input("s");
+    h.window.draw();
+    assert_eq!(copies(&mut h), None);
+    assert!(is_open(&mut h));
+}
