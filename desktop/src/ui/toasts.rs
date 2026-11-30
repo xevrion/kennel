@@ -263,9 +263,17 @@ pub struct Toasts {
     heights: Rc<RefCell<HashMap<u64, f32>>>,
     // The stack's width as last laid out, how far a swiped toast goes.
     width: Rc<Cell<f32>>,
-    // The pointer is over the stack, which fans it out and holds every
-    // toast in it.
+    // Where each toast was last laid out, by serial, for tests that point
+    // at it.
+    #[cfg(test)]
+    placed: Rc<RefCell<HashMap<u64, Bounds<Pixels>>>>,
+    // The pointer is over the stack or one of its close badges, which fans
+    // it out and holds every toast in it.
     hovered: bool,
+    // Which of the two it is over, each told by its own hover: the stack,
+    // or the badge of the toast with this serial.
+    on_stack: bool,
+    on_badge: Option<u64>,
     // A press on a toast, which becomes a swipe once it moves.
     swipe: Option<Swipe>,
     // The toast a swipe just let go of: the click that ends the press on
@@ -652,7 +660,25 @@ impl Workspace {
 
     // The pointer came onto the stack or left it. Leaving gives every toast
     // its full time again, as each was held while it was there.
-    fn hover_stack(&mut self, hovered: bool, cx: &mut Context<Workspace>) {
+    fn hover_stack(&mut self, on: bool, cx: &mut Context<Workspace>) {
+        self.toasts.on_stack = on;
+        self.note_hover(cx);
+    }
+
+    // The pointer came onto or left a close badge, whose outer part is
+    // past the stack's edges: on its way there the stack stays fanned out
+    // under it.
+    fn hover_badge(&mut self, serial: u64, on: bool, cx: &mut Context<Workspace>) {
+        if on {
+            self.toasts.on_badge = Some(serial);
+        } else if self.toasts.on_badge == Some(serial) {
+            self.toasts.on_badge = None;
+        }
+        self.note_hover(cx);
+    }
+
+    fn note_hover(&mut self, cx: &mut Context<Workspace>) {
+        let hovered = self.toasts.on_stack || self.toasts.on_badge.is_some();
         if hovered == self.toasts.hovered {
             return;
         }
@@ -963,7 +989,17 @@ impl Workspace {
         if !standing {
             // No hover ends on a stack that is no longer there.
             self.toasts.hovered = false;
+            self.toasts.on_stack = false;
+            self.toasts.on_badge = None;
             self.toasts.swipe = None;
+        }
+        // A badge that went (its toast is leaving) tells no one the pointer
+        // left it, so the stack stops counting it here.
+        if let Some(serial) = self.toasts.on_badge
+            && !(self.toasts.list.iter()).any(|t| t.serial == serial && !t.leaving)
+        {
+            self.toasts.on_badge = None;
+            self.note_hover(cx);
         }
         if serials.is_empty() {
             return None;
@@ -997,39 +1033,30 @@ impl Workspace {
             .collect();
         let heights = self.toasts.heights.clone();
         let widths = self.toasts.width.clone();
+        #[cfg(test)]
+        let placed = self.toasts.placed.clone();
         let me = cx.entity_id();
         let watch = self.toasts.swipe.is_some().then(|| swipe_watch(cx));
-        // The close badge reaches past the stack's top and left edges, so
-        // the pointer is over the stack there too: on its way to the badge
-        // it never folds the stack away under it.
-        let reach = px(-badge_overhang());
-        let rim = div()
-            .id("toasts-rim")
-            .absolute()
-            .top(reach)
-            .left(reach)
-            .right_0()
-            .bottom_0()
-            .when(standing, |el| {
-                el.occlude()
-                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                        this.hover_stack(*hovered, cx);
-                    }))
-            });
         Some(
             div()
                 .relative()
                 .w_full()
                 .h(px(height))
-                .child(rim)
                 .children(toasts)
                 .children(watch)
                 .on_children_prepainted(move |bounds, window, _| {
-                    // The rim comes first, then the toasts.
-                    let bounds = bounds.get(1..).unwrap_or_default();
+                    #[cfg(test)]
+                    {
+                        let mut placed = placed.borrow_mut();
+                        *placed = serials
+                            .iter()
+                            .copied()
+                            .zip(bounds.iter().copied())
+                            .collect();
+                    }
                     let mut known = heights.borrow_mut();
                     let mut changed = false;
-                    for ((serial, whole), bounds) in serials.iter().zip(&whole).zip(bounds) {
+                    for ((serial, whole), bounds) in serials.iter().zip(&whole).zip(&bounds) {
                         if !whole {
                             continue;
                         }
@@ -1046,10 +1073,17 @@ impl Workspace {
                         window.on_next_frame(move |_, cx| cx.notify(me));
                     }
                 })
-                // The stack as a whole is under the pointer, gaps and all
-                // (the rim), so moving from one toast to the next keeps it
-                // fanned out.
-                .id("toasts"),
+                .id("toasts")
+                // The stack as a whole is under the pointer, gaps and all,
+                // so moving from one toast to the next keeps it fanned out.
+                // The close badges reach past its edges and count as it too
+                // (close_badge), so nothing else around the stack does.
+                .when(standing, |el| {
+                    el.occlude()
+                        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                            this.hover_stack(*hovered, cx);
+                        }))
+                }),
         )
     }
 
@@ -1222,7 +1256,9 @@ fn badge_overhang() -> f32 {
 // The close button, a round badge on the toast's top left corner, outside
 // the flow, as the system's notifications have it. It shows while the
 // pointer is on the toast or on the badge itself (part of it is outside
-// the toast), and with the keys on it, when it also wears the ring.
+// the toast), and with the keys on it, when it also wears the ring. The
+// pointer on it is on the stack too, so moving onto its outer part never
+// folds the stack away under it; nothing else past the stack's edges is.
 fn close_badge(
     serial: u64,
     leaving: bool,
@@ -1259,6 +1295,11 @@ fn close_badge(
     )
     // A press here is no press on the toast, which would start a swipe.
     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    // What is under its outer part, past the stack, gets no pointer.
+    .occlude()
+    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+        this.hover_badge(serial, *hovered, cx);
+    }))
     .when(!leaving, |el| {
         el.on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
             cx.stop_propagation();
@@ -1564,6 +1605,78 @@ mod tests {
         assert!(out > 0. && out < H_BADGE / 2., "{out}");
         assert!(out + R_LG > H_BADGE / 2.);
         assert!(out < S8, "{out} reaches past the stack's inset");
+    }
+
+    // A toast on its own, drawn without motion, and where it is.
+    fn one_toast(h: &mut Headless) -> (u64, gpui_kit::Bounds<gpui_kit::Pixels>) {
+        h.bring_front();
+        h.window.update(|this, _, cx| {
+            cx.set_reduce_motion(true);
+            this.toast("Copied ~/code/kennel/src/edits.rs".into(), false, cx);
+        });
+        h.wait(Duration::from_millis(500));
+        h.read(|this, _, _| {
+            let serial = this.toasts.list[0].serial;
+            (serial, this.toasts.placed.borrow()[&serial])
+        })
+    }
+
+    // Where the pointer is on a close badge's outer part, past the toast's
+    // top edge: straight above the badge's center.
+    fn on_badge_outside(toast: gpui_kit::Bounds<gpui_kit::Pixels>) -> gpui_kit::Point<f32> {
+        use crate::ui::style::{H_BADGE, R_LG};
+        let in_from_corner = R_LG * (1. - std::f32::consts::FRAC_1_SQRT_2);
+        let x = f32::from(toast.origin.x) + in_from_corner;
+        let y = f32::from(toast.origin.y) + in_from_corner - 0.4 * H_BADGE;
+        assert!(y < f32::from(toast.origin.y));
+        gpui_kit::point(x, y)
+    }
+
+    // The pointer moving from the toast onto its close badge's outer part
+    // keeps the stack under it, as hovered; as far above the toast away
+    // from the badge it is off the stack.
+    #[test]
+    fn the_close_badge_holds_the_stack_and_nothing_else_past_it_does() {
+        use gpui_kit::{point, px};
+        let mut h = Headless::new();
+        let (_, toast) = one_toast(&mut h);
+        let at = |p: gpui_kit::Point<f32>| point(px(p.x), px(p.y));
+        h.window.simulate_mouse_move(toast.center());
+        h.window.draw();
+        assert!(h.read(|this, _, _| this.toasts.hovered));
+        let badge = on_badge_outside(toast);
+        h.window.simulate_mouse_move(at(badge));
+        h.window.draw();
+        assert!(h.read(|this, _, _| this.toasts.hovered), "off on the badge");
+        let away = gpui_kit::point(f32::from(toast.center().x), badge.y);
+        h.window.simulate_mouse_move(at(away));
+        h.window.draw();
+        assert!(
+            !h.read(|this, _, _| this.toasts.hovered),
+            "on past the stack"
+        );
+    }
+
+    // A click on the badge's outer part sends the toast away, with no
+    // swipe started, and the stack no longer counts as hovered once it
+    // has gone.
+    #[test]
+    fn a_click_on_the_close_badge_dismisses_without_a_swipe() {
+        use gpui_kit::{MouseButton, point, px};
+        let mut h = Headless::new();
+        let (_, toast) = one_toast(&mut h);
+        let badge = on_badge_outside(toast);
+        let badge = point(px(badge.x), px(badge.y));
+        h.window.simulate_mouse_move(badge);
+        h.window.draw();
+        h.window.simulate_mouse_down(badge, MouseButton::Left);
+        assert!(h.read(|this, _, _| this.toasts.swipe.is_none()));
+        h.window.simulate_mouse_up(badge, MouseButton::Left);
+        h.window.draw();
+        assert!(h.read(|this, _, _| this.toasts.list.iter().all(|t| t.leaving)));
+        h.wait(Duration::from_secs(1));
+        assert!(h.read(|this, _, _| this.toasts.list.is_empty()));
+        assert!(!h.read(|this, _, _| this.toasts.hovered));
     }
 
     use super::{
