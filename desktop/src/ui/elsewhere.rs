@@ -48,6 +48,11 @@ const RECENT: Duration = Duration::from_secs(10 * 60);
 // The meter reads every few seconds; the sessions are read again at most
 // this often, since each read stats every transcript.
 const EVERY: Duration = Duration::from_secs(20);
+// A tab's status line report this long after anything was last typed into
+// it says where its claude is: the last key of a /resume can set off a
+// report before claude has moved, and claude reports again as the
+// conversation changes.
+const SETTLED: Duration = Duration::from_secs(10);
 // A tab closed this soon before its session was last written was the one
 // writing it: the program writes a last line or two as it stops.
 const CLOSE_SLACK: Duration = Duration::from_secs(60);
@@ -169,20 +174,32 @@ fn keep(seen: Vec<Seen>, on: bool, owners: &Owners) -> Vec<Seen> {
         .collect()
 }
 
-// OwnTabs from each running tab's id and first process. A report from
-// before that process started (the tab slept and woke, or a claude was
-// started again in it) may name a session it no longer has, so it is left
-// out, and that tab's claude counts by its command line and folder alone.
+// OwnTabs from each running tab's id, first process and when it was last
+// typed into (TerminalView::sent_at). A report from before that process
+// started (the tab slept and woke, or a claude was started again in it)
+// may name a session it no longer has, so it is left out, and that tab's
+// claude counts by its command line and folder alone. A report SETTLED
+// after the last key is the tab's session still.
 fn own_tabs_of(
     kennel: u32,
-    running: impl IntoIterator<Item = (u64, u32)>,
+    running: impl IntoIterator<Item = (u64, u32, Option<Instant>)>,
     usage: &UsageState,
 ) -> OwnTabs {
-    let on = running
-        .into_iter()
-        .filter_map(|(tab, pid)| Some((pid, usage.reported_since(tab, pid)?.to_string())))
-        .collect();
-    OwnTabs { kennel, on }
+    let mut tabs = OwnTabs {
+        kennel,
+        ..OwnTabs::default()
+    };
+    for (tab, pid, sent) in running {
+        let Some(on) = usage.reported_since(tab, pid) else {
+            continue;
+        };
+        tabs.on.insert(pid, on.to_string());
+        let at = usage.reported_at(tab);
+        if at.is_some_and(|at| sent.is_none_or(|sent| at >= sent + SETTLED)) {
+            tabs.settled.insert(pid);
+        }
+    }
+    tabs
 }
 
 // The session as of now: the read it came from may be seconds old. Off
@@ -540,11 +557,10 @@ impl Workspace {
     // What kennel knows of its own tabs, for platform::holder: each claude
     // tab's first process and the session its status line last named.
     pub(super) fn own_tabs(&self, cx: &App) -> OwnTabs {
-        let running = self
-            .kennel
-            .tabs
-            .iter()
-            .filter_map(|tab| Some((tab.id, tab.view()?.read(cx).pid()?)));
+        let running = self.kennel.tabs.iter().filter_map(|tab| {
+            let view = tab.view()?.read(cx);
+            Some((tab.id, view.pid()?, view.sent_at()))
+        });
         own_tabs_of(std::process::id(), running, &self.usage)
     }
 
@@ -1138,9 +1154,37 @@ mod tests {
         usage.keep_report(report(2, "b"), Some(200));
         // Tab 2 slept and woke since its report: process 300 now. Tab 3
         // never reported.
-        let tabs = own_tabs_of(10, [(1, 100), (2, 300), (3, 400)], &usage);
+        let tabs = own_tabs_of(10, [(1, 100, None), (2, 300, None), (3, 400, None)], &usage);
         assert_eq!(tabs.kennel, 10);
         assert_eq!(tabs.on, [(100, "a".to_string())].into_iter().collect());
+    }
+
+    #[test]
+    fn a_tabs_report_settles_only_well_after_its_last_key() {
+        let mut usage = UsageState::default();
+        for (tab, pid) in [(1, 100), (2, 200), (3, 300), (4, 400)] {
+            let report = Report {
+                tab,
+                session: Some(format!("s{tab}")),
+                ..Report::default()
+            };
+            usage.keep_report(report, Some(pid));
+        }
+        let now = Instant::now();
+        let running = [
+            // Nothing typed since it started.
+            (1, 100, None),
+            // Typed into a minute before its report.
+            (2, 200, Some(now - Duration::from_secs(60))),
+            // Typed into moments before it: the report may be from before
+            // a /resume that key finished.
+            (3, 300, Some(now - Duration::from_secs(2))),
+            // Typed into after it.
+            (4, 400, Some(now + Duration::from_secs(1))),
+        ];
+        let tabs = own_tabs_of(10, running, &usage);
+        assert_eq!(tabs.on.len(), 4);
+        assert_eq!(tabs.settled, [100, 200].into());
     }
 
     fn session(id: &str, provider: Provider, cwd: &str, age: u64) -> Session {
@@ -1376,9 +1420,10 @@ mod tests {
     #[test]
     fn yesterdays_sessions_another_program_may_have_are_not_offered() {
         let kennel = 10;
-        let tabs = OwnTabs {
+        let mut tabs = OwnTabs {
             kennel,
             on: [(20, "tab-session".to_string())].into(),
+            ..OwnTabs::default()
         };
         let mut sessions = vec![
             session("in-a-terminal", Provider::Claude, "/work/app", 5),
@@ -1394,9 +1439,18 @@ mod tests {
             // which may be older than a /clear or /resume.
             agent(20, kennel, "claude", "/work/tab"),
         ];
-        keep_free(&mut sessions, Some(&running), &tabs);
-        let ids: Vec<_> = sessions.iter().map(|s| s.id.as_str()).collect();
+        let mut kept = sessions.clone();
+        keep_free(&mut kept, Some(&running), &tabs);
+        let ids: Vec<_> = kept.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, ["free"]);
+        // With nothing typed into that tab since it reported, its claude is
+        // on its own session, and the one beside it is free.
+        tabs.settled = [20].into();
+        let mut kept = sessions.clone();
+        keep_free(&mut kept, Some(&running), &tabs);
+        let ids: Vec<_> = kept.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["free", "beside-a-tab"]);
+        tabs.settled.clear();
         // Without the list nothing counts as free.
         keep_free(&mut sessions, None, &tabs);
         assert!(sessions.is_empty());

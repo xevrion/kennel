@@ -64,6 +64,8 @@ pub struct UsageState {
     // The tab's first process when it last reported, so a report from
     // before the tab slept, woke or started again isn't taken for now.
     reported_by: HashMap<u64, u32>,
+    // When each tab's last report came.
+    reported_at: HashMap<u64, Instant>,
     // When each tab's rate limits were last new (Report::api_ms).
     news_at: HashMap<u64, i64>,
     // Each tab's run as its first report found it (Run).
@@ -101,6 +103,7 @@ impl UsageState {
             Some(pid) => self.reported_by.insert(report.tab, pid),
             None => self.reported_by.remove(&report.tab),
         };
+        self.reported_at.insert(report.tab, Instant::now());
         self.tabs.insert(report.tab, report);
     }
 
@@ -180,6 +183,10 @@ impl UsageState {
             return None;
         }
         self.reported_session(tab)
+    }
+
+    pub(super) fn reported_at(&self, tab: u64) -> Option<Instant> {
+        self.reported_at.get(&tab).copied()
     }
 }
 

@@ -2221,8 +2221,9 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       session only when the process list (`platform::holder`) shows no claude
       or codex may have it, counting any in its folder whatever id its command
       line names, any codex, a claude in another worktree of the repository,
-      and kennel's own tabs the same way, even a claude tab whose status
-      line names another session; otherwise it asks, naming the process and
+      and kennel's own tabs the same way, except a claude tab whose status
+      line named another session with nothing typed into it from 10 s before
+      that report on; otherwise it asks, naming the process and
       its terminal. The picker, library, welcome, "Who wrote this?",
       `why --open`, a session kennel starts with and a closed tab put back
       (`ctrl+shift+t`, the picker, the closed tabs' undo) go through the same
@@ -2238,9 +2239,10 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       a claude in an unrelated folder counts as free, and whether codex's
       `/resume` really offers every folder's; check that a codex tab's
       session follows its `/new` and `/resume`, so codex tabs on another
-      session stop counting; check whether claude reruns its status line
-      right after `/clear` or `/resume` with no new prompt, and only then let
-      a claude tab whose status line names another session stop counting;
+      session stop counting; check on a real claude that its status line
+      names the new session within a few seconds of a `/resume`, which the
+      10 s `SETTLED` rule in `ui/elsewhere.rs` leans on (a claude tab typed
+      into since its last report still counts);
       on Windows, leave out other users' processes, whose command lines
       can't be read, so another user's or an elevated node, bun or deno
       (or a 32-bit one) doesn't make every open ask; run `scripts/check.sh`
@@ -2839,6 +2841,10 @@ Kept from the original PRD, so new ideas stay small:
       - Sleeping a codex tab by hand before it learned its session leaves it
         running with a toast (`loses_session` in `ui/tabs.rs`), as the timer,
         low memory and the brake already did.
+      - A claude tab whose status line named another session, with nothing
+        typed into it from 10 s before that report on, no longer counts as a
+        holder (`OwnTabs::settled`, `platform::holder`). Codex tabs still
+        count: kennel has no fresh word of which session a codex tab is on.
 - [x] **Toasts as a stack** (M, 2026-11-22, `feature-toasts`). Toasts pile
       up with the newest in front and up to `PEEKS_TOAST` older ones peeking
       above it, narrower and dimmer (`ui/toasts.rs` `stack`, `shade`); the
