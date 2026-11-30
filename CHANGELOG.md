@@ -115,6 +115,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The picker's foot no longer repeats the Titles/Inside chip as a "Search inside" button: it
   shows the count and the keys for what the list does (enter opens, tab flips to Inside or
   Titles, and the library's key), each one a button too.
+- The picker's preview has one copy button, an icon that copies the agent's last answer.
+  Copying the session's id or its transcript's path stays on their keys (see the key sheet).
 
 ### Fixed
 

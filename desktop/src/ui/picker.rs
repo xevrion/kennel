@@ -24,7 +24,7 @@ use kennel::text::age;
 
 use super::controls::{
     Kind, Size, Tone, action_tooltip, badge, badge_button, button_sized, divider, empty_state,
-    grouped, middle, quiet_tag, quoted, row, section_label, tooltip, tooltip_delay,
+    grouped, icon_button, middle, quiet_tag, quoted, row, section_label, tooltip, tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::marks::{self, SessionTag, Shape};
@@ -34,7 +34,8 @@ use super::overlay::{
 };
 use super::style::px;
 use super::style::{
-    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_HIT_ROW, H_PALETTE_ROW, INSET_X, S2, S4, S8, Type, TypeExt,
+    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_HIT_ROW, H_ICON_BUTTON, H_PALETTE_ROW, ICON, INSET_X, S2, S4,
+    S8, Type, TypeExt,
 };
 use super::theme::{self, Tokens, UI_AVG};
 use super::workspace::{Overlay, Workspace};
@@ -1032,9 +1033,10 @@ impl Workspace {
         }))
     }
 
-    // Fork, copy answer, copy id and copy path, as quiet buttons for the
-    // mouse at `size`, each with its key in its tooltip. Fork only when
-    // `fork`: claude is the one agent kennel forks.
+    // What the preview offers the mouse: fork, as a quiet button, only
+    // when `fork` (claude is the one agent kennel forks), and the agent's
+    // last answer to copy, as an icon. The session's id and its
+    // transcript's path keep their keys (session_keys) and the key sheet.
     pub(super) fn session_buttons(
         &self,
         fork: bool,
@@ -1043,65 +1045,41 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Vec<AnyElement> {
-        let ghost = |id: &'static str, label: &str, tip: &'static str, key: &'static str| {
+        let fork = fork.then(|| {
             button_sized(
-                SharedString::from(format!("{prefix}-{id}")),
-                label,
+                SharedString::from(format!("{prefix}-fork")),
+                "Fork",
                 Kind::Ghost,
                 size,
                 t,
             )
-            .tooltip(action_tooltip(tip, key))
+            .tooltip(action_tooltip("Fork into a new tab", "session-fork"))
             .tooltip_show_delay(tooltip_delay())
-        };
-        let fork = fork.then(|| {
-            ghost("fork", "Fork", "Fork into a new tab", "session-fork")
-                .on_click(cx.listener(|this, _, window, cx| {
-                    if let Some(session) = this.highlighted_session() {
-                        this.ask_fork(session, window, cx);
-                    }
-                }))
-                .into_any_element()
+            .on_click(cx.listener(|this, _, window, cx| {
+                if let Some(session) = this.highlighted_session() {
+                    this.ask_fork(session, window, cx);
+                }
+            }))
+            .into_any_element()
         });
-        let answer = ghost(
-            "copy-answer",
-            "Copy answer",
+        let answer = icon_button(
+            SharedString::from(format!("{prefix}-copy-answer")),
+            "icons/copy.svg",
+            "Copy the agent's last answer",
+            t,
+        )
+        .tooltip(action_tooltip(
             "Copy the agent's last answer",
             "copy-answer",
-        )
+        ))
+        .tooltip_show_delay(tooltip_delay())
         .on_click(cx.listener(|this, _, _, cx| {
             if let Some(session) = this.highlighted_session() {
                 this.copy_session_answer(&session, cx);
             }
         }));
-        let id = ghost(
-            "copy-id",
-            "Copy id",
-            "Copy the session id",
-            "session-copy-id",
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            if let Some(session) = this.highlighted_session() {
-                this.copy_session_id(&session, cx);
-            }
-        }));
-        let path = ghost(
-            "copy-path",
-            "Copy path",
-            "Copy the transcript's path",
-            "session-copy-path",
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            if let Some(session) = this.highlighted_session() {
-                this.copy_transcript_path(&session, cx);
-            }
-        }));
         fork.into_iter()
-            .chain([
-                answer.into_any_element(),
-                id.into_any_element(),
-                path.into_any_element(),
-            ])
+            .chain([answer.into_any_element()])
             .collect()
     }
 
@@ -1205,9 +1183,9 @@ impl Workspace {
                             .items_center()
                             .gap(px(S2))
                             .h(px(H_CTRL_SM))
-                            // The quiet buttons' faces hang past the column,
-                            // so the last one's words end where the ages do.
-                            .mr(px(-Size::Sm.ladder().pad))
+                            // The copy button's face and hit area hang past
+                            // the column, so its icon ends where the ages do.
+                            .mr(px(-((H_ICON_BUTTON - ICON) / 2. + S2)))
                             .child(
                                 div()
                                     .flex_1()
