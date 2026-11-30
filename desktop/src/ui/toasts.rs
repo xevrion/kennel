@@ -121,7 +121,7 @@ impl Act {
             Act::ContinueOn(..) => "Continue",
             Act::Wake(_) => "Wake them",
             Act::Sleep(..) => "Sleep it",
-            Act::Inbox => "Open",
+            Act::Inbox => "Open inbox",
             Act::Ask(..) => "Ask why",
             Act::Continue(ids) if ids.len() == 1 => "Continue it",
             Act::Continue(_) => "Continue them",
