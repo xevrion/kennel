@@ -429,6 +429,9 @@ fn lines_in_tabs(n: usize) -> String {
     }
 }
 
+// Under the empty state of a title search, as the library says it.
+pub(super) const TITLES_LINE: &str = "tab searches inside every session";
+
 // What a search inside that found nothing left out, under its title.
 pub(super) fn searched(end: End) -> String {
     match end {
@@ -1230,7 +1233,18 @@ impl Workspace {
         if let Some(reading) = picker.file.as_ref().and_then(FileLookup::reading) {
             return reading;
         }
-        if picker.matches.is_empty() || (picker.inside && query.trim().is_empty()) {
+        // Titles searched and none found still count: "0 sessions" says the
+        // list was read and came up empty, not that it is still coming.
+        let typed = !query.trim().is_empty();
+        if picker.matches.is_empty()
+            && !picker.inside
+            && typed
+            && picker.file.is_none()
+            && self.sessions.is_some()
+        {
+            return sessions_count(picker.end, false, 0);
+        }
+        if picker.matches.is_empty() || (picker.inside && !typed) {
             return String::new();
         }
         let of = |want: fn(&Item) -> bool| picker.matches.iter().filter(|i| want(i)).count();
@@ -1292,9 +1306,10 @@ impl Workspace {
             let line = "file: reads the sessions that worked in or around its folder";
             empty_state(IconName::Search.path(), title, line, t).into_any_element()
         } else {
-            let title = format!("No session mentions {}", quoted(query));
-            let line = "tab searches inside every session";
-            empty_state(IconName::Search.path(), title, line, t).into_any_element()
+            // Only titles and folders were searched, as the library says it:
+            // what was said may still have it, one key away.
+            let title = format!("No title or folder has {}", quoted(query));
+            empty_state(IconName::Search.path(), title, TITLES_LINE, t).into_any_element()
         }
     }
 

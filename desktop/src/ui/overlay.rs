@@ -779,8 +779,8 @@ mod tests {
                 false,
             ),
             (
-                format!("No session mentions {long}"),
-                "tab searches inside every session".into(),
+                format!("No title or folder has {long}"),
+                super::super::picker::TITLES_LINE.into(),
                 false,
             ),
             (

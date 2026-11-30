@@ -119,6 +119,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   Copying the session's id or its transcript's path stays on their keys (see the key sheet).
 - A session that is open in a tab says "In a tab" in the picker and the library, in one quiet
   tag, where a ring and "Open" read as asleep and open at once.
+- A title search in the picker that finds nothing says "No title or folder has …", as the
+  library does, instead of claiming no session mentions it, and its foot says "0 sessions".
 
 ### Fixed
 
