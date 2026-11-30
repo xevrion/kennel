@@ -240,7 +240,7 @@ impl Workspace {
             self.notice(Note::Info, text.into(), act, cx);
             return;
         }
-        let menu = Menu::account(id, at, &self.kennel);
+        let menu = Menu::account(id, at, &self.kennel, self.prefs.undo);
         self.open_overlay(Overlay::Menu(menu), window, cx);
     }
 

@@ -1082,6 +1082,7 @@ impl Workspace {
         if let Overlay::Menu(menu) = &mut overlay {
             self.read_earlier(menu, cx);
             menu.prompts = self.prefs.prompts.clone();
+            menu.undo = self.prefs.undo;
         }
         if matches!(overlay, Overlay::Settings(_)) {
             self.reload_agents(cx);

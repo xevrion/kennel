@@ -122,6 +122,9 @@ Every change you can see or feel in kennel, newest first. The format follows
   under it already says the tab is asleep.
 - A tab that is starting says so once, in its pane header where the wake button was, instead
   of also in the middle of the pane, in a badge over its last screen and beside its path.
+- "Undo changes…" in the tab menu shows only where it can bring something back: not for a
+  shell, and not while undo is off. It sits below View now, and alt+shift+u still opens the
+  timeline.
 
 ### Fixed
 
