@@ -24,7 +24,7 @@ use super::style::{
 };
 use super::tab_row::{Renaming, status_slot};
 use super::theme::{self, Elevation, Tokens, UI_AVG};
-use super::workspace::{Overlay, SidebarMode, Workspace};
+use super::workspace::{SidebarMode, Workspace};
 use crate::actions::{LIST, Quit};
 use crate::app::{AccountChange, Confirm, Tab};
 use crate::assets;
@@ -62,13 +62,13 @@ pub const LINE: f32 = 2.;
 const CUE: f32 = 28.;
 // The "3 asleep" line under the list while sleeping tabs are hidden.
 const ASLEEP: f32 = 28.;
-// The footer's one row: the jump field and three icon buttons (four without
+// The footer's one row: the jump field and two icon buttons (three without
 // a tray), 32 px hit areas with 8 px padding. Toasts sit just above it.
 pub const FOOTER: f32 = 48.;
 // The jump field says "jump to a tab" from this width on and just "jump"
 // under it, so its words never get cut; its key is in its tooltip, as
 // every button's is. The quit button takes QUIT_ROOM from it.
-const JUMP_WORDS_FROM: f32 = 260.;
+const JUMP_WORDS_FROM: f32 = 228.;
 // The quit button's hit area, which the footer adds without a tray.
 const QUIT_ROOM: f32 = HEADER_BUTTON;
 // About how wide "kennel" is in the header's type. Window buttons kennel
@@ -1585,8 +1585,9 @@ impl Workspace {
         cx.notify();
     }
 
-    // One row: a field that jumps to a tab (the switcher), then sessions,
-    // settings and the keys. New tab lives in the header.
+    // One row: a field that jumps to a tab (the switcher), then sessions and
+    // settings. New tab lives in the header; All keys has its key, the Help menu
+    // and settings.
     fn render_sidebar_footer(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Div {
         let lit = t.text_secondary;
         // With no tray to quit from, quitting gets a button here too, and
@@ -1650,14 +1651,6 @@ impl Workspace {
                     this.open_settings(window, cx);
                 }
             }));
-        let keys = icon_button_bar("footer-keys", assets::KEYBOARD, "All keys", t)
-            .tooltip(action_tooltip("All keys", "help"))
-            .tooltip_show_delay(tooltip_delay())
-            .on_click(cx.listener(|this, _, window, cx| {
-                if this.overlay.is_none() {
-                    this.open_overlay(Overlay::Help, window, cx);
-                }
-            }));
         div()
             .flex()
             .flex_none()
@@ -1673,7 +1666,6 @@ impl Workspace {
                     .flex_none()
                     .child(sessions)
                     .child(settings)
-                    .child(keys)
                     .children(quit),
             )
     }
