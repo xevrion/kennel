@@ -84,7 +84,7 @@ impl Workspace {
         Some(
             div()
                 .absolute()
-                .left(px(ROW_X + LINE_2))
+                .left(px(ROW_X + LINE_2 + super::tab_row::lead(&self.kennel.tabs)))
                 .right(px(S8))
                 // The second line ends 6 px above the row's bottom. Centered
                 // on it the 24 px field would cut into the name, so it sits

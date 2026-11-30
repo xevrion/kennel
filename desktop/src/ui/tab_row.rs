@@ -42,8 +42,13 @@ use crate::{platform, procs};
 pub(super) const PAD_RIGHT: f32 = 10.;
 pub(super) const LINE_2: f32 = STATUS_SLOT + S8;
 // The program mark before the name, and its gap, while the list mixes
-// programs: the second line moves in past it too.
-const LEAD_MARK: f32 = ICON + S8;
+// programs: the second line, and a note being written there, move in past
+// it too.
+pub(super) const LEAD_MARK: f32 = ICON + S8;
+
+pub(super) fn lead(tabs: &[Tab]) -> f32 {
+    if mixes_programs(tabs) { LEAD_MARK } else { 0. }
+}
 // The box a row's status glyph, a folder's chevron and the sleeping tabs'
 // ring sit centered in, so every first mark lines up down the list.
 pub(super) const STATUS_SLOT: f32 = 12.;
@@ -483,7 +488,7 @@ impl Workspace {
         // name, past the status slot: thirty rows of one program would
         // only repeat it.
         let mixed = mixes_programs(&self.kennel.tabs);
-        let lead = if mixed { LEAD_MARK } else { 0. };
+        let lead = lead(&self.kennel.tabs);
         // The list's side padding, the row's own and the second line's indent.
         let row_room = px(self.sidebar.width
             - LIST_LEFT
