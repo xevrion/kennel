@@ -1262,8 +1262,7 @@ mod tests {
         assert!(body(code, "fn render_side_card(").contains("button.set(children.first()"));
         let pane = read("pane.rs");
         let buttons = body(&pane, "fn tab_buttons(");
-        assert!(buttons.contains("children.get(2).filter(|_| split)"));
-        assert!(buttons.contains("closes.insert(id, *bounds)"));
+        assert!(buttons.contains("closes.insert(id, bounds)"));
         assert!(buttons.contains("this.close_pane_of(id, window, cx)"));
         // A pane key with nowhere to go reaches the terminal.
         for (name, guard) in [

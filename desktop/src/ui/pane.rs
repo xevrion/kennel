@@ -437,14 +437,11 @@ impl Workspace {
                 let split = self.kennel.places() > 1;
                 // Everything but the heading: the buttons and, without
                 // server decorations, the window's own.
-                // Two of them (tab_buttons), S2 apart.
-                let taken = 2. * BUTTON
-                    + BUTTONS_GAP
-                    + if split {
-                        BUTTON + BUTTONS_GAP + MAP_ROOM
-                    } else {
-                        0.
-                    }
+                // The buttons (tab_buttons), S2 apart, and a split's map.
+                let count = buttons(split).len() as f32;
+                let taken = count * BUTTON
+                    + (count - 1.) * BUTTONS_GAP
+                    + if split { MAP_ROOM } else { 0. }
                     + if end.is_empty() {
                         0.
                     } else {
@@ -616,7 +613,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> Div {
         let id = tab.id;
-        let close = split.then(|| {
+        let mut close = split.then(|| {
             icon_button_bar("pane-close", "icons/close.svg", "Close pane", t)
                 .tooltip(action_tooltip(
                     "Close pane, the tab keeps running",
@@ -684,28 +681,36 @@ impl Workspace {
                 this.open_overlay(Overlay::Menu(menu), window, cx);
             }));
         // "Starting" is news, not a button: it shows in every pane.
-        let toggle = match slot {
+        let mut toggle = Some(match slot {
             Slot::Starting => toggle,
             _ => waits(toggle, focused),
-        };
+        });
+        let mut more = Some(waits(more, focused));
+        let order = buttons(split);
         let drawn = self.more_button.clone();
         let closes = self.panes.closes.clone();
-        // The more button, second, is the one its menu opens under. Open in
-        // editor is in it, under Working folder, and on its key.
+        // The more button is the one its menu opens under. Open in editor
+        // is in it, under Working folder, and on its key.
         div()
             .flex()
             .flex_none()
             .gap(px(BUTTONS_GAP))
-            .child(toggle.tooltip_show_delay(tooltip_delay()))
-            .child(waits(more, focused))
-            .children(close.map(|close| waits(close, focused)))
+            .children(order.iter().filter_map(|button| match button {
+                Button::Toggle => toggle.take().map(|b| b.tooltip_show_delay(tooltip_delay())),
+                Button::More => more.take(),
+                Button::Close => close.take().map(|close| waits(close, focused)),
+            }))
             .on_children_prepainted(move |children, _, _| {
+                let at = |button| {
+                    let i = order.iter().position(|b| *b == button)?;
+                    children.get(i).copied()
+                };
                 if focused {
-                    drawn.set(children.get(1).copied());
+                    drawn.set(at(Button::More));
                 }
                 let mut closes = closes.borrow_mut();
-                match children.get(2).filter(|_| split) {
-                    Some(bounds) => closes.insert(id, *bounds),
+                match at(Button::Close) {
+                    Some(bounds) => closes.insert(id, bounds),
                     None => closes.remove(&id),
                 };
             })
@@ -858,6 +863,22 @@ enum Slot {
     Starting,
     Sleep,
     Wake,
+}
+
+// The header's buttons, left to right: sleep or wake, more, and in a split
+// the pane's close.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Button {
+    Toggle,
+    More,
+    Close,
+}
+
+fn buttons(split: bool) -> &'static [Button] {
+    match split {
+        true => &[Button::Toggle, Button::More, Button::Close],
+        false => &[Button::Toggle, Button::More],
+    }
 }
 
 fn slot(shape: Shape, awake: bool, focused: bool) -> Slot {
@@ -1276,7 +1297,10 @@ fn account_width(name: &str) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Says, Shape, Slot, UI_AVG, account_width, fit_path, keeps_crumb, says, slot};
+    use super::{
+        Button, Says, Shape, Slot, UI_AVG, account_width, buttons, fit_path, keeps_crumb, says,
+        slot,
+    };
     use crate::app::Status;
     use crate::ui::theme;
     use gpui::px;
@@ -1326,6 +1350,13 @@ mod tests {
             );
             assert_eq!(slot(Shape::Running, true, focused), Slot::Sleep);
         }
+    }
+
+    // No Open in editor; the close button only in a split.
+    #[test]
+    fn the_header_has_sleep_or_wake_more_and_in_a_split_close() {
+        assert_eq!(buttons(false), [Button::Toggle, Button::More]);
+        assert_eq!(buttons(true), [Button::Toggle, Button::More, Button::Close]);
     }
 
     #[test]
