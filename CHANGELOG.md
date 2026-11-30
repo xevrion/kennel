@@ -23,7 +23,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 ### Changed
 
 - The tray's menu says "2 more in kennel" for the tabs it has no room for, in place of
-  "… 2 more", and its tooltip counts tabs as the sidebar does ("kennel · 2 waiting").
+  "… 2 more", and its tooltip leads with the count atop the sidebar ("kennel · 2 waiting",
+  "kennel · 1 working"), snoozed tabs counted as waiting there too.
 - A tab that finished a turn you haven't seen has a bigger dot in its own blue, apart from
   the working spinner and the amber of waiting, and a turn that ends in the open tab while
   you're in another app gets the dot too, until you come back to kennel.

@@ -2,6 +2,7 @@ use gpui_kit::*;
 use kennel::term::Activity;
 use kennel::text::fit;
 
+use super::marks::Shape;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{NeedsYou, Quit, Settings};
 use crate::app::Kennel;
@@ -52,10 +53,15 @@ pub fn model(kennel: &Kennel) -> TrayModel {
     let sleepable = kennel.tabs.iter().enumerate().any(|(index, tab)| {
         index != kennel.active && tab.running() && tab.activity == Activity::Idle && tab.resumable()
     });
+    let shapes = || kennel.tabs.iter().map(Shape::of);
     TrayModel {
         waiting: waiting.iter().map(row).collect(),
         finished: finished.iter().map(row).collect(),
         awake: kennel.running_count(),
+        blocked: shapes().filter(|&shape| shape == Shape::Waiting).count(),
+        working: shapes()
+            .filter(|&shape| matches!(shape, Shape::Working | Shape::Starting))
+            .count(),
         sleepable,
         mini: false,
     }

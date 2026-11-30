@@ -92,6 +92,10 @@ pub struct TrayModel {
     pub finished: Vec<Row>,
     // Running tabs. Quitting stops them, so it asks first when there are any.
     pub awake: usize,
+    // Tabs waiting on you and tabs at work, counted as the sidebar's header
+    // counts them: snoozed tabs wait too, though the menu leaves them out.
+    pub blocked: usize,
+    pub working: usize,
     // Whether any tab is idle in the background, so "sleep idle tabs" may
     // have something to do.
     pub sleepable: bool,
@@ -182,12 +186,13 @@ impl TrayModel {
         !self.waiting.is_empty()
     }
 
-    // The icon's tooltip, in the words of the count atop the sidebar.
+    // The icon's tooltip: the count atop the sidebar, in its words.
     pub fn tooltip(&self) -> String {
-        match (self.waiting.len(), self.awake) {
-            (0, 0) => "No tabs awake".into(),
-            (0, awake) => format!("{awake} awake"),
-            (waiting, _) => format!("{waiting} waiting"),
+        match (self.blocked, self.working, self.awake) {
+            (0, 0, 0) => "No tabs awake".into(),
+            (0, 0, awake) => format!("{awake} awake"),
+            (0, working, _) => format!("{working} working"),
+            (blocked, _, _) => format!("{blocked} waiting"),
         }
     }
 
@@ -350,6 +355,8 @@ mod tests {
             waiting: rows(&[3]),
             finished: rows(&[7, 8]),
             awake: 4,
+            blocked: 1,
+            working: 0,
             sleepable: true,
             mini: false,
         };
@@ -388,6 +395,8 @@ mod tests {
             waiting: rows(&[1, 2, 3, 4]),
             finished: rows(&[5, 6, 7]),
             awake: 7,
+            blocked: 4,
+            working: 0,
             sleepable: false,
             mini: false,
         };
@@ -459,6 +468,8 @@ mod tests {
             waiting: rows(&[1, 2]),
             finished: rows(&[3]),
             awake: 3,
+            blocked: 2,
+            working: 0,
             sleepable: true,
             mini: true,
         };
@@ -487,9 +498,29 @@ mod tests {
     fn the_one_line_tooltip_names_kennel() {
         let model = TrayModel {
             waiting: rows(&[1, 2]),
+            blocked: 2,
             ..TrayModel::default()
         };
         assert_eq!(tooltip_line(&model), "kennel · 2 waiting");
+    }
+
+    #[test]
+    fn the_tooltip_leads_as_the_sidebar_does() {
+        // Tabs at work come before the plain awake count.
+        let working = TrayModel {
+            awake: 3,
+            working: 2,
+            ..TrayModel::default()
+        };
+        assert_eq!(working.tooltip(), "2 working");
+        // A snoozed tab is out of the menu and puts no dot on the icon,
+        // but the sidebar still counts it as waiting, and so does this.
+        let snoozed = TrayModel {
+            blocked: 1,
+            ..working
+        };
+        assert!(!snoozed.wants_you());
+        assert_eq!(snoozed.tooltip(), "1 waiting");
     }
 
     #[test]

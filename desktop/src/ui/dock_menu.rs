@@ -110,6 +110,8 @@ mod tests {
                 .collect(),
             finished: Vec::new(),
             awake: waiting.len(),
+            blocked: waiting.len(),
+            working: 0,
             sleepable: false,
             mini: false,
         }
