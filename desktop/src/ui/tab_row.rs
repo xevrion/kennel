@@ -1175,7 +1175,7 @@ fn summary(tabs: &[&Tab]) -> Option<Shape> {
 // Only news changes the weight: a turn you haven't seen is semibold. The
 // open row says so with its fill and bar, so its name keeps its width and
 // doesn't shift when you move to it.
-fn name_weight(tab: &Tab) -> FontWeight {
+pub(super) fn name_weight(tab: &Tab) -> FontWeight {
     if tab.unseen {
         FontWeight::MEDIUM
     } else {

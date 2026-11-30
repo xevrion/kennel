@@ -603,8 +603,14 @@ impl Workspace {
         } else {
             anchored().position(point(px(AT.0), px(AT.1 + GAP)))
         };
+        // Rising from the meter, down from under the header.
+        let from = if self.usage.from_meter && self.meter_height() > 0. {
+            1.
+        } else {
+            -1.
+        };
         at.snap_to_window_with_margin(px(S8))
-            .child(popover)
+            .child(self.popped_in(popover, from))
             .into_any_element()
     }
 

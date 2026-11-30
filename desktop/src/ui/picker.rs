@@ -23,20 +23,19 @@ use kennel::term::{self, Found, Screen};
 use kennel::text::age;
 
 use super::controls::{
-    Kind, Named, Size, Tone, action_tooltip, badge, badge_button, button_sized, divider,
-    empty_state, grouped, lit, middle, on_lit, quiet_action, quiet_tag, quoted, section_label,
-    tooltip, tooltip_delay,
+    Kind, Size, Tone, action_tooltip, badge, badge_button, button_sized, divider, empty_state,
+    grouped, icon_button, middle, quiet_tag, quoted, row, section_label, tooltip, tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::marks::{self, SessionTag, Shape};
 use super::overlay::{
-    LIST_PAD, MARK, MARK_GAP, ROW_X, busy_line, emphasized, loading_state, palette_empty,
-    palette_footer, palette_list, picker_width, search_row, word_marks,
+    LIST_PAD, MARK, MARK_GAP, ROW_X, busy_line, emphasized, footer_hint, loading_state,
+    palette_empty, palette_footer, palette_list, picker_width, search_row, word_marks,
 };
 use super::style::px;
 use super::style::{
-    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_HIT_ROW, H_PALETTE_ROW, INSET_X, R_SM, S2, S4, S8, Type,
-    TypeExt,
+    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_HIT_ROW, H_ICON_BUTTON, H_PALETTE_ROW, ICON, INSET_X, S2, S4,
+    S8, Type, TypeExt,
 };
 use super::theme::{self, Tokens, UI_AVG};
 use super::workspace::{Overlay, Workspace};
@@ -429,6 +428,9 @@ fn lines_in_tabs(n: usize) -> String {
         n => format!("{n} lines in your tabs"),
     }
 }
+
+// Under the empty state of a title search, as the library says it.
+pub(super) const TITLES_LINE: &str = "tab searches inside every session";
 
 // What a search inside that found nothing left out, under its title.
 pub(super) fn searched(end: End) -> String {
@@ -949,22 +951,28 @@ impl Workspace {
         } else {
             palette_empty(self.picker_empty(&query, &t), &t)
         };
-        // The foot keeps the count and the two actions with no other place:
-        // what tab flips the search to, and the library. Their keys are in
-        // their tooltips; enter and esc mean what they always do.
-        let words = if inside {
-            "Search titles"
-        } else {
-            "Search inside"
-        };
-        let mode = quiet_action("search-mode", words, Some("tab".into()), &t)
+        // The foot: the count, then the keys for what the list does, each
+        // a quiet button for the mouse. The chip up in the search row says
+        // which way it searches; tab here says where tab goes next.
+        let open = footer_hint("picker-open", Some(keys::fixed("enter")), "Open", &t).on_click(
+            cx.listener(|this, _, window, cx| {
+                if let Some(Overlay::Picker(picker)) = this.overlay.take() {
+                    this.submit_picker(picker, window, cx);
+                }
+            }),
+        );
+        let flip = if inside { "Titles" } else { "Inside" };
+        let mode = footer_hint("search-mode", Some(keys::fixed("tab")), flip, &t)
             .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
         // The whole page, the query going along.
-        let library = quiet_action("picker-library", "Library", keys::first("library"), &t)
+        let library = footer_hint("picker-library", keys::first("library"), "Library", &t)
             .on_click(cx.listener(|this, _, window, cx| {
                 this.open_library(&crate::actions::OpenLibrary, window, cx)
             }));
-        let actions = [mode.into_any_element(), library.into_any_element()];
+        let open = (count > 0).then(|| open.into_any_element());
+        let actions = open
+            .into_iter()
+            .chain([mode.into_any_element(), library.into_any_element()]);
         let footer = palette_footer(self.picker_count(&query), actions, &t);
         let preview = (count > 0).then(|| self.picker_preview(&t, cx));
         let content = div()
@@ -1028,9 +1036,10 @@ impl Workspace {
         }))
     }
 
-    // Fork, copy answer, copy id and copy path, as quiet buttons for the
-    // mouse at `size`, each with its key in its tooltip. Fork only when
-    // `fork`: claude is the one agent kennel forks.
+    // What the preview offers the mouse: fork, as a quiet button, only
+    // when `fork` (claude is the one agent kennel forks), and the agent's
+    // last answer to copy, as an icon. The session's id and its
+    // transcript's path keep their keys (session_keys) and the key sheet.
     pub(super) fn session_buttons(
         &self,
         fork: bool,
@@ -1039,65 +1048,41 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> Vec<AnyElement> {
-        let ghost = |id: &'static str, label: &str, tip: &'static str, key: &'static str| {
+        let fork = fork.then(|| {
             button_sized(
-                SharedString::from(format!("{prefix}-{id}")),
-                label,
+                SharedString::from(format!("{prefix}-fork")),
+                "Fork",
                 Kind::Ghost,
                 size,
                 t,
             )
-            .tooltip(action_tooltip(tip, key))
+            .tooltip(action_tooltip("Fork into a new tab", "session-fork"))
             .tooltip_show_delay(tooltip_delay())
-        };
-        let fork = fork.then(|| {
-            ghost("fork", "Fork", "Fork into a new tab", "session-fork")
-                .on_click(cx.listener(|this, _, window, cx| {
-                    if let Some(session) = this.highlighted_session() {
-                        this.ask_fork(session, window, cx);
-                    }
-                }))
-                .into_any_element()
+            .on_click(cx.listener(|this, _, window, cx| {
+                if let Some(session) = this.highlighted_session() {
+                    this.ask_fork(session, window, cx);
+                }
+            }))
+            .into_any_element()
         });
-        let answer = ghost(
-            "copy-answer",
-            "Copy answer",
+        let answer = icon_button(
+            SharedString::from(format!("{prefix}-copy-answer")),
+            "icons/copy.svg",
+            "Copy the agent's last answer",
+            t,
+        )
+        .tooltip(action_tooltip(
             "Copy the agent's last answer",
             "copy-answer",
-        )
+        ))
+        .tooltip_show_delay(tooltip_delay())
         .on_click(cx.listener(|this, _, _, cx| {
             if let Some(session) = this.highlighted_session() {
                 this.copy_session_answer(&session, cx);
             }
         }));
-        let id = ghost(
-            "copy-id",
-            "Copy id",
-            "Copy the session id",
-            "session-copy-id",
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            if let Some(session) = this.highlighted_session() {
-                this.copy_session_id(&session, cx);
-            }
-        }));
-        let path = ghost(
-            "copy-path",
-            "Copy path",
-            "Copy the transcript's path",
-            "session-copy-path",
-        )
-        .on_click(cx.listener(|this, _, _, cx| {
-            if let Some(session) = this.highlighted_session() {
-                this.copy_transcript_path(&session, cx);
-            }
-        }));
         fork.into_iter()
-            .chain([
-                answer.into_any_element(),
-                id.into_any_element(),
-                path.into_any_element(),
-            ])
+            .chain([answer.into_any_element()])
             .collect()
     }
 
@@ -1201,9 +1186,9 @@ impl Workspace {
                             .items_center()
                             .gap(px(S2))
                             .h(px(H_CTRL_SM))
-                            // The quiet buttons' faces hang past the column,
-                            // so the last one's words end where the ages do.
-                            .mr(px(-Size::Sm.ladder().pad))
+                            // The copy button's face and hit area hang past
+                            // the column, so its icon ends where the ages do.
+                            .mr(px(-((H_ICON_BUTTON - ICON) / 2. + S2)))
                             .child(
                                 div()
                                     .flex_1()
@@ -1248,7 +1233,18 @@ impl Workspace {
         if let Some(reading) = picker.file.as_ref().and_then(FileLookup::reading) {
             return reading;
         }
-        if picker.matches.is_empty() || (picker.inside && query.trim().is_empty()) {
+        // Titles searched and none found still count: "0 sessions" says the
+        // list was read and came up empty, not that it is still coming.
+        let typed = !query.trim().is_empty();
+        if picker.matches.is_empty()
+            && !picker.inside
+            && typed
+            && picker.file.is_none()
+            && self.sessions.is_some()
+        {
+            return sessions_count(picker.end, false, 0);
+        }
+        if picker.matches.is_empty() || (picker.inside && !typed) {
             return String::new();
         }
         let of = |want: fn(&Item) -> bool| picker.matches.iter().filter(|i| want(i)).count();
@@ -1310,9 +1306,10 @@ impl Workspace {
             let line = "file: reads the sessions that worked in or around its folder";
             empty_state(IconName::Search.path(), title, line, t).into_any_element()
         } else {
-            let title = format!("No session mentions {}", quoted(query));
-            let line = "tab searches inside every session";
-            empty_state(IconName::Search.path(), title, line, t).into_any_element()
+            // Only titles and folders were searched, as the library says it:
+            // what was said may still have it, one key away.
+            let title = format!("No title or folder has {}", quoted(query));
+            empty_state(IconName::Search.path(), title, TITLES_LINE, t).into_any_element()
         }
     }
 
@@ -1390,7 +1387,7 @@ impl Workspace {
                 let open = self.open_tab_of(item).map(Shape::of);
                 // The marks' tint: a logo in one color sits a step above the
                 // muted text, at the weight of the logos in their own colors.
-                let ink = on_lit(selected, t.text_secondary, &t);
+                let ink = t.text_secondary;
                 let row = match item {
                     Item::Heading(title) => {
                         return Some(heading(title, height, &t).into_any_element());
@@ -1465,9 +1462,7 @@ impl Workspace {
                     }
                 };
                 Some(
-                    row.render(&t)
-                        .id(("session", ix))
-                        .option(selected)
+                    row.render(("session", ix), &t)
                         .on_mouse_move(cx.listener(move |this, _, _, cx| {
                             if let Some(Overlay::Picker(picker)) = &mut this.overlay
                                 && picker.selected != ix
@@ -1604,39 +1599,53 @@ struct Row<'a> {
     selected: bool,
 }
 
+// A match only in your first prompt (search found nothing said after it)
+// whose words the title shows too, as it does when the title is that
+// prompt, long or short: where to mark it in the title, with no second line
+// saying it again. The row keeps its height, as every row of the list does.
+fn title_marks(label: &str, hit: &Hit) -> Option<Vec<Range<usize>>> {
+    if !hit.opening {
+        return None;
+    }
+    let found = hit.snippet[hit.mark.clone()].to_string();
+    let marks = word_marks(label, &[found]);
+    (!marks.is_empty()).then_some(marks)
+}
+
 impl Row<'_> {
-    fn render(self, t: &Tokens) -> Div {
+    fn render(self, id: impl Into<ElementId>, t: &Tokens) -> Stateful<Div> {
         let height = if self.hit.is_some() { HIT_ROW } else { ROW };
-        let on = |rest: Hsla| on_lit(self.selected, rest, t);
         // The snippet lines up under the title, past the mark if any.
         let indent = if self.mark.is_some() {
             MARK + MARK_GAP
         } else {
             0.
         };
-        let tag = SessionTag::of(self.open, self.live, false).map(|tag| match self.selected {
-            true => tag.render_lit(t),
-            false => tag.render(t),
-        });
-        // On the lit row the warning's amber would sit on the accent, which
-        // is amber or orange in several themes, so it goes quiet there.
+        let tag = SessionTag::of(self.open, self.live, false).map(|tag| tag.render(t));
         let unknown = self.unknown.then(|| {
-            match self.selected {
-                true => quiet_tag("Unknown", true, t),
-                false => badge("Unknown", Tone::Warn, t),
-            }
-            .id("unknown")
-            .tooltip(tooltip(
-                "kennel can't fully read this session, so it may have edited the file",
-                None,
-            ))
+            badge("Unknown", Tone::Warn, t)
+                .id("unknown")
+                .tooltip(tooltip(
+                    "kennel can't fully read this session, so it may have edited the file",
+                    None,
+                ))
         });
         let archived = self.archived.then(|| {
-            quiet_tag(marks::ARCHIVED, self.selected, t)
+            quiet_tag(marks::ARCHIVED, false, t)
                 .id("archived")
                 .tooltip(tooltip(marks::ARCHIVED_TIP, None))
         });
-        let marks = word_marks(&self.label, self.words);
+        let in_title = self.hit.and_then(|hit| title_marks(&self.label, hit));
+        let hit = self.hit.filter(|_| in_title.is_none());
+        let label = match in_title {
+            Some(marks) => StyledText::new(self.label.clone())
+                .with_highlights(marks.into_iter().map(|m| (m, found_style(t)))),
+            None => emphasized(
+                self.label.clone(),
+                word_marks(&self.label, self.words),
+                None,
+            ),
+        };
         let title = div()
             .flex()
             .flex_1()
@@ -1648,8 +1657,8 @@ impl Row<'_> {
                     .min_w_0()
                     .truncate()
                     .typ(Type::Body)
-                    .text_color(on(t.text_primary))
-                    .child(emphasized(self.label, marks, None)),
+                    .text_color(t.text_primary)
+                    .child(label),
             )
             .children(unknown)
             .children(archived)
@@ -1680,7 +1689,7 @@ impl Row<'_> {
                         .justify_end()
                         .truncate()
                         .typ(Type::Small)
-                        .text_color(on(t.text_secondary))
+                        .text_color(t.text_secondary)
                         .child(self.path),
                 )
             })
@@ -1691,47 +1700,46 @@ impl Row<'_> {
                     .justify_end()
                     .w(px(AGE))
                     .typ(Type::Caption)
-                    .text_color(on(t.text_muted))
+                    .text_color(t.text_muted)
                     .child(self.age),
             );
         // The words around the match, under the title, and the match itself.
-        let snippet = self.hit.map(|hit| {
-            let found = found_style(self.selected, t);
+        let snippet = hit.map(|hit| {
+            let found = found_style(t);
             div()
                 .w_full()
                 .pl(px(indent))
                 .truncate()
                 .typ(Type::Small)
-                .text_color(on(t.text_secondary))
+                .text_color(t.text_secondary)
                 .child(
                     StyledText::new(hit.snippet.clone())
                         .with_highlights([(hit.mark.clone(), found)]),
                 )
         });
-        div()
-            .relative()
-            .flex()
+        // The palette's one selection style, the neutral lifted row
+        // (controls::row): every mark, tag and match keeps its own color on
+        // it, so a waiting tab or a match still reads on the row enter takes.
+        row(id, self.selected, height, t)
             .flex_col()
+            .items_stretch()
             .justify_center()
             .gap(px(S2))
             .w_full()
-            .h(px(height))
             .px(px(INSET_X))
-            .rounded(px(R_SM))
-            .when(self.selected, |el| lit(el, t))
+            .typ(Type::Body)
             .child(line)
             .children(snippet)
     }
 }
 
-// The word search inside found, in a snippet: the text color on a soft
-// highlight, or on the lit row accent_fg in bold alone, since text_primary
-// on warn_soft over the accent can't be read in most themes.
-pub(crate) fn found_style(lit: bool, t: &Tokens) -> HighlightStyle {
+// The word search inside found, in a snippet: the text color in bold on a
+// soft highlight, which reads on the plain row and the selected one alike.
+pub(crate) fn found_style(t: &Tokens) -> HighlightStyle {
     HighlightStyle {
-        color: Some(on_lit(lit, t.text_primary, t)),
+        color: Some(t.text_primary),
         font_weight: Some(FontWeight::SEMIBOLD),
-        background_color: (!lit).then_some(t.warn_soft),
+        background_color: Some(t.warn_soft),
         ..Default::default()
     }
 }
@@ -2215,7 +2223,7 @@ mod tests {
 mod search_tests {
     use super::{
         End, Hit, add_hits, follow, grouped, inside_items, lines_in_tabs, no_sessions_line,
-        path_column, printed_in, sessions_count,
+        path_column, printed_in, sessions_count, title_marks,
     };
 
     #[test]
@@ -2240,7 +2248,38 @@ mod search_tests {
         Hit {
             snippet: text.to_string(),
             mark: 0..text.len(),
+            opening: false,
         }
+    }
+
+    // A match in your first prompt is marked in the title when the title
+    // shows it, short prompt or long; anywhere else it gets its own line.
+    #[test]
+    #[allow(clippy::single_range_in_vec_init)]
+    fn a_match_in_the_first_prompt_is_marked_in_the_title() {
+        let opening = |snippet: &str, word: &str| {
+            let at = snippet.find(word).unwrap();
+            Hit {
+                snippet: snippet.to_string(),
+                mark: at..at + word.len(),
+                opening: true,
+            }
+        };
+        // The title is the whole prompt.
+        let short = opening("fix the login bug", "login");
+        assert_eq!(title_marks("fix the login bug", &short), Some(vec![8..13]));
+        // The title is a long prompt's start, and the snippet a cut of it.
+        let long = opening("…the Login page and the session store", "Login");
+        let title = "Rework the login page and the session store so that…";
+        assert_eq!(title_marks(title, &long), Some(vec![11..16]));
+        // A title that doesn't show the word: the snippet says where it was.
+        assert_eq!(title_marks("Session cleanup", &long), None);
+        // The agent's words, or something you typed later, are never the title.
+        let later = Hit {
+            opening: false,
+            ..opening("fix the login bug", "login")
+        };
+        assert_eq!(title_marks("fix the login bug", &later), None);
     }
 
     fn snippets(hits: &[Hit]) -> Vec<&str> {

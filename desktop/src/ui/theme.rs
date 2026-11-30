@@ -261,8 +261,12 @@ impl Tokens {
                 ],
                 // A shade along the knob's foot lifts it off the track.
                 Elevation::Inset => vec![rim, inset(ink(-1., 0., 0., 0.25))],
+                // The one frame of menus, popovers and palettes, with a line
+                // of light along its top edge inside, as a lit sheet's lip
+                // catches it: no blur, so it costs nothing and never bands.
                 Elevation::Popover => vec![
                     rim,
+                    inset(shadow(self.text_primary.opacity(TOP_LIGHT), 1., 0., 0.)),
                     ink(0., 0., 1., 0.36),
                     ink(2., 6., 0., 0.24),
                     ink(10., 28., -4., 0.40),
@@ -576,6 +580,8 @@ const fn step(ratio: f32, lightness: f32) -> Step {
 pub const RAISED: Step = step(1.085, 0.028);
 pub const FIELD: Step = step(1.10, 0.034);
 pub const OVERLAY: Step = step(1.14, 0.045);
+// The line of light inside a floating surface's top edge in the dark.
+pub const TOP_LIGHT: f32 = 0.07;
 pub const KNOB: Step = step(1.25, 0.06);
 pub const APART: Step = step(1.015, 0.005);
 pub const OVER_FIELD: Step = step(1.03, 0.01);
@@ -1246,7 +1252,8 @@ mod tests {
 
     // Every shadow stack opens with the edge, a one-pixel ring with no blur
     // (inside in the dark, outside in the light), and stays at four layers
-    // or fewer, past which GPUI's blurs band.
+    // or fewer, past which GPUI's blurs band; a popover's top light in the
+    // dark, which has no blur, comes on top of those.
     #[test]
     fn every_shadow_starts_with_the_edge_ring() {
         use super::Elevation;
@@ -1260,7 +1267,20 @@ mod tests {
             ] {
                 let stack = t.shadow(level);
                 let id = p.id;
-                assert!(stack.len() <= 4, "{id} {level:?}: {} layers", stack.len());
+                let lit = usize::from(t.dark && level == Elevation::Popover);
+                assert!(
+                    stack.len() <= 4 + lit,
+                    "{id} {level:?}: {} layers",
+                    stack.len()
+                );
+                if lit > 0 {
+                    let top = &stack[1];
+                    assert!(
+                        top.inset && top.blur_radius == super::px(0.),
+                        "{id}: top light"
+                    );
+                    assert_eq!(top.offset, super::point(super::px(0.), super::px(1.)));
+                }
                 let edge = &stack[0];
                 assert_eq!(edge.blur_radius, super::px(0.), "{id} {level:?}");
                 assert_eq!(edge.spread_radius, super::px(1.), "{id} {level:?}");
@@ -1564,22 +1584,48 @@ mod tests {
         }
     }
 
-    // A palette's lit row is the accent with every word on it in accent_fg,
-    // a tag's faint wash of accent_fg and a found word included, and its
-    // mark, path, tags and found word all read there.
+    // A lit row (the inbox's) is the accent with every word on it in
+    // accent_fg, a tag's faint wash of accent_fg included.
     #[test]
-    fn a_lit_palette_row_reads_in_every_theme() {
+    fn a_lit_row_reads_in_every_theme() {
         for p in PALETTES {
             let t = derive(p, None);
             let wash = over(t.accent_fg.opacity(0.18), t.accent);
             let ratio = contrast(t.accent_fg, wash);
             assert!(ratio >= 3.0, "{}: tag on a lit row {ratio:.2}", p.id);
-            // The word search inside found, in a lit row's snippet.
-            let found = crate::ui::picker::found_style(true, &t);
-            assert!(found.background_color.is_none(), "{}", p.id);
-            let ink = found.color.expect("a found word has a color");
-            let ratio = contrast(ink, t.accent);
-            assert!(ratio >= 4.5, "{}: found word on a lit row {ratio:.2}", p.id);
+        }
+    }
+
+    // A palette's selected row is the neutral lifted one (controls::row),
+    // and everything on it keeps its own color: the
+    // title, path and age, a matched letter, a found word on its highlight,
+    // and the status marks. The title holds 4.5 there, a found word (in
+    // semibold on its highlight) 3.5, the quieter words 3, and the status
+    // marks, whose shapes say it too, 2.25, as on the sidebar's open row.
+    #[test]
+    fn a_palettes_selected_row_reads_in_every_theme() {
+        for p in PALETTES {
+            let t = derive(p, None);
+            let id = p.id;
+            {
+                let row = over(t.selected, t.overlay);
+                for (what, ink, floor) in [
+                    ("title", t.text_primary, 4.5),
+                    ("path", t.text_secondary, 3.),
+                    ("age", t.text_muted, 3.),
+                    ("matched letter", t.accent_text, 3.),
+                    ("waiting mark", t.warn, 2.25),
+                    ("failed mark", t.danger, 2.25),
+                ] {
+                    let ratio = contrast(ink, row);
+                    assert!(ratio >= floor, "{id}: {what} {ratio:.2}");
+                }
+                let found = crate::ui::picker::found_style(&t);
+                let under = over(found.background_color.expect("a highlight"), row);
+                let ink = found.color.expect("a found word has a color");
+                let ratio = contrast(ink, under);
+                assert!(ratio >= 3.5, "{id}: found word {ratio:.2}");
+            }
         }
     }
 

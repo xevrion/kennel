@@ -1,8 +1,9 @@
 // Motion outside the sidebar: the surfaces that fade and rise in and out
-// (toasts, new output, what a scan brings in), the switch knobs, and the few
-// moments that play once (a tab starting to wait on you, a jump to a row).
-// The welcome, menus, popovers, dialogs, palettes and sheets don't
-// move at all: they open and close in one frame, as a desktop's own do.
+// (toasts, new output, what a scan brings in, a menu, popover or palette
+// coming in), the switch knobs, and the few moments that play once (a tab
+// starting to wait on you, a jump to a row). The welcome, dialogs and sheets
+// don't move at all, and nothing that floats moves on its way out: it goes
+// in one frame, as a desktop's own do.
 // Like motion.rs, nothing here asks for a frame once it has settled, and
 // calm (reduced motion, software rendering) snaps everything.
 
@@ -15,7 +16,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::Task;
 
 use super::spring::Spring;
-use super::style::{ENTER, EXIT, KNOB, LOCATE, PULSE, PULSES, RISE, SLIDE};
+use super::style::{ENTER, EXIT, FADE, KNOB, LOCATE, PULSE, PULSES, RISE, S4, SLIDE};
 
 // A tab's id, as in Tab::id.
 pub type TabId = u64;
@@ -27,6 +28,8 @@ const HALO_ALPHA: f32 = 0.4;
 const STILL_ALPHA: f32 = 0.25;
 // How far the "new output" pill rises into place.
 const NEW_OUTPUT_RISE: f32 = 4.;
+// How far a menu, popover or palette travels in from the side it hangs from.
+const POP: f32 = S4;
 
 // How long ago `at` was on the motion's clock: KENNEL_SLOW stretches the
 // halo and the jump ring as it does the springs.
@@ -64,6 +67,10 @@ pub struct Presence {
     // when it closed, so it does not jump back to its rest first.
     held: f32,
     shown: bool,
+    // How quickly it fades and travels in: ENTER and RISE, or FADE for both
+    // on what pops up under the pointer or the keys (popping).
+    enter: f32,
+    rise_in: f32,
 }
 
 impl Presence {
@@ -75,6 +82,18 @@ impl Presence {
             drop,
             held: 0.,
             shown: false,
+            enter: ENTER,
+            rise_in: RISE,
+        }
+    }
+
+    // A menu, a popover or a palette: in on FADE, about 140 ms, fading up
+    // while it travels `rise` px into place.
+    pub fn popping(rise: f32) -> Presence {
+        Presence {
+            enter: FADE,
+            rise_in: FADE,
+            ..Presence::new(rise, 0.)
         }
     }
 
@@ -83,16 +102,16 @@ impl Presence {
             // From below its place, or straight in when it does not rise,
             // so a fade alone is over when its opacity is.
             let away = if self.rise != 0. { 1. } else { 0. };
-            self.away = Spring::new(away, RISE, 1.);
-            self.opacity = Spring::new(0., ENTER, 1.);
+            self.away = Spring::new(away, self.rise_in, 1.);
+            self.opacity = Spring::new(0., self.enter, 1.);
         } else if !self.shown {
             self.measure_from(self.rise);
         }
         self.held = 0.;
         self.shown = true;
-        self.opacity.set_response(ENTER, 1.);
+        self.opacity.set_response(self.enter, 1.);
         self.opacity.set_target(1.);
-        self.away.set_response(RISE, 1.);
+        self.away.set_response(self.rise_in, 1.);
         self.away.set_target(0.);
         if calm {
             self.opacity.snap();
@@ -327,8 +346,9 @@ impl Thumb {
     }
 }
 
-// Menus, popovers, dialogs, palettes and sheets have no place here: they
-// open and close in one frame, as a desktop's own do.
+// Dialogs and sheets have no place here: they open and close in one frame,
+// as a desktop's own do. Menus, popovers and palettes close that way too,
+// and come in on `popover`'s short fade.
 pub struct Fx {
     pub toasts: Vec<ToastFx>,
     // The settings' switches, 0 off to 1 on, by name.
@@ -351,6 +371,10 @@ pub struct Fx {
     // The "new output" pill over a terminal scrolled back while lines
     // arrive under it.
     pub new_output: Presence,
+    // The menu, popover or palette open now coming in, and which one it is
+    // (Fx::pop), so the next one plays from the start.
+    pub popover: Presence,
+    pub popped: Option<u64>,
     // The focus ring of a split, gliding from pane to pane: x, y, width and
     // height in design px within the pane area. None with one pane.
     ring: Option<[Spring; 4]>,
@@ -382,6 +406,8 @@ impl Fx {
             calm: false,
             copied: None,
             new_output: Presence::new(NEW_OUTPUT_RISE, 0.),
+            popover: Presence::popping(0.),
+            popped: None,
             ring: None,
             ring_holder: (TabId::default(), 0),
             cards: Vec::new(),
@@ -524,6 +550,7 @@ impl Fx {
             .locate
             .filter(|(_, at)| !calm && since(now, *at) < LOCATE);
         self.new_output.step(dt);
+        self.popover.step(dt);
         for spring in self.ring.iter_mut().flatten() {
             spring.step_px(dt);
         }
@@ -548,9 +575,27 @@ impl Fx {
             || (!self.calm && !self.pulses.is_empty())
             || self.locate.is_some()
             || self.new_output.moving()
+            || self.popover.moving()
             || self.ring.iter().flatten().any(|s| !s.is_settled())
             || self.cards_moving()
             || !self.space_in.is_settled()
+    }
+
+    // The floating surface `which` is open (None: nothing that pops is).
+    // One that wasn't open last frame starts coming in; true when that sets
+    // it moving, so the caller asks for the next frame. Which side it comes
+    // from is the drawing's (Workspace::popped_in).
+    pub fn pop(&mut self, which: Option<u64>, calm: bool) -> bool {
+        if which == self.popped {
+            return false;
+        }
+        self.popped = which;
+        if which.is_none() {
+            return false;
+        }
+        self.popover = Presence::popping(POP);
+        self.popover.show(calm);
+        self.popover.moving()
     }
 
     fn halo_for(&self) -> Duration {
@@ -673,6 +718,29 @@ mod tests {
             t += FRAME;
         }
         t
+    }
+
+    // A menu, popover or palette comes in once when it opens, quicker than
+    // a toast, from POP px off; moving its highlight doesn't start it again,
+    // closing lets the next one play, and calm puts it in place at once.
+    #[test]
+    fn what_floats_pops_in_once_when_it_opens() {
+        let mut fx = Fx::new();
+        assert!(!fx.pop(None, false));
+        assert!(fx.pop(Some(7), false));
+        assert!(fx.popover.opacity() < 0.01);
+        assert!((fx.popover.offset() - POP).abs() < 1e-3);
+        fx.step(FRAME, Instant::now(), false);
+        assert!(!fx.pop(Some(7), false), "the same one again");
+        let popped = settle(&mut fx.popover);
+        let mut toast = Presence::new(POP, 0.);
+        toast.show(false);
+        assert!(popped < settle(&mut toast), "{popped}");
+        assert!(fx.popover.opacity() > 0.99 && fx.popover.offset().abs() < 0.01);
+        assert!(!fx.moving());
+        assert!(!fx.pop(None, false));
+        assert!(!fx.pop(Some(7), true), "calm: in place, nothing to draw");
+        assert!(fx.popover.opacity() > 0.99 && fx.popover.offset() == 0.);
     }
 
     #[test]

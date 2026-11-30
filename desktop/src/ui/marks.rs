@@ -121,32 +121,21 @@ pub fn status(shape: Shape, t: &Tokens) -> AnyElement {
 
 // The glyph with the waiting halo behind it at `halo` alpha, while it plays.
 pub fn status_with(shape: Shape, halo: Option<f32>, t: &Tokens) -> AnyElement {
-    status_in(shape, halo, None, t)
-}
-
-// The same shape all in `ink`: on a row lit in the accent, where the
-// status colors would clash with the fill, the shape alone says it.
-pub fn status_on(shape: Shape, ink: Hsla, t: &Tokens) -> AnyElement {
-    status_in(shape, None, Some(ink), t)
-}
-
-fn status_in(shape: Shape, halo: Option<f32>, ink: Option<Hsla>, t: &Tokens) -> AnyElement {
-    let c = |color: Hsla| ink.unwrap_or(color);
     let glyph = match shape {
-        Shape::Starting => spinner(c(t.text_muted)).into_any_element(),
-        Shape::Working => spinner(c(t.working)).into_any_element(),
+        Shape::Starting => spinner(t.text_muted).into_any_element(),
+        Shape::Working => spinner(t.working).into_any_element(),
         // The shape says running; a quiet color leaves the waiting ring the
         // only saturated mark in a long list.
-        Shape::Running => dot(6., c(t.text_muted)).into_any_element(),
-        Shape::Waiting => ring(GLYPH, c(t.warn))
+        Shape::Running => dot(6., t.text_muted).into_any_element(),
+        Shape::Waiting => ring(GLYPH, t.warn)
             .flex()
             .items_center()
             .justify_center()
-            .child(dot(4., c(t.warn)))
+            .child(dot(4., t.warn))
             .into_any_element(),
-        Shape::Sleeping => ring(8., c(t.asleep_muted)).into_any_element(),
-        Shape::Ended => icon(assets::CROSS, 8., c(t.text_muted)).into_any_element(),
-        Shape::Exited => icon(assets::CROSS, 8., c(t.danger)).into_any_element(),
+        Shape::Sleeping => ring(8., t.asleep_muted).into_any_element(),
+        Shape::Ended => icon(assets::CROSS, 8., t.text_muted).into_any_element(),
+        Shape::Exited => icon(assets::CROSS, 8., t.danger).into_any_element(),
     };
     let inset = (GLYPH - HALO) / 2.;
     div()
@@ -375,10 +364,12 @@ fn agent(agent: Option<&Agent>, color: Hsla, t: &Tokens) -> AnyElement {
 }
 
 // The tag at the end of a session's row in the picker and the library: open
-// in a tab here (with that tab's status), live in a terminal elsewhere, or
-// with its folder gone. Live is quiet: amber means waiting on you, and a
-// session in another terminal isn't.
+// in a tab here, live in a terminal elsewhere, or with its folder gone. "In
+// a tab" is one quiet tag with no ring: a ring there read as asleep and open
+// at once, and the tab's own row says how it is. Live is quiet too: amber
+// means waiting on you, and a session in another terminal isn't.
 pub const FOLDER_GONE: &str = "Folder gone";
+pub const IN_A_TAB: &str = "In a tab";
 
 // Beside the title of a codex session archived in codex (Session::archived),
 // which codex won't resume until it is unarchived.
@@ -410,28 +401,15 @@ impl SessionTag {
     }
 
     pub fn render(self, t: &Tokens) -> Div {
-        self.render_in(None, t)
-    }
-
-    // On a row lit in the accent: everything in accent_fg.
-    pub fn render_lit(self, t: &Tokens) -> Div {
-        self.render_in(Some(t.accent_fg), t)
-    }
-
-    fn render_in(self, ink: Option<Hsla>, t: &Tokens) -> Div {
         let tag = div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(S6))
             .typ(Type::Small)
-            .text_color(ink.unwrap_or(self.color(t)));
-        let mark = |shape| match ink {
-            Some(ink) => status_on(shape, ink, t),
-            None => status(shape, t),
-        };
+            .text_color(self.color(t));
         match self {
-            SessionTag::Open(shape) => tag.child(mark(shape)).child("Open"),
+            SessionTag::Open(_) => super::controls::quiet_tag(IN_A_TAB, false, t),
             SessionTag::Live => tag.font_weight(FontWeight::MEDIUM).child("Live"),
             SessionTag::Gone => tag.child(FOLDER_GONE),
         }

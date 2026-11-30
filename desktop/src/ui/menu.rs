@@ -1034,6 +1034,19 @@ type SubBounds = Rc<Cell<Option<Bounds<Pixels>>>>;
 const AIM_GRACE: Duration = Duration::from_millis(250);
 
 impl Menu {
+    // Which menu this is, for its entrance (overlay.rs): where it opened
+    // and for what, so one opened somewhere else comes in again, and one
+    // that only moves its highlight doesn't.
+    pub(super) fn entrance(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        f32::from(self.position.x).to_bits().hash(&mut hash);
+        f32::from(self.position.y).to_bits().hash(&mut hash);
+        std::mem::discriminant(&self.target).hash(&mut hash);
+        // Clear of the few small numbers the other surfaces use.
+        hash.finish() | 1 << 63
+    }
+
     pub fn new(tab: u64, position: Point<Pixels>) -> Menu {
         Menu::at(Target::Tab(tab), position)
     }
@@ -2126,7 +2139,14 @@ impl Workspace {
             sub_bottom,
             sub_ceiling,
         };
-        let menu = draw_menu(&look, &t, cx, sub_bounds)
+        // It comes down into place when it hangs from its anchor, up when it
+        // stands on it.
+        let from = match anchor {
+            Anchor::BottomLeft | Anchor::BottomRight => 1.,
+            _ => -1.,
+        };
+        let menu = self
+            .popped_in(draw_menu(&look, &t, cx, sub_bounds), from)
             .id("menu")
             .role(Role::Menu)
             .aria_label("Menu")
@@ -2295,9 +2315,11 @@ fn draw_line(
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let Some(item) = line.item else {
+        // Inset S8 from the menu's sides, past its S4 of padding, so it
+        // reads as a pause between groups rather than a cut through them.
         return div()
             .my(px(S4))
-            .mx(px(-S4))
+            .mx(px(S8 - S4))
             .h(hairline())
             .bg(t.divider)
             .into_any_element();

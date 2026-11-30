@@ -170,6 +170,31 @@ Every change you can see or feel in kennel, newest first. The format follows
   master, else the folder the tab works in, in the interface's font instead of a shortened
   monospace path like `~/c/w/packages/charts`. It says nothing when the folder only repeats
   the name of the sidebar folder the tab sits in, and its tooltip has the whole path.
+- The picker and the quick switcher mark the row enter takes with the same quiet grey lift
+  as the rest of kennel, not a solid orange or violet slab, so its marks, logos, tags and
+  matched letters keep their own colors on it.
+- The quick switcher's rows read like the sidebar's: no ring on every sleeping tab, a
+  sleeping tab's name dimmed instead, the unseen dot where the sidebar has it, and the
+  agent's logo before the name.
+- The picker's foot no longer repeats the Titles/Inside chip as a "Search inside" button: it
+  shows the count and the keys for what the list does (enter opens, tab flips to Inside or
+  Titles, and the library's key), each one a button too.
+- The picker's preview has one copy button, an icon that copies the agent's last answer.
+  Copying the session's id or its transcript's path stays on their keys (see the key sheet).
+- A session that is open in a tab says "In a tab" in the picker and the library, in one quiet
+  tag, where a ring and "Open" read as asleep and open at once.
+- A title search in the picker that finds nothing says "No title or folder has …", as the
+  library does, instead of claiming no session mentions it, and its foot says "0 sessions".
+- Searching inside sessions shows the next place the word was said rather than the first
+  prompt, which is usually the title already above it; a word said only in the title is
+  marked in the title, with no second line repeating it.
+- A tab the quick switcher found by its path shows that path, with the letters found in bold,
+  so the row says why it is listed.
+- Menus, the usage popover, the picker, the quick switcher and the inbox share one frame: the
+  same corner, edge and shade, a faint line of light along the top in dark themes, and menu
+  separators that stop short of the edges. Everything else that floats (tooltips, toasts, the
+  find bar, a tab being dragged) gets the same line of light in dark themes. They come in on a short fade, about 140 ms, from
+  the side they open from, and close at once; with reduced motion they just appear.
 
 ### Fixed
 
