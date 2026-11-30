@@ -10,8 +10,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    action_tooltip, ghost_sm, icon, icon_button_bar, icon_button_tinted, last_key_tooltip, ringed,
-    tooltip_delay,
+    action_tooltip, action_tooltip_noted, ghost_sm, icon, icon_button_bar, icon_button_tinted,
+    last_key_tooltip, ringed, tooltip_delay,
 };
 use super::elsewhere;
 use super::marks::{self, Shape};
@@ -1261,7 +1261,11 @@ impl Workspace {
             // has a button of its own for.
             .child(
                 icon_button_tinted("sidebar-new", IconName::Plus.path(), "New tab", buttons, t)
-                    .tooltip(action_tooltip("New tab", "new-tab"))
+                    .tooltip(action_tooltip_noted(
+                        "New tab",
+                        "new-tab",
+                        "Right-click for a new folder",
+                    ))
                     .tooltip_show_delay(tooltip_delay())
                     .on_click(cx.listener(|this, _, window, cx| {
                         if this.overlay.is_none() {

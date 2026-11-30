@@ -53,7 +53,7 @@ Every change you can see or feel in kennel, newest first. The format follows
   one account each tab in the list names its account.
 - The sidebar's header holds the count, + and hide sidebar: the inbox button shows only
   while something is new, and New folder moved into the menu a right click on + opens (its
-  key works as before).
+  key works as before, and +'s tooltip says so).
 - The keys button left the sidebar's foot; All keys is still on its key (`alt+/`, `cmd+/`
   on a Mac, `f1` on Windows), in the Help menu on a Mac, and every key is in Settings › Keys.
 - Selecting tabs no longer hides how many wait on you: "3 selected" is a small badge beside
