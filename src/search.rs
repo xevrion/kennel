@@ -224,18 +224,27 @@ impl Doc {
     }
 
     // The first match in something you typed, since that is how you
-    // remember a session; else the first match at all.
+    // remember a session; else the first match at all. Your first prompt
+    // comes last: it is most often the session's title, which its row
+    // already shows, so a match there would only say the title again. (Of
+    // a session trimmed to its last messages, the first one kept counts.)
     pub fn find(&self, needle: &Finder) -> Option<Hit> {
         let len = needle.needle().len();
-        let mut first = None;
+        let opening = self.turns.iter().position(|&(_, user)| user);
+        let (mut later, mut opened) = (None, None);
         for at in needle.find_iter(self.folded.as_bytes()) {
             let turn = self.turns.partition_point(|&(start, _)| start <= at) - 1;
-            if self.turns[turn].1 {
+            if Some(turn) == opening {
+                opened.get_or_insert((turn, at));
+            } else if self.turns[turn].1 {
                 return Some(self.snippet(turn, at..at + len));
+            } else {
+                later.get_or_insert((turn, at));
             }
-            first.get_or_insert((turn, at));
         }
-        first.map(|(turn, at)| self.snippet(turn, at..at + len))
+        later
+            .or(opened)
+            .map(|(turn, at)| self.snippet(turn, at..at + len))
     }
 
     fn snippet(&self, turn: usize, hit: Range<usize>) -> Hit {
@@ -1364,10 +1373,18 @@ mod tests {
         let path = write(dir.path(), "s.jsonl", &claude_fixture());
         let doc = read(Provider::Claude, &path);
 
-        // "login" is first said by you; the agent's "Login" comes later.
+        // What you typed after your first prompt comes first.
+        let hit = find(&doc, "LOGOUT").unwrap();
+        assert_eq!(hit.snippet, "also check logout");
+        assert_eq!(marked(&hit), "logout");
+        // Your first prompt is the session's title: the next match shows,
+        // the agent's "Login", and the prompt only when nothing else has it.
         let hit = find(&doc, "LOGIN").unwrap();
+        assert_eq!(hit.snippet, "Done, the Login works.");
+        assert_eq!(marked(&hit), "Login");
+        let hit = find(&doc, "bug").unwrap();
         assert_eq!(hit.snippet, "fix the login bug");
-        assert_eq!(marked(&hit), "login");
+        assert_eq!(marked(&hit), "bug");
 
         // Only the agent said it.
         let hit = find(&doc, "auth.RS").unwrap();
@@ -1375,7 +1392,7 @@ mod tests {
 
         // Whitespace in the query matches any whitespace in the message, but
         // a match never runs from one message into the next.
-        assert_eq!(marked(&find(&doc, "the\tlogin").unwrap()), "the login");
+        assert_eq!(marked(&find(&doc, "login\tbug").unwrap()), "login bug");
         assert_eq!(find(&doc, "bug Looking"), None);
         assert_eq!(find(&doc, "tool noise"), None);
         assert_eq!(find(&doc, "secret plan"), None);

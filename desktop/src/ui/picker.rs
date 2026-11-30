@@ -1622,7 +1622,22 @@ impl Row<'_> {
                 .id("archived")
                 .tooltip(tooltip(marks::ARCHIVED_TIP, None))
         });
-        let marks = word_marks(&self.label, self.words);
+        // A match only in the title (search found nothing said after it)
+        // is marked in the title, with no second line saying it again.
+        let in_title = self
+            .hit
+            .filter(|hit| hit.snippet.trim() == self.label.trim())
+            .map(|hit| word_marks(&self.label, &[hit.snippet[hit.mark.clone()].to_string()]));
+        let hit = self.hit.filter(|_| in_title.is_none());
+        let label = match in_title {
+            Some(marks) => StyledText::new(self.label.clone())
+                .with_highlights(marks.into_iter().map(|m| (m, found_style(t)))),
+            None => emphasized(
+                self.label.clone(),
+                word_marks(&self.label, self.words),
+                None,
+            ),
+        };
         let title = div()
             .flex()
             .flex_1()
@@ -1635,7 +1650,7 @@ impl Row<'_> {
                     .truncate()
                     .typ(Type::Body)
                     .text_color(t.text_primary)
-                    .child(emphasized(self.label, marks, None)),
+                    .child(label),
             )
             .children(unknown)
             .children(archived)
@@ -1681,7 +1696,7 @@ impl Row<'_> {
                     .child(self.age),
             );
         // The words around the match, under the title, and the match itself.
-        let snippet = self.hit.map(|hit| {
+        let snippet = hit.map(|hit| {
             let found = found_style(t);
             div()
                 .w_full()

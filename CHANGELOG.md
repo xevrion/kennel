@@ -121,6 +121,9 @@ Every change you can see or feel in kennel, newest first. The format follows
   tag, where a ring and "Open" read as asleep and open at once.
 - A title search in the picker that finds nothing says "No title or folder has …", as the
   library does, instead of claiming no session mentions it, and its foot says "0 sessions".
+- Searching inside sessions shows the next place the word was said rather than the first
+  prompt, which is usually the title already above it; a word said only in the title is
+  marked in the title, with no second line repeating it.
 
 ### Fixed
 
