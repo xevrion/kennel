@@ -1144,7 +1144,8 @@ impl Workspace {
             // used 42% of its 5-hour window and 91% of its week, and
             // limits=42:91:Max has Claude Code's cache name its plan too;
             // codex-limits=12:53:plus is codex answering the same for the
-            // codex account of the open tab's place;
+            // codex account of the open tab's place, and
+            // codex-limits=12:53:plus:old the same from 2 hours ago;
             // share=N:12:3 gives the tab at place N those shares;
             // brake=N:20 sets its brake, and braked=N trips it.
             "limits" => self.demo_limits(arg, cx),
@@ -1723,6 +1724,7 @@ impl Workspace {
         let five = words.next().and_then(|p| p.parse::<f64>().ok());
         let week = words.next().and_then(|p| p.parse::<f64>().ok());
         let plan = words.next().map(String::from);
+        let old = words.next() == Some("old");
         let now = crate::usage::now();
         let limit = |name: &str, used: Option<f64>, left: i64| {
             used.map(|used| crate::usage::Limit {
@@ -1746,7 +1748,7 @@ impl Workspace {
             .into_iter()
             .flatten()
             .collect(),
-            as_of: now,
+            as_of: if old { now - 2 * 3600 } else { now },
             plan,
             stale: false,
         };
