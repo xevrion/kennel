@@ -1538,14 +1538,24 @@ impl Workspace {
                 self.focus_changed(true, cx);
             }
             "nap" => {
-                if let Some(tab) = arg
+                let id = arg
                     .parse::<usize>()
                     .ok()
-                    .and_then(|i| self.kennel.tabs.get_mut(i))
-                {
+                    .and_then(|i| self.kennel.tabs.get(i))
+                    .map(|t| t.id);
+                if let Some(id) = id {
+                    self.keep_screen(id, cx);
+                }
+                if let Some(tab) = id.and_then(|id| self.kennel.by_id_mut(id)) {
                     tab.stop();
-                    let id = tab.id;
                     let idle = std::time::Duration::from_secs(3600);
+                    // What the idle timer says, as its pane's bar shows it.
+                    tab.slept = Some(crate::app::Slept {
+                        after: idle,
+                        freed: Some(810 << 20),
+                        tight: false,
+                    });
+                    let id = tab.id;
                     self.attend(id, crate::attention::What::Slept(idle), cx);
                 }
             }
