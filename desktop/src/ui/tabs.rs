@@ -500,9 +500,9 @@ impl Workspace {
     // The same, returning whether a notification went: false when the
     // settings, the snooze or the gap (notify::Shown) held it back. When
     // `refused` is given, it is a toast to show instead if the system then
-    // refuses the notification. The sound setting plays the system's alert
-    // sound for a finish or a wait, held back for the same gap, with
-    // notifications on or off (notify::say).
+    // refuses the notification. The sound setting plays the system's sound
+    // for a finish, or the other for a wait, held back for the same gap,
+    // with notifications on or off (notify::say).
     pub(super) fn send_news(
         &mut self,
         id: u64,
@@ -530,8 +530,10 @@ impl Workspace {
         let Some(replaces) = self.shown.claim(id, news, Instant::now()) else {
             return false;
         };
-        if say.chime && self.chimes.ring(Instant::now()) {
-            crate::platform::alert::chime(self.bus.as_ref());
+        if let Some(chime) = say.chime
+            && self.chimes.ring(Instant::now())
+        {
+            crate::platform::alert::chime(chime, self.bus.as_ref());
         }
         let Some(bus) = self.bus.clone().filter(|_| say.notify) else {
             return false;

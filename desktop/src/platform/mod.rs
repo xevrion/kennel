@@ -17,7 +17,7 @@
 //! | console: what runs outside a terminal, and the command line's output | nothing to do | nothing to do | the parent's console for `open`, `quit` and `--help`; claude reaches the status line by name on PATH; npm's codex.cmd gives way to its codex.exe |
 //! | memory: what a tab's programs use and their CPU time, whether it is busy, kennel's own CPU time, whether the machine is short of memory | `/proc`, PSS, `getrusage`, `/proc/pressure/memory` and `MemAvailable`, read with each sample | libproc, the physical footprint, `getrusage`, the kernel's memory pressure level and libdispatch's memory pressure source | the tab's job object and Toolhelp, the private working set, `GetProcessTimes`, `GlobalMemoryStatusEx`, read with each sample |
 //! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from kennel.app only | gpui's toasts, under kennel's AppUserModelID |
-//! | alert: a short sound, unless the system says not to disturb, and the count waiting on you on the app's icon | canberra-gtk-play's "complete", not while the notification server's Inhibited or GNOME's show-banners says so; the launcher entry signal on the session bus | `NSBeep` (a Focus can't be asked); the Dock tile's badge | `MessageBeep`, not in quiet time, a presentation or full screen (`SHQueryUserNotificationState`); the taskbar button flashing, with no number |
+//! | alert: a short sound, unless the system says not to disturb, and the count waiting on you on the app's icon | canberra-gtk-play's "complete" and "message-new-instant", not while the notification server's Inhibited or GNOME's show-banners says so; the launcher entry signal on the session bus | `NSSound` "Glass" and "Ping" (a Focus can't be asked); the Dock tile's badge | `PlaySound`'s "Notification.Default" and "Notification.IM", not in quiet time, a presentation or full screen (`SHQueryUserNotificationState`); the taskbar button flashing, with no number |
 //! | clipboard: the primary selection | gpui's | none, by design | none, by design |
 //! | window: how the window opens, its menus, its title bar's colors, its frame, dialog button order, a menu line's height, the mini window | server-side decorations, else kennel's own frame and buttons (client_frame.rs), `app_id` kennel, main button last, 28 px menu lines; the mini window an ordinary one the desktop stacks | the traffic lights in kennel's header, the app menu, main button last, 24 px menu lines; the mini window a non-activating pop-up panel on every Space | the native title bar and the window's edge, tinted to the theme through DWM, main button first, 28 px menu lines; the mini window a topmost tool window that clicks don't activate |
 //! | window: when scroll bars show (`scroll_bars`) | while the pointer is over a list, as GNOME's overlay ones (not read) | as System Settings › Appearance says | as Settings › Accessibility › Visual effects says |
@@ -234,9 +234,10 @@ pub use imp::notify;
 // A short sound, and the count of tabs waiting on you on the app's icon
 // (notify::say says when the sound plays, ui/badge.rs what the icon counts).
 //
-// - `chime(bus)`: the system's alert sound, without waiting for it to play,
-//   and nothing while the system says not to disturb, where it says so.
-//   `bus` is notifications' own, None until connected.
+// - `chime(chime, bus)`: one of the system's own sounds, one for a finished
+//   turn and another for a tab that needs you, without waiting for it to
+//   play, and nothing while the system says not to disturb, where it says
+//   so. `bus` is notifications' own, None until connected.
 // - `show_count(waiting, grew, bus, window)`: shows `waiting` on the icon
 //   where the system can; 0 takes it away. `grew` says the count just went
 //   up. `window` is kennel's, None while it is closed. Returns false when it
@@ -245,6 +246,15 @@ pub use imp::notify;
 //   them on this system. `COUNT_IS` names the count's switch, since Windows
 //   flashes the taskbar button and counts nothing.
 pub use imp::alert;
+
+// Which of the two sounds plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chime {
+    // A turn finished where you weren't looking.
+    Done,
+    // A tab waits on you, or its turn ended on an error.
+    NeedsYou,
+}
 
 // Whether the taskbar button starts flashing (Some(true)), stops
 // (Some(false)) or stays as it is: it flashes when one more tab starts

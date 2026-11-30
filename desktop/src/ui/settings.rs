@@ -566,7 +566,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Sound,
         section: Section::Background,
         icon: "icons/volume-2.svg",
-        label: "Play a sound when a background tab finishes",
+        label: "Play a sound when a tab finishes or needs you",
         description: platform::alert::SOUND_IS,
         more: "",
         keywords: "sound chime beep audio alert waiting finished",

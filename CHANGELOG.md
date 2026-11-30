@@ -20,6 +20,10 @@ Every change you can see or feel in kennel, newest first. The format follows
 
 - A tab that finished a turn you haven't seen has a bigger dot in its own blue, apart from
   the working spinner and the amber of waiting.
+- Two sounds instead of the alert beep: one when a turn finishes where you weren't looking,
+  another when a tab needs you, even in another pane (Glass and Ping on macOS). The sound
+  is on for new installs; if you had it off, it stays off until you turn on "Play a sound
+  when a tab finishes or needs you" in Settings › Background.
 
 ### Fixed
 

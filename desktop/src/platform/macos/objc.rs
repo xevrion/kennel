@@ -78,6 +78,34 @@ pub unsafe fn ask_number(receiver: Id, selector: &CStr) -> u64 {
 }
 
 // `[receiver selector:argument]` for a method that takes one object (nil
+// allowed) and returns an object. A null receiver answers null.
+//
+// SAFETY: as for `ask`.
+pub unsafe fn ask_with(receiver: Id, selector: &CStr, argument: Id) -> Id {
+    type Message = unsafe extern "C" fn(Id, Id, Id) -> Id;
+    unsafe {
+        let message = std::mem::transmute::<unsafe extern "C" fn(), Message>(objc_msgSend);
+        message(receiver, sel_registerName(selector.as_ptr()), argument)
+    }
+}
+
+// `[receiver selector]` for a method that takes nothing and returns a
+// BOOL. A null receiver answers false.
+//
+// SAFETY: as for `ask`.
+pub unsafe fn ask_flag(receiver: Id, selector: &CStr) -> bool {
+    if receiver.is_null() {
+        return false;
+    }
+    // One byte either way, as in tell_flag.
+    type Message = unsafe extern "C" fn(Id, Id) -> i8;
+    unsafe {
+        let message = std::mem::transmute::<unsafe extern "C" fn(), Message>(objc_msgSend);
+        message(receiver, sel_registerName(selector.as_ptr())) != 0
+    }
+}
+
+// `[receiver selector:argument]` for a method that takes one object (nil
 // allowed) and returns nothing.
 //
 // SAFETY: as for `ask`.
