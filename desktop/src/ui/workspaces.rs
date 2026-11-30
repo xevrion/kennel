@@ -1201,7 +1201,7 @@ fn space_dot(count: SpaceCount, lit: bool, t: &Tokens) -> Option<AnyElement> {
     } else if count.waiting > 0 {
         t.warn
     } else {
-        t.unseen
+        t.done
     };
     Some(
         div()

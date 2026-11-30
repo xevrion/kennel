@@ -16,6 +16,11 @@ Every change you can see or feel in kennel, newest first. The format follows
   executable and run it, nothing to install. They all carry the same build as the release
   files.
 
+### Changed
+
+- A tab that finished a turn you haven't seen has a bigger dot in its own blue, apart from
+  the working spinner and the amber of waiting.
+
 ### Fixed
 
 - A claude or codex tab stops spinning when its turn ends and tells you it finished: newer
