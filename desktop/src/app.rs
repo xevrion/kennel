@@ -697,6 +697,10 @@ pub struct Kennel {
     // The pane area and the terminals' cells, from the last frame: what a
     // tab that has not drawn yet works its first size out from.
     pub room: Option<Room>,
+    // A race's lanes about to open side by side, and the pane the next one
+    // takes: set while Workspace::start_lanes starts them, so each lane's
+    // program starts at its pane's size before the lanes are laid out.
+    pub lanes_ahead: Option<(usize, usize)>,
     // The reminders for tabs that wait on you, and the snoozed tabs. The
     // snoozes are saved beside each tab in tabs.json (see Kennel::save).
     pub nudges: Nudges,
@@ -834,6 +838,7 @@ impl Kennel {
             default_dir,
             grid: GridSize::default(),
             room: None,
+            lanes_ahead: None,
             nudges: Nudges::default(),
             tabs_unread: warning.as_ref().is_some_and(|t| t.unread),
             tabs_loaded: warning.is_none(),
@@ -4518,11 +4523,17 @@ impl Kennel {
     // The panes as render_split lays them out in `room`, zoom and a window
     // too small for all of them included, and the one the tab is drawn in.
     fn room_grid(&self, room: &Room, index: usize) -> Option<GridSize> {
+        let (min_w, min_h) = room.min;
+        if let Some((lanes, place)) = self.lanes_ahead {
+            let layout = Layout::side_by_side(vec![(); lanes])?;
+            let drawn = spaces::fitted(&layout.columns, 0, room.area, min_w, min_h, self.zoomed);
+            let pane = |place: usize| drawn.iter().find(|(p, _)| *p == place).map(|(_, r)| *r);
+            return pane(place).or_else(|| pane(0)).map(|rect| room.grid(rect));
+        }
         let Some(layout) = self.shown().filter(|l| l.places() > 1) else {
             return Some(room.grid(room.area));
         };
         let focus = self.focused_place();
-        let (min_w, min_h) = room.min;
         let drawn = spaces::fitted(&layout.columns, focus, room.area, min_w, min_h, self.zoomed);
         let pane = |place: usize| drawn.iter().find(|(p, _)| *p == place).map(|(_, r)| *r);
         let own = layout.shown.iter().position(|&i| i == index).and_then(pane);
@@ -5856,6 +5867,43 @@ mod tests {
         // Zoomed, the pane with the keys fills the area.
         k.zoomed = true;
         assert_eq!(k.start_grid(keys), whole);
+    }
+
+    #[test]
+    fn a_race_lane_starts_at_the_size_of_its_pane_before_the_lanes_are_laid_out() {
+        use crate::terminal::Room;
+        let area = kennel::spaces::Rect {
+            x: 0.,
+            y: 0.,
+            w: 1000.,
+            h: 800.,
+        };
+        let room = Room::sized(area, 44., (360., 200.), (8., 16.), 2.);
+        let whole = room.grid(area);
+        let mut k = kennel(&["a", "b"]);
+        k.room = Some(room);
+        // The first lane is still the one pane on screen as it starts.
+        let a = index(&k, "a");
+        assert_eq!(k.start_grid(a), whole);
+        k.lanes_ahead = Some((2, 0));
+        let first = k.start_grid(a);
+        assert!(
+            first.cols < whole.cols / 2 + 1 && first.cols > 50,
+            "{first:?}"
+        );
+        assert_eq!(first.rows, whole.rows);
+        // Once side by side, the lanes are drawn at the size they started at.
+        k.lanes_ahead = Some((2, 1));
+        let second = k.start_grid(index(&k, "b"));
+        k.lanes_ahead = None;
+        assert!(k.side_by_side(&[a, index(&k, "b")]));
+        assert_eq!(k.start_grid(a), first);
+        assert_eq!(k.start_grid(index(&k, "b")), second);
+        // Four lanes take a quarter each.
+        k.lanes_ahead = Some((4, 3));
+        let quarter = k.start_grid(a);
+        assert_eq!(quarter.cols, first.cols);
+        assert!(quarter.rows < whole.rows / 2 + 1, "{quarter:?}");
     }
 
     #[test]

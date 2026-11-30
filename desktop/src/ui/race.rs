@@ -38,6 +38,7 @@ use super::style::{
 use super::theme::{self, Tokens};
 use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
+use crate::app::Kennel;
 use crate::assets;
 use crate::race::{Choice, LaneNow, NEVER_STARTED};
 
@@ -744,13 +745,22 @@ impl Workspace {
         let Some(record) = self.kennel.race(folder).cloned() else {
             return;
         };
+        let starts = |i: usize, lane: &Lane, kennel: &Kennel| {
+            only.is_none_or(|o| o == i) && kennel.lane_tab(lane).is_none() && lane.path.is_dir()
+        };
+        // The lanes that will open side by side, so each one's program
+        // starts at the size of its pane (Kennel::start_grid).
+        let ahead = (record.lanes.iter().enumerate())
+            .filter(|(i, lane)| starts(*i, lane, &self.kennel))
+            .count()
+            .min(race::MOST);
         let mut started = Vec::new();
         for (i, lane) in record.lanes.iter().enumerate() {
-            if only.is_some_and(|o| o != i) || self.kennel.lane_tab(lane).is_some() {
+            if !starts(i, lane, &self.kennel) {
                 continue;
             }
-            if !lane.path.is_dir() {
-                continue;
+            if side && ahead >= race::LEAST {
+                self.kennel.lanes_ahead = Some((ahead, started.len().min(ahead - 1)));
             }
             self.new_tab_folder = Some(self.kennel.lane_folder(folder, lane));
             self.new_tab_exact = true;
@@ -764,6 +774,7 @@ impl Workspace {
                 started.push(tab.id);
             }
         }
+        self.kennel.lanes_ahead = None;
         let mut shown: Vec<usize> = started
             .iter()
             .filter_map(|id| self.kennel.index_of(*id))
