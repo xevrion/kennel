@@ -861,6 +861,13 @@ commit once it lands and is tried on a real screen.
       `tray/sni.rs`. Still unverified: linking against the real system
       libraries, the Windows resource file (`build.rs`, gpui's manifest),
       running the tests on Linux and Windows, and the app itself on each.
+- [ ] **The tray menu on a real screen** (S, `polish-tray`): "Settings…"
+      opening settings from the menu bar on a Mac and from the tray on
+      Windows and Linux, the "2 more in kennel" row, and the tooltip
+      ("2 working", "1 waiting") everywhere it shows. Left from the plan:
+      real section headers for "Waiting on you" and "Finished" on macOS 14
+      and later (`NSMenuItem.sectionHeader`), behind `platform/macos`; they
+      draw as greyed-out items until then (`tray/tray_icon.rs`).
 - [ ] **Try the review fixes of 2026-11-18 on a real PC** (M): landed on
       `land-review-fixes` from a Mac, where the Windows and Linux code was
       only type-checked. Still to try: on a Windows PC, an agent installed
