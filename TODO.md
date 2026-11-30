@@ -2893,6 +2893,15 @@ Kept from the original PRD, so new ideas stay small:
 
 ## Done
 
+- [x] **A Windows test that lost the race with Git Bash starting** (S,
+      2026-12-01, `fix-flaky-statusline-test`).
+      `statusline::tests::a_stopped_command_takes_what_it_started_along`
+      gave the command 300 ms, and a slow Windows runner took longer just to
+      start Git Bash, so it was stopped after opening `started` but before
+      writing the pid in it. The test now tries 300 ms, 1 s, 3 s and 10 s
+      until the command has written the pid, and still checks that pid is
+      gone after the stop.
+
 - [x] **Daily fixes from the 2026-11-30 audit** (S, `daily-fixes`), each
       with a unit test, not yet tried on a real screen:
       - Sleeping a codex tab by hand before it learned its session leaves it
