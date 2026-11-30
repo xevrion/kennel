@@ -547,6 +547,10 @@ impl Workspace {
         workspace.cut_left = (left.iter())
             .map(|turn| (turn.provider, turn.session.clone()))
             .collect();
+        // The first tab starts at the size of the pane it shows in, before
+        // the first frame has measured it.
+        let mode = workspace.sidebar_mode(window);
+        workspace.measure_room(mode, None, window);
         match open {
             Some(open) => workspace.open_dir(open, window, cx),
             None if !workspace.kennel.tabs.is_empty() => {

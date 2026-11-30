@@ -104,6 +104,9 @@ Every change you can see or feel in kennel, newest first. The format follows
 
 ### Fixed
 
+- A new zsh tab no longer shows a highlighted "%" above its first prompt. A tab's program
+  now starts at the size of the pane it shows in, the first tab after kennel starts and each
+  pane of a split or a race included, instead of at 120 by 40 until its first screen.
 - A claude or codex tab stops spinning when its turn ends and tells you it finished: newer
   claude and codex versions end a turn with "done", or "error" when it failed, which kennel
   didn't read as the end, so the tab stayed working and no finished notification came.

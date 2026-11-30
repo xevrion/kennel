@@ -23,7 +23,8 @@ use super::marks::{self, Shape};
 use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
-    ICON_SM, R_MD, R_PANE, S2, S4, S6, S8, S12, S24, Type, TypeExt, design, hairline, stroke,
+    H_PANE_HEADER, ICON_SM, R_MD, R_PANE, S2, S4, S6, S8, S12, S24, Type, TypeExt, design,
+    hairline, stroke,
 };
 use super::switcher::Switcher;
 use super::theme::{self, Elevation, Tokens};
@@ -32,7 +33,7 @@ use crate::actions::{
     ClosePane, FocusPaneDown, FocusPaneLeft, FocusPaneRight, FocusPaneUp, SplitPane, ZoomPane,
 };
 use crate::app::{Aim, Kennel, Status};
-use crate::terminal::TerminalView;
+use crate::terminal::{Room, TerminalView};
 
 // A pane needs room to be useful: its header and about eight rows. Below
 // that the pane area shows less (spaces::fitted), as the sidebar hides
@@ -141,6 +142,29 @@ impl Workspace {
         }
     }
 
+    // The pane area, `width` wide while the sidebar slides, kept with the
+    // terminals' cells for the tabs that start before the next frame
+    // (Kennel::start_grid).
+    pub(super) fn measure_room(
+        &mut self,
+        mode: SidebarMode,
+        width: Option<Pixels>,
+        window: &Window,
+    ) -> Rect {
+        let whole = self.whole_frame(mode, window);
+        let area = Rect {
+            x: 0.,
+            y: 0.,
+            w: design(width.unwrap_or(whole.w)),
+            h: design(whole.h),
+        };
+        let look = self.term_look();
+        let last = self.kennel.room.take();
+        let room = Room::at(last, area, H_PANE_HEADER, (MIN_W, MIN_H), look, window);
+        self.kennel.room = Some(room);
+        area
+    }
+
     // One pane as it always was, or the split, with a held tab's preview
     // over them. `width` fixes the pane area's width while the sidebar
     // slides.
@@ -160,13 +184,7 @@ impl Workspace {
         }
         self.panes.frame = None;
         let t = theme::tokens(cx).clone();
-        let whole = self.whole_frame(mode, window);
-        let area = Rect {
-            x: 0.,
-            y: 0.,
-            w: design(width.unwrap_or(whole.w)),
-            h: design(whole.h),
-        };
+        let area = self.measure_room(mode, width, window);
         let (panes, drawn) = match self.kennel.shown().filter(|l| l.places() > 1) {
             Some(layout) => self.render_split(layout, mode, area, window, &t, cx),
             None => {
