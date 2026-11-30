@@ -8,7 +8,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::controls::{
-    Named, bare_input, divider, empty_line, empty_title, empty_well, icon, modal_surface,
+    Named, bare_input, divider, empty_line, empty_title, empty_well, ghost_sm, icon, keycap,
+    modal_surface,
 };
 use super::marks;
 use super::style::px;
@@ -547,6 +548,21 @@ pub(super) fn palette_footer_with(
             .child(tally.flex_1().min_w_0().overflow_hidden())
             .children(actions),
     )
+}
+
+// A hint in a palette's foot: a key as a keycap and what it does, a quiet
+// button that does it too for the mouse. `combo` None (a key keys.json took
+// away) leaves the words alone.
+pub(super) fn footer_hint(
+    id: &'static str,
+    combo: Option<String>,
+    label: &'static str,
+    t: &Tokens,
+) -> Stateful<Div> {
+    ghost_sm(id, Role::Button, label, t)
+        .text_color(t.text_muted)
+        .children(combo.map(|combo| keycap(&combo, t)))
+        .child(label)
 }
 
 // "12 sessions" as ("12", true), (" sessions", false): counts set their

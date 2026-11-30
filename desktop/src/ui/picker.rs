@@ -24,13 +24,13 @@ use kennel::text::age;
 
 use super::controls::{
     Kind, Size, Tone, action_tooltip, badge, badge_button, button_sized, divider, empty_state,
-    grouped, middle, quiet_action, quiet_tag, quoted, row, section_label, tooltip, tooltip_delay,
+    grouped, middle, quiet_tag, quoted, row, section_label, tooltip, tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::marks::{self, SessionTag, Shape};
 use super::overlay::{
-    LIST_PAD, MARK, MARK_GAP, ROW_X, busy_line, emphasized, loading_state, palette_empty,
-    palette_footer, palette_list, picker_width, search_row, word_marks,
+    LIST_PAD, MARK, MARK_GAP, ROW_X, busy_line, emphasized, footer_hint, loading_state,
+    palette_empty, palette_footer, palette_list, picker_width, search_row, word_marks,
 };
 use super::style::px;
 use super::style::{
@@ -947,22 +947,28 @@ impl Workspace {
         } else {
             palette_empty(self.picker_empty(&query, &t), &t)
         };
-        // The foot keeps the count and the two actions with no other place:
-        // what tab flips the search to, and the library. Their keys are in
-        // their tooltips; enter and esc mean what they always do.
-        let words = if inside {
-            "Search titles"
-        } else {
-            "Search inside"
-        };
-        let mode = quiet_action("search-mode", words, Some("tab".into()), &t)
+        // The foot: the count, then the keys for what the list does, each
+        // a quiet button for the mouse. The chip up in the search row says
+        // which way it searches; tab here says where tab goes next.
+        let open = footer_hint("picker-open", Some(keys::fixed("enter")), "Open", &t).on_click(
+            cx.listener(|this, _, window, cx| {
+                if let Some(Overlay::Picker(picker)) = this.overlay.take() {
+                    this.submit_picker(picker, window, cx);
+                }
+            }),
+        );
+        let flip = if inside { "Titles" } else { "Inside" };
+        let mode = footer_hint("search-mode", Some(keys::fixed("tab")), flip, &t)
             .on_click(cx.listener(|this, _, window, cx| this.toggle_inside(window, cx)));
         // The whole page, the query going along.
-        let library = quiet_action("picker-library", "Library", keys::first("library"), &t)
+        let library = footer_hint("picker-library", keys::first("library"), "Library", &t)
             .on_click(cx.listener(|this, _, window, cx| {
                 this.open_library(&crate::actions::OpenLibrary, window, cx)
             }));
-        let actions = [mode.into_any_element(), library.into_any_element()];
+        let open = (count > 0).then(|| open.into_any_element());
+        let actions = open
+            .into_iter()
+            .chain([mode.into_any_element(), library.into_any_element()]);
         let footer = palette_footer(self.picker_count(&query), actions, &t);
         let preview = (count > 0).then(|| self.picker_preview(&t, cx));
         let content = div()

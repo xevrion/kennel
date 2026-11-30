@@ -1652,6 +1652,13 @@ pub fn is(id: &str, keystroke: &gpui_kit::Keystroke) -> bool {
     now().get(at).is_some_and(|keys| keys.contains(&key))
 }
 
+// A key a surface binds itself (enter, tab, esc: see the top of this file),
+// as the system writes keys: ↩ and ⇥ on a Mac, enter and tab elsewhere.
+pub fn fixed(spelling: &str) -> String {
+    let system = system();
+    Key::parse(spelling, system).map_or_else(|_| spelling.to_string(), |key| key.label(system))
+}
+
 // The main key of `id`, for tooltips, buttons and hints, or None when it
 // has none.
 pub fn first(id: &str) -> Option<String> {

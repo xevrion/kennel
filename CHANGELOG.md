@@ -112,6 +112,9 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The quick switcher's rows read like the sidebar's: no ring on every sleeping tab, a
   sleeping tab's name dimmed instead, the unseen dot where the sidebar has it, and the
   agent's logo before the name.
+- The picker's foot no longer repeats the Titles/Inside chip as a "Search inside" button: it
+  shows the count and the keys for what the list does (enter opens, tab flips to Inside or
+  Titles, and the library's key), each one a button too.
 
 ### Fixed
 
