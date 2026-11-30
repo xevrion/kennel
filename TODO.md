@@ -451,6 +451,24 @@ commit once it lands and is tried on a real screen.
         (off by default, under development) turns rollouts older than 7
         days into `.jsonl.zst`, which no reader opens.
 
+- [ ] **A look before waking a tab** (M, 2026-11-30): waking a sleeping
+      claude or codex tab, and the tab kennel starts on at launch, start its
+      session without asking whether another terminal resumed it meanwhile,
+      or whether its old program outlived a crash. Routing both through
+      `start_after_look` (tried on `daily-fixes`, taken out again) asked far
+      too often. A version that lands must:
+      - Leave out kennel's own processes: `kind_of` counts any codex with a
+        readable folder as `Kind::Reach`, so another codex tab, or the
+        `codex app-server` usage probe (`ui/usage.rs`), made every wake of a
+        codex tab ask.
+      - Count only the same folder for a wake: any other claude tab there
+        with no status line report gives `Holder::Folder` and asks.
+      - Ask once for a batch: in `wake_all` and `Act::Wake(ids)` the first
+        question's dialog turns every later look into `Step::Later`, so those
+        tabs stay asleep without a word.
+      - Not wait on the tab's own dying process: slept and woken quickly,
+        the look finds the tab's old program still going (`Holder::Named`
+        with its own pid) and toasts "try again".
 - [ ] **Claude's usage goes stale** (S, bug, 2026-11-22): on the owner's Mac
       the popover said "As of 5 h ago" for Claude while claude was in use,
       and Refresh changed nothing. Landed on `prelaunch-usage-live`, needs a
@@ -2248,8 +2266,9 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       (or a 32-bit one) doesn't make every open ask; run `scripts/check.sh`
       on Linux and the Windows build and clippy, whose `process::running()`
       and `parameter_text` were written without either at hand; waking a
-      sleeping tab still starts its session with no look at the processes
-      (decide whether it should); on the real screen, reopen a closed tab
+      sleeping tab, and the tab kennel starts on at launch, still start
+      their session with no look at the processes (see "A look before
+      waking a tab" under Next up); on the real screen, reopen a closed tab
       whose session another terminal resumed, start kennel on a session
       while the offer of yesterday's sessions comes up, and open a session
       a tab's claude started with `--resume` (the tab should show, or the
