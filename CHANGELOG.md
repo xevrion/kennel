@@ -23,6 +23,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 - Undo is off on a new install, so an agent tab starts at once instead of waiting for a
   copy of its folder. Turn it on in Settings › Undo, or with "Turn on undo" in a tab's
   timeline. A kennel that already had undo on keeps it on.
+- When desktop.json can't be read, the warning says plainly that undo is off and keeps no
+  copies until the file is fixed or you turn it on again.
 - Getting started ends at "All set" once its five daily keys are ticked, instead of going
   on to undo, who wrote a line and the brake, and the "kennel kept a copy" tip is gone. A
   list an older kennel left on those three is done.

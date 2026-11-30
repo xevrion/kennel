@@ -857,14 +857,17 @@ pub fn load(dir: &Path) -> (Prefs, Option<Trouble>) {
     }
 }
 
-// Without the file every setting is at its default, undo and the brake for
-// while you're away too, which the warning has to say: one you turned off
-// is on again, or the other way round.
+// Without the file every setting is at its default, which turns undo and
+// the brake for while you're away off. The warning says so plainly: someone
+// who had undo on would otherwise learn it kept no copies only when they
+// went to restore.
 fn at_defaults(mut trouble: Trouble) -> Trouble {
     trouble.text.push_str(if trouble.unread {
-        ". Until then every setting is at its default, undo and the brake for while you're away too"
+        ". Until then every setting is at its default, so undo is off and keeps no copies, \
+         and the brake for while you're away is off"
     } else {
-        ". Every setting is back at its default, undo and the brake for while you're away too"
+        ". Every setting is back at its default, so undo is off and keeps no copies until \
+         you turn it on again, and the brake for while you're away is off"
     });
     trouble
 }
@@ -1284,12 +1287,15 @@ mod tests {
             assert!(trouble.text.contains("desktop.json.bad"), "{trouble:?}");
             assert!(
                 trouble.text.ends_with(
-                    "Every setting is back at its default, undo and the brake for while \
-                     you're away too"
+                    "Every setting is back at its default, so undo is off and keeps no \
+                     copies until you turn it on again, and the brake for while you're away \
+                     is off"
                 ),
                 "{trouble:?}"
             );
         }
+        // The warning's words hold only while both are off by default.
+        assert!(!Prefs::default().undo && Prefs::default().away_brake.is_none());
         // One that can't be read at all stays, unread, for nothing to save
         // over, and the warning says the settings are at their defaults.
         let tmp = tempfile::tempdir().unwrap();
@@ -1301,7 +1307,8 @@ mod tests {
         assert!(
             trouble.text.contains(
                 "saves nothing over it until it starts again. Until then every setting is at \
-                 its default, undo and the brake for while you're away too"
+                 its default, so undo is off and keeps no copies, and the brake for while \
+                 you're away is off"
             ),
             "{trouble:?}"
         );
