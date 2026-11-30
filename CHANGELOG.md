@@ -111,6 +111,9 @@ Every change you can see or feel in kennel, newest first. The format follows
   code 1"), without the tab's name and mark that the header and the sidebar already show.
 - Panes without the keys sit under a faint veil that never moves, so the one you type into
   stands out.
+- A first launch says how to start once: the welcome no longer has an "All keys" link (the
+  key sheet keeps its key, the Help menu and settings), and the empty sidebar no longer says
+  "No tabs yet".
 
 ### Fixed
 

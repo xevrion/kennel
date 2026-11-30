@@ -12,7 +12,7 @@ use kennel::text::{age, fit};
 use super::app_mark;
 use super::controls::{
     Kind, Named, Size, Tone, action_tooltip, badge, button_sized, ghost_sm, icon, key_button_with,
-    middle, quiet_action, row, section_label, start, tooltip, tooltip_delay, tooltip_keyed,
+    middle, row, section_label, start, tooltip, tooltip_delay, tooltip_keyed,
 };
 use super::marks;
 use super::settings::Section;
@@ -22,7 +22,7 @@ use super::style::{
     S32, Type, TypeExt, W_EMPTY_LINE,
 };
 use super::theme::{self, Elevation, MONO_AVG, Tokens};
-use super::workspace::{Overlay, SidebarMode, Workspace};
+use super::workspace::{SidebarMode, Workspace};
 use crate::actions::{RetryTab, WakeTab};
 use crate::app::{Status, Tab, folder_gone_text};
 use crate::keys;
@@ -45,7 +45,7 @@ const WELCOME_WIDE: f32 = 480.;
 // padding, then a line at a time.
 const FOUND_GAP: f32 = S8;
 const FOUND_LINE: f32 = 16.;
-pub(super) const WELCOME_HEIGHT: f32 = 514. + FOUND_GAP + FOUND_LINE;
+pub(super) const WELCOME_HEIGHT: f32 = 474. + FOUND_GAP + FOUND_LINE;
 const CARD_HEIGHT: f32 = 180.;
 const CARD_WELL: f32 = 42.;
 const CARD_LINE: f32 = 16.;
@@ -642,34 +642,20 @@ impl Workspace {
                 }
             }))
         });
-        // The way to every other key: a quiet word, its key in its tooltip.
-        let all_keys = quiet_action("empty-help", "All keys", keys::first("help"), &t).on_click(
-            cx.listener(|this, _, window, cx| {
-                if this.overlay.is_none() {
-                    this.open_overlay(Overlay::Help, window, cx);
-                }
-            }),
-        );
         let header = match first_run {
             true => self.welcome_header(width, found_line, found_opacity, window, &t),
             false => empty_space_header(&self.kennel, &t),
         };
-        let actions = div()
-            .mt(px(S24))
-            .flex()
-            .flex_col()
-            .items_center()
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .justify_center()
-                    .gap(px(S8))
-                    .child(new)
-                    .children(open)
-                    .children(add_in_actions),
-            )
-            .child(div().mt(px(S12)).child(all_keys));
+        let actions = div().mt(px(S24)).flex().flex_col().items_center().child(
+            div()
+                .flex()
+                .flex_wrap()
+                .justify_center()
+                .gap(px(S8))
+                .child(new)
+                .children(open)
+                .children(add_in_actions),
+        );
         div()
             .flex()
             .flex_col()
@@ -1320,6 +1306,14 @@ mod tests {
         let card = &card[..card.find("\n    }\n").unwrap()];
         assert!(!card.contains("tab.name()"));
         assert!(!card.contains("marks::status"));
+    }
+
+    #[test]
+    fn the_welcome_says_how_to_start_once() {
+        // Its way to every key is gone; the key sheet keeps its key, the
+        // menu and settings.
+        let cards = include_str!("cards.rs");
+        assert!(!cards.contains("\"All keys\""));
     }
 
     #[test]

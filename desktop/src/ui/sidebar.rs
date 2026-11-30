@@ -1495,13 +1495,11 @@ impl Workspace {
                 false
             }
         };
-        // The pane says what to do next; the list only says why it is empty.
-        // A workspace with none while others have tabs says it is this one.
-        let line = match self.kennel.tabs.is_empty() {
-            true => "No tabs yet",
-            false => "No tabs in this workspace yet",
-        };
-        let empty = rows.is_empty().then(|| {
+        // The pane says what to do next, so a first launch's list says
+        // nothing; a workspace with none while others have tabs says it is
+        // this one.
+        let line = "No tabs in this workspace yet";
+        let empty = (rows.is_empty() && !self.kennel.tabs.is_empty()).then(|| {
             div()
                 .absolute()
                 .top(px(S12))
