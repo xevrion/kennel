@@ -17,13 +17,13 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::spaces::{self, Column, Layout, Line, MAX_PANES, Rect, Side};
 
-use super::controls::{Kind, Size, Tone, badge, button_sized, popover_surface};
+use super::controls::{Tone, badge, popover_surface};
 use super::fx;
 use super::marks::{self, Shape};
 use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
-    ICON_SM, R_MD, R_PANE, S2, S4, S6, S8, S12, S24, Type, TypeExt, design, hairline, stroke,
+    ICON_SM, R_MD, R_PANE, S2, S4, S6, S8, S12, Type, TypeExt, design, hairline, stroke,
 };
 use super::switcher::Switcher;
 use super::theme::{self, Elevation, Tokens};
@@ -31,7 +31,7 @@ use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{
     ClosePane, FocusPaneDown, FocusPaneLeft, FocusPaneRight, FocusPaneUp, SplitPane, ZoomPane,
 };
-use crate::app::{Aim, Kennel, Status};
+use crate::app::{Aim, Kennel};
 use crate::terminal::TerminalView;
 
 // A pane needs room to be useful: its header and about eight rows. Below
@@ -665,10 +665,10 @@ impl Workspace {
             .child(div().relative().flex_1().min_h_0().child(body))
     }
 
-    // A sleeping, exited or failed tab in a pane without the keys: what it
-    // is, how it is, and the way back. Its pane taking the keys shows the
-    // whole card.
-    // `button` is where its button was drawn.
+    // A sleeping, exited or failed tab in a pane without the keys: its last
+    // screen and the same state bar as the pane with the keys, with a quieter
+    // button. Its pane taking the keys shows the whole card where there is
+    // more to say. `button` is where its buttons were drawn.
     fn render_side_card(
         &mut self,
         index: usize,
@@ -677,69 +677,12 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
         let still = self.render_still_of(index, true, cx);
-        let tab = &self.kennel.tabs[index];
-        let id = tab.id;
-        // Waiting for undo's copy of its folder before it starts: nothing
-        // to wake, it is on its way.
-        let holding = tab.holding();
-        let (state, color) = match &tab.status {
-            Status::Holding { .. } => (format!("Starting {}", tab.spec.label()), t.text_muted),
-            Status::Failed(_) => ("Couldn't start".to_string(), t.danger_text),
-            Status::Exited { code, .. } if *code != 0 => {
-                (format!("Exited with code {code}"), t.danger_text)
-            }
-            Status::Exited { .. } => ("Exited".to_string(), t.text_muted),
-            _ => ("Asleep".to_string(), t.text_muted),
-        };
-        let action = match &tab.status {
-            Status::Failed(_) => "Retry",
-            Status::Exited { .. } if tab.spec.is_shell() => "Start again",
-            Status::Exited { .. } => "Resume",
-            _ => "Wake",
-        };
+        let bar = self.render_state_bar(index, false, Some(button), t, cx);
         div()
             .relative()
             .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(S8))
-            .px(px(S24))
             .children(still)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(S8))
-                    .max_w_full()
-                    .child(marks::status(Shape::of(tab), t))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .typ(Type::BodyStrong)
-                            .text_color(t.text_primary)
-                            .child(tab.name()),
-                    ),
-            )
-            .child(div().typ(Type::Small).text_color(color).child(state))
-            .when(!holding, |el| {
-                el.child(
-                    div()
-                        .mt(px(S6))
-                        .on_children_prepainted(move |children, _, _| {
-                            button.set(children.first().copied())
-                        })
-                        .child(
-                            button_sized(("side-wake", id), action, Kind::Secondary, Size::Md, t)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.focus_pane_by_press(id, window, cx);
-                                    this.wake(id, window, cx);
-                                })),
-                        ),
-                )
-            })
+            .child(bar)
             .into_any_element()
     }
 
@@ -1246,7 +1189,10 @@ mod tests {
         let side = body(code, "fn render_side_pane(");
         assert!(side.contains("this.panes.closes.borrow().get(&id)"));
         assert!(side.contains("press_takes_keys(e.position, &[button.get(), close])"));
-        assert!(body(code, "fn render_side_card(").contains("button.set(children.first()"));
+        assert!(body(code, "fn render_side_card(").contains("(index, false, Some(button), t, cx)"));
+        let cards = read("cards.rs");
+        let bar = body(&cards, "pub(super) fn render_state_bar(");
+        assert!(bar.contains("spared.set(first.zip(children.last())"));
         let pane = read("pane.rs");
         let buttons = body(&pane, "fn tab_buttons(");
         assert!(buttons.contains("children.get(3).filter(|_| split)"));

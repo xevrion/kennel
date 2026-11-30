@@ -105,6 +105,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   pane that says "Asleep", or why kennel put it to sleep, and holds Wake and Close tab, in
   place of a card that repeated the header. Waking it says "Starting claude" in the same
   bar, and a tab that exited with nothing to show gets the bar too.
+- A sleeping or exited tab in a pane without the keys shows the same bar as the pane with
+  them, with a quieter button, in place of a smaller card of its own.
 
 ### Fixed
 
