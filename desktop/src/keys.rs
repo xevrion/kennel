@@ -1655,7 +1655,10 @@ pub fn is(id: &str, keystroke: &gpui_kit::Keystroke) -> bool {
 // A key a surface binds itself (enter, tab, esc: see the top of this file),
 // as the system writes keys: ↩ and ⇥ on a Mac, enter and tab elsewhere.
 pub fn fixed(spelling: &str) -> String {
-    let system = system();
+    fixed_on(spelling, system())
+}
+
+fn fixed_on(spelling: &str, system: System) -> String {
     Key::parse(spelling, system).map_or_else(|_| spelling.to_string(), |key| key.label(system))
 }
 
@@ -2021,6 +2024,21 @@ mod tests {
     use super::*;
 
     const SYSTEMS: [System; 3] = [System::Linux, System::Mac, System::Windows];
+
+    // The keys a surface binds itself, in a footer's keycaps: the Mac's
+    // glyphs there, the words elsewhere.
+    #[test]
+    fn fixed_keys_are_written_as_each_system_writes_them() {
+        for (system, enter, tab, back) in [
+            (System::Linux, "enter", "tab", "shift+tab"),
+            (System::Windows, "enter", "tab", "shift+tab"),
+            (System::Mac, "↩", "⇥", "⇧⇥"),
+        ] {
+            assert_eq!(fixed_on("enter", system), enter, "{system:?}");
+            assert_eq!(fixed_on("tab", system), tab, "{system:?}");
+            assert_eq!(fixed_on("shift+tab", system), back, "{system:?}");
+        }
+    }
 
     #[test]
     fn no_keys_json_is_said_nothing_about_and_an_empty_one_is() {
