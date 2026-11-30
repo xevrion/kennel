@@ -1599,6 +1599,19 @@ struct Row<'a> {
     selected: bool,
 }
 
+// A match only in your first prompt (search found nothing said after it)
+// whose words the title shows too, as it does when the title is that
+// prompt, long or short: where to mark it in the title, with no second line
+// saying it again. The row keeps its height, as every row of the list does.
+fn title_marks(label: &str, hit: &Hit) -> Option<Vec<Range<usize>>> {
+    if !hit.opening {
+        return None;
+    }
+    let found = hit.snippet[hit.mark.clone()].to_string();
+    let marks = word_marks(label, &[found]);
+    (!marks.is_empty()).then_some(marks)
+}
+
 impl Row<'_> {
     fn render(self, id: impl Into<ElementId>, t: &Tokens) -> Stateful<Div> {
         let height = if self.hit.is_some() { HIT_ROW } else { ROW };
@@ -1622,12 +1635,7 @@ impl Row<'_> {
                 .id("archived")
                 .tooltip(tooltip(marks::ARCHIVED_TIP, None))
         });
-        // A match only in the title (search found nothing said after it)
-        // is marked in the title, with no second line saying it again.
-        let in_title = self
-            .hit
-            .filter(|hit| hit.snippet.trim() == self.label.trim())
-            .map(|hit| word_marks(&self.label, &[hit.snippet[hit.mark.clone()].to_string()]));
+        let in_title = self.hit.and_then(|hit| title_marks(&self.label, hit));
         let hit = self.hit.filter(|_| in_title.is_none());
         let label = match in_title {
             Some(marks) => StyledText::new(self.label.clone())
@@ -2215,7 +2223,7 @@ mod tests {
 mod search_tests {
     use super::{
         End, Hit, add_hits, follow, grouped, inside_items, lines_in_tabs, no_sessions_line,
-        path_column, printed_in, sessions_count,
+        path_column, printed_in, sessions_count, title_marks,
     };
 
     #[test]
@@ -2242,6 +2250,36 @@ mod search_tests {
             mark: 0..text.len(),
             opening: false,
         }
+    }
+
+    // A match in your first prompt is marked in the title when the title
+    // shows it, short prompt or long; anywhere else it gets its own line.
+    #[test]
+    #[allow(clippy::single_range_in_vec_init)]
+    fn a_match_in_the_first_prompt_is_marked_in_the_title() {
+        let opening = |snippet: &str, word: &str| {
+            let at = snippet.find(word).unwrap();
+            Hit {
+                snippet: snippet.to_string(),
+                mark: at..at + word.len(),
+                opening: true,
+            }
+        };
+        // The title is the whole prompt.
+        let short = opening("fix the login bug", "login");
+        assert_eq!(title_marks("fix the login bug", &short), Some(vec![8..13]));
+        // The title is a long prompt's start, and the snippet a cut of it.
+        let long = opening("…the Login page and the session store", "Login");
+        let title = "Rework the login page and the session store so that…";
+        assert_eq!(title_marks(title, &long), Some(vec![11..16]));
+        // A title that doesn't show the word: the snippet says where it was.
+        assert_eq!(title_marks("Session cleanup", &long), None);
+        // The agent's words, or something you typed later, are never the title.
+        let later = Hit {
+            opening: false,
+            ..opening("fix the login bug", "login")
+        };
+        assert_eq!(title_marks("fix the login bug", &later), None);
     }
 
     fn snippets(hits: &[Hit]) -> Vec<&str> {
