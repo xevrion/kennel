@@ -580,9 +580,11 @@ fn tab_entries(kennel: &Kennel, index: usize, undo: bool) -> Vec<Entry> {
     if !view_entries(kennel, index).is_empty() {
         entries.push(Some((Item::ViewMenu, true)));
     }
-    // Undo only where it can bring something back: a shell's folder is
-    // never copied, and with undo off nothing is. Its key still opens the
-    // timeline, which says why it is empty.
+    // Undo where it keeps copies: a shell's folder is never copied, and
+    // with undo off no new copy is kept. Copies kept before it went off
+    // stay on disk, and its key still opens the timeline, which lists and
+    // restores them; reading the store to know whether a folder has any is
+    // too slow for a menu that opens on a press.
     if undo && !tab.spec.is_shell() {
         entries.push(Some((Item::Timeline, true)));
     }
@@ -2976,7 +2978,7 @@ mod tests {
         assert!(!entries.contains(&Some((Item::PromptsMenu, true))));
     }
 
-    // Undo changes… only where undo can bring something back, and below
+    // Undo changes… only where undo keeps copies, and below
     // View, out of the lead group.
     #[test]
     fn undo_is_offered_only_for_an_agent_with_undo_on() {
