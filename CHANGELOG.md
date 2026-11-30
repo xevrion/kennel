@@ -18,6 +18,9 @@ Every change you can see or feel in kennel, newest first. The format follows
 
 ### Fixed
 
+- A claude or codex tab stops spinning when its turn ends and tells you it finished: newer
+  claude and codex versions end a turn with "done", or "error" when it failed, which kennel
+  didn't read as the end, so the tab stayed working and no finished notification came.
 - On Windows, "Undo this turn" removes the files the turn made again; it had read every file
   as there before the turn began and left them all in place.
 - On Windows, `in:~/coding/api` in the session search finds sessions whatever slash their

@@ -782,6 +782,30 @@ mod tests {
         assert_eq!(reader.take_first_report(), None);
     }
 
+    // Inside kennel the report is all that says a turn ended, since claude
+    // rings no bell there. Codex says "idle" when you press a key after
+    // "done", which changes nothing.
+    #[test]
+    fn a_turn_reported_done_is_told_finished() {
+        let t0 = Instant::now();
+        for (app, end) in [("claude-code", "\x07"), ("codex", "\x1b\\")] {
+            let mut reader = Reader::new(Listen::Reports);
+            let mut at = t0;
+            let mut told = |state: &str| {
+                at += ms(1000);
+                let report = format!("\x1b]7501;state={state}:app={app}{end}");
+                reader.output(report.as_bytes(), 0, at)
+            };
+            use Activity::*;
+            assert_eq!(told("working"), Some((Working, None)));
+            assert_eq!(told("blocked:kind=permission"), Some((Blocked, None)));
+            assert_eq!(told("working"), Some((Working, None)));
+            assert_eq!(told("done"), Some((Idle, None)));
+            assert_eq!(told("idle"), None, "{app}");
+            assert_eq!(reader.check(t0 + ms(60_000)), None, "{app}");
+        }
+    }
+
     #[test]
     fn claudes_probe_is_not_its_first_report() {
         let t0 = Instant::now();
