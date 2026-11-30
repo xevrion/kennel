@@ -377,9 +377,8 @@ pub enum WindowShown {
 }
 
 // The one-time tips, by the ids `seen` keeps.
-pub const TIPS: [&str; 10] = [
-    "waiting", "finished", "asleep", "folders", "switcher", "sessions", "copy", "brake", "sleep",
-    "split",
+pub const TIPS: [&str; 9] = [
+    "waiting", "finished", "asleep", "folders", "switcher", "sessions", "brake", "sleep", "split",
 ];
 
 // What someone new to kennel has learned so far: the getting started list
@@ -427,8 +426,7 @@ impl Onboarding {
         }
     }
 
-    // The list shown again from its first part, both parts unticked; the
-    // tips seen stay seen.
+    // The list shown again, unticked; the tips seen stay seen.
     pub fn start_over(&mut self) {
         self.list = ListState::Showing;
         self.done.clear();
@@ -1346,9 +1344,9 @@ mod tests {
     }
 
     // A list an earlier kennel finished, with only the five basics it had,
-    // stays finished: the safety nets never come up uninvited.
+    // stays finished.
     #[test]
-    fn a_finished_list_from_before_chapter_two_stays_finished() {
+    fn a_finished_list_from_an_earlier_kennel_stays_finished() {
         let tmp = tempfile::tempdir().unwrap();
         fs::write(
             tmp.path().join(FILE),
@@ -1370,7 +1368,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         fs::write(tmp.path().join(FILE), r#"{"theme":"dark"}"#).unwrap();
         let old = load(tmp.path()).0.onboarding;
-        for id in ["copy", "brake", "sleep"] {
+        for id in ["brake", "sleep", "split"] {
             assert!(old.has_seen(id), "{id}");
         }
         fs::write(
@@ -1381,7 +1379,7 @@ mod tests {
         .unwrap();
         let since = load(tmp.path()).0.onboarding;
         assert!(
-            ["copy", "brake", "sleep"]
+            ["brake", "sleep", "split"]
                 .iter()
                 .all(|id| !since.has_seen(id))
         );

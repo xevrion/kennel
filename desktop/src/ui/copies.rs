@@ -132,10 +132,7 @@ impl Workspace {
             Ok(taken) => {
                 self.keeper.failing.remove(&kept.folder);
                 self.receipt_kept(&kept.folder, taken.snapshot(), cx);
-                let new = matches!(taken, Taken::New(_));
-                // The first copy kept gets a tip; the next frame shows it.
-                self.onboarding_kept(new, &kept.folder);
-                if new {
+                if matches!(taken, Taken::New(_)) {
                     // Counted again, unless a clear is deleting them now:
                     // that counts again when it is done.
                     if self.undo_size != CopiesSize::Clearing {

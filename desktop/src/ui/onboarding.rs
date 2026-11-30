@@ -13,7 +13,6 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::ops::Range;
-use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -34,15 +33,12 @@ use super::spring::Spring;
 use super::style::px;
 use super::style::{
     CLOSE, DROP_TOAST, H_ROW, ICON, ICON_SM, LOCATE, OPEN, R_CARD, R_SM, R_XS, RISE_TOAST, S2, S4,
-    S6, S8, S12, STAGGER, Type, TypeExt, design, stroke,
+    S6, S8, S12, Type, TypeExt, design, stroke,
 };
 use super::style::{TICK, TICK_DAMPING};
 use super::theme::{self, Elevation, Tokens};
-use super::timeline::ICON as TIMELINE_ICON;
 use super::workspace::{Overlay, SidebarMode, Workspace};
-use crate::actions::{
-    Help, NeedsYou, NewTab, NextTab, OpenSession, PrevTab, SelectTab, ShowTimeline, WhoWrote,
-};
+use crate::actions::{Help, NeedsYou, NewTab, NextTab, OpenSession, PrevTab, SelectTab};
 use crate::assets;
 use crate::keys;
 use crate::prefs::{ListState, Onboarding};
@@ -81,9 +77,7 @@ const ROW: f32 = H_ROW;
 const CIRCLE: f32 = ICON * 20. / 24.;
 // The header's group, so its title lights with the row under the pointer.
 const HEADER: &str = "corner-header";
-// How far behind the row above each row comes in, as a share of the rows'
-// opening: STAGGER of OPEN's time.
-const ROW_BEHIND: f32 = STAGGER.as_secs_f32() / OPEN;
+const TITLE: &str = "Getting started";
 const PAD: f32 = S4;
 const MARGIN: f32 = S8;
 // A tip's text: its padding, the room the x keeps on the first line, and
@@ -96,8 +90,10 @@ const SMALL_ADVANCE: f32 = 6.2;
 // A name in a tip is cut to this many columns.
 const TIP_NAME: usize = 24;
 
-// The things the list teaches, in its order: the basics first, then the
-// safety nets.
+// The things the list teaches, in its order: the daily keys, and nothing
+// after them. A list an older kennel saved with undo, who wrote a line or
+// the brake ticked keeps those ids in desktop.json, and they tick nothing
+// here.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Lesson {
     NewTab,
@@ -105,31 +101,16 @@ pub enum Lesson {
     Next,
     NeedsYou,
     Keys,
-    Undo,
-    WhoWrote,
-    Brake,
 }
 
 impl Lesson {
-    #[cfg(any(test, debug_assertions))]
-    pub const ALL: [Lesson; 8] = [
-        Lesson::NewTab,
-        Lesson::Sessions,
-        Lesson::Next,
-        Lesson::NeedsYou,
-        Lesson::Keys,
-        Lesson::Undo,
-        Lesson::WhoWrote,
-        Lesson::Brake,
-    ];
-    pub const BASICS: [Lesson; 5] = [
+    pub const ALL: [Lesson; 5] = [
         Lesson::NewTab,
         Lesson::Sessions,
         Lesson::Next,
         Lesson::NeedsYou,
         Lesson::Keys,
     ];
-    pub const SAFETY: [Lesson; 3] = [Lesson::Undo, Lesson::WhoWrote, Lesson::Brake];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -138,9 +119,6 @@ impl Lesson {
             Lesson::Next => "next",
             Lesson::NeedsYou => "needs-you",
             Lesson::Keys => "keys",
-            Lesson::Undo => "undo",
-            Lesson::WhoWrote => "who-wrote",
-            Lesson::Brake => "brake",
         }
     }
 
@@ -151,37 +129,23 @@ impl Lesson {
             Lesson::Next => "Next tab",
             Lesson::NeedsYou => "What needs you",
             Lesson::Keys => "All keys",
-            Lesson::Undo => "Undo an agent",
-            Lesson::WhoWrote => "Who wrote a line",
-            Lesson::Brake => "Set a brake",
         }
     }
 
-    // The id of the key it teaches. A brake is set from the tab menu
-    // alone, so that item has no key.
-    fn key_id(self) -> Option<&'static str> {
-        Some(match self {
+    // The id of the key it teaches.
+    fn key_id(self) -> &'static str {
+        match self {
             Lesson::NewTab => "new-tab",
             Lesson::Sessions => "open-session",
             Lesson::Next => "next-tab",
             Lesson::NeedsYou => "needs-you",
             Lesson::Keys => "help",
-            Lesson::Undo => "timeline",
-            Lesson::WhoWrote => "who-wrote",
-            Lesson::Brake => return None,
-        })
+        }
     }
 
     // The key it teaches, as keys.json may have moved it.
-    fn key(self) -> Option<String> {
-        self.key_id().map(keys::key)
-    }
-
-    // The ones that work on the tab you're on, and so do nothing without
-    // one. Who wrote a line opens without a tab and takes a pasted path or a
-    // dropped file instead.
-    fn needs_tab(self) -> bool {
-        matches!(self, Lesson::Undo)
+    fn key(self) -> String {
+        keys::key(self.key_id())
     }
 
     fn about(self) -> String {
@@ -202,25 +166,18 @@ impl Lesson {
             }
             Lesson::NeedsYou => "The tab waiting on you, or one that finished".into(),
             Lesson::Keys => "The full list of keys".into(),
-            Lesson::Undo => "See what an agent changed and bring files back".into(),
-            Lesson::WhoWrote => "Open the session that wrote a line".into(),
-            Lesson::Brake => "Right-click a Claude or Codex tab and pick Set a brake".into(),
         }
     }
 
-    // What its key does, which a click on its row does too; None for the
-    // brake, which only the tab menu sets.
-    fn action(self) -> Option<Box<dyn Action>> {
-        Some(match self {
+    // What its key does, which a click on its row does too.
+    fn action(self) -> Box<dyn Action> {
+        match self {
             Lesson::NewTab => Box::new(NewTab),
             Lesson::Sessions => Box::new(OpenSession),
             Lesson::Next => Box::new(NextTab),
             Lesson::NeedsYou => Box::new(NeedsYou),
             Lesson::Keys => Box::new(Help),
-            Lesson::Undo => Box::new(ShowTimeline),
-            Lesson::WhoWrote => Box::new(WhoWrote),
-            Lesson::Brake => return None,
-        })
+        }
     }
 
     #[cfg(debug_assertions)]
@@ -229,55 +186,9 @@ impl Lesson {
     }
 }
 
-// The list's two parts. The safety nets come once the basics are all
-// ticked, worked out from what is ticked, so desktop.json needs nothing new
-// for them, and a list an older kennel finished stays finished.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Chapter {
-    Basics,
-    Safety,
-}
-
-impl Chapter {
-    fn lessons(self) -> &'static [Lesson] {
-        match self {
-            Chapter::Basics => &Lesson::BASICS,
-            Chapter::Safety => &Lesson::SAFETY,
-        }
-    }
-
-    fn title(self) -> &'static str {
-        match self {
-            Chapter::Basics => "Getting started",
-            Chapter::Safety => "Safety nets",
-        }
-    }
-
-    fn done(self, o: &Onboarding) -> bool {
-        self.lessons().iter().all(|l| o.is_done(l.id()))
-    }
-
-    // The part a saved list is on.
-    fn of(o: &Onboarding) -> Chapter {
-        if Chapter::Basics.done(o) {
-            Chapter::Safety
-        } else {
-            Chapter::Basics
-        }
-    }
-
-    // What follows "all set" in this part: the safety nets after the basics,
-    // unless they were all used already, else the list is done.
-    fn turns(self, o: &Onboarding) -> bool {
-        self == Chapter::Basics && !Chapter::Safety.done(o)
-    }
-}
-
-// A row's opacity while the rows close or open (`value` 0 to 1), each a
-// little behind the one above, so they come in one after another.
-fn row_fade(value: f32, index: usize) -> f32 {
-    let behind = index as f32 * ROW_BEHIND;
-    ((value - behind) / (1. - behind)).clamp(0., 1.)
+// Whether every item is ticked.
+fn all_done(o: &Onboarding) -> bool {
+    Lesson::ALL.iter().all(|l| o.is_done(l.id()))
 }
 
 // The dialogs the list and the tips care about, as one opening.
@@ -287,8 +198,6 @@ enum Opened {
     Picker,
     Help,
     Switcher,
-    Timeline,
-    Who,
     Usage,
     Other,
 }
@@ -300,8 +209,6 @@ impl Opened {
             Overlay::Picker(_) => Opened::Picker,
             Overlay::Help => Opened::Help,
             Overlay::Switcher(_) => Opened::Switcher,
-            Overlay::Timeline(_) => Opened::Timeline,
-            Overlay::Who(_) => Opened::Who,
             Overlay::Usage => Opened::Usage,
             _ => Opened::Other,
         }
@@ -334,14 +241,8 @@ impl Taught {
                 ends: Some(TipKind::Switcher),
                 ..Taught::default()
             },
-            // Before any copy is kept the timeline says when one will be.
-            Opened::Timeline => Taught {
-                found: Some(TipKind::Copy),
-                ..lesson(Lesson::Undo)
-            },
-            Opened::Who => lesson(Lesson::WhoWrote),
             // The usage popover lists shares and brakes but sets none, so
-            // it ticks nothing: only a brake set does.
+            // it ticks nothing.
             Opened::Usage | Opened::Other => Taught::default(),
         }
     }
@@ -356,7 +257,6 @@ enum TipKind {
     Folders,
     Switcher,
     Sessions,
-    Copy,
     Brake,
     Sleep,
     Split,
@@ -364,14 +264,13 @@ enum TipKind {
 
 impl TipKind {
     #[cfg(debug_assertions)]
-    const ALL: [TipKind; 10] = [
+    const ALL: [TipKind; 9] = [
         TipKind::Waiting,
         TipKind::Finished,
         TipKind::Asleep,
         TipKind::Folders,
         TipKind::Switcher,
         TipKind::Sessions,
-        TipKind::Copy,
         TipKind::Brake,
         TipKind::Sleep,
         TipKind::Split,
@@ -386,7 +285,6 @@ impl TipKind {
             TipKind::Folders => "folders",
             TipKind::Switcher => "switcher",
             TipKind::Sessions => "sessions",
-            TipKind::Copy => "copy",
             TipKind::Brake => "brake",
             TipKind::Sleep => "sleep",
             TipKind::Split => "split",
@@ -403,10 +301,6 @@ impl TipKind {
             TipKind::Folders => ("new-folder", "makes one, then drag tabs in".into()),
             TipKind::Switcher => ("quick-switch", "then type part of its name".into()),
             TipKind::Sessions => ("open-session", "reopens one".into()),
-            TipKind::Copy => (
-                "timeline",
-                "shows what changed since and brings files back".into(),
-            ),
             TipKind::Sleep => (
                 "sleep-idle",
                 keys::fill(
@@ -421,25 +315,6 @@ impl TipKind {
         };
         (Some(keys::key(id)), does)
     }
-}
-
-// The copy tip, for the first copy undo keeps of a folder, while undo is
-// on, named by the folder's last part. Its key opens the timeline of the tab
-// you're on, so it waits for a copy of that tab's folder (`active`).
-fn copy_tip(new: bool, undo: bool, folder: &Path, active: Option<(TabId, &Path)>) -> Option<Tip> {
-    let tab = active.filter(|(_, cwd)| *cwd == folder).map(|(id, _)| id);
-    if !new || !undo || tab.is_none() {
-        return None;
-    }
-    let name = folder.file_name().map_or_else(
-        || folder.display().to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    );
-    Some(Tip {
-        tab,
-        name: fit(&name, TIP_NAME),
-        ..Tip::new(TipKind::Copy)
-    })
 }
 
 // The tabs whose share of the 5-hour window is at BRAKE_SHARE or past it,
@@ -459,26 +334,14 @@ fn past_share(before: &Frame, after: &Frame) -> Vec<(TabId, f64)> {
         .collect()
 }
 
-// What ticking a lesson off did: nothing, when the list is not showing or
-// has it already; quietly, when it is in the part not showing; or in a row
-// on screen, which pops.
-#[derive(Debug, PartialEq)]
-enum Ticked {
-    No,
-    Quietly,
-    Visibly,
-}
-
-fn tick_off(o: &mut Onboarding, shown: Chapter, lesson: Lesson) -> Ticked {
+// Ticks a lesson off, unless the list is not showing or has it already;
+// returns whether it did.
+fn tick_off(o: &mut Onboarding, lesson: Lesson) -> bool {
     if o.list != ListState::Showing || o.is_done(lesson.id()) {
-        return Ticked::No;
+        return false;
     }
     o.done.push(lesson.id().to_string());
-    if shown.lessons().contains(&lesson) {
-        Ticked::Visibly
-    } else {
-        Ticked::Quietly
-    }
+    true
 }
 
 // Whether what a tip says no longer holds in this frame, given whether
@@ -493,9 +356,8 @@ fn tip_ended(tip: &Tip, frame: &Frame, folders: bool, woke: bool) -> bool {
         TipKind::Finished => tab.is_none_or(|(id, t)| on(id) || !t.unseen),
         TipKind::Asleep => woke,
         TipKind::Folders => folders,
-        // "in this folder" only holds while you are on its tab, and the
-        // copy tip's key opens the timeline of the tab you're on.
-        TipKind::Sessions | TipKind::Copy => tab.is_none_or(|(id, _)| !on(id)),
+        // "in this folder" only holds while you are on its tab.
+        TipKind::Sessions => tab.is_none_or(|(id, _)| !on(id)),
         TipKind::Brake => tab.is_none(),
         // These end when what they explain is used (found_out).
         TipKind::Switcher | TipKind::Sleep | TipKind::Split => false,
@@ -518,8 +380,8 @@ fn crowded(frame: &Frame) -> bool {
 }
 
 // A tip and what it is about: a tab for waiting, finished and the brake's
-// share, a folder for the copy, and for sessions the new tab and how many
-// earlier sessions its folder has.
+// share, and for sessions the new tab and how many earlier sessions its
+// folder has.
 #[derive(Clone, Debug)]
 struct Tip {
     kind: TipKind,
@@ -546,8 +408,8 @@ impl Tip {
         }
     }
 
-    // The first line, and the bytes of it that name a tab or a folder,
-    // which are set a step bolder.
+    // The first line, and the bytes of it that name a tab, which are set a
+    // step bolder.
     fn line(&self) -> (String, Range<usize>) {
         let name = self.name.len();
         let text = match self.kind {
@@ -560,7 +422,6 @@ impl Tip {
                 1 => format!("1 earlier {} session in this folder", self.name),
                 n => format!("{n} earlier {} sessions in this folder", self.name),
             },
-            TipKind::Copy => format!("kennel kept a copy of {}", self.name),
             // A share is an estimate, as on the tab's row.
             TipKind::Brake => format!(
                 "{} has used ~{}% of your 5-hour window",
@@ -571,7 +432,6 @@ impl Tip {
         };
         let bold = match self.kind {
             TipKind::Waiting | TipKind::Finished | TipKind::Brake => 0..name,
-            TipKind::Copy => text.len() - name..text.len(),
             _ => 0..0,
         };
         (text, bold)
@@ -649,12 +509,11 @@ fn braked(before: &Frame, after: &Frame) -> Vec<TabId> {
 }
 
 // What changed between two frames: the tips it is worth, about a tab
-// waiting on you or finished elsewhere before the rest, the items it ticks,
-// the tips it makes needless, and whether a sleeping tab woke.
+// waiting on you or finished elsewhere before the rest, the tips it makes
+// needless, and whether a sleeping tab woke.
 #[derive(Default, Debug)]
 struct Changes {
     offers: Vec<Tip>,
-    learned: Vec<Lesson>,
     found: Vec<TipKind>,
     woke: bool,
 }
@@ -662,9 +521,8 @@ struct Changes {
 // Tips about a tab carry its id; the caller names it.
 fn changes(before: &Frame, after: &Frame) -> Changes {
     let mut c = Changes::default();
-    // A brake set, wherever from, is what the brake item and tip ask for.
+    // A brake set, wherever from, is what the brake tip asks for.
     if !braked(before, after).is_empty() {
-        c.learned.push(Lesson::Brake);
         c.found.push(TipKind::Brake);
     }
     let about = |kind, id| Tip {
@@ -734,15 +592,11 @@ pub struct Guide {
     // to close so they are seen.
     ticks: HashMap<Lesson, Spring>,
     held: Vec<Lesson>,
-    // When a part's last tick landed: "all set" holds a moment, then the
-    // list goes on to the next part or goes.
+    // When the last tick landed: "all set" holds a moment, then the list
+    // goes.
     all_set: Option<Instant>,
-    // The part showing, None until the first frame reads it from prefs;
-    // whether its rows are closing for the next part's; and the rows'
-    // height between parts (1 open, 0 closed).
-    chapter: Option<Chapter>,
-    turning: bool,
-    swap: Spring,
+    // Whether the first frame has read the saved list yet.
+    read: bool,
     // The lights behind keys, and how many each item has had this run.
     echoes: HashMap<Lesson, Instant>,
     echoed: HashMap<Lesson, u8>,
@@ -777,9 +631,7 @@ impl Guide {
             ticks: HashMap::new(),
             held: Vec::new(),
             all_set: None,
-            chapter: None,
-            turning: false,
-            swap: Spring::new(1., OPEN, 1.),
+            read: false,
             echoes: HashMap::new(),
             echoed: HashMap::new(),
             tip: None,
@@ -801,7 +653,6 @@ impl Guide {
         self.corner.step(dt);
         self.size.step(dt);
         self.fold.step(dt);
-        self.swap.step(dt);
         for tick in self.ticks.values_mut() {
             tick.step(dt);
         }
@@ -821,7 +672,6 @@ impl Guide {
         self.corner.moving()
             || !self.size.is_settled()
             || !self.fold.is_settled()
-            || !self.swap.is_settled()
             || !self.ticks.is_empty()
             || self.tip.as_ref().is_some_and(|s| s.presence.moving())
             || !self.echoes.is_empty()
@@ -845,63 +695,35 @@ impl Guide {
         (t < 1.).then(|| (1. - t).powi(3))
     }
 
-    // Once the part showing is all ticked, "all set" holds a moment; then
-    // the basics' rows close and the safety nets' open in their place, or,
-    // after the last part, this returns true: the list is done. Calm swaps
-    // the rows at once.
-    fn turn(&mut self, o: &Onboarding, now: Instant, calm: bool) -> bool {
-        let shown = self.chapter.unwrap_or_else(|| Chapter::of(o));
+    // Once every item is ticked, "all set" holds a moment; then this
+    // returns true: the list is done. A list read already all ticked, as an
+    // older kennel left one on its second part (undo, who wrote a line and
+    // the brake), is done at once, with nothing to say "all set" about.
+    fn finished(&mut self, o: &Onboarding, now: Instant) -> bool {
         let showing = o.list == ListState::Showing;
-        self.chapter = Some(shown);
-        let mut done = false;
-        if showing
-            && shown.done(o)
-            && self.held.is_empty()
-            && self.all_set.is_none()
-            && !self.turning
-        {
+        let first = !std::mem::replace(&mut self.read, true);
+        if !showing || !all_done(o) {
+            return false;
+        }
+        if first {
+            return true;
+        }
+        if self.held.is_empty() && self.all_set.is_none() {
             self.all_set = Some(now);
         }
-        if showing && self.all_set.is_some_and(|at| now >= at + ALL_SET_HOLD) {
-            if shown.turns(o) {
-                // "all set" stays up while the rows close.
-                self.all_set = None;
-                self.turning = true;
-                self.swap.set_response(CLOSE, 1.);
-                self.swap.set_target(0.);
-            } else {
-                done = true;
-            }
-        }
-        if self.turning {
-            if calm {
-                self.swap.snap();
-            }
-            if self.swap.is_settled() {
-                self.turning = false;
-                self.chapter = Some(Chapter::Safety);
-                self.swap.set_response(OPEN, 1.);
-                self.swap.set_target(1.);
-            }
-        }
-        if calm {
-            self.swap.snap();
-        }
-        done
+        self.all_set.is_some_and(|at| now >= at + ALL_SET_HOLD)
     }
 
-    // Back to the basics, for the list shown again from the start.
+    // Back to an unticked list, shown again from the start.
     fn start_over(&mut self) {
         self.entered = true;
+        self.read = true;
         self.squeezed = false;
         self.kept_open = false;
         self.held.clear();
         self.ticks.clear();
         self.all_set = None;
         self.echoed.clear();
-        self.chapter = Some(Chapter::Basics);
-        self.turning = false;
-        self.swap = Spring::new(1., OPEN, 1.);
     }
 }
 
@@ -912,19 +734,9 @@ impl Workspace {
         2. + 2. * PAD + ROW + self.rows_height() + MARGIN
     }
 
-    // The rows of the part showing, as far open as folding and the change
-    // between parts leave them.
+    // The rows, as far open as folding leaves them.
     fn rows_height(&self) -> f32 {
-        let g = &self.onboarding;
-        open_rows(
-            self.shown_chapter().lessons().len(),
-            g.fold.value,
-            g.swap.value,
-        )
-    }
-
-    fn shown_chapter(&self) -> Chapter {
-        (self.onboarding.chapter).unwrap_or_else(|| Chapter::of(&self.prefs.onboarding))
+        open_rows(Lesson::ALL.len(), self.onboarding.fold.value)
     }
 
     // A tip's height before it has been laid out, near enough: its two
@@ -1044,22 +856,17 @@ impl Workspace {
     }
 
     // Ticks a lesson off. Under a dialog the tick waits to play until it
-    // closes; the count and the file have it at once. One from the part not
-    // showing is ticked without a pop, and shows ticked when its part comes.
+    // closes; the count and the file have it at once.
     fn learn(&mut self, lesson: Lesson, under_overlay: bool) {
-        let shown = self.shown_chapter();
-        match tick_off(&mut self.prefs.onboarding, shown, lesson) {
-            Ticked::No => {}
-            Ticked::Quietly => self.save_prefs(),
-            Ticked::Visibly => {
-                self.save_prefs();
-                self.onboarding.echoes.remove(&lesson);
-                if under_overlay {
-                    self.onboarding.held.push(lesson);
-                } else {
-                    self.pop(lesson);
-                }
-            }
+        if !tick_off(&mut self.prefs.onboarding, lesson) {
+            return;
+        }
+        self.save_prefs();
+        self.onboarding.echoes.remove(&lesson);
+        if under_overlay {
+            self.onboarding.held.push(lesson);
+        } else {
+            self.pop(lesson);
         }
     }
 
@@ -1158,10 +965,6 @@ impl Workspace {
             self.onboarding.pointer = None;
         }
         let changes = changes(before, after);
-        let under = self.overlay.is_some();
-        for lesson in changes.learned {
-            self.learn(lesson, under);
-        }
         for kind in changes.found {
             self.found_out(kind);
         }
@@ -1204,14 +1007,6 @@ impl Workspace {
     fn found_out(&mut self, kind: TipKind) {
         self.end_tip(kind);
         self.read_tip(kind);
-    }
-
-    // Undo kept a copy (copies.rs): the first one gets a tip.
-    pub(super) fn onboarding_kept(&mut self, new: bool, folder: &Path) {
-        let active = self.kennel.tab().map(|t| (t.id, t.spec.cwd.as_path()));
-        if let Some(tip) = copy_tip(new, self.prefs.undo, folder, active) {
-            self.offer(tip);
-        }
     }
 
     fn earlier_sessions(&self, tab: &crate::app::Tab) -> Option<Tip> {
@@ -1285,14 +1080,14 @@ impl Workspace {
         }
     }
 
-    // The list comes in, folds, says "all set", goes on from the basics to
-    // the safety nets and leaves, by the state saved in prefs.
+    // The list comes in, folds, says "all set" and leaves, by the state
+    // saved in prefs.
     fn sync_list(&mut self, now: Instant, calm: bool) {
-        if self.onboarding.turn(&self.prefs.onboarding, now, calm) {
+        if self.onboarding.finished(&self.prefs.onboarding, now) {
             self.prefs.onboarding.list = ListState::Finished;
             self.save_prefs();
         }
-        let rows = self.shown_chapter().lessons().len();
+        let rows = Lesson::ALL.len();
         if self.may_squeeze()
             && let Some((content, room)) = tab_list_room(&self.sidebar.scroll)
         {
@@ -1345,8 +1140,6 @@ impl Workspace {
             && !o.folded
             && !g.kept_open
             && g.all_set.is_none()
-            && !g.turning
-            && g.swap.is_settled()
             && g.corner.shown()
             && !g.corner.moving()
             && g.size.is_settled()
@@ -1471,20 +1264,6 @@ impl Workspace {
         cx.notify();
     }
 
-    // A click on a row does what its key does. Undo works on the tab you're
-    // on, so with none open the click says so instead of doing nothing.
-    fn clicked_lesson(&mut self, lesson: Lesson, window: &mut Window, cx: &mut Context<Workspace>) {
-        if lesson.needs_tab() && self.kennel.tab().is_none() {
-            self.toast(
-                "Start a tab first. This works on its folder".into(),
-                false,
-                cx,
-            );
-        } else if let Some(action) = lesson.action() {
-            window.dispatch_action(action, cx);
-        }
-    }
-
     // A click on the header. Opening a list folded for room keeps it open
     // and saves nothing, since you did not fold it.
     fn fold_getting_started(&mut self, cx: &mut Context<Workspace>) {
@@ -1513,7 +1292,7 @@ impl Workspace {
         let tip = tip.map(|shown| self.render_tip(shown, &t, cx));
         let list = g.list_drawn().then(|| self.render_list_block(&t, cx));
         let tip_px = g.tip_px.clone();
-        let rows = self.shown_chapter().lessons().len();
+        let rows = Lesson::ALL.len();
         let squeezed = self
             .may_squeeze()
             .then(|| (self.sidebar.scroll.clone(), g.squeezed));
@@ -1551,12 +1330,9 @@ impl Workspace {
         let g = &self.onboarding;
         let o = &self.prefs.onboarding;
         let now = Instant::now();
-        let chapter = self.shown_chapter();
-        let lessons = chapter.lessons();
         let ticked = |lesson: Lesson| o.is_done(lesson.id()) && !g.held.contains(&lesson);
-        let count = lessons.iter().filter(|l| ticked(**l)).count();
-        let all_set = g.all_set.is_some() || g.turning;
-        let header = match all_set {
+        let count = Lesson::ALL.iter().filter(|l| ticked(**l)).count();
+        let header = match g.all_set.is_some() {
             true => div()
                 .flex()
                 .items_center()
@@ -1571,12 +1347,9 @@ impl Workspace {
                         .child("All set"),
                 )
                 .into_any_element(),
-            false => self
-                .render_list_header(chapter, count, t, cx)
-                .into_any_element(),
+            false => self.render_list_header(count, t, cx).into_any_element(),
         };
-        let swap = g.swap.value.clamp(0., 1.);
-        let rows = lessons.iter().copied().enumerate().map(|(i, lesson)| {
+        let rows = Lesson::ALL.into_iter().map(|lesson| {
             let done = ticked(lesson);
             let slot = match (done, g.tick(lesson)) {
                 // As wide as the drawn circle of the check that takes its
@@ -1594,17 +1367,11 @@ impl Workspace {
                     .into_any_element(),
             };
             // Its key at the right end, as quiet text the way a menu shows
-            // one; the brake's row names the tab menu where its key would
-            // be. Done, it dims with the words.
-            let cap = match lesson.key() {
-                Some(key) => key_text(&key, if done { t.text_disabled } else { t.text_muted })
-                    .into_any_element(),
-                None => div()
-                    .typ(Type::Small)
-                    .text_color(if done { t.text_disabled } else { t.text_muted })
-                    .child("Tab menu")
-                    .into_any_element(),
-            };
+            // one. Done, it dims with the words.
+            let cap = key_text(
+                &lesson.key(),
+                if done { t.text_disabled } else { t.text_muted },
+            );
             // The mouse did what the key does: a soft accent pill lights
             // behind the key and fades.
             let echo = g.echo(lesson, now).map(|alpha| {
@@ -1618,54 +1385,49 @@ impl Workspace {
                     .bg(t.accent_soft.opacity(alpha))
             });
             let hover = t.hover;
-            let clicks = lesson.action().is_some();
-            let row = div().id(("lesson", lesson as usize));
-            // A row that does something when clicked is a button the keys
-            // reach too; the others are only words.
-            let row = if clicks {
-                ringed(row, Role::Button, lesson.label(), t)
-            } else {
-                row
-            };
-            row.aria_description(lesson.about())
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(S8))
-                .h(px(ROW))
-                .when(swap < 1., |el| el.opacity(row_fade(swap, i)))
-                .px(px(S8))
-                .rounded(px(R_XS))
-                .tooltip(tooltip(lesson.about(), None))
-                .tooltip_show_delay(tooltip_delay())
-                .when(clicks, |el| {
-                    el.hover(move |s| s.bg(hover)).on_click(cx.listener(
-                        move |this, _, window, cx| {
-                            this.clicked_lesson(lesson, window, cx);
-                        },
-                    ))
-                })
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .size(px(ICON))
-                        .child(slot),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .typ(Type::Body)
-                        .text_color(if done { t.text_muted } else { t.text_primary })
-                        .child(lesson.label()),
-                )
-                .child(div().relative().flex_none().children(echo).child(cap))
+            // A click does what its key does, so the row is a button the
+            // keys reach too.
+            ringed(
+                div().id(("lesson", lesson as usize)),
+                Role::Button,
+                lesson.label(),
+                t,
+            )
+            .aria_description(lesson.about())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(S8))
+            .h(px(ROW))
+            .px(px(S8))
+            .rounded(px(R_XS))
+            .tooltip(tooltip(lesson.about(), None))
+            .tooltip_show_delay(tooltip_delay())
+            .hover(move |s| s.bg(hover))
+            .on_click(cx.listener(move |_, _, window, cx| {
+                window.dispatch_action(lesson.action(), cx);
+            }))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(ICON))
+                    .child(slot),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .typ(Type::Body)
+                    .text_color(if done { t.text_muted } else { t.text_primary })
+                    .child(lesson.label()),
+            )
+            .child(div().relative().flex_none().children(echo).child(cap))
         });
-        let cut = g.fold.value > 0. || swap < 1.;
+        let cut = g.fold.value > 0.;
         let rows = div()
             .flex()
             .flex_col()
@@ -1695,11 +1457,9 @@ impl Workspace {
             )
     }
 
-    // "Getting started 2/5" or "Safety nets 0/3", folding the list on a
-    // click, and its x.
+    // "Getting started 2/5", folding the list on a click, and its x.
     fn render_list_header(
         &self,
-        chapter: Chapter,
         count: usize,
         t: &Tokens,
         cx: &mut Context<Workspace>,
@@ -1719,7 +1479,7 @@ impl Workspace {
         let lit = t.text_primary;
         // Quiet at rest, its title lifting to the full text color under the
         // pointer, like every section heading that folds.
-        ringed(div().id("corner-header"), Role::Button, chapter.title(), t)
+        ringed(div().id("corner-header"), Role::Button, TITLE, t)
             .aria_expanded(open)
             .group(HEADER)
             .flex()
@@ -1738,13 +1498,13 @@ impl Workspace {
                     .typ(Type::Control)
                     .text_color(t.text_muted)
                     .group_hover(HEADER, move |s| s.text_color(lit))
-                    .child(chapter.title()),
+                    .child(TITLE),
             )
             .child(
                 div()
                     .typ(Type::Caption)
                     .text_color(t.text_muted)
-                    .child(format!("{count}/{}", chapter.lessons().len())),
+                    .child(format!("{count}/{}", Lesson::ALL.len())),
             )
             .child(div().flex_1())
             .child(
@@ -1765,7 +1525,6 @@ impl Workspace {
                 icon(IconName::Search.path(), ICON, t.text_muted).into_any_element()
             }
             TipKind::Sessions => icon(assets::HISTORY, ICON, t.text_muted).into_any_element(),
-            TipKind::Copy => icon(TIMELINE_ICON, ICON, t.text_muted).into_any_element(),
             TipKind::Brake => icon("icons/pause.svg", ICON, t.text_muted).into_any_element(),
             TipKind::Sleep => marks::status(Shape::Sleeping, t),
             TipKind::Split => {
@@ -1921,12 +1680,11 @@ impl Workspace {
         }
     }
 
-    // fresh starts over as a new install would; chapter=safety goes
-    // straight to the safety nets, the basics ticked; learn=ID ticks an
-    // item off with its pop, and learn-all every item of the part showing
-    // (twice, with a wait between, walks both); tip=ID shows a tip now,
-    // about the first tab; echo=ID rings an item's key; corner-fold and
-    // corner-hide are the header's click and its x.
+    // fresh starts over as a new install would; learn=ID ticks an item off
+    // with its pop, and learn-all every item, which says "all set" and
+    // goes; tip=ID shows a tip now, about the first tab; echo=ID rings an
+    // item's key; corner-fold and corner-hide are the header's click and
+    // its x.
     #[cfg(debug_assertions)]
     pub(super) fn onboarding_demo(&mut self, name: &str, arg: &str, cx: &mut Context<Workspace>) {
         let now = Instant::now();
@@ -1936,6 +1694,7 @@ impl Workspace {
                 self.prefs.onboarding = crate::prefs::Onboarding::fresh();
                 self.onboarding = Guide::new();
                 self.onboarding.entered = true;
+                self.onboarding.read = true;
             }
             "learn" => {
                 if let Some(lesson) = Lesson::named(arg) {
@@ -1943,17 +1702,9 @@ impl Workspace {
                 }
             }
             "learn-all" => {
-                for &lesson in self.shown_chapter().lessons() {
+                for lesson in Lesson::ALL {
                     self.learn(lesson, under);
                 }
-            }
-            "chapter" if arg == "safety" => {
-                let o = &mut self.prefs.onboarding;
-                o.start_over();
-                o.done = Lesson::BASICS.iter().map(|l| l.id().to_string()).collect();
-                self.onboarding.start_over();
-                self.onboarding.chapter = Some(Chapter::Safety);
-                self.save_prefs();
             }
             "tip" => {
                 let Some(kind) = TipKind::ALL.into_iter().find(|k| k.id() == arg) else {
@@ -1992,14 +1743,6 @@ impl Workspace {
                             ..Tip::about(kind, tab.id, tab.name())
                         }
                     }
-                    (TipKind::Copy, _) => self
-                        .kennel
-                        .tab()
-                        .and_then(|tab| {
-                            let cwd = tab.spec.cwd.as_path();
-                            copy_tip(true, true, cwd, Some((tab.id, cwd)))
-                        })
-                        .unwrap_or(Tip::new(kind)),
                     _ => Tip::new(kind),
                 };
                 let calm = self.onboarding.calm;
@@ -2021,10 +1764,9 @@ impl Workspace {
 
 // The tab list's height and the height it has to show it in, as last laid
 // out.
-// How tall this many rows stand, folded by fold (1 is shut) and opened by
-// swap, the change between parts (0 is shut).
-fn open_rows(rows: usize, fold: f32, swap: f32) -> f32 {
-    rows as f32 * ROW * (1. - fold) * swap.clamp(0., 1.)
+// How tall this many rows stand, folded by fold (1 is shut).
+fn open_rows(rows: usize, fold: f32) -> f32 {
+    rows as f32 * ROW * (1. - fold)
 }
 
 fn tab_list_room(scroll: &ScrollHandle) -> Option<(f32, f32)> {
@@ -2051,15 +1793,12 @@ fn hidden_text() -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
-
-    use std::path::Path;
+    use std::time::Instant;
 
     use super::{
-        ALL_SET_HOLD, Chapter, ECHO, Frame, Guide, Lesson, Opened, ROW, ROW_BEHIND, Seen, Shape,
-        Spring, TICK, TICK_DAMPING, TIP_NAME, Taught, Ticked, Tip, TipKind, braked, changes,
-        copy_tip, crowded, open_rows, past_share, row_fade, squeeze, takes_place, tick_off,
-        tip_ended,
+        ALL_SET_HOLD, ECHO, Frame, Guide, Lesson, Opened, ROW, Seen, Shape, Spring, TICK,
+        TICK_DAMPING, TIP_NAME, Taught, Tip, TipKind, all_done, braked, changes, crowded,
+        open_rows, past_share, squeeze, takes_place, tick_off, tip_ended,
     };
     use crate::platform::System;
     use crate::prefs::{ListState, Onboarding, TIPS};
@@ -2092,11 +1831,6 @@ mod tests {
         assert_eq!(finished.line(), ("api tests finished".into(), 0..9));
         let long = Tip::about(TipKind::Finished, 1, "a".repeat(40));
         assert!(long.name.chars().count() <= TIP_NAME);
-        let api = Path::new("/home/me/api");
-        let copy = copy_tip(true, true, api, Some((1, api))).unwrap();
-        let (line, bold) = copy.line();
-        assert_eq!(line, "kennel kept a copy of api");
-        assert_eq!(&line[bold], "api");
         let brake = Tip {
             count: 21,
             ..Tip::about(TipKind::Brake, 3, "rate limiter".into())
@@ -2117,13 +1851,6 @@ mod tests {
             (
                 Some("alt+shift+z".into()),
                 "sleeps every idle tab but this one, and enter wakes one where it was".into()
-            )
-        );
-        assert_eq!(
-            TipKind::Copy.hint(),
-            (
-                Some("alt+shift+u".into()),
-                "shows what changed since and brings files back".into()
             )
         );
     }
@@ -2168,32 +1895,6 @@ mod tests {
         assert_eq!(
             super::hidden_text(),
             "Getting started is hidden. All keys brings it back"
-        );
-    }
-
-    #[test]
-    fn the_copy_tip_waits_for_a_real_copy() {
-        let folder = Path::new("/home/me/api");
-        let on = Some((4, folder));
-        // A copy that matched the last one, or undo turned off: no tip.
-        assert!(copy_tip(false, true, folder, on).is_none());
-        assert!(copy_tip(true, false, folder, on).is_none());
-        let tip = copy_tip(true, true, folder, on).unwrap();
-        assert_eq!((tip.kind, tip.name.as_str()), (TipKind::Copy, "api"));
-        // About the tab you're on, whose timeline its key opens.
-        assert_eq!(tip.tab, Some(4));
-        // A copy of another tab's folder, or with no tab open, waits.
-        assert!(copy_tip(true, true, folder, Some((4, Path::new("/home/me/web")))).is_none());
-        assert!(copy_tip(true, true, folder, None).is_none());
-        let long = format!("/home/me/{}", "b".repeat(40));
-        let long = Path::new(&long);
-        assert!(
-            copy_tip(true, true, long, Some((1, long)))
-                .unwrap()
-                .name
-                .chars()
-                .count()
-                <= TIP_NAME
         );
     }
 
@@ -2275,7 +1976,7 @@ mod tests {
 
     #[test]
     fn the_list_folds_when_tabs_overflow_and_opens_once_they_would_fit() {
-        let n = Lesson::BASICS.len();
+        let n = Lesson::ALL.len();
         let rows = n as f32 * ROW;
         // Open, with room to spare and then without.
         assert!(!squeeze(false, 400., 406., n));
@@ -2289,43 +1990,7 @@ mod tests {
     }
 
     #[test]
-    fn squeeze_uses_the_rows_of_the_chapter_showing() {
-        // The safety nets' three rows give back less room than the basics'
-        // five, so the list opens again sooner.
-        let (five, three) = (Lesson::BASICS.len(), Lesson::SAFETY.len());
-        let room = 406. + 3. * ROW;
-        assert!(!squeeze(true, 406., room, three));
-        assert!(squeeze(true, 406., room, five));
-        assert_eq!(Chapter::Safety.lessons().len(), three);
-    }
-
-    fn ticked(lessons: &[Lesson]) -> Onboarding {
-        Onboarding {
-            done: lessons.iter().map(|l| l.id().to_string()).collect(),
-            ..Onboarding::fresh()
-        }
-    }
-
-    #[test]
-    fn the_second_chapter_comes_after_the_first_and_only_then() {
-        assert_eq!(Chapter::of(&Onboarding::fresh()), Chapter::Basics);
-        // Undo used early is kept, but the basics still come first.
-        let early = ticked(&[Lesson::NewTab, Lesson::Undo]);
-        assert_eq!(Chapter::of(&early), Chapter::Basics);
-        assert!(!Chapter::Basics.done(&early));
-        let basics = ticked(&Lesson::BASICS);
-        assert!(Chapter::Basics.done(&basics) && Chapter::Basics.turns(&basics));
-        assert_eq!(Chapter::of(&basics), Chapter::Safety);
-        // The last part goes nowhere after "all set": the list is done.
-        assert!(!Chapter::Safety.turns(&basics));
-        assert!(Chapter::Safety.done(&ticked(&Lesson::ALL)));
-        // Every safety net used before the basics were done: nothing left
-        // to show after them.
-        assert!(!Chapter::Basics.turns(&ticked(&Lesson::ALL)));
-    }
-
-    #[test]
-    fn a_brake_set_from_the_menu_ticks_set_a_brake() {
+    fn a_brake_set_from_the_menu_is_seen() {
         let frame = |tabs: &[(u64, bool)]| {
             frame(
                 tabs.iter()
@@ -2342,53 +2007,6 @@ mod tests {
     }
 
     #[test]
-    fn show_again_starts_at_chapter_one() {
-        let mut o = ticked(&Lesson::ALL);
-        o.list = ListState::Finished;
-        o.folded = true;
-        o.seen = vec!["waiting".into()];
-        o.start_over();
-        assert_eq!(o.list, ListState::Showing);
-        assert!(o.done.is_empty() && !o.folded && o.has_seen("waiting"));
-        assert_eq!(Chapter::of(&o), Chapter::Basics);
-        let mut guide = Guide::new();
-        guide.chapter = Some(Chapter::Safety);
-        guide.turning = true;
-        guide.swap.set_target(0.);
-        guide.start_over();
-        assert_eq!(guide.chapter, Some(Chapter::Basics));
-        assert!(!guide.turning && guide.swap.value == 1. && !guide.moving());
-    }
-
-    #[test]
-    fn every_lesson_names_a_key_the_table_knows() {
-        for lesson in Lesson::ALL {
-            // The brake is set from the tab menu, so its item has no key.
-            let Some(id) = lesson.key_id() else {
-                assert_eq!(lesson, Lesson::Brake);
-                continue;
-            };
-            assert!(crate::keys::index(id).is_some(), "{id}");
-            for system in [System::Linux, System::Windows, System::Mac] {
-                assert!(!crate::keys::defaults(system, id).is_empty(), "{id}");
-            }
-        }
-        assert_eq!(
-            Lesson::BASICS.len() + Lesson::SAFETY.len(),
-            Lesson::ALL.len()
-        );
-    }
-
-    #[test]
-    fn rows_come_in_one_after_another() {
-        assert_eq!(row_fade(0., 0), 0.);
-        assert_eq!(row_fade(1., 2), 1.);
-        // Halfway, the first row is further in than the third.
-        assert!(row_fade(0.5, 0) > row_fade(0.5, 2));
-        assert_eq!(row_fade(ROW_BEHIND, 1), 0.);
-    }
-
-    #[test]
     fn an_echo_fades_once_and_calm_skips_it() {
         let mut guide = Guide::new();
         let start = Instant::now();
@@ -2402,51 +2020,26 @@ mod tests {
         guide.step(0., start, true);
         assert!(guide.echoes.is_empty());
     }
-    #[test]
-    fn set_a_brake_points_at_the_tab_menu_and_ticks_only_on_a_brake() {
-        // No key opens a place to set one, so the row has no key or click,
-        // and its words name the tab menu as the brake tip does.
-        assert_eq!(Lesson::Brake.key(), None);
-        assert!(Lesson::Brake.action().is_none());
-        assert_eq!(
-            Lesson::Brake.about(),
-            "Right-click a Claude or Codex tab and pick Set a brake"
-        );
-        assert!(TipKind::Brake.hint().1.contains("Set a brake"));
-        // Opening usage, which only lists shares and brakes, ticks nothing.
-        assert_eq!(Taught::by(Opened::Usage), Taught::default());
-        // Every other item has a key and does what it does on a click.
-        for lesson in Lesson::ALL.into_iter().filter(|l| *l != Lesson::Brake) {
-            assert!(
-                lesson.key().is_some() && lesson.action().is_some(),
-                "{lesson:?}"
-            );
-        }
-    }
 
     #[test]
     fn opening_a_dialog_ticks_what_it_teaches() {
         let taught = |opened| Taught::by(opened);
         assert_eq!(taught(Opened::NewTab).lesson, Some(Lesson::NewTab));
         assert_eq!(taught(Opened::Help).lesson, Some(Lesson::Keys));
-        assert_eq!(taught(Opened::Who).lesson, Some(Lesson::WhoWrote));
         let picker = taught(Opened::Picker);
         assert_eq!(
             (picker.lesson, picker.ends),
             (Some(Lesson::Sessions), Some(TipKind::Sessions))
-        );
-        // The timeline is undo, and once seen the copy tip has nothing to
-        // add.
-        let timeline = taught(Opened::Timeline);
-        assert_eq!(
-            (timeline.lesson, timeline.found),
-            (Some(Lesson::Undo), Some(TipKind::Copy))
         );
         let switcher = taught(Opened::Switcher);
         assert_eq!(
             (switcher.lesson, switcher.ends),
             (None, Some(TipKind::Switcher))
         );
+        // Opening usage, which only lists shares and brakes, ticks nothing,
+        // nor do the timeline and who wrote a line, which the list no longer
+        // teaches.
+        assert_eq!(taught(Opened::Usage), Taught::default());
         assert_eq!(taught(Opened::Other), Taught::default());
     }
 
@@ -2487,40 +2080,6 @@ mod tests {
     }
 
     #[test]
-    fn a_lesson_from_the_part_not_showing_ticks_without_a_pop() {
-        let mut o = Onboarding::fresh();
-        assert_eq!(
-            tick_off(&mut o, Chapter::Basics, Lesson::Undo),
-            Ticked::Quietly
-        );
-        assert!(o.is_done(Lesson::Undo.id()));
-        assert_eq!(tick_off(&mut o, Chapter::Basics, Lesson::Undo), Ticked::No);
-        assert_eq!(
-            tick_off(&mut o, Chapter::Basics, Lesson::NewTab),
-            Ticked::Visibly
-        );
-        let mut hidden = Onboarding {
-            list: ListState::Hidden,
-            ..Onboarding::fresh()
-        };
-        assert_eq!(
-            tick_off(&mut hidden, Chapter::Basics, Lesson::NewTab),
-            Ticked::No
-        );
-        assert!(hidden.done.is_empty());
-    }
-
-    #[test]
-    fn the_rows_follow_the_fold_and_the_change_between_parts() {
-        assert_eq!(open_rows(5, 0., 1.), 5. * ROW);
-        assert_eq!(open_rows(5, 1., 1.), 0.);
-        assert_eq!(open_rows(4, 0., 0.5), 2. * ROW);
-        assert_eq!(open_rows(3, 0., 0.), 0.);
-        // A spring past its end does not open the rows past their height.
-        assert_eq!(open_rows(3, 0., 1.2), 3. * ROW);
-    }
-
-    #[test]
     fn a_tip_ends_once_what_it_says_stops_holding() {
         let about = |kind, id| Tip {
             tab: Some(id),
@@ -2549,7 +2108,7 @@ mod tests {
         ));
         // "in this folder" holds only while you are on its tab.
         assert!(!tip_ended(&about(TipKind::Sessions, 1), &one, false, false));
-        assert!(tip_ended(&about(TipKind::Copy, 2), &two, false, false));
+        assert!(tip_ended(&about(TipKind::Sessions, 2), &two, false, false));
         assert!(tip_ended(&Tip::new(TipKind::Folders), &one, true, false));
         assert!(!tip_ended(&Tip::new(TipKind::Folders), &one, false, false));
         assert!(tip_ended(&Tip::new(TipKind::Asleep), &one, false, true));
@@ -2569,12 +2128,6 @@ mod tests {
         assert!(!takes_place(Some(&waiting), &finished));
     }
 
-    #[test]
-    fn only_undo_needs_a_tab() {
-        let need: Vec<Lesson> = Lesson::ALL.into_iter().filter(|l| l.needs_tab()).collect();
-        assert_eq!(need, [Lesson::Undo]);
-    }
-
     fn shaped(shape: Shape, agent_running: bool) -> Seen {
         Seen {
             shape,
@@ -2587,15 +2140,12 @@ mod tests {
     }
 
     #[test]
-    fn a_brake_set_ticks_the_item_and_ends_its_tip() {
+    fn a_brake_set_ends_its_tip() {
         let before = frame(vec![(1, seen(None, false, true))]);
         let after = frame(vec![(1, seen(None, true, true))]);
-        let c = changes(&before, &after);
-        assert_eq!(c.learned, [Lesson::Brake]);
-        assert_eq!(c.found, [TipKind::Brake]);
-        // Nothing set, nothing ticked.
-        let c = changes(&before, &before);
-        assert!(c.learned.is_empty() && c.found.is_empty());
+        assert_eq!(changes(&before, &after).found, [TipKind::Brake]);
+        // Nothing set, nothing found.
+        assert!(changes(&before, &before).found.is_empty());
     }
 
     #[test]
@@ -2663,54 +2213,110 @@ mod tests {
         assert!(changes(&two, &two).offers.is_empty());
     }
 
-    #[test]
-    fn the_basics_turn_into_the_safety_nets_once() {
-        let o = ticked(&Lesson::BASICS);
-        let start = Instant::now();
-        let mut guide = Guide::new();
-        guide.chapter = Some(Chapter::Basics);
-        let (mut now, mut closed) = (start, false);
-        while now < start + ALL_SET_HOLD + Duration::from_secs(3) {
-            assert!(!guide.turn(&o, now, false), "the list is not done");
-            if now < start + ALL_SET_HOLD {
-                // "all set" holds before anything moves.
-                assert!(guide.all_set.is_some() && !guide.turning);
-            }
-            closed |= guide.turning && guide.swap.value < 0.5;
-            guide.step(FRAME, now, false);
-            now += Duration::from_secs_f32(FRAME);
+    fn ticked(ids: &[&str]) -> Onboarding {
+        Onboarding {
+            done: ids.iter().map(|id| id.to_string()).collect(),
+            ..Onboarding::fresh()
         }
-        assert!(closed, "the basics' rows closed first");
-        assert_eq!(guide.chapter, Some(Chapter::Safety));
-        assert!(guide.all_set.is_none() && !guide.turning && !guide.moving());
-        assert!((guide.swap.value - 1.).abs() < 1e-3);
+    }
+
+    fn basics() -> Vec<&'static str> {
+        Lesson::ALL.iter().map(|l| l.id()).collect()
     }
 
     #[test]
-    fn calm_swaps_the_parts_in_one_frame() {
-        let o = ticked(&Lesson::BASICS);
-        let start = Instant::now();
-        let mut guide = Guide::new();
-        guide.chapter = Some(Chapter::Basics);
-        assert!(!guide.turn(&o, start, true));
-        assert!(!guide.turn(&o, start + ALL_SET_HOLD, true));
-        assert_eq!(guide.chapter, Some(Chapter::Safety));
-        assert!(!guide.turning && guide.swap.value == 1. && !guide.moving());
+    fn every_lesson_names_a_key_the_table_knows() {
+        for lesson in Lesson::ALL {
+            let id = lesson.key_id();
+            assert!(crate::keys::index(id).is_some(), "{id}");
+            for system in [System::Linux, System::Windows, System::Mac] {
+                assert!(!crate::keys::defaults(system, id).is_empty(), "{id}");
+            }
+        }
+        // The list is the daily keys alone.
+        assert_eq!(
+            basics(),
+            ["new-tab", "sessions", "next", "needs-you", "keys"]
+        );
     }
 
     #[test]
-    fn the_last_part_done_finishes_the_list() {
-        let o = ticked(&Lesson::ALL);
+    fn a_lesson_ticks_once_and_only_while_the_list_shows() {
+        let mut o = Onboarding::fresh();
+        assert!(tick_off(&mut o, Lesson::NewTab));
+        assert!(!tick_off(&mut o, Lesson::NewTab));
+        assert_eq!(o.done, ["new-tab"]);
+        let mut hidden = Onboarding {
+            list: ListState::Hidden,
+            ..Onboarding::fresh()
+        };
+        assert!(!tick_off(&mut hidden, Lesson::NewTab));
+        assert!(hidden.done.is_empty());
+    }
+
+    #[test]
+    fn the_rows_follow_the_fold() {
+        assert_eq!(open_rows(5, 0.), 5. * ROW);
+        assert_eq!(open_rows(5, 1.), 0.);
+        assert_eq!(open_rows(4, 0.5), 2. * ROW);
+    }
+
+    #[test]
+    fn the_last_tick_says_all_set_and_finishes_the_list() {
         let start = Instant::now();
         let mut guide = Guide::new();
-        guide.chapter = Some(Chapter::Safety);
-        assert!(!guide.turn(&o, start, false));
-        assert!(guide.turn(&o, start + ALL_SET_HOLD, false));
-        assert!(!guide.turning);
+        // Read with one item to go: nothing to say yet.
+        let mut o = ticked(&basics()[..4]);
+        assert!(!all_done(&o));
+        assert!(!guide.finished(&o, start));
+        assert!(guide.all_set.is_none());
+        o.done.push("keys".into());
+        assert!(all_done(&o));
+        assert!(!guide.finished(&o, start));
+        assert!(guide.all_set.is_some(), "all set holds a moment");
+        assert!(!guide.finished(&o, start + ALL_SET_HOLD / 2));
+        assert!(guide.finished(&o, start + ALL_SET_HOLD));
         // A tick still held under a dialog waits for it to close.
         let mut held = Guide::new();
-        held.chapter = Some(Chapter::Safety);
-        held.held.push(Lesson::Brake);
-        assert!(!held.turn(&o, start, false) && held.all_set.is_none());
+        assert!(!held.finished(&ticked(&basics()[..4]), start));
+        held.held.push(Lesson::Keys);
+        assert!(!held.finished(&ticked(&basics()), start) && held.all_set.is_none());
+    }
+
+    // An older kennel went on from the basics to undo, who wrote a line and
+    // the brake. A list it left there loads, and is done at once, with no
+    // "all set" for what an earlier run ticked; the ids it saved stay.
+    #[test]
+    fn a_list_saved_on_the_old_safety_nets_is_done_at_once() {
+        let start = Instant::now();
+        let mut old = basics();
+        old.extend(["undo", "who-wrote"]);
+        let o = ticked(&old);
+        let mut guide = Guide::new();
+        assert!(guide.finished(&o, start));
+        assert!(guide.all_set.is_none() && !guide.moving());
+        assert!(o.is_done("undo") && o.is_done("who-wrote"));
+        // Only the basics count: the old items alone finish nothing.
+        let mut early = Guide::new();
+        assert!(!early.finished(&ticked(&["new-tab", "undo", "who-wrote", "brake"]), start));
+    }
+
+    #[test]
+    fn show_again_starts_unticked() {
+        let mut o = ticked(&basics());
+        o.list = ListState::Finished;
+        o.folded = true;
+        o.seen = vec!["waiting".into()];
+        o.start_over();
+        assert_eq!(o.list, ListState::Showing);
+        assert!(o.done.is_empty() && !o.folded && o.has_seen("waiting"));
+        let mut guide = Guide::new();
+        guide.all_set = Some(Instant::now());
+        guide.start_over();
+        assert!(guide.all_set.is_none() && !guide.moving());
+        // Shown again and ticked through in this run, it says "all set".
+        let start = Instant::now();
+        assert!(!guide.finished(&ticked(&basics()), start));
+        assert!(guide.all_set.is_some());
     }
 }
