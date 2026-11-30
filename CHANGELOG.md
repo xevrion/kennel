@@ -119,6 +119,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The ⎿ claude hangs under every tool call draws as a bracket joining the line above, as
   heavy as the text around it, instead of a small "L" sitting on the line. The scan lines
   ⎺ ⎻ ⎼ ⎽ and the corner ⎾ draw the same way.
+- The find bar's field runs up to the count, instead of stopping short of a gap kept for
+  the longest thing the counter can say. Stepping through matches still moves nothing.
 
 ## 0.1.0 - 2026-11-28
 

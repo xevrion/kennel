@@ -28,10 +28,12 @@ use crate::ui::theme;
 
 pub const FIND_CONTEXT: &str = "Find";
 
-// The query field's width, its two toggles in it, and the counter's:
-// "Regex too complex", the longest it says, in the caption. The field
-// gives up width down to FIELD_MIN in a narrow pane (two side by side in
-// a 1280 px window), so the bar never runs past the pane's left edge.
+// The query field's width, its two toggles in it, and the counter's at
+// most: "Regex too complex", the longest it says, in the caption. The
+// field takes whatever of COUNTER the count leaves, so the two always come
+// to the same width and the bar's edge never moves. It gives up width down
+// to FIELD_MIN in a narrow pane (two side by side in a 1280 px window), so
+// the bar never runs past the pane's left edge.
 const FIELD: f32 = 264.;
 const FIELD_MIN: f32 = 160.;
 const COUNTER: f32 = 132.;
@@ -414,6 +416,13 @@ impl TerminalView {
         } else {
             (count(find.current, find.matches.len()), t.text_muted)
         };
+        // Room for the widest count of this many matches, so stepping
+        // through them never moves the field's edge.
+        let counter = if find.bad.is_none() && !nothing && !query.is_empty() {
+            counter_width(&self::count(Some(0), find.matches.len()))
+        } else {
+            counter_width(&count)
+        };
         let mode = self.find_mode;
         let toggle = |id: &'static str, glyph, label: &'static str, key: &'static str, on| {
             field_toggle(id, glyph, label, on, &t)
@@ -483,7 +492,7 @@ impl TerminalView {
                 input_frame(&t, focused)
                     .relative()
                     .left(px(shake.unwrap_or(0.)))
-                    .w(px(FIELD))
+                    .w(px(FIELD + COUNTER - counter))
                     .min_w(px(FIELD_MIN))
                     .flex_shrink(1.)
                     .h(px(H_INPUT))
@@ -505,13 +514,13 @@ impl TerminalView {
                             .child(regex),
                     ),
             )
-            // Wide enough for the longest count, so stepping never moves
-            // the buttons, and set against them.
+            // Set against the step buttons, which it counts for.
             .child(
                 div()
                     .flex_none()
-                    .w(px(COUNTER))
-                    .pr(px(S8))
+                    .w(px(counter))
+                    .pr(px(COUNTER_PAD.1))
+                    .whitespace_nowrap()
                     .text_right()
                     .typ(Type::Caption)
                     .text_color(count_color)
@@ -618,6 +627,23 @@ fn step(current: Option<usize>, len: usize, older: bool) -> Option<usize> {
     })
 }
 
+// The counter's padding: from the field to its text, and from its text to
+// the step buttons, whose icons sit 7 px inside their own edge, so the
+// count sits about evenly between the field and the first arrow.
+const COUNTER_PAD: (f32, f32) = (S8, S4);
+
+// How wide the counter is drawn for `text`, the most it will say until the
+// matches change: only its right padding when it says nothing, and never
+// more than COUNTER, where the longest labels give up some of the gap on
+// their left. The text is set right, so that gap is what is left over.
+fn counter_width(text: &str) -> f32 {
+    use crate::ui::style::small_width;
+    if text.is_empty() {
+        return COUNTER_PAD.1;
+    }
+    (COUNTER_PAD.0 + small_width(text).ceil() + COUNTER_PAD.1).min(COUNTER)
+}
+
 // "3 of 17", counted from the newest match, where find starts, so enter
 // counts up as it goes back. Past FIND_LIMIT the oldest matches are not
 // found and the total is a floor, "1,000+"; counted from the newest, the
@@ -696,7 +722,7 @@ mod tests {
         FIND_LIMIT, Hit, Line, Match, Point, SHAKE, SHAKE_PX, bad_label, count, hits, moved_since,
         nearest, pushed, shake_offset, step,
     };
-    use crate::ui::style::small_width;
+    use crate::ui::style::{S4, small_width};
     use alacritty_terminal::index::Column;
     use kennel::term::{
         BadPattern, Colors, FindMode, Rgb, SCROLLBACK, Screen, find_query_as, search_query,
@@ -859,17 +885,39 @@ mod tests {
     }
 
     #[test]
+    fn the_field_runs_up_to_the_count() {
+        use super::{COUNTER, COUNTER_PAD, counter_width};
+        // With nothing typed the field reaches the step buttons.
+        assert_eq!(counter_width(""), COUNTER_PAD.1);
+        // A short count leaves the field most of the counter's room.
+        let short = counter_width(&count(Some(0), 4));
+        assert!(short < COUNTER / 2., "{short}");
+        // Every place in the same matches takes the same room, so stepping
+        // never moves the field's edge: the counter is sized for the
+        // widest, and its figures are all one width.
+        let widest = counter_width(&count(Some(0), 17));
+        for i in 0..17 {
+            assert!(counter_width(&count(Some(i), 17)) <= widest);
+        }
+        assert!(crate::ui::style::Type::Caption.tabular());
+        // More matches, more room.
+        assert!(counter_width(&count(Some(0), 1_000)) > widest);
+    }
+
+    #[test]
     fn a_full_count_says_it_stopped() {
         assert_eq!(FIND_LIMIT, 1_000);
         assert_eq!(count(Some(FIND_LIMIT - 1), FIND_LIMIT), "1 of 1,000+");
         assert_eq!(count(Some(0), FIND_LIMIT), "1,000 of 1,000+");
         // The longest count fits the counter's width, in the 12 px caption.
-        assert!(small_width(&count(Some(0), FIND_LIMIT)) + 8. <= super::COUNTER);
+        let w = super::counter_width(&count(Some(0), FIND_LIMIT));
+        assert!(w < super::COUNTER, "{w}");
         // And so does what it says when the query can't be searched for.
         for regex in [false, true] {
             let mode = FindMode { case: false, regex };
             for bad in [BadPattern::Invalid, BadPattern::TooComplex] {
-                let w = small_width(bad_label(bad, mode)) + 8.;
+                // With at least S4 between it and the field.
+                let w = small_width(bad_label(bad, mode)) + super::COUNTER_PAD.1 + S4;
                 assert!(w <= super::COUNTER, "{w}");
             }
         }
