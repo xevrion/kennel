@@ -121,6 +121,8 @@ pub enum TrayCommand {
     SleepIdle,
     // Show or hide the mini window.
     Mini,
+    // The window, with settings open, as cmd+, or ctrl+, opens them.
+    Settings,
     Quit,
     // Not picked by anyone: whether something on the bus hosts the icon,
     // said when that changes, so kennel can name other ways to quit.
@@ -140,6 +142,7 @@ impl TrayCommand {
             TrayCommand::Usage => "usage".into(),
             TrayCommand::SleepIdle => "sleep-idle".into(),
             TrayCommand::Mini => "mini".into(),
+            TrayCommand::Settings => "settings".into(),
             TrayCommand::Quit => "quit".into(),
             // Never on a menu.
             TrayCommand::Hosted(_) => String::new(),
@@ -154,6 +157,7 @@ impl TrayCommand {
             "usage" => TrayCommand::Usage,
             "sleep-idle" => TrayCommand::SleepIdle,
             "mini" => TrayCommand::Mini,
+            "settings" => TrayCommand::Settings,
             "quit" => TrayCommand::Quit,
             _ => TrayCommand::ShowTab(id.strip_prefix("tab-")?.parse().ok()?),
         })
@@ -231,6 +235,8 @@ impl TrayModel {
         let sleep = self.sleepable.then_some(TrayCommand::SleepIdle);
         entries.push(item("Sleep idle tabs", sleep));
         entries.push(Entry::Separator);
+        // Last but for quitting, where menu bar menus keep it.
+        entries.push(item("Settings…", Some(TrayCommand::Settings)));
         // The dots promise a question first, as alt+q asks.
         let quit = if self.awake > 0 {
             "Quit kennel…"
@@ -320,6 +326,7 @@ mod tests {
                 "Show mini window",
                 "(Sleep idle tabs)",
                 "--",
+                "Settings…",
                 "Quit kennel"
             ]
         );
@@ -361,6 +368,7 @@ mod tests {
                 "Show mini window",
                 "Sleep idle tabs",
                 "--",
+                "Settings…",
                 "Quit kennel…"
             ]
         );
@@ -434,6 +442,7 @@ mod tests {
             TrayCommand::Usage,
             TrayCommand::SleepIdle,
             TrayCommand::Mini,
+            TrayCommand::Settings,
             TrayCommand::Quit,
         ];
         for command in commands {

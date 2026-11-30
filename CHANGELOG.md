@@ -17,6 +17,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   files.
 - "Done" and "Needs you" beside the sound switch in Settings › Background play the two
   sounds, so you can hear them before you turn them on.
+- "Settings…" in the tray's menu (the menu bar's on a Mac), just above quitting, opens
+  kennel on its settings.
 
 ### Changed
 
