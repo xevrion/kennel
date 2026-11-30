@@ -118,6 +118,7 @@ const CARRIED: &[(&str, &[u8])] = &[
     carried!("activity"),
     carried!("app-window"),
     carried!("circle-dot"),
+    carried!("chart-column"),
 ];
 
 // The agents' logos in one color (ui/logos.rs), at the paths it names them

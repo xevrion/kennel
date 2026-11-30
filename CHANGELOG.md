@@ -60,6 +60,9 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The library with no sessions yet is one icon, one line and a "New tab" button, without the
   views and agent filters it showed before, and a library page with nothing listed no longer
   draws an empty foot.
+- The library's usage view with no token counts shows a chart icon instead of the inbox's,
+  and says only that there are none: the note that the figures are estimated stays over
+  the list.
 
 ### Fixed
 

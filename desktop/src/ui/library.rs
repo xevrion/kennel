@@ -2125,11 +2125,13 @@ impl Workspace {
                 let title = format!("Reading the last {days} days of token counts…");
                 return loading_state(title, None, t).into_any_element();
             }
+            // The strip over the list already says the figures are
+            // estimated, so the empty page doesn't say it again.
             if query.is_empty() && !narrowed {
                 return empty_state(
-                    "icons/inbox.svg",
+                    "icons/chart-column.svg",
                     format!("No token counts in the last {days} days"),
-                    spend::ESTIMATED,
+                    "",
                     t,
                 )
                 .into_any_element();
