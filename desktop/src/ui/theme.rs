@@ -1563,22 +1563,48 @@ mod tests {
         }
     }
 
-    // A palette's lit row is the accent with every word on it in accent_fg,
-    // a tag's faint wash of accent_fg and a found word included, and its
-    // mark, path, tags and found word all read there.
+    // A lit row (the inbox's) is the accent with every word on it in
+    // accent_fg, a tag's faint wash of accent_fg included.
     #[test]
-    fn a_lit_palette_row_reads_in_every_theme() {
+    fn a_lit_row_reads_in_every_theme() {
         for p in PALETTES {
             let t = derive(p, None);
             let wash = over(t.accent_fg.opacity(0.18), t.accent);
             let ratio = contrast(t.accent_fg, wash);
             assert!(ratio >= 3.0, "{}: tag on a lit row {ratio:.2}", p.id);
-            // The word search inside found, in a lit row's snippet.
-            let found = crate::ui::picker::found_style(true, &t);
-            assert!(found.background_color.is_none(), "{}", p.id);
-            let ink = found.color.expect("a found word has a color");
-            let ratio = contrast(ink, t.accent);
-            assert!(ratio >= 4.5, "{}: found word on a lit row {ratio:.2}", p.id);
+        }
+    }
+
+    // A palette's selected row is the neutral lifted one (controls::row),
+    // and everything on it keeps its own color: the
+    // title, path and age, a matched letter, a found word on its highlight,
+    // and the status marks. The title holds 4.5 there, a found word (in
+    // semibold on its highlight) 3.5, the quieter words 3, and the status
+    // marks, whose shapes say it too, 2.25, as on the sidebar's open row.
+    #[test]
+    fn a_palettes_selected_row_reads_in_every_theme() {
+        for p in PALETTES {
+            let t = derive(p, None);
+            let id = p.id;
+            {
+                let row = over(t.selected, t.overlay);
+                for (what, ink, floor) in [
+                    ("title", t.text_primary, 4.5),
+                    ("path", t.text_secondary, 3.),
+                    ("age", t.text_muted, 3.),
+                    ("matched letter", t.accent_text, 3.),
+                    ("waiting mark", t.warn, 2.25),
+                    ("failed mark", t.danger, 2.25),
+                ] {
+                    let ratio = contrast(ink, row);
+                    assert!(ratio >= floor, "{id}: {what} {ratio:.2}");
+                }
+                let found = crate::ui::picker::found_style(&t);
+                let under = over(found.background_color.expect("a highlight"), row);
+                let ink = found.color.expect("a found word has a color");
+                let ratio = contrast(ink, under);
+                assert!(ratio >= 3.5, "{id}: found word {ratio:.2}");
+            }
         }
     }
 

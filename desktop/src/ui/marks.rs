@@ -410,28 +410,15 @@ impl SessionTag {
     }
 
     pub fn render(self, t: &Tokens) -> Div {
-        self.render_in(None, t)
-    }
-
-    // On a row lit in the accent: everything in accent_fg.
-    pub fn render_lit(self, t: &Tokens) -> Div {
-        self.render_in(Some(t.accent_fg), t)
-    }
-
-    fn render_in(self, ink: Option<Hsla>, t: &Tokens) -> Div {
         let tag = div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(S6))
             .typ(Type::Small)
-            .text_color(ink.unwrap_or(self.color(t)));
-        let mark = |shape| match ink {
-            Some(ink) => status_on(shape, ink, t),
-            None => status(shape, t),
-        };
+            .text_color(self.color(t));
         match self {
-            SessionTag::Open(shape) => tag.child(mark(shape)).child("Open"),
+            SessionTag::Open(shape) => tag.child(status(shape, t)).child("Open"),
             SessionTag::Live => tag.font_weight(FontWeight::MEDIUM).child("Live"),
             SessionTag::Gone => tag.child(FOLDER_GONE),
         }

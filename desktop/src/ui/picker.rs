@@ -23,9 +23,8 @@ use kennel::term::{self, Found, Screen};
 use kennel::text::age;
 
 use super::controls::{
-    Kind, Named, Size, Tone, action_tooltip, badge, badge_button, button_sized, divider,
-    empty_state, grouped, lit, middle, on_lit, quiet_action, quiet_tag, quoted, section_label,
-    tooltip, tooltip_delay,
+    Kind, Size, Tone, action_tooltip, badge, badge_button, button_sized, divider, empty_state,
+    grouped, middle, quiet_action, quiet_tag, quoted, row, section_label, tooltip, tooltip_delay,
 };
 use super::filters::{FileLookup, Owner, TITLES};
 use super::marks::{self, SessionTag, Shape};
@@ -35,8 +34,7 @@ use super::overlay::{
 };
 use super::style::px;
 use super::style::{
-    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_HIT_ROW, H_PALETTE_ROW, INSET_X, R_SM, S2, S4, S8, Type,
-    TypeExt,
+    BUSY_DELAY, H_BADGE, H_CTRL_SM, H_HIT_ROW, H_PALETTE_ROW, INSET_X, S2, S4, S8, Type, TypeExt,
 };
 use super::theme::{self, Tokens, UI_AVG};
 use super::workspace::{Overlay, Workspace};
@@ -1390,7 +1388,7 @@ impl Workspace {
                 let open = self.open_tab_of(item).map(Shape::of);
                 // The marks' tint: a logo in one color sits a step above the
                 // muted text, at the weight of the logos in their own colors.
-                let ink = on_lit(selected, t.text_secondary, &t);
+                let ink = t.text_secondary;
                 let row = match item {
                     Item::Heading(title) => {
                         return Some(heading(title, height, &t).into_any_element());
@@ -1465,9 +1463,7 @@ impl Workspace {
                     }
                 };
                 Some(
-                    row.render(&t)
-                        .id(("session", ix))
-                        .option(selected)
+                    row.render(("session", ix), &t)
                         .on_mouse_move(cx.listener(move |this, _, _, cx| {
                             if let Some(Overlay::Picker(picker)) = &mut this.overlay
                                 && picker.selected != ix
@@ -1605,34 +1601,25 @@ struct Row<'a> {
 }
 
 impl Row<'_> {
-    fn render(self, t: &Tokens) -> Div {
+    fn render(self, id: impl Into<ElementId>, t: &Tokens) -> Stateful<Div> {
         let height = if self.hit.is_some() { HIT_ROW } else { ROW };
-        let on = |rest: Hsla| on_lit(self.selected, rest, t);
         // The snippet lines up under the title, past the mark if any.
         let indent = if self.mark.is_some() {
             MARK + MARK_GAP
         } else {
             0.
         };
-        let tag = SessionTag::of(self.open, self.live, false).map(|tag| match self.selected {
-            true => tag.render_lit(t),
-            false => tag.render(t),
-        });
-        // On the lit row the warning's amber would sit on the accent, which
-        // is amber or orange in several themes, so it goes quiet there.
+        let tag = SessionTag::of(self.open, self.live, false).map(|tag| tag.render(t));
         let unknown = self.unknown.then(|| {
-            match self.selected {
-                true => quiet_tag("Unknown", true, t),
-                false => badge("Unknown", Tone::Warn, t),
-            }
-            .id("unknown")
-            .tooltip(tooltip(
-                "kennel can't fully read this session, so it may have edited the file",
-                None,
-            ))
+            badge("Unknown", Tone::Warn, t)
+                .id("unknown")
+                .tooltip(tooltip(
+                    "kennel can't fully read this session, so it may have edited the file",
+                    None,
+                ))
         });
         let archived = self.archived.then(|| {
-            quiet_tag(marks::ARCHIVED, self.selected, t)
+            quiet_tag(marks::ARCHIVED, false, t)
                 .id("archived")
                 .tooltip(tooltip(marks::ARCHIVED_TIP, None))
         });
@@ -1648,7 +1635,7 @@ impl Row<'_> {
                     .min_w_0()
                     .truncate()
                     .typ(Type::Body)
-                    .text_color(on(t.text_primary))
+                    .text_color(t.text_primary)
                     .child(emphasized(self.label, marks, None)),
             )
             .children(unknown)
@@ -1680,7 +1667,7 @@ impl Row<'_> {
                         .justify_end()
                         .truncate()
                         .typ(Type::Small)
-                        .text_color(on(t.text_secondary))
+                        .text_color(t.text_secondary)
                         .child(self.path),
                 )
             })
@@ -1691,47 +1678,46 @@ impl Row<'_> {
                     .justify_end()
                     .w(px(AGE))
                     .typ(Type::Caption)
-                    .text_color(on(t.text_muted))
+                    .text_color(t.text_muted)
                     .child(self.age),
             );
         // The words around the match, under the title, and the match itself.
         let snippet = self.hit.map(|hit| {
-            let found = found_style(self.selected, t);
+            let found = found_style(t);
             div()
                 .w_full()
                 .pl(px(indent))
                 .truncate()
                 .typ(Type::Small)
-                .text_color(on(t.text_secondary))
+                .text_color(t.text_secondary)
                 .child(
                     StyledText::new(hit.snippet.clone())
                         .with_highlights([(hit.mark.clone(), found)]),
                 )
         });
-        div()
-            .relative()
-            .flex()
+        // The palette's one selection style, the neutral lifted row
+        // (controls::row): every mark, tag and match keeps its own color on
+        // it, so a waiting tab or a match still reads on the row enter takes.
+        row(id, self.selected, height, t)
             .flex_col()
+            .items_stretch()
             .justify_center()
             .gap(px(S2))
             .w_full()
-            .h(px(height))
             .px(px(INSET_X))
-            .rounded(px(R_SM))
-            .when(self.selected, |el| lit(el, t))
+            .typ(Type::Body)
             .child(line)
             .children(snippet)
     }
 }
 
-// The word search inside found, in a snippet: the text color on a soft
-// highlight, or on the lit row accent_fg in bold alone, since text_primary
-// on warn_soft over the accent can't be read in most themes.
-pub(crate) fn found_style(lit: bool, t: &Tokens) -> HighlightStyle {
+// The word search inside found, in a snippet: the text color in bold on a
+// soft highlight, which reads on the plain row and the selected one alike.
+pub(crate) fn found_style(t: &Tokens) -> HighlightStyle {
     HighlightStyle {
-        color: Some(on_lit(lit, t.text_primary, t)),
+        color: Some(t.text_primary),
         font_weight: Some(FontWeight::SEMIBOLD),
-        background_color: (!lit).then_some(t.warn_soft),
+        background_color: Some(t.warn_soft),
         ..Default::default()
     }
 }

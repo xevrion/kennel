@@ -106,6 +106,9 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The usage popover's foot is one line, Refresh and Last 7 days: kennel's memory left it
   (Settings › About shows it, with each tab's), and so did Sleep idle, which keeps its key and
   its menu entry.
+- The picker and the quick switcher mark the row enter takes with the same quiet grey lift
+  as the rest of kennel, not a solid orange or violet slab, so its marks, logos, tags and
+  matched letters keep their own colors on it.
 
 ### Fixed
 

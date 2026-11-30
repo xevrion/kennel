@@ -4,14 +4,13 @@ use std::time::Instant;
 use gpui_kit::assets::IconNamed;
 use gpui_kit::component::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::paths::tilde;
 use kennel::term::Activity;
 
 use super::controls::{
-    Named, Tone, action_hint, badge, empty_state, icon, lit, middle, on_lit, quiet_tag, quoted,
-    tooltip_delay, tooltip_keyed,
+    self, Tone, action_hint, badge, empty_state, icon, middle, quiet_tag, quoted, tooltip_delay,
+    tooltip_keyed,
 };
 use super::marks::{self, Shape};
 use super::overlay::{
@@ -20,7 +19,7 @@ use super::overlay::{
 };
 use super::sidebar::Row;
 use super::style::px;
-use super::style::{H_PALETTE_ROW, INSET_X, R_SM, S6, S8, S12, Type, TypeExt};
+use super::style::{H_PALETTE_ROW, INSET_X, S6, S8, S12, Type, TypeExt};
 use super::theme::{self, Tokens, UI_AVG};
 use super::workspace::{Overlay, Workspace};
 use crate::keys;
@@ -396,25 +395,23 @@ impl Workspace {
                     path_width,
                     words: &words,
                 };
-                let body = self.switcher_row(row, look, &t)?;
+                let body = self.switcher_row(row, ix, look, &t)?;
                 Some(
-                    body.id(("switch", ix))
-                        .option(selected)
-                        .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                            if let Some(Overlay::Switcher(switcher)) = &mut this.overlay
-                                && switcher.selected != ix
-                            {
-                                switcher.selected = ix;
-                                cx.notify();
-                            }
-                        }))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if let Some(Overlay::Switcher(mut switcher)) = this.overlay.take() {
-                                switcher.selected = ix;
-                                this.submit_switcher(switcher, window, cx);
-                            }
-                        }))
-                        .into_any_element(),
+                    body.on_mouse_move(cx.listener(move |this, _, _, cx| {
+                        if let Some(Overlay::Switcher(switcher)) = &mut this.overlay
+                            && switcher.selected != ix
+                        {
+                            switcher.selected = ix;
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(Overlay::Switcher(mut switcher)) = this.overlay.take() {
+                            switcher.selected = ix;
+                            this.submit_switcher(switcher, window, cx);
+                        }
+                    }))
+                    .into_any_element(),
                 )
             })
             .collect()
@@ -447,8 +444,7 @@ impl Workspace {
     // path only when that tells it apart. A folder with nothing typed is
     // the heading of the tabs under it; found by a search, it is a row of
     // its own: its name and how many tabs it holds.
-    fn switcher_row(&self, row: Row, look: Look, t: &Tokens) -> Option<Div> {
-        let on = |rest: Hsla| on_lit(look.selected, rest, t);
+    fn switcher_row(&self, row: Row, ix: usize, look: Look, t: &Tokens) -> Option<Stateful<Div>> {
         let (mark, program, name, weight, tag, heading) = match row {
             Row::Tab(i) => {
                 let tab = self.kennel.tabs.get(i)?;
@@ -465,32 +461,30 @@ impl Workspace {
                     (Some(space), Some(folder)) => Some(format!("{space} · {folder}")),
                     (space, folder) => space.or(folder),
                 };
-                let tag = words.map(|w| quiet_tag(w, look.selected, t).max_w(px(TAG_MAX)));
+                let tag = words.map(|w| quiet_tag(w, false, t).max_w(px(TAG_MAX)));
                 let shape = Shape::of(tab);
                 // A running tab that is only running shows no mark, as in the
                 // sidebar: a dot on every awake row said nothing. Asleep keeps
                 // its ring, since the names here don't dim.
-                let mark = match look.selected {
-                    _ if shape == Shape::Running => Empty.into_any_element(),
-                    true => marks::status_on(shape, t.accent_fg, t),
-                    false => marks::status(shape, t),
+                let mark = match shape {
+                    Shape::Running => Empty.into_any_element(),
+                    shape => marks::status(shape, t),
                 };
                 // What it runs, before the name, while the tabs run more
                 // than one program, as the sidebar shows it.
                 let program = super::tab_row::mixes_programs(&self.kennel.tabs)
-                    .then(|| marks::tab(&tab.spec, &self.kennel.agents, on(t.text_secondary), t));
+                    .then(|| marks::tab(&tab.spec, &self.kennel.agents, t.text_secondary, t));
                 (mark, program, tab.name(), Type::Body, tag, false)
             }
             Row::Folder(f) => {
                 let folder = self.kennel.folders.get(f)?;
                 let held = self.kennel.in_folder(&folder.id).count();
                 let heading = !look.searching;
-                let color = on(t.text_secondary);
-                let mark = icon(IconName::Folder.path(), MARK, color).into_any_element();
+                let mark = icon(IconName::Folder.path(), MARK, t.text_secondary).into_any_element();
                 let tag = div()
                     .flex_none()
                     .typ(Type::Caption)
-                    .text_color(on(t.text_muted))
+                    .text_color(t.text_muted)
                     .child(counted(held, "tab"));
                 (
                     mark,
@@ -503,8 +497,7 @@ impl Workspace {
             }
         };
         // The tab you are on says so, as the picker's open sessions do.
-        let current =
-            (row == Row::Tab(self.kennel.active)).then(|| quiet_tag("Current", look.selected, t));
+        let current = (row == Row::Tab(self.kennel.active)).then(|| quiet_tag("Current", false, t));
         let marks = join(
             look.words
                 .iter()
@@ -512,23 +505,19 @@ impl Workspace {
                 .flatten()
                 .collect(),
         );
-        // On the accent the matched letters are bold in the row's own color.
-        let found = (!look.selected).then_some(t.accent_text);
-        let name_color = match heading && !look.selected {
+        let found = Some(t.accent_text);
+        let name_color = match heading {
             true => t.text_secondary,
-            false => on(t.text_primary),
+            false => t.text_primary,
         };
+        // The palette's one selection style, the neutral lifted row
+        // (controls::row), as in the session picker.
         Some(
-            div()
-                .relative()
-                .flex()
-                .items_center()
+            controls::row(("switch", ix), look.selected, ROW, t)
                 .gap(px(MARK_GAP))
                 .w_full()
-                .h(px(ROW))
                 .px(px(INSET_X))
-                .rounded(px(R_SM))
-                .when(look.selected, |el| lit(el, t))
+                .typ(Type::Body)
                 .child(
                     div()
                         .flex()
@@ -562,7 +551,7 @@ impl Workspace {
                         .max_w(look.path_width)
                         .truncate()
                         .typ(Type::Small)
-                        .text_color(on(t.text_secondary))
+                        .text_color(t.text_secondary)
                         .child(path)
                 })),
         )
