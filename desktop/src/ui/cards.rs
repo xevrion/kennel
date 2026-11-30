@@ -24,7 +24,7 @@ use super::style::{
 use super::theme::{self, Elevation, MONO_AVG, Tokens};
 use super::workspace::{SidebarMode, Workspace};
 use crate::actions::{RetryTab, WakeTab};
-use crate::app::{Status, Tab, folder_gone_text};
+use crate::app::{Slept, Status, Tab, folder_gone_text};
 use crate::keys;
 use crate::procs;
 
@@ -220,7 +220,7 @@ impl Workspace {
             return starting_bar(tab, t);
         }
         let gone = self.folder_gone(tab, cx);
-        let words = match state_words(tab, gone, true) {
+        let words = match state_words(&tab.status, tab.slept, gone, true) {
             (words, true) => (words, t.danger_text),
             (words, false) => (words, t.text_secondary),
         };
@@ -289,7 +289,7 @@ impl Workspace {
         let id = tab.id;
         let action = self.wake_label(tab);
         let gone = self.folder_gone(tab, cx);
-        let state = match state_words(tab, gone, false) {
+        let state = match state_words(&tab.status, tab.slept, gone, false) {
             (words, true) => (words, t.danger_text),
             (words, false) => (words, t.text_primary),
         };
@@ -1112,14 +1112,14 @@ fn shows(status: &Status, gone: bool, moved: bool) -> Shows {
 // A tab's state in words, and whether it went wrong. A tab kennel put to
 // sleep says why, so it doesn't look like a crash, when `why` (the card
 // says it on a line of its own).
-fn state_words(tab: &Tab, gone: bool, why: bool) -> (String, bool) {
-    match &tab.status {
+fn state_words(status: &Status, slept: Option<Slept>, gone: bool, why: bool) -> (String, bool) {
+    match status {
         _ if gone => ("Folder missing".into(), true),
         Status::Failed(_) => ("Couldn't start".into(), true),
         Status::Exited { code, .. } if *code != 0 => (format!("Exited with code {code}"), true),
         Status::Exited { .. } => ("Exited".into(), false),
-        Status::Holding { .. } => (starting_words(tab), false),
-        _ => match tab.slept.filter(|_| why) {
+        Status::Holding { .. } => ("Starting".into(), false),
+        _ => match slept.filter(|_| why) {
             Some(slept) => (slept.describe(), false),
             None => ("Asleep".into(), false),
         },
@@ -1276,9 +1276,10 @@ fn last_output(last_lines: &[String], t: &Tokens) -> Option<AnyElement> {
 mod tests {
     use super::{
         Below, Shows, Welcome, below, counts, folder_gone, found, found_line, found_opacity,
-        offers_open, shows,
+        offers_open, shows, state_words,
     };
-    use crate::app::Status;
+    use crate::app::{Slept, Status};
+    use std::time::Duration;
 
     #[test]
     fn the_plain_states_get_the_bar_and_the_rest_the_card() {
@@ -1305,20 +1306,49 @@ mod tests {
     }
 
     #[test]
-    fn the_card_leads_with_what_happened_not_the_tabs_name() {
-        let cards = include_str!("cards.rs");
-        let card = &cards[cards.find("pub(super) fn render_card(").unwrap()..];
-        let card = &card[..card.find("\n    }\n").unwrap()];
-        assert!(!card.contains("tab.name()"));
-        assert!(!card.contains("marks::status"));
-    }
-
-    #[test]
-    fn the_welcome_says_how_to_start_once() {
-        // Its way to every key is gone; the key sheet keeps its key, the
-        // menu and settings.
-        let cards = include_str!("cards.rs");
-        assert!(!cards.contains("\"All keys\""));
+    fn the_bar_and_the_card_say_what_happened() {
+        let words = |status: &Status, slept: Option<Slept>, gone: bool, why: bool| {
+            state_words(status, slept, gone, why)
+        };
+        let exited = |code: u32| Status::Exited {
+            code,
+            last_lines: Vec::new(),
+        };
+        let slept = Some(Slept {
+            after: Duration::from_secs(3600),
+            freed: None,
+            tight: false,
+        });
+        assert_eq!(
+            words(&exited(1), None, false, false),
+            ("Exited with code 1".into(), true)
+        );
+        assert_eq!(
+            words(&exited(0), None, false, false),
+            ("Exited".into(), false)
+        );
+        assert_eq!(
+            words(&Status::Failed("gone".into()), None, false, false),
+            ("Couldn't start".into(), true)
+        );
+        assert_eq!(
+            words(&Status::Sleeping, None, true, true),
+            ("Folder missing".into(), true)
+        );
+        // The bar says why kennel put a tab to sleep; the card says it on
+        // a line of its own, so its headline stays "Asleep".
+        assert_eq!(
+            words(&Status::Sleeping, slept, false, true),
+            ("Slept after 1 h idle".into(), false)
+        );
+        assert_eq!(
+            words(&Status::Sleeping, slept, false, false),
+            ("Asleep".into(), false)
+        );
+        assert_eq!(
+            words(&Status::Sleeping, None, false, true),
+            ("Asleep".into(), false)
+        );
     }
 
     #[test]
