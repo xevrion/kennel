@@ -2834,6 +2834,11 @@ Kept from the original PRD, so new ideas stay small:
 
 ## Done
 
+- [x] **Daily fixes from the 2026-11-30 audit** (S, `daily-fixes`), each
+      with a unit test, not yet tried on a real screen:
+      - Sleeping a codex tab by hand before it learned its session leaves it
+        running with a toast (`loses_session` in `ui/tabs.rs`), as the timer,
+        low memory and the brake already did.
 - [x] **Toasts as a stack** (M, 2026-11-22, `feature-toasts`). Toasts pile
       up with the newest in front and up to `PEEKS_TOAST` older ones peeking
       above it, narrower and dimmer (`ui/toasts.rs` `stack`, `shade`); the
