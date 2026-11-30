@@ -1421,7 +1421,22 @@ pub fn popover_surface(t: &Tokens) -> Div {
         .overflow_hidden()
 }
 
-// Dialogs, the palettes, help and settings: level 3, no padding.
+// The palettes (the session picker, the quick switcher, the inbox): the
+// popover's frame, its radius, edge, top light and shade, with no padding,
+// since their rows bring their own. One frame for everything that floats
+// and lists, over the scrim or not.
+pub fn palette_surface(t: &Tokens) -> Div {
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .rounded(px(R_POPOVER))
+        .bg(t.overlay)
+        .shadow(t.shadow(Elevation::Popover))
+        .overflow_hidden()
+}
+
+// Dialogs, help and settings: level 3, no padding.
 pub fn modal_surface(t: &Tokens) -> Div {
     div()
         .relative()

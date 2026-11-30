@@ -9,7 +9,7 @@ use gpui_kit::*;
 
 use super::controls::{
     Named, bare_input, divider, empty_line, empty_title, empty_well, ghost_sm, icon, keycap,
-    modal_surface,
+    modal_surface, palette_surface,
 };
 use super::marks;
 use super::style::px;
@@ -203,9 +203,9 @@ pub(super) fn switcher_width(window: &Window) -> Pixels {
 }
 
 impl Workspace {
-    // The open overlay closes. Dialogs, palettes, sheets and menus come
-    // and go in one frame, with their scrim, as a desktop's own do: nothing
-    // rises or fades.
+    // The open overlay closes, in one frame with its scrim, as a desktop's
+    // own do. Dialogs and sheets open that way too; menus, popovers and
+    // palettes come in on a short fade (Fx::pop).
     pub(super) fn dismiss(&mut self) {
         self.overlay = None;
     }
@@ -255,6 +255,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Option<AnyElement> {
+        // A menu, popover or palette that just opened comes in.
+        let which = self.overlay.as_ref().and_then(entrance);
+        if self.fx.pop(which, self.calm(cx)) {
+            window.request_animation_frame();
+        }
         let open = self.overlay.as_ref()?;
         let kind = Kind::of(open);
         let content = match kind {
@@ -264,6 +269,17 @@ impl Workspace {
             _ => self.overlay_content(kind, window, cx),
         };
         Some(self.modal(kind, content, window, cx))
+    }
+
+    // `el`, a menu, popover or palette, as far into its entrance as it is:
+    // faded, and drawn short of its place on the side it comes from, `from`
+    // -1 above it (it hangs down from its anchor) or 1 below (it stands on
+    // it). Relative, so nothing around it moves.
+    pub(super) fn popped_in<E: Styled>(&self, el: E, from: f32) -> E {
+        let pop = &self.fx.popover;
+        el.relative()
+            .top(px(from * pop.offset()))
+            .opacity(pop.opacity())
     }
 
     fn overlay_content(
@@ -352,7 +368,11 @@ impl Workspace {
                 )
                 .into_any_element();
         }
-        let dialog = modal_surface(&t)
+        let surface = match kind {
+            Kind::Picker | Kind::Switcher | Kind::Inbox => palette_surface(&t),
+            _ => modal_surface(&t),
+        };
+        let dialog = surface
             .id("dialog")
             .role(role)
             .aria_label(name)
@@ -367,6 +387,16 @@ impl Workspace {
             .max_h(room)
             .when(frame.sheet, |el| el.h(sheet_height(size)))
             .child(content);
+        // A palette comes down into place as its scrim fades up with it.
+        let palette = matches!(kind, Kind::Picker | Kind::Switcher | Kind::Inbox);
+        let dialog = match palette {
+            true => self.popped_in(dialog, -1.),
+            false => dialog,
+        };
+        let scrim = match palette {
+            true => t.bg_scrim.opacity(t.bg_scrim.a * self.fx.popover.opacity()),
+            false => t.bg_scrim,
+        };
         div()
             .id("scrim")
             .absolute()
@@ -375,7 +405,7 @@ impl Workspace {
             .flex_col()
             .items_center()
             .pt(top)
-            .bg(t.bg_scrim)
+            .bg(scrim)
             .occlude()
             .on_mouse_down(
                 MouseButton::Left,
@@ -384,6 +414,20 @@ impl Workspace {
             .child(dialog)
             .into_any_element()
     }
+}
+
+// Which floating surface `open` is, for its entrance (Fx::pop): None for
+// the dialogs and sheets, which don't move. A menu opened somewhere else is
+// another one, and comes in again.
+fn entrance(open: &Overlay) -> Option<u64> {
+    Some(match open {
+        Overlay::Menu(menu) => menu.entrance(),
+        Overlay::Usage => 1,
+        Overlay::Picker(_) => 2,
+        Overlay::Switcher(_) => 3,
+        Overlay::Inbox(_) => 4,
+        _ => return None,
+    })
 }
 
 // The palette's top: a search icon, the query in Type::Search, and whatever

@@ -261,8 +261,12 @@ impl Tokens {
                 ],
                 // A shade along the knob's foot lifts it off the track.
                 Elevation::Inset => vec![rim, inset(ink(-1., 0., 0., 0.25))],
+                // The one frame of menus, popovers and palettes, with a line
+                // of light along its top edge inside, as a lit sheet's lip
+                // catches it: no blur, so it costs nothing and never bands.
                 Elevation::Popover => vec![
                     rim,
+                    inset(shadow(self.text_primary.opacity(TOP_LIGHT), 1., 0., 0.)),
                     ink(0., 0., 1., 0.36),
                     ink(2., 6., 0., 0.24),
                     ink(10., 28., -4., 0.40),
@@ -576,6 +580,8 @@ const fn step(ratio: f32, lightness: f32) -> Step {
 pub const RAISED: Step = step(1.085, 0.028);
 pub const FIELD: Step = step(1.10, 0.034);
 pub const OVERLAY: Step = step(1.14, 0.045);
+// The line of light inside a floating surface's top edge in the dark.
+pub const TOP_LIGHT: f32 = 0.07;
 pub const KNOB: Step = step(1.25, 0.06);
 pub const APART: Step = step(1.015, 0.005);
 pub const OVER_FIELD: Step = step(1.03, 0.01);
@@ -1245,7 +1251,8 @@ mod tests {
 
     // Every shadow stack opens with the edge, a one-pixel ring with no blur
     // (inside in the dark, outside in the light), and stays at four layers
-    // or fewer, past which GPUI's blurs band.
+    // or fewer, past which GPUI's blurs band; a popover's top light in the
+    // dark, which has no blur, comes on top of those.
     #[test]
     fn every_shadow_starts_with_the_edge_ring() {
         use super::Elevation;
@@ -1259,7 +1266,20 @@ mod tests {
             ] {
                 let stack = t.shadow(level);
                 let id = p.id;
-                assert!(stack.len() <= 4, "{id} {level:?}: {} layers", stack.len());
+                let lit = usize::from(t.dark && level == Elevation::Popover);
+                assert!(
+                    stack.len() <= 4 + lit,
+                    "{id} {level:?}: {} layers",
+                    stack.len()
+                );
+                if lit > 0 {
+                    let top = &stack[1];
+                    assert!(
+                        top.inset && top.blur_radius == super::px(0.),
+                        "{id}: top light"
+                    );
+                    assert_eq!(top.offset, super::point(super::px(0.), super::px(1.)));
+                }
                 let edge = &stack[0];
                 assert_eq!(edge.blur_radius, super::px(0.), "{id} {level:?}");
                 assert_eq!(edge.spread_radius, super::px(1.), "{id} {level:?}");
