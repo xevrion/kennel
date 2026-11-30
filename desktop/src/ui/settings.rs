@@ -237,6 +237,7 @@ enum Setting {
     Keys,
     Version,
     Footprint,
+    Themes,
 }
 
 // What a stepper on the page steps.
@@ -697,6 +698,16 @@ const ENTRIES: &[Entry] = &[
         more: "",
         keywords: "about release kennel",
     },
+    // Who made the themes in use and under what license, which the
+    // galleries' cards say on hover (theme_credits).
+    Entry {
+        setting: Setting::Themes,
+        section: Section::About,
+        label: "Themes",
+        description: "",
+        more: "",
+        keywords: "theme themes credit credits license licence author made by palette port",
+    },
     // The description names the folder when drawn (folder_description).
     Entry {
         setting: Setting::Folder,
@@ -706,8 +717,8 @@ const ENTRIES: &[Entry] = &[
         more: "",
         keywords: "config configuration folder file json saved location finder explorer files",
     },
-    // The figures under it come from footprint.rs, which also writes what
-    // its info mark says, since what memory counts differs by system.
+    // The figures under it come from footprint.rs, which also writes its
+    // line, since what memory counts differs by system.
     Entry {
         setting: Setting::Footprint,
         section: Section::About,
@@ -739,8 +750,8 @@ pub struct SettingsPage {
     pub(super) gallery: FocusHandle,
     // The card the arrow keys are on.
     pub(super) cursor: Option<&'static str>,
-    // The theme card under the pointer, whose name, author and license its
-    // gallery's heading shows instead of a tooltip over its neighbours.
+    // The theme card under the pointer, whose name its gallery's heading
+    // shows.
     hovered: Option<&'static str>,
     // The list of keys, and its own place for the arrow keys.
     pub(super) keys: KeyChanger,
@@ -2202,6 +2213,7 @@ impl Workspace {
                             Setting::PlainClick => plain_click_description(),
                             Setting::FontFamily => font_family_description(),
                             Setting::Folder => self.folder_description(),
+                            Setting::Themes => self.theme_credits(),
                             _ => entry.description(),
                         };
                         // Read as one: the label names the control beside it.
@@ -2246,6 +2258,20 @@ impl Workspace {
             starts,
             card_rows,
         }
+    }
+
+    // Who made the dark and light themes picked, and their licenses.
+    fn theme_credits(&self) -> String {
+        let credit = |p: &Palette| {
+            format!(
+                "{} by {}, {} license",
+                p.name,
+                short_credit(p.credit),
+                p.license
+            )
+        };
+        let (dark, light) = (picked(&self.prefs, true), picked(&self.prefs, false));
+        format!("{}. {}", credit(dark), credit(light))
     }
 
     // Where kennel keeps its settings, tabs and keys, as a path.
@@ -2754,7 +2780,8 @@ impl Workspace {
             | Setting::Agents
             | Setting::Accounts
             | Setting::Keys
-            | Setting::Sets => div().into_any_element(),
+            | Setting::Sets
+            | Setting::Themes => div().into_any_element(),
         }
     }
 
@@ -3266,8 +3293,9 @@ impl Workspace {
         actions: AnyElement,
         t: &Tokens,
     ) -> Div {
-        // The card under the pointer, else the one picked: its name, who
-        // made it and its license, and for the side not in use, when that is.
+        // The card under the pointer, else the one picked: its name, and
+        // for the side not in use, when that is. Who made it is the card's
+        // tooltip, and About's.
         let hovered = match &self.overlay {
             Some(Overlay::Settings(page)) => page.hovered.and_then(palettes::by_id),
             _ => None,
@@ -3275,12 +3303,7 @@ impl Workspace {
         let shown = hovered
             .filter(|p| p.dark == dark)
             .unwrap_or_else(|| picked(&self.prefs, dark));
-        let mut description = format!(
-            "{} · by {} · {} license",
-            shown.name,
-            short_credit(shown.credit),
-            shown.license
-        );
+        let mut description = shown.name.to_string();
         if dark != dark_now {
             if self.prefs.theme == ThemeChoice::System {
                 description += &format!(" · used when your desktop is {}", side(dark));
@@ -3918,8 +3941,11 @@ fn theme_card(
     // Raised off the page like the settings' cards, with the same edge,
     // and a shade lighter under the pointer.
     let hover = t.raised.blend(t.hover);
+    let credit = format!("By {}, {} license", short_credit(p.credit), p.license);
     div()
         .id(SharedString::from(p.id))
+        .tooltip(tooltip(credit, None))
+        .tooltip_show_delay(tooltip_delay())
         .relative()
         .flex()
         .flex_col()

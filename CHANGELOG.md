@@ -109,6 +109,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   section picked in the nav lands with its title at the same height as the first one's.
 - The settings header no longer says "Settings" beside a gear: once a section's own title
   scrolls up under it, the header names that section, in line with the page.
+- A theme's heading in settings names the theme alone. Who made it and its license are on
+  its card's tooltip, and under About › Themes for the two in use.
 
 ### Fixed
 
