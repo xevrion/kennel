@@ -168,3 +168,26 @@ pub fn application() -> Id {
     // SAFETY: sharedApplication takes nothing and returns the application.
     unsafe { ask(class, c"sharedApplication") }
 }
+
+// `[NSData dataWithBytesNoCopy:length:freeWhenDone:NO]`: an autoreleased
+// NSData over `bytes`, which it reads in place and never frees, hence
+// 'static. Null when Foundation isn't there.
+pub fn data(bytes: &'static [u8]) -> Id {
+    let class = class(c"NSData");
+    if class.is_null() {
+        return std::ptr::null_mut();
+    }
+    type Message = unsafe extern "C" fn(Id, Id, *const c_void, u64, i8) -> Id;
+    // SAFETY: the method takes a pointer, an NSUInteger and a BOOL (one
+    // byte, as in tell_flag) and returns an object. The bytes outlive it.
+    unsafe {
+        let message = std::mem::transmute::<unsafe extern "C" fn(), Message>(objc_msgSend);
+        message(
+            class,
+            sel_registerName(c"dataWithBytesNoCopy:length:freeWhenDone:".as_ptr()),
+            bytes.as_ptr().cast(),
+            bytes.len() as u64,
+            0,
+        )
+    }
+}

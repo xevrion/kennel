@@ -1,12 +1,11 @@
-//! Windows' notification and new message sounds, unless Windows says not
-//! to disturb, and the
+//! kennel's own two sounds, unless Windows says not to disturb, and the
 //! taskbar button flashing when one more tab starts waiting on you while
 //! kennel is behind. The button has no number: an overlay icon with one
 //! would need an icon drawn per count.
 
 use gpui_kit::Window;
 use windows_sys::Win32::Media::Audio::{
-    PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT, SND_SYSTEM,
+    PlaySoundW, SND_ALIAS, SND_ASYNC, SND_MEMORY, SND_NODEFAULT, SND_SYSTEM,
 };
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::UI::Shell::SHQueryUserNotificationState;
@@ -17,14 +16,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use super::notify::Bus;
 use crate::platform::Chime;
 
-pub const SOUND_IS: &str = "Windows' notification and new message sounds. None in quiet time, a presentation or a full screen game";
+pub const SOUND_IS: &str = "kennel's own, three rising notes when it finishes and two when it needs you. None in quiet time, a presentation or a full screen game";
 pub const COUNT_IS: &str = "Flash the taskbar button when a tab waits on you";
 pub const COUNT_SHOWS: &str =
     "Until you come back, with no number, and not while the window is closed";
 
-// The sounds Sound settings names "Notification" and "Instant Message
-// Notification", at the system sounds' volume, or the default beep where
-// the scheme has none.
 pub fn chime(chime: Chime, _bus: Option<&Bus>) {
     let mut state = 0;
     // SAFETY: the call fills in one QUERY_USER_NOTIFICATION_STATE, an i32.
@@ -33,6 +29,26 @@ pub fn chime(chime: Chime, _bus: Option<&Bus>) {
     if asked >= 0 && !crate::platform::accepts_notifications(state) {
         return;
     }
+    play(chime);
+}
+
+// At the system sounds' volume. A sound started while another plays cuts
+// it short.
+pub fn play(chime: Chime) {
+    let flags = SND_MEMORY | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM;
+    // SAFETY: with SND_MEMORY the first argument is the whole WAV file in
+    // memory, which PlaySoundW reads while it plays without waiting; the
+    // bytes are 'static, so they outlive it. No module goes with it.
+    let played = unsafe { PlaySoundW(chime.wav().as_ptr().cast(), std::ptr::null_mut(), flags) };
+    if played == 0 {
+        system(chime);
+    }
+}
+
+// The sounds Sound settings names "Notification" and "Instant Message
+// Notification", where kennel's own won't play, or the default beep where
+// the scheme has none.
+fn system(chime: Chime) {
     let alias = match chime {
         Chime::Done => "Notification.Default",
         Chime::NeedsYou => "Notification.IM",
@@ -43,9 +59,6 @@ pub fn chime(chime: Chime, _bus: Option<&Bus>) {
     // call, which copies what it needs to play without waiting; no module
     // goes with an alias. MessageBeep takes a sound type and plays it
     // without waiting.
-    // Not tried yet: a sound set to (None) in Sound settings may fail here,
-    // and the beep would then play a sound you silenced. Left as it is
-    // until kennel's own sounds replace these aliases.
     unsafe {
         if PlaySoundW(alias.as_ptr(), std::ptr::null_mut(), flags) == 0 {
             MessageBeep(MB_OK);

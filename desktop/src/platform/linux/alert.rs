@@ -1,21 +1,23 @@
-//! The sound theme's "complete" and "message-new-instant" sounds, and the
-//! count of tabs waiting on you on the icon, through the launcher entry signal that docks and panels
-//! listen for on the session bus kennel already holds for notifications. A
-//! dock that doesn't listen shows nothing.
+//! kennel's own two sounds, and the count of tabs waiting on you on the
+//! icon, through the launcher entry signal that docks and panels listen for
+//! on the session bus kennel already holds for notifications. A dock that
+//! doesn't listen shows nothing.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use futures_lite::future::block_on;
 use gpui_kit::Window;
+use kennel::state;
 use zbus::zvariant::{OwnedValue, Value};
 
 use super::notify::Bus;
 use crate::platform::Chime;
 
-pub const SOUND_IS: &str = "The sound theme's finished and new message sounds, through canberra-gtk-play. None while notifications are paused";
+pub const SOUND_IS: &str = "kennel's own, three rising notes when it finishes and two when it needs you. None while notifications are paused";
 pub const COUNT_IS: &str = "Count the tabs waiting on you on the app icon";
 pub const COUNT_SHOWS: &str = "A number on the icon, in docks and panels that show one";
 
@@ -26,32 +28,73 @@ const PATH: &str = "/io/github/xevrion/kennel";
 const SERVER: &str = "org.freedesktop.Notifications";
 const SERVER_PATH: &str = "/org/freedesktop/Notifications";
 
-// Played at the desktop's own volume, on a thread of its own so the UI never
-// waits for the bus, gsettings or the sound. Nothing plays where
-// canberra-gtk-play is missing, or while the desktop says not to disturb. A
-// sound theme without the new message sound plays "complete" for both.
+// Linux has no one sound API, so a file is played by the first of these
+// that is installed and plays it: PipeWire's, PulseAudio's, ALSA's, then
+// libcanberra's.
+const PLAYERS: &[(&str, &[&str])] = &[
+    ("pw-play", &[]),
+    ("paplay", &[]),
+    ("aplay", &["-q"]),
+    ("canberra-gtk-play", &["-d", "kennel", "-f"]),
+];
+
+// On a thread of its own so the UI never waits for the bus, gsettings or
+// the sound. Nothing plays while the desktop says not to disturb.
 pub fn chime(chime: Chime, bus: Option<&Bus>) {
     let bus = bus.cloned();
-    let _ = std::thread::Builder::new()
-        .name("kennel-chime".into())
-        .spawn(move || {
-            if bus.as_ref().is_some_and(inhibited) || banners_off() {
-                return;
-            }
-            let played = match chime {
-                Chime::Done => false,
-                Chime::NeedsYou => play("message-new-instant"),
-            };
-            if !played {
-                play("complete");
-            }
-        });
+    on_own_thread(move || {
+        if bus.as_ref().is_some_and(inhibited) || banners_off() {
+            return;
+        }
+        sound(chime);
+    });
 }
 
-// Whether canberra-gtk-play found the sound and played it.
-fn play(id: &str) -> bool {
-    Command::new("canberra-gtk-play")
-        .args(["-i", id, "-d", "kennel"])
+pub fn play(chime: Chime) {
+    on_own_thread(move || sound(chime));
+}
+
+fn on_own_thread(work: impl FnOnce() + Send + 'static) {
+    let _ = std::thread::Builder::new()
+        .name("kennel-chime".into())
+        .spawn(work);
+}
+
+// kennel's own sound, from its file in the state folder's sounds/, written
+// the first time it plays. Where no player plays it, the sound theme's
+// "message-new-instant" or "complete" through canberra-gtk-play, at the
+// desktop's own volume; a theme without the new message sound plays
+// "complete" for both.
+fn sound(chime: Chime) {
+    static FILES: [OnceLock<Option<PathBuf>>; 2] = [OnceLock::new(), OnceLock::new()];
+    let file = FILES[chime as usize]
+        .get_or_init(|| crate::platform::sound_file(&state::dir().join("sounds"), chime));
+    if file.as_deref().is_some_and(played) {
+        return;
+    }
+    let themed = match chime {
+        Chime::Done => false,
+        Chime::NeedsYou => theme("message-new-instant"),
+    };
+    if !themed {
+        theme("complete");
+    }
+}
+
+fn played(file: &Path) -> bool {
+    PLAYERS
+        .iter()
+        .any(|(program, args)| ran(Command::new(program).args(*args).arg(file)))
+}
+
+// Whether canberra-gtk-play found the theme's sound and played it.
+fn theme(id: &str) -> bool {
+    ran(Command::new("canberra-gtk-play").args(["-i", id, "-d", "kennel"]))
+}
+
+// Whether the program is there and finished without an error.
+fn ran(command: &mut Command) -> bool {
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

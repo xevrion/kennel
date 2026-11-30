@@ -13,10 +13,12 @@ Without a `~/.codex` folder it is never started.
 
 The count on the app icon stays on your computer too: on Linux kennel says it on your own
 session bus, where any program of yours can hear it (a dock does), and it is a number only,
-with no tab names. With the sound setting on, kennel plays the system's own sounds
-and first asks whether you have notifications paused: on Linux it reads the notification
-server's `Inhibited` property and GNOME's `show-banners` setting (running `gsettings`),
-then starts `canberra-gtk-play`; on Windows it asks `SHQueryUserNotificationState`. Nothing
+with no tab names. With the sound setting on, kennel plays its own two sounds,
+which it carries inside the app, and first asks whether you have notifications paused: on
+Linux it reads the notification server's `Inhibited` property and GNOME's `show-banners`
+setting (running `gsettings`), then starts the first of `pw-play`, `paplay`, `aplay` and
+`canberra-gtk-play` that plays the sound's file; on Windows it asks
+`SHQueryUserNotificationState`. The buttons beside the setting play them without asking. Nothing
 of the answer is kept. At start on Linux kennel asks the desktop's settings portal, on your
 session bus, what a double click on a title bar should do (GNOME's
 `action-double-click-titlebar`), and keeps the answer in memory only.
@@ -90,6 +92,9 @@ users already. In it:
 - `agents.json`: agent CLIs you added yourself, and the ones kennel knows that you opened a tab
   with, each with the commands it runs. kennel writes a known agent's commands as it ships
   them, and keeps the id lines it uses for qwen, pi and goose out of the file.
+- `sounds/`, on Linux: kennel's two sounds, `done.wav` and `needs-you.wav`, written the first
+  time each plays, since the programs that play sounds there read a file. They are the same
+  as the ones inside the app, and nothing of yours is in them.
 - `statusline/`, on Windows: the `--settings` file claude tabs start with, which names kennel's
   status line bridge and keeps your status line's padding, refresh interval and whether it
   hides the vim mode indicator.
