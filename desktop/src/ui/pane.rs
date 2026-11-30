@@ -20,9 +20,9 @@ use super::panes::{DragPane, Frame, MAP_ROOM};
 use super::sidebar::Ghost;
 use super::style::px;
 use super::style::{
-    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON_LG, ICON_SM, INSET_X, ISLAND_GAP, MEMORY_HIGH,
-    MEMORY_WORTH_SHOWING, R_PANE, R_XS, S2, S4, S6, S8, S10, S12, S20, S24, Type, TypeExt,
-    small_width, stroke, text_width,
+    H_BUTTON_MD, H_ICON_BUTTON, H_PANE_HEADER, ICON, ICON_LG, ICON_SM, INSET_X, ISLAND_GAP,
+    MEMORY_HIGH, MEMORY_WORTH_SHOWING, R_PANE, R_XS, S2, S4, S6, S8, S10, S12, S20, S24, Type,
+    TypeExt, small_width, stroke, text_width,
 };
 use super::tab_row::{Renaming, account_tip};
 use super::tabs::{HeldKey, held_key, offers_start_now};
@@ -386,7 +386,7 @@ impl Workspace {
             .items_center()
             .gap(px(S8))
             .h(px(HEADER))
-            // The name lines up with the terminal's first column; a button
+            // The tab's mark lines up with the terminal's first column; a button
             // before it carries its own inset.
             .map(|el| match lights {
                 Some(inset) => el.pl(inset),
@@ -459,6 +459,7 @@ impl Workspace {
                 });
                 let place = Place {
                     room,
+                    mark: marks::tab(&tab.spec, &self.kennel.agents, t.text_secondary, t),
                     folder,
                     memory,
                     usage,
@@ -826,6 +827,8 @@ struct Place {
     // The account the tab's agent runs on and what its tooltip says, once
     // folders give that agent more than one (Kennel::tab_account).
     account: Option<(String, String)>,
+    // What runs in the tab: its agent's logo, or kennel's shell mark.
+    mark: Div,
     // The window is in front; behind another app the name goes quieter, as
     // a native title does.
     front: bool,
@@ -851,14 +854,16 @@ fn tab_heading(
         copied,
         note,
         account,
+        mark,
         front,
     } = place;
     let id = tab.id;
     let name = tab.name();
     let path = tilde(&tab.spec.cwd, home);
     let says = says(tab, t);
-    // Widths estimated before layout, from average advances.
-    let name_width = px(name_width(&name));
+    // Widths estimated before layout, from average advances. The mark
+    // before the name counts as part of it.
+    let name_width = px(name_width(&name) + ICON + S8);
     let says_width = match &says {
         Says::Nothing => px(0.),
         Says::Dot => px(10. + S8 + S4),
@@ -1030,6 +1035,7 @@ fn tab_heading(
         .min_w_0()
         .items_center()
         .gap(px(S8))
+        .child(mark)
         .child(place)
         .when_some(status, |el, status| {
             let tip = match usage {

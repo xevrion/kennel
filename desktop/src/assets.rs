@@ -7,8 +7,6 @@ use gpui_kit::{AssetSource, Result, SharedString};
 use crate::platform::fonts;
 use crate::terminal;
 
-pub const CLAUDE: &str = "kennel/claude.svg";
-pub const CODEX: &str = "kennel/codex.svg";
 pub const SHELL: &str = "kennel/shell.svg";
 pub const CROSS: &str = "kennel/cross.svg";
 pub const SPINNER: &str = "kennel/spinner.svg";
@@ -35,8 +33,6 @@ pub const USER: &str = "kennel/user-round.svg";
 // stroked 1.5 on their 24 grid, and everything else is gpui-kit's Lucide set,
 // thinned to match as it loads (thin).
 const OWN: &[(&str, &[u8])] = &[
-    (CLAUDE, include_bytes!("../assets/icons/claude.svg")),
-    (CODEX, include_bytes!("../assets/icons/codex.svg")),
     (SHELL, include_bytes!("../assets/icons/shell.svg")),
     (CROSS, include_bytes!("../assets/icons/cross.svg")),
     (SPINNER, include_bytes!("../assets/icons/spinner.svg")),
@@ -122,6 +118,49 @@ const CARRIED: &[(&str, &[u8])] = &[
     carried!("activity"),
     carried!("app-window"),
     carried!("circle-dot"),
+];
+
+// The agents' logos in one color (ui/logos.rs), at the paths it names them
+// by. Their sources and licenses are in assets/logos/THIRD_PARTY.md.
+macro_rules! logo {
+    ($name:literal) => {
+        (
+            concat!("kennel/logos/", $name, ".svg"),
+            include_bytes!(concat!("../assets/logos/", $name, ".svg")),
+        )
+    };
+}
+
+const LOGOS: &[(&str, &[u8])] = &[
+    logo!("aider"),
+    logo!("amp"),
+    logo!("antigravity"),
+    logo!("atlassian"),
+    logo!("claude"),
+    logo!("cline"),
+    logo!("codewhale"),
+    logo!("codex"),
+    logo!("commandcode"),
+    logo!("copilot"),
+    logo!("crush"),
+    logo!("cursor"),
+    logo!("devin"),
+    logo!("factory"),
+    logo!("gemini"),
+    logo!("goose"),
+    logo!("grok"),
+    logo!("hermes"),
+    logo!("kilo"),
+    logo!("kimi"),
+    logo!("kiro"),
+    logo!("mistral"),
+    logo!("omp"),
+    logo!("openclaude"),
+    logo!("opencode"),
+    logo!("openhands"),
+    logo!("pi"),
+    logo!("qoder"),
+    logo!("qwen"),
 ];
 
 // The color emoji family names and titles fall back to: on Linux kennel's
@@ -212,7 +251,12 @@ fn thin(svg: Cow<'static, [u8]>) -> Cow<'static, [u8]> {
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        match OWN.iter().chain(CARRIED).find(|(own, _)| *own == path) {
+        match OWN
+            .iter()
+            .chain(CARRIED)
+            .chain(LOGOS)
+            .find(|(own, _)| *own == path)
+        {
             Some((_, bytes)) => Ok(Some(Cow::Borrowed(bytes))),
             None => Ok(gpui_kit::assets::Assets.load(path)?.map(thin)),
         }
@@ -223,6 +267,7 @@ impl AssetSource for Assets {
         paths.extend(
             OWN.iter()
                 .chain(CARRIED)
+                .chain(LOGOS)
                 .map(|(own, _)| *own)
                 .filter(|own| own.starts_with(path))
                 .map(SharedString::from),

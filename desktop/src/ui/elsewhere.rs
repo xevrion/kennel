@@ -36,7 +36,7 @@ use super::motion::{CLOSE, Enter, OPEN};
 use super::sidebar::{FOLDER_ROW, GROUP_GAP, LIST_LEFT, LIST_RIGHT, ROW_GAP, ROW_X};
 use super::style::px;
 use super::style::{ICON_SM, R_SM, S6, S8, Type, TypeExt, small_width};
-use super::tab_row::{LINE_2, PAD_RIGHT, status_slot};
+use super::tab_row::{LEAD_MARK, LINE_2, PAD_RIGHT, status_slot};
 use super::theme::{MONO_AVG, Tokens};
 use super::usage::UsageState;
 use super::workspace::{Overlay, Workspace};
@@ -967,7 +967,8 @@ impl Workspace {
         let (offset, opacity) = self.motion.elsewhere.at(&s.id);
         let (text, muted) = (t.asleep_text, t.asleep_muted);
         let word_room = word.map_or(0., |w| small_width(w) + S8);
-        let room = self.sidebar.width - LIST_LEFT - LIST_RIGHT - (ROW_X + PAD_RIGHT + LINE_2);
+        let room =
+            self.sidebar.width - LIST_LEFT - LIST_RIGHT - (ROW_X + PAD_RIGHT + LINE_2 + LEAD_MARK);
         let path_chars = ((room - word_room) / MONO_AVG).floor().max(4.) as usize;
         let two_lines = self.prefs.two_line_rows;
         // On one line, the word follows the title; with two it ends the
@@ -1009,6 +1010,7 @@ impl Workspace {
                         seen.turn == Some(Turn::Working),
                         t,
                     )))
+                    .child(marks::provider(s.provider, t.text_secondary, t))
                     .child(
                         div()
                             .flex_1()
@@ -1018,8 +1020,7 @@ impl Workspace {
                             .text_color(text)
                             .child(s.title.clone()),
                     )
-                    .children(trailing.map(|w| w.text_color(muted)))
-                    .child(marks::provider(s.provider, muted)),
+                    .children(trailing.map(|w| w.text_color(muted))),
             )
             .when(two_lines, |el| {
                 el.child(
@@ -1027,7 +1028,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .h(px(Type::Mono.metrics().1))
-                        .pl(px(LINE_2))
+                        .pl(px(LINE_2 + LEAD_MARK))
                         .typ(Type::Mono)
                         .text_color(muted)
                         .whitespace_nowrap()

@@ -51,7 +51,7 @@ pub fn hairline() -> Pixels {
 // rem size, as the window renders.
 static DEVICE: AtomicU32 = AtomicU32::new(f32::to_bits(1.));
 
-fn device() -> f32 {
+pub fn device() -> f32 {
     f32::from_bits(DEVICE.load(Ordering::Relaxed))
 }
 

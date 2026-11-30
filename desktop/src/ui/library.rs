@@ -1988,9 +1988,7 @@ impl Workspace {
         let agents = segmented(
             AGENTS.into_iter().enumerate().map(|(n, (a, label))| {
                 let mark = a.map(|p| {
-                    marks::provider(p, t.text_muted)
-                        .size(px(ICON_SM))
-                        .into_any_element()
+                    marks::provider_at(p, ICON_SM, t.text_secondary, t).into_any_element()
                 });
                 segment(("library-agent", n), label, mark, a == agent, t)
                     .tooltip(action_tooltip("One agent, or every one", "library-agent"))
@@ -2324,7 +2322,7 @@ impl Workspace {
             .gap(px(S6))
             .typ(Type::Small)
             .text_color(t.text_muted)
-            .child(marks::provider(s.provider, t.text_muted).size(px(ICON_SM)))
+            .child(marks::provider_at(s.provider, ICON_SM, t.text_secondary, t))
             .child(agent)
             .child("·")
             .child(shortened_path(
@@ -3227,7 +3225,7 @@ impl Row<'_> {
                 .justify_center()
                 .w(px(MARK))
                 .mr(px(MARK_GAP))
-                .child(marks::provider(provider, t.text_muted))
+                .child(marks::provider(provider, t.text_secondary, t))
         });
         let line = div()
             .flex()

@@ -1220,6 +1220,23 @@ impl Render for Workspace {
         let drawn = self.animate(mode, window, cx);
         self.sync_spin(mode, cx);
         super::marks::hold_still(self.calm(cx) || self.spin.is_none());
+        // The logos this frame asks for in their colors are made off it,
+        // and the window drawn again once they are (logos::image).
+        cx.defer_in(window, |_, _, cx| {
+            if let Some(asked) = super::logos::take_asked() {
+                cx.spawn(async move |this, cx| {
+                    let making = cx
+                        .background_executor()
+                        .spawn(async move { super::logos::make(asked) });
+                    let made = making.await;
+                    let _ = this.update(cx, |_, cx| {
+                        super::logos::keep(made);
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        });
         self.sync_halo(cx);
         self.sync_minute(cx);
         let strip = match drawn {

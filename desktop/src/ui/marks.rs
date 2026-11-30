@@ -13,6 +13,8 @@ use kennel::state::TabSpec;
 use kennel::term::Activity;
 
 use super::controls::icon;
+use super::logos;
+use super::style::device;
 use super::style::px;
 use super::style::{ICON, ICON_SM, ICON_XS, S6, Type, TypeExt, stroke};
 use super::theme::Tokens;
@@ -283,41 +285,73 @@ pub fn spinner(color: Hsla) -> Svg {
     icon(assets::SPINNER, ICON_XS, color).with_transformation(turn)
 }
 
-pub fn provider(provider: Provider, color: Hsla) -> Svg {
-    let path = match provider {
-        Provider::Claude => assets::CLAUDE,
-        Provider::Codex => assets::CODEX,
-        Provider::Shell => assets::SHELL,
-    };
-    icon(path, ICON, color)
+// The mark of what runs in a tab, in a `size` box: the agent's logo, in its
+// own colors or, for one that is black or white by brand, in `color`; and
+// kennel's own mark for a shell. On a row lit in the accent (`color` is
+// accent_fg) a logo is drawn in that color alone, as the status marks are.
+pub fn provider(provider: Provider, color: Hsla, t: &Tokens) -> Div {
+    provider_at(provider, ICON, color, t)
 }
 
-// What runs in a tab, or would in a new one, in a 16 px box like the
-// provider marks. An agent that is gone from agents.json draws the default.
-pub fn program(program: &Program, agents: &[Agent], color: Hsla) -> Div {
-    let mark = match program {
-        Program::Builtin(p) => provider(*p, color).into_any_element(),
-        Program::Agent(name) => agent(agents::find(agents, name), color),
+pub fn provider_at(provider: Provider, size: f32, color: Hsla, t: &Tokens) -> Div {
+    let mark = match logos::of_provider(provider) {
+        Some(logo) => logo_mark(logo, size, color, t),
+        None => icon(assets::SHELL, size, color).into_any_element(),
     };
+    boxed(size, mark)
+}
+
+fn boxed(size: f32, mark: AnyElement) -> Div {
     div()
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(ICON))
+        .size(px(size))
         .child(mark)
 }
 
-pub fn tab(spec: &TabSpec, agents: &[Agent], color: Hsla) -> Div {
+// A logo fills its square to the edge, where kennel's own marks and
+// Lucide's leave a margin, so it is drawn a size smaller to sit beside them
+// at the same weight: 14 in a 16 px box, as beside a tab's name.
+const LOGO_SHARE: f32 = ICON_SM / ICON;
+
+fn logo_mark(logo: &logos::Logo, size: f32, color: Hsla, t: &Tokens) -> AnyElement {
+    let drawn = size * LOGO_SHARE;
+    let image = logo
+        .color
+        .as_ref()
+        .filter(|_| color != t.accent_fg)
+        .and_then(|colored| logos::image(colored, f32::from(px(drawn)), device(), color, t));
+    match image {
+        Some(image) => img(image).size(px(drawn)).flex_none().into_any_element(),
+        None => icon(logo.mono, drawn, color).into_any_element(),
+    }
+}
+
+// What runs in a tab, or would in a new one, in a 16 px box like the
+// provider marks. An agent that is gone from agents.json draws the default.
+pub fn program(program: &Program, agents: &[Agent], color: Hsla, t: &Tokens) -> Div {
+    match program {
+        Program::Builtin(p) => provider(*p, color, t),
+        Program::Agent(name) => boxed(ICON, agent(agents::find(agents, name), color, t)),
+    }
+}
+
+pub fn tab(spec: &TabSpec, agents: &[Agent], color: Hsla, t: &Tokens) -> Div {
     let chosen = match &spec.agent {
         Some(name) => Program::Agent(name.clone()),
         None => Program::Builtin(spec.provider),
     };
-    program(&chosen, agents, color)
+    program(&chosen, agents, color, t)
 }
 
-// One of a few icons by name, or the agent's own glyph drawn as text.
-fn agent(agent: Option<&Agent>, color: Hsla) -> AnyElement {
+// The agent's logo when it is one kennel knows, or one of a few icons by
+// name, or its own glyph drawn as text.
+fn agent(agent: Option<&Agent>, color: Hsla, t: &Tokens) -> AnyElement {
+    if let Some(logo) = agent.and_then(logos::of_agent) {
+        return logo_mark(logo, ICON, color, t);
+    }
     let mark = agent
         .and_then(|a| a.mark.as_deref())
         .unwrap_or(agents::DEFAULT_ICON);

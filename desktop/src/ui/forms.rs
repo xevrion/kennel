@@ -34,7 +34,7 @@ const FIELDS: [(&str, &str); 4] = [
     ("Resume command", "my-agent --continue"),
     (
         "Icon",
-        "bot, cpu, star, terminal, globe, or up to two characters",
+        "bot, cpu, star, terminal, globe, or two characters, in place of its logo",
     ),
 ];
 const REQUIRED: usize = 2;

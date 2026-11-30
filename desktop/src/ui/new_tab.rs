@@ -1852,7 +1852,7 @@ fn program_thumb(
         .rounded(px(R_SM))
         .typ(Type::BodyStrong)
         .text_color(color)
-        .child(marks::program(&program, agents, color))
+        .child(marks::program(&program, agents, color, t))
         .child(div().min_w_0().truncate().child(label))
         .when(!there, |el| {
             el.opacity(DISABLED)
@@ -2071,7 +2071,7 @@ fn more_row(
         // One that isn't installed is at half strength, like any control
         // that can't be used, and says so on the right.
         .when(!there, |el| el.opacity(DISABLED))
-        .child(marks::program(&program, offered, color))
+        .child(marks::program(&program, offered, color, t))
         .child(
             div()
                 .flex_1()
