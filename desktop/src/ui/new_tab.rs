@@ -1562,6 +1562,7 @@ impl Workspace {
         let racing = lanes.is_some();
         let options = shown.options.then(|| options_button(dialog, &t, cx));
         let race_toggle = shown.race.then(|| race_toggle(dialog, race_knob, &t, cx));
+        let submodule = submodule_note(dialog, &shown, &t);
         let title = match dialog.handoff {
             Some(_) => "Continue in a new tab",
             None => "New tab",
@@ -1608,7 +1609,8 @@ impl Workspace {
                     .mt(px(FIELD_GAP - S8))
                     .children(worktree)
                     .children(options)
-                    .children(race_toggle),
+                    .children(race_toggle)
+                    .children(submodule),
             )
             .child(footer)
             .on_action(cx.listener(Self::focus_task))
@@ -2242,6 +2244,18 @@ impl Shown {
             race: race && (s.options || s.racing),
         }
     }
+}
+
+// In a submodule neither switch shows, which would look like the dialog
+// forgot them, so a line says why in their place.
+fn submodule_note(dialog: &NewTab, shown: &Shown, t: &Tokens) -> Option<Div> {
+    let submodule = dialog.repo().is_some_and(|repo| repo.submodule);
+    (submodule && dialog.handoff.is_none() && !shown.worktree).then(|| {
+        div()
+            .typ(Type::Prose)
+            .text_color(t.text_muted)
+            .child(Checkout::IN_SUBMODULE)
+    })
 }
 
 // What Shown is worked out from.
