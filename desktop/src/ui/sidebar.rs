@@ -318,6 +318,16 @@ pub enum Drop {
     },
 }
 
+// A press on `row` opened its tab in place of `before`. A tab dragged
+// from the row onto the panes lands beside what was there, so while it is
+// over them `before` is back on screen (`back`); over the list again the
+// row's tab is, as it is for a drag that never left the list.
+pub struct Press {
+    pub row: u64,
+    pub before: u64,
+    pub back: bool,
+}
+
 pub struct SidebarState {
     // In design pixels, so it keeps its place in the design when the
     // interface size changes.
@@ -329,6 +339,7 @@ pub struct SidebarState {
     // back to one finds it where you left it. Kept while kennel runs.
     kept: HashMap<String, Point<Pixels>>,
     pub drag: Option<RowDrag>,
+    pub press: Option<Press>,
     // The active tab and the switcher's ring the list last scrolled for, so
     // it scrolls once for each and leaves the rest to you.
     revealed: Option<u64>,
@@ -358,6 +369,7 @@ impl SidebarState {
             scroll: ScrollHandle::new(),
             kept: HashMap::new(),
             drag: None,
+            press: None,
             revealed: None,
             rang: None,
             peek: false,

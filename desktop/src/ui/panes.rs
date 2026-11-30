@@ -522,6 +522,32 @@ impl Workspace {
         }
     }
 
+    // A tab dragged from its row has reached the panes: the tab its press
+    // replaced comes back, so the preview and the drop go by what was on
+    // screen before. Back over the list the row's tab is open again, so a
+    // reorder leaves it open as a drag that stayed in the list does. Its
+    // row is kept while it is held, though hiding sleeping tabs or a
+    // folded folder would take it out once it is no longer open.
+    pub(super) fn reopen_under_drag(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(held) = &self.panes.held else {
+            return;
+        };
+        let (over, in_list) = (held.over.is_some(), held.in_list);
+        let Some(press) = &mut self.sidebar.press else {
+            return;
+        };
+        let to = match press.back {
+            false if over => press.before,
+            true if in_list => press.row,
+            _ => return,
+        };
+        press.back = !press.back;
+        self.kennel.held_row = press.back.then_some(press.row);
+        if let Some(index) = self.kennel.index_of(to) {
+            self.show(index, window, cx);
+        }
+    }
+
     // The button came up with something held: it lands where the preview
     // said. A tab over the list is the list's to drop (drop_row).
     pub(super) fn let_go(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -1120,10 +1146,14 @@ pub(super) fn layout_map(columns: &[Column], place: usize, focus: usize, t: &Tok
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{Bounds, point, px, size};
+    use gpui_kit::{
+        Bounds, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+        Point, point, px, size,
+    };
 
     use super::{Held, press_takes_keys};
     use crate::app::Aim;
+    use crate::ui::headless::Headless;
     use kennel::spaces::Rect;
 
     #[test]
@@ -1262,5 +1292,239 @@ mod tests {
             body(&tabs, "pub(super) fn send_news(")
                 .contains("in_sight: tab_in_sight(&self.kennel, id),")
         );
+    }
+
+    // Shell tabs in folders that aren't there: opened, they start nothing.
+    fn sleeping(name: &str) -> kennel::state::TabSpec {
+        kennel::state::TabSpec {
+            name: Some(name.to_string()),
+            cwd: format!("/nonexistent/{name}").into(),
+            provider: kennel::provider::Provider::Shell,
+            session: None,
+            folder: None,
+            above: None,
+            agent: None,
+            note: None,
+            pinned: false,
+            screen: None,
+            brake: None,
+            forked_from: None,
+            not_run: None,
+            workspace: None,
+            pane: None,
+            account: None,
+            chosen_account: None,
+        }
+    }
+
+    // api and web, web open, and where api's row is and a point `x` of the
+    // way across the pane, halfway down.
+    fn api_and_web(h: &mut Headless, x: f32) -> ((u64, u64), Point<Pixels>, Point<Pixels>) {
+        let (api, web) = h.window.update(|this, window, cx| {
+            let a = this.kennel.insert(sleeping("api"), None);
+            let b = this.kennel.insert(sleeping("web"), None);
+            this.show(b, window, cx);
+            (this.kennel.tabs[a].id, this.kennel.tabs[b].id)
+        });
+        h.window.draw();
+        ((api, web), row_of(h, api), pane_at(h, x))
+    }
+
+    fn row_of(h: &mut Headless, id: u64) -> Point<Pixels> {
+        h.read(|this, _, _| {
+            let list = this.sidebar.list.get().expect("the sidebar is drawn");
+            let index = this.kennel.index_of(id).unwrap();
+            let placed = (this.rows().into_iter())
+                .find(|p| p.row == crate::ui::sidebar::Row::Tab(index))
+                .expect("the tab has a row");
+            point(
+                list.origin.x + list.size.width / 2.,
+                list.origin.y + placed.top + placed.height / 2.,
+            )
+        })
+    }
+
+    fn pane_at(h: &mut Headless, x: f32) -> Point<Pixels> {
+        h.read(|this, _, _| {
+            let area = this.panes.area.get().expect("the panes are drawn");
+            point(
+                area.origin.x + area.size.width * x,
+                area.origin.y + area.size.height / 2.,
+            )
+        })
+    }
+
+    fn held(position: Point<Pixels>) -> MouseMoveEvent {
+        MouseMoveEvent {
+            position,
+            pressed_button: Some(MouseButton::Left),
+            modifiers: Modifiers::default(),
+        }
+    }
+
+    // A press at `at` and moves until the row lifts.
+    fn lift(h: &mut Headless, at: Point<Pixels>) -> Point<Pixels> {
+        h.window.simulate_mouse_move(at);
+        h.window.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            first_mouse: false,
+        });
+        h.window.draw();
+        let mut now = at;
+        for _ in 0..4 {
+            now += point(px(0.), px(2.));
+            h.window.simulate_event(held(now));
+            h.window.draw();
+        }
+        assert!(h.read(|_, _, cx| cx.has_active_drag()), "the row lifts");
+        now
+    }
+
+    // What is held goes from `from` to `to` in a few moves.
+    fn carry(h: &mut Headless, from: Point<Pixels>, to: Point<Pixels>) {
+        for step in 1..=4 {
+            h.window
+                .simulate_event(held(from + (to - from) * (step as f32 / 4.)));
+            h.window.draw();
+        }
+    }
+
+    fn let_go(h: &mut Headless, at: Point<Pixels>) {
+        h.window.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+        });
+        h.window.draw();
+    }
+
+    fn shown_ids(h: &mut Headless) -> Vec<u64> {
+        h.read(|this, _, _| {
+            let layout = this.kennel.shown().expect("a layout");
+            (layout.shown.iter())
+                .map(|&i| this.kennel.tabs[i].id)
+                .collect()
+        })
+    }
+
+    fn open_id(h: &mut Headless) -> Option<u64> {
+        h.read(|this, _, _| this.kennel.tab().map(|t| t.id))
+    }
+
+    // The press on api's row opens it in web's place; carried onto the
+    // right half of the pane, web comes back and api lands beside it.
+    #[test]
+    fn a_row_dropped_on_the_open_tabs_pane_opens_beside_it() {
+        let mut h = Headless::new();
+        let ((api, web), row, pane) = api_and_web(&mut h, 0.85);
+        let lifted = lift(&mut h, row);
+        carry(&mut h, lifted, pane);
+        assert_eq!(
+            shown_ids(&mut h),
+            vec![web],
+            "web is back while api is held"
+        );
+        let_go(&mut h, pane);
+        assert_eq!(shown_ids(&mut h), vec![web, api]);
+        assert_eq!(open_id(&mut h), Some(api));
+    }
+
+    // Let go in the list, the press stands: api is open, alone.
+    #[test]
+    fn a_row_let_go_in_the_list_stays_open() {
+        let mut h = Headless::new();
+        let ((api, _), row, _) = api_and_web(&mut h, 0.85);
+        let lifted = lift(&mut h, row);
+        let to = row + point(px(0.), px(40.));
+        carry(&mut h, lifted, to);
+        let_go(&mut h, to);
+        assert_eq!(shown_ids(&mut h), vec![api]);
+    }
+
+    // Over the panes and back to the list: api is open again once it is
+    // over the list, as if it had never left.
+    #[test]
+    fn a_row_carried_back_to_the_list_is_open_again() {
+        let mut h = Headless::new();
+        let ((api, web), row, pane) = api_and_web(&mut h, 0.85);
+        let lifted = lift(&mut h, row);
+        carry(&mut h, lifted, pane);
+        assert_eq!(shown_ids(&mut h), vec![web]);
+        let to = row + point(px(0.), px(40.));
+        carry(&mut h, pane, to);
+        assert_eq!(shown_ids(&mut h), vec![api]);
+        let_go(&mut h, to);
+        assert_eq!(shown_ids(&mut h), vec![api]);
+        assert_eq!(open_id(&mut h), Some(api));
+    }
+
+    // web and docs side by side, docs with the keys. The press on api's row
+    // opens it in docs's pane; over the panes docs is back, and api let go
+    // on the middle of web's pane takes web's place.
+    #[test]
+    fn a_row_dropped_on_a_split_keeps_the_pane_its_press_took() {
+        let mut h = Headless::new();
+        let ((api, web), _, right) = api_and_web(&mut h, 0.85);
+        let docs = h.window.update(|this, window, cx| {
+            let d = this.kennel.insert(sleeping("docs"), None);
+            let w = this.kennel.index_of(web).unwrap();
+            this.show(w, window, cx);
+            this.kennel.tabs[d].id
+        });
+        h.window.draw();
+        let docs_row = row_of(&mut h, docs);
+        let lifted = lift(&mut h, docs_row);
+        carry(&mut h, lifted, right);
+        let_go(&mut h, right);
+        assert_eq!(shown_ids(&mut h), vec![web, docs]);
+        assert_eq!(open_id(&mut h), Some(docs));
+        let row = row_of(&mut h, api);
+        let left = pane_at(&mut h, 0.25);
+        let lifted = lift(&mut h, row);
+        assert_eq!(
+            shown_ids(&mut h),
+            vec![web, api],
+            "the press took docs's pane"
+        );
+        carry(&mut h, lifted, left);
+        assert_eq!(shown_ids(&mut h), vec![web, docs]);
+        let_go(&mut h, left);
+        assert_eq!(shown_ids(&mut h), vec![api, docs]);
+        assert_eq!(open_id(&mut h), Some(api));
+    }
+
+    // esc over the panes leaves what is on screen: web, which the press
+    // had replaced. With sleeping tabs hidden, api, seen now and no longer
+    // open, keeps its row while it is held.
+    #[test]
+    fn esc_over_the_panes_leaves_the_tab_that_was_open() {
+        let mut h = Headless::new();
+        let ((api, web), row, pane) = api_and_web(&mut h, 0.85);
+        let hidden = |h: &mut Headless| {
+            h.read(|this, _, _| this.kennel.hidden(this.kennel.index_of(api).unwrap()))
+        };
+        h.window.update(|this, _, _| {
+            this.kennel.hide_asleep = true;
+            let index = this.kennel.index_of(api).unwrap();
+            this.kennel.tabs[index].unseen = true;
+        });
+        h.window.draw();
+        assert!(!hidden(&mut h), "unseen, api has a row");
+        let lifted = lift(&mut h, row);
+        carry(&mut h, lifted, pane);
+        assert_eq!(shown_ids(&mut h), vec![web]);
+        assert!(!hidden(&mut h), "api keeps its row while it is held");
+        h.window.simulate_keystroke("escape");
+        h.window.draw();
+        assert!(
+            !h.read(|_, _, cx| cx.has_active_drag()),
+            "esc ends the drag"
+        );
+        assert_eq!(shown_ids(&mut h), vec![web]);
+        assert_eq!(open_id(&mut h), Some(web));
     }
 }

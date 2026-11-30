@@ -22,7 +22,7 @@ use super::pins::{PIN_MARK, pin_mark};
 use super::selection::{self, Click};
 use super::sidebar::{
     DragFolder, DragTab, Dragged, Drop, FOLDER_ROW, Ghost, LINE, LIST_LEFT, LIST_RIGHT, NEST,
-    ROW_X, RowDrag,
+    Press, ROW_X, RowDrag,
 };
 use super::style::px;
 use super::style::{
@@ -208,6 +208,7 @@ impl Workspace {
         row.on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                this.sidebar.press = None;
                 if this
                     .rename
                     .as_ref()
@@ -226,6 +227,12 @@ impl Workspace {
                     this.select_row(id, how, window, cx);
                 }
                 if let Some(index) = this.kennel.index_of(id) {
+                    let open = this.kennel.tab().map(|t| t.id).filter(|&open| open != id);
+                    this.sidebar.press = open.map(|before| Press {
+                        row: id,
+                        before,
+                        back: false,
+                    });
                     this.show(index, window, cx);
                 }
                 if e.click_count == 2 {
@@ -234,6 +241,7 @@ impl Workspace {
             }),
         )
         .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+            this.sidebar.press = None;
             let how = selection::click_of(e.modifiers(), platform::SYSTEM);
             if how == Click::Plain && this.selection.contains(id) {
                 this.select_row(id, how, window, cx);

@@ -676,6 +676,9 @@ pub struct Kennel {
     // The focused pane alone fills the pane area (zoom-pane), for this run
     // only; the layout itself stays as saved.
     pub zoomed: bool,
+    // A tab whose row is being dragged keeps its row while it is held
+    // (Workspace::reopen_under_drag).
+    pub held_row: Option<u64>,
     // The tabs drawn in a pane last frame. Fewer than on_screen while
     // zoomed, or in a window too small for every pane (spaces::fitted):
     // what finishes where you can see it goes by these.
@@ -814,6 +817,7 @@ impl Kennel {
             hide_asleep: false,
             book: Book::default(),
             zoomed: false,
+            held_row: None,
             drawn: Vec::new(),
             home,
             default_dir,
@@ -1768,6 +1772,7 @@ impl Kennel {
             || index != self.active
                 && !self.on_screen(index)
                 && !self.tabs[index].spec.pinned
+                && self.held_row != Some(self.tabs[index].id)
                 && (self.folded(index) || self.hide_asleep && self.asleep(index))
     }
 

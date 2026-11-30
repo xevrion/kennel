@@ -1202,6 +1202,9 @@ impl Render for Workspace {
         self.keep_selection(window, cx);
         self.return_to_opener(window, cx);
         self.sidebar.forget_finished_drag(cx);
+        if !cx.has_active_drag() {
+            self.kennel.held_row = None;
+        }
         self.sidebar.resizing &= cx.has_active_drag();
         // A drag cancelled or let go outside the list folds what it opened.
         if self.sidebar.drag.is_none() && self.fold_sprung(None) {
@@ -1273,6 +1276,7 @@ impl Render for Workspace {
                     return;
                 };
                 this.held_moved(tabs, false, e.event.position, e.bounds, window, cx);
+                this.reopen_under_drag(window, cx);
             }))
             .on_drag_move(cx.listener(
                 |this, e: &DragMoveEvent<super::panes::DragPane>, window, cx| {
