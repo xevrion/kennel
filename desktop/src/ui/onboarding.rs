@@ -1094,16 +1094,11 @@ impl Workspace {
             let g = &mut self.onboarding;
             g.squeezed = squeeze(g.squeezed, content, room, rows);
         }
-        // The welcome (or a workspace's empty pane) already says how to
-        // start a tab, so the list waits for one: two calls to the same
-        // first step would compete.
-        let welcome = self.kennel.tab().is_none();
-        let showing = self.prefs.onboarding.list == ListState::Showing && !welcome;
+        let has_tab = self.kennel.tab().is_some();
         let folded = self.prefs.onboarding.folded || self.onboarding.squeezed;
         let g = &mut self.onboarding;
-        // Waiting from the first window on, it rises in with the first tab
-        // instead of just being there.
-        g.entered |= welcome;
+        let showing;
+        (showing, g.entered) = corner(self.prefs.onboarding.list, has_tab, g.entered);
         if showing && !g.corner.shown() {
             if !g.entered {
                 // The first window of a run: it is just there, with the
@@ -1792,6 +1787,15 @@ fn squeeze(squeezed: bool, content: f32, room: f32, rows: usize) -> bool {
     }
 }
 
+// Whether the list shows, and whether it has waited (true) so that it rises
+// in when it does instead of just being there. The welcome (or a
+// workspace's empty pane) already says how to start a tab, so the list
+// waits for one: two calls to the same first step would compete. Waiting
+// from the first window on, it rises in with the first tab.
+fn corner(list: ListState, has_tab: bool, entered: bool) -> (bool, bool) {
+    (list == ListState::Showing && has_tab, entered || !has_tab)
+}
+
 // What the toast says once getting started is hidden: where it comes
 // back, with the key while there is one.
 fn hidden_text() -> String {
@@ -1804,7 +1808,7 @@ mod tests {
 
     use super::{
         ALL_SET_HOLD, ECHO, Frame, Guide, Lesson, Opened, ROW, Seen, Shape, Spring, TICK,
-        TICK_DAMPING, TIP_NAME, Taught, Tip, TipKind, all_done, braked, changes, crowded,
+        TICK_DAMPING, TIP_NAME, Taught, Tip, TipKind, all_done, braked, changes, corner, crowded,
         open_rows, past_share, squeeze, takes_place, tick_off, tip_ended,
     };
     use crate::platform::System;
@@ -1994,6 +1998,21 @@ mod tests {
         assert!(squeeze(true, 407., 406. + rows, n));
         assert!(!squeeze(true, 406., 406. + rows, n));
         assert!(!squeeze(false, 406., 406., n));
+    }
+
+    #[test]
+    fn the_list_waits_for_the_first_tab_and_rises_in_with_it() {
+        // Under the welcome it stays hidden, and remembers that it waited.
+        assert_eq!(corner(ListState::Showing, false, false), (false, true));
+        // The first tab then brings it in with motion, not a snap.
+        assert_eq!(corner(ListState::Showing, true, true), (true, true));
+        // A first window that opens with tabs has it just there.
+        assert_eq!(corner(ListState::Showing, true, false), (true, false));
+        // Put away or finished, no tab brings it back.
+        for list in [ListState::Hidden, ListState::Finished] {
+            assert!(!corner(list, true, true).0);
+            assert!(!corner(list, false, false).0);
+        }
     }
 
     #[test]
