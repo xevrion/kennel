@@ -107,6 +107,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   now, and the settings search still finds a row by it.
 - In settings, a line under the header appears once the page scrolls under it, and a
   section picked in the nav lands with its title at the same height as the first one's.
+- The settings header no longer says "Settings" beside a gear: once a section's own title
+  scrolls up under it, the header names that section, in line with the page.
 
 ### Fixed
 

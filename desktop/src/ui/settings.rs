@@ -924,6 +924,20 @@ impl SettingsPage {
         }
     }
 
+    // Whether a section's title has gone up under the page's header, which
+    // then names the section in its place, so one title shows at a time.
+    fn title_passed(&self, section: Section) -> bool {
+        let Some(&(_, at)) = self.starts.iter().find(|(s, _)| *s == section) else {
+            return false;
+        };
+        let Some(heading) = self.scroll.bounds_for_item(at) else {
+            return false;
+        };
+        let above = if at == 0 { S16 } else { S16 + SECTION_GAP };
+        let middle = above + Type::Title.metrics().1 / 2.;
+        design(heading.top() + self.scroll.offset().y) + middle < design(self.scroll.bounds().top())
+    }
+
     // Whether any of a section is in view, by where the pane was last drawn
     // (see `in_view`).
     pub(super) fn shows(&self, section: Section) -> bool {
@@ -1753,6 +1767,7 @@ impl Workspace {
         }
         let popup_open = page.popup.is_some();
         let current = page.current();
+        let titled = (!empty && page.title_passed(current)).then(|| current.label());
         let present: Vec<Section> = page.starts.iter().map(|(s, _)| *s).collect();
         let scroll = page.scroll.clone();
         // Rows scrolled up under the header get a line between them and it.
@@ -1854,16 +1869,34 @@ impl Workspace {
                     this.close_overlay(window, cx);
                 }
             }));
-        // The page's header: its title, and the way out on the right, where
-        // a desktop's own settings keep it.
+        // The page's header: the way out on the right, where a desktop's own
+        // settings keep it, and once the section's own title has scrolled
+        // up under it, the section's name, in line with the page's column.
+        let title = div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .justify_center()
+            .px(px(PAGE_X))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .w_full()
+                    .max_w(px(COLUMN))
+                    .px(px(INSET_X))
+                    .typ(Type::Title)
+                    .text_color(t.text_primary)
+                    .children(titled),
+            );
         let header = div()
             .id("settings-header")
+            .relative()
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(S10))
+            .justify_end()
             .h(px(H_PANE_HEADER))
-            .pl(px(PAGE_X))
             .pr(px(S8))
             .border_b_1()
             .border_color(if scrolled {
@@ -1871,16 +1904,7 @@ impl Workspace {
             } else {
                 transparent_black()
             })
-            .child(icon(IconName::Settings.path(), ICON_LG, t.text_secondary))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .typ(Type::Title)
-                    .text_color(t.text_primary)
-                    .child("Settings"),
-            )
+            .child(title)
             .child(done)
             .when(!end.is_empty(), |el| {
                 el.child(div().flex_none().ml(px(S8)).child(window_buttons(

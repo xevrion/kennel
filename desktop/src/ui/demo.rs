@@ -1272,6 +1272,15 @@ impl Workspace {
                 let section = super::settings::Section::named(arg);
                 self.open_settings_at(section, window, cx);
             }
+            // settings-scroll=300 scrolls the page down that far, as the
+            // wheel would.
+            "settings-scroll" => {
+                if let (Some(Overlay::Settings(page)), Ok(by)) = (&self.overlay, arg.parse::<f32>())
+                {
+                    let at = page.scroll.offset();
+                    page.scroll.set_offset(point(at.x, at.y - px(by)));
+                }
+            }
             "settings-filter" => {
                 if let Some(Overlay::Settings(page)) = &self.overlay {
                     let filter = page.filter.clone();
