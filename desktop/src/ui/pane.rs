@@ -11,7 +11,7 @@ use super::cards::{CARD as CARD_W, WELCOME_HEIGHT, card_height, missing_program}
 use super::chrome::{across, moves_window};
 use super::controls::{
     Kind, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, caption_button, icon, icon_button_bar,
-    key_button, popover_surface, ringed, start, tooltip, tooltip_delay,
+    key_button, popover_surface, ringed, tooltip, tooltip_delay,
 };
 use super::marks::{self, Shape};
 use super::menu::Menu;
@@ -835,8 +835,8 @@ struct Place {
 }
 
 // Name, path, status and memory on one line, in `room`. The path gives way
-// first, shortened from its start so the folder at its end stays readable,
-// with the whole of it in a tooltip. A click copies it; a double click on
+// first: whole, then only the folder it ends in, then not at all, with the
+// whole of it in a tooltip. A click copies it; a double click on
 // the name renames the tab. A claude tab's context and cost (`usage`) show
 // when you hover its status.
 fn tab_heading(
@@ -892,9 +892,9 @@ fn tab_heading(
     let (note, note_width) = note.and_then(|n| n.fit(note_room)).unzip();
     let note_width = note_width.map_or(px(0.), |w| w + px(S8));
     let path_room = room - name_width - px(S8) - note_width - says_width - memory_width;
-    let path_chars = (path_room / px(UI_AVG)).floor().max(0.) as usize;
-    let shown = start(&path, path_chars);
-    let shortened = shown != path;
+    let last = tab.spec.cwd.file_name().map(|f| f.to_string_lossy());
+    let shown = fit_path(&path, last.as_deref(), path_room);
+    let shortened = shown.as_deref() != Some(path.as_str());
     let status = match says {
         Says::Nothing => None,
         Says::Dot => Some(div().child(marks::status(Shape::of(tab), t))),
@@ -938,57 +938,60 @@ fn tab_heading(
     // The path keeps its width while it says "copied", so nothing after it
     // moves; the words sit over it. Only `~` is narrower than the check,
     // and grows by a few px to fit it.
-    let word = px(text_width(&shown, UI_AVG)) >= px(COPIED_W);
-    let hover = t.hover;
-    let copy = ringed(div().id("pane-path"), Role::Button, "Copy path", t)
-        .relative()
-        .min_w_0()
-        .overflow_hidden()
-        .whitespace_nowrap()
-        .px(px(PATH_PAD))
-        .mx(px(-PATH_PAD))
-        .rounded(px(R_XS))
-        .typ(Type::Small)
-        .text_color(if copied {
-            transparent_black()
-        } else {
-            t.text_muted
-        })
-        .hover(move |s| s.bg(hover))
-        .tooltip(tooltip(
-            {
-                let copy = if shortened {
-                    format!("Copy {path}")
-                } else {
-                    "Copy path".to_string()
-                };
-                match &quiet_memory {
-                    Some(m) => format!("{copy} · {m} in memory"),
-                    None => copy,
-                }
-            },
-            None,
-        ))
-        .tooltip_show_delay(tooltip_delay())
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |this, _, _, cx| this.copy_path(id, cx)))
-        .child(shown)
-        .when(copied, |el| {
-            el.min_w(px(CHECK + 2. * PATH_PAD)).child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .px(px(PATH_PAD))
-                    .flex()
-                    .items_center()
-                    .gap(px(S4))
-                    .typ(Type::Small)
-                    .text_color(t.text_secondary)
-                    .child(icon("icons/check.svg", CHECK, t.ok))
-                    .when(word, |el| el.child("Copied")),
-            )
-        });
+    // A path too long for its room shows its last part alone, or nothing.
+    let copy = shown.map(|shown| {
+        let word = px(text_width(&shown, UI_AVG)) >= px(COPIED_W);
+        let hover = t.hover;
+        ringed(div().id("pane-path"), Role::Button, "Copy path", t)
+            .relative()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .px(px(PATH_PAD))
+            .mx(px(-PATH_PAD))
+            .rounded(px(R_XS))
+            .typ(Type::Small)
+            .text_color(if copied {
+                transparent_black()
+            } else {
+                t.text_muted
+            })
+            .hover(move |s| s.bg(hover))
+            .tooltip(tooltip(
+                {
+                    let copy = if shortened {
+                        format!("Copy {path}")
+                    } else {
+                        "Copy path".to_string()
+                    };
+                    match &quiet_memory {
+                        Some(m) => format!("{copy} · {m} in memory"),
+                        None => copy,
+                    }
+                },
+                None,
+            ))
+            .tooltip_show_delay(tooltip_delay())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| this.copy_path(id, cx)))
+            .child(shown)
+            .when(copied, |el| {
+                el.min_w(px(CHECK + 2. * PATH_PAD)).child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .px(px(PATH_PAD))
+                        .flex()
+                        .items_center()
+                        .gap(px(S4))
+                        .typ(Type::Small)
+                        .text_color(t.text_secondary)
+                        .child(icon("icons/check.svg", CHECK, t.ok))
+                        .when(word, |el| el.child("Copied")),
+                )
+            })
+    });
     // The trail: the tab's folder, a slash, then the tab, which leads.
     let crumb = folder.map(|folder| {
         div()
@@ -1028,7 +1031,7 @@ fn tab_heading(
                 }))
         }))
         .children(note)
-        .child(copy);
+        .children(copy);
     div()
         .flex()
         .flex_1()
@@ -1122,6 +1125,18 @@ fn name_width(name: &str) -> f32 {
     text_width(name, UI_AVG).min(NAME_MAX)
 }
 
+// The tab's folder as the header has room for it: the whole path, else
+// its last part alone, else nothing. A path cut mid-word, or down to a lone
+// "…", says nothing you can read; the tooltip and Copy path keep it whole.
+fn fit_path(path: &str, last: Option<&str>, room: Pixels) -> Option<String> {
+    let fits = |text: &str| px(text_width(text, UI_AVG)) <= room;
+    if fits(path) {
+        return Some(path.to_string());
+    }
+    last.filter(|last| !last.is_empty() && fits(last))
+        .map(str::to_string)
+}
+
 // The trail's folder and slash, in design px.
 fn crumb_width(folder: &str) -> f32 {
     text_width(folder, UI_AVG).min(CRUMB_MAX) + CRUMB_SLASH
@@ -1141,8 +1156,33 @@ fn account_width(name: &str) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{NAME_MAX, UI_AVG, account_width, keeps_crumb, name_width};
+    use super::{NAME_MAX, UI_AVG, account_width, fit_path, keeps_crumb, name_width};
     use gpui::px;
+
+    #[test]
+    fn a_path_fits_by_its_parts_and_never_shows_a_lone_ellipsis() {
+        let path = "~/code/billing-service";
+        let room = |chars: usize| px(chars as f32 * UI_AVG);
+        assert_eq!(
+            fit_path(path, Some("billing-service"), room(40)).as_deref(),
+            Some(path)
+        );
+        assert_eq!(
+            fit_path(path, Some("billing-service"), room(22)).as_deref(),
+            Some(path)
+        );
+        // Too narrow for the whole of it: the folder it ends in.
+        assert_eq!(
+            fit_path(path, Some("billing-service"), room(21)).as_deref(),
+            Some("billing-service")
+        );
+        // Too narrow for that too: nothing, rather than "…" or "…ice".
+        assert_eq!(fit_path(path, Some("billing-service"), room(14)), None);
+        assert_eq!(fit_path(path, None, room(14)), None);
+        // Home and the root have no last part, and fit anywhere there is room.
+        assert_eq!(fit_path("~", None, room(1)).as_deref(), Some("~"));
+        assert_eq!(fit_path("/", None, room(0)), None);
+    }
 
     #[test]
     fn the_folder_gives_way_before_the_name_in_a_narrow_pane() {

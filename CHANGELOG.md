@@ -113,6 +113,9 @@ Every change you can see or feel in kennel, newest first. The format follows
   name: "release notes 0.4", then "Cut off while running cargo test when kennel stopped".
 - Toasts that open the inbox, like the "While you were away" summary, say "Open inbox" on
   their button instead of "Open".
+- The pane header fits a long folder by its parts: the whole path, then only the folder it
+  ends in, then nothing, instead of cutting it mid-word down to a lone "…". Its tooltip
+  still holds the whole path.
 
 ### Fixed
 
