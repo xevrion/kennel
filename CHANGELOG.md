@@ -46,6 +46,7 @@ Every change you can see or feel in kennel, newest first. The format follows
   one account each tab in the list names its account.
 - The usage popover's bars stay grey until a limit is 80% used, then turn amber, and red
   from 95%, the way the meter's figures do, so orange no longer shows on a limit with room.
+  Figures over 30 minutes old draw their bars a fainter grey still, so new and old stay apart.
 - The usage popover's foot is one line, Refresh and Last 7 days: kennel's memory left it
   (Settings › About shows it, with each tab's), and so did Sleep idle, which keeps its key and
   its menu entry.

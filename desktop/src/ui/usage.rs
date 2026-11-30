@@ -1334,6 +1334,12 @@ fn figure_color(tone: Tone, t: &Tokens) -> Hsla {
     }
 }
 
+// A limit's bar: fainter than a new one's grey when its figures are old,
+// so new and old stay apart even under 80%.
+fn bar_tone(used: f64, quiet: bool) -> Tone {
+    if quiet { Tone::Quiet } else { tone(used) }
+}
+
 // "5-hour", "Weekly", "Fable weekly": a limit's name in its line's column.
 fn row_name(name: &str) -> String {
     match name {
@@ -1374,7 +1380,7 @@ fn limit_row(
     let reset = limit.window.resets_at.is_some_and(|at| at <= now);
     // Quiet until 80%, as the meter is, so the orange keeps meaning your
     // move and a bar turns only when the window runs short.
-    let tone = if quiet { Tone::Neutral } else { tone(used) };
+    let tone = bar_tone(used, quiet);
     // A window that has started over since says so, not its old figure.
     let (left, when) = match (reset, limit.window.resets_at) {
         (true, _) => ("Reset".to_string(), "has reset".to_string()),
@@ -1498,9 +1504,9 @@ mod tests {
     use std::time::Instant;
 
     use super::{
-        Report, STALE, Shares, TOP_TABS, Tab, Tone, UsageState, claude_plan, claude_sections,
-        meter_order, meter_windows, plan_tag, reports_for, row_name, section_rank, short_left,
-        short_name, stale, tone, top_tabs, updated_note,
+        Report, STALE, Shares, TOP_TABS, Tab, Tone, UsageState, bar_tone, claude_plan,
+        claude_sections, meter_order, meter_windows, plan_tag, reports_for, row_name, section_rank,
+        short_left, short_name, stale, tone, top_tabs, updated_note,
     };
     use crate::usage::{Limit, Limits, Window};
 
@@ -1810,6 +1816,13 @@ mod tests {
         assert_eq!(usage.reported_since(7, 200), Some("b"));
         usage.keep_report(report("c"), None);
         assert_eq!(usage.reported_since(7, 200), None);
+    }
+
+    #[test]
+    fn an_old_limit_bar_is_drawn_unlike_a_new_one_under_80() {
+        assert_eq!(bar_tone(42., false), Tone::Neutral);
+        assert_eq!(bar_tone(42., true), Tone::Quiet);
+        assert_eq!(bar_tone(97., true), Tone::Quiet);
     }
 
     #[test]
