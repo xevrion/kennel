@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::time::SystemTime;
 
 use gpui_kit::prelude::FluentBuilder;
@@ -140,6 +139,39 @@ impl Welcome {
 }
 
 impl Workspace {
+    // Whether a sleeping tab's folder is gone, for its card. A look at the
+    // disk on a hung network folder would freeze the window, so it is read
+    // off the UI thread the first time the card draws, and again once you
+    // switch to the tab or wake it (forget_folder); until then the card
+    // says nothing of it.
+    fn folder_gone(&self, tab: &Tab, cx: &mut Context<Workspace>) -> bool {
+        if !matches!(tab.status, Status::Sleeping) {
+            return false;
+        }
+        let id = tab.id;
+        let known = self.folders.borrow().get(&id).copied();
+        if let Some(there) = known {
+            return folder_gone(&tab.status, there);
+        }
+        self.folders.borrow_mut().insert(id, None);
+        let cwd = tab.spec.cwd.clone();
+        cx.spawn(async move |this, cx| {
+            let there = cx.background_spawn(async move { cwd.is_dir() }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.folders.borrow_mut().insert(id, Some(there));
+                if !there {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        false
+    }
+
+    pub(super) fn forget_folder(&self, id: u64) {
+        self.folders.borrow_mut().remove(&id);
+    }
+
     // A sleeping, exited or failed tab: what it is, where, what happened,
     // and the way back. Never more than one filled button.
     pub(super) fn render_card(
@@ -164,7 +196,7 @@ impl Workspace {
             Status::Failed(_) => "Retry",
             _ => "Wake",
         };
-        let gone = folder_gone(&tab.status, &tab.spec.cwd);
+        let gone = self.folder_gone(tab, cx);
         let state = match &tab.status {
             _ if gone => ("Folder missing".to_string(), t.danger_text),
             Status::Failed(_) => ("Couldn't start".to_string(), t.danger_text),
@@ -993,10 +1025,10 @@ pub(super) fn missing_program(message: &str) -> Option<&str> {
 }
 
 // A sleeping tab whose folder went can't wake until it is back, so its card
-// says so before you press Wake, not after (Kennel::launch). Read as the
-// card draws, so moving the folder back shows at once.
-fn folder_gone(status: &Status, cwd: &Path) -> bool {
-    matches!(status, Status::Sleeping) && !cwd.is_dir()
+// says so before you press Wake, not after (Kennel::launch). `there` is
+// what the last read found, None before it.
+fn folder_gone(status: &Status, there: Option<bool>) -> bool {
+    matches!(status, Status::Sleeping) && there == Some(false)
 }
 
 // Why a start failed. A missing program is set in mono, at the head of its
@@ -1080,14 +1112,26 @@ mod tests {
 
     #[test]
     fn a_sleeping_tab_whose_folder_went_says_so_before_you_wake_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let gone = dir.path().join("deleted-proj");
         let sleeping = crate::app::Status::Sleeping;
-        assert!(folder_gone(&sleeping, &gone));
-        assert!(!folder_gone(&sleeping, dir.path()));
+        assert!(folder_gone(&sleeping, Some(false)));
+        assert!(!folder_gone(&sleeping, Some(true)));
+        // Not read yet, or still being read: nothing said.
+        assert!(!folder_gone(&sleeping, None));
         // A failed start says it already, in its own words.
         let failed = crate::app::Status::Failed("gone".into());
-        assert!(!folder_gone(&failed, &gone));
+        assert!(!folder_gone(&failed, Some(false)));
+        // The card never looks at the disk itself, and the read is done
+        // again when you switch to the tab or wake it.
+        let cards = include_str!("cards.rs");
+        let card = &cards[cards.find("pub(super) fn render_card(").unwrap()..];
+        let card = &card[..card.find("\n    }\n").unwrap()];
+        assert!(!card.contains(".is_dir()"));
+        let tabs = include_str!("tabs.rs");
+        for sig in ["pub(super) fn start(", "pub(super) fn show_quietly("] {
+            let body = &tabs[tabs.find(sig).unwrap()..];
+            let body = &body[..body.find("\n    }\n").unwrap()];
+            assert!(body.contains("self.forget_folder("), "{sig}");
+        }
         let home = std::path::Path::new("/home/me");
         let text = crate::app::folder_gone_text(std::path::Path::new("/home/me/api"), home);
         assert!(

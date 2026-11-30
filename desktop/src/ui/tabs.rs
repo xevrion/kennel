@@ -52,6 +52,7 @@ impl Workspace {
         let Some(id) = self.kennel.tabs.get(index).map(|t| t.id) else {
             return;
         };
+        self.forget_folder(id);
         // Nothing starts in a folder git is deleting.
         if (self.kennel.tabs.get(index)).is_some_and(|t| self.branches.removing(&t.spec.cwd)) {
             self.toast("That worktree is being removed".into(), true, cx);
@@ -632,6 +633,7 @@ impl Workspace {
         }
         self.attention.seen_tab(self.kennel.tabs[index].id);
         self.shown.seen(self.kennel.tabs[index].id);
+        self.forget_folder(self.kennel.tabs[index].id);
         self.tab_changes(self.kennel.tabs[index].id, cx);
         // Opening it ended a snooze until you did (Kennel::focus).
         self.sync_nudges(cx);

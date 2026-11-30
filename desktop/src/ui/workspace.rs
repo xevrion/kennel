@@ -270,6 +270,9 @@ pub struct Workspace {
     // The sessions the last run left mid-turn, for `cut` in the picker and
     // the library (kennel::filter).
     pub(super) cut_left: Vec<(kennel::provider::Provider, String)>,
+    // Whether each sleeping tab's folder is there, read off the UI thread
+    // for its card (Workspace::folder_gone): None while a read is out.
+    pub(super) folders: std::cell::RefCell<HashMap<u64, Option<bool>>>,
     // The session and question for a tab woken to be asked it, until its
     // program is up (who_wrote.rs).
     pub(super) asks: HashMap<u64, (String, String)>,
@@ -489,6 +492,7 @@ impl Workspace {
             shelf: Shelf::default(),
             who_cache: Arc::default(),
             cut_left: Vec::new(),
+            folders: Default::default(),
             asks: HashMap::new(),
             typed: false,
             answer_presses: Default::default(),

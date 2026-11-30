@@ -2871,8 +2871,10 @@ Kept from the original PRD, so new ideas stay small:
         machine writing a shared folder) was caught by it, and only while it
         was writing.
       - A sleeping tab whose folder went says "Folder missing" on its card,
-        with the note a failed wake gives (`folder_gone` in `ui/cards.rs`).
-        Its sidebar row still looks like any sleeping tab's.
+        with the note a failed wake gives (`folder_gone` in `ui/cards.rs`),
+        read off the UI thread when the card first draws and again on a
+        switch to the tab or a wake. Its sidebar row still looks like any
+        sleeping tab's.
       - "More agents" in the new tab dialog shows no count at zero
         (`more_count` in `ui/new_tab.rs`); the dimmed row stays so the
         dialog keeps its height.
