@@ -14,7 +14,7 @@ use super::controls::{
     Kind, Named, Size, Tone, action_tooltip, badge, button_sized, ghost_sm, icon, key_button_with,
     middle, quiet_action, row, section_label, start, tooltip, tooltip_delay, tooltip_keyed,
 };
-use super::marks::{self, Shape};
+use super::marks;
 use super::settings::Section;
 use super::style::px;
 use super::style::{
@@ -49,9 +49,6 @@ pub(super) const WELCOME_HEIGHT: f32 = 514. + FOUND_GAP + FOUND_LINE;
 const CARD_HEIGHT: f32 = 180.;
 const CARD_WELL: f32 = 42.;
 const CARD_LINE: f32 = 16.;
-// The status glyph the card's meta line hangs under, as wide as it is drawn,
-// so the meta line starts right under the name.
-const GLYPH: f32 = marks::GLYPH;
 // How many sessions the welcome offers to reopen, and from how many on it
 // says how many there are in all.
 const RECENT: usize = 5;
@@ -289,7 +286,7 @@ impl Workspace {
         let gone = self.folder_gone(tab, cx);
         let state = match state_words(tab, gone, false) {
             (words, true) => (words, t.danger_text),
-            (words, false) => (words, t.text_muted),
+            (words, false) => (words, t.text_primary),
         };
         let width = px(CARD)
             .min(self.pane_width(mode, window) - px(2. * S24))
@@ -357,16 +354,16 @@ impl Workspace {
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)))
         });
         // The meta line's room for the path, from average advances: the
-        // glyph's hang, the program, the state and their separators take
-        // the rest.
+        // program and its separator take the rest.
         let program = tab.spec.label().to_string();
         let path = tilde(&tab.spec.cwd, &self.kennel.home);
-        let words = program.len() + state.0.len() + 6;
-        let path_room = width - px(2. * S24 + GLYPH + S8) - px(6.5 * words as f32);
+        let words = program.len() + 3;
+        let path_room = width - px(2. * S24) - px(6.5 * words as f32);
         let path_chars = (path_room / px(MONO_AVG)).floor().max(8.) as usize;
         let shown = start(&path, path_chars);
         let shortened = shown != path;
-        let dot = || div().child("·");
+        // The card leads with what is new, what happened; the tab's name
+        // and mark are in the header and the sidebar already.
         div()
             .flex()
             .flex_col()
@@ -378,41 +375,31 @@ impl Workspace {
             .shadow(t.shadow(Elevation::Raised))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(S8))
-                    .child(marks::status(Shape::of(tab), &t))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .typ(Type::Title)
-                            .text_color(t.text_primary)
-                            .child(tab.name()),
-                    ),
+                    .min_w_0()
+                    .truncate()
+                    .typ(Type::Title)
+                    .text_color(state.1)
+                    .child(state.0),
             )
-            // Hung under the name, past the glyph.
             .child(
                 div()
                     .id("card-meta")
                     .mt(px(S4))
-                    .pl(px(GLYPH + S8))
                     .flex()
                     .items_center()
                     .gap(px(S6))
                     .typ(Type::Small)
                     .text_color(t.text_muted)
                     .child(program)
-                    .child(dot())
+                    .child(div().child("·"))
                     .child(div().min_w_0().truncate().typ(Type::Mono).child(shown))
-                    .child(dot())
-                    .child(div().flex_none().text_color(state.1).child(state.0))
                     .when(shortened, |el| {
                         el.tooltip(tooltip(path.clone(), None))
                             .tooltip_show_delay(tooltip_delay())
                     }),
             )
-            .children(self.card_note(tab, GLYPH, &t))
+            // Flush with the state, which no glyph hangs before.
+            .children(self.card_note(tab, -S8, &t))
             // Asleep without you asking: say so, so it doesn't look like a
             // crash.
             .when_some(tab.slept.map(|s| s.describe()), |el, slept| {
@@ -1324,6 +1311,15 @@ mod tests {
         );
         assert_eq!(shows(&Status::Sleeping, true, false), Shows::Card);
         assert_eq!(shows(&Status::Sleeping, false, true), Shows::Card);
+    }
+
+    #[test]
+    fn the_card_leads_with_what_happened_not_the_tabs_name() {
+        let cards = include_str!("cards.rs");
+        let card = &cards[cards.find("pub(super) fn render_card(").unwrap()..];
+        let card = &card[..card.find("\n    }\n").unwrap()];
+        assert!(!card.contains("tab.name()"));
+        assert!(!card.contains("marks::status"));
     }
 
     #[test]

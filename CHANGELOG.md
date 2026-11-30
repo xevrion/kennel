@@ -107,6 +107,8 @@ Every change you can see or feel in kennel, newest first. The format follows
   bar, and a tab that exited with nothing to show gets the bar too.
 - A sleeping or exited tab in a pane without the keys shows the same bar as the pane with
   them, with a quieter button, in place of a smaller card of its own.
+- The card of a tab that exited or couldn't start leads with what happened ("Exited with
+  code 1"), without the tab's name and mark that the header and the sidebar already show.
 
 ### Fixed
 
