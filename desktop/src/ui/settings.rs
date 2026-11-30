@@ -11,8 +11,8 @@ use kennel::paths::tilde;
 use kennel::sets;
 
 use super::controls::{
-    Kind, Named, Size, Slide, button_group, button_sized, chip, empty_state, filter_field,
-    focus_ring, focus_ring_at, group_part, icon, icon_button, popup_button, popup_line, popup_list,
+    Kind, Named, Size, Slide, button_group, button_sized, empty_state, filter_field, focus_ring,
+    focus_ring_at, group_part, icon, icon_button, popup_button, popup_line, popup_list,
     quiet_action, quoted, row, segment, segmented, step_button, switch, tooltip, tooltip_delay,
     tooltip_keyed, track_well,
 };
@@ -243,6 +243,13 @@ enum Setting {
     Version,
     Footprint,
     Themes,
+}
+
+// Which pop-up list is open: the terminal's fonts, or the agents to add.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PopupList {
+    Font,
+    Agents,
 }
 
 // What a stepper on the page steps.
@@ -793,6 +800,7 @@ pub struct SettingsPage {
     // or the arrow keys are on; whether the frame being drawn has its
     // button, and where the list is scrolled.
     pub(super) popup: Option<usize>,
+    popup_list: PopupList,
     popup_drawn: bool,
     popup_scroll: ScrollHandle,
     _changes: Subscription,
@@ -865,6 +873,7 @@ impl SettingsPage {
             copied: None,
             account_form: None,
             popup: None,
+            popup_list: PopupList::Font,
             popup_drawn: false,
             popup_scroll: ScrollHandle::new(),
             _changes: changes,
@@ -1365,7 +1374,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> bool {
-        if self.popup_enter(cx) {
+        if self.popup_enter(window, cx) {
             return true;
         }
         let Some(Overlay::Settings(page)) = &self.overlay else {
@@ -2001,7 +2010,7 @@ impl Workspace {
                             // its keyboard click, which does the same.
                             if key == "space"
                                 && this.settings_pane_focused(window)
-                                && this.popup_enter(cx)
+                                && this.popup_enter(window, cx)
                             {
                                 return cx.stop_propagation();
                             }
@@ -3046,8 +3055,9 @@ impl Workspace {
         let Some(Overlay::Settings(page)) = &mut self.overlay else {
             return div().into_any_element();
         };
-        let lit = page.popup;
-        page.popup_drawn = true;
+        let mine = page.popup_list == PopupList::Font;
+        let lit = page.popup.filter(|_| mine);
+        page.popup_drawn |= mine;
         let scroll = page.popup_scroll.clone();
         let button = popup_button(
             "font-family",
@@ -3063,8 +3073,8 @@ impl Workspace {
         )
         // Space or enter on the button, which press on letting go: they
         // open the list, and with it open use the lit line, as on a menu.
-        .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-            if e.is_keyboard() && !this.popup_enter(cx) {
+        .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+            if e.is_keyboard() && !this.popup_enter(window, cx) {
                 this.open_popup(now, cx);
             }
         }));
@@ -3085,7 +3095,7 @@ impl Workspace {
                         cx.notify();
                     }
                 }))
-                .on_click(cx.listener(move |this, _, _, cx| this.popup_pick(i, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.popup_pick(i, window, cx)))
             });
             // Under the button, its right edge on the button's, and moved
             // up to stay in the window near its foot.
@@ -3110,6 +3120,12 @@ impl Workspace {
             .into_any_element()
     }
 
+    // The add button's list under Agents, for the demo steps.
+    #[cfg(debug_assertions)]
+    pub(super) fn open_agent_list(&mut self, cx: &mut Context<Workspace>) {
+        self.open_list(PopupList::Agents, 0, cx);
+    }
+
     // Where the font in use is in its list, for the demo steps.
     #[cfg(debug_assertions)]
     pub(super) fn font_in_use(&self) -> usize {
@@ -3125,19 +3141,34 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        self.press_list(PopupList::Font, at, window, cx);
+    }
+
+    fn press_list(
+        &mut self,
+        list: PopupList,
+        at: usize,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         if let Some(Overlay::Settings(page)) = &mut self.overlay {
             page.cursor = None;
             page.keys.leave();
             let pane = page.gallery.clone();
             window.focus(&pane, cx);
         }
-        self.open_popup(at, cx);
+        self.open_list(list, at, cx);
     }
 
     // The font's list, open with line `at` lit.
     pub(super) fn open_popup(&mut self, at: usize, cx: &mut Context<Workspace>) {
+        self.open_list(PopupList::Font, at, cx);
+    }
+
+    fn open_list(&mut self, list: PopupList, at: usize, cx: &mut Context<Workspace>) {
         if let Some(Overlay::Settings(page)) = &mut self.overlay {
             page.popup = Some(at);
+            page.popup_list = list;
             page.popup_scroll.scroll_to_item(at);
             cx.notify();
         }
@@ -3157,7 +3188,13 @@ impl Workspace {
 
     // Up or down in the open list, and whether it was open to take them.
     pub(super) fn popup_step(&mut self, by: isize, cx: &mut Context<Workspace>) -> bool {
-        let last = self.font_choices().0.len().saturating_sub(1);
+        let lines = match &self.overlay {
+            Some(Overlay::Settings(page)) if page.popup_list == PopupList::Agents => {
+                self.agent_choices().len()
+            }
+            _ => self.font_choices().0.len(),
+        };
+        let last = lines.saturating_sub(1);
         let Some(Overlay::Settings(page)) = &mut self.overlay else {
             return false;
         };
@@ -3171,9 +3208,27 @@ impl Workspace {
         true
     }
 
-    // The lit line's font, in use and saved, and the list closed.
-    pub(super) fn popup_pick(&mut self, at: usize, cx: &mut Context<Workspace>) {
+    // The lit line's font, in use and saved, or its agent added, and the
+    // list closed.
+    pub(super) fn popup_pick(
+        &mut self,
+        at: usize,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let list = match &self.overlay {
+            Some(Overlay::Settings(page)) => page.popup_list,
+            _ => PopupList::Font,
+        };
         self.close_popup(cx);
+        if list == PopupList::Agents {
+            match self.agent_choices().get(at).cloned() {
+                Some(Some(preset)) => self.add_agent(preset, cx),
+                Some(None) => self.open_agent_form(window, cx),
+                None => {}
+            }
+            return;
+        }
         let Some(family) = self.font_choices().0.get(at).cloned() else {
             return;
         };
@@ -3192,14 +3247,14 @@ impl Workspace {
     }
 
     // Enter while the list is open, and whether it was.
-    fn popup_enter(&mut self, cx: &mut Context<Workspace>) -> bool {
+    fn popup_enter(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> bool {
         let lit = match &self.overlay {
             Some(Overlay::Settings(page)) => page.popup,
             _ => None,
         };
         match lit {
             Some(at) => {
-                self.popup_pick(at, cx);
+                self.popup_pick(at, window, cx);
                 true
             }
             None => false,
@@ -3423,12 +3478,8 @@ impl Workspace {
 
     // Your agents, each with a remove button, then the presets not added
     // yet and a way to add your own. Changes save to agents.json at once.
-    fn agent_rows(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
+    fn agent_rows(&mut self, t: &Tokens, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
         let agents = &self.kennel.agents;
-        let file = tilde(
-            &self.kennel.state_dir().join("agents.json"),
-            &self.kennel.home,
-        );
         let mut rows: Vec<AnyElement> = agents
             .iter()
             .enumerate()
@@ -3463,68 +3514,108 @@ impl Workspace {
                     .into_any_element()
             })
             .collect();
-        let presets: Vec<Stateful<Div>> = agents::presets()
-            .into_iter()
-            .filter(|p| self.kennel.agent(&p.name).is_none())
-            .enumerate()
-            .map(|(i, preset)| {
-                let mark = marks::program(
-                    &Program::Agent(preset.name.clone()),
-                    std::slice::from_ref(&preset),
-                    t.text_secondary,
-                    t,
-                );
-                chip(("preset", i), preset.name.clone(), Some(mark), t)
-                    .on_click(cx.listener(move |this, _, _, cx| this.add_agent(preset.clone(), cx)))
-            })
-            .collect();
-        let own = chip(
-            "agent-own",
-            "Your own…".into(),
-            Some(div().child(icon(IconName::Plus.path(), ICON_SM, t.text_secondary))),
-            t,
-        )
-        .on_click(cx.listener(|this, _, window, cx| this.open_agent_form(window, cx)));
+        // One button adds the rest: the presets not added yet and your own
+        // command, in a list like the font's, so the card is your agents
+        // and no wall of choices.
         let none = agents.is_empty();
-        // Read like a setting's row, its choices under its words.
         let label = if none { "Add an agent" } else { "Add another" };
+        let choices = self.agent_choices();
+        let add = self.agent_add_control(&choices, t, cx);
         rows.push(
-            div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .gap(px(S10))
-                .py(px(S10))
-                .when(!none, |el| el.border_t_1().border_color(t.divider))
+            item_row("agent-add-row", label, none, t)
+                .child(mark_tile(icon("icons/plus.svg", ICON, t.text_secondary), t))
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(S12))
-                        .child(mark_tile(icon("icons/plus.svg", ICON, t.text_secondary), t))
-                        .child(setting_words(
-                            label,
-                            format!(
-                                "Any coding CLI runs in a tab: a preset, or your own command. \
-                                 Saved in {file}, where edits show up here"
-                            )
+                    setting_words(
+                        label,
+                        "A preset, or any CLI as your own command. Saved in agents.json, \
+                         beside your settings"
                             .into(),
-                            t,
-                        )),
+                        t,
+                    )
+                    .flex_1()
+                    .pr(px(S12)),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(S8))
-                        .pl(px(UNDER_LABEL))
-                        .children(presets)
-                        .child(own),
-                )
+                .child(add)
                 .into_any_element(),
         );
         rows
+    }
+
+    // What the add button's list offers: each preset not added yet, then
+    // your own command (None).
+    pub(super) fn agent_choices(&self) -> Vec<Option<Agent>> {
+        agents::presets()
+            .into_iter()
+            .filter(|p| self.kennel.agent(&p.name).is_none())
+            .map(Some)
+            .chain(std::iter::once(None))
+            .collect()
+    }
+
+    // "Add…" and, while it is open, its list under it.
+    fn agent_add_control(
+        &mut self,
+        choices: &[Option<Agent>],
+        t: &Tokens,
+        cx: &mut Context<Workspace>,
+    ) -> AnyElement {
+        let Some(Overlay::Settings(page)) = &mut self.overlay else {
+            return div().into_any_element();
+        };
+        let mine = page.popup_list == PopupList::Agents;
+        let lit = page.popup.filter(|_| mine);
+        page.popup_drawn |= mine;
+        let scroll = page.popup_scroll.clone();
+        let button = button_sized("agent-add", "Add agent…", Kind::Secondary, Size::Md, t)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.press_list(PopupList::Agents, 0, window, cx)
+                }),
+            )
+            .on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
+                if e.is_keyboard() && !this.popup_enter(window, cx) {
+                    this.open_list(PopupList::Agents, 0, cx);
+                }
+            }));
+        let list = lit.map(|lit| {
+            let lines = choices.iter().enumerate().map(|(i, choice)| {
+                let name = match choice {
+                    Some(preset) => preset.name.clone(),
+                    None => "Your own command…".to_string(),
+                };
+                popup_line(("agent-add-line", i), name, false, i == lit, t)
+                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                        if let Some(Overlay::Settings(page)) = &mut this.overlay
+                            && page.popup.is_some_and(|at| at != i)
+                        {
+                            page.popup = Some(i);
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.popup_pick(i, window, cx)),
+                    )
+            });
+            div().absolute().top(px(H_CTRL_MD + S4)).right_0().child(
+                deferred(
+                    anchored()
+                        .anchor(Anchor::TopRight)
+                        .snap_to_window_with_margin(px(S8))
+                        .child(
+                            popup_list("agent-add-list", "Agents", W_POPUP, &scroll, t)
+                                .children(lines),
+                        ),
+                )
+                .with_priority(1),
+            )
+        });
+        div()
+            .relative()
+            .flex_none()
+            .child(button)
+            .children(list)
+            .into_any_element()
     }
 
     // Picks up hand edits to agents.json wherever agents are picked from.

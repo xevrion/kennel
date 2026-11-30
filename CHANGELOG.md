@@ -126,6 +126,8 @@ Every change you can see or feel in kennel, newest first. The format follows
 - Settings regroup their rows: Terminal holds what the terminal does with keys, links,
   files and copies (option as meta, plain clicks, the editor, programs' copies), and
   Background is now two sections, Notifications and Usage, the brakes under Usage.
+- Settings › Agents lists your agents and one "Add agent…" button, whose list holds the
+  presets you haven't added and your own command, in place of a wall of 30 preset chips.
 
 ### Fixed
 

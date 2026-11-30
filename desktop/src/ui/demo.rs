@@ -1322,6 +1322,8 @@ impl Workspace {
                     self.key_list_key(key, cx);
                 }
             },
+            // agent-list opens the list under Agents' add button.
+            "agent-list" => self.open_agent_list(cx),
             // font-list opens the terminal font's list in settings, on the
             // font in use, as a press on its button does; font-list=down,
             // up, enter or esc are those keys on it.

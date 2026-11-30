@@ -277,12 +277,23 @@ fn a_held_question_moves_nothing_and_enter_after_tab_says_no() {
     assert!(!is_open(&mut h));
 }
 
+// From "Add agent…", enter opens its list and the last line, your own
+// command, opens the form.
+fn own_agent(h: &mut Headless) {
+    h.press("enter");
+    let lines = h.read(|this, _, _| this.agent_choices().len());
+    for _ in 1..lines {
+        h.press("down");
+    }
+    h.press("enter");
+}
+
 #[test]
 fn the_agent_form_gives_the_keys_back_to_the_button_that_opened_it() {
     let mut h = Headless::new();
     h.steps("settings");
-    h.tab_to("control:Your own…");
-    h.press("enter");
+    h.tab_to("control:Add agent…");
+    own_agent(&mut h);
     let form = h.read(|this, _, _| matches!(this.overlay, Some(Overlay::Agent(_))));
     assert!(form);
     h.press("escape");
@@ -290,29 +301,44 @@ fn the_agent_form_gives_the_keys_back_to_the_button_that_opened_it() {
     assert!(settings);
     // Once drawn, the keys go on to the control (return_to_opener).
     h.window.draw();
-    assert_eq!(h.focused(), "control:Your own…");
+    assert_eq!(h.focused(), "control:Add agent…");
     // Esc again closes settings, and the keys go back where they were.
     h.press("escape");
     assert!(!is_open(&mut h));
+}
+
+// A preset picked from the list is added at once, and leaves the list.
+#[test]
+fn a_preset_picked_from_add_agent_is_added() {
+    let mut h = Headless::new();
+    h.steps("settings");
+    h.tab_to("control:Add agent…");
+    let first = h.read(|this, _, _| this.agent_choices()[0].clone().expect("a preset"));
+    h.press("enter");
+    h.press("enter");
+    assert!(h.read(|this, _, _| this.kennel.agent(&first.name).is_some()));
+    let left = h.read(|this, _, _| this.agent_choices());
+    assert!(!left.iter().flatten().any(|a| a.name == first.name));
+    assert_eq!(left.last(), Some(&None));
 }
 
 #[test]
 fn saving_the_agent_form_gives_the_keys_back_to_the_button_that_opened_it() {
     let mut h = Headless::new();
     h.steps("settings");
-    h.tab_to("control:Your own…");
+    h.tab_to("control:Add agent…");
     let before = h.read(|this, _, _| this.kennel.agents.len());
-    h.press("enter");
+    own_agent(&mut h);
     h.steps("agent-field=0:bot,agent-field=1:bot_--fast");
     h.press("enter");
     let settings = h.read(|this, _, _| matches!(this.overlay, Some(Overlay::Settings(_))));
     assert!(settings);
-    // The new agent's row brings a remove button ahead of the presets, so
-    // counting stops from the filter would land one short, on a preset.
+    // The new agent's row brings a remove button ahead of the button, so
+    // counting stops from the filter would land one short.
     h.window.draw();
-    assert_eq!(h.focused(), "control:Your own…");
-    // And enter there opens the form again, adding nothing.
-    h.press("enter");
+    assert_eq!(h.focused(), "control:Add agent…");
+    // And it opens the form again, adding nothing.
+    own_agent(&mut h);
     let form = h.read(|this, _, _| matches!(this.overlay, Some(Overlay::Agent(_))));
     assert!(form);
     assert_eq!(h.read(|this, _, _| this.kennel.agents.len()), before + 1);
