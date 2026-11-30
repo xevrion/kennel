@@ -1,14 +1,14 @@
 // The last screen of a sleeping tab. When a tab goes to sleep (alt+z, the
 // idle timer, alt+shift+z, quitting), what its terminal showed is written to
-// the state folder's screens/ (kennel::still), and its card shows it dimmed
-// behind it, so you see where it stopped. Waking it deletes the file: from
+// the state folder's screens/ (kennel::still), and its pane shows it dimmed
+// behind the state bar, so you see where it stopped. Waking it deletes the file: from
 // then on the live terminal is the truth, and a crash leaves no stale one.
 // Closing the tab deletes it too, and files no tab names go at start. The
 // settings page turns it off, which deletes them all.
 //
 // Waking keeps the screen in memory a little longer: it stands in for the
-// live terminal, a little dimmed and with a "Starting" badge, until the
-// terminal says the program has drawn about as much (TerminalEvent::
+// live terminal, dimmed as it was and with "Starting" in its state bar,
+// until the terminal says the program has drawn about as much (TerminalEvent::
 // HoldEnded, see hold_left in terminal/mod.rs), or 2.5 s at most; then the
 // live one fades in over it. Each waking tab has its own hold and fade.
 
@@ -21,11 +21,10 @@ use gpui_kit::*;
 use kennel::still;
 use kennel::term::Screen;
 
-use super::controls::popover_surface;
+use super::cards::starting_bar;
 use super::fx::Presence;
-use super::marks;
+use super::style::R_PANE;
 use super::style::px;
-use super::style::{H_BUTTON_MD, R_PANE, S6, S10, S12, S20, Type, TypeExt};
 use super::theme::Tokens;
 use super::workspace::Workspace;
 use crate::app::{Status, Tab};
@@ -33,11 +32,11 @@ use crate::terminal;
 
 // Screens kept in memory, read back or captured; the rest stay on disk.
 const CACHED: usize = 8;
-// How much of the screen shows through behind a sleeping tab's card.
-const DIM: f32 = 0.38;
-// A waking tab's last screen is dimmed a little, enough to tell it from the
-// live one at a glance.
-const HELD_DIM: f32 = 0.7;
+// How much of a sleeping tab's screen shows through: behind the state bar
+// it stays readable, and waking keeps it as it is, enough to tell it from
+// the live one at a glance; behind a whole card it steps back further.
+const DIM: f32 = 0.55;
+const CARD_DIM: f32 = 0.38;
 // How long quitting waits for screens still being written. Each is a few
 // hundred KB at most, so this is only for a disk that hangs.
 const QUIT_WAIT: Duration = Duration::from_secs(2);
@@ -273,16 +272,22 @@ impl Workspace {
         .detach();
     }
 
-    // The active tab's last screen, dimmed, filling the pane behind its card
-    // where its terminal would be. Read from disk the first time it shows.
-    pub(super) fn render_still(&mut self, cx: &mut Context<Workspace>) -> Option<AnyElement> {
-        self.render_still_of(self.kennel.active_here()?, cx)
+    // The active tab's last screen, dimmed, filling the pane behind its state
+    // bar (`bar`) or its card where its terminal would be. Read from disk
+    // the first time it shows.
+    pub(super) fn render_still(
+        &mut self,
+        bar: bool,
+        cx: &mut Context<Workspace>,
+    ) -> Option<AnyElement> {
+        self.render_still_of(self.kennel.active_here()?, bar, cx)
     }
 
     // The same for the tab at `index`, in whichever pane shows it.
     pub(super) fn render_still_of(
         &mut self,
         index: usize,
+        bar: bool,
         cx: &mut Context<Workspace>,
     ) -> Option<AnyElement> {
         let screen = self.sleeping_screen(index, cx)?;
@@ -290,7 +295,7 @@ impl Workspace {
             div()
                 .absolute()
                 .inset_0()
-                .opacity(DIM)
+                .opacity(if bar { DIM } else { CARD_DIM })
                 .child(terminal::still(screen, self.term_look()))
                 .into_any_element(),
         )
@@ -410,8 +415,9 @@ impl Workspace {
     }
 
     // The tab in view's last screen over its terminal while it wakes: on
-    // the pane's own background so nothing shows through, a little dimmed
-    // and with a "Starting" badge so it does not pass for live, and fading
+    // the pane's own background so nothing shows through, dimmed as it was
+    // asleep and with "Starting" in its state bar so it does not pass for
+    // live, and fading
     // out as the live one comes in. It takes the pointer, so a drag can't
     // select text you can't see; a click lets the live screen in. A screen
     // kept at another size sits at the top left as it was, cut off at the
@@ -464,20 +470,6 @@ impl Workspace {
     }
 
     fn held_look(&self, screen: Rc<Screen>, tab: &Tab, t: &Tokens) -> Div {
-        let badge = popover_surface(t)
-            .absolute()
-            .top(px(S12))
-            .right(px(S20))
-            .flex_row()
-            .items_center()
-            .gap(px(S6))
-            .h(px(H_BUTTON_MD))
-            .px(px(S10))
-            .py_0()
-            .typ(Type::Small)
-            .text_color(t.text_secondary)
-            .child(marks::spinner(t.text_secondary))
-            .child(format!("Starting {}", tab.spec.label()));
         div()
             .absolute()
             .inset_0()
@@ -487,10 +479,10 @@ impl Workspace {
             .child(
                 div()
                     .size_full()
-                    .opacity(HELD_DIM)
+                    .opacity(DIM)
                     .child(terminal::still(screen, self.term_look())),
             )
-            .child(badge)
+            .child(starting_bar(tab, t))
     }
 
     fn read_screen(&mut self, name: String, cx: &mut Context<Workspace>) {

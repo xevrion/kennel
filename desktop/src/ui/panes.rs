@@ -676,7 +676,7 @@ impl Workspace {
         t: &Tokens,
         cx: &mut Context<Workspace>,
     ) -> AnyElement {
-        let still = self.render_still_of(index, cx);
+        let still = self.render_still_of(index, true, cx);
         let tab = &self.kennel.tabs[index];
         let id = tab.id;
         // Waiting for undo's copy of its folder before it starts: nothing
@@ -831,7 +831,12 @@ impl Workspace {
     // Everything show does, but the keys move once the press is over: the
     // terminal pressed takes them itself, so a plain click on a link in a
     // pane you were not in only gives it the keys.
-    fn focus_pane_by_press(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
+    pub(super) fn focus_pane_by_press(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         let Some(index) = self.kennel.index_of(id) else {
             return;
         };

@@ -101,6 +101,10 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The usage popover's foot is one line, Refresh and Last 7 days: kennel's memory left it
   (Settings › About shows it, with each tab's), and so did Sleep idle, which keeps its key and
   its menu entry.
+- A sleeping tab shows its last screen dimmed but readable, with one bar at the foot of the
+  pane that says "Asleep", or why kennel put it to sleep, and holds Wake and Close tab, in
+  place of a card that repeated the header. Waking it says "Starting claude" in the same
+  bar, and a tab that exited with nothing to show gets the bar too.
 
 ### Fixed
 

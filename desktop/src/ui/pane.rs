@@ -7,7 +7,9 @@ use gpui_kit::*;
 use kennel::paths::tilde;
 use kennel::text::fit;
 
-use super::cards::{CARD as CARD_W, WELCOME_HEIGHT, card_height, missing_program};
+use super::cards::{
+    CARD as CARD_W, Shows, WELCOME_HEIGHT, card_height, missing_program, starting_bar,
+};
 use super::chrome::{across, moves_window};
 use super::controls::{
     Kind, TOOLTIP_DELAY_STATUS, Tone, action_tooltip, badge, caption_button, icon, icon_button_bar,
@@ -113,6 +115,22 @@ impl Workspace {
                 self.render_terminal(self.kennel.active, view, held, &t)
             }
             None if self.kennel.tab().is_some_and(Tab::holding) => self.render_holding(&t, cx),
+            // Asleep, or exited with nothing to show: the last screen with
+            // the state bar at its foot.
+            None if (self.kennel.tab()).is_some_and(|tab| self.shows(tab, cx) == Shows::Bar) => {
+                let still = self.render_still(true, cx);
+                let bar = self.render_state_bar(self.kennel.active, true, None, &t, cx);
+                div()
+                    .id("card")
+                    .key_context(CARD)
+                    .track_focus(&self.card_focus)
+                    .relative()
+                    .size_full()
+                    .map(|el| self.card_keys(el, cx))
+                    .children(still)
+                    .child(bar)
+                    .into_any_element()
+            }
             None => {
                 let height = frame.h - px(HEADER);
                 let (content, share, tall) = match self.kennel.tab().map(card_height) {
@@ -128,7 +146,7 @@ impl Workspace {
                 let top = (height * share).min(((height - px(tall)) / 2.).max(px(S24)));
                 let empty = self.kennel.tab().is_none();
                 // A sleeping tab's last screen, dimmed behind its card.
-                let still = self.render_still(cx);
+                let still = self.render_still(false, cx);
                 div()
                     .id("card")
                     .key_context(CARD)
@@ -679,12 +697,7 @@ impl Workspace {
         let long = offers_start_now(&tab.status, Instant::now());
         let screen = (!long).then(|| self.render_waiting_screen(t)).flatten();
         let folder = tilde(&tab.spec.cwd, &self.kennel.home);
-        let starting = div()
-            .flex()
-            .items_center()
-            .gap(px(S8))
-            .child(marks::spinner(t.text_muted))
-            .child(format!("Starting {program}"));
+        let starting = starting_bar(tab, t);
         div()
             .id("card")
             .key_context(CARD)
@@ -745,7 +758,7 @@ impl Workspace {
 
     // The terminal draws its own scrollback marker and scrollbar. Over it,
     // while the tab wakes, its last screen (`held`, see ui/screens.rs), or
-    // without one, "Starting" until the program prints.
+    // without one, the starting bar on a blank pane until the program prints.
     pub(super) fn render_terminal(
         &self,
         index: usize,
@@ -755,7 +768,6 @@ impl Workspace {
     ) -> AnyElement {
         let tab = self.kennel.tabs.get(index);
         let starting = tab.and_then(Tab::run).is_some_and(Run::starting);
-        let provider = tab.map(|tab| tab.spec.label());
         // Cached, so frames drawn for the sidebar (a spinner, a hover) reuse
         // the terminal's last paint instead of laying out its grid again. The
         // terminal pads itself.
@@ -764,21 +776,14 @@ impl Workspace {
             .relative()
             .size_full()
             .child(terminal)
-            .when(starting, |el| {
+            .when_some(tab.filter(|_| starting), |el, tab| {
                 el.child(
                     div()
                         .absolute()
                         .inset_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(S8))
                         .rounded(px(R_PANE))
                         .bg(t.bg_pane)
-                        .typ(Type::Small)
-                        .text_color(t.text_muted)
-                        .child(marks::spinner(t.text_muted))
-                        .child(format!("Starting {}", provider.unwrap_or_default())),
+                        .child(starting_bar(tab, t)),
                 )
             })
             .children(held)
