@@ -1218,7 +1218,7 @@ fn swipe_watch(cx: &mut Context<Workspace>) -> AnyElement {
 const TEXT_INDENT: f32 = ICON + S8;
 
 // A toast's insides. The first line holds the mark, the lead and the
-// action, which ends at the padding; what follows runs under it, from the
+// action, which hangs into the padding (action_hang); what follows runs under it, from the
 // lead's edge to the toast's, so a toast with an action wraps its words as
 // widely as one without (beside the button, a cut-off turn's toast was a
 // column of a word or two a line). The close button is no part of it: it
@@ -1310,6 +1310,23 @@ fn close_badge(
     })
 }
 
+// How far a toast's button hangs past its first line, above, below and
+// to the right: it is centered on the line, so it doesn't make the toast
+// taller, and reaches into the right padding as far, so its fill under the
+// pointer is as far from the toast's top as from its side.
+fn action_hang() -> f32 {
+    (Size::Sm.ladder().height - LEAD.metrics().1) / 2.
+}
+
+// The action is a quiet button, as a native notification's is, with a
+// fill under the pointer instead of an underline.
+fn action_button(label: &'static str, t: &Tokens) -> Stateful<Div> {
+    let hang = px(-action_hang());
+    button_sized("toast-act", label, Kind::Ghost, Size::Sm, t)
+        .my(hang)
+        .mr(hang)
+}
+
 // `width` is the stack's, how far a swipe has to go to have it gone.
 // `pointed`: KENNEL_DEMO holds the pointer on it, so its close badge shows.
 fn render_toast(
@@ -1342,19 +1359,10 @@ fn render_toast(
         || toast.text.split(' ').any(|word| {
             (word.starts_with("~/") || word.starts_with('/')) && word.chars().count() > PATH_CHARS
         });
-    // The action is a quiet button, as a native notification's is, with a
-    // fill under the pointer instead of an underline. It is centered on the
-    // first line and hangs over the padding, so it doesn't make the toast
-    // taller, and into the right padding as far, so its fill under the
-    // pointer is as far from the toast's top as from its side.
     let line = LEAD.metrics().1;
     let step = Size::Sm.ladder();
-    let hang = px(-(step.height - line) / 2.);
-    let action_look = |label: &'static str| {
-        button_sized("toast-act", label, Kind::Ghost, Size::Sm, t)
-            .my(hang)
-            .mr(hang)
-    };
+    let hang = px(-action_hang());
+    let action_look = |label: &'static str| action_button(label, t);
     let action = if let Some(act) = &toast.act {
         Some(action_look(act.label()).when(!toast.leaving, |el| {
             el.on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
@@ -1562,10 +1570,11 @@ mod tests {
                 .h(px(10.))
                 .child(noting(self.under.clone(), false))
                 .into_any_element();
-            let action = div()
-                .w(px(100.))
-                .h(px(20.))
-                .child(noting(self.action_ends.clone(), true))
+            // The button a toast has, with something inside it that notes
+            // where it ends.
+            let t = crate::ui::theme::derive(&crate::ui::palettes::PALETTES[0], None);
+            let action = super::action_button("Continue it", &t)
+                .child(noting(self.action_ends.clone(), true).absolute())
                 .into_any_element();
             let face = super::toast_face(
                 block(16.),
@@ -1579,10 +1588,10 @@ mod tests {
 
     // What a toast says past its first sentence runs under the action, as
     // wide as on a toast without one, instead of a narrow column beside
-    // it, and the action ends at the padding: the close button takes no
-    // room on the line.
+    // it, and the close button takes no room on the line: the action
+    // reaches into the right padding as far as it hangs above the line.
     #[test]
-    fn the_words_under_the_lead_take_the_toasts_width_and_the_action_ends_at_the_padding() {
+    fn the_words_under_the_lead_take_the_toasts_width_and_the_action_hangs_into_the_padding() {
         let under = std::rc::Rc::new(std::cell::Cell::new(0.));
         let action_ends = std::rc::Rc::new(std::cell::Cell::new(0.));
         let mut app = gpui_kit::TestApp::new();
@@ -1592,7 +1601,9 @@ mod tests {
         });
         window.draw();
         assert_eq!(under.get(), 320. - 2. * S12 - super::TEXT_INDENT);
-        assert_eq!(action_ends.get(), 320. - S12);
+        let hang = super::action_hang();
+        assert!(hang > 0. && hang < S12, "{hang}");
+        assert_eq!(action_ends.get(), 320. - S12 + hang);
     }
 
     // The close badge sits on the toast's rounded corner, mostly inside
@@ -1601,10 +1612,11 @@ mod tests {
     #[test]
     fn the_close_badge_sits_on_the_corner_inside_the_window() {
         use crate::ui::style::{H_BADGE, R_LG};
+        use crate::ui::workspace::TOASTS_INSET;
         let out = super::badge_overhang();
         assert!(out > 0. && out < H_BADGE / 2., "{out}");
         assert!(out + R_LG > H_BADGE / 2.);
-        assert!(out < S8, "{out} reaches past the stack's inset");
+        assert!(out < TOASTS_INSET, "{out} reaches past the stack's inset");
     }
 
     // A toast on its own, drawn without motion, and where it is.
@@ -1677,6 +1689,29 @@ mod tests {
         h.wait(Duration::from_secs(1));
         assert!(h.read(|this, _, _| this.toasts.list.is_empty()));
         assert!(!h.read(|this, _, _| this.toasts.hovered));
+    }
+
+    // The toast kennel shows for a turn cut off when it stopped is a
+    // CutOff, which stays as long as an error, and names the one tab.
+    #[test]
+    fn a_cut_off_turns_toast_is_a_cut_off() {
+        let mut h = Headless::new();
+        let spec: kennel::state::TabSpec =
+            serde_json::from_str(r#"{"cwd":"/","provider":"shell","session":null}"#).unwrap();
+        let name = h.window.update(|this, _, _| {
+            let at = this.kennel.insert(spec, None);
+            this.kennel.tabs[at].name()
+        });
+        h.steps("cut-off=0:running_cargo_test");
+        let (note, text) = h.read(|this, _, _| {
+            let toast = this.toasts.list.last().expect("a toast");
+            (toast.note, toast.text.clone())
+        });
+        assert_eq!(note, Note::CutOff);
+        assert_eq!(
+            text,
+            format!("{name}\nCut off while running cargo test when kennel stopped")
+        );
     }
 
     use super::{
