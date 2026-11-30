@@ -3609,8 +3609,6 @@ fn name_index(name: &str) -> usize {
         .unwrap_or(usize::MAX)
 }
 
-// A tab row in small, as the sidebar draws it with the switch as it is:
-// its status dot and name, and the quieter second line under them when on.
 // Lets you hear the two sounds, even with the switch off, so you know them
 // before turning them on. They play whatever the system says about
 // disturbing, as you asked for them.
@@ -3651,6 +3649,8 @@ fn sound_buttons(t: &Tokens) -> Div {
         ))
 }
 
+// A tab row in small, as the sidebar draws it with the switch as it is:
+// its status dot and name, and the quieter second line under them when on.
 fn row_preview(two: bool, t: &Tokens) -> AnyElement {
     let bar = |w: f32, color: Hsla| div().w(px(w)).h(px(S4)).rounded(px(R_BAR)).bg(color);
     div()

@@ -51,8 +51,10 @@ pub fn play(chime: Chime) {
 }
 
 // `[[NSSound alloc] initWithData:]` over the sound's WAV. alloc and init
-// hand over one reference, which SOUNDS keeps and never releases; the data
-// is autoreleased, and the sound holds on to it.
+// hand over one reference, which SOUNDS keeps and never releases. The data
+// is autoreleased and NSSound doesn't retain it, which is safe: NSSound
+// reads it only in init, and it wraps the 'static bytes without freeing
+// them (freeWhenDone:NO).
 fn own(chime: Chime) -> objc::Id {
     let (class, data) = (objc::class(c"NSSound"), objc::data(chime.wav()));
     if class.is_null() || data.is_null() {
