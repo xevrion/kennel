@@ -35,7 +35,7 @@ const THEMES = [
   { dark: true, bg: "#242835", side: "#353944", fg: "#cccac2", accent: "#72cffe" }, // ayu-mirage
   { dark: true, bg: "#002b36", side: "#073642", fg: "#93a1a1", accent: "#268bd2" }, // solarized-dark
   { dark: true, bg: "#011627", side: "#01111d", fg: "#d6deeb", accent: "#7e57c2" }, // night-owl
-  { dark: false, bg: "#eff1f5", side: "#e6e9ef", fg: "#2b2d42", accent: "#7c2fd6" }, // kennel-light
+  { dark: false, bg: "#eff1f5", side: "#e6e9ef", fg: "#2b2d42", accent: "#a85400" }, // kennel-light
   { dark: false, bg: "#eff1f5", side: "#e6e9ef", fg: "#4c4f69", accent: "#8839ef" }, // catppuccin-latte
   { dark: false, bg: "#e1e2e7", side: "#d0d5e3", fg: "#3760bf", accent: "#2e7de9" }, // tokyo-night-day
   { dark: false, bg: "#faf4ed", side: "#f2e9e1", fg: "#464261", accent: "#907aa9" }, // rose-pine-dawn

@@ -2190,6 +2190,18 @@ commit once it lands and is tried on a real screen.
       on Rust 1.95. Try on the real screen: Quick Look's list of a tab's
       images, now asked of the disk off the UI thread (the clicked image
       shows first, the others join it; alt+shift+i opens once the disk answers).
+- [ ] Left open by kennel light's orange (`polish-orange-tokens`):
+      - Ask the owner: a violet accent choice (#7c2fd6 on light) for anyone
+        who liked kennel light's old violet. Magenta there is ANSI pink, and
+        Catppuccin Latte's violet sits on other planes. It would be a new
+        optional accent value, so older desktop.json files still load.
+      - A token for a disabled switch's track: disabled switches (the new tab
+        dialog's "Race the task", "In a new worktree") are still faint in
+        light themes. The switch batch needs it.
+      - Settings › Appearance › Accent on kennel light: the theme's own
+        swatch (#a85400) and Yellow look nearly the same, and yellow is the
+        waiting hue there. Tag the theme's swatch, or shift or drop Yellow
+        when the theme's accent is already the waiting colour.
 
 ## Roadmap
 

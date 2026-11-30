@@ -1723,10 +1723,15 @@ fn slid_in(
 }
 
 // The chosen segment's knob, lifted out of the track: the knob plane with
-// its edge and the shade along its foot. A pill in a pill well, a segment's
-// corners in a grid.
+// its rim (knob_edge, which shows on the groove in every theme) and the
+// shade along its foot. A pill in a pill well, a segment's corners in a
+// grid.
 fn knob<E: Styled>(_pill: bool, t: &Tokens) -> impl Fn(E) -> E {
-    let (fill, shadow) = (t.knob, t.shadow(Elevation::Inset));
+    let mut shadow = t.shadow(Elevation::Inset);
+    if let Some(rim) = shadow.first_mut() {
+        rim.color = t.knob_edge;
+    }
+    let fill = t.knob;
     move |el| {
         // Inside a well with S2 of padding, so its corner is the well's
         // R_SEGMENT less that, the same R_SM a grid's cell has.

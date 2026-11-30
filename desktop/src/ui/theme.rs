@@ -44,6 +44,11 @@ pub struct Tokens {
     // The recessed groove a knob sits in: a segmented control, a ghost
     // button's hover.
     pub track: Hsla,
+    // The one-pixel rim of a chosen segment's knob. In the light a knob is
+    // the pane's own white on a groove barely darker, so the rim is at
+    // least the strong border; in the dark the edge. Either takes more of
+    // the text color where it would melt into the groove (nord).
+    pub knob_edge: Hsla,
     // The one-pixel ring of light round anything raised or floating, drawn
     // as a shadow (see shadow), so floating surfaces need no CSS border.
     pub edge: Hsla,
@@ -122,11 +127,14 @@ pub struct Tokens {
     // selected with a little of the accent laid over it.
     pub selected_focused: Hsla,
     pub selected_hover: Hsla,
-    // Sidebar rows picked to act on together: a tint of the accent with an
-    // edge of it, so they never read as the open tab's neutral fill.
+    // Sidebar rows picked to act on together: a faint tint with an edge,
+    // so they never read as the open tab's fill. Both are the marker's, so
+    // where the accent is the waiting color (kennel's porchlight) a pick is
+    // neutral: orange is for the tab waiting on you.
     pub picked: Hsla,
-    pub picked_hover: Hsla,
     pub picked_edge: Hsla,
+    // The accent's soft fill under the pointer: a lit chip or toggle.
+    pub picked_hover: Hsla,
     pub selection_ui: Hsla,
     pub scrollbar_thumb: Hsla,
     pub scrollbar_thumb_hover: Hsla,
@@ -276,11 +284,13 @@ impl Tokens {
                     ink(8., 20., -4., 0.12),
                     ink(18., 40., -8., 0.10),
                 ],
+                // The light scrim is faint, so a dialog's own drops say it
+                // floats: deeper than a popover's.
                 Elevation::Modal => vec![
                     edge,
-                    ink(2., 6., 0., 0.04),
-                    ink(12., 24., -6., 0.08),
-                    ink(32., 64., -12., 0.12),
+                    ink(2., 6., 0., 0.06),
+                    ink(12., 24., -6., 0.12),
+                    ink(32., 64., -12., 0.20),
                 ],
             }
         }
@@ -578,6 +588,9 @@ pub const SELECTED: (f32, f32) = (1.25, 1.25);
 pub const TRACK: (f32, f32) = (1.12, 1.09);
 pub const EDGE: (f32, f32) = (1.15, 1.14);
 pub const FLOAT_EDGE: (f32, f32) = (1.30, 1.22);
+// How far a chosen segment's rim stands off the groove round it, dark then
+// light, so which one is chosen shows at a glance.
+pub const KNOB_EDGE: (f32, f32) = (1.40, 1.30);
 // A light theme whose cards stand less than this off its pane is pale: its
 // edge is held to PALE_EDGE and its drops are PALE_SHADOW times as dark.
 pub const PALE_FILL: f32 = 1.04;
@@ -781,13 +794,31 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     let warn_wash = warn.opacity(pick(0.04, 0.06));
     let hover = share_over(fg, pick(0.06, 0.05), &rows, pick(HOVER.0, HOVER.1));
     let selected_hover = fg.opacity(selected.a + 0.04);
+    // Amber means waiting on you and nothing else, so where the accent is
+    // the waiting color, "you are here" is the text color, and so is a
+    // pick: a faint fill and an edge, a step quieter than the accent's.
+    let accent_is_waiting = hue_dist(accent, warn) < 30.;
+    let marker = if accent_is_waiting {
+        text_primary
+    } else {
+        accent
+    };
+    let (picked, picked_edge) = if accent_is_waiting {
+        (marker.opacity(0.05), marker.opacity(pick(0.30, 0.36)))
+    } else {
+        (
+            accent.opacity(pick(0.10, 0.08)),
+            accent.opacity(pick(0.45, 0.50)),
+        )
+    };
     let picked_hover = accent.opacity(pick(0.15, 0.12));
     // Every fill a waiting row can have under the pill: plain, washed and
-    // hovered, open and hovered, picked and hovered.
+    // hovered, open and hovered, picked, and a lit chip's hover.
     let pill_on = [
         chrome,
         over(hover, over(warn_wash, chrome)),
         over(selected_hover, chrome),
+        over(picked, chrome),
         over(picked_hover, chrome),
     ]
     .map(|row| over(warn_soft, row));
@@ -802,18 +833,8 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     // is too close to waiting or to an error.
     let working = if let Some(own) = p.working {
         ensure(hex(own), &surfaces, 3., dark)
-    } else if hue_dist(accent, warn) < 30.
-        || hue_dist(accent, danger) < 20.
-        || chroma(accent) < 0.04
-    {
+    } else if accent_is_waiting || hue_dist(accent, danger) < 20. || chroma(accent) < 0.04 {
         ensure(hex(p.term.ansi[4]), &surfaces, 3., dark)
-    } else {
-        accent
-    };
-    // Amber means waiting on you and nothing else, so where the accent is
-    // the waiting color, "you are here" is the text color.
-    let marker = if hue_dist(accent, warn) < 30. {
-        text_primary
     } else {
         accent
     };
@@ -879,6 +900,27 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         pick(FLOAT_EDGE.0, FLOAT_EDGE.1),
     );
 
+    let track = share_over(
+        text_primary,
+        pick(0.06, 0.07),
+        &[pane, raised],
+        pick(TRACK.0, TRACK.1),
+    );
+    let border_strong = a(0.20, 0.25);
+    // In the light the knob starts from the strong border, in the dark
+    // from the edge, and takes more of the ink until it stands off the
+    // groove on a card and on the pane.
+    let wells = [raised, pane].map(|plane| over(track, plane));
+    let mut share = if dark { edge.a } else { border_strong.a };
+    while wells.iter().any(|&well| {
+        contrast(over(text_primary.opacity(share), knob), well)
+            < pick(KNOB_EDGE.0, KNOB_EDGE.1) - 1e-3
+    }) && share < 0.6
+    {
+        share += 0.005;
+    }
+    let knob_edge = text_primary.opacity(share);
+
     Tokens {
         id: p.id,
         dark,
@@ -890,12 +932,8 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         field,
         overlay,
         knob,
-        track: share_over(
-            text_primary,
-            pick(0.06, 0.07),
-            &[pane, raised],
-            pick(TRACK.0, TRACK.1),
-        ),
+        track,
+        knob_edge,
         edge,
         border_float,
         outside_rim,
@@ -903,16 +941,18 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         // One dim under everything modal that floats over the window,
         // deep enough that the terminal's text behind a dialog or a palette
         // reads as set back, even on a black theme where the dim can't
-        // darken the background itself, only what is drawn on it.
+        // darken the background itself, only what is drawn on it. In the
+        // light a deep dim turns the window to a muddy grey, so it only
+        // sets the window back a step and the dialog's shadow does the rest.
         bg_scrim: if dark {
             black().opacity(0.56)
         } else {
-            mix(fg, black(), 0.5).opacity(0.26)
+            mix(fg, black(), 0.5).opacity(0.12)
         },
         divider: a(0.08, 0.10),
         border_subtle: a(0.08, 0.10),
         border: a(0.12, 0.15),
-        border_strong: a(0.20, 0.25),
+        border_strong,
         text_primary,
         text_secondary,
         text_muted,
@@ -966,9 +1006,9 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
         selected,
         selected_focused: laid_over(accent.opacity(0.18), selected),
         selected_hover,
-        picked: accent.opacity(pick(0.10, 0.08)),
+        picked,
+        picked_edge,
         picked_hover,
-        picked_edge: accent.opacity(pick(0.45, 0.50)),
         selection_ui: accent.opacity(pick(0.30, 0.22)),
         scrollbar_thumb: a(0.14, 0.18),
         scrollbar_thumb_hover: a(0.24, 0.30),
@@ -1178,7 +1218,8 @@ mod tests {
                 ("waiting row", washed),
                 ("hovered row", over(t.hover, washed)),
                 ("open row", over(t.selected_hover, t.bg_chrome)),
-                ("picked row", over(t.picked_hover, t.bg_chrome)),
+                ("picked row", over(t.picked, t.bg_chrome)),
+                ("lit chip", over(t.picked_hover, t.bg_chrome)),
             ] {
                 let ratio = contrast(t.warn_pill_text, over(t.warn_soft, under));
                 assert!(ratio >= 4.5, "{id}: waiting pill on {what} {ratio:.2}");
@@ -1272,7 +1313,7 @@ mod tests {
             let (edge, track, scrim) = if t.dark {
                 (0.07, 0.06, 0.56)
             } else {
-                (0.08, 0.07, 0.26)
+                (0.08, 0.07, 0.12)
             };
             assert!(t.edge.a >= edge - 1e-4, "{id}: edge {}", t.edge.a);
             assert!(t.track.a >= track - 1e-4, "{id}: track {}", t.track.a);
@@ -1292,8 +1333,8 @@ mod tests {
     #[test]
     fn the_planes_stand_apart_in_every_theme() {
         use super::{
-            APART, EDGE, FIELD, FLOAT_EDGE, HOVER, INSET, KNOB, OVER_FIELD, OVERLAY, PALE_EDGE,
-            PALE_FILL, RAISED, SELECTED, Step, TRACK, stands_off,
+            APART, EDGE, FIELD, FLOAT_EDGE, HOVER, INSET, KNOB, KNOB_EDGE, OVER_FIELD, OVERLAY,
+            PALE_EDGE, PALE_FILL, RAISED, SELECTED, Step, TRACK, stands_off,
         };
         for p in PALETTES {
             let t = derive(p, None);
@@ -1352,12 +1393,27 @@ mod tests {
                     !pale || t.shadow_gain > 1.,
                     "{id}: pale without deeper drops"
                 );
+                // The light scrim sets the window back a step, no more,
+                // and a dialog stands well off what it dims.
+                let dimmed = over(t.bg_scrim, t.bg_pane);
+                let back = contrast(dimmed, t.bg_pane);
+                assert!((1.1..1.4).contains(&back), "{id}: scrim {back:.2}");
+                let lifted = contrast(t.overlay, dimmed);
+                assert!(lifted >= 1.15, "{id}: dialog on the scrim {lifted:.2}");
             }
             step("well", t.bg_inset, t.bg_elevated, INSET);
             let rows = [t.bg_chrome, t.bg_pane, t.overlay];
             fill("hover", t.hover, &rows, pick(HOVER));
             fill("selected", t.selected, &rows, pick(SELECTED));
             fill("track", t.track, &[t.bg_pane, t.raised], pick(TRACK));
+            // A chosen segment shows in its groove: its rim stands off the
+            // track, on a card and on the pane.
+            for under in [t.raised, t.bg_pane] {
+                let well = over(t.track, under);
+                let rim = contrast(over(t.knob_edge, t.knob), well);
+                let floor = pick(KNOB_EDGE);
+                assert!(rim >= floor - 1e-3, "{id}: knob rim {rim:.3} < {floor}");
+            }
             // Each state over a row deepens the one before it.
             assert!(t.pressed.a > t.hover.a && t.selected_hover.a > t.selected.a);
             // The island shows on the chrome: by its own plane, or by the
@@ -1620,10 +1676,16 @@ mod tests {
             (t.bg_chrome, "#e6e9ef"),
             (t.text_primary, "#2b2d42"),
             (t.text_secondary, "#4c4f69"),
-            (t.accent, "#7c2fd6"),
-            (t.working, "#7c2fd6"),
+            // Porchlight as ember ink, the waiting color too, with white
+            // on it; the ink for work going on, the blue for done; and a
+            // grey selection, untinted.
+            (t.accent, "#a85400"),
+            (t.accent_fg, "#ffffff"),
+            (t.warn, "#a85400"),
+            (t.working, "#2b2d42"),
+            (t.done, "#135cea"),
             (t.danger, "#c4123a"),
-            (t.terminal.selection_bg, "#ccc0f0"),
+            (t.terminal.selection_bg, "#c2c6d2"),
         ] {
             let (want, got) = (parse(want), rgb_of(c));
             assert!(
@@ -1715,13 +1777,19 @@ mod tests {
         }
     }
 
-    // Amber is for waiting on you only: neither "you are here" nor the
-    // done dot wears the waiting color, in any theme.
+    // Amber is for waiting on you only: neither "you are here", rows
+    // picked to act on together nor the done dot wear the waiting color,
+    // in any theme.
     #[test]
     fn only_waiting_wears_the_waiting_color() {
         for p in PALETTES {
             let t = derive(p, None);
-            for (what, c) in [("marker", t.marker), ("done", t.done)] {
+            for (what, c) in [
+                ("marker", t.marker),
+                ("done", t.done),
+                ("picked", t.picked),
+                ("picked_edge", t.picked_edge),
+            ] {
                 let apart = hue_dist(c, t.warn);
                 assert!(
                     apart >= 30. || chroma(c) < 0.04,
@@ -1730,11 +1798,14 @@ mod tests {
                 );
             }
         }
-        // kennel's porchlight accent leaves the marker to the text color; a
-        // violet accent keeps it.
-        let kennel = derived(THEME_DARK);
-        assert_eq!(rgb_of(kennel.marker), rgb_of(kennel.text_primary));
-        let violet = light();
+        // kennel's porchlight accent leaves the marker and a pick to the
+        // text color, in the dark and in the light; a violet accent keeps
+        // them.
+        for kennel in [derived(THEME_DARK).clone(), light()] {
+            assert_eq!(rgb_of(kennel.marker), rgb_of(kennel.text_primary));
+            assert_eq!(rgb_of(kennel.picked_edge), rgb_of(kennel.text_primary));
+        }
+        let violet = derive(palettes::by_id("catppuccin-latte").unwrap(), None);
         assert_eq!(rgb_of(violet.marker), rgb_of(violet.accent));
     }
 

@@ -45,8 +45,8 @@ pub fn by_id(id: &str) -> Option<&'static Palette> {
 
 pub const PALETTES: &[Palette] = &[
     // kennel's own, from its brand (site/BRAND.md): graphite panes on night,
-    // chalk text, porchlight for the tab waiting on you (and focus and
-    // selection), lamplight for work going on, pilot and flare for running
+    // chalk text, porchlight for the tab waiting on you (and focus and the
+    // one main button), lamplight for work going on, pilot and flare for running
     // and errors.
     Palette {
         id: "kennel",
@@ -691,6 +691,11 @@ pub const PALETTES: &[Palette] = &[
             ],
         },
     },
+    // kennel's daylight: Catppuccin Latte's planes with kennel's own lights.
+    // Porchlight is darkened to ember ink (site/BRAND.md) so it reads on
+    // paper, and it is still the tab waiting on you, as in the dark; work
+    // going on is the ink, as lamplight is in the dark; and a selection is
+    // grey, not tinted. Catppuccin Latte keeps the violet.
     Palette {
         id: "kennel-light",
         name: "kennel light",
@@ -702,17 +707,17 @@ pub const PALETTES: &[Palette] = &[
         fg: 0x2b2d42,
         fg_muted: 0x4c4f69,
         fg_muted_aa: None,
-        accent: 0x7c2fd6,
+        accent: 0xa85400,
         accent_fg: 0xffffff,
         ok: 0x2f8a1e,
-        warn: 0x9a6010,
+        warn: 0xa85400,
         danger: 0xc4123a,
-        working: None,
+        working: Some(0x2b2d42),
         term: TermPalette {
             foreground: 0x4c4f69,
             cursor: 0xdc8a78,
             cursor_text: 0xeff1f5,
-            selection_bg: 0xccd0da,
+            selection_bg: 0xc2c6d2,
             selection_fg: 0x4c4f69,
             ansi: [
                 0x5c5f77, 0xd20f39, 0x40a02b, 0xdf8e1d, 0x1e66f5, 0xea76cb, 0x179299, 0xacb0be,
