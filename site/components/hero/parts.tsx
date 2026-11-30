@@ -183,7 +183,7 @@ export const Row = forwardRef<HTMLButtonElement, RowProps>(function Row(
         } ${indent ? "pl-[26px]" : "pl-3"}`}
       >
         <span className="flex w-3 flex-none items-center justify-center">{shows && <Mark status={st.status} />}</span>
-        {mixed && <AgentGlyph agent={def.agent} className="text-app-muted" />}
+        {mixed && <AgentGlyph agent={def.agent} className="text-app-secondary" />}
         <span className={`${css.rowName} min-w-0 flex-1 truncate text-[14px] leading-5`} data-asleep={asleep}>
           {def.name}
         </span>
@@ -516,7 +516,7 @@ export function Picker({
               onPointerMove={(e) => e.pointerType === "mouse" && user && i !== hi && onHi(i)}
               className="relative flex h-10 cursor-default items-center gap-2.5 rounded-[6px] px-3"
             >
-              <AgentGlyph agent={s.agent} className="text-app-muted" />
+              <AgentGlyph agent={s.agent} className="text-app-secondary" />
               <span className="truncate text-[14px] text-app-fg">{s.title}</span>
               <span className="flex-none font-term text-[12px] text-app-muted">~/{s.folder}</span>
               <span className="ml-auto flex-none text-[12px] text-app-muted">{s.tab ? "Open" : s.when}</span>

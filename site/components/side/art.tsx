@@ -150,7 +150,7 @@ function TabRow({
         <span className="flex w-3 flex-none justify-center">
           {(status === "working" || status === "waiting") && <StatusMark status={status} label={false} halo={waiting} />}
         </span>
-        {agent && <AgentGlyph agent={agent} className="text-app-muted" />}
+        {agent && <AgentGlyph agent={agent} className="text-app-secondary" />}
         <span className={`min-w-0 flex-1 truncate text-[14px] leading-5 ${asleep ? "text-app-asleep" : "text-app-fg"}`}>{name}</span>
         {end}
         {unseen && <UnseenPip />}
@@ -301,7 +301,7 @@ export function RaceArt() {
             {LANES.map((l) => (
               <div key={l.who} className="flex flex-col rounded-[10px] bg-app-raised p-3 shadow-[0_0_0_1px_var(--app-edge)]">
                 <div className="flex items-center gap-2">
-                  <AgentGlyph agent={l.agent} className="text-app-muted" />
+                  <AgentGlyph agent={l.agent} className="text-app-secondary" />
                   <span className="truncate text-[13px] font-medium text-app-fg">{l.who}</span>
                 </div>
                 <div className="relative mt-3 h-5">

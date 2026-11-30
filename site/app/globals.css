@@ -125,6 +125,13 @@
   --app-overlay: #fafbfc;
   --app-fg: #2b2d42;
   --app-muted: #4c4f69;
+  /* What runs in a tab: the one-color marks, and claude's and codex's logos
+     in the colors this theme gives them (desktop/src/ui/logos.rs). */
+  --app-secondary: #4c4f69;
+  --app-claude: #aa4d2d;
+  --app-codex-1: #6a5eaf;
+  --app-codex-2: #4562bf;
+  --app-codex-3: #3941ff;
   --app-asleep: #797c8c;
   --app-line: rgb(43 45 66 / 10%);
   --app-border: rgb(43 45 66 / 15%);
@@ -161,6 +168,13 @@
   --app-overlay: #222223;
   --app-fg: #edece7;
   --app-muted: #a4a39d;
+  /* What runs in a tab: the one-color marks, and claude's and codex's logos
+     in the colors this theme gives them (desktop/src/ui/logos.rs). */
+  --app-secondary: #a4a39d;
+  --app-claude: #d97757;
+  --app-codex-1: #b1a7ff;
+  --app-codex-2: #7a9dff;
+  --app-codex-3: #5975ff;
   --app-asleep: #7e7e7c;
   --app-line: rgb(237 236 231 / 8%);
   --app-border: rgb(237 236 231 / 12%);
@@ -202,6 +216,7 @@
   --color-app-side: var(--app-side);
   --color-app-fg: var(--app-fg);
   --color-app-muted: var(--app-muted);
+  --color-app-secondary: var(--app-secondary);
   --color-app-line: var(--app-line);
   --color-app-raised: var(--app-raised);
   --color-app-field: var(--app-field);
