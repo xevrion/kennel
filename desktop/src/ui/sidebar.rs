@@ -20,7 +20,7 @@ use super::motion::{self, CLOSE, Enter, OPEN};
 use super::pane::{window_buttons, window_buttons_width};
 use super::style::px;
 use super::style::{
-    H_FOLDER_ROW, H_ICON_BUTTON, H_INPUT, H_PANE_HEADER, H_TAB_ROW, H_TAB_ROW_ONE, ICON,
+    H_BADGE, H_FOLDER_ROW, H_ICON_BUTTON, H_INPUT, H_PANE_HEADER, H_TAB_ROW, H_TAB_ROW_ONE, ICON,
     ISLAND_GAP, R_SM, S2, S4, S6, S8, S10, S12, Type, TypeExt, design, hairline, small_width,
 };
 use super::tab_row::{Renaming, status_slot};
@@ -1883,16 +1883,20 @@ fn quit_button(t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
 // "2 more ↓" at a clipped edge of the list, centered over a fade from the
 // sidebar's own color, so the rows sink under it instead of meeting a bar;
 // in the waiting color with its ring while a row out of sight waits on you.
-// A click scrolls a page that way.
+// A click scrolls a page that way. Under the pointer the words sit on the
+// hover fill, which shows in the waiting color too, where the text can't
+// lift any further.
 fn more_cue(edge: Edge, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    const CUE_GROUP: &str = "more-cue";
     let (arrow, angle) = if down { ("↓", 180.) } else { ("↑", 0.) };
     let (ink, lifted) = match edge.waiting {
         true => (t.warn_text, t.warn_text),
         false => (t.text_muted, t.text_secondary),
     };
-    let plane = t.bg_chrome;
+    let (plane, hover) = (t.bg_chrome, t.hover);
     div()
         .id(if down { "more-below" } else { "more-above" })
+        .group(CUE_GROUP)
         .absolute()
         .left_0()
         .right_0()
@@ -1916,6 +1920,10 @@ fn more_cue(edge: Edge, down: bool, t: &Tokens, cx: &mut Context<Workspace>) -> 
                 .flex()
                 .items_center()
                 .gap(px(S4))
+                .h(px(H_BADGE))
+                .px(px(S8))
+                .rounded_full()
+                .group_hover(CUE_GROUP, move |s| s.bg(hover))
                 .when(edge.waiting, |el| {
                     el.child(marks::status(Shape::Waiting, t))
                 })
