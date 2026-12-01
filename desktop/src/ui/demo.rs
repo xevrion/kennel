@@ -1263,7 +1263,7 @@ impl Workspace {
                 self.done("Saved your tabs again".into(), cx);
                 let ids = self.kennel.tabs.iter().map(|t| t.id).take(2).collect();
                 let act = Some(super::toasts::Act::Wake(ids));
-                let slept = "Slept 2 idle tabs. Freed 1.6 GB".to_string();
+                let slept = "Slept 2 idle tabs. Freed 1.6 GB.".to_string();
                 self.notice(super::toasts::Note::Slept, slept, act, cx);
                 self.toast("Copied ~/code/kennel/src/edits.rs".into(), false, cx);
             }

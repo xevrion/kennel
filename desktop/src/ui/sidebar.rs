@@ -1207,6 +1207,8 @@ impl Workspace {
                     .child(drag_area("sidebar-after-buttons", cx).w(px(S8)).h_full())
             })
             .when(wordmark_shown, |el| {
+                // The wordmark is the logo's lettering, lowercase by the
+                // owner's choice, not the name written in a sentence.
                 el.child(
                     drag_area("sidebar-wordmark", cx)
                         .typ(Type::Wordmark)
@@ -1868,8 +1870,8 @@ fn drag_area(id: &'static str, cx: &mut Context<Workspace>) -> Stateful<Div> {
 }
 
 fn quit_button(t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
-    icon_button_bar("footer-quit", assets::POWER, "Quit kennel", t)
-        .tooltip(last_key_tooltip("Quit kennel", "quit"))
+    icon_button_bar("footer-quit", assets::POWER, "Quit Kennel", t)
+        .tooltip(last_key_tooltip("Quit Kennel", "quit"))
         .tooltip_show_delay(tooltip_delay())
         .on_click(cx.listener(|this, _, window, cx| this.quit(&Quit, window, cx)))
 }

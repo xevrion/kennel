@@ -223,7 +223,7 @@ fn folder_move_words(
         .first()
         .map_or(String::new(), |f| folder_name(f));
     let many = instead.folders.len() > 1;
-    let yes = if many { "Move folders" } else { "Move folder" };
+    let yes = if many { "Move Folders" } else { "Move Folder" };
     let rest = match instead.rest.len() {
         0 => "",
         1 => " The other tab you picked moves too.",
@@ -1250,7 +1250,7 @@ mod tests {
             body.contains("The other tab you picked moves too."),
             "{body}"
         );
-        assert_eq!(yes, "Move folder");
+        assert_eq!(yes, "Move Folder");
         let both = Instead {
             folders: vec![work, play.clone()],
             rest: Vec::new(),
@@ -1264,7 +1264,7 @@ mod tests {
             "{body}"
         );
         assert!(body.contains("Move the 2 folders to Side"), "{body}");
-        assert_eq!(yes, "Move folders");
+        assert_eq!(yes, "Move Folders");
         let (title, _, _) = instead_words(&k, &MoveAsked::Folder(play), &one, &to);
         assert_eq!(title, "Move “play” with the folder it is in?");
     }
