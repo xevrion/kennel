@@ -143,7 +143,7 @@ fn the_pickers_search_field_switches_search_inside_and_shift_tab_leaves() {
         // The library's search inside is by its field; with sessions the
         // selected one's buttons end the page, after the toolbar's agent
         // choice and the ··· of copies at the title.
-        ("library", 2, true, "control:Continue in…"),
+        ("library", 2, true, "control:Continue In…"),
         // A session whose folder is gone can't go on, so it has none of
         // those buttons and the ··· of copies ends the page.
         ("library", 2, false, "control:Copy"),

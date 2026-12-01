@@ -800,7 +800,20 @@ fn others<'a>(picked: Option<&str>, offered: &'a [Agent]) -> Vec<&'a Agent> {
 // Whether an agent's name or command has the filter in it, without case.
 fn matches_filter(agent: &Agent, filter: &str) -> bool {
     let filter = filter.trim().to_lowercase();
-    agent.name.to_lowercase().contains(&filter) || agent.command.to_lowercase().contains(&filter)
+    agent.name.to_lowercase().contains(&filter)
+        || agent.command.to_lowercase().contains(&filter)
+        || full_name(&agent.name).to_lowercase().contains(&filter)
+}
+
+// An agent as its vendor writes it while its name is still a preset's
+// key, short in the run choice and in sentences, whole in "More Agents".
+// A name you gave it is shown as you wrote it.
+fn short_name(name: &str) -> &str {
+    agents::brand(name).map_or(name, |brand| brand.short)
+}
+
+fn full_name(name: &str) -> &str {
+    agents::brand(name).map_or(name, |brand| brand.full)
 }
 
 // The sets whose names have `text` in them, without case, listed under the
@@ -1564,8 +1577,8 @@ impl Workspace {
         let race_toggle = shown.race.then(|| race_toggle(dialog, race_knob, &t, cx));
         let submodule = submodule_note(dialog, &shown, &t);
         let title = match dialog.handoff {
-            Some(_) => "Continue in a new tab",
-            None => "New tab",
+            Some(_) => "Continue in a New Tab",
+            None => "New Tab",
         };
         let picked = dialog
             .set
@@ -1573,8 +1586,8 @@ impl Workspace {
             .and_then(|name| dialog.sets.iter().find(|s| s.name == *name))
             .cloned();
         let open = match (&picked, &dialog.race) {
-            (Some(_), _) => "Open set",
-            (None, Some(_)) => "Start the race",
+            (Some(_), _) => "Open Set",
+            (None, Some(_)) => "Start the Race",
             (None, None) => "Open",
         };
         let set = picked.map(|offer| set_section(&offer, &t, cx));
@@ -1762,10 +1775,12 @@ fn wake_words(program: &Program, agents: &[Agent]) -> Option<String> {
         Program::Agent(name) => match agents::find(agents, name) {
             Some(agent) if agent.resume_with_id.is_some() => None,
             Some(agent) if agent.resume.is_some() => Some(format!(
-                "{name} continues its latest session in this folder when its tab wakes"
+                "{} continues its latest session in this folder when its tab wakes",
+                short_name(name)
             )),
             _ => Some(format!(
-                "{name} starts a new session each time its tab wakes"
+                "{} starts a new session each time its tab wakes",
+                short_name(name)
             )),
         },
     }
@@ -1826,7 +1841,7 @@ fn next_account(dirs: &[PathBuf], now: Option<&Path>) -> Option<PathBuf> {
 fn account_line(provider: Provider, name: &str, dir: &str) -> String {
     format!(
         "{} will run on the {} account, in {dir}",
-        provider.label(),
+        provider.name(),
         fit(name, 24)
     )
 }
@@ -1851,7 +1866,11 @@ fn program_thumb(
     } else {
         t.text_muted
     };
-    let label = program.label().to_string();
+    let label = match &program {
+        Program::Builtin(provider) => provider.name(),
+        Program::Agent(name) => short_name(name),
+    }
+    .to_string();
     let name = label.clone();
     let missing = format!("{label} isn't installed");
     let key = keys::first(&format!("select-tab-{}", index + 1));
@@ -1948,7 +1967,7 @@ fn more_button(
         .child(icon(chevron.path(), ICON_SM, rest).when(usable, |el| {
             el.group_hover("more-agents", |s| s.text_color(lit))
         }))
-        .child("More agents")
+        .child("More Agents")
         // How many, as a quiet figure right after the words it counts.
         .child(
             div()
@@ -1964,7 +1983,7 @@ fn more_button(
             .tooltip(tooltip("No other agent CLI is on your PATH", None))
             .tooltip_show_delay(tooltip_delay());
     }
-    ringed(row, Role::Button, "More agents", t)
+    ringed(row, Role::Button, "More Agents", t)
         .tooltip(action_tooltip("More agents", "more-agents"))
         .tooltip_show_delay(tooltip_delay())
         .aria_expanded(open)
@@ -2095,7 +2114,7 @@ fn more_row(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .child(agent.name.clone()),
+                .child(full_name(&agent.name).to_string()),
         )
         .child(
             div()
@@ -2308,8 +2327,8 @@ fn options_button(dialog: &NewTab, t: &Tokens, cx: &mut Context<Workspace>) -> S
         .child(
             icon(chevron.path(), ICON_SM, rest).group_hover("more-options", |s| s.text_color(lit)),
         )
-        .child("More options");
-    ringed(row, Role::Button, "More options", t)
+        .child("More Options");
+    ringed(row, Role::Button, "More Options", t)
         .aria_expanded(open)
         .hover(move |s| s.bg(hover).text_color(lit))
         .on_click(cx.listener(|this, _, _, cx| {
@@ -2800,7 +2819,7 @@ mod tests {
     }
 
     #[test]
-    fn the_filter_finds_names_and_commands_without_case() {
+    fn the_filter_finds_names_brands_and_commands_without_case() {
         let offered = thirty_one();
         let found = |filter: &str| -> Vec<String> {
             offered
@@ -2814,6 +2833,8 @@ mod tests {
         assert!(found("agent").contains(&"cursor".to_string()));
         assert_eq!(found(" acli "), ["rovodev"]);
         assert_eq!(found("FAST"), ["mine"]);
+        // The names the list shows find them too.
+        assert_eq!(found("github copilot"), ["copilot"]);
         assert_eq!(found("").len(), offered.len());
         assert!(found("nothing-has-this").is_empty());
     }
