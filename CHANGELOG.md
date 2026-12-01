@@ -28,7 +28,7 @@ Every change you can see or feel in Kennel, newest first. The format follows
   Kennel on its settings.
 - A split with more panes than the window has room for says “+2 hidden” in the focused
   pane's header, and a click on it brings the next hidden pane in.
-- "Open When It Quits" in the question a session open in another terminal asks: Kennel
+- “Open When It Quits” in the question a session open in another terminal asks: Kennel
   opens the session in a tab the moment that Claude or Codex quits, or starts the closed tab
   put back asleep with it, and a toast names the process it waits for, with Cancel. While
   you type in Kennel or a dialog is open it offers the session in a toast instead, and with
