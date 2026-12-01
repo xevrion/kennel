@@ -461,6 +461,7 @@ impl Tab {
         if self.running() || self.pid.is_some() {
             self.stopped = Some(Stopped {
                 at: SystemTime::now(),
+                when: Instant::now(),
                 pid: self.pid,
             });
         }
@@ -477,10 +478,13 @@ impl Tab {
     }
 }
 
-// When a tab's program last stopped, and its first process then.
+// When a tab's program last stopped, and its first process then. `at`
+// compares with transcripts' times; `when` measures how long ago, which a
+// wall clock stepped back would get wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stopped {
     pub at: SystemTime,
+    pub when: Instant,
     pub pid: Option<u32>,
 }
 

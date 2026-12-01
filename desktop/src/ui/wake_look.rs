@@ -70,8 +70,10 @@ struct Asked {
     hold: Hold,
     // Before this, writes to its transcript were the tab's own.
     since: SystemTime,
-    // When its program last stopped in this run, and as which process.
-    stopped: Option<SystemTime>,
+    // When its program last stopped in this run, on the monotonic clock
+    // (a wall clock stepped back would keep the look waiting), and as which
+    // process.
+    stopped: Option<Instant>,
     was: Option<u32>,
 }
 
@@ -127,7 +129,7 @@ fn session_of(asked: &Asked) -> Read {
 
 // Whether to look again: something may have the session, and the tab's
 // own program stopped too lately to be sure it isn't that.
-fn look_again(holder: &Holder, stopped: Option<SystemTime>, now: SystemTime) -> bool {
+fn look_again(holder: &Holder, stopped: Option<Instant>, now: Instant) -> bool {
     *holder != Holder::Free && stopped.is_some_and(|at| now < at + DYING)
 }
 
@@ -161,12 +163,12 @@ impl Look {
     }
 
     // Whether any tab's holder may be its own program dying, at `now`.
-    fn again(&self, now: SystemTime) -> bool {
+    fn again(&self, now: Instant) -> bool {
         (self.tabs.iter()).any(|(asked, _, holder)| look_again(holder, asked.stopped, now))
     }
 
     // Looks again at those tabs.
-    fn relook(&mut self, now: SystemTime, round: &mut Round) {
+    fn relook(&mut self, now: Instant, round: &mut Round) {
         let again: Vec<usize> = (0..self.tabs.len())
             .filter(|&i| look_again(&self.tabs[i].2, self.tabs[i].0.stopped, now))
             .collect();
@@ -393,7 +395,7 @@ impl Workspace {
                 roots: self.kennel.tab_roots(tab),
                 hold: self.kennel.hold(id),
                 since: since(stopped.map(|s| s.at), started),
-                stopped: stopped.map(|s| s.at),
+                stopped: stopped.map(|s| s.when),
                 was: stopped.and_then(|s| s.pid),
             });
         }
@@ -422,7 +424,7 @@ impl Workspace {
             {
                 return;
             }
-            while look.again(SystemTime::now()) {
+            while look.again(Instant::now()) {
                 cx.background_executor().timer(AGAIN).await;
                 // Tabs started since are tabs now, not strangers.
                 let Ok(tabs) = this.update(cx, |this, cx| this.own_tabs(cx)) else {
@@ -430,7 +432,7 @@ impl Workspace {
                 };
                 look = cx
                     .background_spawn(async move {
-                        look.relook(SystemTime::now(), &mut |looks| {
+                        look.relook(Instant::now(), &mut |looks| {
                             round_with(platform::process::running().as_deref(), &tabs, looks)
                         });
                         look
@@ -568,7 +570,7 @@ mod tests {
 
     const ID: &str = "0b9c2f1e-6a4d-4c3b-9e8f-1a2b3c4d5e6f";
 
-    fn asked(id: u64, stopped: Option<SystemTime>) -> Asked {
+    fn asked(id: u64, stopped: Option<Instant>) -> Asked {
         Asked {
             id,
             provider: Provider::Claude,
@@ -748,6 +750,17 @@ mod tests {
         assert!(matches!(&holder[0], Holder::Named(h) if h.tab == Some(30)));
     }
 
+    // The wait for the tab's own dying program goes by the monotonic
+    // clock, so a wall clock stepped back after it stopped can't stretch it.
+    #[test]
+    fn the_wait_for_a_dying_program_ignores_the_wall_clock() {
+        let named = Holder::Named(by(90, None));
+        let stopped = Instant::now();
+        assert!(super::look_again(&named, Some(stopped), stopped));
+        assert!(!super::look_again(&named, Some(stopped), stopped + DYING));
+        assert!(!super::look_again(&Holder::Free, Some(stopped), stopped));
+    }
+
     #[test]
     fn the_transcript_counts_as_written_elsewhere_only_after_the_tabs_last_writes() {
         let started = SystemTime::UNIX_EPOCH + Duration::from_secs(1000);
@@ -804,7 +817,7 @@ mod tests {
     // look waits for it rather than ask or say "try again".
     #[test]
     fn the_tabs_own_dying_program_is_waited_out_not_asked_about() {
-        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(5000);
+        let t0 = Instant::now();
         let mut round = rounds(|n| match n > 3 {
             true => Holder::Free,
             false => Holder::Named(by(90, None)),
@@ -828,7 +841,7 @@ mod tests {
     // waiting for one held by what may be its own program dying.
     #[test]
     fn free_tabs_start_before_the_held_ones_are_looked_at_again() {
-        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(5000);
+        let t0 = Instant::now();
         let mut first = true;
         let mut round = |looks: &[(&Asked, &Read)]| {
             let holders = (looks.iter())
@@ -853,7 +866,7 @@ mod tests {
 
     #[test]
     fn a_holder_that_outlasts_the_dying_time_is_asked_about() {
-        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(5000);
+        let t0 = Instant::now();
         let mut round = rounds(|_| Holder::Named(by(90, None)));
         let mut look = Look::first(vec![asked(1, Some(t0)), asked(2, None)], &mut round);
         let mut now = t0;
@@ -876,10 +889,10 @@ mod tests {
     // once: the normal wake adds one read of the processes, nothing more.
     #[test]
     fn a_look_with_nothing_dying_reads_the_processes_once() {
-        let long_ago = SystemTime::now() - Duration::from_secs(60);
+        let long_ago = Instant::now() - Duration::from_secs(60);
         let mut round = rounds(|_| Holder::Named(by(90, None)));
         let look = Look::first(vec![asked(1, None), asked(2, Some(long_ago))], &mut round);
-        assert!(!look.again(SystemTime::now()));
+        assert!(!look.again(Instant::now()));
     }
 
     // A real read of this machine's processes, timed: what a wake adds.
