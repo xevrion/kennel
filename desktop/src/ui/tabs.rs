@@ -357,6 +357,7 @@ impl Workspace {
                         _ => self.announce(id, news, cx),
                     }
                     self.attend_news(id, news, cx);
+                    self.speak_news(id, news, focused, cx);
                 }
                 if self.kennel.look_again(id, Instant::now()) {
                     self.schedule_tick(cx);

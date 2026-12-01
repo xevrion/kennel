@@ -353,7 +353,8 @@ pub const RISE_TOAST: f32 = 8.;
 pub const DROP_TOAST: f32 = 4.;
 // Toasts pile up as a stack, the newest in front: each older one behind it
 // peeks PEEK_TOAST px above the one in front, INSET_TOAST px narrower on
-// each side and DIM_TOAST less opaque per step back, PEEKS_TOAST of them at
+// each side and DIM_TOAST of the way to the sidebar's color per step back
+// (opaque all the same), PEEKS_TOAST of them at
 // most; any older ones wait out of sight until the pointer fans the stack
 // out, when every toast stands in its own place, S8 apart.
 pub const PEEK_TOAST: f32 = 8.;

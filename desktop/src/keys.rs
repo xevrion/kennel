@@ -377,6 +377,7 @@ pub const ENTRIES: &[Entry] = &[
     },
     // From the terminal to the window's own buttons, where tab goes on
     // from one to the next; pressed again, or esc, back to the terminal.
+    // While a toast is up its buttons come first.
     Entry {
         id: "focus-controls",
         name: "Move Focus to the Buttons",
@@ -1047,9 +1048,11 @@ const MAC: Table = &[
     ("workspaces", &["ctrl+cmd+o"]),
     ("next-workspace", &["ctrl+cmd+]"]),
     ("prev-workspace", &["ctrl+cmd+["]),
-    // With cmd, since a terminal's programs take f6 itself, and not
-    // ctrl+f6, which the system's keyboard navigation takes.
-    ("focus-controls", &["cmd+f6"]),
+    // b for buttons, first since a laptop's f6 needs fn. Then cmd+f6, as
+    // f6 moves between a window's parts elsewhere: with cmd, since a
+    // terminal's programs take f6 itself, and not ctrl+f6, which the
+    // system's keyboard navigation takes.
+    ("focus-controls", &["ctrl+cmd+b", "cmd+f6"]),
     ("show-images", &["shift+cmd+i"]),
     ("hide-sleeping", &["shift+cmd+h"]),
     ("show-usage", &["cmd+l"]),

@@ -8,6 +8,13 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Added
 
+- `⌃⌘B` moves the keys to the window's buttons on a Mac, beside `⌘F6`, which needs `fn` on
+  a laptop. All Keys lists both.
+
+- Screen readers hear toasts as they show (an error at once), and a tab that starts waiting
+  on you, finishes or stops on an error while you are in the window, where no notification
+  says it. Not tried with VoiceOver, Orca or Narrator yet.
+
 - Every tab shows the logo of what it runs, before its name: Claude's orange starburst,
   Codex's cloud, Gemini's spark and the logos of 26 more agents Kennel knows, in their own
   colors, or in the theme's text color for the ones that are black or white. A shell shows a
@@ -53,6 +60,13 @@ Every change you can see or feel in Kennel, newest first. The format follows
   with VoiceOver, Orca or Narrator yet.
 
 ### Changed
+
+- `Ctrl+F6` (`⌘F6` on a Mac) lands on the newest toast's first button while one is up, so
+  its Undo or Copy can be reached before it goes. A toast that would go while you were
+  last typing stays as long again first.
+
+- A toast's button, like "Wake Them" or "Undo", has a quiet fill at rest, so it reads as a
+  button and not as more of the toast's words.
 
 - The app is named Kennel where the system shows it: the Mac app is Kennel.app, with Kennel
   in its app menu, notifications and Force Quit, Linux app menus list Kennel, and Windows'
@@ -317,6 +331,8 @@ Every change you can see or feel in Kennel, newest first. The format follows
   off on Windows. The sidebar's slide, the toasts, the segment thumbs and the spinners now
   hold still with it on; until now it was never read. It is read again when it changes
   (on Windows, when Kennel's window comes to the front). Not tried on Windows yet.
+- Toasts behind the newest one in the stack no longer let the sidebar show through them:
+  each stays opaque and shades a step further back.
 - A new zsh tab no longer shows a highlighted “%” above its first prompt. A tab's program
   now starts at the size of the pane it shows in, the first tab after Kennel starts and each
   pane of a split or a race included, instead of at 120 by 40 until its first screen.

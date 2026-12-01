@@ -18,6 +18,9 @@ use crate::prefs::{AccentChoice, ThemeChoice};
 pub static DROP_OVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 // The background step's switch, read by the workspace as it renders.
 pub static BACKGROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// The foreground step's: the window draws as the key window behind another
+// app, so a screenshot shows the focus ring without taking the screen.
+pub static FOREGROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 // Set by drag-over-folder: the sidebar keeps a drag no pointer is making.
 pub static HOLD_DRAG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -529,7 +532,9 @@ impl Workspace {
             }
             "toast" => self.toast(arg.replace('_', " "), false, cx),
             "toast-act" => self.act_newest(window, cx),
-            "toast-focus" => self.focus_newest_toast(window, cx),
+            "toast-focus" => {
+                self.focus_newest_toast(window, cx);
+            }
             "error" => self.toast(arg.replace('_', " "), true, cx),
             // Later than the window's own first appearance report.
             "light" => cx
@@ -1156,6 +1161,7 @@ impl Workspace {
             // the sidebar's open row bar, picked edges and header go quiet,
             // and the focus ring and a field's lit edge hide.
             "background" => BACKGROUND.store(true, std::sync::atomic::Ordering::Relaxed),
+            "foreground" => FOREGROUND.store(true, std::sync::atomic::Ordering::Relaxed),
             // Closes the open overlay the way esc does.
             "dismiss" => self.close_overlay(window, cx),
             // Answers the open confirm dialog, as y and n do.

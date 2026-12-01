@@ -191,6 +191,10 @@ impl Workspace {
             self.focus_active(window, cx);
             return;
         }
+        // A toast first, while one is up: it goes on a timer.
+        if self.focus_newest_toast(window, cx) {
+            return;
+        }
         // From nothing, the next stop is the window's first.
         window.blur(cx);
         window.focus_next(cx);

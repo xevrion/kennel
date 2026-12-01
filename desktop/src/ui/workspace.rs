@@ -1211,6 +1211,17 @@ fn demo_background() -> bool {
     }
 }
 
+fn demo_foreground() -> bool {
+    #[cfg(debug_assertions)]
+    {
+        super::demo::FOREGROUND.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        false
+    }
+}
+
 fn window_title(tab: Option<&str>, space: Option<&str>) -> String {
     let parts: Vec<&str> = tab.into_iter().chain(space).chain(["Kennel"]).collect();
     parts.join(" — ")
@@ -1220,7 +1231,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
         super::style::fit_rem(window);
         self.plan_meter();
-        self.front = window.is_window_active() && !demo_background();
+        self.front = (window.is_window_active() || demo_foreground()) && !demo_background();
         super::controls::set_key_window(self.front);
         self.title_inset = crate::platform::window::title_inset(window);
         self.caption = Caption::of(window, cx);
