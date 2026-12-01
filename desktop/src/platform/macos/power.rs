@@ -25,7 +25,7 @@ type Port = u32;
 // not exported as a symbol, so it is made here.
 const ASSERTION_ON: u32 = 255;
 const PREVENT_IDLE_SLEEP: &CStr = c"PreventUserIdleSystemSleep";
-const WHY: &CStr = c"agents are working";
+const WHY: &CStr = c"Agents are working";
 // CFString.h: kCFStringEncodingUTF8.
 const UTF8: u32 = 0x0800_0100;
 

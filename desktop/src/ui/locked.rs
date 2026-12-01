@@ -57,7 +57,7 @@ impl Render for Locked {
             .font_family(cx.theme().font_family.clone())
             .typ(Type::Body)
             .text_color(t.text_primary)
-            .child(div().typ(Type::Display).child("kennel is already running"))
+            .child(div().typ(Type::Display).child("Kennel is already running"))
             .child(
                 div()
                     .mt(px(S8))
@@ -66,8 +66,8 @@ impl Render for Locked {
                     .text_center()
                     .text_color(t.text_secondary)
                     .child(
-                        "kennel's old terminal UI or another kennel window has your tabs open. \
-                         Close it, then open kennel again.",
+                        "Kennel's old terminal UI or another Kennel window has your tabs open. \
+                         Close it, then open Kennel again.",
                     ),
             )
             .child(

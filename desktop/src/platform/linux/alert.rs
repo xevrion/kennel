@@ -18,7 +18,7 @@ use zbus::zvariant::{OwnedValue, Value};
 use super::notify::Bus;
 use crate::platform::Chime;
 
-pub const SOUND_IS: &str = "kennel's own, three rising notes when it finishes and two when it needs you. None while notifications are paused";
+pub const SOUND_IS: &str = "Kennel's own, three rising notes when it finishes and two when it needs you. None while notifications are paused.";
 pub const COUNT_IS: &str = "Count the tabs waiting on you on the app icon";
 pub const COUNT_SHOWS: &str = "A number on the icon, in docks and panels that show one";
 

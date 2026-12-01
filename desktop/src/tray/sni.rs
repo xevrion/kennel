@@ -93,7 +93,7 @@ impl ksni::Tray for Item {
     }
 
     fn title(&self) -> String {
-        "kennel".into()
+        "Kennel".into()
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
@@ -138,7 +138,7 @@ impl ksni::Tray for Item {
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            title: "kennel".into(),
+            title: "Kennel".into(),
             description: self.model.tooltip(),
             ..ToolTip::default()
         }
@@ -226,8 +226,8 @@ mod tests {
 
     #[test]
     fn underscores_in_tab_names_show() {
-        assert_eq!(mnemonic_free("fix_login · claude"), "fix__login · claude");
-        assert_eq!(mnemonic_free("show kennel"), "show kennel");
+        assert_eq!(mnemonic_free("fix_login · Claude"), "fix__login · Claude");
+        assert_eq!(mnemonic_free("Show Kennel"), "Show Kennel");
     }
 
     #[test]
@@ -235,7 +235,7 @@ mod tests {
         let model = TrayModel {
             waiting: vec![Row {
                 tab: 4,
-                label: "api_fix · codex".into(),
+                label: "api_fix · Codex".into(),
             }],
             ..TrayModel::default()
         };
@@ -247,8 +247,8 @@ mod tests {
                 _ => ("--".into(), false),
             })
             .collect();
-        assert_eq!(shown[2], ("Waiting on you".into(), false));
-        assert_eq!(shown[3], ("api__fix · codex".into(), true));
+        assert_eq!(shown[2], ("Waiting on You".into(), false));
+        assert_eq!(shown[3], ("api__fix · Codex".into(), true));
         assert_eq!(shown[1], ("--".into(), false));
     }
 }

@@ -6,6 +6,7 @@ use super::marks::Shape;
 use super::workspace::{Overlay, Workspace};
 use crate::actions::{NeedsYou, Quit, Settings};
 use crate::app::Kennel;
+use crate::notify;
 use crate::tray::{NAME_WIDTH, Row, Tray, TrayCommand, TrayModel};
 
 // Puts kennel in the tray and keeps it current. The model is rebuilt each
@@ -41,7 +42,11 @@ pub fn model(kennel: &Kennel) -> TrayModel {
         let tab = &kennel.tabs[index];
         Row {
             tab: tab.id,
-            label: format!("{} · {}", fit(&tab.name(), NAME_WIDTH), tab.spec.label()),
+            label: format!(
+                "{} · {}",
+                fit(&tab.name(), NAME_WIDTH),
+                notify::who(&tab.spec)
+            ),
         }
     };
     let (waiting, finished): (Vec<usize>, Vec<usize>) = kennel
@@ -181,6 +186,9 @@ mod tests {
         k.focus(0);
         // docs waits first, then the long one; web finished out of sight.
         let (docs, long, web) = (id(&k, 1), id(&k, 3), id(&k, 2));
+        // An agent added from a preset is named as its vendor writes it.
+        k.tabs[2].spec.provider = Provider::Shell;
+        k.tabs[2].spec.agent = Some("opencode".into());
         k.set_activity(docs, Activity::Blocked);
         k.set_activity(web, Activity::Working);
         k.set_activity(web, Activity::Idle);
@@ -188,10 +196,10 @@ mod tests {
         let shown = model(&k);
         assert_eq!(
             labels(&shown.waiting),
-            ["docs · claude", "a_very_long_name_for_a_tab_in_k… · claude"]
+            ["docs · Claude", "a_very_long_name_for_a_tab_in_k… · Claude"]
         );
         assert_eq!(shown.waiting[0].tab, docs);
-        assert_eq!(labels(&shown.finished), ["web · claude"]);
+        assert_eq!(labels(&shown.finished), ["web · OpenCode"]);
         assert!(shown.wants_you());
         // Nothing runs in a test, so nothing is awake or sleepable.
         assert_eq!((shown.awake, shown.sleepable), (0, false));

@@ -16,7 +16,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use super::notify::Bus;
 use crate::platform::Chime;
 
-pub const SOUND_IS: &str = "kennel's own, three rising notes when it finishes and two when it needs you. None in quiet time, a presentation or a full screen game";
+pub const SOUND_IS: &str = "Kennel's own, three rising notes when it finishes and two when it needs you. None in quiet time, a presentation or a full screen game.";
 pub const COUNT_IS: &str = "Flash the taskbar button when a tab waits on you";
 pub const COUNT_SHOWS: &str =
     "Until you come back, with no number, and not while the window is closed";

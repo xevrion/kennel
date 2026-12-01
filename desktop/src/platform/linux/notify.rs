@@ -15,7 +15,7 @@ const SERVER: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
 // The action a click on the notification itself sends.
 const DEFAULT: &str = "default";
-// The "quit kennel" button's action.
+// The "Quit Kennel" button's action.
 const QUIT: &str = "quit";
 
 pub type Bus = Connection;
@@ -36,7 +36,7 @@ pub async fn show(bus: &Bus, replaces: u32, title: &str, body: &str) -> zbus::Re
     notify(bus, replaces, title, body, vec![DEFAULT, "Open"]).await
 }
 
-// The same, with a "quit kennel" button, for the note that says kennel is
+// The same, with a "Quit Kennel" button, for the note that says kennel is
 // still running with its window closed. Servers without actions leave it
 // out; GNOME and KDE show a button, dunst and mako list it in their action
 // menu.
@@ -46,7 +46,7 @@ pub async fn show_with_quit(
     title: &str,
     body: &str,
 ) -> zbus::Result<u32> {
-    let actions = vec![DEFAULT, "Open", QUIT, "Quit kennel"];
+    let actions = vec![DEFAULT, "Open", QUIT, "Quit Kennel"];
     notify(bus, replaces, title, body, actions).await
 }
 
@@ -66,7 +66,7 @@ async fn notify(
             Some(SERVER),
             "Notify",
             &(
-                "kennel", replaces, "kennel", title, body, actions, hints, -1i32,
+                "Kennel", replaces, "kennel", title, body, actions, hints, -1i32,
             ),
         )
         .await?;

@@ -8,6 +8,7 @@ pub use crate::platform::notify::{
 };
 pub use crate::platform::{Chime, Heard};
 use crate::platform::{SYSTEM, System};
+use kennel::state::TabSpec;
 
 // A tab that keeps flipping between working and idle gets one notification in
 // this long, not one per flip.
@@ -34,8 +35,17 @@ pub enum News {
     Printed,
 }
 
+// What runs in the tab, as notifications and toasts name it: "Claude",
+// "OpenCode", or an agent's name as you wrote it.
+pub fn who(spec: &TabSpec) -> &str {
+    match spec.agent.as_deref() {
+        Some(agent) => kennel::agents::brand(agent).map_or(agent, |brand| brand.short),
+        None => spec.provider.name(),
+    }
+}
+
 impl News {
-    // `who` is what runs in the tab: claude, codex, or an agent's name.
+    // `who` is what runs in the tab, from `who`.
     pub fn text(self, who: &str) -> String {
         match self {
             News::Finished => format!("{who} finished"),
@@ -138,7 +148,7 @@ impl Chimes {
     }
 }
 
-// "claude printed “tests passed”", for a watched tab's notification and
+// "Claude printed “tests passed”", for a watched tab's notification and
 // toast, with long text cut.
 pub fn printed(who: &str, text: &str) -> String {
     format!("{who} printed “{}”", kennel::text::fit(text, 60))
@@ -156,7 +166,7 @@ pub fn still_waiting(who: &str, waited: Duration, asks: Option<&str>) -> String 
 
 // Said once when the window closes and its tabs keep running, so kennel never
 // goes on out of sight without a word.
-pub const STILL_RUNNING: &str = "kennel is still running";
+pub const STILL_RUNNING: &str = "Kennel is still running";
 
 // What the tray is called where kennel runs, for "quit from the tray", and
 // how to say kennel has no icon there. macOS keeps it in the menu bar, which
@@ -169,8 +179,8 @@ pub const TRAY_SETTING: &str = tray_setting(SYSTEM);
 
 const fn tray_setting(system: System) -> &'static str {
     match system {
-        System::Mac => "Show kennel in the menu bar",
-        System::Linux | System::Windows => "Show kennel in the tray",
+        System::Mac => "Show Kennel in the menu bar",
+        System::Linux | System::Windows => "Show Kennel in the tray",
     }
 }
 
@@ -195,7 +205,7 @@ pub fn still_running(tabs: usize, tray: bool, quit_key: Option<&str>) -> String 
         (false, Some(key)) => format!("and {key} to quit"),
         (false, None) => "and quit from its sidebar".to_string(),
     };
-    format!("{tabs} going. Click here or open kennel again to see them, {quit}")
+    format!("{tabs} going. Click here or open Kennel again to see them, {quit}.")
 }
 
 // Each tab's notification on screen, so the next one replaces it instead of
@@ -495,9 +505,9 @@ mod tests {
 
     #[test]
     fn the_text_names_the_program() {
-        assert_eq!(News::Finished.text("claude"), "claude finished");
-        assert_eq!(News::Waiting.text("opencode"), "opencode is waiting on you");
-        assert_eq!(News::Failed.text("codex"), "codex stopped on an error");
+        assert_eq!(News::Finished.text("Claude"), "Claude finished");
+        assert_eq!(News::Waiting.text("OpenCode"), "OpenCode is waiting on you");
+        assert_eq!(News::Failed.text("Codex"), "Codex stopped on an error");
     }
 
     #[test]
@@ -527,18 +537,18 @@ mod tests {
 
     #[test]
     fn the_still_running_text_counts_tabs() {
-        let key = Some("ctrl+shift+q");
+        let key = Some("Ctrl+Shift+Q");
         assert!(still_running(1, true, key).starts_with("1 tab keeps going"));
         assert!(still_running(3, true, key).starts_with("3 tabs keep going"));
     }
 
     #[test]
     fn the_still_running_text_says_how_to_quit_without_a_tray() {
-        let key = Some("ctrl+shift+q");
-        assert!(still_running(2, true, key).ends_with(&format!("or quit from the {TRAY}")));
-        assert!(still_running(2, false, key).ends_with("ctrl+shift+q to quit"));
+        let key = Some("Ctrl+Shift+Q");
+        assert!(still_running(2, true, key).ends_with(&format!("or quit from the {TRAY}.")));
+        assert!(still_running(2, false, key).ends_with("Ctrl+Shift+Q to quit."));
         // keys.json took the key away: the sidebar's button is left.
-        assert!(still_running(2, false, None).ends_with("quit from its sidebar"));
+        assert!(still_running(2, false, None).ends_with("quit from its sidebar."));
     }
 
     #[test]

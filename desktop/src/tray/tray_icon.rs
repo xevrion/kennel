@@ -81,7 +81,7 @@ impl Tray {
         let icon = match builder.build() {
             Ok(icon) => Some(icon),
             Err(err) => {
-                eprintln!("kennel-desktop: couldn't put kennel in the {TRAY}: {err}");
+                eprintln!("kennel-desktop: couldn't put Kennel in the {TRAY}: {err}");
                 None
             }
         };

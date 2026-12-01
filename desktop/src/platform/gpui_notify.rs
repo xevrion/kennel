@@ -43,7 +43,7 @@ use crate::platform::Heard;
 pub const APP_ID: &str = "io.github.xevrion.kennel";
 
 const PREFIX: &str = "kennel-";
-// The "quit kennel" button's action.
+// The "Quit Kennel" button's action.
 const QUIT: &str = "quit";
 
 // Whether `connect` has run. gpui takes one handler for clicks, and each
@@ -70,14 +70,14 @@ enum Request {
 // Tells the system who kennel is, before any window opens: on Windows the
 // taskbar groups kennel's windows under this id too.
 pub fn identify(cx: &App) {
-    cx.set_app_identity(APP_ID, "kennel");
+    cx.set_app_identity(APP_ID, "Kennel");
 }
 
 pub async fn connect(cx: &AsyncApp) -> io::Result<Bus> {
     if CONNECTED.swap(true, Ordering::Relaxed) {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
-            "kennel already listens for notification clicks",
+            "Kennel already listens for notification clicks",
         ));
     }
     let (requests, asked) = async_channel::unbounded();
@@ -90,7 +90,7 @@ pub async fn connect(cx: &AsyncApp) -> io::Result<Bus> {
         cx.on_system_notification_response(move |response, _| {
             let _ = clicks.try_send(response);
         });
-        // Left up, "kennel is still running" would outlive kennel. The
+        // Left up, "Kennel is still running" would outlive kennel. The
         // workspace closes it on the way out, but through `close`, which
         // the task below would only get to once kennel is gone.
         cx.on_app_quit(move |cx| {
@@ -133,7 +133,7 @@ pub async fn show(bus: &Bus, replaces: u32, title: &str, body: &str) -> io::Resu
     bus.post(replaces, title, body, false)
 }
 
-// The same, with a "quit kennel" button, for the note that says kennel is
+// The same, with a "Quit Kennel" button, for the note that says kennel is
 // still running with its window closed. macOS shows it when you point at the
 // notification, Windows below its text.
 pub async fn show_with_quit(bus: &Bus, replaces: u32, title: &str, body: &str) -> io::Result<u32> {
@@ -174,7 +174,7 @@ impl Bus {
         self.requests.try_send(request).map_err(|_| {
             io::Error::new(
                 io::ErrorKind::BrokenPipe,
-                "kennel stopped showing notifications",
+                "Kennel stopped showing notifications",
             )
         })
     }
@@ -185,7 +185,7 @@ fn note(id: u32, title: &str, body: &str, quit: bool) -> SystemNotification {
     if quit {
         actions.push(SystemNotificationAction {
             id: QUIT.into(),
-            label: "Quit kennel".into(),
+            label: "Quit Kennel".into(),
         });
     }
     SystemNotification {
@@ -299,10 +299,10 @@ mod tests {
             (plain.title.as_ref(), plain.body.as_ref()),
             ("api", "claude finished")
         );
-        let quit = note(5, "kennel is still running", "2 tabs keep going", true);
+        let quit = note(5, "Kennel is still running", "2 tabs keep going", true);
         assert_eq!(quit.actions.len(), 1);
         assert_eq!(quit.actions[0].id.as_ref(), QUIT);
-        assert_eq!(quit.actions[0].label.as_ref(), "Quit kennel");
+        assert_eq!(quit.actions[0].label.as_ref(), "Quit Kennel");
         // What the button sends back is what heard reads as quit.
         let pressed = click(&quit.tag, Some(&quit.actions[0].id));
         assert_eq!(heard(&pressed), Some(Heard::Quit(5)));

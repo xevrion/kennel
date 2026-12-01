@@ -36,7 +36,7 @@ pub fn window_options(place: crate::placement::Place) -> WindowOptions {
         display_id: place.display,
         window_min_size: Some(crate::placement::min_size()),
         titlebar: Some(TitlebarOptions {
-            title: Some("kennel".into()),
+            title: Some("Kennel".into()),
             ..Default::default()
         }),
         ..Default::default()

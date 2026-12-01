@@ -603,7 +603,7 @@ pub fn show_file(system: System) -> &'static str {
     match system {
         System::Mac => "Show in Finder",
         System::Windows => "Show in File Explorer",
-        System::Linux => "Show in folder",
+        System::Linux => "Show in Folder",
     }
 }
 
@@ -1927,7 +1927,7 @@ mod tests {
     fn files_show_in_the_systems_own_file_manager_by_name() {
         assert_eq!(show_file(System::Mac), "Show in Finder");
         assert_eq!(show_file(System::Windows), "Show in File Explorer");
-        assert_eq!(show_file(System::Linux), "Show in folder");
+        assert_eq!(show_file(System::Linux), "Show in Folder");
     }
 
     #[test]
