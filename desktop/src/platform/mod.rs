@@ -1653,10 +1653,17 @@ pub fn holder(
         };
         found.push((kind, holding(p)));
     }
+    // npm's codex is node running codex.js, which runs the native codex
+    // with the same arguments and quits once it has: of two found that are
+    // one inside the other, the outer one comes first, so a wait for it to
+    // quit (ui/when_quits.rs) ends only once both have. The system lists
+    // them in any order (macOS newest first).
+    let pids: std::collections::HashSet<u32> = found.iter().map(|(_, h)| h.pid).collect();
+    let inner = |pid: u32| parents(&by_pid, pid).any(|q| pids.contains(&q.pid));
     let rank = |(kind, h): &(Kind, Holding)| match kind {
         // A tab that has it comes first: it stays there, whatever else may.
-        Kind::Named => (Kind::Named, h.tab.is_none()),
-        kind => (*kind, h.tab.is_some()),
+        Kind::Named => (Kind::Named, h.tab.is_none(), inner(h.pid)),
+        kind => (*kind, h.tab.is_some(), inner(h.pid)),
     };
     found.sort_by_key(rank);
     let unreadable = found
@@ -2667,6 +2674,42 @@ mod tests {
             Some("/other"),
         );
         assert_eq!(held("codex", &[editor]), Holder::Reach(by(202)));
+    }
+
+    // npm's codex is node running codex.js, which runs the native codex
+    // with the same arguments: both name the session. The outer one is the
+    // one named, which quits last, however the system orders them (macOS
+    // lists the newest first).
+    #[test]
+    fn of_a_codex_and_the_one_it_runs_the_outer_one_is_named() {
+        let node = proc(
+            102,
+            101,
+            "node",
+            Some(&[
+                "node",
+                "/usr/lib/node_modules/@openai/codex/bin/codex.js",
+                "resume",
+                SESSION,
+            ]),
+            Some("/work/app"),
+        );
+        let native = proc(
+            103,
+            102,
+            "codex",
+            Some(&[
+                "/usr/lib/node_modules/@openai/codex/vendor/codex",
+                "resume",
+                SESSION,
+            ]),
+            Some("/work/app"),
+        );
+        let shell = proc(101, 1, "zsh", Some(&["-zsh"]), Some("/work/app"));
+        let newest_first = [native.clone(), node.clone(), shell.clone()];
+        assert_eq!(held("codex", &newest_first), Holder::Named(by(102)));
+        let oldest_first = [shell, node, native];
+        assert_eq!(held("codex", &oldest_first), Holder::Named(by(102)));
     }
 
     #[test]
