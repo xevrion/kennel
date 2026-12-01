@@ -3770,13 +3770,13 @@ fn sound_buttons(t: &Tokens) -> Div {
             [
                 part(
                     "sound-play-done",
-                    "Play done",
+                    "Play the “Done” sound",
                     "Done",
                     platform::Chime::Done,
                 ),
                 part(
                     "sound-play-needs-you",
-                    "Play needs you",
+                    "Play the “Needs You” sound",
                     "Needs You",
                     platform::Chime::NeedsYou,
                 ),
