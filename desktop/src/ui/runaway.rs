@@ -12,7 +12,7 @@ use super::meter::QUIET_NOW;
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::Tab;
-use crate::notify::News;
+use crate::notify::{self, News};
 use crate::procs;
 use crate::runaway::{self, Now, Seen, Verdict};
 
@@ -60,7 +60,7 @@ impl Workspace {
         if let Some(doing) = runaway::doing(tab.activity, busy) {
             what = format!("{what} {doing}");
         }
-        let body = format!("{} is {what}", tab.spec.label());
+        let body = format!("{} is {what}", notify::who(&tab.spec));
         if self.has_window() {
             let name = fit(&tab.name(), 24);
             let verdict = runaway::sleep_it(seen.pid, self.runaway_now(tab, busy, cx), QUIET_NOW);
@@ -71,7 +71,7 @@ impl Workspace {
         cx.notify();
     }
 
-    // The tab as "Sleep it" sees it, with `busy` from a reading of its
+    // The tab as "Sleep It" sees it, with `busy` from a reading of its
     // process tree.
     fn runaway_now(&self, tab: &Tab, busy: Option<bool>, cx: &App) -> Now {
         let view = tab.view().filter(|_| tab.running()).map(|v| v.read(cx));
@@ -86,7 +86,7 @@ impl Workspace {
         }
     }
 
-    // "Sleep it", clicked maybe minutes after the toast came up. A command
+    // "Sleep It", clicked maybe minutes after the toast came up. A command
     // started since would die with the tab, so the last reading (up to a
     // few seconds old) won't do: like sleeping idle tabs by hand, it reads
     // the tab's process tree again, off the UI thread, and decides from
@@ -131,7 +131,7 @@ impl Workspace {
             Verdict::Sleep => self.sleep(id, window, cx),
             Verdict::Kept(why) => self.notice(
                 Note::Info,
-                format!("{name} {why}, so kennel left it running"),
+                format!("{name} {why}, so Kennel left it running"),
                 None,
                 cx,
             ),

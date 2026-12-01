@@ -15,7 +15,7 @@ use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::Tab;
 use crate::attention::What;
-use crate::notify::News;
+use crate::notify::{self, News};
 use crate::resume_at::CONTINUE;
 use crate::turns::{self, Asked, Continuing, MidTurnNote, Step};
 use crate::usage;
@@ -130,7 +130,11 @@ impl Workspace {
         if !self.kennel.heard_asked(id, since, asked.clone()) {
             return;
         }
-        let Some(who) = self.kennel.by_id(id).map(|t| t.spec.label().to_string()) else {
+        let Some(who) = self
+            .kennel
+            .by_id(id)
+            .map(|t| notify::who(&t.spec).to_string())
+        else {
             return;
         };
         let body = match asked {
@@ -156,7 +160,10 @@ impl Workspace {
             }
             // The toast that offers to continue can be gone by now, so the
             // row says how to do it by hand.
-            (_, Some(cut)) => (cut.clone(), format!("{cut}. To go on, type continue there")),
+            (_, Some(cut)) => (
+                cut.clone(),
+                format!("{cut}. To go on, type continue there."),
+            ),
             _ => return None,
         };
         Some(
@@ -250,7 +257,7 @@ impl Workspace {
         );
     }
 
-    // The toast's "Continue them": each tab still cut off wakes, and gets
+    // The toast's "Continue Them": each tab still cut off wakes, and gets
     // continue once its agent says it is free. A tab you took over since,
     // one at work again, or one that comes back waiting on you, gets none.
     // Nor does one its brake holds: waking it would let the brake go
@@ -364,8 +371,9 @@ impl Workspace {
         };
         let name = kennel::text::fit(&tab.name(), turns::NAME_CHARS);
         view.update(cx, |view, cx| view.type_text(CONTINUE, cx));
+        let enter = crate::keys::fixed("enter");
         self.toast(
-            format!("continue is typed in {name}. Press enter there to send it"),
+            format!("continue is typed in {name}. Press {enter} there to send it."),
             false,
             cx,
         );
@@ -399,7 +407,7 @@ impl Workspace {
     }
 
     // You typed into the tab, whether or not it was being continued: it
-    // is yours, and "Continue them" leaves it alone from now on.
+    // is yours, and "Continue Them" leaves it alone from now on.
     pub(super) fn continue_typed(&mut self, id: u64) {
         self.turns.continuing.typed(id);
         self.turns.settling.remove(&id);

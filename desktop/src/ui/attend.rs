@@ -104,7 +104,7 @@ impl Workspace {
             .collect();
         let quiet: Vec<u64> = quiet.iter().map(|tab| tab.id).collect();
         if let Some(digest) = self.attention.digest(since, &waits, &quiet) {
-            let text = format!("While you were away. {digest}");
+            let text = format!("While you were away. {digest}.");
             self.notice(Note::Away, text, Some(Act::Inbox), cx);
         }
     }

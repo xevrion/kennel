@@ -491,7 +491,7 @@ fn pad(text: &str, width: usize) -> String {
     format!("{fitted}{}", " ".repeat(short))
 }
 
-// The state with how long it has held, where that is known: "waiting 4 min".
+// The state with how long it has held, where that is known: "waiting 4 minutes".
 fn state_for(tab: &Tab, now: i64) -> String {
     match (tab.state, tab.since) {
         (State::Working | State::Waiting, Some(since)) => {
@@ -830,14 +830,14 @@ mod tests {
         assert_eq!(
             table(&tabs, &home, 1_000 + 240),
             crate::shown(
-                "api            claude  waiting 4 min  ~/api  Run git push\n\
-                 documentation  claude  asleep         ~/documentation"
+                "api            claude  waiting 4 minutes  ~/api  Run git push\n\
+                 documentation  claude  asleep             ~/documentation"
             )
         );
         assert_eq!(table(&[], &home, 0), "no tabs");
         assert_eq!(
             waiting_list(&[api.clone()], 1_000 + 240),
-            "api (claude) for 4 min: Run git push"
+            "api (claude) for 4 minutes: Run git push"
         );
         assert_eq!(waiting_list(&[], 0), "nothing is waiting on you");
         let event = Event::Changed {

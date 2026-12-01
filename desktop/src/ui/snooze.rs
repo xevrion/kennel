@@ -103,7 +103,7 @@ impl Workspace {
             return;
         }
         let asks = tab.asked.as_ref().map(|asked| asked.row.as_str());
-        let body = notify::still_waiting(tab.spec.label(), waited, asks);
+        let body = notify::still_waiting(notify::who(&tab.spec), waited, asks);
         self.announce_with(id, News::StillWaiting, body, cx);
     }
 
@@ -167,7 +167,7 @@ impl Workspace {
         let until = self.kennel.nudges.snoozed(tab.id, SystemTime::now())?;
         let label = format!("snoozed {}", till(until, true));
         let width = px(small_width(&label) + S8);
-        let tip = keys::fill("Snoozed[. {snooze-tab} steps to the next snooze, then off]");
+        let tip = keys::fill("Snoozed[. {snooze-tab} steps to the next snooze, then off.]");
         let mark = div()
             .id(("row-snooze", tab.id))
             .flex_none()

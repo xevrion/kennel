@@ -57,7 +57,7 @@ impl What {
             What::Exited(0) => "exited".into(),
             What::Exited(code) => format!("exited with code {code}"),
             What::Slept(idle) if idle < MINUTE => "slept, idle".into(),
-            What::Slept(idle) => format!("slept after {} idle", ago(idle)),
+            What::Slept(idle) => format!("slept after {} idle", waited(idle)),
             What::Braked { share, slept, why } => {
                 let what = if slept { "put to sleep" } else { "stopped" };
                 match why {
@@ -213,7 +213,7 @@ impl Attention {
         (now.saturating_duration_since(since) >= AWAY).then_some(since)
     }
 
-    // "3 finished, 1 waiting 40m, 1 stopped on an error, 2 slept": what
+    // "3 finished, 1 waiting 40 minutes, 1 stopped on an error, 2 slept": what
     // happened since `since`,
     // counted by tab, and how long the tabs waiting on you now (`waits`)
     // have waited. The `quiet` tabs, snoozed ones, are left out. None when
@@ -248,7 +248,7 @@ impl Attention {
             parts.push(format!("{finished} finished"));
         }
         if let Some(longest) = waits.iter().max() {
-            let wait = ago(*longest);
+            let wait = waited(*longest);
             parts.push(match waits.len() {
                 1 => format!("1 waiting {wait}"),
                 n => format!("{n} waiting (longest {wait})"),
@@ -483,13 +483,11 @@ pub fn cycle(now_snoozed: Option<Until>, now: SystemTime) -> Option<Until> {
     }
 }
 
-// "20 min" under an hour, then as `ago` says it: how long a reminder says
-// a tab has waited.
+// "20 minutes", "1 hour 5 minutes", "2 days 3 hours": how long a tab has
+// waited or sat idle, spelled out for the sentences that say it. The ends
+// of rows say it with `ago`.
 pub fn waited(time: Duration) -> String {
-    match time.as_secs() / 60 {
-        minutes @ 0..60 => format!("{minutes} min"),
-        _ => ago(time),
-    }
+    crate::usage::how_long(i64::try_from(time.as_secs()).unwrap_or(i64::MAX))
 }
 
 // "now", "4m", "1h 5m", "3h", "2d": short enough for the end of a row.
@@ -583,8 +581,11 @@ mod tests {
 
     #[test]
     fn a_slept_tab_says_after_how_long() {
-        assert_eq!(What::Slept(secs(3600)).label(), "slept after 1h idle");
-        assert_eq!(What::Slept(secs(30 * 60)).label(), "slept after 30m idle");
+        assert_eq!(What::Slept(secs(3600)).label(), "slept after 1 hour idle");
+        assert_eq!(
+            What::Slept(secs(30 * 60)).label(),
+            "slept after 30 minutes idle"
+        );
         assert_eq!(What::Slept(secs(5)).label(), "slept, idle");
     }
 
@@ -789,11 +790,13 @@ mod tests {
         assert_eq!(since, at(t0, 10));
         assert_eq!(
             a.digest(since, &[secs(40 * 60)], &[]).as_deref(),
-            Some("2 finished, 1 waiting 40m, 1 stopped on an error, 1 failed, 2 slept")
+            Some("2 finished, 1 waiting 40 minutes, 1 stopped on an error, 1 failed, 2 slept")
         );
         assert_eq!(
             a.digest(since, &[secs(60), secs(3600)], &[]).as_deref(),
-            Some("2 finished, 2 waiting (longest 1h), 1 stopped on an error, 1 failed, 2 slept")
+            Some(
+                "2 finished, 2 waiting (longest 1 hour), 1 stopped on an error, 1 failed, 2 slept"
+            )
         );
         // Snoozed tabs keep out of it.
         assert_eq!(
@@ -990,9 +993,13 @@ mod tests {
     }
 
     #[test]
-    fn a_reminder_says_minutes_under_an_hour() {
-        assert_eq!(waited(secs(20 * MIN + 30)), "20 min");
-        assert_eq!(waited(secs(65 * MIN)), "1h 5m");
+    fn a_reminder_spells_out_how_long_in_one_form() {
+        assert_eq!(waited(secs(30)), "under a minute");
+        assert_eq!(waited(secs(MIN)), "1 minute");
+        assert_eq!(waited(secs(20 * MIN + 30)), "20 minutes");
+        assert_eq!(waited(secs(60 * MIN)), "1 hour");
+        assert_eq!(waited(secs(65 * MIN)), "1 hour 5 minutes");
+        assert_eq!(waited(secs(26 * 60 * MIN)), "1 day 2 hours");
     }
 
     #[test]

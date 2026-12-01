@@ -241,7 +241,7 @@ impl Workspace {
                 }
                 Look::Busy { left: true } => {
                     let text =
-                        format!("{name} stayed busy after its limit reset, so kennel left it");
+                        format!("{name} stayed busy after its limit reset, so Kennel left it");
                     self.toast(text, false, cx);
                     continue;
                 }
@@ -290,19 +290,19 @@ impl Workspace {
         let (text, tip) = if armed {
             (
                 format!("Continues at {at}"),
-                "kennel types continue then, if it is still stopped. Click to cancel".to_string(),
+                "Kennel types continue then, if it is still stopped. Click to cancel.".to_string(),
             )
         } else if stall.handed_on {
             (
                 format!("Continue at {at}"),
-                "Its task went on in another tab. Click and kennel types continue here too once it resets".to_string(),
+                "Its task went on in another tab. Click and Kennel types continue here too once it resets.".to_string(),
             )
         } else {
-            let label = tab.spec.label();
+            let label = crate::notify::who(&tab.spec);
             (
                 format!("Continue at {at}"),
                 format!(
-                    "{label} stopped at its usage limit. Click and kennel types continue once it resets"
+                    "{label} stopped at its usage limit. Click and Kennel types continue once it resets."
                 ),
             )
         };

@@ -107,7 +107,7 @@ pub fn cut_off_row(doing: Option<&str>) -> String {
 pub fn offer(cut: &[(String, Option<String>)]) -> String {
     if let [(name, doing)] = cut {
         let row = cut_off_row(doing.as_deref());
-        return format!("{}\n{row} when kennel stopped", fit(name, NAME_CHARS));
+        return format!("{}\n{row} when Kennel stopped", fit(name, NAME_CHARS));
     }
     let lead = format!("{} tabs cut off", cut.len());
     let mut parts: Vec<String> = cut
@@ -127,29 +127,32 @@ pub fn offer(cut: &[(String, Option<String>)]) -> String {
         [one] => one.clone(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     };
-    format!("{lead}. When kennel stopped, {list}")
+    format!("{lead}. When Kennel stopped, {list}.")
 }
 
-// The toast when "Continue them" leaves tabs alone because their brake
+// The toast when "Continue Them" leaves tabs alone because their brake
 // holds them. `names` is each such tab's name.
 pub fn braked(names: &[String]) -> String {
     match names {
-        [one] => format!("{} not continued. Its brake holds it", fit(one, NAME_CHARS)),
-        many => format!("{} tabs not continued. Their brakes hold them", many.len()),
+        [one] => format!(
+            "{} not continued. Its brake holds it.",
+            fit(one, NAME_CHARS)
+        ),
+        many => format!("{} tabs not continued. Their brakes hold them.", many.len()),
     }
 }
 
-// The toast when "Continue them" leaves tabs alone because kennel can't
+// The toast when "Continue Them" leaves tabs alone because kennel can't
 // tell yet whether their brake holds (ui/brake.rs's brake_unread).
 pub fn unread(names: &[String]) -> String {
     const WHY: &str = "until it has read the 5-hour window";
     match names {
         [one] => format!(
-            "{} not continued. kennel can't check its brake {WHY}",
+            "{} not continued. Kennel can't check its brake {WHY}.",
             fit(one, NAME_CHARS)
         ),
         many => format!(
-            "{} tabs not continued. kennel can't check their brakes {WHY}",
+            "{} tabs not continued. Kennel can't check their brakes {WHY}.",
             many.len()
         ),
     }
@@ -281,7 +284,7 @@ pub enum Step {
     Nothing,
 }
 
-// The tabs woken to be continued, from the toast's "Continue them" until
+// The tabs woken to be continued, from the toast's "Continue Them" until
 // continue goes in or the tab is no longer kennel's to type into. Every
 // decision is here, so the flow is tested without a window; ui/turns.rs
 // only carries out each Step.
@@ -294,7 +297,7 @@ pub struct Continuing {
 }
 
 impl Continuing {
-    // "Continue them" for one tab, as it stands now.
+    // "Continue Them" for one tab, as it stands now.
     pub fn ask(
         &mut self,
         id: u64,
@@ -360,12 +363,12 @@ impl Continuing {
         }
     }
 
-    // It slept, exited or closed: a later "Continue them" may wake it.
+    // It slept, exited or closed: a later "Continue Them" may wake it.
     pub fn stop(&mut self, id: u64) {
         self.tabs.remove(&id);
     }
 
-    // You typed into the tab, before "Continue them" or after: it gets no
+    // You typed into the tab, before "Continue Them" or after: it gets no
     // continue from kennel from now on.
     pub fn typed(&mut self, id: u64) {
         self.tabs.remove(&id);
@@ -466,7 +469,7 @@ mod tests {
         );
         assert_eq!(
             offer(&[("api".into(), doing(Some(&push)))]),
-            "api\nCut off while asking to run git push --force when kennel stopped"
+            "api\nCut off while asking to run git push --force when Kennel stopped"
         );
         let edit = call(Tool::Edit, "/w/auth.ts");
         assert_eq!(
@@ -481,18 +484,18 @@ mod tests {
         let tab = |name: &str, doing: Option<&str>| (name.to_string(), doing.map(String::from));
         assert_eq!(
             offer(&[tab("api", Some("running cargo test"))]),
-            "api\nCut off while running cargo test when kennel stopped"
+            "api\nCut off while running cargo test when Kennel stopped"
         );
         assert_eq!(
             offer(&[tab("release notes 0.4", None)]),
-            "release notes 0.4\nCut off mid-turn when kennel stopped"
+            "release notes 0.4\nCut off mid-turn when Kennel stopped"
         );
         assert_eq!(
             offer(&[
                 tab("api", Some("running cargo test")),
                 tab("web", Some("editing auth.ts"))
             ]),
-            "2 tabs cut off. When kennel stopped, api was running cargo test and web was editing auth.ts"
+            "2 tabs cut off. When Kennel stopped, api was running cargo test and web was editing auth.ts."
         );
         let five = [
             tab("a", None),
@@ -503,7 +506,7 @@ mod tests {
         ];
         assert_eq!(
             offer(&five),
-            "5 tabs cut off. When kennel stopped, a was mid-turn, b was running make, c was mid-turn and 2 more were mid-turn"
+            "5 tabs cut off. When Kennel stopped, a was mid-turn, b was running make, c was mid-turn and 2 more were mid-turn."
         );
     }
 
@@ -511,19 +514,19 @@ mod tests {
     fn tabs_their_brake_holds_are_named_when_they_are_not_continued() {
         assert_eq!(
             braked(&["api".into()]),
-            "api not continued. Its brake holds it"
+            "api not continued. Its brake holds it."
         );
         assert_eq!(
             braked(&["api".into(), "web".into()]),
-            "2 tabs not continued. Their brakes hold them"
+            "2 tabs not continued. Their brakes hold them."
         );
         assert_eq!(
             unread(&["api".into()]),
-            "api not continued. kennel can't check its brake until it has read the 5-hour window"
+            "api not continued. Kennel can't check its brake until it has read the 5-hour window."
         );
         assert_eq!(
             unread(&["api".into(), "web".into()]),
-            "2 tabs not continued. kennel can't check their brakes until it has read the 5-hour window"
+            "2 tabs not continued. Kennel can't check their brakes until it has read the 5-hour window."
         );
     }
 

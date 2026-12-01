@@ -482,7 +482,7 @@ impl Workspace {
         let Some(tab) = self.kennel.by_id(id) else {
             return;
         };
-        let body = news.text(tab.spec.label());
+        let body = news.text(notify::who(&tab.spec));
         self.announce_with(id, news, body, cx);
     }
 

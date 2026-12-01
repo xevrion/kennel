@@ -285,7 +285,7 @@ impl Workspace {
         // The one action the rows don't offer, there only while it would
         // do something; its key is in its tooltip.
         let read = (unread > 0).then(|| {
-            quiet_action("inbox-read", "Mark all read", Some(READ_KEY.into()), &t)
+            quiet_action("inbox-read", "Mark All Read", Some(READ_KEY.into()), &t)
                 .on_click(
                     cx.listener(|this, _, window, cx| this.mark_all_read(&MarkAllRead, window, cx)),
                 )
@@ -628,7 +628,7 @@ mod tests {
         assert_eq!(lines(0, 1), [Line::Heading("Earlier"), Line::Event(0)]);
     }
 
-    // "Mark all read" is in the footer only while something is new, and
+    // "Mark All Read" is in the footer only while something is new, and
     // pressing it leaves nothing new.
     #[test]
     fn mark_all_read_shows_only_while_something_is_new() {
@@ -638,7 +638,7 @@ mod tests {
         h.steps("inbox");
         let stops = h.round("tab", 40);
         assert!(
-            !stops.iter().any(|s| s == "control:Mark all read"),
+            !stops.iter().any(|s| s == "control:Mark All Read"),
             "{stops:?}"
         );
         h.steps("esc");
@@ -647,7 +647,7 @@ mod tests {
             this.attention.record(7, What::Finished, false, at, wall);
         });
         h.steps("inbox");
-        h.tab_to("control:Mark all read");
+        h.tab_to("control:Mark All Read");
         h.press("enter");
         assert_eq!(h.read(|this, _, _| this.attention.unread()), 0);
     }

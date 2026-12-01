@@ -87,7 +87,7 @@ pub fn best<T: Clone>(candidates: &[(T, Option<(f64, f64)>)]) -> Option<(T, (f64
         .min_by(|a, b| (a.1.0.total_cmp(&b.1.0)).then(a.1.1.total_cmp(&b.1.1)))
 }
 
-// "5h 42% · week 12% · 20 min ago", or "No usage yet".
+// "5h 42% · week 12% · 20 minutes ago", or "No usage yet".
 pub fn usage_words(limits: Option<&Limits>, now: i64) -> String {
     let Some(limits) = limits.filter(|l| !l.limits.is_empty()) else {
         return "No usage yet".into();
@@ -1143,7 +1143,7 @@ mod tests {
         assert_eq!(usage_words(None, now), "No usage yet");
         assert_eq!(
             usage_words(Some(&limits(42.4, 12., None)), now),
-            "5h 42% · week 12% · 20 min ago"
+            "5h 42% · week 12% · 20 minutes ago"
         );
         assert_eq!(used_words((12., 3.)), "12% used");
     }

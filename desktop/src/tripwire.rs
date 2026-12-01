@@ -489,7 +489,7 @@ pub fn damage(before: &Files, now: &Files) -> (usize, usize) {
 }
 
 // The alarm's words, when a turn deleted or emptied at least `at` files:
-// "claude in api deleted 1,204 files after rm -rf build".
+// "Claude in api deleted 1,204 files after rm -rf build".
 pub fn alarm(
     who: &str,
     fired: &Fired,
@@ -943,14 +943,14 @@ mod tests {
     #[test]
     fn the_alarm_sounds_only_past_its_count_and_says_what_happened() {
         let f = fired("rm -rf build");
-        assert_eq!(alarm("claude in api", &f, (3, 0), 50), None);
+        assert_eq!(alarm("Claude in api", &f, (3, 0), 50), None);
         assert_eq!(
-            alarm("claude in api", &f, (1204, 0), 50).as_deref(),
-            Some("claude in api deleted 1,204 files after rm -rf build")
+            alarm("Claude in api", &f, (1204, 0), 50).as_deref(),
+            Some("Claude in api deleted 1,204 files after rm -rf build")
         );
         assert_eq!(
-            alarm("codex", &f, (49, 1), 50).as_deref(),
-            Some("codex deleted 49 files and emptied 1 file after rm -rf build")
+            alarm("Codex", &f, (49, 1), 50).as_deref(),
+            Some("Codex deleted 49 files and emptied 1 file after rm -rf build")
         );
     }
 
@@ -1039,8 +1039,8 @@ mod tests {
         let damage = damage(&before, &now);
         assert_eq!(damage, (60, 0));
         assert_eq!(
-            alarm("claude", &fired, damage, ALARM).as_deref(),
-            Some("claude deleted 60 files after rm -rf src")
+            alarm("Claude", &fired, damage, ALARM).as_deref(),
+            Some("Claude deleted 60 files after rm -rf src")
         );
         let plan = store
             .plan(&snapshot.id, &Pick::All, false, &Options::default())
