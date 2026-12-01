@@ -515,7 +515,7 @@ fn yes_kind(safe: bool, strong: bool) -> Kind {
 }
 
 // Closing several tabs leaves a toast whose undo opens them all again.
-const UNDO: &str = "Undo on the toast that follows brings the tabs back.";
+const UNDO: &str = "“Undo” on the toast that follows brings the tabs back.";
 
 // What closing a tab whose session is saved leaves: the keys that bring it
 // back, as many of them as have a key.
