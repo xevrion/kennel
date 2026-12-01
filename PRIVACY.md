@@ -103,17 +103,17 @@ users already. In it:
   added, as `.bad.<seconds>`, when there is one already). Kennel says so when it moves one,
   never reads them again and never deletes them; delete them yourself once you've looked.
 - `snapshots/`: **copies of your project files**, for undo. Before an agent tab starts and while
-  its agent works, Kennel copies the files under the tab's folder that git's ignore rules don't
+  its agent works, Kennel copies the files under the tab's folder that Git's ignore rules don't
   exclude, read even in a folder that isn't a repository (not `.git`, not files over 50 MB, not
   what Settings › Undo › “Leave out” names) into
   `snapshots/<folder key>/`, each file's contents kept once and compressed, with a record of when
   each copy began and finished reading the folder and which tab, agent and session id was about to work (for a copy the
   tripwire took, the first 60 characters of the command on one line, with what is plainly a
-  key, a token or a password masked), in a git repository the name and commit id of each branch and each stash entry's
+  key, a token or a password masked), in a Git repository the name and commit id of each branch and each stash entry's
   commit id and message, and a file naming the project folder. Anything in your project is
-  copied this way, secrets in files git doesn't ignore included. They take at most what Settings › Undo › “Room for each folder's copies” allows
+  copied this way, secrets in files Git doesn't ignore included. They take at most what Settings › Undo › “Room for each folder's copies” allows
   per folder (2 GB to start with). Settings › Undo turns the copies off and clears them all, and
-  deleting `snapshots/` does the same. **The copies include files like `.env` that git doesn't
+  deleting `snapshots/` does the same. **The copies include files like `.env` that Git doesn't
   ignore**, with whatever keys are in them. They are kept only on this computer and never sent
   anywhere, and only you can read them: on Linux and macOS `snapshots/` is mode 0700, and on
   Windows it is in your own `%LOCALAPPDATA%`, which other users can't open (an administrator
@@ -229,11 +229,11 @@ belong to Claude and Codex.
 - **The files in your project, and the edits in your transcripts**, for
   `kennel-desktop why` and “Who Wrote This?”: they read the file you ask about, the edits
   and file reads your sessions made in that project (and the prompts you typed in them), and
-  your git worktree list, and match them up to say which session wrote each line, and
+  your Git worktree list, and match them up to say which session wrote each line, and
   (`why --was`, “Removed or changed here”) which lines a session took out, printed or shown as the
   transcript recorded them, with anything that looks like a key masked.
   “Who Wrote This?” also lists the names of the open tab's project files (leaving out what
-  git ignores) to find one by, and keeps what the transcripts said in memory until Kennel
+  Git ignores) to find one by, and keeps what the transcripts said in memory until Kennel
   quits, so the next lookup is quicker. `kennel-desktop why` reads Kennel's own `tabs.json`
   for the second accounts your workspaces and folders point to, and `desktop.json` for the
   accounts you added, and changes nothing in either.
@@ -344,9 +344,9 @@ belong to Claude and Codex.
   key or pointer input on the computer, as a number of seconds CoreGraphics gives, never
   which keys or where; and whether the screen is locked, as systemd-logind tells it on Linux
   and the login session on macOS. Asked only when the brakes look, kept in memory.
-- **The files in your agent tabs' folders**, to keep the copies above, and your git ignore rules
+- **The files in your agent tabs' folders**, to keep the copies above, and your Git ignore rules
   (the folder's `.gitignore` files, `.git/info/exclude` and your global excludes) to leave out
-  what git leaves out, and where the repository's branches and stash point (`packed-refs`,
+  what Git leaves out, and where the repository's branches and stash point (`packed-refs`,
   `refs/heads`, `refs/stash` and the stash's log). With the timeline open, Kennel runs
   `git cat-file` and `git rev-list --count` in the repository to tell lost commits from new
   work. Kennel writes into your project only when you restore from the timeline or undo a
@@ -364,7 +364,7 @@ belong to Claude and Codex.
 - **Your system's time zone files**, on Linux and macOS: when a tab stops at its usage limit
   and Claude names a zone beside the reset time (“resets 3:40pm (America/New_York)”), Kennel
   reads that zone's file in `/usr/share/zoneinfo` to know when it resets, and keeps nothing.
-- **The text on a tab's screen, for keyboard hints** (`Alt+H`): the paths, links, git hashes
+- **The text on a tab's screen, for keyboard hints** (`Alt+H`): the paths, links, Git hashes
   and session ids in view, found once when you press the key and kept in memory only until
   you pick one or put the labels away. A path you pick is looked up on disk then; what you
   copy goes only to your clipboard. Nothing is stored.

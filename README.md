@@ -184,7 +184,7 @@ The [full guide](desktop/README.md) has how each works and what it leaves out.
 - **Undo what an agent did** (`Alt+Shift+U` · `⇧⌘U` · `Ctrl+Shift+Backspace`). Kennel
   keeps copies of an agent tab's folder in its own store before and while the agent works, and
   after an `rm -rf` or a `git reset --hard` shows what changed and brings the files back. Files
-  git doesn't ignore, up to 50 MB each; not databases or anything outside the folder. Used by
+  Git doesn't ignore, up to 50 MB each; not databases or anything outside the folder. Used by
   hand on Linux; in testing on macOS and Windows. Off until you turn it on in Settings ›
   Undo.
   [More](desktop/README.md#undo-what-an-agent-did)
