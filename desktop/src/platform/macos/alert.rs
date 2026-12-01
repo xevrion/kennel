@@ -13,7 +13,7 @@ use super::objc;
 use crate::platform::Chime;
 
 pub const SOUND_IS: &str =
-    "kennel's own, three rising notes when it finishes and two when it needs you";
+    "Kennel's own, three rising notes when it finishes and two when it needs you";
 pub const COUNT_IS: &str = "Count the tabs waiting on you on the app icon";
 pub const COUNT_SHOWS: &str = "A number on the Dock icon";
 

@@ -95,7 +95,7 @@ impl Workspace {
         self.meter.reading(tab, pid)
     }
 
-    // "kennel 190 MB, agents 2.4 GB", for the awake counter's tooltip.
+    // "Kennel 190 MB, agents 2.4 GB", for the awake counter's tooltip.
     pub(super) fn memory_summary(&self, cx: &App) -> Option<String> {
         let own = self.meter.own?;
         let agents: u64 = self
@@ -105,7 +105,7 @@ impl Workspace {
             .filter_map(|tab| self.memory(tab, cx))
             .sum();
         Some(format!(
-            "kennel {}, agents {}",
+            "Kennel {}, agents {}",
             procs::size(own),
             procs::size(agents)
         ))
@@ -336,7 +336,7 @@ fn slept_toast(freed: &[Option<u64>]) -> String {
     match bytes {
         // Two sentences, so the toast leads with what happened and the
         // freed memory follows under it instead of wrapping on its own.
-        Some(bytes) => format!("Slept {tabs}. Freed {}", procs::size(bytes)),
+        Some(bytes) => format!("Slept {tabs}. Freed {}.", procs::size(bytes)),
         None => format!("Slept {tabs}"),
     }
 }
@@ -431,11 +431,11 @@ mod tests {
         assert_eq!(slept_toast(&[]), "No idle tabs to sleep");
         assert_eq!(
             slept_toast(&[Some(812 * MB)]),
-            "Slept 1 idle tab. Freed 810 MB"
+            "Slept 1 idle tab. Freed 810 MB."
         );
         assert_eq!(
             slept_toast(&[Some(812 * MB), Some(1600 * MB)]),
-            "Slept 2 idle tabs. Freed 2.4 GB"
+            "Slept 2 idle tabs. Freed 2.4 GB."
         );
         assert_eq!(slept_toast(&[Some(812 * MB), None]), "Slept 2 idle tabs");
     }

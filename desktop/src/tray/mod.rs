@@ -107,7 +107,7 @@ pub struct TrayModel {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub tab: u64,
-    // "api fix · claude"
+    // "api fix · Claude"
     pub label: String,
 }
 
@@ -199,7 +199,7 @@ impl TrayModel {
     // The menu, top to bottom.
     pub fn entries(&self) -> Vec<Entry> {
         let item = |label: &str, command| Entry::Item(label.into(), command);
-        let mut entries = vec![item("Show kennel", Some(TrayCommand::Show))];
+        let mut entries = vec![item("Show Kennel", Some(TrayCommand::Show))];
         let mut room = ROWS;
         let mut group = |heading: &str, rows: &[Row], entries: &mut Vec<Entry>| {
             let shown = rows.len().min(room);
@@ -218,36 +218,36 @@ impl TrayModel {
         if !self.waiting.is_empty() || !self.finished.is_empty() {
             entries.push(Entry::Separator);
         }
-        group("Waiting on you", &self.waiting, &mut entries);
+        group("Waiting on You", &self.waiting, &mut entries);
         group("Finished", &self.finished, &mut entries);
         // Picked, it goes where alt+u goes, so it names where they are
         // rather than promising a longer list.
         let more = (self.waiting.len() + self.finished.len()).saturating_sub(ROWS);
         if more > 0 {
             entries.push(Entry::Item(
-                format!("{more} more in kennel"),
+                format!("{more} More in Kennel"),
                 Some(TrayCommand::NeedsYou),
             ));
         }
         entries.push(Entry::Separator);
-        entries.push(item("New tab…", Some(TrayCommand::NewTab)));
-        entries.push(item("Plan usage", Some(TrayCommand::Usage)));
+        entries.push(item("New Tab…", Some(TrayCommand::NewTab)));
+        entries.push(item("Plan Usage", Some(TrayCommand::Usage)));
         let mini = if self.mini {
-            "Hide mini window"
+            "Hide Mini Window"
         } else {
-            "Show mini window"
+            "Show Mini Window"
         };
         entries.push(item(mini, Some(TrayCommand::Mini)));
         let sleep = self.sleepable.then_some(TrayCommand::SleepIdle);
-        entries.push(item("Sleep idle tabs", sleep));
+        entries.push(item("Sleep Idle Tabs", sleep));
         entries.push(Entry::Separator);
         // Last but for quitting, where menu bar menus keep it.
         entries.push(item("Settings…", Some(TrayCommand::Settings)));
         // The dots promise a question first, as alt+q asks.
         let quit = if self.awake > 0 {
-            "Quit kennel…"
+            "Quit Kennel…"
         } else {
-            "Quit kennel"
+            "Quit Kennel"
         };
         entries.push(item(quit, Some(TrayCommand::Quit)));
         entries
@@ -266,7 +266,7 @@ pub fn menu_label(label: &str) -> String {
 // The tooltip where it is one line, with kennel's name first.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn tooltip_line(model: &TrayModel) -> String {
-    format!("kennel · {}", model.tooltip())
+    format!("Kennel · {}", model.tooltip())
 }
 
 // Which of the icons, `sizes` px wide, to show at `wanted` px: the smallest
@@ -301,7 +301,7 @@ mod tests {
         tabs.iter()
             .map(|&tab| Row {
                 tab,
-                label: format!("tab {tab} · claude"),
+                label: format!("tab {tab} · Claude"),
             })
             .collect()
     }
@@ -325,15 +325,15 @@ mod tests {
         assert_eq!(
             labels(&model),
             [
-                "Show kennel",
+                "Show Kennel",
                 "--",
-                "New tab…",
-                "Plan usage",
-                "Show mini window",
-                "(Sleep idle tabs)",
+                "New Tab…",
+                "Plan Usage",
+                "Show Mini Window",
+                "(Sleep Idle Tabs)",
                 "--",
                 "Settings…",
-                "Quit kennel"
+                "Quit Kennel"
             ]
         );
         assert!(!model.wants_you());
@@ -344,7 +344,7 @@ mod tests {
             ..TrayModel::default()
         };
         assert!(up.entries().contains(&Entry::Item(
-            "Hide mini window".into(),
+            "Hide Mini Window".into(),
             Some(TrayCommand::Mini)
         )));
     }
@@ -363,21 +363,21 @@ mod tests {
         assert_eq!(
             labels(&model),
             [
-                "Show kennel",
+                "Show Kennel",
                 "--",
-                "[Waiting on you]",
-                "tab 3 · claude",
+                "[Waiting on You]",
+                "tab 3 · Claude",
                 "[Finished]",
-                "tab 7 · claude",
-                "tab 8 · claude",
+                "tab 7 · Claude",
+                "tab 8 · Claude",
                 "--",
-                "New tab…",
-                "Plan usage",
-                "Show mini window",
-                "Sleep idle tabs",
+                "New Tab…",
+                "Plan Usage",
+                "Show Mini Window",
+                "Sleep Idle Tabs",
                 "--",
                 "Settings…",
-                "Quit kennel…"
+                "Quit Kennel…"
             ]
         );
         assert!(model.wants_you());
@@ -385,7 +385,7 @@ mod tests {
         let entries = model.entries();
         assert_eq!(
             entries[3],
-            Entry::Item("tab 3 · claude".into(), Some(TrayCommand::ShowTab(3)))
+            Entry::Item("tab 3 · Claude".into(), Some(TrayCommand::ShowTab(3)))
         );
     }
 
@@ -404,18 +404,18 @@ mod tests {
         assert_eq!(
             labels(&model)[2..10],
             [
-                "[Waiting on you]",
-                "tab 1 · claude",
-                "tab 2 · claude",
-                "tab 3 · claude",
-                "tab 4 · claude",
+                "[Waiting on You]",
+                "tab 1 · Claude",
+                "tab 2 · Claude",
+                "tab 3 · Claude",
+                "tab 4 · Claude",
                 "[Finished]",
-                "tab 5 · claude",
-                "2 more in kennel"
+                "tab 5 · Claude",
+                "2 More in Kennel"
             ]
         );
         assert!(model.entries().contains(&Entry::Item(
-            "2 more in kennel".into(),
+            "2 More in Kennel".into(),
             Some(TrayCommand::NeedsYou)
         )));
         assert_eq!(model.tooltip(), "4 waiting");
@@ -427,7 +427,7 @@ mod tests {
         };
         let shown = labels(&full);
         assert!(!shown.contains(&"[Finished]".to_string()));
-        assert!(shown.contains(&"4 more in kennel".to_string()));
+        assert!(shown.contains(&"4 More in Kennel".to_string()));
     }
 
     #[test]
@@ -489,9 +489,9 @@ mod tests {
 
     #[test]
     fn ampersands_in_tab_names_show() {
-        assert_eq!(menu_label("R&D · claude"), "R&&D · claude");
+        assert_eq!(menu_label("R&D · Claude"), "R&&D · Claude");
         assert_eq!(menu_label("a\tb"), "a b");
-        assert_eq!(menu_label("Show kennel"), "Show kennel");
+        assert_eq!(menu_label("Show Kennel"), "Show Kennel");
     }
 
     #[test]
@@ -501,7 +501,7 @@ mod tests {
             blocked: 2,
             ..TrayModel::default()
         };
-        assert_eq!(tooltip_line(&model), "kennel · 2 waiting");
+        assert_eq!(tooltip_line(&model), "Kennel · 2 waiting");
     }
 
     #[test]

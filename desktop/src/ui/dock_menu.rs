@@ -121,11 +121,11 @@ mod tests {
     // settings, so the menu leaves those out and starts on what it adds.
     #[test]
     fn the_dock_menu_is_the_trays_without_show_and_quit() {
-        let entries = dock_entries(&model(&[(7, "api · claude")]));
-        assert_eq!(entries[0], Entry::Heading("Waiting on you".into()));
+        let entries = dock_entries(&model(&[(7, "api · Claude")]));
+        assert_eq!(entries[0], Entry::Heading("Waiting on You".into()));
         assert_eq!(
             entries[1],
-            Entry::Item("api · claude".into(), Some(TrayCommand::ShowTab(7)))
+            Entry::Item("api · Claude".into(), Some(TrayCommand::ShowTab(7)))
         );
         let commands: Vec<_> = entries
             .iter()
@@ -147,7 +147,7 @@ mod tests {
         let entries = dock_entries(&model(&[]));
         assert_eq!(
             entries[0],
-            Entry::Item("New tab…".into(), Some(TrayCommand::NewTab))
+            Entry::Item("New Tab…".into(), Some(TrayCommand::NewTab))
         );
         assert!(!entries.windows(2).any(|w| w[0] == w[1]));
     }

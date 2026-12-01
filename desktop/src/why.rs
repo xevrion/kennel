@@ -214,14 +214,14 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
                 None => "several sessions wrote that text".to_string(),
             };
             eprintln!(
-                "{why}, so kennel won't guess which to open. These edited {}, newest first:",
+                "{why}, so Kennel won't guess which to open. These edited {}, newest first:",
                 paths::tilde(&file, &home)
             );
             for &seen in &index.touchers(&file) {
                 let session = &index.sessions()[seen].session;
                 eprintln!(
                     "  {:<6} {}  \"{}\"",
-                    session.provider.label(),
+                    session.provider.name(),
                     text::visible(&session.id),
                     quoted(&session.title)
                 );
@@ -240,9 +240,9 @@ pub fn main(args: impl IntoIterator<Item = String>) -> Outcome {
 // saying a person wrote them would be wrong as often as right.
 fn nobody(span: &Span) -> &'static str {
     if span.rough {
-        "kennel couldn't tell"
+        "Kennel couldn't tell"
     } else {
-        "not from a session kennel can see"
+        "not from a session Kennel can see"
     }
 }
 
@@ -250,9 +250,9 @@ fn nobody(span: &Span) -> &'static str {
 // the same reason as `nobody`.
 fn none_to_open(spans: &[Span]) -> &'static str {
     if spans.iter().any(|s| s.rough) {
-        "kennel couldn't tell which session wrote those lines, so it opens none"
+        "Kennel couldn't tell which session wrote those lines, so it opens none"
     } else {
-        "no session kennel can see wrote those lines, so there is none to open"
+        "no session Kennel can see wrote those lines, so there is none to open"
     }
 }
 
@@ -275,7 +275,7 @@ fn print(index: &Index, file: &Path, home: &Path, spans: &[Span]) {
             .unwrap_or_default();
         println!(
             "  {lines}  {:<6} {:>8}  {:<7} {}{prompt}",
-            session.provider.label(),
+            session.provider.name(),
             when,
             span.confidence.label(),
             text::visible(&session.id),
@@ -336,17 +336,17 @@ fn was(
         Some(n) => {
             if n > 0 {
                 eprintln!(
-                    "kennel isn't sure which session made the newest changes there, so it opens the newest one it is sure of"
+                    "Kennel isn't sure which session made the newest changes there, so it opens the newest one it is sure of"
                 );
             }
             Outcome::Open(resume(index, gone[n].edit))
         }
         None if !gone.is_empty() => {
-            eprintln!("kennel isn't sure which session took those lines out, so it opens none");
+            eprintln!("Kennel isn't sure which session took those lines out, so it opens none");
             Outcome::Done(ExitCode::FAILURE)
         }
         None => {
-            eprintln!("no session kennel can see took lines out there, so there is none to open");
+            eprintln!("no session Kennel can see took lines out there, so there is none to open");
             Outcome::Done(ExitCode::FAILURE)
         }
     }
@@ -382,7 +382,7 @@ fn print_gone(index: &Index, file: &Path, home: &Path, gone: &[Gone], lines: usi
     println!("{}", paths::tilde(file, home));
     print_unread(index, file);
     if gone.is_empty() {
-        println!("  nothing a session kennel can see took out there is missing now");
+        println!("  nothing a session Kennel can see took out there is missing now");
         return;
     }
     let width = (gone.iter())
@@ -409,7 +409,7 @@ fn print_gone(index: &Index, file: &Path, home: &Path, gone: &[Gone], lines: usi
         println!(
             "  {:>width$}  {:<6} {:>8}  {:<7} {}  {taken}{prompt}",
             gone_place(g, lines),
-            session.provider.label(),
+            session.provider.name(),
             ago(edit.at, now),
             g.confidence.label(),
             text::visible(&session.id),
@@ -785,15 +785,15 @@ mod tests {
             confidence: Confidence::Unknown,
             rough,
         };
-        assert_eq!(nobody(&span(true)), "kennel couldn't tell");
-        assert_eq!(nobody(&span(false)), "not from a session kennel can see");
+        assert_eq!(nobody(&span(true)), "Kennel couldn't tell");
+        assert_eq!(nobody(&span(false)), "not from a session Kennel can see");
         assert_eq!(
             none_to_open(&[span(false), span(true)]),
-            "kennel couldn't tell which session wrote those lines, so it opens none"
+            "Kennel couldn't tell which session wrote those lines, so it opens none"
         );
         assert_eq!(
             none_to_open(&[span(false)]),
-            "no session kennel can see wrote those lines, so there is none to open"
+            "no session Kennel can see wrote those lines, so there is none to open"
         );
     }
 

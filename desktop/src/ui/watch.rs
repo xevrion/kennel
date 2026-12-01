@@ -164,7 +164,7 @@ impl Workspace {
         if let Status::Running(run) = &mut tab.status {
             matched(&mut run.watching, &watching);
         }
-        let body = notify::printed(tab.spec.label(), &watching.text);
+        let body = notify::printed(notify::who(&tab.spec), &watching.text);
         // A toast is in the window, so it names the tab.
         let said = notify::printed(&fit(&tab.name(), 24), &watching.text);
         self.attend(id, What::Printed, cx);

@@ -781,14 +781,14 @@ impl Workspace {
         let (tray, no_tray) = (notify::TRAY, notify::NO_TRAY);
         match (self.tray, key) {
             (true, Some(key)) => {
-                format!("Open kennel again to see them. Quit from the {tray} or with {key}")
+                format!("Open Kennel again to see them. Quit from the {tray} or with {key}.")
             }
-            (true, None) => format!("Open kennel again to see them. Quit from the {tray}"),
+            (true, None) => format!("Open Kennel again to see them. Quit from the {tray}."),
             (false, Some(key)) => format!(
-                "Open kennel again to see them. {no_tray}, so quit from the sidebar or {key}"
+                "Open Kennel again to see them. {no_tray}, so quit from the sidebar or {key}."
             ),
             (false, None) => {
-                format!("Open kennel again to see them. {no_tray}, so quit from the sidebar")
+                format!("Open Kennel again to see them. {no_tray}, so quit from the sidebar.")
             }
         }
     }
@@ -1196,7 +1196,7 @@ fn demo_background() -> bool {
 }
 
 fn window_title(tab: Option<&str>, space: Option<&str>) -> String {
-    let parts: Vec<&str> = tab.into_iter().chain(space).chain(["kennel"]).collect();
+    let parts: Vec<&str> = tab.into_iter().chain(space).chain(["Kennel"]).collect();
     parts.join(" — ")
 }
 
@@ -1775,17 +1775,17 @@ mod tests {
     fn the_window_title_names_the_tab_before_kennel() {
         assert_eq!(
             window_title(Some("api server"), None),
-            "api server — kennel"
+            "api server — Kennel"
         );
-        assert_eq!(window_title(None, None), "kennel");
+        assert_eq!(window_title(None, None), "Kennel");
     }
 
     #[test]
     fn with_workspaces_the_title_names_the_one_on_screen_after_the_tab() {
         assert_eq!(
             window_title(Some("api"), Some("Client work")),
-            "api — Client work — kennel"
+            "api — Client work — Kennel"
         );
-        assert_eq!(window_title(None, Some("Side")), "Side — kennel");
+        assert_eq!(window_title(None, Some("Side")), "Side — Kennel");
     }
 }

@@ -35,6 +35,12 @@ Every change you can see or feel in kennel, newest first. The format follows
   Super+K (Win+K on Windows), on keycaps, in tooltips and in the key sheet. keys.json is
   written as before, lowercase. On a Mac a named key after the glyphs takes a capital too
   (⇧⌘ Down).
+- Kennel's name takes a capital in the main window's title, the menus, the tray's menu,
+  notifications, the sidebar and what `kennel-desktop --help`, `why` and `quit` print, and
+  agents are named as their vendors write them ("Claude finished", "OpenCode is waiting on
+  you"). Menus use Title Case ("Quit Kennel"), and so do the mini window's hide button and the
+  buttons of the dialog that moves folders ("Move Folder"). What `--json` prints, the words `open`
+  takes and everything Kennel stores are as before.
 - Tabs you pick to act on together are marked in a quiet grey with an edge in kennel's own
   themes, so orange is left to the tab waiting on you.
 - In light themes the dim behind a dialog or a palette is lighter, so the window behind stays

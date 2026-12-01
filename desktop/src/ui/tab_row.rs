@@ -144,7 +144,7 @@ const ACCOUNT_CHARS: usize = 12;
 // What the account mark on a row or in the pane header says on hover:
 // which agent, which account, and where it keeps its sessions.
 pub(super) fn account_tip(tab: &Tab, label: &AccountLabel, home: &Path) -> String {
-    let agent = tab.spec.provider.label();
+    let agent = tab.spec.provider.name();
     let dir = tilde(&label.dir, home);
     format!("{agent} runs on the {} account, in {dir}", label.name)
 }

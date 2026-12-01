@@ -256,7 +256,7 @@ impl Mini {
                 }
             })
             .children(summary);
-        let label = "Hide mini window";
+        let label = "Hide Mini Window";
         div()
             .flex()
             .flex_none()
