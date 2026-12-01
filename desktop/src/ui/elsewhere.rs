@@ -222,7 +222,7 @@ pub(super) fn program(provider: Provider) -> &'static str {
 // Who has the session open, from the processes running now. Off the UI
 // thread: it reads every process's command line, and the Git folders of
 // the claudes running in other folders.
-fn holder_of(session: &Session, tabs: &OwnTabs) -> Holder {
+pub(super) fn holder_of(session: &Session, tabs: &OwnTabs) -> Holder {
     holder_among(platform::process::running().as_deref(), tabs, session)
 }
 
@@ -267,7 +267,10 @@ pub(super) fn keep_free(
 // moments ago asks first; who may have it open (`holder`, holder_of
 // outside the tests); and whether its folder is still there. Off the UI
 // thread.
-fn look_now(session: Session, holder: impl FnOnce(&Session) -> Holder) -> (Session, Holder, bool) {
+pub(super) fn look_now(
+    session: Session,
+    holder: impl FnOnce(&Session) -> Holder,
+) -> (Session, Holder, bool) {
     let session = fresh(session);
     let holder = holder(&session);
     let there = session.cwd.is_dir();
@@ -393,7 +396,7 @@ fn shown_tab(index: Option<usize>, moved_on: bool) -> Option<usize> {
     index.filter(|_| !moved_on)
 }
 
-// The tab to wake once you said "Open anyway": the one that had the
+// The tab to wake once you said "Open Anyway": the one that had the
 // session before the answer, `had` as its id and whether it runs, when it
 // is a closed tab put back asleep while kennel asked (start_looked).
 pub(super) fn to_wake(had: Option<(u64, bool)>) -> Option<u64> {
@@ -643,7 +646,12 @@ impl Workspace {
     // UI thread, then opens it, asks, or says which tab has it
     // (checked_elsewhere), with `then` to run once it opened without a
     // question. A click while another is looked up wins over it.
-    fn open_checked(&mut self, session: Session, then: Option<Then>, cx: &mut Context<Workspace>) {
+    pub(super) fn open_checked(
+        &mut self,
+        session: Session,
+        then: Option<Then>,
+        cx: &mut Context<Workspace>,
+    ) {
         let clicked = Instant::now();
         self.elsewhere.checks += 1;
         let check = self.elsewhere.checks;
@@ -844,7 +852,12 @@ impl Workspace {
         }
     }
 
-    fn bring_here(&mut self, session: Session, window: &mut Window, cx: &mut Context<Workspace>) {
+    pub(super) fn bring_here(
+        &mut self,
+        session: Session,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         self.elsewhere.seen.retain(|s| s.session.id != session.id);
         self.open(&session, window, cx);
         self.locate_active();
@@ -1372,7 +1385,7 @@ mod tests {
                 maybe: Some(by(7, false, None)),
             },
             // A tab that may have it, but doesn't say: asked about too,
-            // with "Open anyway", not left there.
+            // with "Open Anyway", not left there.
             Holder::Folder(by(7, true, None)),
             Holder::Reach(by(7, true, None)),
             Holder::Unsure {
@@ -1596,7 +1609,7 @@ mod tests {
 
     // Every place that opens a session goes through open_looked, which
     // opens it in the tab that has it or looks through the processes first:
-    // only elsewhere.rs opens one directly, and the "Open anyway" answer in
+    // only elsewhere.rs opens one directly, and the "Open Anyway" answer in
     // commands.rs. That takes in the session kennel is started with and
     // the doorbell's (`why --open`), in main.rs, through open_asked. Every
     // file under desktop/src is read, the platform and doorbell ones too.
@@ -1756,7 +1769,7 @@ mod tests {
         );
         assert!(body(&text, "fn show_holding_tab(").contains("shown_tab(index, moved_on)"));
         assert!(body(&text, "pub(super) fn read_elsewhere(").contains("if !e.due() {"));
-        // "Open anyway" wakes the closed tab put back asleep while kennel
+        // "Open Anyway" wakes the closed tab put back asleep while kennel
         // asked, or the sleeping tab a wake asked about, without another
         // look.
         let commands = fs::read_to_string(src.join("commands.rs")).unwrap();

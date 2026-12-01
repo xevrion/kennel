@@ -270,6 +270,18 @@ impl ConfirmDialog {
         }
     }
 
+    // The third answer, between no and yes: "Open When It Quits" for a
+    // session another process has, when the question names that process
+    // (when_quits.rs). Only a click gives it: the keys stay with no and yes.
+    fn wait_label(&self) -> Option<&'static str> {
+        match &self.kind {
+            Confirm::OpenElsewhere(_, holder) => {
+                super::when_quits::holding_of(holder).map(|_| "Open When It Quits")
+            }
+            _ => None,
+        }
+    }
+
     // What a screen reader calls the question: its title.
     pub fn title(&self, kennel: &Kennel) -> String {
         self.wording(kennel).title
@@ -343,7 +355,16 @@ impl ConfirmDialog {
                 body: format!(
                     "{} {}",
                     super::elsewhere::who_may_hold(holder, session, &kennel.home),
-                    super::elsewhere::quit_first(holder)
+                    {
+                        let first = super::elsewhere::quit_first(holder);
+                        match super::when_quits::holding_of(holder) {
+                            Some(_) => format!(
+                                "{}, or open it here when it quits.",
+                                first.trim_end_matches('.')
+                            ),
+                            None => first.to_string(),
+                        }
+                    }
                 ),
                 no: "Cancel",
                 yes: "Open Anyway",
@@ -745,6 +766,22 @@ impl Workspace {
                 el.child(button_ring(yes_kind, faces.yes_strong, &t))
             })
             .on_click(cx.listener(|this, _, window, cx| this.choose(true, window, cx)));
+        // Held like yes, since it opens the session too, only later.
+        let wait = dialog.wait_label().map(|label| {
+            let button = if held {
+                key_button_off("confirm-wait", label, "", Kind::Secondary, Size::Md, &t)
+            } else {
+                button_with("confirm-wait", label, Kind::Secondary, Size::Md, false, &t)
+                    .tooltip(tooltip(
+                        "Kennel opens it in a tab the moment that process quits",
+                        None,
+                    ))
+                    .tooltip_show_delay(tooltip_delay())
+            };
+            button
+                .tab_stop(false)
+                .on_click(cx.listener(|this, _, window, cx| this.choose_wait(window, cx)))
+        });
         // Every line as written, blank ones too, scrolled when long, with
         // its size under it and a word when some of it is out of sight. That
         // is known once the box is laid out, so the first frame asks for one
@@ -806,13 +843,29 @@ impl Workspace {
             .child(prose_quiet_keys(&copy.body, Type::Reading, t.text_secondary, &t).mt(px(S8)))
             .children(quoted)
             .children(caption)
-            .child(dialog_footer().child(no).child(yes))
+            .child(dialog_footer().child(no).children(wait).child(yes))
             .into_any_element()
     }
 
     fn choose(&mut self, yes: bool, window: &mut Window, cx: &mut Context<Workspace>) {
         if let Some(Overlay::Confirm(dialog)) = self.overlay.take() {
             self.answer(dialog, yes, window, cx);
+        }
+    }
+
+    // "Open When It Quits", refused while the question is held, as yes is.
+    fn choose_wait(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(Overlay::Confirm(dialog)) = &self.overlay else {
+            return;
+        };
+        if !dialog.settled() {
+            return;
+        }
+        let kind = dialog.kind.clone();
+        self.close_overlay(window, cx);
+        self.parked_env = None;
+        if let Confirm::OpenElsewhere(session, holder) = kind {
+            self.wait_for_quit(session, holder, cx);
         }
     }
 }

@@ -102,6 +102,7 @@ mod undo_setting;
 mod usage;
 mod wake_look;
 mod watch;
+mod when_quits;
 mod who_commits;
 mod who_wrote;
 pub mod workspace;

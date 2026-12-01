@@ -222,8 +222,11 @@ belong to Claude and Codex.
   the session's folder, to tell whether they are worktrees of one repository. For a tab that
   wakes, Kennel also reads when the session's transcript was last written, and on Linux and
   macOS the files each Codex holds open, in a terminal or in another Kennel tab, to tell
-  whether it has that session's rollout. It is read once each time (a few times in a row, for up to 3 seconds, right after
-  the tab slept), used at once and kept nowhere.
+  whether it has that session's rollout. It is read once each time (a few times in a row,
+  for up to 3 seconds, right after the tab slept), used at once and kept nowhere. After
+  “Open When It Quits”, Kennel also holds a watch on the one process the question named,
+  which the system ends when that process quits; it reads nothing more of it, and the watch
+  goes when Kennel quits.
 - **A race's worktrees**, for the compare view: Kennel runs Git in each lane's worktree to
   read what it changed against the base (`git diff`, `git status`, `git log`, the untracked
   files that aren't ignored) and reads each lane's transcript for the commands it ran. It

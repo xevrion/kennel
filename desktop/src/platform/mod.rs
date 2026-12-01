@@ -13,7 +13,7 @@
 //! | concern | Linux | macOS | Windows |
 //! |---|---|---|---|
 //! | ipc: the doorbell a second launch rings, and who rang | a unix socket in the state folder, answering only its user (`SO_PEERCRED`); the caller's parents, KENNEL variables and cgroup from `/proc` | the same, in the per-user temporary folder (confstr, never `$TMPDIR`) when the folder's path is too long for one (`getpeereid`); the caller (`LOCAL_PEERPID`), its parents from libproc, KENNEL variables from `KERN_PROCARGS2`, the process responsible for it | a named pipe for this user and state folder, closed to other machines and users; the caller (`GetNamedPipeClientProcessId`), its parents from Toolhelp, the tab job holding it |
-//! | process: groups, stopping them, the status line command, a process's folder, a tab's tree, the user's processes, the files a tab holds open, what a shell tab runs, the ports it listens on | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup, `/proc/PID/fd`, the terminal's foreground group (tpgid) and its leader's `cmdline`, the tree's socket inodes in `/proc/PID/net/tcp` and `tcp6` | the same, dying with the parent through a watcher, libproc, the hangup, libproc and `KERN_PROCARGS2`, `PROC_PIDLISTFDS`, `e_tpgid` and `KERN_PROCARGS2`, `PROC_PIDFDSOCKETINFO` | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it, Toolhelp and the PEB, not read yet, the newest program the shell started in the tab's job and its PEB, `GetExtendedTcpTable`'s listeners owned by the tab's job |
+//! | process: groups, stopping them, the status line command, a process's folder, a tab's tree, the user's processes, the files a tab holds open, what a shell tab runs, the ports it listens on, another process's exit | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup, `/proc/PID/fd`, the terminal's foreground group (tpgid) and its leader's `cmdline`, the tree's socket inodes in `/proc/PID/net/tcp` and `tcp6`, a pidfd and an eventfd | the same, dying with the parent through a watcher, libproc, the hangup, libproc and `KERN_PROCARGS2`, `PROC_PIDLISTFDS`, `e_tpgid` and `KERN_PROCARGS2`, `PROC_PIDFDSOCKETINFO`, kqueue's `NOTE_EXIT` and a user event | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it, Toolhelp and the PEB, not read yet, the newest program the shell started in the tab's job and its PEB, `GetExtendedTcpTable`'s listeners owned by the tab's job, the process handle and an event |
 //! | console: what runs outside a terminal, and the command line's output | nothing to do | nothing to do | the parent's console for `open`, `quit` and `--help`; claude reaches the status line by name on PATH; npm's codex.cmd gives way to its codex.exe |
 //! | memory: what a tab's programs use and their CPU time, whether it is busy, kennel's own CPU time, whether the machine is short of memory | `/proc`, PSS, `getrusage`, `/proc/pressure/memory` and `MemAvailable`, read with each sample | libproc, the physical footprint, `getrusage`, the kernel's memory pressure level and libdispatch's memory pressure source | the tab's job object and Toolhelp, the private working set, `GetProcessTimes`, `GlobalMemoryStatusEx`, read with each sample |
 //! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from Kennel.app only | gpui's toasts, under kennel's AppUserModelID |
@@ -193,6 +193,12 @@ pub use imp::console;
 //   with what the system lets kennel read of its command line and folder,
 //   for `holder` and `wake_holder` to tell whether a session is open
 //   somewhere. None where the list itself can't be read.
+// - `exit_of(pid) -> Option<Exit>`: the exit of one of those processes, for
+//   "Open When It Quits" (ui/when_quits.rs). `Exit::wait() -> Ended`
+//   blocks a thread of its own until the process quits, `Exit::stop()` is
+//   called or the system's wait fails, with no timer. It holds the process,
+//   not its number, so a pid reused later is never mistaken for it. None
+//   when it is gone already or the system won't let kennel watch it.
 // - `make_executable(path)`, for tests that stand a script in for a program,
 //   with `RUNS_SCRIPTS` (whether one can: not on Windows) and
 //   `PROGRAM_EXTENSION` (what a program file's name ends with to be found).
@@ -206,6 +212,38 @@ pub use imp::console;
 //   holder apart from kennel, so it outlives kennel, its terminal and its
 //   process group or job (docs/design/survive.md).
 pub use imp::process;
+
+// The variable that makes this test binary a stand-in for a program in
+// another terminal (stand_in).
+#[cfg(test)]
+const STAND_IN: &str = "KENNEL_TEST_STAND_IN";
+
+// A process that runs until it is ended, for the tests of process::Exit:
+// this test binary again, running only tests::a_stand_in_runs_until_ended,
+// so it needs no program that differs by system and runs on Windows too.
+#[cfg(test)]
+pub fn stand_in() -> std::process::Child {
+    use std::process::{Command, Stdio};
+    Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "platform::tests::a_stand_in_runs_until_ended"])
+        .args(["--test-threads=1", "--quiet"])
+        .env(STAND_IN, "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+// How a wait on a process's exit (process::Exit::wait) ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    Quit,
+    // Exit::stop() was called.
+    Stopped,
+    // The system's wait gave an error: nothing more will be heard.
+    Failed,
+}
 
 // What a tab's programs use, read off the UI thread.
 //
@@ -1596,7 +1634,7 @@ pub fn holder(
     let mut found: Vec<(Kind, Holding)> = Vec::new();
     for p in running.iter().filter(|p| p.pid != own) {
         let runs = runs(p, program);
-        if runs == Some(false) {
+        if runs == Some(false) || shared_server(p) {
             continue;
         }
         if runs == Some(true)
@@ -1626,10 +1664,17 @@ pub fn holder(
             },
         ));
     }
+    // npm's codex is node running codex.js, which runs the native codex
+    // with the same arguments and quits once it has: of two found that are
+    // one inside the other, the outer one comes first, so a wait for it to
+    // quit (ui/when_quits.rs) ends only once both have. The system lists
+    // them in any order (macOS newest first).
+    let pids: std::collections::HashSet<u32> = found.iter().map(|(_, h)| h.pid).collect();
+    let inner = |pid: u32| parents(&by_pid, pid).any(|q| pids.contains(&q.pid));
     let rank = |(kind, h): &(Kind, Holding)| match kind {
         // A tab that has it comes first: it stays there, whatever else may.
-        Kind::Named => (Kind::Named, h.tab.is_none()),
-        kind => (*kind, h.tab.is_some()),
+        Kind::Named => (Kind::Named, h.tab.is_none(), inner(h.pid)),
+        kind => (*kind, h.tab.is_some(), inner(h.pid)),
     };
     found.sort_by_key(rank);
     let unreadable = found
@@ -1644,6 +1689,16 @@ pub fn holder(
         Some((Kind::Unreadable, _)) if unreadable > 1 => Holder::Unsure { maybe: None },
         Some((Kind::Unreadable, h)) => Holder::Unsure { maybe: Some(h) },
     }
+}
+
+// codex's shared server (`codex app-server --managed-daemon`, from 0.157,
+// src/launch.rs codex_served), started apart from any terminal. It writes
+// the rollouts of every codex the account runs, but it opens a session
+// only for one of them, a codex `holder` sees for itself, and it runs
+// until the account goes idle, so it never counts as having the session.
+fn shared_server(p: &Running) -> bool {
+    let args = p.args.as_deref().unwrap_or_default();
+    args.iter().any(|a| a == "app-server") && args.iter().any(|a| a == "--managed-daemon")
 }
 
 // How a claude or codex may have the session, None when it can't: its
@@ -1959,6 +2014,74 @@ pub fn colorref(color: gpui_kit::Rgba) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The stand-in stand_in starts: idle until it is ended, and done at
+    // once in an ordinary run.
+    #[test]
+    fn a_stand_in_runs_until_ended() {
+        if std::env::var_os(STAND_IN).is_some() {
+            std::thread::sleep(Duration::from_secs(60));
+        }
+    }
+
+    // The wait ends as the process quits, and on its own thread, so the
+    // caller is never held.
+    #[test]
+    fn a_wait_ends_when_the_process_quits() {
+        let mut child = stand_in();
+        let exit = std::sync::Arc::new(process::exit_of(child.id()).unwrap());
+        let waiting = exit.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(waiting.wait()).unwrap());
+        assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
+        let quit = std::time::Instant::now();
+        child.kill().unwrap();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Ended::Quit));
+        eprintln!("heard the exit {:?} after it", quit.elapsed());
+        child.wait().unwrap();
+    }
+
+    // Stopped, the wait ends saying the process didn't quit, and it still
+    // runs.
+    #[test]
+    fn a_stopped_wait_ends_without_the_process_quitting() {
+        let mut child = stand_in();
+        let exit = std::sync::Arc::new(process::exit_of(child.id()).unwrap());
+        let waiting = exit.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(waiting.wait()).unwrap());
+        exit.stop();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Ended::Stopped));
+        assert!(child.try_wait().unwrap().is_none());
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    // The watch hears the process itself quit, not its number come free: a
+    // process that quit but wasn't reaped yet still has its pid taken, so a
+    // watch that asked the system whether the pid is there (kill(pid, 0),
+    // OpenProcess by number) would wait on. A pid reused after that can't
+    // be mistaken for it either, since the watch never looks at the number
+    // again; one reused before the watch began is what the look after it
+    // catches (ui/when_quits.rs, still_holds).
+    #[test]
+    fn a_watch_is_of_the_process_not_its_pid() {
+        let mut child = stand_in();
+        let exit = std::sync::Arc::new(process::exit_of(child.id()).unwrap());
+        let waiting = exit.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(waiting.wait()).unwrap());
+        child.kill().unwrap();
+        // Not reaped: the pid is still the quit process's.
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Ended::Quit));
+        child.wait().unwrap();
+        // And once it is free, a watch begun before still says it quit.
+        let mut child = stand_in();
+        let exit = process::exit_of(child.id()).unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(exit.wait(), Ended::Quit);
+    }
 
     #[test]
     fn the_taskbar_flashes_only_for_one_more_wait_while_kennel_is_behind() {
@@ -3057,6 +3180,89 @@ mod tests {
             panic!("{found:?}");
         };
         assert_eq!(h.cwd.as_deref(), Some(Path::new("/other")));
+    }
+
+    // codex 0.157 and later run one shared server per account, apart from
+    // any terminal. It opens a session only for a codex client, which is
+    // seen for itself, so the server never holds one: once the client
+    // quits, the session is free, not held by a server that may never quit.
+    #[test]
+    fn codexs_shared_server_never_holds_a_session() {
+        let server = |pid, program: &str| {
+            proc(
+                pid,
+                1,
+                "codex",
+                Some(&[program, "app-server", "--managed-daemon"]),
+                Some("/"),
+            )
+        };
+        let client = proc(
+            102,
+            101,
+            "codex",
+            Some(&["codex", "resume", SESSION]),
+            Some("/elsewhere"),
+        );
+        let running = [
+            proc(100, 1, "ghostty", Some(&["ghostty"]), Some("/")),
+            proc(101, 100, "zsh", Some(&["-zsh"]), Some("/elsewhere")),
+            client,
+            server(200, "codex"),
+        ];
+        assert_eq!(held("codex", &running), Holder::Named(by(102)));
+        // The client quit.
+        let quit = [running[0].clone(), running[1].clone(), server(200, "codex")];
+        assert_eq!(held("codex", &quit), Holder::Free);
+        // npm's, node running codex.js.
+        let npm = server(201, "/usr/lib/node_modules/@openai/codex/bin/codex.js");
+        assert_eq!(held("codex", &[npm]), Holder::Free);
+        // A codex app-server an editor runs for itself is the editor's
+        // codex, which may resume any session.
+        let editor = proc(
+            202,
+            1,
+            "codex",
+            Some(&["codex", "app-server"]),
+            Some("/other"),
+        );
+        assert_eq!(held("codex", &[editor]), Holder::Reach(by(202)));
+    }
+
+    // npm's codex is node running codex.js, which runs the native codex
+    // with the same arguments: both name the session. The outer one is the
+    // one named, which quits last, however the system orders them (macOS
+    // lists the newest first).
+    #[test]
+    fn of_a_codex_and_the_one_it_runs_the_outer_one_is_named() {
+        let node = proc(
+            102,
+            101,
+            "node",
+            Some(&[
+                "node",
+                "/usr/lib/node_modules/@openai/codex/bin/codex.js",
+                "resume",
+                SESSION,
+            ]),
+            Some("/work/app"),
+        );
+        let native = proc(
+            103,
+            102,
+            "codex",
+            Some(&[
+                "/usr/lib/node_modules/@openai/codex/vendor/codex",
+                "resume",
+                SESSION,
+            ]),
+            Some("/work/app"),
+        );
+        let shell = proc(101, 1, "zsh", Some(&["-zsh"]), Some("/work/app"));
+        let newest_first = [native.clone(), node.clone(), shell.clone()];
+        assert_eq!(held("codex", &newest_first), Holder::Named(by(102)));
+        let oldest_first = [shell, node, native];
+        assert_eq!(held("codex", &oldest_first), Holder::Named(by(102)));
     }
 
     #[test]

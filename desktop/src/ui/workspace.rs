@@ -225,6 +225,8 @@ pub struct Workspace {
     pub(super) elsewhere: Elsewhere,
     // Sleeping tabs looked at before they wake (wake_look.rs).
     pub(super) wake_looks: super::wake_look::WakeLooks,
+    // Sessions to open once the process that has them quits (when_quits.rs).
+    pub(super) quit_waits: super::when_quits::QuitWaits,
     pub(super) usage: UsageState,
     // Each running tab's secret, and the requests its programs asked of
     // the doorbell (callers.rs).
@@ -472,6 +474,7 @@ impl Workspace {
             ports: Default::default(),
             elsewhere: Elsewhere::default(),
             wake_looks: super::wake_look::WakeLooks::new(),
+            quit_waits: Default::default(),
             usage: UsageState::default(),
             callers: Default::default(),
             watch: Watch::default(),
@@ -619,7 +622,7 @@ impl Workspace {
     }
 
     // Everything that belongs to one window, done again for each new one.
-    fn attach(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+    pub(super) fn attach(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         // window_place stays as saved until the window moves: one that
         // opened in the middle because its display was unplugged goes back
         // there next time, if it is plugged in again by then.
@@ -688,6 +691,9 @@ impl Workspace {
                 .update(cx, |this, cx| this.should_close(window, cx))
                 .unwrap_or(true)
         });
+        // A session whose process quit while the window was closed opens
+        // now (when_quits.rs).
+        self.look_after_quits(cx);
         // Whatever it said is over now that the window is back.
         let note = std::mem::take(&mut self.running_note);
         if let (Some(bus), true) = (self.bus.clone(), note != 0) {

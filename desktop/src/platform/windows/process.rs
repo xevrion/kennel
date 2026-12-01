@@ -39,7 +39,7 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE, PROCESS_VM_READ,
 };
 
-use crate::platform::{Running, ports, tree};
+use crate::platform::{Ended, Running, ports, tree};
 
 // A handle kennel opened, closed when dropped.
 pub(super) struct Handle(HANDLE);
@@ -580,4 +580,53 @@ pub fn in_background<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     }
     let _mode = Mode;
     work()
+}
+
+// A process kennel waits to see quit (ui/when_quits.rs): its handle, which
+// is signaled when it exits, and an event that ends the wait early. A
+// handle holds the process itself, not its number, so a pid reused after
+// it quits is never mistaken for it.
+pub struct Exit {
+    process: Handle,
+    stop: Handle,
+}
+
+// The exit of `pid`, to wait for, or None when it is gone already or
+// Windows refuses.
+pub fn exit_of(pid: u32) -> Option<Exit> {
+    use windows_sys::Win32::System::Threading::{CreateEventW, PROCESS_SYNCHRONIZE};
+
+    let process = open(pid, PROCESS_SYNCHRONIZE)?;
+    // SAFETY: an unnamed manual-reset event, not set, with default security.
+    let stop = unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) };
+    (!stop.is_null()).then(|| Exit {
+        process,
+        stop: Handle(stop),
+    })
+}
+
+impl Exit {
+    // Blocks until the process quits, stop() is called or the wait fails.
+    pub fn wait(&self) -> Ended {
+        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+        use windows_sys::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};
+
+        let handles = [self.stop.raw(), self.process.raw()];
+        // SAFETY: two handles kennel owns, open with SYNCHRONIZE. The stop
+        // event comes first, so it wins when both are signaled.
+        let got = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE) };
+        match got {
+            WAIT_OBJECT_0 => Ended::Stopped,
+            _ if got == WAIT_OBJECT_0 + 1 => Ended::Quit,
+            _ => Ended::Failed,
+        }
+    }
+
+    // Ends a wait under way, or the next one, without the process quitting.
+    pub fn stop(&self) {
+        use windows_sys::Win32::System::Threading::SetEvent;
+
+        // SAFETY: the event is kennel's own.
+        unsafe { SetEvent(self.stop.raw()) };
+    }
 }

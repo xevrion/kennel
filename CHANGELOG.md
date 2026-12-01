@@ -38,6 +38,12 @@ Every change you can see or feel in Kennel, newest first. The format follows
   still exiting after a quick sleep. Tabs with nothing else on their session start right
   away. A Claude in the session's folder that resumed it but has written nothing since the
   tab ran isn't noticed yet.
+- “Open When It Quits” in the question a session open in another terminal asks: Kennel
+  opens the session in a tab the moment that Claude or Codex quits, or starts the closed tab
+  put back asleep with it, and a toast names the process it waits for, with Cancel. While
+  you type in Kennel or a dialog is open it offers the session in a toast instead, and with
+  the window closed it opens when the window comes back. Nothing is kept: quitting Kennel
+  drops the wait.
 
 ### Changed
 
@@ -296,6 +302,9 @@ Every change you can see or feel in Kennel, newest first. The format follows
   with those CLIs), a Vibe tab wakes into its folder's latest session, and Cursor is named
   the legacy Cursor CLI, now part of Grok Build. Agents you already added keep the commands
   they had, except that Copilot and Grok take the session id.
+- Opening a Codex session no longer asks about Codex's shared server (`codex app-server
+  --managed-daemon`, from Codex 0.157), which runs until the account goes idle and has a
+  session open only for a Codex that Kennel sees for itself.
 - A new zsh tab no longer shows a highlighted “%” above its first prompt. A tab's program
   now starts at the size of the pane it shows in, the first tab after Kennel starts and each
   pane of a split or a race included, instead of at 120 by 40 until its first screen.
