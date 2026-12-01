@@ -704,7 +704,7 @@ impl Workspace {
                     .mt(px(S12))
                     .typ(Type::Display)
                     .text_color(t.text_primary)
-                    .child("kennel"),
+                    .child("Kennel"),
             )
             .child(
                 div()
