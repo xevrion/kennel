@@ -91,7 +91,7 @@ users already. In it:
   that one, its name, note, brake, pin and any task you wrote in. No session ids.
 - `agents.json`: agent CLIs you added yourself, and the ones Kennel knows that you opened a tab
   with, each with the commands it runs. Kennel writes a known agent's commands as it ships
-  them, and keeps the id lines it uses for qwen, pi and goose out of the file.
+  them, and keeps the id lines it uses for Qwen Code, Pi, goose, Grok Build and GitHub Copilot CLI out of the file.
 - `sounds/`, on Linux: Kennel's two sounds, `done.wav` and `needs-you.wav`, written the first
   time each plays, since the programs that play sounds there read a file. They are the same
   as the ones inside the app, and nothing of yours is in them.

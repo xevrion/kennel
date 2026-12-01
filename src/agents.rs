@@ -142,7 +142,7 @@ const BRANDS: [(&str, &str, &str); 30] = [
     ("opencode", "OpenCode", "OpenCode"),
     ("gemini", "Gemini", "Gemini CLI"),
     ("aider", "Aider", "Aider"),
-    ("cursor", "Cursor", "Cursor CLI"),
+    ("cursor", "Cursor", "Cursor CLI (legacy)"),
     ("copilot", "Copilot", "GitHub Copilot CLI"),
     ("grok", "Grok", "Grok Build"),
     ("agy", "Antigravity", "Antigravity CLI"),
@@ -378,33 +378,38 @@ fn split(line: &str, escapes: bool) -> Option<Vec<String>> {
 
 // Agents whose start and resume commands were checked against their own
 // docs (the first eight on 2026-10-17, the rest and a re-check of those on
-// 2026-10-19). A resume runs the CLI's own continue-latest flag, and only
-// where its docs say that latest is this folder's (directory, workspace or
-// project): gemini, pi, crush and most of the newer ones say so; aider
-// keeps its history in a file named by a relative path; opencode and qwen
-// just say "last" or "most recent". The rest get no resume, because their
-// docs read as the latest session anywhere (cursor, copilot), say nothing
-// about where (droid, goose, openhands, qoder, vibe, auggie), or need an
-// id kennel can't learn (amp, cline): waking such a tab into another
-// folder's conversation would be worse than starting a new one. Long flags
+// 2026-10-19, all again on 2026-12-01). A resume runs the CLI's own
+// continue-latest flag, and only where its docs say that latest is this
+// folder's (directory, workspace or project): gemini, pi, qwen, vibe, crush
+// and most of the newer ones say so; aider keeps its history in a file
+// named by a relative path; opencode's docs just say "last", though its
+// code lists the folder's sessions. The rest get no resume, because their
+// docs read as the latest session anywhere (cursor), say nothing about
+// where (droid, goose, openhands, qoder, auggie), or need an id kennel
+// can't learn (amp, cline): waking such a tab into another folder's
+// conversation would be worse than starting a new one. Long flags
 // throughout, since several CLIs give -c another meaning. The new tab
 // dialog offers every one whose command is on PATH; the order is roughly
 // how widely they're used.
 //
-// Exact resume (checked 2026-11-16): qwen, pi and goose take a session id
-// or name from their caller, so kennel makes one and the tab wakes into
-// that session; their id flags are cited beside each. kennel reads none of
-// their files for it. The others can resume an id but only one the CLI
-// made, which kennel would have to read out of its store: opencode's is a
-// database, gemini's moved between versions (its docs name a
-// folder by a hash of the project, its code names one by a short id from a
-// registry), and cursor's isn't documented. amp keeps threads on its
-// server, crush documents no id flag, and aider has no sessions, only a
-// history file in the folder. Those keep the resume they had.
+// Exact resume (checked 2026-11-16, grok and copilot 2026-12-01): qwen, pi,
+// goose, grok and copilot take a session id or name from their caller, so
+// kennel makes one and the tab wakes into that session; their id flags are
+// cited beside each. kennel reads none of their files for it. The others
+// can resume an id but only one the CLI made, which kennel would have to
+// read out of its store: opencode 1.x's is a database (2.x makes a session
+// for an unknown id, untried here), gemini's moved between versions (its
+// docs name a folder by a hash of the project, its code names one by a
+// short id from a registry), and cursor's isn't documented. amp keeps
+// threads on its server, crush documents no id flag, and aider has no
+// sessions, only a history file in the folder. Those keep the resume they
+// had.
 pub fn presets() -> Vec<Agent> {
     vec![
-        // https://opencode.ai/docs/cli/ : `opencode` starts the TUI,
-        // `--continue` / `-c` "Continue the last session".
+        // https://opencode.ai/docs/ : `opencode` starts the TUI (2.x installs
+        // as `@opencode/cli`, the command unchanged). `--continue` / `-c`
+        // "Continue the last session", from the folder's sessions in its
+        // code (packages/cli/src/commands/commands.ts).
         Agent::new("opencode", "opencode", Some("opencode --continue"), None),
         // https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/session-management.md :
         // `--resume` / `-r` "loads the most recent session", per project.
@@ -418,18 +423,26 @@ pub fn presets() -> Vec<Agent> {
             Some("aider --restore-chat-history"),
             Some("terminal"),
         ),
-        // https://cursor.com/docs/cli/overview : the binary is `agent`.
-        // `agent resume` "resumes the latest conversation", folder unsaid.
+        // https://docs.grok.com/build/whats-new.md : the legacy Cursor CLI,
+        // `agent`, now a channel of Grok Build (`cursor-agent update
+        // --channel grok` moves to `grok`, the grok preset). Kept so an
+        // agents.json naming it still loads. `agent resume` "resumes the
+        // latest conversation", folder unsaid.
         Agent::new("cursor", "agent", None, Some("cpu")),
         // https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference :
-        // `copilot` starts it. `--continue` resumes "the most recent session
-        // in the current working directory, falling back to the globally
-        // most recent session": that fallback could be any folder's.
-        Agent::new("copilot", "copilot", None, None),
-        // https://docs.x.ai/build/features/sessions : `grok` starts Grok
-        // Build; `--continue` takes "the most recent session in the current
-        // directory".
-        Agent::new("grok", "grok", Some("grok --continue"), None),
+        // `copilot` starts it. `--continue` falls back in the end to "the
+        // globally most recent session", which could be any folder's.
+        // `--session-id ID`: "If the ID matches an existing session ...
+        // that session ... is resumed. If nothing matches, a new session is
+        // created only when the value is a valid UUID", so one line does both.
+        Agent::new("copilot", "copilot", None, None)
+            .with_ids("copilot --session-id {id}", "copilot --session-id {id}"),
+        // https://docs.grok.com/build/cli/reference.md : `grok` starts Grok
+        // Build; `--continue` "Continue the most recent session for the
+        // current directory". `--session-id <UUID>` "Use a specific UUID for
+        // a new session", `--resume [<ID>]` "Resume a session by ID".
+        Agent::new("grok", "grok", Some("grok --continue"), None)
+            .with_ids("grok --session-id {id}", "grok --resume {id}"),
         // https://antigravity.google/docs/cli/conversations.md : Google's
         // Antigravity CLI, `agy`; `--continue` resumes "the single most
         // recent conversation associated with your active workspace".
@@ -437,22 +450,23 @@ pub fn presets() -> Vec<Agent> {
         // https://ampcode.com/docs/cli : `amp` starts it; continuing a thread
         // needs its id (`amp threads continue T-…`), which kennel can't learn.
         Agent::new("amp", "amp", None, None),
-        // https://docs.factory.com/cli/configuration/cli-reference : `droid`;
+        // https://docs.factory.com/droid-cli/cli-reference : `droid`;
         // `--resume` with no id takes the last modified session, folder unsaid.
         Agent::new("droid", "droid", None, None),
         // https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-command :
         // `kimi`; `--continue` "Continue the most recent session in the
         // current working directory".
         Agent::new("kimi", "kimi", Some("kimi --continue"), None),
-        // https://kilo.ai/docs/cli : `kilo`; `--continue` "Resume your last
-        // conversation from the current workspace".
+        // https://kilo.ai/docs/code-with-ai/platforms/cli : `kilo`;
+        // `--continue` "Resume your last conversation from the current
+        // workspace".
         Agent::new("kilo", "kilo", Some("kilo --continue"), None),
         // https://github.com/charmbracelet/crush (internal/cmd/root.go, the
         // CLI's own help): `--continue` "Continue the most recent session";
         // its README keys sessions to the project's folder. (-c is --cwd.)
         Agent::new("crush", "crush", Some("crush --continue"), None),
-        // https://github.com/QwenLM/qwen-code/blob/main/docs/users/common-workflow.md :
-        // `qwen --continue` continues the most recent conversation.
+        // https://github.com/QwenLM/qwen-code/blob/main/packages/cli/src/config/top-level-options.ts :
+        // `--continue` "Resume the most recent session for the current project."
         // https://qwenlm.github.io/qwen-code-docs/1.x/en/users/cli-reference/ :
         // `--session-id <id>` "Use a specific session ID", `--resume [id]`
         // "Resume a previous session by identifier".
@@ -483,7 +497,7 @@ pub fn presets() -> Vec<Agent> {
             "goose session --name kennel-{id}",
             "goose session --resume --name kennel-{id}",
         ),
-        // https://docs.cline.bot/cline-cli/cli-reference : `cline`; there is
+        // https://docs.cline.bot/cli/cli-reference : `cline`; there is
         // no continue flag, only `--id <session-id>`.
         Agent::new("cline", "cline", None, None),
         // https://docs.openhands.dev/openhands/usage/cli/resume : `openhands`;
@@ -507,9 +521,10 @@ pub fn presets() -> Vec<Agent> {
         // https://docs.qoder.com/cli/cli-reference : `qoder`; `--continue`
         // "Resume the most recent session.", folder unsaid.
         Agent::new("qoder", "qoder", None, None),
-        // https://github.com/mistralai/mistral-vibe : `vibe`; `--continue`
-        // "Continue from the most recent saved session", folder unsaid.
-        Agent::new("vibe", "vibe", None, None),
+        // https://docs.mistral.ai/vibe/code/cli/work-with-cli : `vibe`; "The
+        // picker, --continue, and --resume without an ID only list sessions
+        // started in the current directory."
+        Agent::new("vibe", "vibe", Some("vibe --continue"), None),
         // https://docs.augmentcode.com/cli/reference.md : `auggie`;
         // `--continue` "Resume the most recent conversation", folder unsaid.
         Agent::new("auggie", "auggie", None, None),
@@ -658,6 +673,85 @@ mod tests {
         for mine in ["OpenCode", "opencode ", "oc", "my-cli", "claude", ""] {
             assert_eq!(brand(mine), None, "{mine:?}");
         }
+    }
+
+    // The presets changed by the check against each vendor's docs on
+    // 2026-12-01, as their docs give them.
+    #[test]
+    fn presets_follow_their_vendors_docs() {
+        let find = |name: &str| presets().into_iter().find(|p| p.name == name).unwrap();
+        let lines = |p: Agent| (p.command, p.resume, p.command_with_id, p.resume_with_id);
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(
+            lines(find("copilot")),
+            (
+                "copilot".into(),
+                None,
+                some("copilot --session-id {id}"),
+                some("copilot --session-id {id}")
+            )
+        );
+        assert_eq!(
+            lines(find("grok")),
+            (
+                "grok".into(),
+                some("grok --continue"),
+                some("grok --session-id {id}"),
+                some("grok --resume {id}")
+            )
+        );
+        assert_eq!(
+            lines(find("vibe")),
+            ("vibe".into(), some("vibe --continue"), None, None)
+        );
+        assert_eq!(
+            lines(find("opencode")),
+            ("opencode".into(), some("opencode --continue"), None, None)
+        );
+        // Cursor's CLI is now a channel of Grok Build. Its key stays, so an
+        // agents.json naming it loads, and its brand says it is the old one.
+        assert_eq!(lines(find("cursor")), ("agent".into(), None, None, None));
+        let cursor = brand("cursor").unwrap();
+        assert_eq!(
+            (cursor.short, cursor.full),
+            ("Cursor", "Cursor CLI (legacy)")
+        );
+        assert_eq!(brand("grok").unwrap().full, "Grok Build");
+
+        // A tab of each wakes into its own session once it has an id.
+        let id = "0b5c1f4e-1d2a-4c3b-9e8f-7a6b5c4d3e2f";
+        assert!(find("copilot").resumes(Some(id)));
+        assert!(!find("copilot").resumes(None));
+        assert!(find("grok").resumes(Some(id)));
+        assert!(find("vibe").resumes(None));
+    }
+
+    #[test]
+    fn a_copilot_or_grok_saved_before_it_had_ids_takes_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old: Vec<Agent> = ["copilot", "grok"]
+            .iter()
+            .map(|name| Agent {
+                command_with_id: None,
+                resume_with_id: None,
+                ..presets().into_iter().find(|p| p.name == *name).unwrap()
+            })
+            .collect();
+        save(tmp.path(), &old).unwrap();
+        let (loaded, trouble) = load(tmp.path());
+        assert!(trouble.is_none());
+        assert_eq!(
+            loaded[0].command_with_id.as_deref(),
+            Some("copilot --session-id {id}")
+        );
+        assert_eq!(
+            loaded[1].resume_with_id.as_deref(),
+            Some("grok --resume {id}")
+        );
+        // A vibe saved with no resume, as the preset was, keeps none.
+        let vibe = agent("vibe", "vibe");
+        save(tmp.path(), std::slice::from_ref(&vibe)).unwrap();
+        assert_eq!(load(tmp.path()).0, [vibe]);
     }
 
     #[test]

@@ -281,6 +281,11 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Fixed
 
+- The agent presets match their vendors' docs as of 2026-12-01: Copilot and Grok tabs are
+  given a session id and wake into that session (checked against their docs, not yet tried
+  with those CLIs), a Vibe tab wakes into its folder's latest session, and Cursor is named
+  the legacy Cursor CLI, now part of Grok Build. Agents you already added keep the commands
+  they had, except that Copilot and Grok take the session id.
 - A new zsh tab no longer shows a highlighted “%” above its first prompt. A tab's program
   now starts at the size of the pane it shows in, the first tab after Kennel starts and each
   pane of a split or a race included, instead of at 120 by 40 until its first screen.
