@@ -110,13 +110,24 @@ fn session_of(asked: &Asked) -> Read {
             ids.push(writes);
         }
     }
+    let on = ids[ids.len() - 1].clone();
     let mut session = put_back(
         &asked.roots,
         asked.provider,
-        ids[ids.len() - 1].clone(),
+        on.clone(),
         asked.cwd.clone(),
         asked.title.clone(),
     );
+    // sessions::find has nothing for a transcript without a first prompt
+    // yet, but whether it was written, and which file codex holds open,
+    // go by the file itself.
+    if session.path.as_os_str().is_empty()
+        && let Some(path) = transcript(asked, &on)
+        && let Ok(modified) = std::fs::metadata(&path).and_then(|m| m.modified())
+    {
+        session.path = path;
+        session.modified = modified;
+    }
     // The tab's own id, the one the tab and its question go by.
     session.id = asked.session.clone();
     let written = session.modified > asked.since;
@@ -124,6 +135,15 @@ fn session_of(asked: &Asked) -> Read {
         session,
         ids,
         written,
+    }
+}
+
+// Where session `id`'s transcript is, if it has one.
+fn transcript(asked: &Asked, id: &str) -> Option<PathBuf> {
+    match asked.provider {
+        Provider::Claude => launch::claude_transcript(&asked.roots, id),
+        Provider::Codex => kennel::sessions::rollout_anywhere(&asked.roots.codex, id),
+        Provider::Shell => None,
     }
 }
 
@@ -758,6 +778,22 @@ mod tests {
         assert_eq!(read.ids, vec![S1.to_string(), S2.to_string()]);
         let holder = round_with(Some(&running), &tabs, &[(&free, &read)]);
         assert!(matches!(&holder[0], Holder::Named(h) if h.tab == Some(30)));
+    }
+
+    // A transcript with no prompt yet, which sessions::find doesn't read,
+    // still counts as written by its own time.
+    #[test]
+    fn a_transcript_with_no_prompt_yet_still_counts_as_written() {
+        let home = tempfile::tempdir().unwrap();
+        let line = serde_json::json!({"type": "system", "sessionId": ID, "cwd": "/work/app"});
+        let path = write_claude(home.path(), ID, &[line]);
+        let read = session_of(&Asked {
+            roots: Roots::home(home.path()),
+            ..asked(1, None)
+        });
+        assert_eq!(read.session.path, path);
+        assert!(read.written);
+        assert_eq!(read.session.id, ID);
     }
 
     // The wait for the tab's own dying program goes by the monotonic
