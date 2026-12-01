@@ -77,7 +77,7 @@ CSS variables on `:root`, mirrored as Tailwind colors (`bg-night`,
 | `--porch`, `--porch-hi`, `--ember` | same | waiting / the one action / focus |
 | `--lamp` | `lamp` | lit, working |
 | `--pilot`, `--flare` | same | app drawings only |
-| `--app-side` (chrome), `--app-bg` (pane), `--app-raised`, `--app-field`, `--app-overlay`, `--app-fg`, `--app-muted`, `--app-asleep`, `--app-line`, `--app-edge`, `--app-float-edge`, `--app-selected`, `--app-hover`, `--app-warn`, `--app-wash`, `--app-working`, `--app-unseen`, `--app-accent`, `--app-ok`, `--app-danger`, `--app-scrim`, `--app-shadow` | `app-*` | inside `AppWindow` only: Kennel's own theme in the dark, Kennel light in the light, from `desktop/src/ui/palettes.rs` through `theme.rs`'s derive; change them with the app's |
+| `--app-side` (chrome), `--app-bg` (pane), `--app-raised`, `--app-field`, `--app-overlay`, `--app-fg`, `--app-muted`, `--app-asleep`, `--app-line`, `--app-edge`, `--app-float-edge`, `--app-selected`, `--app-hover`, `--app-warn`, `--app-wash`, `--app-working`, `--app-unseen`, `--app-accent`, `--app-ok`, `--app-danger`, `--app-scrim`, `--app-shadow` | `app-*` | inside `AppWindow` only: Kennel's own theme in the dark, kennel light in the light, from `desktop/src/ui/palettes.rs` through `theme.rs`'s derive; change them with the app's |
 
 The old names (`bg-raised`, `text-subtle`, `--k-*`, ...) and the old
 classes (`.surface`, `.toast`, `.rise`, `.line-in`, `.flicker`) are gone;
@@ -341,7 +341,7 @@ marked "may improve"; keep it true.
   count once GitHub says. No logos, no users.
 - **The window** (`window-demo.tsx`, `hero/parts.tsx`): an `AppWindow`
   drawn as the app is now (desktop/src/ui), in its own theme: Kennel in
-  the dark, Kennel light in the light (`--app-*` in `globals.css`, worked
+  the dark, kennel light in the light (`--app-*` in `globals.css`, worked
   out from `palettes.rs` by `theme.rs`'s derive), set in the system's font
   (`font-app`), terminal in the mono. The window is the chrome's plane;
   the pane is an `Island` on it with a 6 px gutter and 10 px corners.
@@ -556,8 +556,8 @@ marked "may improve"; keep it true.
   the eight as a list on the left; the one picked, drawn large, on the
   right. They take turns (6.5 s, a bar filling under the name) while on
   screen; hovering a name shows it, clicking one stops the turns.
-- Each is a drawing of its own in Kennel's real palette (Kennel dark /
-  Kennel light, following the page's theme), with real thickness and one
+- Each is a drawing of its own in Kennel's real palette (kennel dark /
+  kennel light, following the page's theme), with real thickness and one
   live moment (`details/art/*`, `details/themes.tsx`): the limits panel's
   cells rising to 42% and 18%; a tab at night turning 02:00 as continue
   types itself; a queued message dropping in when the turn ends; a

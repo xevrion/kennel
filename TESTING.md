@@ -160,7 +160,7 @@ fresh.
     printed): pick a file Claude edited in a session. Its lines are grouped by the session that
     wrote them, with what you had asked. Pick one and press `Enter`: that session opens in a tab
     with “Why did you write …?” typed in, not sent.
-27. Kennel black: Settings › Appearance, the second theme. The window, sidebar and terminal are
+27. “kennel black”: Settings › Appearance, the second theme. The window, sidebar and terminal are
     true black.
 28. Copy from a Claude tab (select, then `Ctrl+Shift+C`) and paste into Notepad or TextEdit: no
     spaces at the ends of lines, and none of the indentation Claude adds on the left.

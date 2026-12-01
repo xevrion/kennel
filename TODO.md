@@ -364,7 +364,7 @@ checked 2026-10-20)
 - [x] The brand in the desktop app: its fonts and colours (site/BRAND.md), with the
       app's own themes kept as a choice (79f623e: the "Kennel" theme, Funnel Sans).
 - [x] A full black dark theme ("dark with full black", asked on 2026-10-19; e19983d,
-      "Kennel black", right after Kennel in the gallery): true
+      "kennel black", right after Kennel in the gallery): true
       #000 behind everything, for OLED screens, in the brand's colours.
 - [ ] A new hero screenshot and a short demo video of the restart, for the README and
       the posts.
@@ -562,7 +562,7 @@ commit once it lands and is tried on a real screen.
 
 - [ ] **The makeover on a real screen, first look (2026-11-22)** (M, bugs):
       from a screenshot of the 511120ab build on a Mac, Settings ›
-      Appearance in Kennel black:
+      Appearance in kennel black:
       - [x] The theme grids overlap the headings below them: the "Light theme"
         heading and its line draw over the dark grid's second row, and the
         "Terminal" heading over the light grid's last row. The page's blocks
@@ -736,7 +736,7 @@ commit once it lands and is tried on a real screen.
         menus move things from "Move" too, and a submenu too tall for the
         room below rises above its menu to the window's top and scrolls
         past that (sc-r2-menus). Still to look at
-        on the screen: the menu at 1512x949 in Kennel black and a light
+        on the screen: the menu at 1512x949 in kennel black and a light
         theme, and a long "Move" submenu with many folders and workspaces.
       Also still open: tab rows can't be dragged.
 
@@ -1199,14 +1199,14 @@ commit once it lands and is tried on a real screen.
 - [ ] **The native look on a real screen** (ui-native; unit and headless
       tested only, no window was opened and no screenshot taken). The
       makeover is in CHANGELOG 0.1.0; what each surface needs looked at,
-      with its `KENNEL_DEMO` steps, in Kennel's theme, Kennel black, nord, a
+      with its `KENNEL_DEMO` steps, in Kennel's theme, kennel black, nord, a
       light theme and a high-contrast one, at 1x and 2x, on a Mac, a
       Windows PC at 100, 125 and 150%, GNOME and KDE:
   - **Everywhere.** The system font (SF Pro at 12 on a Mac, Segoe UI,
     the Linux desktop's sans) and whether `style::small_width` still sizes
     badges and counts so nothing cuts late outside SF Pro; the 1.5 px icon
     strokes at 12 px on a 1x screen; figures of one width holding the awake
-    count, ages and tallies still. The edge ring on Kennel black (the
+    count, ages and tallies still. The edge ring on kennel black (the
     overlay is 8% off black) and the outer ring of a light popover on a
     white pane; the 0.40 / 0.16 scrims still lifting a dialog. Focus rings
     only in the key window (`settings,press=tab`, then the window behind
@@ -1220,7 +1220,7 @@ commit once it lands and is tried on a real screen.
   - **Window and island.** No square corners poking past the island's
     curve, single and split, while a tab starts, wakes or has files held
     over it, and with a program that paints its own background (OSC 11);
-    the island's edge on Kennel black. On a Mac: a click on a tab row, a
+    the island's edge on kennel black. On a Mac: a click on a tab row, a
     header button or the path in the top 28 px is immediate and never
     moves the window, a drag from the empty header or the gap above the
     island does, a double click follows System Settings › Desktop & Dock,
@@ -1231,7 +1231,7 @@ commit once it lands and is tried on a real screen.
   - **Sidebar.** One-line rows, `two-line-rows`, `select=1`,
     `drag-to=t2:4:20`, `rename` and a note edit on a one-line row, and with
     `background` (gray name, buttons and picked edges, back on return).
-    Whether the lifted open row reads on Kennel black; the hover buttons
+    Whether the lifted open row reads on kennel black; the hover buttons
     swapping in with nothing covering the name; the divider's line only
     under the pointer and in the accent while dragged; the jump field as a
     field pill; in a sidebar too narrow for the workspaces strip, the
@@ -1291,7 +1291,7 @@ commit once it lands and is tried on a real screen.
     read as one pile in a light and a dark theme.
     `attend=0:waiting,attend=1:finished,inbox` then `inbox-read`.
   - **Settings.** `settings` (the nav's 14 px icons beside the 16 px header
-    icon; the card shadows on Kennel black and on a white theme; whether the
+    icon; the card shadows on kennel black and on a white theme; whether the
     quieter section titles read as titles), `settings-at=keys` with
     `key-list,key-list=enter`, `settings-at=agents`, `settings-at=accounts`,
     `settings-at=terminal,font-list` with many fonts installed (only
@@ -1358,7 +1358,7 @@ commit once it lands and is tried on a real screen.
       nord's names to 4.38:1, so it isn't used); group labels in menus once
       a menu has groups that need them; tab through the welcome's buttons,
       which the keyboard focus design doesn't cover yet. Owner's calls
-      still open: Kennel dark's and Kennel light's accents, and vibrancy.
+      still open: kennel dark's and kennel light's accents, and vibrancy.
 - [ ] **Native look, planes and edge rings (ui-wp1)**: check on a real
       screen (headless and unit tested only). New tokens in `theme.rs`:
       `raised`, `field`, `overlay`, `knob` (the planes, 5/6/8/20% of the
@@ -1370,10 +1370,10 @@ commit once it lands and is tried on a real screen.
       dialogs, the palettes, tooltips, toasts, the dragged tab, cards and
       the pane preview lost their CSS border, and one scrim (0.40 dark,
       0.16 light) replaced the quick one. Look at, in Kennel's theme,
-      Kennel black, nord and a light theme: `menu`, `picker`, `settings`,
+      kennel black, nord and a light theme: `menu`, `picker`, `settings`,
       `quit`, `help`, `toast=...`, a tooltip, a tab drag, the narrow
       window's floating sidebar and the terminal's scroll badge. Judge
-      whether the edge shows on Kennel black (overlay is only 8% off black)
+      whether the edge shows on kennel black (overlay is only 8% off black)
       and whether the light popover's outer ring reads on a white pane.
       Still to move to the new planes (other packages): input wells
       (`bg_inset` to `field`), the segment thumb (`knob` with
@@ -1413,7 +1413,7 @@ commit once it lands and is tried on a real screen.
       with its line on both answers), the accent swatches' ring,
       the sleeping tab card (large buttons), the sidebar and pane header
       icon buttons (12 px icons in round faces), a tooltip's caps on a Mac
-      (`⇧` `⌘` `T`), and Kennel black and a light theme for the field
+      (`⇧` `⌘` `T`), and kennel black and a light theme for the field
       edge. After the review: the hand-drawn controls lost their hand
       pointer and pressed fill too (the run choice cells, "More agents"
       and the pane card's "Every session", whose keys moved to their
@@ -1522,7 +1522,7 @@ commit once it lands and is tried on a real screen.
       `settings`, `inbox`, `help`, `who`, `library`, `timeline`, `new-tab` with
       its folder list open, the usage popover, and the theme cards in Settings ›
       Appearance and the onboarding theme picker (their mini sidebar lifts its
-      open row too). Judge whether the lifted pill reads on Kennel black and
+      open row too). Judge whether the lifted pill reads on kennel black and
       whether 28 px palette rows feel cramped with badges. After merging with
       ui-wp7: the second line stays mono 12 apart from its memory figure and
       timer (Caption); the plan wants 11 sans with mono only for path and
@@ -1577,11 +1577,11 @@ commit once it lands and is tried on a real screen.
       up or for 400 ms after (`controls::tooltip_delay`; one window redraw
       when the warm spell ends), the box 18 px below the pointer's tip.
       Look at `menu` and its arrow keys, `quit`, `new-tab`, `picker`,
-      `library`, `spaces`, `inbox`, `settings` (dark, light, Kennel black),
+      `library`, `spaces`, `inbox`, `settings` (dark, light, kennel black),
       `toast=...` with the pointer over it, and a row of sidebar buttons
       for the warm tooltips. Judge: 24 px menu lines on a Mac against the
       system's own; whether the 18 px drop clears the arrow on Windows and
-      GNOME cursors; the settings cards on Kennel black (raised is 5% off
+      GNOME cursors; the settings cards on kennel black (raised is 5% off
       black) and on a white light theme. Not done here: group labels in
       menus (no menu has groups that need one); anchoring a tooltip to its
       control's bounds, which gpui-pre 0.3.9 can't (it places tooltips at
@@ -1603,7 +1603,7 @@ commit once it lands and is tried on a real screen.
       new. Tooltips: `W_TOOLTIP` 320, text wraps, the row is laid out from
       the top (`items_start`) and the keycap centered on the first 16 px
       line, so the key stays on the first line. New KENNEL_DEMO steps `toast-busy=TEXT` and `toast-warn=TEXT`.
-      Look at, in Kennel's theme, Kennel black and a light theme:
+      Look at, in Kennel's theme, kennel black and a light theme:
       `toast=Copied_path`, `error=Couldn't_save_your_tabs:_the_disk_is_full`
       with the pointer on it and after `copy-toast`, `slept=...`,
       `toast-busy=Removing_worktree`, `toast-warn=api_is_using_5_GB`,
@@ -1710,9 +1710,9 @@ commit once it lands and is tried on a real screen.
       a wrapped segmented control is one rounded rectangle with a row's
       pill radius on its corners. Demo steps:
       `font-list`, `font-list=down|up|enter|esc`. Look at, in Kennel's
-      theme, Kennel black, nord and a light theme: `settings` (the nav's
+      theme, kennel black, nord and a light theme: `settings` (the nav's
       icons at 14 px against the 16 px header icon; the card shadows on
-      Kennel black and on a white light theme, and whether the pulled-in
+      kennel black and on a white light theme, and whether the pulled-in
       foot shadow is still enough to lift the card; whether the quieter section
       titles still read as titles), `settings-at=keys` with
       `key-list,key-list=enter` (the list card and the badge),
@@ -1749,7 +1749,7 @@ commit once it lands and is tried on a real screen.
       bars are the default 4 px and its hover is `track`. New KENNEL_DEMO
       steps: `new-tab-place`, `new-tab-account` (the dialog's "Change"
       buttons) and `signoff` (commit by session's box). Look at, in
-      Kennel's theme, Kennel black and a light theme: `new-tab`,
+      Kennel's theme, kennel black and a light theme: `new-tab`,
       `new-tab,more`, `new-tab,more,more-filter=zzz`, `new-tab,folder=~/`
       and its list, `new-tab,worktree`, `new-tab,new-tab-place`, `who`,
       `who,who-file=PATH:LINE` and `down`, a file dragged over it,
@@ -1785,7 +1785,7 @@ commit once it lands and is tried on a real screen.
       its top 40 px. On GNOME, X11 and Windows a drag from the header
       still moves the window (it now starts on the first move there too,
       except on Windows, where the system's hit test takes the press).
-      Judge the island's edge in Kennel black, where chrome and pane are
+      Judge the island's edge in kennel black, where chrome and pane are
       only a step apart, and whether the floating sidebar over a narrow
       window should also sit on the chrome instead of over the island.
       The pane header's name is 12 px medium, its path in the sans at
@@ -1891,7 +1891,7 @@ commit once it lands and is tried on a real screen.
       The new 12-spoke spinner (`busy`) at 10 px: whether the spokes stay
       apart at 1x and read as turning, and its CPU next to the old arc's
       with `.claude/bench/run.sh` (not measured yet). Left for the owner:
-      Kennel dark's accent (amber today, lamplight proposed) and Kennel
+      kennel dark's accent (amber today, lamplight proposed) and Kennel
       light's (Catppuccin violet today, ink proposed); the marker and the
       unseen dot already keep off amber without them.
 - [ ] Check the sidebar changes on a real screen (none of it has been seen
@@ -2200,15 +2200,15 @@ commit once it lands and is tried on a real screen.
       on Rust 1.95. Try on the real screen: Quick Look's list of a tab's
       images, now asked of the disk off the UI thread (the clicked image
       shows first, the others join it; alt+shift+i opens once the disk answers).
-- [ ] Left open by Kennel light's orange (`polish-orange-tokens`):
+- [ ] Left open by kennel light's orange (`polish-orange-tokens`):
       - Ask the owner: a violet accent choice (#7c2fd6 on light) for anyone
-        who liked Kennel light's old violet. Magenta there is ANSI pink, and
+        who liked kennel light's old violet. Magenta there is ANSI pink, and
         Catppuccin Latte's violet sits on other planes. It would be a new
         optional accent value, so older desktop.json files still load.
       - A token for a disabled switch's track: disabled switches (the new tab
         dialog's "Race the task", "In a new worktree") are still faint in
         light themes. The switch batch needs it.
-      - Settings › Appearance › Accent on Kennel light: the theme's own
+      - Settings › Appearance › Accent on kennel light: the theme's own
         swatch (#a85400) and Yellow look nearly the same, and yellow is the
         waiting hue there. Tag the theme's swatch, or shift or drop Yellow
         when the theme's accent is already the waiting colour.

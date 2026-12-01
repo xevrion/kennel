@@ -46,7 +46,7 @@ Every change you can see or feel in Kennel, newest first. The format follows
   clean instead of going muddy grey, and the dialog's shadow lifts it off the page.
 - The chosen choice in a segmented control (Settings, the new tab dialog) has a crisp edge, so
   it shows at a glance in light themes and in Nord, where it had nearly melted into its groove.
-- Kennel light wears Kennel's orange, darkened to read on its pale panes, where it was violet:
+- The “kennel light” theme wears Kennel's orange, darkened to read on its pale panes, where it was violet:
   for the tab waiting on you, focus and the main button, as in the dark. Work going on spins
   in the ink, as it does in lamplight in the dark, and selected terminal text is grey, even
   with an accent of your own, which used to tint it.
