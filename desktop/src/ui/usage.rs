@@ -1055,8 +1055,22 @@ fn short_name(name: &str, room: bool) -> String {
         WEEKLY if room => "Week".into(),
         WEEKLY => "Wk".into(),
         "Monthly" => "Month".into(),
-        other => other.into(),
+        other => short_window(other).unwrap_or_else(|| other.into()),
     }
+}
+
+// "2d", "2h", "45m" for a window usage::window_name calls "2-day", "2-hour"
+// or "45-minute", so the meter writes every window the short way.
+fn short_window(name: &str) -> Option<String> {
+    let (n, unit) = name.split_once('-')?;
+    n.parse::<u32>().ok()?;
+    let unit = match unit {
+        "day" => "d",
+        "hour" => "h",
+        "minute" => "m",
+        _ => return None,
+    };
+    Some(format!("{n}{unit}"))
 }
 
 // "5-hour window", "Weekly", for its tooltip.
@@ -1891,6 +1905,10 @@ mod tests {
         assert_eq!(short_name("Weekly", true), "Week");
         assert_eq!(short_name("Weekly", false), "Wk");
         assert_eq!(short_name("Monthly", false), "Month");
+        assert_eq!(short_name("2-day", false), "2d");
+        assert_eq!(short_name("2-hour", true), "2h");
+        assert_eq!(short_name("45-minute", true), "45m");
+        assert_eq!(short_name("Fable weekly", true), "Fable weekly");
         assert_eq!(short_left(-5), "<1m");
         assert_eq!(short_left(30), "<1m");
         assert_eq!(short_left(45 * 60), "45m");

@@ -87,7 +87,8 @@ pub fn best<T: Clone>(candidates: &[(T, Option<(f64, f64)>)]) -> Option<(T, (f64
         .min_by(|a, b| (a.1.0.total_cmp(&b.1.0)).then(a.1.1.total_cmp(&b.1.1)))
 }
 
-// "5h 42% · week 12% · 20 minutes ago", or "No usage yet".
+// "5h 42% · week 12% · 20m ago", or "No usage yet": a tight row, so the
+// age is short like the windows.
 pub fn usage_words(limits: Option<&Limits>, now: i64) -> String {
     let Some(limits) = limits.filter(|l| !l.limits.is_empty()) else {
         return "No usage yet".into();
@@ -108,7 +109,11 @@ pub fn usage_words(limits: Option<&Limits>, now: i64) -> String {
     if parts.is_empty() {
         return "No usage yet".into();
     }
-    parts.push(usage::ago(limits.as_of, now));
+    let age = std::time::Duration::from_secs(u64::try_from(now - limits.as_of).unwrap_or(0));
+    parts.push(match crate::attention::ago(age).as_str() {
+        "now" => "just now".into(),
+        age => format!("{age} ago"),
+    });
     parts.join(" · ")
 }
 
@@ -1143,7 +1148,11 @@ mod tests {
         assert_eq!(usage_words(None, now), "No usage yet");
         assert_eq!(
             usage_words(Some(&limits(42.4, 12., None)), now),
-            "5h 42% · week 12% · 20 minutes ago"
+            "5h 42% · week 12% · 20m ago"
+        );
+        assert_eq!(
+            usage_words(Some(&limits(42.4, 12., None)), 1_030),
+            "5h 42% · week 12% · just now"
         );
         assert_eq!(used_words((12., 3.)), "12% used");
     }

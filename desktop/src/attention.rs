@@ -250,6 +250,8 @@ impl Attention {
         if let Some(longest) = waits.iter().max() {
             let wait = waited(*longest);
             parts.push(match waits.len() {
+                // "1 waiting under a minute" reads badly, and says little.
+                n if *longest < MINUTE => format!("{n} waiting"),
                 1 => format!("1 waiting {wait}"),
                 n => format!("{n} waiting (longest {wait})"),
             });
@@ -797,6 +799,10 @@ mod tests {
             Some(
                 "2 finished, 2 waiting (longest 1 hour), 1 stopped on an error, 1 failed, 2 slept"
             )
+        );
+        assert_eq!(
+            a.digest(since, &[secs(30)], &[]).as_deref(),
+            Some("2 finished, 1 waiting, 1 stopped on an error, 1 failed, 2 slept")
         );
         // Snoozed tabs keep out of it.
         assert_eq!(
