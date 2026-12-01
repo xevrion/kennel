@@ -288,4 +288,142 @@ read -r answer
         tab.typed("y");
         assert_eq!(tab.heard[3..], [(Activity::Idle, None)]);
     }
+
+    // Sleeping a tab drops its terminal and waking it starts the program
+    // again, many times a day. A child process does that a hundred times
+    // with a stand-in agent that has a job of its own running, as an agent
+    // runs a tool, and checks after each sleep that both are gone, and at
+    // the end that kennel holds no more open files and no more memory than
+    // after the first few. It runs alone in its process, so no other test's
+    // files or threads count.
+    const CYCLES: &str = "KENNEL_PTY_CYCLES";
+
+    // What a run leaves if a check fails: nothing of it outlives the test.
+    struct Reap(Vec<u32>);
+
+    impl Drop for Reap {
+        fn drop(&mut self) {
+            for pid in &self.0 {
+                let _ = std::process::Command::new("kill")
+                    .args(["-9", &pid.to_string()])
+                    .status();
+            }
+        }
+    }
+
+    fn open_files() -> usize {
+        fs::read_dir("/dev/fd").map_or(0, Iterator::count)
+    }
+
+    fn within(what: &str, mut until: impl FnMut() -> bool) {
+        let started = Instant::now();
+        while !until() {
+            assert!(started.elapsed() < Duration::from_secs(10), "{what}");
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn cycles_at_work() {
+        let Ok(dir) = std::env::var(CYCLES) else {
+            return;
+        };
+        let dir = std::path::Path::new(&dir);
+        let script = dir.join("agent");
+        fs::write(
+            &script,
+            "#!/bin/sh\nsleep 600 &\necho \"$$ $!\" > \"$1.tmp\" && mv \"$1.tmp\" \"$1\"\n\
+             printf 'ready\\n'\nread -r line\n",
+        )
+        .unwrap();
+        process::make_executable(&script);
+        let mut reap = Reap(Vec::new());
+        let mut first = None;
+        for cycle in 0..100 {
+            let pids = dir.join(format!("pids-{cycle}"));
+            let launch = Launch {
+                program: script.to_string_lossy().into_owned(),
+                args: vec![pids.to_string_lossy().into_owned()],
+                cwd: dir.to_path_buf(),
+                env: Vec::new(),
+            };
+            let (pty, events) = Pty::spawn(&launch, GridSize::default()).unwrap();
+            let mut text = String::new();
+            within("the agent never started", || {
+                while let Ok(PtyEvent::Output(bytes)) = events.try_recv() {
+                    text.push_str(&String::from_utf8_lossy(&bytes));
+                }
+                text.contains("ready")
+            });
+            let read = fs::read_to_string(&pids).unwrap();
+            let both: Vec<u32> = read
+                .split_whitespace()
+                .map(|p| p.parse().unwrap())
+                .collect();
+            reap.0.extend(&both);
+            assert!(both.iter().all(|&pid| crate::platform::memory::alive(pid)));
+            drop(pty);
+            drop(events);
+            for pid in both {
+                within(&format!("cycle {cycle}: {pid} outlived its sleep"), || {
+                    !crate::platform::memory::alive(pid)
+                });
+            }
+            if cycle == 9 {
+                // The threads of the last sleep have a moment to end.
+                thread::sleep(Duration::from_millis(300));
+                first = Some((open_files(), process_memory()));
+            }
+        }
+        thread::sleep(Duration::from_millis(300));
+        let (files, memory) = first.unwrap();
+        assert!(
+            open_files() <= files + 2,
+            "{files} open files became {}",
+            open_files()
+        );
+        let (now, then) = (process_memory(), memory);
+        assert!(now <= then + (16 << 20), "{then} bytes became {now}");
+        reap.0.clear();
+    }
+
+    fn process_memory() -> u64 {
+        crate::platform::memory::sample(&[]).own.unwrap_or(0)
+    }
+
+    #[test]
+    fn a_hundred_sleeps_and_wakes_leave_no_process_open_file_or_memory_behind() {
+        if !process::RUNS_SCRIPTS {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "pty::tests::cycles_at_work",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(CYCLES, tmp.path())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let started = Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            if started.elapsed() > Duration::from_secs(300) {
+                let _ = child.kill();
+                panic!("the cycles never ended");
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let out = child.wait_with_output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success(),
+            "{said}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(said.contains("1 passed"), "{said}");
+    }
 }

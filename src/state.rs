@@ -1673,4 +1673,376 @@ mod tests {
         let plain = serde_json::to_string(&spec(serde_json::json!({}))).unwrap();
         assert!(!plain.contains("chosen_account"));
     }
+
+    // tabs.json as each kennel before this one wrote it, oldest first, one
+    // field more each time. Each loads with every session it names, and
+    // saved again by this kennel, changing nothing, it is the same file.
+    const SHAPES: [(&str, &str); 7] = [
+        (
+            "the first",
+            r#"{
+  "version": 1,
+  "active": 1,
+  "tabs": [
+    {
+      "name": "api",
+      "cwd": "/home/me/api",
+      "provider": "claude",
+      "session": "11111111-1111-4111-8111-111111111111"
+    },
+    {
+      "name": null,
+      "cwd": "/home/me/cli",
+      "provider": "codex",
+      "session": "019a0000-2222-7222-8222-222222222222"
+    },
+    {
+      "name": null,
+      "cwd": "/home/me",
+      "provider": "shell",
+      "session": null
+    }
+  ]
+}
+"#,
+        ),
+        (
+            "folders",
+            r#"{
+  "version": 1,
+  "active": 1,
+  "tabs": [
+    {
+      "name": null,
+      "cwd": "/home/me/cli",
+      "provider": "codex",
+      "session": null,
+      "above": "f1"
+    },
+    {
+      "name": null,
+      "cwd": "/home/me/api",
+      "provider": "claude",
+      "session": "11111111-1111-4111-8111-111111111111",
+      "folder": "f1"
+    }
+  ],
+  "folders": [
+    {
+      "id": "f1",
+      "name": "work",
+      "collapsed": true,
+      "env": {
+        "CLAUDE_CONFIG_DIR": "~/.claude-work"
+      }
+    }
+  ]
+}
+"#,
+        ),
+        (
+            "folders in folders",
+            r#"{
+  "version": 1,
+  "active": 0,
+  "tabs": [
+    {
+      "name": null,
+      "cwd": "/home/me/api",
+      "provider": "claude",
+      "session": "11111111-1111-4111-8111-111111111111",
+      "folder": "f2"
+    }
+  ],
+  "folders": [
+    {
+      "id": "f1",
+      "name": "work",
+      "collapsed": false
+    },
+    {
+      "id": "f2",
+      "name": "api",
+      "collapsed": false,
+      "parent": "f1",
+      "account": "work"
+    }
+  ]
+}
+"#,
+        ),
+        (
+            "agents, notes, pins and screens",
+            r#"{
+  "version": 1,
+  "active": 0,
+  "tabs": [
+    {
+      "name": null,
+      "cwd": "/home/me/api",
+      "provider": "claude",
+      "session": "11111111-1111-4111-8111-111111111111",
+      "note": "waiting on ci",
+      "pinned": true,
+      "screen": "0f1e"
+    },
+    {
+      "name": null,
+      "cwd": "/home/me/site",
+      "provider": "shell",
+      "session": "ses_opencode_1",
+      "agent": "opencode"
+    }
+  ]
+}
+"#,
+        ),
+        (
+            "brakes, forks and sessions that never ran",
+            r#"{
+  "version": 1,
+  "active": 0,
+  "tabs": [
+    {
+      "name": null,
+      "cwd": "/home/me/api",
+      "provider": "claude",
+      "session": "33333333-3333-4333-8333-333333333333",
+      "brake": 20,
+      "forked_from": "11111111-1111-4111-8111-111111111111"
+    },
+    {
+      "name": null,
+      "cwd": "/home/me/api",
+      "provider": "claude",
+      "session": "44444444-4444-4444-8444-444444444444",
+      "not_run": {
+        "task": "fix the login test"
+      }
+    }
+  ]
+}
+"#,
+        ),
+        (
+            "workspaces and panes",
+            r#"{
+  "version": 1,
+  "active": 1,
+  "tabs": [
+    {
+      "name": null,
+      "cwd": "/home/me/api",
+      "provider": "claude",
+      "session": "11111111-1111-4111-8111-111111111111",
+      "pane": 1
+    },
+    {
+      "name": null,
+      "cwd": "/home/me/cli",
+      "provider": "codex",
+      "session": "019a0000-2222-7222-8222-222222222222"
+    },
+    {
+      "name": null,
+      "cwd": "/home/me/site",
+      "provider": "claude",
+      "session": "55555555-5555-4555-8555-555555555555",
+      "workspace": "w2",
+      "pane": 0
+    }
+  ],
+  "workspaces": [
+    {
+      "id": "w1",
+      "name": "Main",
+      "columns": [
+        {
+          "width": 0.6
+        },
+        {
+          "width": 0.4
+        }
+      ]
+    },
+    {
+      "id": "w2",
+      "name": "Client"
+    }
+  ]
+}
+"#,
+        ),
+        (
+            "accounts and snoozes",
+            r#"{
+  "version": 1,
+  "active": 0,
+  "tabs": [
+    {
+      "name": null,
+      "cwd": "/home/me/api",
+      "provider": "claude",
+      "session": "11111111-1111-4111-8111-111111111111",
+      "account": "/home/me/.claude-work",
+      "chosen_account": "~/.claude-work",
+      "snoozed_until": 1800000000
+    },
+    {
+      "name": null,
+      "cwd": "/home/me/cli",
+      "provider": "codex",
+      "session": "019a0000-2222-7222-8222-222222222222",
+      "account": "/home/me/.codex",
+      "snoozed_until_opened": true
+    }
+  ]
+}
+"#,
+        ),
+    ];
+
+    fn sessions_in(text: &str) -> Vec<String> {
+        let value: serde_json::Value = serde_json::from_str(text).unwrap();
+        let mut ids: Vec<String> = (value["tabs"].as_array().unwrap().iter())
+            .filter_map(|t| t["session"].as_str().map(str::to_string))
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    #[test]
+    fn every_shape_tabs_json_ever_had_loads_unchanged_and_saves_back_to_the_byte() {
+        for (shape, text) in SHAPES {
+            let tmp = tempfile::tempdir().unwrap();
+            fs::write(tmp.path().join(FILE), text).unwrap();
+            let (state, trouble) = load(tmp.path());
+            assert_eq!(trouble, None, "{shape}");
+            let mut ids: Vec<String> = (state.tabs.iter())
+                .filter_map(|t| t.session.clone())
+                .collect();
+            ids.sort();
+            assert_eq!(ids, sessions_in(text), "{shape}");
+            save(tmp.path(), &state).unwrap();
+            let again = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+            assert_eq!(again, text, "{shape}");
+            assert_eq!(load(tmp.path()), (state, None), "{shape}");
+        }
+    }
+
+    // A newer kennel may add fields anywhere. This one loads the file
+    // without a warning and keeps every tab and session in it.
+    #[test]
+    fn a_file_from_a_newer_kennel_with_fields_this_one_has_never_seen_still_loads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let text = r#"{"version":1,"active":1,"theme_of_the_day":"nord",
+            "tabs":[
+              {"name":null,"cwd":"/a","provider":"claude",
+               "session":"11111111-1111-4111-8111-111111111111","colour":"red",
+               "later":{"nested":[1,2,3]}},
+              {"name":"b","cwd":"/b","provider":"codex",
+               "session":"019a0000-2222-7222-8222-222222222222","pinned_at":12}],
+            "folders":[{"id":"f","name":"work","icon":"star"}],
+            "workspaces":[{"id":"w","name":"Main","wallpaper":"x"}],
+            "groups":[{"id":"g"}]}"#;
+        fs::write(tmp.path().join(FILE), text).unwrap();
+        let (state, trouble) = load(tmp.path());
+        assert_eq!(trouble, None);
+        assert_eq!(entries(tmp.path()), [FILE], "nothing was moved aside");
+        let ids: Vec<_> = state.tabs.iter().map(|t| t.session.as_deref()).collect();
+        assert_eq!(
+            ids,
+            [
+                Some("11111111-1111-4111-8111-111111111111"),
+                Some("019a0000-2222-7222-8222-222222222222")
+            ]
+        );
+        assert_eq!(state.active, 1);
+        assert_eq!(state.folders[0].name, "work");
+    }
+
+    // Kill tests, as undo's are (snapshots/tests.rs): a child process saves
+    // tabs.json over and over, a long list and a short one in turn, and is
+    // killed at a random moment, many times. What is left always loads
+    // whole, as one list or the other and never a mix or nothing, without
+    // a warning, and the next save tidies whatever the kill left.
+    const SAVER: &str = "KENNEL_STATE_SAVER";
+
+    // `n` claude tabs, each on a session of its own.
+    fn tabs_on_sessions(n: usize) -> State {
+        let mut state = sample();
+        let tab = state.tabs[0].clone();
+        state.tabs = (0..n)
+            .map(|i| TabSpec {
+                name: Some(format!("tab {i}")),
+                session: Some(format!("{i:08x}-0000-4000-8000-{n:012x}")),
+                ..tab.clone()
+            })
+            .collect();
+        state.active = n - 1;
+        state
+    }
+
+    #[test]
+    fn saver_at_work() {
+        let Ok(work) = std::env::var(SAVER) else {
+            return;
+        };
+        let (dir, began) = work.split_once('\n').unwrap();
+        let (long, short) = (tabs_on_sessions(50), tabs_on_sessions(3));
+        save(Path::new(dir), &long).unwrap();
+        fs::write(began, b"").unwrap();
+        loop {
+            let _ = save(Path::new(dir), &short);
+            let _ = save(Path::new(dir), &long);
+        }
+    }
+
+    #[test]
+    fn killed_in_the_middle_of_a_save_never_loses_the_tab_list() {
+        let (long, short) = (tabs_on_sessions(50), tabs_on_sessions(3));
+        let mut seed: u64 = 0x5eed_7ab5;
+        for _ in 0..20 {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path().join("kennel");
+            let began = tmp.path().join("began");
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "state::tests::saver_at_work",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env(SAVER, format!("{}\n{}", dir.display(), began.display()))
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while !began.exists() {
+                assert!(std::time::Instant::now() < until, "the saver never began");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            std::thread::sleep(std::time::Duration::from_millis(seed % 60));
+            child.kill().unwrap();
+            child.wait().unwrap();
+            let (state, trouble) = load(&dir);
+            assert_eq!(trouble, None);
+            assert!(
+                state == long || state == short,
+                "the list is neither one saved"
+            );
+            let left: Vec<String> = entries(&dir)
+                .into_iter()
+                .filter(|name| name != FILE && name != &format!("{FILE}.tmp"))
+                .collect();
+            assert!(left.is_empty(), "{left:?}");
+            save(&dir, &state).unwrap();
+            assert_eq!(entries(&dir), [FILE]);
+            assert_eq!(load(&dir), (state, None));
+        }
+    }
 }
