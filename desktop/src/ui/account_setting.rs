@@ -151,10 +151,11 @@ pub fn folder_line(added: &Added) -> String {
         .into_iter()
         .flatten()
         .collect();
+    let (claude, codex) = (Provider::Claude.name(), Provider::Codex.name());
     let agents = match (&added.claude, &added.codex) {
-        (Some(_), Some(_)) => "Claude and Codex",
-        (None, Some(_)) => "Codex",
-        _ => "Claude",
+        (Some(_), Some(_)) => format!("{claude} and {codex}"),
+        (None, Some(_)) => codex.to_string(),
+        _ => claude.to_string(),
     };
     format!(
         "Kennel will start {agents} with its settings in {}",
@@ -317,8 +318,9 @@ impl Workspace {
         {
             let at = tilde(&dir, &self.kennel.home);
             return Ok(Some(format!(
-                "Added {}. Couldn't make {at} for Codex: {e}. Run mkdir {at}.",
-                fit(&added.name, 24)
+                "Added {}. Couldn't make {at} for {}: {e}. Run mkdir {at}.",
+                fit(&added.name, 24),
+                Provider::Codex.name()
             )));
         }
         let first = match added.claude {
@@ -355,8 +357,8 @@ impl Workspace {
         self.create(home, Program::Builtin(provider), window, cx);
         if unsigned {
             let how = match provider {
-                Provider::Codex => "Codex asks the first time",
-                _ => "Claude asks the first time, or type /login",
+                Provider::Codex => format!("{} asks the first time", provider.name()),
+                _ => format!("{} asks the first time, or type /login", provider.name()),
             };
             self.toast(format!("Sign in to {}: {how}", fit(&name, 24)), false, cx);
         }
@@ -776,8 +778,12 @@ impl Workspace {
                 .child(
                     setting_words(
                         "Add an account",
-                        "A second Claude plan or Codex login, by name. You sign in inside its tab."
-                            .into(),
+                        format!(
+                            "A second {} plan or {} login, by name. You sign in inside its tab.",
+                            Provider::Claude.name(),
+                            Provider::Codex.name()
+                        )
+                        .into(),
                         t,
                     )
                     .flex_1(),
@@ -845,8 +851,8 @@ impl Workspace {
         let choice = (!renaming).then(|| {
             segmented(
                 [
-                    agent(0, "account-claude", "Claude", true, false),
-                    agent(1, "account-codex", "Codex", false, true),
+                    agent(0, "account-claude", Provider::Claude.name(), true, false),
+                    agent(1, "account-codex", Provider::Codex.name(), false, true),
                     agent(2, "account-both", "Both", true, true),
                 ],
                 slide,
@@ -924,9 +930,9 @@ pub fn found_words(found: &[Found]) -> String {
         found.iter().all(|f| f.codex.is_none()),
         found.iter().all(|f| f.claude.is_none()),
     ) {
-        (true, _) => "Claude ",
-        (_, true) => "Codex ",
-        _ => "",
+        (true, _) => format!("{} ", Provider::Claude.name()),
+        (_, true) => format!("{} ", Provider::Codex.name()),
+        _ => String::new(),
     };
     match found.len() {
         1 => format!("Kennel found 1 more {agent}account on this computer"),
