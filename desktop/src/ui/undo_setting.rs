@@ -41,10 +41,10 @@ pub enum CopiesSize {
 // The clear button's words, and whether it can be pressed.
 fn clear_button(size: CopiesSize) -> (String, bool) {
     match size {
-        CopiesSize::Counted(0) => ("Nothing to clear".to_string(), false),
-        CopiesSize::Counted(size) => (format!("Clear {}", bytes(size)), true),
+        CopiesSize::Counted(0) => ("Nothing to Clear".to_string(), false),
+        CopiesSize::Counted(size) => (format!("Clear {}…", bytes(size)), true),
         CopiesSize::Clearing => ("Clearing…".to_string(), false),
-        CopiesSize::Unknown | CopiesSize::Counting => ("Clear copies".to_string(), true),
+        CopiesSize::Unknown | CopiesSize::Counting => ("Clear Copies…".to_string(), true),
     }
 }
 
@@ -115,7 +115,7 @@ impl Workspace {
         }
     }
 
-    // "Clear 120 MB", once counted; the count runs off the UI thread the
+    // "Clear 120 MB…", once counted; the count runs off the UI thread the
     // first time the settings show it.
     pub(super) fn clear_copies_control(
         &mut self,
@@ -169,7 +169,7 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 this.undo_size = CopiesSize::Unknown;
                 match cleared {
-                    Ok(()) => this.done("Cleared kennel's copies".into(), cx),
+                    Ok(()) => this.done("Cleared Kennel's copies".into(), cx),
                     Err(err) => this.toast(format!("Couldn't clear the copies: {err}"), true, cx),
                 }
             });

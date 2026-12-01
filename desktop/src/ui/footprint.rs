@@ -222,8 +222,8 @@ impl Figures {
     // The table "Copy as Markdown" copies.
     fn markdown(&self, version: &str, system: &str, method: &str) -> String {
         let mut rows = vec![
-            ("kennel's own memory".to_string(), self.own_memory()),
-            ("kennel's CPU".to_string(), self.cpu()),
+            ("Kennel's own memory".to_string(), self.own_memory()),
+            ("Kennel's CPU".to_string(), self.cpu()),
             ("Start to first frame".to_string(), self.startup()),
         ];
         for (i, tab) in self.tabs.iter().enumerate() {
@@ -238,13 +238,13 @@ impl Figures {
         if let Some(asleep) = self.asleep() {
             rows.push(("Not running".into(), asleep));
         }
-        let mut out = format!("**kennel {version} on {system}**\n\n| | |\n|---|---|\n");
+        let mut out = format!("**Kennel {version} on {system}**\n\n| | |\n|---|---|\n");
         for (what, value) in rows {
             out.push_str(&format!("| {} | {} |\n", cell(&what), cell(&value)));
         }
         out.push_str(&format!(
             "\nMemory is {method}; a tab counts its program and everything it started. \
-             From Settings › About in kennel.\n"
+             From Settings › About in Kennel.\n"
         ));
         out
     }
@@ -255,7 +255,7 @@ fn cell(text: &str) -> String {
     text.replace('|', "\\|").replace(['\n', '\r'], " ")
 }
 
-// "0.4% of one core over 5 s": one decimal while it is small, since an idle
+// "0.4% of one core over 5 seconds": one decimal while it is small, since an idle
 // kennel's figure is mostly below one percent.
 fn cpu_text(share: Share) -> String {
     let percent = if share.percent < 9.95 {
@@ -264,10 +264,10 @@ fn cpu_text(share: Share) -> String {
         format!("{:.0}%", share.percent)
     };
     let secs = share.over.as_secs_f64().round() as u64;
-    let over = if secs < 120 {
-        format!("{secs} s")
-    } else {
-        format!("{} min", secs / 60)
+    let over = match secs {
+        1 => "1 second".to_string(),
+        s if s < 120 => format!("{s} seconds"),
+        s => format!("{} minutes", s / 60),
     };
     format!("{percent} of one core over {over}")
 }
@@ -288,14 +288,16 @@ fn system_name(system: System) -> &'static str {
     }
 }
 
-// A preset's name is the program it runs (opencode, aider); any other agent
-// is named in agents.json by you, often after a client or a project, so it
-// goes in the table as "custom agent".
+// A preset goes in as its vendor writes it (OpenCode, Aider); any other
+// agent is named in agents.json by you, often after a client or a project,
+// so it goes in the table as "custom agent".
 fn program_label(agent: Option<&str>, provider: Provider, presets: &[Agent]) -> String {
     match agent {
-        Some(name) if presets.iter().any(|p| p.name == name) => name.to_string(),
+        Some(name) if presets.iter().any(|p| p.name == name) => {
+            agents::brand(name).map_or(name, |b| b.short).to_string()
+        }
         Some(_) => "custom agent".to_string(),
-        None => provider.label().to_string(),
+        None => provider.name().to_string(),
     }
 }
 
@@ -398,7 +400,7 @@ impl Workspace {
 
     pub(super) fn footprint_description(&self) -> String {
         format!(
-            "What kennel and your running tabs use now, read every 5 seconds. Memory is {}",
+            "What Kennel and your running tabs use now, read every 5 seconds. Memory is {}.",
             procs::METHOD
         )
     }
@@ -407,7 +409,7 @@ impl Workspace {
     pub(super) fn footprint_rows(&self, t: &Tokens, cx: &App) -> Vec<AnyElement> {
         let f = self.figures(cx);
         let mut rows = vec![
-            figure(None, "kennel".into(), f.own_memory(), t),
+            figure(None, "Kennel".into(), f.own_memory(), t),
             figure(None, "CPU".into(), f.cpu(), t),
             figure(None, "Start to first frame".into(), f.startup(), t),
         ];
@@ -528,7 +530,7 @@ mod tests {
         )
         .unwrap();
         assert!((s.percent - 0.4).abs() < 1e-9);
-        assert_eq!(cpu_text(s), "0.4% of one core over 5 s");
+        assert_eq!(cpu_text(s), "0.4% of one core over 5 seconds");
         // A busy kennel on several cores goes past one core's worth.
         let busy = share(
             Duration::from_secs(5),
@@ -536,7 +538,7 @@ mod tests {
             Duration::from_secs(6),
         )
         .unwrap();
-        assert_eq!(cpu_text(busy), "120% of one core over 5 s");
+        assert_eq!(cpu_text(busy), "120% of one core over 5 seconds");
     }
 
     #[test]
@@ -560,11 +562,11 @@ mod tests {
         cpu.read(at + Duration::from_millis(300), Some(s(10)));
         assert_eq!(cpu.text(), "Measuring…");
         cpu.read(at + s(5), Some(s(10) + Duration::from_millis(50)));
-        assert_eq!(cpu.text(), "1.0% of one core over 5 s");
+        assert_eq!(cpu.text(), "1.0% of one core over 5 seconds");
         cpu.read(at + s(5) + Duration::from_millis(300), Some(s(20)));
-        assert_eq!(cpu.text(), "1.0% of one core over 5 s");
+        assert_eq!(cpu.text(), "1.0% of one core over 5 seconds");
         cpu.read(at + s(10), Some(s(10) + Duration::from_millis(100)));
-        assert_eq!(cpu.text(), "1.0% of one core over 5 s");
+        assert_eq!(cpu.text(), "1.0% of one core over 5 seconds");
     }
 
     #[test]
@@ -585,7 +587,7 @@ mod tests {
         cpu.read(at, Some(Duration::from_secs(1)));
         assert_eq!(cpu.text(), "Measuring…");
         cpu.read(at + Duration::from_secs(5), Some(Duration::from_secs(2)));
-        assert_eq!(cpu.text(), "20% of one core over 5 s");
+        assert_eq!(cpu.text(), "20% of one core over 5 seconds");
     }
 
     #[test]
@@ -668,26 +670,26 @@ mod tests {
     #[test]
     fn the_copied_table_names_tabs_by_program_never_by_name() {
         let f = figures(
-            vec![tab("claude", Some(812 * MB)), tab("shell", Some(12 * MB))],
+            vec![tab("Claude", Some(812 * MB)), tab("Shell", Some(12 * MB))],
             3,
         );
         let table = f.markdown("0.1.0", "macOS", "the physical footprint");
         assert_eq!(
             table,
-            "**kennel 0.1.0 on macOS**\n\
+            "**Kennel 0.1.0 on macOS**\n\
              \n\
              | | |\n\
              |---|---|\n\
-             | kennel's own memory | 92 MB |\n\
-             | kennel's CPU | 0.4% of one core over 5 s |\n\
+             | Kennel's own memory | 92 MB |\n\
+             | Kennel's CPU | 0.4% of one core over 5 seconds |\n\
              | Start to first frame | 412 ms |\n\
-             | Tab 1 (claude) | 810 MB |\n\
-             | Tab 2 (shell) | 12 MB |\n\
+             | Tab 1 (Claude) | 810 MB |\n\
+             | Tab 2 (Shell) | 12 MB |\n\
              | All 2 running tabs | 820 MB |\n\
              | Not running | 3 tabs, using nothing |\n\
              \n\
              Memory is the physical footprint; a tab counts its program and everything \
-             it started. From Settings › About in kennel.\n"
+             it started. From Settings › About in Kennel.\n"
         );
         assert!(!table.contains("secret-client-project"));
     }
@@ -701,9 +703,9 @@ mod tests {
         );
         assert_eq!(
             program_label(Some("opencode"), Provider::Shell, &presets),
-            "opencode"
+            "OpenCode"
         );
-        assert_eq!(program_label(None, Provider::Codex, &presets), "codex");
+        assert_eq!(program_label(None, Provider::Codex, &presets), "Codex");
     }
 
     #[test]
@@ -735,6 +737,6 @@ mod tests {
             Duration::from_secs(3),
         )
         .unwrap();
-        assert_eq!(cpu_text(s), "1.0% of one core over 5 min");
+        assert_eq!(cpu_text(s), "1.0% of one core over 5 minutes");
     }
 }

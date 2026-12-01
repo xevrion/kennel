@@ -152,12 +152,12 @@ pub fn folder_line(added: &Added) -> String {
         .flatten()
         .collect();
     let agents = match (&added.claude, &added.codex) {
-        (Some(_), Some(_)) => "claude and codex",
-        (None, Some(_)) => "codex",
-        _ => "claude",
+        (Some(_), Some(_)) => "Claude and Codex",
+        (None, Some(_)) => "Codex",
+        _ => "Claude",
     };
     format!(
-        "kennel will start {agents} with its settings in {}",
+        "Kennel will start {agents} with its settings in {}",
         folders.join(" and ")
     )
 }
@@ -317,7 +317,7 @@ impl Workspace {
         {
             let at = tilde(&dir, &self.kennel.home);
             return Ok(Some(format!(
-                "Added {}. Couldn't make {at} for codex: {e}. Run mkdir {at}",
+                "Added {}. Couldn't make {at} for Codex: {e}. Run mkdir {at}.",
                 fit(&added.name, 24)
             )));
         }
@@ -355,8 +355,8 @@ impl Workspace {
         self.create(home, Program::Builtin(provider), window, cx);
         if unsigned {
             let how = match provider {
-                Provider::Codex => "codex asks the first time",
-                _ => "claude asks the first time, or type /login",
+                Provider::Codex => "Codex asks the first time",
+                _ => "Claude asks the first time, or type /login",
             };
             self.toast(format!("Sign in to {}: {how}", fit(&name, 24)), false, cx);
         }
@@ -579,7 +579,7 @@ impl Workspace {
         let dir = row.dir(provider).map(Path::to_path_buf);
         let open = button_sized(
             ("account-open", i),
-            "Open a tab",
+            "Open a Tab",
             Kind::Secondary,
             Size::Md,
             t,
@@ -596,7 +596,7 @@ impl Workspace {
                 let picked = row.clone();
                 button_sized(
                     ("account-new-tabs", i),
-                    "Use for new tabs",
+                    "Use for New Tabs",
                     Kind::Ghost,
                     Size::Md,
                     t,
@@ -608,7 +608,7 @@ impl Workspace {
             }
             true => button_off(
                 ("account-new-tabs", i),
-                "Use for new tabs",
+                "Use for New Tabs",
                 Kind::Ghost,
                 Size::Md,
                 t,
@@ -637,11 +637,11 @@ impl Workspace {
         // place stays.
         let remove = room.remove.then(|| match self.kennel.removable(row) {
             true => {
-                let what = format!("Remove {} from kennel", row.name);
+                let what = format!("Remove {} from Kennel", row.name);
                 let gone = row.clone();
                 icon_button(("account-remove", i), assets::TRASH, &what, t)
                     .tooltip(tooltip(
-                        format!("{what}. Its folder and sessions stay"),
+                        format!("{what}. Its folder and sessions stay."),
                         None,
                     ))
                     .tooltip_show_delay(tooltip_delay())
@@ -687,7 +687,7 @@ impl Workspace {
         let home = &self.kennel.home;
         let all = (found.len() > 1).then(|| {
             let every = found.to_vec();
-            button_sized("account-found-all", "Add all", Kind::Ghost, Size::Md, t)
+            button_sized("account-found-all", "Add All", Kind::Ghost, Size::Md, t)
                 .on_click(cx.listener(move |this, _, _, cx| this.add_found_accounts(&every, cx)))
         });
         let head = div()
@@ -706,7 +706,7 @@ impl Workspace {
             .child(
                 setting_words(
                     "Found on this computer",
-                    "Account folders that have held sessions. kennel read only their names".into(),
+                    "Account folders that have held sessions. Kennel read only their names.".into(),
                     t,
                 )
                 .flex_1(),
@@ -746,7 +746,7 @@ impl Workspace {
         std::iter::once(head).chain(rows).collect()
     }
 
-    // "Add account…", or the form it opens.
+    // "Add Account…", or the form it opens.
     fn account_form_row(
         &self,
         slide: &Slide,
@@ -765,7 +765,7 @@ impl Workspace {
             return base.into_any_element();
         };
         let Some(form) = &page.account_form else {
-            let add = button_sized("account-add", "Add account…", Kind::Secondary, Size::Md, t)
+            let add = button_sized("account-add", "Add Account…", Kind::Secondary, Size::Md, t)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_account_form(None, String::new(), window, cx)
                 }));
@@ -776,7 +776,7 @@ impl Workspace {
                 .child(
                     setting_words(
                         "Add an account",
-                        "A second Claude plan or Codex login, by name. You sign in inside its tab"
+                        "A second Claude plan or Codex login, by name. You sign in inside its tab."
                             .into(),
                         t,
                     )
@@ -817,9 +817,9 @@ impl Workspace {
                 None => added.is_some(),
             };
         let title = if renaming {
-            "Rename account"
+            "Rename Account"
         } else {
-            "Add an account"
+            "Add an Account"
         };
         let field = input_frame_failed(t, focused, error.is_some())
             .w_full()
@@ -856,7 +856,7 @@ impl Workspace {
         let go = if renaming {
             "Rename"
         } else {
-            "Add and sign in"
+            "Add and Sign In"
         };
         let submit = match ready {
             true => button_sized("account-submit", go, Kind::Primary, Size::Md, t)
@@ -918,7 +918,7 @@ fn found_id(i: usize) -> usize {
 // The one-time tip id of the first run's card.
 pub const FOUND_TIP: &str = "accounts-found";
 
-// "kennel found 2 more Claude accounts on this computer".
+// "Kennel found 2 more Claude accounts on this computer".
 pub fn found_words(found: &[Found]) -> String {
     let agent = match (
         found.iter().all(|f| f.codex.is_none()),
@@ -929,8 +929,8 @@ pub fn found_words(found: &[Found]) -> String {
         _ => "",
     };
     match found.len() {
-        1 => format!("kennel found one more {agent}account on this computer"),
-        n => format!("kennel found {n} more {agent}accounts on this computer"),
+        1 => format!("Kennel found 1 more {agent}account on this computer"),
+        n => format!("Kennel found {n} more {agent}accounts on this computer"),
     }
 }
 
@@ -950,7 +950,7 @@ impl Workspace {
     }
 
     // The welcome's card for the accounts found: each by its name and
-    // folder, then "Add them" and "Not now".
+    // folder, then "Add Them" and "Not Now".
     pub(super) fn accounts_found_card(
         &self,
         t: &Tokens,
@@ -990,13 +990,13 @@ impl Workspace {
                 )
         });
         let all = found.clone();
-        let add = button_sized("found-add", "Add them", Kind::Primary, Size::Md, t).on_click(
+        let add = button_sized("found-add", "Add Them", Kind::Primary, Size::Md, t).on_click(
             cx.listener(move |this, _, _, cx| {
                 this.add_found_accounts(&all, cx);
                 this.found_seen(cx);
             }),
         );
-        let later = button_sized("found-later", "Not now", Kind::Ghost, Size::Md, t)
+        let later = button_sized("found-later", "Not Now", Kind::Ghost, Size::Md, t)
             .on_click(cx.listener(|this, _, _, cx| this.found_seen(cx)));
         // Raised off the pane like the recent sessions above it: what was
         // found and what kennel does with it, the accounts, then the two
@@ -1024,8 +1024,8 @@ impl Workspace {
                                 .child(found_words(&found)),
                         )
                         .child(div().typ(Type::Prose).text_color(t.text_muted).child(
-                            "Each is a folder of its own. kennel reads only the names, and you can \
-                             rename them in Settings › Accounts",
+                            "Each is a folder of its own. Kennel reads only the names, and you can \
+                             rename them in Settings › Accounts.",
                         )),
                 )
                 .child(div().flex().flex_col().gap(px(S4)).children(lines))
@@ -1167,10 +1167,10 @@ mod tests {
         let sep = kennel::platform::SEPARATORS[0];
         assert_eq!(
             folder_line(&added),
-            format!("kennel will start claude with its settings in ~{sep}.claude-work")
+            format!("Kennel will start Claude with its settings in ~{sep}.claude-work")
         );
         let both = crate::app::Kennel::account_folders("Work", true, true).unwrap();
-        assert!(folder_line(&both).starts_with("kennel will start claude and codex"));
+        assert!(folder_line(&both).starts_with("Kennel will start Claude and Codex"));
     }
 
     #[test]
@@ -1182,15 +1182,15 @@ mod tests {
         };
         assert_eq!(
             found_words(&[one(true, false), one(true, false)]),
-            "kennel found 2 more Claude accounts on this computer"
+            "Kennel found 2 more Claude accounts on this computer"
         );
         assert_eq!(
             found_words(&[one(false, true)]),
-            "kennel found one more Codex account on this computer"
+            "Kennel found 1 more Codex account on this computer"
         );
         assert_eq!(
             found_words(&[one(true, false), one(true, true)]),
-            "kennel found 2 more accounts on this computer"
+            "Kennel found 2 more accounts on this computer"
         );
     }
 
@@ -1208,19 +1208,19 @@ mod tests {
         let empty = ahead(&mut h);
         assert!(empty.iter().any(|s| s == "control:Cancel"), "{empty:?}");
         assert!(
-            !empty.iter().any(|s| s == "control:Add and sign in"),
+            !empty.iter().any(|s| s == "control:Add and Sign In"),
             "{empty:?}"
         );
         h.steps("account-add-form=");
         let above = h.round("shift-tab", 12);
         let used = (above.iter())
-            .filter(|s| *s == "control:Use for new tabs")
+            .filter(|s| *s == "control:Use for New Tabs")
             .count();
         assert_eq!(used, 1, "{above:?}");
         h.steps("account-add-form=acme");
         let named = ahead(&mut h);
         assert!(
-            named.iter().any(|s| s == "control:Add and sign in"),
+            named.iter().any(|s| s == "control:Add and Sign In"),
             "{named:?}"
         );
         // A name with nothing to make a folder of says why on enter.
