@@ -1794,7 +1794,7 @@ fn takes_newest(p: &Running, program: &str) -> bool {
 //   (`firsts`) or, under kennel but in no tab it knows, as a stranger's.
 // - A claude or codex whose command line names the session has it.
 // - One that may have moved onto it without its command line saying so
-//   (claude's /resume, codex's /resume or its shared server) counts only
+//   (claude's /resume, codex's /resume or a codex app-server) counts only
 //   once the transcript was written since the tab last ran, or, for codex,
 //   while it holds the rollout open (`holds`: Some(true) or Some(false)
 //   where its open files can be read, None where not). Open files that say
@@ -1805,9 +1805,10 @@ fn takes_newest(p: &Running, program: &str) -> bool {
 //   newest session, and so does `codex resume --last` where its open
 //   files can't be read.
 // - One kennel can't read counts only once the transcript was written.
-// The codex shared server (`codex app-server`) holds the rollouts its
-// clients have open, the tab's own last one among them, so holding it
-// counts only once it was written too.
+// A `codex app-server` (an editor's, or one started with `--listen`) holds
+// the rollouts its clients have open, the tab's own last one among them,
+// so holding it counts only once it was written too. The account's shared
+// server (`--managed-daemon`, shared_server) never counts, as in `holder`.
 // A claude in the folder that resumed the session and has written nothing
 // since the tab ran isn't counted: that would ask about every claude in
 // the folder each time (TODO.md).
@@ -1853,7 +1854,7 @@ pub fn wake_holder(
     let mut found: Vec<(Kind, Holding)> = Vec::new();
     for p in running.iter().filter(|p| p.pid != own) {
         let is = runs(p, program);
-        if is == Some(false) {
+        if is == Some(false) || shared_server(p) {
             continue;
         }
         // Once another tab has the dying program's pid, it is that tab's.
@@ -2955,11 +2956,12 @@ mod tests {
         assert_eq!(read(Some(true)), Holder::Named(by(7)));
     }
 
-    // Under codex's shared server the server holds the rollouts its
-    // clients had, the tab's own last one among them: only a write since
-    // the tab ran says another client is on it.
+    // A codex app-server holds the rollouts its clients had, the tab's own
+    // last one among them: only a write since the tab ran says another
+    // client is on it. The account's shared server never counts, even
+    // then: the client on it is seen for itself.
     #[test]
-    fn codexs_shared_server_counts_only_once_the_rollout_was_written() {
+    fn a_codex_app_server_counts_only_once_the_rollout_was_written() {
         let server = [proc(
             9,
             1,
@@ -2971,6 +2973,17 @@ mod tests {
             |written| waking_with("codex", Some(&server), &tabs(&[]), written, |_| Some(true));
         assert_eq!(run(false), Holder::Free);
         assert_eq!(run(true), Holder::Named(by(9)));
+        let daemon = [proc(
+            9,
+            1,
+            "codex",
+            Some(&["codex", "app-server", "--managed-daemon"]),
+            Some("/"),
+        )];
+        for written in [false, true] {
+            let held = waking_with("codex", Some(&daemon), &tabs(&[]), written, |_| Some(true));
+            assert_eq!(held, Holder::Free);
+        }
     }
 
     #[test]
