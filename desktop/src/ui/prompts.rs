@@ -24,19 +24,34 @@ use super::theme::{self, Tokens};
 use super::workspace::{Overlay, Workspace};
 use crate::actions::SavedPrompts;
 use crate::app::{Status, Tab};
-use crate::assets;
 use crate::prompts::{self, SavedPrompt, one_line};
+use crate::{assets, keys};
+use std::sync::LazyLock;
 
 pub(super) const ICON: &str = "icons/message-square-text.svg";
-// Beside a prompt that is sent, in the menus and the settings.
-pub(super) const SENDS: &str = "+ enter";
-const SEND_LABEL: &str = "Press enter after it";
-pub(super) const ADD_LABEL: &str = "Add a prompt…";
-const DESCRIPTION: &str = "kennel types it into the tab as a paste would go. enter is yours \
-                           to press, unless it is set to go after it.";
+pub(super) const ADD_LABEL: &str = "Add a Prompt…";
+// The dialog's words name enter as the system writes it, and the dialog
+// takes them for as long as the app runs.
+static DESCRIPTION: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "Kennel types it into the tab as a paste would go. {} is yours to press, \
+         unless it is set to go after it.",
+        keys::fixed("enter")
+    )
+});
 // The longest a prompt is in a toast or a button's name, in characters.
 const SAID_CHARS: usize = 40;
 const NAME_CHARS: usize = 24;
+
+// Beside a prompt that is sent, in the menus and the settings: "+ Enter",
+// "+ ↩" on a Mac.
+pub(super) fn sends() -> String {
+    format!("+ {}", keys::fixed("enter"))
+}
+
+fn send_label() -> String {
+    format!("Press {} after it", keys::fixed("enter"))
+}
 
 pub struct PromptForm {
     // The prompt it changes, by its place in the list; None adds one.
@@ -278,7 +293,7 @@ impl Workspace {
                     .pl(px(UNDER_LABEL))
                     .child(item_words(one_line(&prompt.text), None, t))
                     .when(prompt.send, |el| {
-                        el.child(item_detail(SENDS, false, t).flex_none())
+                        el.child(item_detail(sends(), false, t).flex_none())
                     })
                     // The hit areas' own margin keeps the trash's face in
                     // line with the card's other controls.
@@ -321,10 +336,11 @@ impl Workspace {
         ));
         // A switch row like the new tab dialog's, its fill past the
         // column's edges while the label lines up with the field.
+        let label = send_label();
         let toggle = switch_row(
             "prompt-send",
-            SEND_LABEL,
-            SEND_LABEL,
+            label.clone(),
+            &label,
             None,
             send,
             knob,
@@ -339,10 +355,10 @@ impl Workspace {
             }
         }));
         let title = match form.at {
-            Some(_) => "Edit saved prompt",
-            None => "Add a saved prompt",
+            Some(_) => "Edit Saved Prompt",
+            None => "Add a Saved Prompt",
         };
-        dialog_body(title, Some(DESCRIPTION), &t)
+        dialog_body(title, Some(DESCRIPTION.as_str()), &t)
             .child(div().mt(px(FIELD_GAP)).child(field))
             .children(form.error.clone().map(|err| field_error(err, &t)))
             .child(toggle)
