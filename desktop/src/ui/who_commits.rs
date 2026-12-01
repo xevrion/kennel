@@ -402,7 +402,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap(px(S2))
-                .child(section_label("Left as they are, new files no session wrote", t).pl_0())
+                .child(section_label("Left Out: New Files No Session Wrote", t).pl_0())
                 .children(plan.left_out.iter().take(left_shown).map(|p| {
                     div()
                         .typ(Type::MonoSmall)

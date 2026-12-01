@@ -186,9 +186,9 @@ impl Since {
     // A group's heading: what happened to its files since the copy.
     fn label(self) -> &'static str {
         match self {
-            Since::Deleted => "Deleted since",
-            Since::Changed => "Changed since",
-            Since::New => "New since",
+            Since::Deleted => "Deleted Since",
+            Since::Changed => "Changed Since",
+            Since::New => "New Since",
         }
     }
 
@@ -1357,10 +1357,10 @@ enum PlanLine<'a> {
 // and what it leaves alone and why.
 fn plan_lines(plan: &Plan) -> Vec<PlanLine<'_>> {
     let groups = [
-        (ChangeKind::Restore, "Put back as it was", false),
-        (ChangeKind::Recreate, "Brought back", false),
-        (ChangeKind::Remove, "Removed, new since", true),
-        (ChangeKind::Clear, "Removed to make room for a folder", true),
+        (ChangeKind::Restore, "Put Back as It Was", false),
+        (ChangeKind::Recreate, "Brought Back", false),
+        (ChangeKind::Remove, "Removed, New Since", true),
+        (ChangeKind::Clear, "Removed to Make Room for a Folder", true),
     ];
     let mut lines = Vec::new();
     for (kind, heading, removes) in groups {
@@ -1372,7 +1372,7 @@ fn plan_lines(plan: &Plan) -> Vec<PlanLine<'_>> {
         lines.extend(changes.into_iter().map(PlanLine::Change));
     }
     if !plan.blocked.is_empty() {
-        lines.push(PlanLine::Head("Left as it is", plan.blocked.len(), false));
+        lines.push(PlanLine::Head("Left as It Is", plan.blocked.len(), false));
         lines.extend(
             plan.blocked
                 .iter()
@@ -1497,7 +1497,7 @@ fn note_row(mark: impl IntoElement, text: impl Into<SharedString>, color: Hsla) 
 // A group's heading in the files and preview lists, as tall as their rows,
 // its count at the right in figures of one width. A uniform_list lays its
 // rows out as wide as what they hold, so each row asks for the list's whole
-// width: without it the count sits against the label ("Deleted since3").
+// width: without it the count sits against the label ("Deleted Since3").
 fn group_head(label: &'static str, n: usize, color: Hsla, t: &Tokens) -> AnyElement {
     section_label(label, t)
         .w_full()
@@ -1889,7 +1889,7 @@ mod tests {
                 canvas(
                     move |_, window, cx| {
                         let rows = [
-                            super::group_head("Deleted since", 3, t.danger_text, &t),
+                            super::group_head("Deleted Since", 3, t.danger_text, &t),
                             super::plan_row("src/a.rs", None, 40, &t).into_any_element(),
                         ];
                         let room = size(
@@ -1911,7 +1911,7 @@ mod tests {
     }
 
     // A group's heading keeps its count at the right of the list, not
-    // against its label ("Deleted since3"), and the rows under it span the
+    // against its label ("Deleted Since3"), and the rows under it span the
     // list as their hover does.
     #[test]
     fn rows_take_the_lists_whole_width() {

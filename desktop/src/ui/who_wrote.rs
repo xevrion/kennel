@@ -1476,7 +1476,7 @@ impl Workspace {
             .collect()
     }
 
-    // "Sessions that worked on this file", the latest first: a click opens
+    // "Sessions on This File", the latest first: a click opens
     // one at the last line it wrote.
     fn who_side(
         &self,
@@ -1581,7 +1581,7 @@ impl Workspace {
                     .overflow_y_scroll()
                     .track_scroll(&look.side)
                     .children(unread)
-                    .child(section_label("Sessions that worked on this file", t).pl(px(S8)))
+                    .child(section_label("Sessions on This File", t).pl(px(S8)))
                     .children(rows)
                     .children(empty)
                     .children(self.who_removed(found, look, t, cx)),
@@ -1590,7 +1590,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    // "Removed or changed here": what sessions took out at the line asked about (or
+    // "Removed or Changed Here": what sessions took out at the line asked about (or
     // anywhere in the file, without one) that the file no longer has,
     // newest first. None when there is nothing.
     fn who_removed(
@@ -1609,8 +1609,8 @@ impl Workspace {
         }
         let now = SystemTime::now();
         let label = match look.line {
-            Some(_) => "Removed or changed here",
-            None => "Removed or changed in this file",
+            Some(_) => "Removed or Changed Here",
+            None => "Removed or Changed in This File",
         };
         let rows = shown.into_iter().enumerate().map(|(i, removed)| {
             let gone = &removed.gone;
