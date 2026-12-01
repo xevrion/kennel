@@ -371,6 +371,9 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         let started = self.wake_looks.started;
+        // A wake of one tab shows the tab that has its session; one of
+        // several says so in a toast, whichever round of the look finds it.
+        let one = ids.len() == 1;
         let mut asked = Vec::new();
         for &id in ids {
             let Some(tab) = self.kennel.by_id(id).filter(|t| !t.awake()) else {
@@ -420,7 +423,7 @@ impl Workspace {
                 .await;
             let free = look.take_free();
             if !free.is_empty()
-                && (this.update(cx, |this, cx| this.looked(free, by, clicked, cx))).is_err()
+                && (this.update(cx, |this, cx| this.looked(free, by, one, clicked, cx))).is_err()
             {
                 return;
             }
@@ -441,7 +444,7 @@ impl Workspace {
             }
             let rest = look.done();
             if !rest.is_empty() {
-                let _ = this.update(cx, |this, cx| this.looked(rest, by, clicked, cx));
+                let _ = this.update(cx, |this, cx| this.looked(rest, by, one, clicked, cx));
             }
         })
         .detach();
@@ -450,7 +453,14 @@ impl Workspace {
     // A look's tabs, back on the UI thread: in the window, they start or
     // are asked about; with the window closed meanwhile, which they start
     // in, a toast that waits for it offers them again.
-    fn looked(&mut self, found: Vec<Found>, by: By, clicked: Instant, cx: &mut Context<Workspace>) {
+    fn looked(
+        &mut self,
+        found: Vec<Found>,
+        by: By,
+        one: bool,
+        clicked: Instant,
+        cx: &mut Context<Workspace>,
+    ) {
         for f in &found {
             if let Some(tab) = self.kennel.by_id_mut(f.id) {
                 tab.waking = false;
@@ -459,7 +469,7 @@ impl Workspace {
         cx.notify();
         if self.has_window() {
             self.if_shown(cx, move |this, window, cx| {
-                this.looked_at(found, by, clicked, window, cx)
+                this.looked_at(found, by, one, clicked, window, cx)
             });
             return;
         }
@@ -484,6 +494,7 @@ impl Workspace {
         &mut self,
         found: Vec<Found>,
         by: By,
+        one: bool,
         clicked: Instant,
         window: &mut Window,
         cx: &mut Context<Workspace>,
@@ -502,7 +513,6 @@ impl Workspace {
         for &id in &plan.start {
             self.woke(id, by, window, cx);
         }
-        let one = found.len() == 1;
         for &(id, first) in &plan.in_tab {
             self.left_asleep(id, by);
             let Some(f) = found.iter().find(|f| f.id == id) else {
