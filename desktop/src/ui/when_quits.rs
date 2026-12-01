@@ -506,6 +506,7 @@ mod tests {
             tab: None,
             terminal: Some("Ghostty".into()),
             cwd: None,
+            newest: false,
         }
     }
 
