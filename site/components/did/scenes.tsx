@@ -77,7 +77,7 @@ export function UndoScene({ play, onDone }: SceneProps) {
   return (
     <Stage>
       <div className="mb-2.5 flex items-center gap-2 text-ash">
-        <span className="text-smoke">claude</span>
+        <span className="text-smoke">Claude</span>
         <span>Bash(rm -rf src/)</span>
       </div>
       <div className={`${SURFACE} px-3.5 py-2.5`}>
@@ -120,7 +120,7 @@ export function UndoScene({ play, onDone }: SceneProps) {
               exit={{ opacity: 0, scale: 0.97 }}
               className={`${SURFACE} absolute inset-0 flex items-center justify-between gap-3 pr-1.5 pl-3.5`}
             >
-              <span className="truncate text-ash">01:44 before claude started</span>
+              <span className="truncate text-ash">01:44 before Claude started</span>
               <motion.span
                 className="flex-none rounded-full bg-primary px-3 py-0.5 font-sans text-[12px] font-medium text-primary-foreground"
                 animate={{ scale: [1, 1, 0.92, 1] }}
@@ -201,7 +201,7 @@ export function AskScene({ play, onDone }: SceneProps) {
               className="absolute inset-x-0 top-0 px-3.5"
             >
               <div className="text-ash">
-                <span className="text-chalk">claude</span> · 2 days ago · exact
+                <span className="text-chalk">Claude</span> · 2 days ago · exact
               </div>
               <div className="truncate text-smoke">&ldquo;retry the upload with backoff&rdquo;</div>
               {beat >= 2 && (
@@ -266,7 +266,7 @@ export function BrakeScene({ play, onDone }: SceneProps) {
               exit={{ opacity: 0, scale: 0.9 }}
               className="flex items-center gap-2 font-sans text-[13px] text-ash"
             >
-              kennel pressed <Keys keys="esc" />
+              Kennel pressed <Keys keys="esc" />
             </motion.div>
           )}
           {beat === 2 && (

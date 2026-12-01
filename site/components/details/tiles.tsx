@@ -25,7 +25,7 @@ const ITEMS: Item[] = [
   { title: "Plan limits in view", text: "Your Claude and Codex limits, and when they reset.", keys: "alt+l", Art: LimitsArt },
   {
     title: "Keeps going overnight",
-    text: "Hit a limit at 2am? kennel types “continue” about 30 seconds after it resets.",
+    text: "Hit a limit at 2am? Kennel types “continue” about 30 seconds after it resets.",
     Art: OvernightArt,
   },
   {
@@ -42,13 +42,13 @@ const ITEMS: Item[] = [
   },
   {
     title: "Hand it to the other agent",
-    text: "Continue a session in the other agent or another account, its task written for you to edit first. Keys are masked in that text, not in the transcript the new agent can read. Tested without a screen; a real codex reading a claude transcript is not yet tried.",
+    text: "Continue a session in the other agent or another account, its task written for you to edit first. Keys are masked in that text, not in the transcript the new agent can read. Tested without a screen; a real Codex reading a Claude transcript is not yet tried.",
     keys: "alt+shift+n",
     Art: ContinueArt,
   },
   {
     title: "Close the window, not the work",
-    text: "Your agents keep working with the window closed, and kennel still tells you when one needs you.",
+    text: "Your agents keep working with the window closed, and Kennel still tells you when one needs you.",
     Art: ClosedArt,
   },
   {
@@ -65,7 +65,7 @@ const ITEMS: Item[] = [
     title: "A terminal that knows code",
     text: (
       <>
-        Click <span className="t-code text-chalk/90">src/main.rs:42</span> to open your editor there. A file link opens the same way and is never run; a link to a folder opens nothing. Hover an image to see it. <span className="t-code text-chalk/90">alt+h</span> labels paths, links, hashes and session ids to open by key (not yet tried on a screen).
+        Click <span className="t-code text-chalk/90">src/main.rs:42</span> to open your editor there. A file link opens the same way and is never run; a link to a folder opens nothing. Hover an image to see it. <span className="t-code text-chalk/90">Alt+H</span> labels paths, links, hashes and session ids to open by key (not yet tried on a screen).
       </>
     ),
     Art: CodeArt,

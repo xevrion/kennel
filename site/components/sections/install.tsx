@@ -13,7 +13,7 @@ export function Install() {
       <Band
         side={
           <>
-            <BandHead title={["Bring your", "agents home."]} lede="Free and MIT licensed. Needs claude or codex on your PATH." />
+            <BandHead title={["Bring your", "agents home."]} lede="Free and MIT licensed. Needs Claude Code or Codex on your PATH." />
             {/* On a phone the first thing here is sending the link to a
                 computer; the install box says what that computer needs. */}
             <Handoff className="px-6 pb-6 sm:px-10" />

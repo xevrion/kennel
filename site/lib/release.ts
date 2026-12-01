@@ -12,7 +12,7 @@ export const VERSION = "0.1.0";
 // changed in one place; it links to the release's notes on GitHub, which
 // are the changelog's section for that version.
 export const ANNOUNCEMENT = {
-  text: `kennel ${VERSION} is out`,
+  text: `Kennel ${VERSION} is out`,
   href: `${REPO}/releases/tag/v${VERSION}`,
 };
 

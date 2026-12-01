@@ -91,7 +91,7 @@ const NOTES = [
   { title: "The one you were on wakes", text: "Claude and Codex tabs into their exact session, by id." },
   {
     title: "Cut off mid-turn",
-    text: "A claude tab says it was cut off when its transcript shows the turn unfinished, and “Continue them” usually types continue into it once it's free.",
+    text: "A Claude tab says it was cut off when its transcript shows the turn unfinished, and “Continue them” usually types continue into it once it's free.",
   },
 ];
 
@@ -260,7 +260,7 @@ export function Unplugged({ head }: { head: React.ReactNode }) {
             ref.current = el;
           }}
           viewBox="-195 -126 390 378"
-          label="kennel's window, corded to a power strip. Carry the plug off its socket and the window comes apart: every tab lifts out of its slot. Put it back on a socket and they drop back into place, and the one you were on wakes."
+          label="Kennel's window, corded to a power strip. Carry the plug off its socket and the window comes apart: every tab lifts out of its slot. Put it back on a socket and they drop back into place, and the one you were on wakes."
           className="h-auto w-full max-w-[480px] touch-none select-none"
         >
           {/* Where the window stands. */}

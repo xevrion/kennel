@@ -113,9 +113,9 @@ export function SidebarHeader({
       )}
       <span className="flex-1" />
       <ChromeIcon of={Inbox} label="Inbox" />
-      {!compact && <ChromeIcon of={FolderPlus} label="New folder" />}
-      <ChromeIcon of={Plus} label="New tab" />
-      {!compact && <ChromeIcon of={PanelLeftClose} label="Hide sidebar" />}
+      {!compact && <ChromeIcon of={FolderPlus} label="New Folder" />}
+      <ChromeIcon of={Plus} label="New Tab" />
+      {!compact && <ChromeIcon of={PanelLeftClose} label="Hide Sidebar" />}
     </div>
   );
 }
@@ -206,7 +206,7 @@ export function SidebarFooter({ lit, onJump }: { lit: boolean; onJump?: () => vo
         type="button"
         onClick={onJump}
         data-lit={lit}
-        aria-label="Open a session (alt+g)"
+        aria-label="Open a session (Alt+G)"
         className={`${css.jump} focus-inset flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-[6px] bg-app-field pr-1.5 pl-2.5 text-left shadow-[0_0_0_1px_var(--app-edge)]`}
       >
         <Icon of={Search} className="text-app-muted" />
@@ -214,7 +214,7 @@ export function SidebarFooter({ lit, onJump }: { lit: boolean; onJump?: () => vo
       </button>
       <ChromeIcon of={History} label="Your sessions" />
       <ChromeIcon of={Settings} label="Settings" />
-      <ChromeIcon of={Keyboard} label="All keys" />
+      <ChromeIcon of={Keyboard} label="All Keys" />
     </div>
   );
 }
@@ -251,7 +251,7 @@ export function PaneHeader({ def, st, compact, swap }: { def: TabDef; st: TabSta
       </span>
       {!compact && (
         <span aria-hidden className="ml-auto flex flex-none items-center gap-0.5">
-          <ChromeIcon of={Code} label="Open in editor" />
+          <ChromeIcon of={Code} label="Open in Editor" />
           <ChromeIcon of={Moon} label="Sleep" />
           <ChromeIcon of={Ellipsis} label="More" />
         </span>
@@ -421,7 +421,7 @@ export function AsleepPane({ def, compact }: { def: TabDef; compact: boolean }) 
           <p className="text-[13px] text-app-muted">Asleep, using no memory</p>
           <span className="flex h-9 items-center gap-2 rounded-[6px] bg-app-fg px-4 text-[13px] font-medium text-app-bg">
             Wake
-            {!compact && <span className="text-[12px] font-normal opacity-70">enter</span>}
+            {!compact && <span className="text-[12px] font-normal opacity-70">Enter</span>}
           </span>
         </div>
       </div>
@@ -481,7 +481,7 @@ export function Picker({
             aria-expanded={open}
             aria-controls="hero-picker-list"
             aria-activedescendant={list[hi] ? `hero-pick-${hi}` : undefined}
-            aria-label="search every session"
+            aria-label="Search every session"
             spellCheck={false}
             autoComplete="off"
             className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-app-fg outline-none placeholder:text-app-muted"
@@ -546,7 +546,7 @@ export const LIMITS = [
   {
     account: "Claude",
     plan: "Max plan",
-    note: "As of 1 min ago, from a claude tab's last answer",
+    note: "As of 1 minute ago, from a Claude tab's last answer",
     rows: [
       { name: "5h", used: 42, left: "2h 18m" },
       { name: "Weekly", used: 61, left: "3d 4h" },
@@ -555,7 +555,7 @@ export const LIMITS = [
   {
     account: "Codex",
     plan: "Plus plan",
-    note: "As of 6 min ago, from codex's last turn",
+    note: "As of 6 minutes ago, from Codex's last turn",
     rows: [
       { name: "5h", used: 18, left: "4h 2m" },
       { name: "Weekly", used: 83, left: "1d 9h" },

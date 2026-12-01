@@ -5,25 +5,25 @@ import { Key, Keys } from "@/components/ui/keys";
 import { getActiveSection } from "@/lib/active-section";
 import "./page-keys.css";
 
-// The page answers to kennel's own keys, as the app would, and alt+/ shows
+// The page answers to Kennel's own keys, as the app would, and alt+/ shows
 // them all. Keys act at once (no smooth scroll): a key never waits on an
 // animation. `d` (light or dark) belongs to the nav's theme toggle.
 
 type Act = "picker" | "needs" | "sleep" | "sheet";
 
 const PAGE: { keys: string; what: string; here: string; act: Act }[] = [
-  { keys: "alt+g", what: "open any session", here: "finds one here", act: "picker" },
-  { keys: "alt+u", what: "jump to the tab waiting longest", here: "goes to it", act: "needs" },
-  { keys: "alt+shift+z", what: "sleep every idle tab", here: "puts the kennel to bed", act: "sleep" },
-  { keys: "alt+/", what: "every key", here: "this sheet", act: "sheet" },
+  { keys: "alt+g", what: "Open any session", here: "finds one here", act: "picker" },
+  { keys: "alt+u", what: "Jump to the tab waiting longest", here: "goes to it", act: "needs" },
+  { keys: "alt+shift+z", what: "Sleep every idle tab", here: "puts the kennel to bed", act: "sleep" },
+  { keys: "alt+/", what: "Every key", here: "this sheet", act: "sheet" },
 ];
 
 const APP: { keys: string; what: string }[] = [
-  { keys: "alt+n", what: "new tab, with a worktree on alt+b" },
-  { keys: "alt+i", what: "the inbox: what finished or asked" },
-  { keys: "alt+l", what: "your plan limits and resets" },
-  { keys: "alt+a", what: "queue a message for when the turn ends" },
-  { keys: "ctrl+shift+t", what: "bring back the tab you closed" },
+  { keys: "alt+n", what: "New tab, with a worktree on Alt+B" },
+  { keys: "alt+i", what: "The inbox: what finished or asked" },
+  { keys: "alt+l", what: "Your plan limits and resets" },
+  { keys: "alt+a", what: "Queue a message for when the turn ends" },
+  { keys: "ctrl+shift+t", what: "Bring back the tab you closed" },
 ];
 
 // The keys the page answers to. While one is held, every keycap on the page
@@ -60,8 +60,8 @@ function useKeycapsAnswer() {
       const combo = comboOf(e);
       if (!combo) return;
       release();
-      // `data-keys` from <Keys>; its aria-label carries the same combo.
-      down = [...document.querySelectorAll(`[data-keys="${combo}"], [aria-label="${combo}"]`)].filter(
+      // `data-keys` from <Keys> and <AppKeys> carries the combo as keys.json writes it.
+      down = [...document.querySelectorAll(`[data-keys="${combo}"]`)].filter(
         (el) => el.querySelector("kbd") && !el.closest(".window"),
       );
       down.forEach((el) => el.setAttribute("data-down", ""));
@@ -180,7 +180,7 @@ export function PageKeys() {
           <button
             type="button"
             onClick={close}
-            aria-label="close"
+            aria-label="Close"
             className="press -m-1 flex items-center rounded-[6px] p-1 text-smoke"
           >
             <Key>esc</Key>
@@ -216,8 +216,8 @@ export function PageKeys() {
         </ul>
 
         <p className="t-small -mx-1.5 mt-1.5 border-t border-rule px-[18px] pt-3 pb-2 text-smoke">
-          These are the Linux keys. On a Mac they&rsquo;re cmd keys, and Windows stays off alt; All
-          keys in the app shows yours, and every key can be changed.
+          These are the Linux keys. On a Mac they&rsquo;re ⌘ keys, and Windows stays off Alt; “All
+          Keys” in the app shows yours, and every key can be changed.
         </p>
       </div>
     </dialog>

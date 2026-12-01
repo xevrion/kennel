@@ -64,7 +64,7 @@ export function Hero() {
         />
 
         <p className="kh-in kh-lede t-lede mt-5 max-w-[42ch]" style={{ "--d": "380ms" } as React.CSSProperties}>
-          kennel runs claude, codex and any other agent CLI in native tabs, and brings every session
+          Kennel runs Claude Code, Codex and any other agent CLI in native tabs, and brings every session
           back after a quit, a crash or a reboot.
         </p>
 

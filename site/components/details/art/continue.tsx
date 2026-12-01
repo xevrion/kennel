@@ -71,9 +71,9 @@ export function ContinueArt() {
           api
         </text>
       </g>
-      <Key x={8.2} y={0.4} label="alt" w={1.75} />
-      <Key x={10.1} y={0.4} label="shift" w={2.3} />
-      <Key x={12.55} y={0.4} label="n" w={1.1} />
+      <Key x={8.2} y={0.4} label="Alt" w={1.75} />
+      <Key x={10.1} y={0.4} label="Shift" w={2.3} />
+      <Key x={12.55} y={0.4} label="N" w={1.1} />
 
       {/* The claude tab, stopped at its limit. */}
       <polygon points={poly([0.4, ROW_A.y0, TOP], [W - 0.4, ROW_A.y0, TOP], [W - 0.4, ROW_A.y1, TOP], [0.4, ROW_A.y1, TOP])} fill="var(--k-row)" />
@@ -82,7 +82,7 @@ export function ContinueArt() {
         <text x={0} y={12} fontSize={8.5} fill="var(--k-fg)">
           fix login 500
           <tspan dx={6} fontSize={7} fill="var(--k-muted)">
-            claude
+            Claude
           </tspan>
         </text>
         {/* The tab's "Continue at" mark: armed (in the accent) until its task
@@ -101,7 +101,7 @@ export function ContinueArt() {
             <text x={0} y={12} fontSize={8.5} fill="var(--k-fg)">
               fix login 500
               <tspan dx={6} fontSize={7} fill="var(--k-muted)">
-                codex
+                Codex
               </tspan>
             </text>
             <text x={0} y={24} fontSize={7} fill="var(--k-muted)">
@@ -119,7 +119,7 @@ export function ContinueArt() {
           />
           <g transform={onTop(1.0, ROW_B.y0 + 0.55, TOP)} stroke="none">
             <text x={0} y={12} className="font-mono" fontSize={7.5} fill="var(--k-muted)">
-              new tab · codex · ~/Coding/api
+              New tab · Codex · ~/Coding/api
             </text>
           </g>
         </>

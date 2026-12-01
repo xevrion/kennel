@@ -6,7 +6,7 @@ export const dynamic = "force-static";
 
 // What the picture shows, for screen readers and for search.
 export const alt =
-  "kennel: every coding agent, one window. Close it, they come back. The app's window below, a sidebar of agent tabs beside a Claude Code session at work.";
+  "Kennel: every coding agent, one window. Close it, they come back. The app's window below, a sidebar of agent tabs beside a Claude Code session at work.";
 export const size = { width: 1200, height: 600 };
 export const contentType = "image/png";
 

@@ -7,7 +7,7 @@ Where every photo and video on the site comes from, and what was done to it.
 - **Source:** "Rainy nights", https://www.pexels.com/video/rainy-nights-4458918/
   (the 1920x1080 30 fps file).
 - **License:** the Pexels License: free to use and modify, no credit required. It may not
-  be sold as it is or used to suggest anyone endorses kennel.
+  be sold as it is or used to suggest anyone endorses Kennel.
 - **What changed:** cut to a seamless 8.9 s loop. The clip from 1 s to 9.9 s, with its
   last second dissolving into its first, so the street coming into focus and the rain
   coming back reads as a focus pull. Scaled to 1280x720 with no sound. `.mp4` is H.264 (for

@@ -36,7 +36,7 @@ const graph = {
         url: `${SITE_URL}/hero.png`,
         width: 1440,
         height: 900,
-        caption: "kennel on Linux: a sidebar of tabs in folders, a shell tab open",
+        caption: "Kennel on Linux: a sidebar of tabs in folders, a shell tab open",
       },
       sameAs: [REPO],
       author: { "@id": id("author") },

@@ -41,8 +41,8 @@ const X0 = 1.15;
 const REST = 0.1; // an unlit cell stands this far out of the slab
 const RISE = 0.58; // a lit one this much more
 const ROWS = [
-  { y: 2.6, fill: 8.4, label: "claude", detail: "5h · 42%", note: "resets 14:00" },
-  { y: 5.75, fill: 3.6, label: "codex", detail: "week · 18%", note: "" },
+  { y: 2.6, fill: 8.4, label: "Claude", detail: "5h · 42%", note: "resets 14:00" },
+  { y: 5.75, fill: 3.6, label: "Codex", detail: "week · 18%", note: "" },
 ];
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
@@ -88,8 +88,8 @@ export function LimitsArt() {
       <text transform={onTop(X0, 1.1, H)} className="font-mono" fontSize={7} fill={K.muted} stroke="none">
         plan limits
       </text>
-      <Keycap x={W - 2.55} w={1.25} label="alt" />
-      <Keycap x={W - 1.15} w={0.7} label="l" />
+      <Keycap x={W - 2.55} w={1.25} label="Alt" />
+      <Keycap x={W - 1.15} w={0.7} label="L" />
 
       {ROWS.map((r, k) => (
         <g key={r.label}>

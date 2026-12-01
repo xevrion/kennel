@@ -13,7 +13,7 @@ export function Restart() {
         head={
           <BandHead
             title={["Pull the plug.", "Keep every session."]}
-            lede="Quit it, reboot or crash. Every tab comes back, and Claude and Codex resume their exact session. A turn that was running stops; a claude tab says so when its transcript shows the turn unfinished, and kennel usually offers to continue it."
+            lede="Quit it, reboot or crash. Every tab comes back, and Claude and Codex resume their exact session. A turn that was running stops; a Claude tab says so when its transcript shows the turn unfinished, and Kennel usually offers to continue it."
           />
         }
       />

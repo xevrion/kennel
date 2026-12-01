@@ -290,7 +290,7 @@ export function Lights({ head }: { head: React.ReactNode }) {
               ref.current = el;
             }}
             viewBox="-200 -266 482 516"
-            label={`kennel at night: a house with ${TABS.length} windows, one per tab, ${count} lit. Click a window to wake or sleep that tab.`}
+            label={`Kennel at night: a house with ${TABS.length} windows, one per tab, ${count} lit. Click a window to wake or sleep that tab.`}
             className="h-auto w-full max-w-[500px] select-none [--win-dark:color-mix(in_oklab,var(--foreground)_30%,var(--background))] [--win-ink:#0a0a0a] [--win-edge:color-mix(in_oklab,var(--foreground)_40%,var(--background))] [--win-lit:#fafafa] dark:[--win-dark:var(--background)] dark:[--win-edge:#fafafa]"
           >
             <defs>

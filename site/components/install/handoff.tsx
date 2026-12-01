@@ -38,7 +38,7 @@ export function Handoff({ className = "" }: { className?: string }) {
     const url = location.origin;
     if (typeof navigator.share === "function") {
       try {
-        await navigator.share({ title: "kennel", text: TEXT, url });
+        await navigator.share({ title: "Kennel", text: TEXT, url });
         return;
       } catch (e) {
         // Closing the share sheet is a choice, not a failure.
@@ -55,7 +55,7 @@ export function Handoff({ className = "" }: { className?: string }) {
 
   return (
     <div className={`hidden pointer-coarse:block ${className}`}>
-      <p className="t-title text-chalk">kennel runs on your computer.</p>
+      <p className="t-title text-chalk">Kennel runs on your computer.</p>
       <p className="t-small mt-1.5 max-w-[44ch] text-ash">
         It&rsquo;s a desktop app for Linux, macOS and Windows. Send yourself the link and open it there.
       </p>
@@ -97,10 +97,10 @@ export function Handoff({ className = "" }: { className?: string }) {
           {/* Both labels share one cell, so the button keeps its width. */}
           <span className="grid text-left">
             <span aria-hidden={copied} className={fade} style={copied ? off : undefined}>
-              send me the link
+              Send Me the Link
             </span>
             <span aria-hidden={!copied} className={fade} style={copied ? undefined : off}>
-              link copied
+              Link Copied
             </span>
           </span>
         </Button>
@@ -109,11 +109,11 @@ export function Handoff({ className = "" }: { className?: string }) {
           className="press inline-flex h-11 items-center gap-2 rounded-(--radius-control) px-1.5 text-[15px] font-medium text-ash hover:text-chalk"
         >
           <GitHubMark className="size-4" />
-          star on GitHub
+          Star on GitHub
         </a>
       </div>
       <span className="sr-only" aria-live="polite">
-        {copied ? "link copied to the clipboard" : ""}
+        {copied ? "Link copied to the clipboard" : ""}
       </span>
     </div>
   );

@@ -46,7 +46,7 @@ export function Plugged({ className = "" }: { className?: string }) {
     <Iso
       svgRef={setRef}
       viewBox="-200 -85 530 395"
-      label="kennel's window with five tabs. Four are wired to claude, codex, gemini and bash below, each the real program; the fifth is an open slot for any other command."
+      label="Kennel's window with five tabs. Four are wired to claude, codex, gemini and bash below, each the real program; the fifth is an open slot for any other command."
       className={className}
     >
       {/* Where the window stands: its footprint and the drops to the floor. */}

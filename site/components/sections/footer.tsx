@@ -41,7 +41,7 @@ export function Footer() {
         <Dashes vertical className="absolute inset-y-0 left-0 z-10" />
         <Dashes vertical className="absolute inset-y-0 right-0 z-10" />
 
-        <nav aria-label="kennel elsewhere" className="grid grid-cols-2 lg:grid-cols-4">
+        <nav aria-label="Kennel elsewhere" className="grid grid-cols-2 lg:grid-cols-4">
           {PLACES.map((place, i) => (
             <a
               key={place.name}
@@ -69,7 +69,7 @@ export function Footer() {
             {/* The logo is 22px tall; its hit area reaches 44 without moving it. */}
             <a
               href="#top"
-              aria-label="kennel, back to the top"
+              aria-label="Kennel, back to the top"
               className="press relative inline-flex rounded-(--radius-control) before:absolute before:-inset-x-2 before:-inset-y-[11px] before:content-['']"
             >
               <Wordmark size={20} />
@@ -93,7 +93,7 @@ export function Footer() {
         <div className="relative px-6 py-4 sm:px-10">
           <Dashes className="absolute inset-x-0 top-0" />
           <p className="text-[12.5px] leading-[1.55] text-smoke">
-            kennel is an independent project, not affiliated with Anthropic, OpenAI or Google. Claude Code, Codex, Gemini and
+            Kennel is an independent project, not affiliated with Anthropic, OpenAI or Google. Claude Code, Codex, Gemini and
             their logos are their trademarks.
           </p>
         </div>

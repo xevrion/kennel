@@ -23,7 +23,7 @@ export function GetKennel() {
             <PorchDot delay={500} />
           </h2>
           <p className="t-lede mt-4 max-w-[40ch] text-pretty">
-            Free and open source, for Linux, macOS and Windows. kennel itself opens no network connections.
+            Free and open source, for Linux, macOS and Windows. Kennel itself opens no network connections.
           </p>
           <div className="mt-9 w-full pointer-coarse:hidden">
             <DownloadRow github="Star on GitHub" />

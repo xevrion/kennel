@@ -1,13 +1,13 @@
-# kennel brand
+# Kennel brand
 
-How kennel looks, moves and talks. The website follows this now; the app
+How Kennel looks, moves and talks. The website follows this now; the app
 can adopt it later (the last section says how). Code that implements it:
 `app/globals.css` (tokens), `components/ui/*` (pieces),
 `components/background/night-wall.tsx` (the background).
 
 ## The idea: the light left on
 
-kennel is a home for your agents' sessions. Picture it at night: a house
+Kennel is a home for your agents' sessions. Picture it at night: a house
 with many windows. Most are dark, because those tabs are asleep and their
 memory is given back. A few are lit, because an agent is working in them.
 One has the porch light on, because that one is waiting on you.
@@ -23,11 +23,11 @@ Everything in the brand comes from that picture.
 - **Sleep** is the rest state. When nothing happens, nothing moves. The
   page, like the app, stops drawing when you stop.
 
-If a choice doesn't fit the picture, it isn't kennel.
+If a choice doesn't fit the picture, it isn't Kennel.
 
 ### Personality
 
-| kennel is | kennel is not |
+| Kennel is | Kennel is not |
 | --- | --- |
 | quiet: one accent, lots of night | loud: glows, gradients, neon |
 | warm: lamplight, rounded panes | cold: steel blue, hard chrome |
@@ -65,7 +65,7 @@ The logo pairs a charcoal seated hound on a white porcelain tile
 
 ### The porch dot
 
-kennel's one typographic signature: the full stop of the hero headline
+Kennel's one typographic signature: the full stop of the hero headline
 (and of the final call to action) is a real porchlight circle instead of a
 period. It sits on the baseline at the size of a period and, once the line
 has landed, sends its ring out twice and rests. (`<PorchDot />`.)
@@ -75,7 +75,7 @@ in body text, never mid-sentence, never as a bullet.
 
 ## Color
 
-Graphite night with one amber. Names are kennel's own; use them in code
+Graphite night with one amber. Names are Kennel's own; use them in code
 and in conversation.
 
 | Name | Hex | Job | Contrast on night |
@@ -137,7 +137,7 @@ A paper variant for README images, slides and print, not for the site:
 
 Three faces, each with one job, plus the app's own.
 
-| Face | Job | Why it fits kennel |
+| Face | Job | Why it fits Kennel |
 | --- | --- | --- |
 | **Funnel Display** (500) | headlines, the wordmark | A grotesk with a soft, round build and a straight-tailed y: warm like a home, exact like a tool, and rare on developer sites, so it reads as ours. |
 | **Funnel Sans** (400, 500) | everything you read | Funnel Display's text cut: same voice, built for 15-19 px. One family top to bottom keeps the page calm. |
@@ -214,7 +214,7 @@ night. Lights come on where you are and go out on their own.
 The page is ruled like a sheet: two hairline **rails** at the edges of the
 content column for the whole length, a full-width **rule** opening each
 section, and a **lit mark** where rule meets rail. Under the rule, the
-section is labelled like a kennel tab: number, name, and its key on the
+section is labelled like a Kennel tab: number, name, and its key on the
 right (`03 restarts`, `04 sleep ... alt shift z`).
 
 ### Windows of the app
@@ -223,7 +223,7 @@ Product drawings are live HTML copies of the app inside one shared frame
 (`<AppWindow />`, `.window`): radius 14, a 1 px ring at white 9%, a lit
 top edge (inset white 6%), and a deep soft drop shadow. Inside, the app's
 own colors and JetBrains Mono. Never a screenshot as the hero, never fake
-macOS traffic lights (kennel is a Linux app first; its header is title,
+macOS traffic lights (Kennel is a Linux app first; its header is title,
 path, status, memory).
 
 ### Light, not decoration
@@ -241,7 +241,7 @@ path, status, memory).
 Flat and geometric, built from panes and marks: 1.5 px strokes, round
 caps, chalk at low alpha for structure, lamplight for what's on,
 porchlight for what waits. The house (a pitched roof over a grid of pane
-windows) is kennel's one picture; use it for sleep and night. No 3D
+windows) is Kennel's one picture; use it for sleep and night. No 3D
 renders, no mascots, no dog cartoons, no stock photos.
 
 ### Iconography
@@ -291,7 +291,7 @@ Plain, short, true. Outcome first. Words a twelve-year-old knows.
 - **Concrete over clever**: real ids, real keys, real numbers.
   `claude --resume 0f4f834e`, Alt+G, `about 160 MB with five shell tabs`.
 - **Every claim is true and checkable.** Numbers say how they were
-  measured. A system is named only once kennel has run on it; one that
+  measured. A system is named only once Kennel has run on it; one that
   hasn't is "in testing", never "available" or "coming soon".
 - **Buttons and menu items are Title Case** ("Open Session…", "Keep
   Copy"); labels, status and sentences are sentence case ("3 awake", "Ask
@@ -300,8 +300,8 @@ Plain, short, true. Outcome first. Words a twelve-year-old knows.
   on a Mac. keys.json keeps its own lowercase syntax.
 - **Compare by category, never by name.** "web dashboards", "editors with
   agents built in". Never name a rival product, company or a real person
-  in copy or code comments. The CLIs kennel runs (claude, codex and the
-  presets) are named because kennel runs them, and the footer's trademark
+  in copy or code comments. The CLIs Kennel runs (Claude, Codex and the
+  presets) are named because Kennel runs them, and the footer's trademark
   line names their owners; nothing else.
 - **No hype words**: no blazing, seamless, powerful, revolutionary,
   supercharge, unleash, effortless, magic, next-gen, AI-powered, game
@@ -310,7 +310,7 @@ Plain, short, true. Outcome first. Words a twelve-year-old knows.
   home." Never dog puns.
 
 Reading paragraphs open with their point in chalk, then go on in ash:
-**"kennel saves each tab's session id the moment it changes.** A crash
+**"Kennel saves each tab's session id the moment it changes.** A crash
 never loses a tab."
 
 ## Interaction

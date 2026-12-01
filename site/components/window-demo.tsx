@@ -77,7 +77,7 @@ function clear(bucket: React.RefObject<number[]>) {
   bucket.current = [];
 }
 
-const COPIED: Toast = { id: "copied", icon: "copy", text: "Copied claude's last answer, 12 lines" };
+const COPIED: Toast = { id: "copied", icon: "copy", text: "Copied Claude's last answer, 12 lines" };
 const SLEPT: Toast = { id: "slept", icon: "sleep", text: "Slept 1 idle tab", more: "Freed 241 MB", action: "Wake" };
 
 export function WindowDemo() {

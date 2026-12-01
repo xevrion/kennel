@@ -55,7 +55,7 @@ function Primary({ os }: { os: Os | null }) {
   if (!os) {
     return (
       <a href="#install" className={PRIMARY}>
-        Download kennel
+        Download Kennel
         <span className="btn-trail inline-flex">
           <Arrow dir="down" className="size-3.5" />
         </span>
@@ -169,7 +169,7 @@ export function DownloadNote({ className = "", brief = false }: { className?: st
   if (os === "windows") {
     return (
       <p className={`dl-fade ${className}`}>
-        Not signed yet, so Windows may warn you the first time kennel opens.
+        Not signed yet, so Windows may warn you the first time Kennel opens.
       </p>
     );
   }
