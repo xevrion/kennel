@@ -97,16 +97,16 @@ fn delete_name(prompt: &SavedPrompt) -> String {
 fn refusal(tab: &Tab) -> Option<String> {
     let name = fit(&tab.name(), NAME_CHARS);
     match &tab.status {
-        Status::Running(run) if !run.started => {
-            Some(format!("{name} is still starting. Try again once it is up"))
-        }
+        Status::Running(run) if !run.started => Some(format!(
+            "{name} is still starting. Try again once it is up."
+        )),
         Status::Running(_) if tab.activity == Activity::Blocked => {
-            Some(format!("{name} is waiting on you. Answer it first"))
+            Some(format!("{name} is waiting on you. Answer it first."))
         }
         Status::Running(_) => None,
-        Status::Holding { .. } => {
-            Some(format!("{name} is still starting. Try again once it is up"))
-        }
+        Status::Holding { .. } => Some(format!(
+            "{name} is still starting. Try again once it is up."
+        )),
         _ => Some(format!("Wake {name} first")),
     }
 }

@@ -2495,7 +2495,7 @@ impl Workspace {
             Some(Known::Read(facts, there)) => self.facts_blocks(s, &facts, &there, now, t, cx),
             Some(Known::Unreadable) => vec![
                 note(
-                    "Couldn't read this session's transcript. It may have moved or been cleaned up",
+                    "Couldn't read this session's transcript. It may have moved or been cleaned up.",
                     t,
                 )
                 .into_any_element(),

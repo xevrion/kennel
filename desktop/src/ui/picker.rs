@@ -1147,7 +1147,7 @@ impl Workspace {
             None => vec![note("No transcript to show for this tab")],
             Some((_, None)) => Vec::new(),
             Some((_, Some(None))) => vec![note(
-                "Couldn't read this session's transcript. It may have moved or been cleaned up",
+                "Couldn't read this session's transcript. It may have moved or been cleaned up.",
             )],
             Some((s, Some(Some(preview)))) => {
                 let lines = preview_lines(preview);

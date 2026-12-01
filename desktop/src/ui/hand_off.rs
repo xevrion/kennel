@@ -196,7 +196,7 @@ impl Workspace {
             return;
         }
         let Some(source) = self.tab_source(id) else {
-            let text = "This tab has no session yet. Send it something first";
+            let text = "This tab has no session yet. Send it something first.";
             self.toast(text.into(), false, cx);
             return;
         };
@@ -312,7 +312,7 @@ impl Workspace {
                     return;
                 }
                 let Some(brief) = brief else {
-                    let text = "Couldn't read this session's transcript. It may have moved or been cleaned up";
+                    let text = "Couldn't read this session's transcript. It may have moved or been cleaned up.";
                     this.toast(text.into(), true, cx);
                     return;
                 };

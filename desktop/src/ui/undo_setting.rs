@@ -169,7 +169,7 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 this.undo_size = CopiesSize::Unknown;
                 match cleared {
-                    Ok(()) => this.done("Cleared kennel's copies".into(), cx),
+                    Ok(()) => this.done("Cleared Kennel's copies".into(), cx),
                     Err(err) => this.toast(format!("Couldn't clear the copies: {err}"), true, cx),
                 }
             });
