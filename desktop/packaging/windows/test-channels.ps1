@@ -102,7 +102,7 @@ try {
         $shim = Join-Path $scoopRoot "shims\kennel-desktop.exe"
         if (-not (Test-Path $shim)) { Fail "no shim at $shim" }
         Test-Version $shim
-        $lnk = Join-Path ([Environment]::GetFolderPath("Programs")) "Scoop Apps\kennel.lnk"
+        $lnk = Join-Path ([Environment]::GetFolderPath("Programs")) "Scoop Apps\Kennel.lnk"
         if (-not (Test-Path $lnk)) { Fail "no Start menu entry at $lnk" }
         $link = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
         if ((Split-Path -Leaf $link.TargetPath) -ne "kennel-desktop.exe") { Fail "the Start menu entry starts $($link.TargetPath)" }

@@ -111,8 +111,11 @@ jobs:
           $exe = Join-Path $env:LOCALAPPDATA "Programs\kennel\kennel-desktop.exe"
           $run = Start-Process $exe -ArgumentList "--version" -Wait -PassThru
           if ($run.ExitCode -ne 0) { throw "kennel-desktop --version exited with $($run.ExitCode)" }
-          $link = Join-Path ([Environment]::GetFolderPath("Programs")) "kennel.lnk"
+          $link = Join-Path ([Environment]::GetFolderPath("Programs")) "Kennel.lnk"
           if (-not (Test-Path $link)) { throw "no Start menu entry" }
+          # The folder ignores case, so only its listing shows the real name.
+          $names = @(Get-ChildItem -File (Split-Path $link) | Where-Object { $_.Name -ieq "Kennel.lnk" } | ForEach-Object Name)
+          if ($names.Count -ne 1 -or $names[0] -cne "Kennel.lnk") { throw "the Start menu entry is named $names, not Kennel.lnk" }
           & ./site/public/uninstall.ps1
           if (Test-Path $exe) { throw "uninstall left kennel-desktop.exe" }
           Stop-Process $server

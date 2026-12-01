@@ -508,6 +508,10 @@ jobs:
           & ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -Command {
             $ErrorActionPreference = "Stop"
             Write-Host "PowerShell $($PSVersionTable.PSVersion)"
+            # A Start menu entry from before the rename to Kennel.lnk, which
+            # the install replaces. With live on this passes only once the
+            # site serves the install.ps1 that does.
+            New-Item -ItemType File -Force (Join-Path ([Environment]::GetFolderPath("Programs")) "kennel.lnk") | Out-Null
             if ($env:LIVE -eq "true") {
               irm https://getkennel.dev/install.ps1 | iex
             } else {
@@ -520,8 +524,11 @@ jobs:
             $got = "$(Get-Content -Raw $out)".Trim()
             Write-Host $got
             if ($run.ExitCode -ne 0 -or $got -ne "kennel-desktop $env:VERSION") { throw "--version said '$got'" }
-            $link = Join-Path ([Environment]::GetFolderPath("Programs")) "kennel.lnk"
+            $link = Join-Path ([Environment]::GetFolderPath("Programs")) "Kennel.lnk"
             if (-not (Test-Path $link)) { throw "no Start menu entry" }
+            # The folder ignores case, so only its listing shows the real name.
+            $names = @(Get-ChildItem -File (Split-Path $link) | Where-Object { $_.Name -ieq "Kennel.lnk" } | ForEach-Object Name)
+            if ($names.Count -ne 1 -or $names[0] -cne "Kennel.lnk") { throw "the Start menu entry is named $names, not Kennel.lnk" }
             Get-Content -Raw site/public/uninstall.ps1 | Invoke-Expression
             if (Test-Path $exe) { throw "uninstall left kennel-desktop.exe" }
             exit 0

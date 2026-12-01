@@ -11,9 +11,9 @@ scoop install xevrion/kennel
 
 Scoop unpacks the Windows zip as it is, so `kennel-desktop.exe` keeps
 `conpty.dll` and `x64\OpenConsole.exe` beside it. It puts a `kennel-desktop`
-shim on PATH and a kennel entry in the Start menu (under Scoop Apps), which
-`post_install` sets to start in your home folder, since kennel opens new tabs
-in the folder it started in. Nothing is persisted: kennel keeps its tabs and
+shim on PATH and a Kennel entry in the Start menu (under Scoop Apps), which
+`post_install` sets to start in your home folder, since Kennel opens new tabs
+in the folder it started in. Nothing is persisted: Kennel keeps its tabs and
 settings in `%LOCALAPPDATA%\kennel`, outside Scoop's folders, so
 `scoop update` and `scoop uninstall` leave them alone.
 

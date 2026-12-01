@@ -33,8 +33,9 @@ Every change you can see or feel in kennel, newest first. The format follows
 
 - The app is named Kennel where the system shows it: the Mac app is Kennel.app, with Kennel
   in its app menu, notifications and Force Quit, Linux app menus list Kennel, and Windows'
-  Task Manager says Kennel. Installing over kennel.app, with the one-line install or
-  Homebrew, replaces it, so one copy is left. The bundle id, the command names and your
+  Start menu, Task Manager, Scoop and winget say Kennel. Installing over kennel.app, with
+  the one-line install or Homebrew, replaces it, and the Windows install replaces the old
+  kennel.lnk in the Start menu, so one copy is left. The bundle id, the command names and your
   tabs and settings stay as they were.
 - On Linux and Windows keys read as those systems write them: Alt+Shift+K, Ctrl+Esc and
   Super+K (Win+K on Windows), on keycaps, in tooltips and in the key sheet. keys.json is
