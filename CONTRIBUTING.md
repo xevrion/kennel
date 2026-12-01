@@ -1,8 +1,8 @@
-# Contributing to kennel
+# Contributing to Kennel
 
-Thanks for wanting to help. kennel stays small on purpose, so the best
+Thanks for wanting to help. Kennel stays small on purpose, so the best
 contributions fix something that bothers you every day: a bug, a rough edge,
-a missing key, an agent CLI kennel doesn't know yet. Read "What kennel is not"
+a missing key, an agent CLI Kennel doesn't know yet. Read “What Kennel is not”
 in [TODO.md](TODO.md) before proposing a bigger feature.
 
 - [Your first pull request](#your-first-pull-request)
@@ -18,7 +18,7 @@ in [TODO.md](TODO.md) before proposing a bigger feature.
 that bite. It is written for coding agents and is just as useful to people:
 read it before your first change.
 
-## Your first pull request
+## Your First Pull Request
 
 1. **Find or open an issue.** Issues labelled
    [good first issue](https://github.com/xevrion/kennel/labels/good%20first%20issue)
@@ -93,7 +93,7 @@ doesn't build or run, open an issue with what happened.
 ### Windows
 
 Install [Rust](https://rustup.rs) with its default MSVC toolchain and the
-Visual Studio Build Tools with "Desktop development with C++" (it brings the
+Visual Studio Build Tools with “Desktop development with C++” (it brings the
 Windows SDK: GPUI compiles its shaders with the SDK's `fxc.exe` at build
 time; set `GPUI_FXC_PATH` if it isn't found). Then, in PowerShell:
 
@@ -147,28 +147,28 @@ the maintainer to approve its run.
 Beyond the checks, every pull request keeps these true:
 
 - **Old files still load.** New fields in `tabs.json`, `desktop.json` or
-  `keys.json` are optional with defaults, and nothing an older kennel wrote
+  `keys.json` are optional with defaults, and nothing an older Kennel wrote
   gets thrown away.
 - **Other tools' files stay untouched.** Nothing writes to `~/.claude`,
   `~/.codex` or another tool's config, reads a login token, or opens a
   network connection.
 - **Docs follow the change.** Anything you can see or press is in
   `desktop/README.md` and the in-app key sheet (`desktop/src/ui/help.rs`),
-  and anything new kennel stores or reads is in [PRIVACY.md](PRIVACY.md).
+  and anything new Kennel stores or reads is in [PRIVACY.md](PRIVACY.md).
 - **The changelog says it.** A change people will notice gets a line under
-  "Unreleased" in [CHANGELOG.md](CHANGELOG.md), written for someone using
-  kennel, not someone reading the code.
+  “Unreleased” in [CHANGELOG.md](CHANGELOG.md), written for someone using
+  Kennel, not someone reading the code.
 - **Licenses stay current.** If `Cargo.lock` changed, run
   `scripts/licenses.sh` to regenerate `THIRD_PARTY_LICENSES.md` and
   `THIRD_PARTY_NOTICES.txt`.
 
-## Common changes
+## Common Changes
 
 **Add an agent CLI.** Presets live in `presets()` in `src/agents.rs`. Each
 has a comment with the link to the CLI's own docs for the command and its
 resume flag. Give a preset a resume command only if those docs say it
 continues the latest session *in that folder*, and use long flags only; the
-tests check both. kennel then offers it by itself in the new tab dialog
+tests check both. Kennel then offers it by itself in the new tab dialog
 whenever the command is on the PATH. The [agent CLI request](https://github.com/xevrion/kennel/issues/new?template=agent_preset.yml)
 template asks for the same facts.
 
@@ -177,9 +177,9 @@ in the app is derived from one (`desktop/src/ui/theme.rs`). The contrast
 tests in `theme.rs` must pass for your palette, and the theme count in the
 README and the site changes with it.
 
-**Add or change a key.** Every key kennel binds is an entry in
+**Add or change a key.** Every key Kennel binds is an entry in
 `desktop/src/keys.rs` with an id and its default on Linux, macOS and
-Windows (Windows keeps off `alt`, which other apps take system-wide). The UI
+Windows (Windows keeps off `Alt`, which other apps take system-wide). The UI
 shows a key with `keys::first("id")`, never a written-out label, so a key
 someone changed in settings shows everywhere. Add it to the key sheet in
 `help.rs` and to `desktop/README.md`.
@@ -193,11 +193,15 @@ someone changed in settings shows everywhere. Add it to the key sheet in
 Nothing is hard-coded. Check every theme and interface sizes from 80% to
 150%, and include a screenshot in the pull request.
 
-**UI copy** is sentence case ("New tab", "Keep agents running when the
-window is closed"), short and concrete. The name "kennel" stays lowercase,
-even at the start of a sentence, and keys are written like `alt+g`.
+**UI copy** is short and concrete. What you click or pick is in Title Case
+(menu items, buttons, page and dialog titles: “New Tab…”, “Keep Copy”), and
+everything else is a sentence (“Keep agents running when the window is
+closed”). The name is “Kennel”, with a capital, and agents go by their
+vendors' names (Claude, Codex, OpenCode). Keys read as each system writes
+them: `Alt+G` on Linux, `⌘O` on a Mac. The style rules in
+[AGENTS.md](AGENTS.md#style) have the rest.
 
-## Testing without a screen
+## Testing Without a Screen
 
 Debug builds read `KENNEL_DEMO`, a comma-separated list of steps from
 `desktop/src/ui/demo.rs` (for example `picker,query=api` or
@@ -207,9 +211,9 @@ that gives repeatable screenshots of any surface, and it is how changes are
 checked here. `KENNEL_SLOW=10` plays motion ten times slower. Add a step
 when your change needs one.
 
-## Using AI tools
+## Using AI Tools
 
-kennel is built with coding agents, inside kennel, so they are welcome here.
+Kennel is built with coding agents, inside Kennel, so they are welcome here.
 Most agents read [AGENTS.md](AGENTS.md) by themselves (Claude Code reads it
 through `CLAUDE.md`); point yours at it if it doesn't. Whatever wrote the
 code, you are the author, and three things are asked of you:
@@ -228,17 +232,17 @@ get closed with a short note, so the review time goes to the ones that are
 ready. Don't open many pull requests at once from an agent; one good one
 gets merged faster than five rushed ones.
 
-## Pull requests and review
+## Pull Requests and Review
 
 - **Small and focused.** One issue, one pull request. Unrelated cleanups go
   in their own.
 - **Commit messages are one line** that says what changed for the person
-  using kennel, for example "Toasts pause while the window is in the
-  background". No body needed.
+  using Kennel, for example “Toasts pause while the window is in the
+  background”. No body needed.
 - **Review.** The maintainer reviews every pull request and replies as soon
   as possible. You may be asked for changes; push them to the same branch. Once
   it's ready it is squash-merged, with your name kept as the author.
-- **Not every idea lands.** kennel says no to things that would make it
+- **Not every idea lands.** Kennel says no to things that would make it
   bigger without making its core better. That isn't a judgment on your work,
   and the reason will be said.
 - **Credit.** Every contributor is thanked in the release notes of the
@@ -271,12 +275,12 @@ until it is removed there (`gh label delete NAME`).
 
 ## License
 
-kennel is MIT licensed, and so is what you contribute: opening a pull
+Kennel is MIT licensed, and so is what you contribute: opening a pull
 request means you wrote the change or have the right to submit it, and that
-it can be shared under the [MIT license](LICENSE) like the rest of kennel.
+it can be shared under the [MIT license](LICENSE) like the rest of Kennel.
 You keep the copyright to your contribution.
 
 ## Releasing
 
-For the maintainer: how versions work is in AGENTS.md ("Versions and
-releases"), and the commands are in [docs/RELEASING.md](docs/RELEASING.md).
+For the maintainer: how versions work is in AGENTS.md (“Versions and
+releases”), and the commands are in [docs/RELEASING.md](docs/RELEASING.md).
