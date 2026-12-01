@@ -335,7 +335,7 @@ marked "may improve"; keep it true.
   the install line (copy pill) for the visitor's system, and "Or paste
   that in a terminal. Free and MIT licensed."
 - **Proof** (`hero/proof.tsx`): under the window, six dashed cells
-  (2 x 3 on phones, 3 x 2 on tablets): MIT, Rust, 20 MB, ~160 MB, ~1 s,
+  (2 x 3 on phones, 3 x 2 on tablets): MIT, Rust, 23 MB, ~160 MB, ~1 s,
   0 connections, each in `t-data` with one `t-small` line, and a footnote
   with the day they were measured (the README's "Numbers") and the star
   count once GitHub says. No logos, no users.
