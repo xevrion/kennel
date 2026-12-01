@@ -11,7 +11,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
-use kennel::agents::{self, Program};
+use kennel::agents::Program;
 use kennel::folders::Place;
 use kennel::launch::{Launch, Roots};
 use kennel::paths::tilde;
@@ -21,6 +21,7 @@ use kennel::text::fit;
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Confirm, Kennel};
 use crate::doorbell::{self, Asked, Asks, Resume, Who};
+use crate::names;
 
 // After you say no to a tab's request, its next ones are turned away
 // without asking for this long, so a program that asks over and over can't
@@ -276,13 +277,12 @@ pub(super) fn words(kennel: &Kennel, asks: &Asks, tab: Option<u64>) -> Question 
     }
 }
 
-// What a tab would run, as a sentence names it: an agent as its vendor
-// writes it while its name is still a preset's key, a shell as a shell.
-fn run_words(program: &Program) -> String {
+// What a tab would run, as a sentence names it: a shell as a shell, which
+// is no product, and anything else by names::agent.
+fn run_words(program: &Program) -> &str {
     match program {
-        Program::Builtin(Provider::Shell) => "a shell".into(),
-        Program::Builtin(provider) => provider.name().into(),
-        Program::Agent(name) => agents::brand(name).map_or(name.clone(), |b| b.short.into()),
+        Program::Builtin(Provider::Shell) => "a shell",
+        program => names::agent(program.label()),
     }
 }
 
@@ -430,6 +430,17 @@ mod tests {
         );
         // Only kennel's own two quotes are left in a heading.
         assert_eq!(q.title.matches(['“', '”']).count(), 2, "{}", q.title);
+    }
+
+    #[test]
+    fn what_would_run_is_named_as_a_sentence_names_it() {
+        use super::run_words;
+        use kennel::agents::Program;
+        use kennel::provider::Provider;
+        assert_eq!(run_words(&Program::Builtin(Provider::Shell)), "a shell");
+        assert_eq!(run_words(&Program::Builtin(Provider::Codex)), "Codex");
+        assert_eq!(run_words(&Program::Agent("opencode".into())), "OpenCode");
+        assert_eq!(run_words(&Program::Agent("my agent".into())), "my agent");
     }
 
     #[test]

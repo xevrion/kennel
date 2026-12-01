@@ -37,6 +37,7 @@ use crate::actions::MoreAgents;
 use crate::app::Kennel;
 use crate::assets::USER;
 use crate::keys;
+use crate::names;
 use crate::procs;
 
 // Rows the folder list shows at once, and how many recent folders it offers.
@@ -805,13 +806,9 @@ fn matches_filter(agent: &Agent, filter: &str) -> bool {
         || full_name(&agent.name).to_lowercase().contains(&filter)
 }
 
-// An agent as its vendor writes it while its name is still a preset's
-// key, short in the run choice and in sentences, whole in "More Agents".
-// A name you gave it is shown as you wrote it.
-fn short_name(name: &str) -> &str {
-    agents::brand(name).map_or(name, |brand| brand.short)
-}
-
+// An agent's whole name, as "More Agents" lists it, while its name is
+// still a preset's key; names::agent has the short one. A name you gave it
+// is shown as you wrote it.
 fn full_name(name: &str) -> &str {
     agents::brand(name).map_or(name, |brand| brand.full)
 }
@@ -1776,11 +1773,11 @@ fn wake_words(program: &Program, agents: &[Agent]) -> Option<String> {
             Some(agent) if agent.resume_with_id.is_some() => None,
             Some(agent) if agent.resume.is_some() => Some(format!(
                 "{} continues its latest session in this folder when its tab wakes",
-                short_name(name)
+                names::agent(name)
             )),
             _ => Some(format!(
                 "{} starts a new session each time its tab wakes",
-                short_name(name)
+                names::agent(name)
             )),
         },
     }
@@ -1866,11 +1863,7 @@ fn program_thumb(
     } else {
         t.text_muted
     };
-    let label = match &program {
-        Program::Builtin(provider) => provider.name(),
-        Program::Agent(name) => short_name(name),
-    }
-    .to_string();
+    let label = names::agent(program.label()).to_string();
     let name = label.clone();
     let missing = format!("{label} isn't installed");
     let key = keys::first(&format!("select-tab-{}", index + 1));
@@ -2518,7 +2511,7 @@ mod tests {
         EnterTakes, Listed, Places, SetOffer, dialog_path, enter_takes, enter_text, matches_filter,
         matching_sets, more_count, next_place, others, place_words, tab_joins, top_row,
     };
-    use super::{Shown, Switches, wake_words};
+    use super::{Shown, Switches, full_name, wake_words};
 
     #[test]
     fn the_worktree_shows_in_a_checkout_and_racing_behind_more_options() {
@@ -2837,5 +2830,14 @@ mod tests {
         assert_eq!(found("github copilot"), ["copilot"]);
         assert_eq!(found("").len(), offered.len());
         assert!(found("nothing-has-this").is_empty());
+    }
+
+    #[test]
+    fn the_run_choice_names_an_agent_short_and_more_agents_names_it_whole() {
+        assert_eq!(crate::names::agent("copilot"), "Copilot");
+        assert_eq!(full_name("copilot"), "GitHub Copilot CLI");
+        assert_eq!(full_name("opencode"), "OpenCode");
+        // A name you gave an agent is shown as you wrote it.
+        assert_eq!(full_name("mine"), "mine");
     }
 }
