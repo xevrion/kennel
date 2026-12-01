@@ -39,11 +39,13 @@ fail() {
 # "Use the design system"), so a view in desktop/src/ui that writes its own
 # color or size drifts from every theme and from the rhythm the rest keeps.
 # This finds them: hex colors (0xrrggbb, "#rrggbb", hex(0x..)), rgb, rgba,
-# hsla and gpui's named colors, px(N) and rems(N) of a number other than 0,
-# and gpui's own steps (.gap_2(), .p_4(), .text_sm(), .rounded_md(),
-# .border_2()). A size built from style's names (px(S8), px(2. * S24)) is
-# not a literal, nor is a 0 or a comment. Tests are skipped: they place things
-# at made-up points to check the arithmetic, which are not the design.
+# hsla, gpui's named colors and Hsla { .. } or Rgba { .. } built by hand,
+# px(N), rems(N) and Pixels(N) of a number other than 0, and gpui's own
+# steps (.gap_2(), .p_4(), .text_sm(), .rounded_md(), .rounded_t_lg(),
+# .border_2(), .border_l_4()). A size built from style's names (px(S8),
+# px(2. * S24)) is not a literal, nor is a 0 or a comment. Tests are skipped:
+# they place things at made-up points to check the arithmetic, which are not
+# the design.
 #
 # The places a literal belongs, or is allowed for now, are listed here, each
 # with why: "file" allows the whole file, "file:text" only the lines in it
@@ -137,7 +139,10 @@ design_literals() {
             sub(/^[[:space:]]*\/\/.*/, "", line)
             sub(/[[:space:]]\/\/.*/, "", line)
             # A zero is no size, so it is fine anywhere.
-            gsub(/(px|rems?)\([[:space:]]*-?0+\.?0*[[:space:]]*\)/, "", line)
+            gsub(/(px|rems?|Pixels)\([[:space:]]*-?0+\.?0*(_?f32)?[[:space:]]*\)/, "", line)
+            # A function that returns a color or a type that implements one
+            # names it before a brace too, and builds nothing.
+            gsub(/(->|for|impl)[[:space:]]+(Hsla|Rgba)[[:space:]]*\{/, "", line)
             if (!literal(line)) next
             for (i = 1; i <= n; i++) {
                 if (file[i] == name && (text[i] == "" || index($0, text[i]))) {
@@ -155,10 +160,12 @@ design_literals() {
                 || s ~ /(^|[^A-Za-z0-9_])(hex|rgb|rgba)\([[:space:]]*[0-9]/ \
                 || s ~ /(^|[^A-Za-z0-9_])(hsl|hsla)\([[:space:]]*-?[0-9.]/ \
                 || s ~ /(^|[^A-Za-z0-9_.])(white|black|red|green|blue|yellow|opaque_grey)\(/ \
-                || s ~ /(^|[^A-Za-z0-9_.])(px|rems?)\([[:space:]]*-?[0-9][0-9_]*\.?[0-9]*([eE]-?[0-9]+)?[[:space:]]*\)/ \
+                || s ~ /(^|[^A-Za-z0-9_])(Hsla|Rgba)[[:space:]]*\{/ \
+                || s ~ /(^|[^A-Za-z0-9_.])(px|rems?|Pixels)\([[:space:]]*-?[0-9][0-9_]*\.?[0-9]*([eE]-?[0-9]+)?(_?f32)?[[:space:]]*\)/ \
                 || s ~ /\.(w|h|size|gap|gap_x|gap_y|p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|top|bottom|left|right|inset|min_w|min_h|max_w|max_h)_([0-9]+p5|[1-9][0-9]*|px)\(\)/ \
-                || s ~ /\.(text|rounded)_(xs|sm|md|lg|[2-9]?xl)\(\)/ \
-                || s ~ /\.border_([2-9]|[1-9][0-9]+)\(\)/
+                || s ~ /\.text_(xs|sm|base|md|lg|[2-9]?xl)\(\)/ \
+                || s ~ /\.rounded(_(t|b|l|r|tl|tr|bl|br))?_(xs|sm|md|lg|[2-9]?xl)\(\)/ \
+                || s ~ /\.border(_(t|b|l|r|x|y))?_([2-9]|[1-9][0-9]+)\(\)/
         }
         END {
             for (i = 1; i <= n; i++) {
@@ -195,6 +202,16 @@ design_literals_self_test() (
         'div().text_sm()'
         'div().rounded_md()'
         'div().border_2()'
+        'div().text_base()'
+        'div().rounded_t_md()'
+        'div().rounded_tl_lg()'
+        'div().border_t_2()'
+        'div().border_l_4()'
+        'div().w(px(13.0_f32))'
+        'div().w(px(13f32))'
+        'let w = Pixels(13.);'
+        'let c = Hsla { h: 0.6, s: 0.2, l: 0.3, a: 1. };'
+        'let c = gpui::Rgba { r: 0.1, g: 0.2, b: 0.3, a: 1. };'
     )
     clean=(
         '// A view with nothing hard-coded: px(13.) in a comment is fine.'
@@ -202,6 +219,8 @@ design_literals_self_test() (
         'div().min_w_0().top_0().size_full().border_1().w_1_2().bg(t.accent)'
         'let at = point(px(0.), px(0.)); div().border_color(transparent_black());'
         'let w = self.px(4.) + set_cell_px(3.); // a method, not style px(4.)'
+        'fn ink(t: &Tokens) -> Hsla { t.text }'
+        'div().rounded_full().rounded_t(px(S4)).border_t_1().w(Pixels(0.))'
     )
     tests=('#[cfg(test)]' 'mod tests {' '    let at = point(px(100.), px(40.));' '}')
     for line in "${planted[@]}"; do
