@@ -99,27 +99,51 @@ allowed_literals=(
     "tab_row.rs:.rounded(px(1.))"
 )
 
-# Prints every literal in the .rs files of one folder that the entries after
-# it don't allow, as file:line: text, and every entry that matched nothing.
-# Fails when it printed anything.
+# Prints every literal in the .rs files under one folder, its subfolders
+# too, that the entries after it don't allow, as file:line: text with the
+# path from that folder, and every entry that matched nothing. Fails when it
+# printed anything.
 design_literals() {
     local dir=$1
     shift
-    # Files the folder's mod.rs declares as tests only (#[cfg(test)] mod x;).
-    local test_files=""
-    if [[ -f "$dir/mod.rs" ]]; then
-        test_files=$(awk 'p && /^mod [a-z0-9_]+;/ { sub(/^mod /, ""); sub(/;.*/, ""); print $0 ".rs" }
-            { p = ($0 ~ /^#\[cfg\(test\)\]/) }' "$dir/mod.rs")
-    fi
-    local files=() f
-    for f in "$dir"/*.rs; do
-        [[ -f "$f" ]] || continue
-        if ! grep -qxF "$(basename "$f")" <<<"$test_files"; then
-            files+=("$f")
-        fi
+    local all=() f
+    while IFS= read -r -d '' f; do
+        all+=("$f")
+    done < <(find "$dir" -type f -name '*.rs' -print0 | sort -z)
+    ((${#all[@]})) || return 0
+    # Modules declared as tests only (#[cfg(test)] mod x;): x.rs, or the
+    # folder x/ with everything in it, beside a mod.rs or under foo/ for foo.rs.
+    local tests
+    tests=$(awk '
+        FNR == 1 {
+            p = 0
+            base = FILENAME
+            if (base ~ /\/mod\.rs$/) sub(/\/mod\.rs$/, "", base)
+            else sub(/\.rs$/, "", base)
+        }
+        p && /^mod [a-z0-9_]+;/ {
+            m = $0
+            sub(/^mod /, "", m)
+            sub(/;.*/, "", m)
+            print base "/" m ".rs"
+            print base "/" m "/"
+        }
+        { p = ($0 ~ /^#\[cfg\(test\)\]/) }
+    ' "${all[@]}")
+    local files=() t skip
+    for f in "${all[@]}"; do
+        skip=false
+        while IFS= read -r t; do
+            [[ -n "$t" ]] || continue
+            if [[ "$f" == "$t" || ("$t" == */ && "$f" == "$t"*) ]]; then
+                skip=true
+                break
+            fi
+        done <<<"$tests"
+        $skip || files+=("$f")
     done
     ((${#files[@]})) || return 0
-    ALLOWED=$(printf '%s\n' "$@") awk '
+    DIR="$dir/" ALLOWED=$(printf '%s\n' "$@") awk '
         BEGIN {
             n = split(ENVIRON["ALLOWED"], allowed, "\n")
             for (i = 1; i <= n; i++) {
@@ -129,7 +153,11 @@ design_literals() {
             }
             bad = 0
         }
-        FNR == 1 { name = FILENAME; sub(/.*\//, "", name); testing = 0; prev = "" }
+        FNR == 1 {
+            name = substr(FILENAME, length(ENVIRON["DIR"]) + 1)
+            testing = 0
+            prev = ""
+        }
         # A test module runs to the brace that closes it, which rustfmt puts
         # at the start of a line; code after it is checked again. One that
         # closes on the line it opens (mod tests {}) is only that line.
@@ -280,6 +308,21 @@ design_literals_self_test() (
     printf '%s\n' 'let at = point(px(100.), px(40.));' >"$dir/checks.rs"
     if ! design_literals "$dir" "${allowed[@]}"; then
         echo "self-test: read a file mod.rs keeps for tests" >&2
+        exit 1
+    fi
+    mkdir -p "$dir/checks" "$dir/cards"
+    printf '%s\n' 'let at = point(px(100.), px(40.));' >"$dir/checks/more.rs"
+    if ! design_literals "$dir" "${allowed[@]}"; then
+        echo "self-test: read a folder mod.rs keeps for tests" >&2
+        exit 1
+    fi
+    printf '%s\n' 'div().w(px(13.))' >"$dir/cards/deck.rs"
+    if design_literals "$dir" "${allowed[@]}" >/dev/null; then
+        echo "self-test: missed a literal in a subfolder" >&2
+        exit 1
+    fi
+    if ! design_literals "$dir" "${allowed[@]}" "cards/deck.rs"; then
+        echo "self-test: an entry with a folder didn't allow its file" >&2
         exit 1
     fi
 )
