@@ -13,7 +13,7 @@ use kennel::text::fit;
 use super::branches::Branches;
 use super::controls::{icon, key_text, popover_surface};
 use super::forms::EnvFor;
-use super::prompts::SENDS;
+use super::prompts::sends;
 use super::style::px;
 use super::style::{
     DISABLED, H_MENU_LINE, ICON, ICON_SM, R_XS, S4, S8, S10, Type, TypeExt, hairline,
@@ -173,6 +173,8 @@ enum Item {
 // on the right and the space between.
 pub(super) const MENU_WIDTH: f32 = 256.;
 const SUB_WIDTH: f32 = 224.;
+// The tab menu's brake item, which the brake tip names (onboarding.rs).
+pub(super) const SET_A_BRAKE: &str = "Set a brake";
 // The widest they grow to fit their lines, which cut off past it: an
 // earlier session's title and age would otherwise run the submenu off the
 // window (see sub_side).
@@ -253,7 +255,7 @@ impl Item {
             Item::RevealFile => crate::platform::show_file(crate::platform::SYSTEM).into(),
             Item::WhoWrote => "Who wrote this?".into(),
             Item::CopyFilePath => "Copy path".into(),
-            Item::BrakeMenu(None) => "Set a brake".into(),
+            Item::BrakeMenu(None) => SET_A_BRAKE.into(),
             Item::BrakeMenu(Some(at)) => format!("Brake at {at}%"),
             Item::BrakeAt(at) => format!("Stop at {at}% of my 5-hour window"),
             Item::BrakeOff => "No brake".into(),
@@ -1529,11 +1531,7 @@ fn prompt_lines(lines: &mut [Line], prompts: &[SavedPrompt], numbered: bool) {
             continue;
         };
         line.label = prompt_label(&prompt.text);
-        line.detail = if prompt.send {
-            SENDS.into()
-        } else {
-            String::new()
-        };
+        line.detail = if prompt.send { sends() } else { String::new() };
         if numbered && i < NUMBERED {
             line.keys = (i + 1).to_string();
         }
@@ -2940,7 +2938,7 @@ mod tests {
             said,
             vec![
                 line("run the tests and fix them", "", "1"),
-                line("/compact", "+ enter", "2"),
+                line("/compact", &super::sends(), "2"),
                 line("Edit saved prompts…", "", ""),
             ]
         );

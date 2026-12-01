@@ -232,7 +232,7 @@ impl Workspace {
             Some(key) => self.offer_key(at, key, cx),
             None => {
                 changer.taken = None;
-                let text = format!("kennel can't use {name}. Try another key");
+                let text = format!("Kennel can't use {name}. Try another key.");
                 changer.note(KeyLine::Action(at), text, true);
                 cx.notify();
             }
@@ -286,7 +286,7 @@ impl Workspace {
     fn give_key(&mut self, at: usize, key: &Key, swap: bool, cx: &mut Context<Workspace>) {
         let before = keys::now();
         let after = keys::given(&before, at, key, swap, SYSTEM);
-        let said = others_changed(&before, &after, at).join(". ");
+        let said = sentences(others_changed(&before, &after, at));
         self.save_keys(after, KeyLine::Action(at), said, cx);
     }
 
@@ -296,9 +296,9 @@ impl Workspace {
             return;
         }
         let after = keys::reset(&before, at, SYSTEM);
-        let mut said = vec!["Back to kennel's own".to_string()];
+        let mut said = vec!["Back to Kennel's own".to_string()];
         said.extend(others_changed(&before, &after, at));
-        self.save_keys(after, KeyLine::Action(at), said.join(". "), cx);
+        self.save_keys(after, KeyLine::Action(at), sentences(said), cx);
     }
 
     // The first press asks, the second resets every key.
@@ -313,7 +313,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let said = "Every key is kennel's own again".to_string();
+        let said = "Every key is Kennel's own again".to_string();
         self.save_keys(keys::default_keys(SYSTEM), KeyLine::ResetAll, said, cx);
     }
 
@@ -428,11 +428,11 @@ impl Workspace {
         }
         match changer.cursor {
             Some(KeyLine::ResetAll) if changer.confirm_all => {
-                vec![("enter", "Reset every key", FooterClick::ResetAll)]
+                vec![("enter", "Reset Every Key", FooterClick::ResetAll)]
             }
-            Some(KeyLine::ResetAll) => vec![("enter", "Reset all", FooterClick::ResetAll)],
+            Some(KeyLine::ResetAll) => vec![("enter", "Reset All", FooterClick::ResetAll)],
             Some(KeyLine::Action(at)) => {
-                let mut offers = vec![("enter", "Change key", FooterClick::Record(at))];
+                let mut offers = vec![("enter", "Change Key", FooterClick::Record(at))];
                 if keys::now()[at] != keys::default_keys(SYSTEM)[at] {
                     offers.push(("backspace", "Reset", FooterClick::Reset(at)));
                 }
@@ -450,7 +450,7 @@ impl Workspace {
         if page.keys.recording.is_some() {
             Some("Cancel")
         } else if page.keys.confirm_all {
-            Some("Keep them")
+            Some("Keep Them")
         } else {
             None
         }
@@ -485,7 +485,11 @@ impl Workspace {
         };
         if page.keys.confirm_all {
             return (
-                "Every key back to kennel's own? enter resets them, esc keeps them".into(),
+                format!(
+                    "Every key back to Kennel's own? {} resets them, {} keeps them.",
+                    keys::fixed("enter"),
+                    keys::fixed("escape")
+                ),
                 false,
             );
         }
@@ -511,9 +515,9 @@ impl Workspace {
         let changer = &page.keys;
         let lit = focused && changer.cursor == Some(KeyLine::ResetAll);
         let (label, kind) = if changer.confirm_all {
-            ("Reset every key", Kind::Danger)
+            ("Reset Every Key", Kind::Danger)
         } else {
-            ("Reset all", Kind::Secondary)
+            ("Reset All", Kind::Secondary)
         };
         let gallery = page.gallery.clone();
         div()
@@ -571,7 +575,10 @@ impl Workspace {
                 match (&changer.taken, changer.note_on(KeyLine::Action(i))) {
                     (Some(key), _) => (held_words(i, key, now), t.warn_text),
                     (None, Some(note)) => (note.text.clone(), t.danger_text),
-                    (None, None) => ("Press the new key. esc cancels".into(), t.text_muted),
+                    (None, None) => (
+                        format!("Press the new key. {} cancels.", keys::fixed("escape")),
+                        t.text_muted,
+                    ),
                 },
             )
         } else {
@@ -701,7 +708,7 @@ fn held_words(at: usize, key: &Key, now: &[Vec<Key>]) -> String {
         .collect();
     let owners = keys::owners(now, at, key);
     let enter = match owners.first() {
-        None => "enter uses it anyway".to_string(),
+        None => format!("{} uses it anyway", keys::fixed("enter")),
         Some(&first) => {
             let more = match owners.len() {
                 1 => String::new(),
@@ -719,20 +726,34 @@ fn held_words(at: usize, key: &Key, now: &[Vec<Key>]) -> String {
                 .map(|k| k.label(SYSTEM))
                 .collect();
             if gets.is_empty() {
-                "enter moves it here".to_string()
+                format!("{} moves it here", keys::fixed("enter"))
             } else {
-                format!("enter swaps, so that gets {}", gets.join(", "))
+                format!(
+                    "{} swaps, so that gets {}",
+                    keys::fixed("enter"),
+                    gets.join(", ")
+                )
             }
         }
     };
-    said.push(format!("{enter}; esc cancels"));
-    said.join(". ")
+    said.push(format!("{enter}; {} cancels", keys::fixed("escape")));
+    sentences(said)
+}
+
+// Notes of more than one sentence end each with a period, the last too.
+// A part may already end in one, as keys.json's warnings do.
+fn sentences(said: Vec<String>) -> String {
+    let parts: Vec<&str> = said.iter().map(|s| s.trim_end_matches('.')).collect();
+    match parts.len() {
+        0 | 1 => said.concat(),
+        _ => parts.join(". ") + ".",
+    }
 }
 
 // What enter does with a key held back: the word its button says.
 fn held_action(at: usize, key: &Key) -> &'static str {
     if keys::owners(&keys::now(), at, key).is_empty() {
-        "Use it"
+        "Use It"
     } else {
         "Swap"
     }

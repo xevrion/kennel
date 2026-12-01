@@ -308,7 +308,7 @@ fn own_agent(h: &mut Headless) {
 fn the_agent_form_gives_the_keys_back_to_the_button_that_opened_it() {
     let mut h = Headless::new();
     h.steps("settings");
-    h.tab_to("control:Add agent…");
+    h.tab_to("control:Add Agent…");
     own_agent(&mut h);
     let form = h.read(|this, _, _| matches!(this.overlay, Some(Overlay::Agent(_))));
     assert!(form);
@@ -317,7 +317,7 @@ fn the_agent_form_gives_the_keys_back_to_the_button_that_opened_it() {
     assert!(settings);
     // Once drawn, the keys go on to the control (return_to_opener).
     h.window.draw();
-    assert_eq!(h.focused(), "control:Add agent…");
+    assert_eq!(h.focused(), "control:Add Agent…");
     // Esc again closes settings, and the keys go back where they were.
     h.press("escape");
     assert!(!is_open(&mut h));
@@ -328,7 +328,7 @@ fn the_agent_form_gives_the_keys_back_to_the_button_that_opened_it() {
 fn a_preset_picked_from_add_agent_is_added() {
     let mut h = Headless::new();
     h.steps("settings");
-    h.tab_to("control:Add agent…");
+    h.tab_to("control:Add Agent…");
     let first = h.read(|this, _, _| this.agent_choices()[0].clone().expect("a preset"));
     h.press("enter");
     h.press("enter");
@@ -342,7 +342,7 @@ fn a_preset_picked_from_add_agent_is_added() {
 fn saving_the_agent_form_gives_the_keys_back_to_the_button_that_opened_it() {
     let mut h = Headless::new();
     h.steps("settings");
-    h.tab_to("control:Add agent…");
+    h.tab_to("control:Add Agent…");
     let before = h.read(|this, _, _| this.kennel.agents.len());
     own_agent(&mut h);
     h.steps("agent-field=0:bot,agent-field=1:bot_--fast");
@@ -352,7 +352,7 @@ fn saving_the_agent_form_gives_the_keys_back_to_the_button_that_opened_it() {
     // The new agent's row brings a remove button ahead of the button, so
     // counting stops from the filter would land one short.
     h.window.draw();
-    assert_eq!(h.focused(), "control:Add agent…");
+    assert_eq!(h.focused(), "control:Add Agent…");
     // And it opens the form again, adding nothing.
     own_agent(&mut h);
     let form = h.read(|this, _, _| matches!(this.overlay, Some(Overlay::Agent(_))));

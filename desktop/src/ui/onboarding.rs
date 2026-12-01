@@ -27,6 +27,7 @@ use kennel::text::fit;
 use super::controls::{icon, icon_button, key_text, ringed, tooltip, tooltip_delay};
 use super::fx::{Presence, TabId};
 use super::marks::{self, Shape};
+use super::menu::SET_A_BRAKE;
 use super::spring::Spring;
 use super::style::px;
 use super::style::{
@@ -75,7 +76,7 @@ const ROW: f32 = H_ROW;
 const CIRCLE: f32 = ICON * 20. / 24.;
 // The header's group, so its title lights with the row under the pointer.
 const HEADER: &str = "corner-header";
-const TITLE: &str = "Getting started";
+const TITLE: &str = "Getting Started";
 const PAD: f32 = S4;
 const MARGIN: f32 = S8;
 // A tip's text: its padding, the room the x keeps on the first line, and
@@ -126,7 +127,7 @@ impl Lesson {
             Lesson::Sessions => "Reopen a session",
             Lesson::Next => "Next tab",
             Lesson::NeedsYou => "What needs you",
-            Lesson::Keys => "All keys",
+            Lesson::Keys => "All Keys",
         }
     }
 
@@ -306,8 +307,10 @@ impl TipKind {
                 ),
             ),
             TipKind::Brake => {
-                let words = "Right-click it and pick Set a brake to stop it at a share you choose";
-                return (None, words.into());
+                let words = format!(
+                    "Right-click it and pick “{SET_A_BRAKE}” to stop it at a share you choose"
+                );
+                return (None, words);
             }
             TipKind::Split => ("split-pane", "splits the pane you are in".into()),
         };
@@ -1023,7 +1026,7 @@ impl Workspace {
             .count();
         (count > 0).then(|| Tip {
             tab: Some(tab.id),
-            name: spec.provider.label().to_string(),
+            name: spec.provider.name().to_string(),
             count,
             ..Tip::new(TipKind::Sessions)
         })
@@ -1457,7 +1460,7 @@ impl Workspace {
             )
     }
 
-    // "Getting started 2/5", folding the list on a click, and its x.
+    // "Getting Started 2/5", folding the list on a click, and its x.
     fn render_list_header(
         &self,
         count: usize,
@@ -1469,10 +1472,10 @@ impl Workspace {
         let hide = icon_button(
             "corner-hide",
             IconName::Close.path(),
-            "Hide getting started",
+            "Hide Getting Started",
             t,
         )
-        .tooltip(tooltip("Hide getting started", None))
+        .tooltip(tooltip("Hide Getting Started", None))
         .tooltip_show_delay(tooltip_delay())
         .on_click(cx.listener(|this, _, _, cx| this.hide_getting_started(true, cx)));
         let open = self.onboarding.fold.value < 0.5;
@@ -1632,7 +1635,7 @@ impl Workspace {
             ringed(
                 div().id("replay-getting-started"),
                 Role::Button,
-                "Show getting started again",
+                "Show Getting Started Again",
                 t,
             )
             .flex()
@@ -1653,7 +1656,7 @@ impl Workspace {
                 this.close_overlay(window, cx);
             }))
             .child(icon(assets::LIST_CHECKS, ICON, t.text_secondary))
-            .child("Show getting started again"),
+            .child("Show Getting Started Again"),
         )
     }
 
@@ -1706,7 +1709,7 @@ impl Workspace {
                     }
                     (TipKind::Sessions, _) => Tip {
                         tab: active,
-                        name: "claude".into(),
+                        name: "Claude".into(),
                         count: 3,
                         ..Tip::new(kind)
                     },
@@ -1774,7 +1777,7 @@ fn corner(list: ListState, has_tab: bool, entered: bool) -> (bool, bool) {
 // What the toast says once getting started is hidden: where it comes
 // back, with the key while there is one.
 fn hidden_text() -> String {
-    keys::fill("Getting started is hidden. All keys[ ({help})] brings it back")
+    keys::fill("Getting Started is hidden. “All Keys”[ ({help})] brings it back.")
 }
 
 #[cfg(test)]
@@ -1782,9 +1785,9 @@ mod tests {
     use std::time::Instant;
 
     use super::{
-        ALL_SET_HOLD, ECHO, Frame, Guide, Lesson, Opened, ROW, Seen, Shape, Spring, TICK,
-        TICK_DAMPING, TIP_NAME, Taught, Tip, TipKind, all_done, braked, changes, corner, crowded,
-        open_rows, past_share, squeeze, takes_place, tick_off, tip_ended,
+        ALL_SET_HOLD, ECHO, Frame, Guide, Lesson, Opened, ROW, SET_A_BRAKE, Seen, Shape, Spring,
+        TICK, TICK_DAMPING, TIP_NAME, Taught, Tip, TipKind, all_done, braked, changes, corner,
+        crowded, open_rows, past_share, squeeze, takes_place, tick_off, tip_ended,
     };
     use crate::platform::System;
     use crate::prefs::{ListState, Onboarding, TIPS};
@@ -1796,17 +1799,17 @@ mod tests {
     #[test]
     fn tips_say_whole_sentences() {
         let sessions = |count| Tip {
-            name: "claude".into(),
+            name: "Claude".into(),
             count,
             ..Tip::new(TipKind::Sessions)
         };
         assert_eq!(
             sessions(1).line().0,
-            "1 earlier claude session in this folder"
+            "1 earlier Claude session in this folder"
         );
         assert_eq!(
             sessions(3).line().0,
-            "3 earlier claude sessions in this folder"
+            "3 earlier Claude sessions in this folder"
         );
         let waiting = Tip::about(TipKind::Waiting, 1, "rate limiter".into());
         assert_eq!(
@@ -1859,7 +1862,7 @@ mod tests {
         // whatever keys.json says.
         let (key, words) = TipKind::Brake.hint();
         assert_eq!(key, None);
-        assert!(words.starts_with("Right-click it and pick Set a brake"));
+        assert!(words.starts_with(&format!("Right-click it and pick “{SET_A_BRAKE}”")));
         // A tip whose key keys.json took away has "" for it, and its line
         // goes; the sleep tip's second key goes with its clause.
         crate::keys::set_for_test("wake-tab", &[]);
@@ -1875,12 +1878,12 @@ mod tests {
     fn hiding_getting_started_says_where_it_comes_back() {
         assert_eq!(
             super::hidden_text(),
-            "Getting started is hidden. All keys (Alt+/) brings it back"
+            "Getting Started is hidden. “All Keys” (Alt+/) brings it back."
         );
         crate::keys::set_for_test("help", &[]);
         assert_eq!(
             super::hidden_text(),
-            "Getting started is hidden. All keys brings it back"
+            "Getting Started is hidden. “All Keys” brings it back."
         );
     }
 

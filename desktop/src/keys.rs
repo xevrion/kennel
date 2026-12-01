@@ -87,39 +87,39 @@ impl Entry {
 pub const ENTRIES: &[Entry] = &[
     Entry {
         id: "new-tab",
-        name: "New tab",
+        name: "New Tab",
         binds: &[(CONTEXT, &NewTab)],
     },
     Entry {
         id: "open-session",
-        name: "Open a session",
+        name: "Open Session",
         binds: &[(CONTEXT, &OpenSession)],
     },
     Entry {
         id: "library",
-        name: "Every session, in the library",
+        name: "Library",
         binds: &[(CONTEXT, &OpenLibrary)],
     },
     // In the picker and the library it copies the highlighted session's
     // answer (picker.rs, session_keys).
     Entry {
         id: "copy-answer",
-        name: "Copy the agent's last answer",
+        name: "Copy Last Answer as Written",
         binds: &[(CONTEXT, &CopyAnswer)],
     },
     Entry {
         id: "open-in-editor",
-        name: "Open the tab's folder in your editor",
+        name: "Open Folder in Editor",
         binds: &[(CONTEXT, &OpenInEditor)],
     },
     Entry {
         id: "quick-switch",
-        name: "Go to a tab or folder by name",
+        name: "Go to Tab or Folder",
         binds: &[(CONTEXT, &QuickSwitch)],
     },
     Entry {
         id: "needs-you",
-        name: "Go to the tab that needs you",
+        name: "Go to the Tab That Needs You",
         binds: &[(CONTEXT, &NeedsYou)],
     },
     Entry {
@@ -130,7 +130,7 @@ pub const ENTRIES: &[Entry] = &[
     // On the inbox's selected row and the timeline's selected copy.
     Entry {
         id: "copy-receipt",
-        name: "Inbox, timeline and race: copy what the turn did as Markdown",
+        name: "Inbox, Timeline and Race: Copy Turn as Markdown",
         binds: &[
             (INBOX, &CopyReceipt),
             (TIMELINE, &CopyReceipt),
@@ -139,179 +139,179 @@ pub const ENTRIES: &[Entry] = &[
     },
     Entry {
         id: "snooze-tab",
-        name: "Snooze the tab",
+        name: "Snooze Tab",
         binds: &[(CONTEXT, &SnoozeTab)],
     },
     Entry {
         id: "queue-message",
-        name: "Send a message when the agent is free",
+        name: "Send When the Agent Is Free",
         binds: &[(CONTEXT, &QueueMessage)],
     },
     // The tab's session, or in the library the highlighted one.
     Entry {
         id: "hand-off",
-        name: "Continue the session in another agent or account",
+        name: "Continue in Another Agent or Account",
         binds: &[(CONTEXT, &HandOffSession), (LIBRARY, &HandOffSession)],
     },
     // The active tab's account menu (ui/account_menu.rs).
     Entry {
         id: "switch-account",
-        name: "Switch this tab's account",
+        name: "Switch Account",
         binds: &[(CONTEXT, &SwitchAccount)],
     },
     // Held: the tab you were on before, and pressed again the one before
     // that, until its modifiers are let go (ui/glance.rs).
     Entry {
         id: "peek-tab",
-        name: "Peek at the tab you were on before",
+        name: "Peek at Previous Tab While Held",
         binds: &[(CONTEXT, &PeekTab)],
     },
     Entry {
         id: "next-tab",
-        name: "Next tab",
+        name: "Next Tab",
         binds: &[(CONTEXT, &NextTab)],
     },
     Entry {
         id: "prev-tab",
-        name: "Previous tab",
+        name: "Previous Tab",
         binds: &[(CONTEXT, &PrevTab)],
     },
     Entry {
         id: "select-tab-1",
-        name: "Go to tab 1",
+        name: "Go to Tab 1",
         binds: &[(CONTEXT, &SelectTab(0))],
     },
     Entry {
         id: "select-tab-2",
-        name: "Go to tab 2",
+        name: "Go to Tab 2",
         binds: &[(CONTEXT, &SelectTab(1))],
     },
     Entry {
         id: "select-tab-3",
-        name: "Go to tab 3",
+        name: "Go to Tab 3",
         binds: &[(CONTEXT, &SelectTab(2))],
     },
     Entry {
         id: "select-tab-4",
-        name: "Go to tab 4",
+        name: "Go to Tab 4",
         binds: &[(CONTEXT, &SelectTab(3))],
     },
     Entry {
         id: "select-tab-5",
-        name: "Go to tab 5",
+        name: "Go to Tab 5",
         binds: &[(CONTEXT, &SelectTab(4))],
     },
     Entry {
         id: "select-tab-6",
-        name: "Go to tab 6",
+        name: "Go to Tab 6",
         binds: &[(CONTEXT, &SelectTab(5))],
     },
     Entry {
         id: "select-tab-7",
-        name: "Go to tab 7",
+        name: "Go to Tab 7",
         binds: &[(CONTEXT, &SelectTab(6))],
     },
     Entry {
         id: "select-tab-8",
-        name: "Go to tab 8",
+        name: "Go to Tab 8",
         binds: &[(CONTEXT, &SelectTab(7))],
     },
     Entry {
         id: "select-tab-9",
-        name: "Go to the last tab",
+        name: "Go to Last Tab",
         binds: &[(CONTEXT, &SelectTab(8))],
     },
     Entry {
         id: "move-tab-down",
-        name: "Move the tab down",
+        name: "Move Tab Down",
         binds: &[(CONTEXT, &MoveTabDown)],
     },
     Entry {
         id: "move-tab-up",
-        name: "Move the tab up",
+        name: "Move Tab Up",
         binds: &[(CONTEXT, &MoveTabUp)],
     },
     Entry {
         id: "rename-tab",
-        name: "Rename the tab",
+        name: "Rename Tab",
         binds: &[(CONTEXT, &RenameTab)],
     },
     Entry {
         id: "note-tab",
-        name: "Note on the tab",
+        name: "Note on Tab",
         binds: &[(CONTEXT, &NoteTab)],
     },
     Entry {
         id: "watch-tab",
-        name: "Notify me when the tab prints some text",
+        name: "Watch Tab for Text",
         binds: &[(CONTEXT, &WatchTab)],
     },
     Entry {
         id: "saved-prompts",
-        name: "Type a saved prompt into the tab",
+        name: "Type a Saved Prompt",
         binds: &[(CONTEXT, &SavedPrompts)],
     },
     Entry {
         id: "sleep-tab",
-        name: "Sleep the tab",
+        name: "Sleep Tab",
         binds: &[(CONTEXT, &SleepTab)],
     },
     Entry {
         id: "sleep-idle",
-        name: "Sleep every idle tab but this one",
+        name: "Sleep Other Idle Tabs",
         binds: &[(CONTEXT, &SleepIdle)],
     },
     // On a sleeping, exited or failed tab's card, and on tabs selected in
     // the sidebar, where no terminal has focus.
     Entry {
         id: "wake-tab",
-        name: "Wake a sleeping tab or the selected tabs",
+        name: "Wake a Sleeping Tab",
         binds: &[(CARD, &WakeTab), (LIST, &WakeTab)],
     },
     Entry {
         id: "retry-tab",
-        name: "Try a failed start again, on its card",
+        name: "Retry Failed Start",
         binds: &[(CARD, &RetryTab)],
     },
     Entry {
         id: "close-tab",
-        name: "Close the tab",
+        name: "Close Tab",
         binds: &[(CONTEXT, &CloseTab)],
     },
     Entry {
         id: "reopen-tab",
-        name: "Reopen the tab you closed",
+        name: "Reopen Closed Tab",
         binds: &[(CONTEXT, &ReopenTab)],
     },
     Entry {
         id: "who-wrote",
-        name: "Who wrote a line of a file",
+        name: "Who Wrote a Line, and Ask Why",
         binds: &[(CONTEXT, &WhoWrote)],
     },
     Entry {
         id: "timeline",
-        name: "Undo what an agent did, from the tab's timeline",
+        name: "Undo What an Agent Did, from the Timeline",
         binds: &[(CONTEXT, &ShowTimeline)],
     },
     // From a race's lane, or anywhere once one is open.
     Entry {
         id: "compare-race",
-        name: "Compare the lanes of a race",
+        name: "Compare Race Lanes",
         binds: &[(CONTEXT, &CompareRace)],
     },
     Entry {
         id: "new-folder",
-        name: "New folder",
+        name: "New Folder",
         binds: &[(CONTEXT, &NewFolder)],
     },
     Entry {
         id: "toggle-sidebar",
-        name: "Show or hide the sidebar",
+        name: "Show or Hide Sidebar",
         binds: &[(CONTEXT, &ToggleSidebar)],
     },
     Entry {
         id: "full-screen",
-        name: "Full screen",
+        name: "Full Screen",
         binds: &[(CONTEXT, &ToggleFullScreen)],
     },
     // Handled for the whole app too (main.rs), so the View menu works while
@@ -319,44 +319,44 @@ pub const ENTRIES: &[Entry] = &[
     // it where it has the keys (Linux).
     Entry {
         id: "mini-window",
-        name: "Show or hide the mini window",
+        name: "Show or Hide Mini Window",
         binds: &[(CONTEXT, &ToggleMini), (MINI, &ToggleMini)],
     },
     // Split view (ui/panes.rs). Splitting opens the switcher to pick what
     // goes in the new pane; esc there leaves the layout as it was.
     Entry {
         id: "split-pane",
-        name: "Split the pane, and pick a tab for the new one",
+        name: "Split Pane and Pick Its Tab",
         binds: &[(CONTEXT, &SplitPane)],
     },
     Entry {
         id: "close-pane",
-        name: "Close the pane, its tab keeps running",
+        name: "Close Pane, Keep Its Tab Running",
         binds: &[(CONTEXT, &ClosePane)],
     },
     Entry {
         id: "focus-pane-left",
-        name: "Go to the pane on the left",
+        name: "Go to Left Pane",
         binds: &[(CONTEXT, &FocusPaneLeft)],
     },
     Entry {
         id: "focus-pane-right",
-        name: "Go to the pane on the right",
+        name: "Go to Right Pane",
         binds: &[(CONTEXT, &FocusPaneRight)],
     },
     Entry {
         id: "focus-pane-up",
-        name: "Go to the pane above",
+        name: "Go to Pane Above",
         binds: &[(CONTEXT, &FocusPaneUp)],
     },
     Entry {
         id: "focus-pane-down",
-        name: "Go to the pane below",
+        name: "Go to Pane Below",
         binds: &[(CONTEXT, &FocusPaneDown)],
     },
     Entry {
         id: "zoom-pane",
-        name: "Show only this pane, or every pane again",
+        name: "Show Only This Pane, or All Panes",
         binds: &[(CONTEXT, &ZoomPane)],
     },
     // Workspaces (ui/workspaces.rs). Pressed again, the switcher closes.
@@ -367,90 +367,90 @@ pub const ENTRIES: &[Entry] = &[
     },
     Entry {
         id: "next-workspace",
-        name: "Next workspace",
+        name: "Next Workspace",
         binds: &[(CONTEXT, &NextWorkspace)],
     },
     Entry {
         id: "prev-workspace",
-        name: "Previous workspace",
+        name: "Previous Workspace",
         binds: &[(CONTEXT, &PrevWorkspace)],
     },
     // From the terminal to the window's own buttons, where tab goes on
     // from one to the next; pressed again, or esc, back to the terminal.
     Entry {
         id: "focus-controls",
-        name: "Move the keys to the buttons and back",
+        name: "Move Focus to the Buttons",
         binds: &[(CONTEXT, &FocusControls)],
     },
     // Pressed again in the quick look, it closes it.
     Entry {
         id: "show-images",
-        name: "Look at the tab's images",
+        name: "Show the Tab's Images",
         binds: &[(CONTEXT, &LookAtImages), (LOOK_CONTEXT, &CloseLook)],
     },
     Entry {
         id: "hide-sleeping",
-        name: "Hide or show sleeping tabs",
+        name: "Hide or Show Sleeping Tabs",
         binds: &[(CONTEXT, &HideSleeping)],
     },
     Entry {
         id: "show-usage",
-        name: "Plan usage",
+        name: "Plan Usage",
         binds: &[(CONTEXT, &ShowUsage)],
     },
     Entry {
         id: "zoom-in",
-        name: "Terminal font bigger",
+        name: "Bigger Terminal Font",
         binds: &[(CONTEXT, &ZoomIn)],
     },
     Entry {
         id: "zoom-out",
-        name: "Terminal font smaller",
+        name: "Smaller Terminal Font",
         binds: &[(CONTEXT, &ZoomOut)],
     },
     Entry {
         id: "zoom-reset",
-        name: "Terminal font back to its size",
+        name: "Reset Terminal Font",
         binds: &[(CONTEXT, &ZoomReset)],
     },
     Entry {
         id: "interface-bigger",
-        name: "Interface bigger",
+        name: "Bigger Interface",
         binds: &[(CONTEXT, &InterfaceBigger)],
     },
     Entry {
         id: "interface-smaller",
-        name: "Interface smaller",
+        name: "Smaller Interface",
         binds: &[(CONTEXT, &InterfaceSmaller)],
     },
     Entry {
         id: "interface-reset",
-        name: "Interface back to 100%",
+        name: "Reset Interface Size",
         binds: &[(CONTEXT, &InterfaceReset)],
     },
     Entry {
         id: "copy",
-        name: "Copy, in a terminal",
+        name: "Copy in Terminal",
         binds: &[(KEY_CONTEXT, &CopySelection)],
     },
     Entry {
         id: "paste",
-        name: "Paste, in a terminal",
+        name: "Paste in Terminal",
         binds: &[(KEY_CONTEXT, &Paste)],
     },
     Entry {
         id: "select-all",
-        name: "Select all, in a terminal",
+        name: "Select All Terminal Text",
         binds: &[(KEY_CONTEXT, &SelectAll)],
     },
     Entry {
         id: "clear-screen",
-        name: "Clear the terminal and its scrollback",
+        name: "Clear Screen and Scrollback",
         binds: &[(KEY_CONTEXT, &ClearScreen)],
     },
     Entry {
         id: "reset-terminal",
-        name: "Reset the terminal a program left stuck",
+        name: "Reset a Stuck Terminal",
         binds: &[(KEY_CONTEXT, &ResetTerminal)],
     },
     // The Mac's text field keys, sent to the prompt as the bytes shells,
@@ -459,51 +459,51 @@ pub const ENTRIES: &[Entry] = &[
     // already, and the program in the tab reads those itself.
     Entry {
         id: "line-start",
-        name: "To the start of the line",
+        name: "Go to Line Start",
         binds: &[(KEY_CONTEXT, &LineStart)],
     },
     Entry {
         id: "line-end",
-        name: "To the end of the line",
+        name: "Go to Line End",
         binds: &[(KEY_CONTEXT, &LineEnd)],
     },
     Entry {
         id: "word-back",
-        name: "Back a word",
+        name: "Move Back a Word",
         binds: &[(KEY_CONTEXT, &WordBack)],
     },
     Entry {
         id: "word-forward",
-        name: "Forward a word",
+        name: "Move Forward a Word",
         binds: &[(KEY_CONTEXT, &WordForward)],
     },
     Entry {
         id: "delete-to-line-start",
-        name: "Delete back to the start of the line",
+        name: "Delete to Line Start",
         binds: &[(KEY_CONTEXT, &DeleteToLineStart)],
     },
     // Again while the find bar has focus, it selects the query to type
     // over.
     Entry {
         id: "find",
-        name: "Find in the terminal",
+        name: "Find in Terminal",
         binds: &[(KEY_CONTEXT, &OpenFind), (FIND_CONTEXT, &OpenFind)],
     },
     // The find bar's two toggles, while it has focus.
     Entry {
         id: "find-case",
-        name: "Match case in find",
+        name: "Match Case in Find",
         binds: &[(FIND_CONTEXT, &ToggleFindCase)],
     },
     Entry {
         id: "find-regex",
-        name: "Find by regex",
+        name: "Find by Regex",
         binds: &[(FIND_CONTEXT, &ToggleFindRegex)],
     },
     // Pressed again while the labels are up, it puts them away.
     Entry {
         id: "hints",
-        name: "Pick a path, link or id on screen by keyboard",
+        name: "Label Paths, Links, Hashes and IDs to Open",
         binds: &[(KEY_CONTEXT, &ShowHints)],
     },
     Entry {
@@ -513,7 +513,7 @@ pub const ENTRIES: &[Entry] = &[
     },
     Entry {
         id: "help",
-        name: "All keys",
+        name: "All Keys",
         binds: &[(CONTEXT, &Help)],
     },
     Entry {
@@ -523,71 +523,71 @@ pub const ENTRIES: &[Entry] = &[
     },
     Entry {
         id: "close-window",
-        name: "Close the window, tabs keep running",
+        name: "Close Window",
         binds: &[(CONTEXT, &CloseWindow)],
     },
     // In the new tab dialog, where no terminal has focus.
     Entry {
         id: "toggle-worktree",
-        name: "New tab dialog: in a new worktree",
+        name: "New Tab Dialog: New Worktree",
         binds: &[(NEW_TAB, &ToggleWorktree)],
     },
     Entry {
         id: "toggle-race",
-        name: "New tab dialog: race the task across agents",
+        name: "New Tab Dialog: Race Across Agents",
         binds: &[(NEW_TAB, &ToggleRace)],
     },
     Entry {
         id: "focus-task",
-        name: "New tab dialog: the task field",
+        name: "New Tab Dialog: Task Field",
         binds: &[(NEW_TAB, &FocusTask)],
     },
     Entry {
         id: "more-agents",
-        name: "New tab dialog: more agents",
+        name: "New Tab Dialog: More Agents",
         binds: &[(NEW_TAB, &MoreAgents)],
     },
     // In the folder environment dialog, where enter makes a new line.
     Entry {
         id: "env-save",
-        name: "Folder environment: save",
+        name: "Folder Environment: Save",
         binds: &[(ENV, &Submit)],
     },
     // In the session library, where no terminal has focus.
     Entry {
         id: "library-days",
-        name: "Library: by project, by day or usage",
+        name: "Library: By Project, Day or Usage",
         binds: &[(LIBRARY, &ByDay)],
     },
     Entry {
         id: "library-folder",
-        name: "Library: this project or every one",
+        name: "Library: This Project or All",
         binds: &[(LIBRARY, &ThisFolder)],
     },
     Entry {
         id: "library-agent",
-        name: "Library: every agent, Claude, Codex",
+        name: "Library: All Agents, Claude or Codex",
         binds: &[(LIBRARY, &NextAgent)],
     },
     Entry {
         id: "library-span",
-        name: "Library usage: 7, 14 or 30 days",
+        name: "Library Usage: 7, 14 or 30 Days",
         binds: &[(LIBRARY, &NextSpan)],
     },
     // On the highlighted session, in the picker and the library alike.
     Entry {
         id: "session-fork",
-        name: "Selected session: fork the claude session into a new tab",
+        name: "Selected Session: Fork Claude Session",
         binds: &[(PICKER, &ForkSession), (LIBRARY, &ForkSession)],
     },
     Entry {
         id: "session-copy-id",
-        name: "Selected session: copy its id",
+        name: "Selected Session: Copy ID",
         binds: &[(PICKER, &CopySessionId), (LIBRARY, &CopySessionId)],
     },
     Entry {
         id: "session-copy-path",
-        name: "Selected session: copy its transcript's path",
+        name: "Selected Session: Copy Transcript Path",
         binds: &[
             (PICKER, &CopyTranscriptPath),
             (LIBRARY, &CopyTranscriptPath),
@@ -1225,7 +1225,7 @@ impl Key {
             return Err(format!("\"{text}\" names no key after {name}"));
         }
         if !(name.chars().count() == 1 || NAMED.contains(&name) || function_key(name).is_some()) {
-            return Err(format!("{name} in \"{text}\" is not a key kennel knows"));
+            return Err(format!("{name} in \"{text}\" is not a key Kennel knows"));
         }
         key.name = name.to_string();
         Ok(key)

@@ -50,9 +50,9 @@ pub const PALETTES: &[Palette] = &[
     // and errors.
     Palette {
         id: "kennel",
-        name: "kennel",
+        name: "Kennel",
         dark: true,
-        credit: "kennel",
+        credit: "Kennel",
         license: "MIT",
         bg: 0x141415,
         bg_alt: 0x0e0e0f,
@@ -84,9 +84,9 @@ pub const PALETTES: &[Palette] = &[
     // divider sets it apart.
     Palette {
         id: "kennel-black",
-        name: "kennel black",
+        name: "Kennel Black",
         dark: true,
-        credit: "kennel",
+        credit: "Kennel",
         license: "MIT",
         bg: 0x000000,
         bg_alt: 0x000000,
@@ -113,9 +113,9 @@ pub const PALETTES: &[Palette] = &[
     },
     Palette {
         id: "kennel-dark",
-        name: "kennel dark",
+        name: "Kennel Dark",
         dark: true,
-        credit: "kennel, from Catppuccin Mocha (MIT)",
+        credit: "Kennel, from Catppuccin Mocha (MIT)",
         license: "MIT",
         bg: 0x1e1e2e,
         bg_alt: 0x181825,
@@ -698,9 +698,9 @@ pub const PALETTES: &[Palette] = &[
     // grey, not tinted. Catppuccin Latte keeps the violet.
     Palette {
         id: "kennel-light",
-        name: "kennel light",
+        name: "Kennel Light",
         dark: false,
-        credit: "kennel, from Catppuccin Latte (MIT)",
+        credit: "Kennel, from Catppuccin Latte (MIT)",
         license: "MIT",
         bg: 0xeff1f5,
         bg_alt: 0xe6e9ef,

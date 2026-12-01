@@ -169,9 +169,9 @@ impl SleepAfter {
     pub fn label(self) -> &'static str {
         match self {
             SleepAfter::Never => "Never",
-            SleepAfter::Minutes15 => "15 min",
-            SleepAfter::Hour => "1 hour",
-            SleepAfter::Hours4 => "4 hours",
+            SleepAfter::Minutes15 => "15m",
+            SleepAfter::Hour => "1h",
+            SleepAfter::Hours4 => "4h",
         }
     }
 

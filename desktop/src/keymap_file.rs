@@ -97,7 +97,7 @@ impl<'de> Deserialize<'de> for Entries {
 pub fn read(text: &str, system: System) -> (Vec<Vec<Key>>, Vec<Problem>) {
     let text = kennel::state::without_bom(text);
     if text.trim().is_empty() {
-        let empty = Problem::warning("It is empty, so kennel uses its own keys".to_string());
+        let empty = Problem::warning("It is empty, so Kennel uses its own keys".to_string());
         return (default_keys(system), vec![empty]);
     }
     let file: File = match serde_json::from_str(text) {
@@ -106,7 +106,7 @@ pub fn read(text: &str, system: System) -> (Vec<Vec<Key>>, Vec<Problem>) {
             let message = err.to_string();
             let message = message.split(" at line ").next().unwrap_or_default();
             let text = format!(
-                "Line {}: {message}. kennel uses its own keys until the file reads",
+                "Line {}: {message}. Kennel uses its own keys until the file reads.",
                 err.line()
             );
             return (default_keys(system), vec![Problem::error(text)]);
@@ -114,8 +114,8 @@ pub fn read(text: &str, system: System) -> (Vec<Vec<Key>>, Vec<Problem>) {
     };
     if let Some(version) = file.version.filter(|v| v.as_u64() != Some(1)) {
         let text = format!(
-            "Version {version} is not one this kennel reads, so it uses its own keys. \
-             The version it reads is 1"
+            "Version {version} is not one this Kennel reads, so it uses its own keys. \
+             The version it reads is 1."
         );
         return (default_keys(system), vec![Problem::error(text)]);
     }
@@ -124,7 +124,7 @@ pub fn read(text: &str, system: System) -> (Vec<Vec<Key>>, Vec<Problem>) {
         .keys()
         .map(|name| {
             Problem::warning(format!(
-                "\"{name}\" is not something kennel reads. It reads \"version\" and \"keys\""
+                "\"{name}\" is not something Kennel reads. It reads \"version\" and \"keys\"."
             ))
         })
         .collect();
@@ -153,8 +153,8 @@ pub fn write(
     } else {
         let file = serde_json::from_str::<File>(old).map_err(|err| {
             format!(
-                "{FILE} has a mistake on line {}, so kennel leaves it as it is. Fix it, or move it \
-                 away, and try again",
+                "{FILE} has a mistake on line {}, so Kennel leaves it as it is. Fix it, or move it \
+                 away, and try again.",
                 err.line()
             )
         })?;
@@ -166,7 +166,7 @@ pub fn write(
         .filter(|v| v.as_u64() != Some(1))
     {
         return Err(format!(
-            "{FILE} is version {version}, which this kennel doesn't write, so it leaves it as it is"
+            "{FILE} is version {version}, which this Kennel doesn't write, so it leaves it as it is"
         ));
     }
     let (written, other) = match file {
@@ -185,7 +185,7 @@ pub fn write(
         }
     }
     Err(format!(
-        "kennel couldn't write {FILE} so that it reads back as these keys"
+        "Kennel couldn't write {FILE} so that it reads back as these keys"
     ))
 }
 
@@ -301,7 +301,7 @@ fn merge(system: System, entries: &[(String, Value)]) -> (Vec<Vec<Key>>, Vec<Pro
                 .map(|n| format!(". Did you mean {n}?"))
                 .unwrap_or_default();
             problems.push(Problem::error(format!(
-                "\"{id}\" is not one of kennel's actions{near}"
+                "\"{id}\" is not one of Kennel's actions{near}"
             )));
             continue;
         };
@@ -409,8 +409,8 @@ pub fn check(key: &Key, id: &str, entry: &Entry, system: System) -> Result<Optio
     let insert = key.name == "insert" && (key.shift || key.ctrl);
     if entry.takes_typing() && !modified && !key.is_function_key() && !insert {
         let held = match system {
-            System::Mac => "cmd, ctrl or option",
-            System::Linux | System::Windows => "ctrl or alt",
+            System::Mac => "Command, Control or Option",
+            System::Linux | System::Windows => "Ctrl or Alt",
         };
         return Err(format!(
             "{label} has no {held}, so it would take typing away from the tab or the \
@@ -422,19 +422,19 @@ pub fn check(key: &Key, id: &str, entry: &Entry, system: System) -> Result<Optio
     }
     if system == System::Linux && key.cmd {
         return Ok(Some(format!(
-            "{label} may never reach kennel. Your desktop keeps most super keys for itself"
+            "{label} may never reach Kennel. Your desktop keeps most Super keys for itself."
         )));
     }
     if system == System::Mac && key.alt && !key.cmd && !key.ctrl && key.name.chars().count() == 1 {
         return Ok(Some(format!(
-            "kennel takes {label} for itself. It types a character on many keyboard layouts"
+            "Kennel takes {label} for itself. It types a character on many keyboard layouts."
         )));
     }
     // Graphics overlays and assistants take alt keys for the whole system
     // (see WINDOWS in keys.rs), and alt+shift switches keyboard layouts.
     if system == System::Windows && key.alt {
         return Ok(Some(format!(
-            "{label} may never reach kennel. Overlays and assistants on Windows often take alt keys"
+            "{label} may never reach Kennel. Overlays and assistants on Windows often take Alt keys."
         )));
     }
     let a_default = defaults(system, id)
@@ -445,7 +445,7 @@ pub fn check(key: &Key, id: &str, entry: &Entry, system: System) -> Result<Optio
         && !a_default
         && let Some(who) = used_in_tabs(key)
     {
-        return Ok(Some(format!("kennel takes {label} from every tab. {who}")));
+        return Ok(Some(format!("Kennel takes {label} from every tab. {who}.")));
     }
     Ok(None)
 }
@@ -464,7 +464,7 @@ fn reserved(key: &Key, spelling: &str, system: System) -> Option<&'static str> {
             } else if ["cmd+h", "alt+cmd+h"].contains(&spelling) {
                 // Bound for the whole app (platform/macos/window.rs), which
                 // a key of kennel's own would quietly win over.
-                Some("hides kennel or the other apps on the Mac")
+                Some("hides Kennel or the other apps on the Mac")
             } else if spelling == "cmd+m" {
                 Some("minimizes the window on the Mac")
             } else {
@@ -598,7 +598,7 @@ mod tests {
                 assert!(!problems[0].error);
                 assert_eq!(
                     problems[0].text,
-                    "keys.json: It is empty, so kennel uses its own keys"
+                    "keys.json: It is empty, so Kennel uses its own keys"
                 );
             }
             assert_eq!(read("{}", system), (default_keys(system), Vec::new()));
@@ -691,9 +691,9 @@ mod tests {
         assert_eq!(
             errors(&problems),
             [
-                "keys.json: \"nxt-tab\" is not one of kennel's actions. Did you mean next-tab?",
-                "keys.json: new-tab: banana in \"ctrl+banana\" is not a key kennel knows",
-                "keys.json: Y has no ctrl or alt, so it would take typing away from the tab \
+                "keys.json: \"nxt-tab\" is not one of Kennel's actions. Did you mean next-tab?",
+                "keys.json: new-tab: banana in \"ctrl+banana\" is not a key Kennel knows",
+                "keys.json: Y has no Ctrl or Alt, so it would take typing away from the tab \
                  or the dialog's fields, so sleep-tab keeps its keys",
                 "keys.json: rename-tab takes a key, a list of keys, or null for none",
             ]
@@ -748,7 +748,7 @@ mod tests {
         assert_eq!(
             problems,
             [Problem::warning(
-                "kennel takes F6 from every tab. htop, mc and other full-screen programs use it"
+                "Kennel takes F6 from every tab. htop, mc and other full-screen programs use it."
                     .into()
             )]
         );
@@ -838,8 +838,8 @@ mod tests {
         assert_eq!(
             problems,
             [Problem::warning(
-                "kennel takes Ctrl+R from every tab. Claude and your shell search history \
-                 with it"
+                "Kennel takes Ctrl+R from every tab. Claude and your shell search history \
+                 with it."
                     .into()
             )]
         );

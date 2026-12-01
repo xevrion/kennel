@@ -72,7 +72,7 @@ pub struct Welcome {
     // the window came back, or the agents changed. The old answer shows
     // until the new one is in, so nothing on the welcome blinks.
     stale: bool,
-    // "Open a session" was on screen, so it stays (offers_open).
+    // "Open Session…" was on screen, so it stays (offers_open).
     open_shown: bool,
     selected: Option<usize>,
     // A frame went by before the recent sessions were known, so they fade
@@ -582,15 +582,15 @@ impl Workspace {
         // Neither agent on PATH and none of your own: say what kennel needs
         // and where to add one, instead of leaving only a shell.
         let none_found = found == Some([false, false]) && self.kennel.agents.is_empty();
-        // With no session to open or no agent to open it, "Open a session"
+        // With no session to open or no agent to open it, "Open Session…"
         // would lead to a picker that only says so again. Once on screen
-        // it stays, so "New tab" never moves under you.
+        // it stays, so "New Tab…" never moves under you.
         let dead_end = none_found || below(listed, scanned, agent) == Below::NoSessions;
         let pending = found.is_none() || scanned.is_none();
         let offer_open = offers_open(self.welcome.open_shown, dead_end, pending);
         self.welcome.open_shown |= offer_open;
         let add_agent = |cx: &mut Context<Workspace>, size: Size| {
-            button_sized("empty-agents", "Add an agent", Kind::Secondary, size, &t).on_click(
+            button_sized("empty-agents", "Add an Agent", Kind::Secondary, size, &t).on_click(
                 cx.listener(|this, _, window, cx| {
                     if this.overlay.is_none() {
                         this.open_settings_at(Section::Agents, window, cx);
@@ -598,7 +598,7 @@ impl Workspace {
                 }),
             )
         };
-        // In the place of "Open a session" when that would lead nowhere.
+        // In the place of "Open Session…" when that would lead nowhere.
         let add_in_actions = (none_found && !offer_open).then(|| add_agent(cx, Size::Lg));
         let no_agents = none_found.then(|| {
             div()
@@ -613,7 +613,7 @@ impl Workspace {
                         .typ(Type::Prose)
                         .text_color(t.text_muted)
                         .child(
-                            "kennel runs the agents installed on your PATH. Install Claude Code \
+                            "Kennel runs the agents installed on your PATH. Install Claude Code \
                              or Codex, or add your own.",
                         ),
                 )
@@ -623,7 +623,7 @@ impl Workspace {
         });
         let new = card_button(
             "empty-new",
-            "New tab",
+            "New Tab…",
             &keys::key("new-tab"),
             Kind::Primary,
             &t,
@@ -637,7 +637,7 @@ impl Workspace {
         let open = offer_open.then(|| {
             card_button(
                 "empty-open",
-                "Open a session",
+                "Open Session…",
                 &open_key,
                 Kind::Secondary,
                 &t,
@@ -688,7 +688,7 @@ impl Workspace {
         t: &Tokens,
     ) -> Div {
         let found = self.welcome.agents;
-        let agents = [("claude", 0), ("codex", 1)]
+        let agents = [(Provider::Claude.name(), 0), (Provider::Codex.name(), 1)]
             .map(|(name, i)| agent_badge(name, found.map(|f| f[i]), t));
         div()
             .flex()
@@ -704,7 +704,7 @@ impl Workspace {
                     .mt(px(S12))
                     .typ(Type::Display)
                     .text_color(t.text_primary)
-                    .child("kennel"),
+                    .child("Kennel"),
             )
             .child(
                 div()
@@ -846,7 +846,7 @@ impl Workspace {
         // With more on disk than the list shows, the way to all of them.
         let total = self.reopenable().count();
         let all = (total >= COUNT_FROM).then(|| {
-            ghost_sm("recent-all", Role::Button, "Every session", t)
+            ghost_sm("recent-all", Role::Button, "Every Session", t)
                 .gap(px(S6))
                 .on_click(cx.listener(|this, _, window, cx| {
                     if this.overlay.is_none() {
@@ -1010,7 +1010,7 @@ enum Below {
     Nothing,
 }
 
-// Whether the welcome offers "Open a session": while what's on disk and
+// Whether the welcome offers "Open Session…": while what's on disk and
 // installed isn't known yet, while it would lead somewhere, and always
 // once it has been on screen.
 fn offers_open(shown: bool, dead_end: bool, pending: bool) -> bool {
@@ -1048,7 +1048,7 @@ fn found_opacity(found: bool, recent: f32) -> f32 {
     if found { recent } else { 0. }
 }
 
-// "kennel found 182 Claude and 32 Codex sessions on this computer", naming
+// "Kennel found 182 Claude and 32 Codex sessions on this computer", naming
 // only the agents it found any of, or nothing when it found none.
 fn found_line(claude: usize, codex: usize) -> Option<String> {
     let named: Vec<String> = [(claude, "Claude"), (codex, "Codex")]
@@ -1062,12 +1062,12 @@ fn found_line(claude: usize, codex: usize) -> Option<String> {
         _ => "sessions",
     };
     Some(format!(
-        "kennel found {} {noun} on this computer",
+        "Kennel found {} {noun} on this computer",
         named.join(" and ")
     ))
 }
 
-// "claude" with a check when it is on PATH, "codex not found" when it is
+// "Claude" with a check when it is on PATH, "Codex not found" when it is
 // not, and plain while the check runs.
 fn agent_badge(name: &'static str, found: Option<bool>, t: &Tokens) -> Div {
     match found {
@@ -1390,7 +1390,7 @@ mod tests {
     use crate::ui::headless::Headless;
 
     // The welcome in a window that never reaches a screen, after these
-    // demo steps: whether it offered "Open a session", and how many
+    // demo steps: whether it offered "Open Session…", and how many
     // recent sessions it lists.
     fn welcome_after(steps: &str) -> (bool, usize) {
         let mut h = Headless::new();
@@ -1461,15 +1461,15 @@ mod tests {
     fn the_welcome_says_how_many_sessions_it_found() {
         assert_eq!(
             found_line(182, 32).as_deref(),
-            Some("kennel found 182 Claude and 32 Codex sessions on this computer")
+            Some("Kennel found 182 Claude and 32 Codex sessions on this computer")
         );
         assert_eq!(
             found_line(0, 7).as_deref(),
-            Some("kennel found 7 Codex sessions on this computer")
+            Some("Kennel found 7 Codex sessions on this computer")
         );
         assert_eq!(
             found_line(1, 0).as_deref(),
-            Some("kennel found 1 Claude session on this computer")
+            Some("Kennel found 1 Claude session on this computer")
         );
         assert_eq!(found_line(0, 0), None);
     }
@@ -1493,7 +1493,7 @@ mod tests {
         assert_eq!(found(false, on_disk()), None);
         assert_eq!(
             found(true, on_disk()).as_deref(),
-            Some("kennel found 2 Claude and 1 Codex sessions on this computer")
+            Some("Kennel found 2 Claude and 1 Codex sessions on this computer")
         );
         // The scan not in yet says nothing either.
         assert_eq!(found(true, None::<std::iter::Empty<Provider>>), None);

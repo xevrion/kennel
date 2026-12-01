@@ -295,7 +295,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::InterfaceSize,
         section: Section::Appearance,
         label: "Interface size",
-        description: "Text and controls across kennel[: {interface-bigger} bigger][, {interface-smaller} smaller][, {interface-reset} resets]",
+        description: "Text and controls across Kennel[: {interface-bigger} bigger][, {interface-smaller} smaller][, {interface-reset} resets]",
         more: "",
         keywords: "scale zoom ui size bigger smaller sidebar text dpi",
     },
@@ -321,7 +321,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::LineHeight,
         section: Section::Terminal,
         label: "Line height",
-        description: "Room between rows, by the font's own height. Above 1.0, box lines show gaps",
+        description: "Room between rows, by the font's own height. Above 1.0, box lines show gaps.",
         more: "Above 1.0, box lines show gaps between rows",
         keywords: "terminal line height spacing leading rows",
     },
@@ -345,17 +345,17 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Scrollback,
         section: Section::Terminal,
         label: "Scrollback",
-        description: "Lines each tab keeps. 10,000 of a 200 column tab take about 48 MB once full",
-        more: "More takes more memory: 10,000 lines of a 200 column tab are about 48 MB once full",
+        description: "Lines each tab keeps. 10,000 of a 200-column tab take about 48 MB once full.",
+        more: "More takes more memory: 10,000 lines of a 200-column tab are about 48 MB once full",
         keywords: "terminal scrollback history lines buffer memory scroll back",
     },
     // Only on a Mac (see the filter in blocks).
     Entry {
         setting: Setting::OptionAsMeta,
         section: Section::Terminal,
-        label: "Use option as meta",
-        description: "Like alt elsewhere: option+b sends esc b",
-        more: "Off, option types characters like é. One side leaves the other for typing",
+        label: "Use Option as Meta",
+        description: "Like Alt elsewhere: ⌥B sends Esc B",
+        more: "Off, Option types characters like é. One side leaves the other for typing.",
         keywords: "terminal option alt meta keyboard mac esc accents typing",
     },
     // Its more names this system's link click when drawn
@@ -380,8 +380,8 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::ProgramCopy,
         section: Section::Terminal,
         label: "Let programs copy to the clipboard",
-        description: "What vim, tmux or codex copy lands on the clipboard, over ssh too. They can't read it",
-        more: "Also over ssh. They can't read it",
+        description: "What Vim, tmux or Codex copy lands on the clipboard, over SSH too. They can't read it.",
+        more: "Also over SSH. They can't read it.",
         keywords: "terminal clipboard copy yank osc 52 ssh vim nvim tmux paste",
     },
     Entry {
@@ -436,7 +436,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::HideAsleep,
         section: Section::Tabs,
         label: "Hide sleeping tabs",
-        description: "The tab you're on always shows[. {hide-sleeping} hides or shows them]",
+        description: "The tab you're on always shows[. {hide-sleeping} hides or shows them.]",
         more: "",
         keywords: "asleep sidebar exited",
     },
@@ -494,8 +494,8 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Runaway,
         section: Section::Tabs,
         label: "Warn when a tab uses more memory than",
-        description: "Its row is marked and you're told once. Nothing is stopped for you",
-        more: "Or when it averages 80% of a core for 5 minutes while idle, never under 40%. Nothing is stopped for you",
+        description: "Its row is marked and you're told once. Nothing is stopped for you.",
+        more: "Or when it averages 80% of a core for 5 minutes while idle, never under 40%. Nothing is stopped for you.",
         keywords: "runaway memory ram cpu leak heavy warn notify notification limit",
     },
     Entry {
@@ -509,7 +509,7 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::PickUp,
         section: Section::Tabs,
-        label: "Offer yesterday's sessions when kennel starts",
+        label: "Offer yesterday's sessions when Kennel starts",
         description: "Once a day, the sessions no tab has, back with one key",
         more: "",
         keywords: "pick up resume continue left off yesterday sessions library start",
@@ -525,7 +525,7 @@ const ENTRIES: &[Entry] = &[
     Entry {
         setting: Setting::GettingStarted,
         section: Section::Tabs,
-        label: "Getting started",
+        label: "Getting Started",
         description: "The first keys, ticked off at the foot of the sidebar",
         more: "",
         keywords: "getting started onboarding tour checklist learn keys",
@@ -542,7 +542,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Notify,
         section: Section::Notifications,
         label: "Notify when a background tab finishes",
-        description: "Or when it waits on you. Click to jump to it",
+        description: "Or when it waits on you. Click to jump to it.",
         more: "",
         keywords: "notification notifications desktop waiting",
     },
@@ -566,15 +566,15 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Tray,
         section: Section::Notifications,
         label: crate::notify::TRAY_SETTING,
-        description: "What waits on you, new tab, quit. From the next start",
-        more: "Where the panel has one. From the next start",
+        description: "What waits on you, a new tab and quit. From the next start.",
+        more: "Where the panel has one. From the next start.",
         keywords: "tray panel system tray indicator status icon menu bar quit",
     },
     Entry {
         setting: Setting::Mini,
         section: Section::Notifications,
         label: "Show the mini window",
-        description: "A small window of the tabs waiting, working and finished[. {mini-window} shows or hides it]",
+        description: "A small window of the tabs waiting, working and finished[. {mini-window} shows or hides it.]",
         more: "It stays open while you use other apps",
         keywords: "mini window always on top float overlay corner waiting list",
     },
@@ -583,22 +583,22 @@ const ENTRIES: &[Entry] = &[
         section: Section::Notifications,
         label: "Remind me of a tab still waiting after",
         description: "One more notification, saying what the agent asks",
-        more: "A snoozed tab waits for its snooze to end[. {snooze-tab} snoozes]",
+        more: "A snoozed tab waits for its snooze to end[. {snooze-tab} snoozes.]",
         keywords: "reminder remind nudge waiting snooze notification",
     },
     Entry {
         setting: Setting::ClaudeUsage,
         section: Section::Usage,
         label: "Show Claude usage",
-        description: "Read from the status line of Claude tabs started from now on[. {show-usage} shows it]",
-        more: "Claude tabs started from now on tell kennel through it",
+        description: "Read from the status line of Claude tabs started from now on[. {show-usage} shows it.]",
+        more: "Claude tabs started from now on tell Kennel through it",
         keywords: "limits usage status line cost context",
     },
     Entry {
         setting: Setting::AutoContinue,
         section: Section::Usage,
         label: "Continue tabs when the limit resets",
-        description: "kennel types continue once the usage limit resets",
+        description: "Kennel types “continue” once the usage limit resets",
         more: "Off, the tab's header offers it",
         keywords: "usage limit reset resume continue rate plan",
     },
@@ -606,8 +606,8 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::AwayBrake,
         section: Section::Usage,
         label: "While you're away, stop any tab past",
-        description: "By kennel's estimate of its 5-hour share. esc, then sleep; its session is kept",
-        more: "kennel presses esc, then puts it to sleep if it goes on. Its session is kept",
+        description: "By Kennel's estimate of its 5-hour share. Esc, then sleep. Its session is kept.",
+        more: "Kennel presses Esc, then puts it to sleep if it goes on. Its session is kept.",
         keywords: "brake limit usage plan window overnight stop runaway tokens share",
     },
     Entry {
@@ -615,7 +615,7 @@ const ENTRIES: &[Entry] = &[
         section: Section::Usage,
         label: "You're away after",
         description: "No key or click for this long",
-        more: "In kennel, or on a Mac in any app, or a locked screen where kennel can tell",
+        more: "In Kennel, or on a Mac in any app, or a locked screen where Kennel can tell",
         keywords: "away idle brake overnight lock screen",
     },
     Entry {
@@ -623,7 +623,7 @@ const ENTRIES: &[Entry] = &[
         section: Section::Usage,
         label: "Keep the end of the 5-hour window for you",
         description: "Background tabs stop once the account has used the rest, never the one you're in",
-        more: "Never the one you're in. esc first, then sleep if it goes on. Its session is kept",
+        more: "Never the one you're in. Esc first, then sleep if it goes on. Its session is kept.",
         keywords: "brake reserve limit usage plan window keep save background stop tokens",
     },
     Entry {
@@ -631,14 +631,14 @@ const ENTRIES: &[Entry] = &[
         section: Section::Usage,
         label: "Stop a tab stuck in a loop",
         description: "When its agent's same call fails 8 turns in a row",
-        more: "With nothing else between. kennel presses esc, then puts it to sleep if it goes on. Never the tab you're in. Its session is kept",
+        more: "With nothing else between. Kennel presses Esc, then puts it to sleep if it goes on. Never the tab you're in. Its session is kept.",
         keywords: "brake loop stuck retry runaway failing repeat stop tokens",
     },
     Entry {
         setting: Setting::Undo,
         section: Section::Undo,
         label: "Keep copies so agents' changes can be undone",
-        description: "Before an agent works, kennel copies its tab's folder[. {timeline} opens the tab's timeline]",
+        description: "Before an agent works, Kennel copies its tab's folder[. {timeline} opens the tab's timeline.]",
         more: "",
         keywords: "undo restore rewind snapshot backup copy timeline rm reset deleted files lost",
     },
@@ -654,16 +654,16 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::UndoExclude,
         section: Section::Undo,
         label: "Leave out",
-        description: "Patterns like a .gitignore's, with commas between. *.key also matches a Mac's slide decks",
-        more: "What the folder's own .gitignore leaves out, .git and files over 50 MB are never copied. Slide decks saved as .key on a Mac match *.key, so take it off to keep them",
+        description: "Patterns like a .gitignore's, with commas between. *.key also matches a Mac's slide decks.",
+        more: "What the folder's own .gitignore leaves out, .git and files over 50 MB are never copied. Slide decks saved as .key on a Mac match *.key, so take it off to keep them.",
         keywords: "undo exclude ignore gitignore pattern node_modules build keys ssh pem slides presentation",
     },
     Entry {
         setting: Setting::UndoCovers,
         section: Section::Undo,
         label: "What it covers",
-        description: "The files under each agent tab's folder, kept in kennel's own folder. Nothing outside it",
-        more: "Kept in kennel's own folder. Not databases or anything outside the tab's folder, and never your whole home folder",
+        description: "The files under each agent tab's folder, kept in Kennel's own folder. Nothing outside it.",
+        more: "Kept in Kennel's own folder. Not databases or anything outside the tab's folder, and never your whole home folder.",
         keywords: "undo covers database outside privacy clear delete disk",
     },
     Entry {
@@ -687,7 +687,7 @@ const ENTRIES: &[Entry] = &[
         section: Section::Agents,
         label: "Saved prompts",
         description: "Typed into a tab from its menu[ or with {saved-prompts}]",
-        more: "As a paste would go. Only those set to press enter after them are sent",
+        more: "As a paste would go. Only those set to press Enter after them are sent.",
         keywords: "prompt prompts snippet snippets canned message template reuse compact type send paste",
     },
     // Every action in keys.rs is a line under it (key_changer.rs), found by
@@ -696,8 +696,8 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Keys,
         section: Section::Keys,
         label: "Keys",
-        description: "Click an action, or tab to it and press enter, then press its new key. \
-                      Saved in keys.json",
+        description: "Click an action, or pick it from the keyboard, then press its new key. \
+                      Saved in keys.json.",
         more: "",
         keywords: "keyboard shortcuts shortcut hotkeys keybindings bindings bind rebind change \
                    reset keymap keys.json",
@@ -735,7 +735,7 @@ const ENTRIES: &[Entry] = &[
         setting: Setting::Footprint,
         section: Section::About,
         label: "Footprint",
-        description: "What kennel and your running tabs use now",
+        description: "What Kennel and your running tabs use now",
         more: "",
         keywords: "memory ram cpu startup start speed footprint performance usage markdown \
                    copy share benchmark",
@@ -1428,7 +1428,7 @@ impl Workspace {
     }
 
     // Down goes to the themes from anywhere but the cards and the list of
-    // keys, which have the arrow keys, as "Browse themes" beside the first gallery says.
+    // keys, which have the arrow keys, as "Browse Themes" beside the first gallery says.
     pub(super) fn settings_down(
         &mut self,
         window: &mut Window,
@@ -1648,15 +1648,15 @@ impl Workspace {
         if let Some(esc) = self.key_footer_esc() {
             esc
         } else if page.previewing {
-            "Go back"
+            "Go Back"
         } else if !query.is_empty() {
-            "Clear search"
+            "Clear Search"
         } else {
             "Done"
         }
     }
 
-    // What a gallery's heading offers beside it: "Browse themes" on the
+    // What a gallery's heading offers beside it: "Browse Themes" on the
     // first, which gives the cards the arrow keys, and "Keep" on the one
     // the arrow keys are in while the theme there isn't the one saved.
     fn gallery_actions(
@@ -1695,14 +1695,14 @@ impl Workspace {
                     && picked(&self.prefs, p.dark).id != p.id =>
             {
                 let label = if p.dark {
-                    "Keep for dark"
+                    "Keep for Dark"
                 } else {
-                    "Keep for light"
+                    "Keep for Light"
                 };
                 Some(quiet_action("settings-keep", label, Some("enter".into()), t).on_click(keep))
             }
             None if first && !gallery_focused => Some(
-                quiet_action("settings-browse", "Browse themes", Some("down".into()), t)
+                quiet_action("settings-browse", "Browse Themes", Some("down".into()), t)
                     .on_click(cx.listener(|this, _, window, cx| this.enter_cards(window, cx))),
             ),
             _ => None,
@@ -2312,11 +2312,10 @@ impl Workspace {
 
     fn agent_matches(&self, entry: &Entry, query: &str) -> bool {
         entry.setting == Setting::Agents
-            && self
-                .kennel
-                .agents
-                .iter()
-                .any(|a| a.name.to_lowercase().contains(query))
+            && self.kennel.agents.iter().any(|a| {
+                let full = agents::brand(&a.name).map_or("", |b| b.full);
+                a.name.to_lowercase().contains(query) || full.to_lowercase().contains(query)
+            })
     }
 
     // The keep-running row says how to quit as kennel runs now, so it is
@@ -2502,7 +2501,7 @@ impl Workspace {
                 segmented(
                     choices.enumerate().map(|(i, after)| {
                         let label = match after {
-                            Some(minutes) => format!("{minutes} min"),
+                            Some(minutes) => format!("{minutes}m"),
                             None => "Off".into(),
                         };
                         segment(("remind-after", i), label, None, after == now, t).on_click(
@@ -2702,9 +2701,9 @@ impl Workspace {
                 segmented(
                     prefs::AWAY_AFTER.map(|minutes| {
                         let label = match minutes {
-                            60 => "1 hour".to_string(),
-                            m if m % 60 == 0 => format!("{} hours", m / 60),
-                            m => format!("{m} min"),
+                            60 => "1h".to_string(),
+                            m if m % 60 == 0 => format!("{}h", m / 60),
+                            m => format!("{m}m"),
                         };
                         segment(
                             ("away-after", minutes as usize),
@@ -2797,7 +2796,7 @@ impl Workspace {
                 .into_any_element(),
             Setting::Folder => {
                 let folder = self.kennel.state_dir().to_path_buf();
-                let label = platform::show_folder(platform::SYSTEM).unwrap_or("Open folder");
+                let label = platform::show_folder(platform::SYSTEM).unwrap_or("Open Folder");
                 button_sized("settings-folder", label, Kind::Secondary, Size::Md, t)
                     .on_click(move |_, _, cx| cx.open_with_system(&folder))
                     .into_any_element()
@@ -2819,7 +2818,7 @@ impl Workspace {
         let home = &self.kennel.home;
         if self.kennel.sets.is_empty() {
             return vec![item_none(
-                "No sets yet. A folder's menu saves its tabs as one",
+                "No sets yet. A folder's menu saves its tabs as one.",
                 t,
             )];
         }
@@ -3332,7 +3331,13 @@ impl Workspace {
                 let chosen = program == default;
                 let color = if chosen { t.text_primary } else { t.text_muted };
                 let mark = marks::program(&program, agents, color, t).into_any_element();
-                let label = program.label().to_string();
+                // The short name, as its vendor writes it; a name you gave
+                // an agent stays as you wrote it.
+                let label = match &program {
+                    Program::Builtin(provider) => provider.name(),
+                    Program::Agent(name) => agents::brand(name).map_or(name.as_str(), |b| b.short),
+                }
+                .to_string();
                 segment(("program", i), label, Some(mark), chosen, t).on_click(cx.listener(
                     move |this, _, _, cx| {
                         match &program {
@@ -3487,7 +3492,9 @@ impl Workspace {
             .enumerate()
             .map(|(i, agent)| {
                 let name = agent.name.clone();
-                let what = format!("Remove {name}");
+                // A preset still under its key reads as its vendor writes it.
+                let shown = agents::brand(&name).map_or(name.clone(), |b| b.full.into());
+                let what = format!("Remove {shown}");
                 let remove = icon_button(("agent-remove", i), IconName::Close.path(), &what, t)
                     .tooltip(tooltip(what, None))
                     .tooltip_show_delay(tooltip_delay())
@@ -3502,13 +3509,13 @@ impl Workspace {
                     None => command.clone(),
                 };
                 let program = Program::Agent(agent.name.clone());
-                item_row(("agent-row", i), agent.name.clone(), i == 0, t)
+                item_row(("agent-row", i), shown.clone(), i == 0, t)
                     .child(mark_tile(
                         marks::program(&program, agents, t.text_secondary, t),
                         t,
                     ))
                     .child(item_words(
-                        agent.name.clone(),
+                        shown,
                         Some(item_detail(commands, true, t).into_any_element()),
                         t,
                     ))
@@ -3530,7 +3537,7 @@ impl Workspace {
                     setting_words(
                         label,
                         "A preset, or any CLI as your own command. Saved in agents.json, \
-                         beside your settings"
+                         beside your settings."
                             .into(),
                         t,
                     )
@@ -3568,7 +3575,7 @@ impl Workspace {
         let lit = page.popup.filter(|_| mine);
         page.popup_drawn |= mine;
         let scroll = page.popup_scroll.clone();
-        let button = button_sized("agent-add", "Add agent…", Kind::Secondary, Size::Md, t)
+        let button = button_sized("agent-add", "Add Agent…", Kind::Secondary, Size::Md, t)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
@@ -3587,7 +3594,9 @@ impl Workspace {
                 let ink = popup_ink(i == lit, t);
                 let (name, lead) = match choice {
                     Some(preset) => (
-                        preset.name.clone(),
+                        agents::brand(&preset.name)
+                            .map_or(preset.name.as_str(), |b| b.full)
+                            .to_string(),
                         marks::program(
                             &Program::Agent(preset.name.clone()),
                             std::slice::from_ref(preset),
@@ -3596,7 +3605,7 @@ impl Workspace {
                         ),
                     ),
                     None => (
-                        "Your own command…".to_string(),
+                        "Your Own Command…".to_string(),
                         div()
                             .flex()
                             .flex_none()
@@ -3648,7 +3657,7 @@ impl Workspace {
     }
 
     pub(super) fn add_agent(&mut self, agent: Agent, cx: &mut Context<Workspace>) {
-        let name = agent.name.clone();
+        let name = agents::brand(&agent.name).map_or(agent.name.clone(), |b| b.short.into());
         match self.kennel.add_agent(agent) {
             Ok(()) => self.done(format!("Added {name}"), cx),
             Err(err) => self.toast(err, true, cx),
@@ -3694,7 +3703,7 @@ fn side(dark: bool) -> &'static str {
 // while it is off, as this system writes it.
 fn plain_click_description() -> String {
     format!(
-        "Links, files at a line and images, in an agent's tab too. Off, only {} does",
+        "Links, files at a line and images, in an agent's tab too. Off, only {} does.",
         crate::terminal::link_click(platform::SYSTEM)
     )
 }
@@ -3710,7 +3719,7 @@ fn family_label(family: &str) -> String {
 
 fn font_family_description() -> String {
     format!(
-        "The monospace fonts on this computer. Default is {}, kennel's pick",
+        "The monospace fonts on this computer. Default is {}, Kennel's pick.",
         terminal::own_family()
     )
 }
@@ -3761,14 +3770,14 @@ fn sound_buttons(t: &Tokens) -> Div {
             [
                 part(
                     "sound-play-done",
-                    "Play done",
+                    "Play the “Done” sound",
                     "Done",
                     platform::Chime::Done,
                 ),
                 part(
                     "sound-play-needs-you",
-                    "Play needs you",
-                    "Needs you",
+                    "Play the “Needs You” sound",
+                    "Needs You",
                     platform::Chime::NeedsYou,
                 ),
             ],
