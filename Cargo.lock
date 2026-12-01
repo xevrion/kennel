@@ -3503,6 +3503,7 @@ dependencies = [
 name = "kennel-desktop"
 version = "0.1.0"
 dependencies = [
+ "accesskit_consumer",
  "alacritty_terminal",
  "async-channel",
  "base64",

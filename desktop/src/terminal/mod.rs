@@ -1,3 +1,4 @@
+mod a11y;
 mod blink;
 mod blocks;
 mod child_size;
@@ -26,11 +27,13 @@ pub use spots::{CLICK_WAIT, LinkContext, Target, on_own_thread};
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::term::search::RegexSearch;
 use async_channel::Receiver;
 use gpui_kit::component::input as field;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use kennel::keys;
 use kennel::launch::Launch;
@@ -468,6 +471,11 @@ pub struct TerminalView {
     running: Option<String>,
     running_read: Option<Task<()>>,
     running_last: Option<Instant>,
+    // What a screen reader reads, kept only while one is connected, with
+    // the tab's name for it, and what tells it the view changed.
+    reading: a11y::Reading,
+    a11y_name: SharedString,
+    _changes: Subscription,
     _pump: Task<()>,
 }
 
@@ -522,6 +530,7 @@ impl TerminalView {
                 }
             }
         });
+        let changes = cx.observe_self(|this, _| this.reading.changed());
         TerminalView {
             screen,
             pty,
@@ -587,6 +596,9 @@ impl TerminalView {
             running: None,
             running_read: None,
             running_last: None,
+            reading: a11y::Reading::default(),
+            a11y_name: SharedString::default(),
+            _changes: changes,
             _pump: pump,
         }
     }
@@ -1495,6 +1507,55 @@ impl TerminalView {
     ) {
         self.edit(input::Edit::DeleteToLineStart, window, cx);
     }
+
+    // What a screen reader hears the terminal called: "proj, Claude".
+    pub fn set_a11y_name(&mut self, name: SharedString) {
+        self.a11y_name = name;
+    }
+
+    // The screen's text for a screen reader, read again only if the view
+    // changed since, and not more often than a11y::READ_EVERY: a change
+    // that comes sooner is read when the wait is over. Nothing while no
+    // screen reader is connected.
+    fn screen_text(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<TerminalView>,
+    ) -> Option<Rc<a11y::ScreenText>> {
+        if !window.is_a11y_active() {
+            self.reading.forget();
+            return None;
+        }
+        let now = Instant::now();
+        match self.reading.next(now) {
+            a11y::Next::Read => Some(self.reading.store(a11y::read(&self.screen), now)),
+            a11y::Next::Keep => self.reading.text(),
+            a11y::Next::Wait(wait) => {
+                if !self.reading.waiting {
+                    self.reading.waiting = true;
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(wait).await;
+                        let _ = this.update(cx, |this, cx| {
+                            this.reading.waiting = false;
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }
+                self.reading.text()
+            }
+        }
+    }
+
+    fn a11y_cells(&self, window: &Window) -> Option<a11y::Cells> {
+        let geometry = self.geometry?;
+        Some(a11y::Cells {
+            origin: geometry.origin,
+            cell_w: geometry.metrics.cell_w,
+            line_h: geometry.metrics.line_h,
+            scale: window.scale_factor(),
+        })
+    }
 }
 
 impl Render for TerminalView {
@@ -1507,10 +1568,17 @@ impl Render for TerminalView {
             (self.has_keys, self.calm) = (has_keys, calm);
             self.wake_blink(cx);
         }
+        let text = self.screen_text(window, cx);
+        let cells = self.a11y_cells(window);
         // The find bar is the terminal's sibling, not its child: keys typed
         // into it must never bubble up to the terminal and on to the program.
         let terminal = div()
             .id("terminal")
+            .role(Role::Terminal)
+            .aria_label(self.a11y_name.clone())
+            .when_some(text, |el, text| {
+                el.a11y_synthetic_children(move |builder| a11y::push(&text, cells, builder))
+            })
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
             .size_full()

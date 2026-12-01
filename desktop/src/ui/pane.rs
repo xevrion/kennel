@@ -123,7 +123,7 @@ impl Workspace {
                     view.update(cx, |view, cx| view.came_into_view(cx));
                 }
                 let held = self.render_held(&t, cx);
-                self.render_terminal(self.kennel.active, view, held, &t)
+                self.render_terminal(self.kennel.active, view, held, &t, window, cx)
             }
             None if self.kennel.tab().is_some_and(Tab::holding) => self.render_holding(&t, cx),
             // Asleep, or exited with nothing to show: the last screen with
@@ -822,13 +822,27 @@ impl Workspace {
         view: Entity<TerminalView>,
         held: Option<AnyElement>,
         t: &Tokens,
+        window: &Window,
+        cx: &mut App,
     ) -> AnyElement {
         let tab = self.kennel.tabs.get(index);
         let starting = tab.and_then(Tab::run).is_some_and(Run::starting);
         // Cached, so frames drawn for the sidebar (a spinner, a hover) reuse
         // the terminal's last paint instead of laying out its grid again. The
-        // terminal pads itself.
-        let terminal = view.clone().cached(StyleRefinement::default().size_full());
+        // terminal pads itself. Not while a screen reader is connected: gpui
+        // leaves a cached view's nodes out of a frame that reuses it, so the
+        // terminal would drop out of the tree on every sidebar frame.
+        let terminal = if window.is_a11y_active() {
+            if let Some(tab) = tab {
+                let name = format!("{}, {}", tab.name(), names::program(&tab.spec));
+                view.update(cx, |view, _| view.set_a11y_name(name.into()));
+            }
+            view.into_any_element()
+        } else {
+            view.clone()
+                .cached(StyleRefinement::default().size_full())
+                .into_any_element()
+        };
         div()
             .relative()
             .size_full()
