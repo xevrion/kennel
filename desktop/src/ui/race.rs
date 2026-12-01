@@ -40,6 +40,7 @@ use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
 use crate::app::Kennel;
 use crate::assets;
+use crate::keys;
 use crate::race::{Choice, LaneNow, NEVER_STARTED};
 
 pub const WIDTH: f32 = W_SHEET;
@@ -383,9 +384,9 @@ pub fn keep_question(who: &str, home: &str, head: Option<&Head>) -> String {
 // The keep question's line under its boxes: what makes it safe to try.
 pub fn keep_promise(changes: bool) -> &'static str {
     match changes {
-        false => "kennel marks where your branch is first, so this is one git reset --keep away",
+        false => "Kennel marks where your branch is first, so this is one git reset --keep away",
         true => {
-            "kennel marks where your branch is first; changes it applies stay uncommitted, for you to read or discard"
+            "Kennel marks where your branch is first; changes it applies stay uncommitted, for you to read or discard"
         }
     }
 }
@@ -406,8 +407,8 @@ pub fn kept_words(done: &race::Kept, at: &str) -> String {
     }
     let kept = format!("Kept {} in {at}", parts.join(" and "));
     match done.undo() {
-        Some(undo) => format!("{kept}. To go back: {undo}"),
-        None => format!("{kept}. git status shows what it changed"),
+        Some(undo) => format!("{kept}. To go back: {undo}."),
+        None => format!("{kept}. git status shows what it changed."),
     }
 }
 
@@ -441,7 +442,7 @@ pub fn keep_failed_words(failed: &KeepFailed, at: &str, branch: &str) -> String 
             let first = first.trim_end_matches(UNCHANGED).trim_end();
             let said = said.trim_end_matches('.');
             format!(
-                "{first} Git wouldn't take back the commits kennel made: {said}. They are still in {at}."
+                "{first} Git wouldn't take back the commits Kennel made: {said}. They are still in {at}."
             )
         }
         KeepFailed::Git(said) => said.clone(),
@@ -1009,12 +1010,12 @@ impl Workspace {
             })
             .collect();
         let copy_key = crate::keys::key("copy-receipt");
-        let copy = key_button("race-copy", "Copy receipts", &copy_key, Kind::Secondary, t)
+        let copy = key_button("race-copy", "Copy Receipts", &copy_key, Kind::Secondary, t)
             .on_click(cx.listener(|this, _, _, cx| this.copy_race_receipts(cx)));
         let tidy = record.kept.is_some().then(|| {
             button_sized(
                 "race-tidy",
-                "Remove the other worktrees…",
+                "Remove the Other Worktrees…",
                 Kind::Secondary,
                 Size::Md,
                 t,
@@ -1191,14 +1192,13 @@ impl Workspace {
                     .into_any_element()
             }
         };
-        let back = key_button("race-back", "Back", "esc", Kind::Ghost, t).on_click(cx.listener(
-            |this, _, _, cx| {
+        let back = key_button("race-back", "Back", &keys::fixed("escape"), Kind::Ghost, t)
+            .on_click(cx.listener(|this, _, _, cx| {
                 if let Some(Overlay::Race(view)) = &mut this.overlay {
                     view.back();
                     cx.notify();
                 }
-            },
-        ));
+            }));
         let footer = sheet_footer(
             div()
                 .typ(Type::Small)
@@ -1319,23 +1319,41 @@ impl Workspace {
         let label = if form.running {
             "Keeping…"
         } else {
-            "Keep this one"
+            "Keep This One"
         };
         // Until there is something to keep it is drawn as any button that
         // can't be used, and the line above says why.
         let keep = match can {
-            true => key_button("race-keep-go", label, "enter", Kind::Primary, t)
-                .on_click(cx.listener(|this, _, _, cx| this.run_keep(cx))),
-            false => key_button_off("race-keep-go", label, "enter", Kind::Primary, Size::Md, t),
+            true => key_button(
+                "race-keep-go",
+                label,
+                &keys::fixed("enter"),
+                Kind::Primary,
+                t,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.run_keep(cx))),
+            false => key_button_off(
+                "race-keep-go",
+                label,
+                &keys::fixed("enter"),
+                Kind::Primary,
+                Size::Md,
+                t,
+            ),
         };
-        let back = key_button("race-keep-back", "Cancel", "esc", Kind::Ghost, t).on_click(
-            cx.listener(|this, _, _, cx| {
-                if let Some(Overlay::Race(view)) = &mut this.overlay {
-                    view.back();
-                    cx.notify();
-                }
-            }),
-        );
+        let back = key_button(
+            "race-keep-back",
+            "Cancel",
+            &keys::fixed("escape"),
+            Kind::Ghost,
+            t,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(Overlay::Race(view)) = &mut this.overlay {
+                view.back();
+                cx.notify();
+            }
+        }));
         let footer = sheet_footer(
             div(),
             vec![back.into_any_element(), keep.into_any_element()],
@@ -1428,22 +1446,40 @@ impl Workspace {
         let n = form.rows.iter().filter(|r| r.ticked).count();
         let label = match (form.running, n) {
             (true, _) => "Removing…".to_string(),
-            (false, 1) => "Remove 1 worktree".to_string(),
-            (false, n) => format!("Remove {n} worktrees"),
+            (false, 1) => "Remove 1 Worktree".to_string(),
+            (false, n) => format!("Remove {n} Worktrees"),
         };
         let go = match n > 0 && !form.running {
-            true => key_button("race-tidy-go", &label, "enter", Kind::Danger, t)
-                .on_click(cx.listener(|this, _, window, cx| this.run_tidy(window, cx))),
-            false => key_button_off("race-tidy-go", &label, "enter", Kind::Danger, Size::Md, t),
+            true => key_button(
+                "race-tidy-go",
+                &label,
+                &keys::fixed("enter"),
+                Kind::Danger,
+                t,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.run_tidy(window, cx))),
+            false => key_button_off(
+                "race-tidy-go",
+                &label,
+                &keys::fixed("enter"),
+                Kind::Danger,
+                Size::Md,
+                t,
+            ),
         };
-        let back = key_button("race-tidy-back", "Not now", "esc", Kind::Ghost, t).on_click(
-            cx.listener(|this, _, _, cx| {
-                if let Some(Overlay::Race(view)) = &mut this.overlay {
-                    view.back();
-                    cx.notify();
-                }
-            }),
-        );
+        let back = key_button(
+            "race-tidy-back",
+            "Not Now",
+            &keys::fixed("escape"),
+            Kind::Ghost,
+            t,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(Overlay::Race(view)) = &mut this.overlay {
+                view.back();
+                cx.notify();
+            }
+        }));
         let said = form.said.iter().map(|line| {
             div()
                 .typ(Type::Prose)
@@ -1451,7 +1487,7 @@ impl Workspace {
                 .child(line.clone())
         });
         let footer = sheet_footer(div(), vec![back.into_any_element(), go.into_any_element()]);
-        let promise = "Their tabs close and their transcripts stay. Git refuses a worktree with changes, and kennel never forces it";
+        let promise = "Their tabs close and their transcripts stay. Git refuses a worktree with changes, and Kennel never forces it.";
         div()
             .flex()
             .flex_col()
@@ -2074,12 +2110,12 @@ impl Workspace {
                 // so its icon is a stepper's, not a dropdown's.
                 let pick = cycle_button(
                     ("race-lane", i),
-                    format!("Lane {}: {}, pick the next agent", i + 1, choice.label),
+                    format!("Lane {}: {}, pick the next agent", i + 1, choice.shown()),
                     marks::provider_at(choice.provider, ICON_SM, t.text_secondary, t),
-                    choice.label.clone(),
+                    choice.shown(),
                     t,
                 )
-                .tooltip(tooltip("Next agent, shift-click for the one before", None))
+                .tooltip(tooltip("Next agent, Shift-click for the one before", None))
                 .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                     if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
@@ -2137,7 +2173,7 @@ impl Workspace {
             .collect();
         let add = (form.lanes.len() < race::MOST).then(|| {
             let choices = choices.clone();
-            button_sized("race-add", "Add a lane", Kind::Ghost, Size::Md, t).on_click(cx.listener(
+            button_sized("race-add", "Add a Lane", Kind::Ghost, Size::Md, t).on_click(cx.listener(
                 move |this, _, _, cx| {
                     if let Some(Overlay::NewTab(dialog)) = &mut this.overlay {
                         dialog.add_lane(&choices);
@@ -2300,7 +2336,7 @@ fn lane_row(
     }
     if let Some(id) = now.tab {
         buttons.push(
-            button_sized(("race-go", index), "Go to tab", Kind::Ghost, Size::Md, t)
+            button_sized(("race-go", index), "Go to Tab", Kind::Ghost, Size::Md, t)
                 .on_click(cx.listener(move |this, _, window, cx| this.go_to_lane(id, window, cx)))
                 .into_any_element(),
         );
@@ -2313,7 +2349,7 @@ fn lane_row(
         buttons.push(
             button_sized(
                 ("race-keep", index),
-                "Keep this one…",
+                "Keep This One…",
                 Kind::Secondary,
                 Size::Md,
                 t,
@@ -2708,7 +2744,7 @@ mod tests {
         h.window.draw();
         // The folder field keeps tab to complete, so go round the other way.
         let stops = h.round("shift-tab", 80);
-        let lane = "control:Lane 1: claude, pick the next agent";
+        let lane = "control:Lane 1: Claude, pick the next agent";
         assert!(stops.iter().any(|s| s == lane), "{stops:?}");
         assert!(
             stops.iter().any(|s| s == "control:Side by side"),
@@ -2814,8 +2850,8 @@ mod tests {
     fn the_keep_question_names_where_and_what_moved() {
         let main = Head::Branch("main".into());
         assert_eq!(
-            keep_question("codex", "~/api", Some(&main)),
-            "Keep codex's work in ~/api on main?"
+            keep_question("Codex", "~/api", Some(&main)),
+            "Keep Codex's work in ~/api on main?"
         );
         let other = Head::Branch("other".into());
         assert_eq!(
@@ -2837,16 +2873,19 @@ mod tests {
         };
         assert_eq!(
             kept_words(&kept(2, 0), "~/api"),
-            "Kept 2 commits in ~/api. To go back: git reset --keep refs/kennel/race/r/before"
+            "Kept 2 commits in ~/api. To go back: git reset --keep refs/kennel/race/r/before."
         );
         for (commits, files) in [(0, 1), (1, 3)] {
             let said = kept_words(&kept(commits, files), "~/api");
             assert!(!said.contains("reset"), "{said}");
-            assert!(said.ends_with("git status shows what it changed"), "{said}");
+            assert!(
+                said.ends_with("git status shows what it changed."),
+                "{said}"
+            );
         }
         assert_eq!(
             kept_words(&kept(1, 3), "~/api"),
-            "Kept 1 commit and 3 files left uncommitted in ~/api. git status shows what it changed"
+            "Kept 1 commit and 3 files left uncommitted in ~/api. git status shows what it changed."
         );
         assert!(keep_promise(false).contains("reset --keep"));
         assert!(!keep_promise(true).contains("reset"));
@@ -2896,7 +2935,7 @@ mod tests {
         assert_eq!(
             said,
             "Its uncommitted changes don't apply: a.txt: patch does not apply. Git wouldn't take \
-             back the commits kennel made: Entry 'a.txt' not uptodate. Cannot merge. They are \
+             back the commits Kennel made: Entry 'a.txt' not uptodate. Cannot merge. They are \
              still in ~/api."
         );
     }
