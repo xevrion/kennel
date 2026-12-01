@@ -148,7 +148,7 @@ fn the_pickers_search_field_switches_search_inside_and_shift_tab_leaves() {
         // those buttons and the ··· of copies ends the page.
         ("library", 2, false, "control:Copy"),
         // With no sessions it has no toolbar, and its one button ends it.
-        ("library", 0, true, "control:New tab"),
+        ("library", 0, true, "control:New Tab…"),
     ] {
         let mut h = Headless::new();
         h.steps(steps);

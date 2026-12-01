@@ -227,7 +227,7 @@ impl Workspace {
                 let (tone, label) = if c.bad {
                     (
                         Tone::Warn,
-                        format!("Drop {}, which kennel can't read", c.text),
+                        format!("Drop {}, which Kennel can't read", c.text),
                     )
                 } else {
                     (Tone::Neutral, format!("Drop {}", c.text))
@@ -239,13 +239,13 @@ impl Workspace {
                 );
                 if bad {
                     el.tooltip(tooltip(
-                        "kennel can't read this, so it filters nothing",
+                        "Kennel can't read this, so it filters nothing",
                         None,
                     ))
                     .tooltip_show_delay(tooltip_delay())
                 } else if from_space {
                     el.tooltip(tooltip(
-                        "From the workspace. Click to see every account",
+                        "From the workspace. Click to see every account.",
                         None,
                     ))
                     .tooltip_show_delay(tooltip_delay())

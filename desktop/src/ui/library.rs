@@ -124,7 +124,7 @@ impl View {
 
 const VIEWS: [(View, &str); 3] = [
     (View::Projects, "Projects"),
-    (View::Days, "By day"),
+    (View::Days, "By Day"),
     (View::Usage, "Usage"),
 ];
 
@@ -134,11 +134,7 @@ const USAGE_DAYS: [i64; 3] = spend::DAYS;
 const SHARE: f32 = 44.;
 
 // The agent choice in the header, in its order.
-const AGENTS: [(Option<Provider>, &str); 3] = [
-    (None, "All"),
-    (Some(Provider::Claude), "Claude"),
-    (Some(Provider::Codex), "Codex"),
-];
+const AGENTS: [Option<Provider>; 3] = [None, Some(Provider::Claude), Some(Provider::Codex)];
 
 // One line of the list: a group's heading, a session, or the sessions a
 // project holds past its newest few. Every line is as tall as the next, so
@@ -670,7 +666,7 @@ fn day_title(days: i64) -> &'static str {
     match days {
         ..=0 => "Today",
         1 => "Yesterday",
-        2..=6 => "This week",
+        2..=6 => "This Week",
         _ => "Older",
     }
 }
@@ -876,7 +872,7 @@ fn arrange_usage(
         if headed {
             let a = &history.accounts[account];
             lines.push(Line::Heading {
-                title: agent_name(a.provider).to_string(),
+                title: a.provider.name().to_string(),
                 path: Some(tilde(&a.config, home)),
                 count: history
                     .sessions
@@ -920,15 +916,6 @@ fn arrange_usage(
     }
     named_once(&mut lines);
     (lines, rows)
-}
-
-// An agent's name as a heading writes it.
-fn agent_name(provider: Provider) -> &'static str {
-    match provider {
-        Provider::Claude => "Claude",
-        Provider::Codex => "Codex",
-        other => other.label(),
-    }
 }
 
 fn count_sessions(n: usize) -> String {
@@ -1654,9 +1641,9 @@ impl Workspace {
             .with_session(&s.id)
             .and_then(|at| self.kennel.tabs.get(at))
         {
-            Some(tab) if tab.awake() => "Go to tab",
-            Some(_) => "Wake its tab",
-            None => "Open in a tab",
+            Some(tab) if tab.awake() => "Go to Tab",
+            Some(_) => "Wake Its Tab",
+            None => "Open in a Tab",
         }
     }
 
@@ -1864,7 +1851,7 @@ impl Workspace {
             self.slide(SlideKey::LibraryView, Some(view as usize), window, cx),
             self.slide(
                 SlideKey::LibraryAgent,
-                AGENTS.iter().position(|(a, _)| *a == agent),
+                AGENTS.iter().position(|a| *a == agent),
                 window,
                 cx,
             ),
@@ -2003,7 +1990,7 @@ impl Workspace {
         let inside = scope_toggle(
             "library-scope",
             IconName::FileText.path(),
-            "Search inside",
+            "Search Inside",
             library.inside,
             t,
         )
@@ -2046,7 +2033,8 @@ impl Workspace {
         );
         let agent = library.agent;
         let agents = segmented(
-            AGENTS.into_iter().enumerate().map(|(n, (a, label))| {
+            AGENTS.into_iter().enumerate().map(|(n, a)| {
+                let label = a.map_or("All", Provider::name);
                 let mark = a.map(|p| {
                     marks::provider_at(p, ICON_SM, t.text_secondary, t).into_any_element()
                 });
@@ -2105,7 +2093,7 @@ impl Workspace {
         if none && query.is_empty() && !library.inside {
             let new_tab = key_button(
                 "library-new-tab",
-                "New tab",
+                "New Tab…",
                 &keys::first("new-tab").unwrap_or_default(),
                 Kind::Primary,
                 t,
@@ -2167,22 +2155,23 @@ impl Workspace {
                 )
             } else if !query.is_empty() {
                 let line = if narrowed {
-                    "In this folder and agent. esc twice shows every session"
+                    let esc = keys::fixed("esc");
+                    format!("In this folder and agent. {esc} twice shows every session.")
                 } else {
-                    "tab searches inside every session"
+                    picker::titles_line()
                 };
                 // Only titles and folders were searched: a session may still
                 // say it inside.
                 (
                     IconName::Search.path(),
                     format!("No title or folder has {}", quoted(query)),
-                    line.into(),
+                    line,
                 )
             } else if narrowed {
                 (
                     IconName::Search.path(),
                     "No sessions here".into(),
-                    "esc shows every session".into(),
+                    format!("{} shows every session", keys::fixed("esc")),
                 )
             } else {
                 (
@@ -2359,7 +2348,7 @@ impl Workspace {
         };
         let at = library.selected;
         if let Some(Line::More { folder, count, .. }) = library.lines.get(at) {
-            let all = key_button("library-more", "Show all", "enter", Kind::Primary, t)
+            let all = key_button("library-more", "Show All", "enter", Kind::Primary, t)
                 .on_click(cx.listener(move |this, _, _, cx| this.library_more(at, cx)));
             return more_detail(folder, *count, &self.kennel.home, width, all, t)
                 .into_any_element();
@@ -2379,7 +2368,7 @@ impl Workspace {
             .with_session(&s.id)
             .and_then(|at| self.kennel.tabs.get(at));
         let gone = tab.is_none() && self.shelf.folder_gone(s);
-        let agent = s.provider.label();
+        let agent = s.provider.name();
         // Most titles are the first prompt cut short: then the title is the
         // whole prompt, up to three lines, and it isn't said twice below.
         let label = self.kennel.label(s);
@@ -2495,7 +2484,7 @@ impl Workspace {
             Some(Known::Read(facts, there)) => self.facts_blocks(s, &facts, &there, now, t, cx),
             Some(Known::Unreadable) => vec![
                 note(
-                    "Couldn't read this session's transcript. It may have moved or been cleaned up",
+                    "Couldn't read this session's transcript. It may have moved or been cleaned up.",
                     t,
                 )
                 .into_any_element(),
@@ -2742,7 +2731,7 @@ impl Workspace {
             .as_ref()
             .filter(|_| whole_title(label, s, facts).is_none())
         {
-            blocks.push(section("First prompt", None, t).into_any_element());
+            blocks.push(section("First Prompt", None, t).into_any_element());
             blocks.push(
                 div()
                     .flex_none()
@@ -2757,8 +2746,8 @@ impl Workspace {
         // The last two exchanges, the agent's final answer given the most
         // room.
         if !facts.last.is_empty() {
-            blocks.push(section("Where it stopped", None, t).into_any_element());
-            let who = s.provider.label();
+            blocks.push(section("Where It Stopped", None, t).into_any_element());
+            let who = s.provider.name();
             let final_answer = facts.last.len() - 1;
             blocks.push(
                 div()
@@ -2803,7 +2792,7 @@ impl Workspace {
         // A session that changed no files or ran no commands has no
         // heading for them: an empty section says nothing.
         if facts.files_total > 0 {
-            blocks.push(section("Files changed", Some(facts.files_total), t).into_any_element());
+            blocks.push(section("Files Changed", Some(facts.files_total), t).into_any_element());
         }
         for (n, file) in facts.files.iter().take(FILES_SHOWN).enumerate() {
             let short = short_file(&file.what, &s.cwd, home);
@@ -3272,13 +3261,13 @@ fn section(title: &'static str, count: Option<usize>, t: &Tokens) -> Div {
 // The copies' menu: each line's words, icon and key.
 const COPIES: [(&str, &str, &str); 3] = [
     (
-        "Copy last answer",
+        "Copy Last Answer",
         "icons/message-square-text.svg",
         "copy-answer",
     ),
-    ("Copy session id", "icons/tag.svg", "session-copy-id"),
+    ("Copy Session ID", "icons/tag.svg", "session-copy-id"),
     (
-        "Copy transcript path",
+        "Copy Transcript Path",
         "icons/file-text.svg",
         "session-copy-path",
     ),
@@ -3388,7 +3377,7 @@ impl Row<'_> {
             badge("Unknown", Tone::Warn, t)
                 .id("unknown")
                 .tooltip(tooltip(
-                    "kennel can't fully read this session, so it may have edited the file",
+                    "Kennel can't fully read this session, so it may have edited the file",
                     None,
                 ))
         });
@@ -3753,7 +3742,7 @@ mod tests {
                 heading("Yesterday", None, 2),
                 Line::Session(1),
                 Line::Session(2),
-                heading("This week", None, 1),
+                heading("This Week", None, 1),
                 Line::Session(3),
                 heading("Older", None, 1),
                 Line::Session(4),

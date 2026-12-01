@@ -35,6 +35,11 @@ Every change you can see or feel in kennel, newest first. The format follows
   Super+K (Win+K on Windows), on keycaps, in tooltips and in the key sheet. keys.json is
   written as before, lowercase. On a Mac a named key after the glyphs takes a capital too
   (⇧⌘ Down).
+- The session picker, the library, the tab switcher, the new tab dialog and the other dialogs
+  write buttons, headings and dialog titles in Title Case ("Close Tab", "Open Anyway", "Pick
+  Up Where You Left Off"), say Kennel with a capital, and name agents as their vendors write
+  them ("Codex has it open now", GitHub Copilot CLI under "More Agents"). Messages of two
+  sentences end with a period.
 - Tabs you pick to act on together are marked in a quiet grey with an edge in kennel's own
   themes, so orange is left to the tab waiting on you.
 - In light themes the dim behind a dialog or a palette is lighter, so the window behind stays

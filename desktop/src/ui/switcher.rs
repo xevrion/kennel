@@ -306,7 +306,7 @@ impl Workspace {
         } else if self.kennel.tabs.is_empty() {
             let empty = empty_state(IconName::Plus.path(), "No tabs yet", NO_TABS_LINE, &t)
                 .children(
-                    action_hint("new-tab", "New tab", &t).map(|hint| div().mt(px(S12)).child(hint)),
+                    action_hint("new-tab", "New Tab", &t).map(|hint| div().mt(px(S12)).child(hint)),
                 );
             palette_empty(empty, &t)
         } else {

@@ -278,7 +278,7 @@ fn look_now(session: Session, holder: impl FnOnce(&Session) -> Holder) -> (Sessi
 pub(super) fn archived_note(session: &Session) -> String {
     let title = fit(&session.title, 30);
     format!(
-        "“{title}” is archived in codex. Run codex unarchive {} to resume it",
+        "“{title}” is archived in Codex. Run codex unarchive {} to resume it.",
         session.id
     )
 }
@@ -397,7 +397,7 @@ pub(super) fn to_wake(had: Option<(u64, bool)>) -> Option<u64> {
 // tabs", or without the terminal where it isn't known.
 fn process(h: &Holding) -> String {
     match &h.terminal {
-        _ if h.tab.is_some() => format!("process {} in one of kennel's tabs", h.pid),
+        _ if h.tab.is_some() => format!("process {} in one of Kennel's tabs", h.pid),
         Some(terminal) => format!("process {} in {terminal}", h.pid),
         None => format!("process {}", h.pid),
     }
@@ -407,11 +407,11 @@ fn process(h: &Holding) -> String {
 // which process. Why kennel can't be sure is why_may_hold's, for the
 // tooltip.
 pub(super) fn who_may_hold(holder: &Holder, session: &Session, home: &Path) -> String {
-    let name = program(session.provider);
+    let name = session.provider.name();
     match holder {
         Holder::Named(h) => format!("{name} has it open now, as {}.", process(h)),
         Holder::Folder(h) => format!(
-            "A {name} in {} may still have it open, as {}.",
+            "{name} in {} may still have it open, as {}.",
             tilde(&session.cwd, home),
             process(h)
         ),
@@ -421,38 +421,38 @@ pub(super) fn who_may_hold(holder: &Holder, session: &Session, home: &Path) -> S
                 .as_deref()
                 .map_or(String::new(), |cwd| tilde(cwd, home));
             format!(
-                "A {name} in {there} may still have it open, as {}.",
+                "{name} in {there} may still have it open, as {}.",
                 process(h)
             )
         }
         Holder::Unsure { maybe: Some(h) } => format!(
-            "{} may be a {name} with it open, and kennel can't read enough of it to tell.",
+            "{} may be {name} with it open, and Kennel can't read enough of it to tell.",
             capitalized(&process(h))
         ),
         Holder::Unsure { maybe: None } => format!(
-            "kennel can't tell whether a {name} still has it open in another terminal or editor."
+            "Kennel can't tell whether {name} still has it open in another terminal or editor."
         ),
-        Holder::Free => "It was written to moments ago, by something kennel doesn't know.".into(),
+        Holder::Free => "It was written to moments ago, by something Kennel doesn't know.".into(),
     }
 }
 
 // Why the process who_may_hold names may have the session without saying
 // so, for those who want to know; None where its sentence says it all.
 pub(super) fn why_may_hold(holder: &Holder, session: &Session) -> Option<String> {
-    let name = program(session.provider);
+    let name = session.provider.name();
     let switches = match session.provider {
         Provider::Codex => "/new or /resume",
         _ => "/clear or /resume",
     };
     match (holder, session.provider) {
         (Holder::Folder(_), _) => Some(format!(
-            "After {switches}, a {name}'s command line no longer says which session it has."
+            "After {switches}, {name}'s command line no longer says which session it has."
         )),
         (Holder::Reach(_), Provider::Codex) => {
-            Some("codex's /resume can offer sessions from every folder.".into())
+            Some("Codex's /resume can offer sessions from every folder.".into())
         }
         (Holder::Reach(_), _) => Some(
-            "It runs in another worktree of the same Git repository, and claude's /resume \
+            "It runs in another worktree of the same Git repository, and Claude's /resume \
              may list that repository's sessions."
                 .into(),
         ),
@@ -938,7 +938,7 @@ impl Workspace {
             .pr(px(S6))
             .rounded(px(R_SM))
             .tooltip(tooltip(
-                "Claude and Codex sessions running outside kennel",
+                "Claude and Codex sessions running outside Kennel",
                 None,
             ))
             .tooltip_show_delay(tooltip_delay())
@@ -1083,7 +1083,7 @@ fn row_tip(seen: &Seen) -> String {
     let state = match seen.turn {
         Some(Turn::Working) => "Working, from its transcript",
         Some(Turn::Done) => "Finished its turn, from its transcript",
-        None => "Running outside kennel",
+        None => "Running outside Kennel",
     };
     format!("{state}. Click to open it here, after asking if something else may have it open.")
 }
@@ -1124,7 +1124,7 @@ mod tests {
         assert!(session.archived());
         assert_eq!(
             super::archived_note(&session),
-            "“fix the flaky test” is archived in codex. Run codex unarchive 019d-aaaa to resume it"
+            "“fix the flaky test” is archived in Codex. Run codex unarchive 019d-aaaa to resume it."
         );
     }
 
@@ -1804,19 +1804,19 @@ mod tests {
         let ask = |holder| who_may_hold(&holder, &s, home);
         assert_eq!(
             ask(Holder::Named(by(42, false, Some("term")))),
-            "codex has it open now, as process 42 in term."
+            "Codex has it open now, as process 42 in term."
         );
         assert_eq!(
             ask(Holder::Folder(by(42, false, Some("term")))),
-            "A codex in ".to_string()
+            "Codex in ".to_string()
                 + &crate::shown("~/app")
                 + " may still have it open, as process 42 in term."
         );
         assert_eq!(
             ask(Holder::Folder(by(42, true, None))),
-            "A codex in ".to_string()
+            "Codex in ".to_string()
                 + &crate::shown("~/app")
-                + " may still have it open, as process 42 in one of kennel's tabs."
+                + " may still have it open, as process 42 in one of Kennel's tabs."
         );
         let other = |ours| Holding {
             cwd: Some("/home/me/cli".into()),
@@ -1824,7 +1824,7 @@ mod tests {
         };
         assert_eq!(
             ask(Holder::Reach(other(false))),
-            "A codex in ".to_string()
+            "Codex in ".to_string()
                 + &crate::shown("~/cli")
                 + " may still have it open, as process 42 in term."
         );
@@ -1832,11 +1832,11 @@ mod tests {
             ask(Holder::Unsure {
                 maybe: Some(by(42, false, None))
             }),
-            "Process 42 may be a codex with it open, and kennel can't read enough of it to tell."
+            "Process 42 may be Codex with it open, and Kennel can't read enough of it to tell."
         );
         assert_eq!(
             ask(Holder::Unsure { maybe: None }),
-            "kennel can't tell whether a codex still has it open in another terminal or editor."
+            "Kennel can't tell whether Codex still has it open in another terminal or editor."
         );
         // Why kennel can't be sure goes in the tooltip, in the words the
         // dialog once said itself.
@@ -1844,22 +1844,22 @@ mod tests {
         assert_eq!(
             why(Holder::Folder(by(42, false, None)), &s).as_deref(),
             Some(
-                "After /new or /resume, a codex's command line no longer says which session it has."
+                "After /new or /resume, Codex's command line no longer says which session it has."
             )
         );
         assert_eq!(
             why(Holder::Reach(other(false)), &s).as_deref(),
-            Some("codex's /resume can offer sessions from every folder.")
+            Some("Codex's /resume can offer sessions from every folder.")
         );
         let claude = session("s", Provider::Claude, "/home/me/app", 5);
         assert!(
             why(Holder::Folder(by(42, false, None)), &claude)
-                .is_some_and(|w| w.starts_with("After /clear or /resume, a claude's"))
+                .is_some_and(|w| w.starts_with("After /clear or /resume, Claude's"))
         );
         assert_eq!(
             why(Holder::Reach(other(false)), &claude).as_deref(),
             Some(
-                "It runs in another worktree of the same Git repository, and claude's \
+                "It runs in another worktree of the same Git repository, and Claude's \
                  /resume may list that repository's sessions."
             )
         );
@@ -1894,7 +1894,7 @@ mod tests {
         };
         assert_eq!(
             row_tip(&quiet),
-            "Running outside kennel. Click to open it here, after asking if something else \
+            "Running outside Kennel. Click to open it here, after asking if something else \
              may have it open."
         );
     }
