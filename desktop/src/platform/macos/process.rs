@@ -444,6 +444,92 @@ pub fn in_background<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     work()
 }
 
+// A process kennel waits to see quit (ui/when_quits.rs): kqueue tells of
+// its exit, and a user event on the same queue ends the wait early.
+pub struct Exit {
+    queue: c_int,
+}
+
+// SAFETY: a kqueue is a file descriptor, which any thread may use; kevent
+// is safe to call on one queue from several threads.
+unsafe impl Send for Exit {}
+unsafe impl Sync for Exit {}
+
+const STOP: libc::uintptr_t = 1;
+
+fn change(ident: libc::uintptr_t, filter: i16, flags: u16, fflags: u32) -> libc::kevent {
+    libc::kevent {
+        ident,
+        filter,
+        flags,
+        fflags,
+        data: 0,
+        udata: ptr::null_mut(),
+    }
+}
+
+// The exit of `pid`, to wait for, or None when it is gone already. A queue
+// holds the process itself, not its number, so a pid reused after it
+// quits is never mistaken for it.
+pub fn exit_of(pid: u32) -> Option<Exit> {
+    // SAFETY: kqueue takes no arguments.
+    let queue = unsafe { libc::kqueue() };
+    if queue < 0 {
+        return None;
+    }
+    let exit = Exit { queue };
+    let changes = [
+        change(
+            pid as libc::uintptr_t,
+            libc::EVFILT_PROC,
+            libc::EV_ADD | libc::EV_ONESHOT,
+            libc::NOTE_EXIT,
+        ),
+        change(STOP, libc::EVFILT_USER, libc::EV_ADD | libc::EV_CLEAR, 0),
+    ];
+    for c in &changes {
+        // SAFETY: one change in, no events out, on kennel's own queue. A
+        // process that is gone comes back as ESRCH.
+        if unsafe { libc::kevent(queue, c, 1, ptr::null_mut(), 0, ptr::null()) } < 0 {
+            return None;
+        }
+    }
+    Some(exit)
+}
+
+impl Exit {
+    // Blocks until the process quits (true) or stop() is called (false).
+    pub fn wait(&self) -> bool {
+        // SAFETY: an empty kevent is valid; it is only written.
+        let mut heard: libc::kevent = unsafe { mem::zeroed() };
+        loop {
+            // SAFETY: no changes in, one event out, no timeout.
+            let got =
+                unsafe { libc::kevent(self.queue, ptr::null(), 0, &mut heard, 1, ptr::null()) };
+            if got == 1 {
+                return heard.filter == libc::EVFILT_PROC;
+            }
+            if got < 0 && !interrupted() {
+                return false;
+            }
+        }
+    }
+
+    // Ends a wait under way, or the next one, without the process quitting.
+    pub fn stop(&self) {
+        let c = change(STOP, libc::EVFILT_USER, 0, libc::NOTE_TRIGGER);
+        // SAFETY: one change in, no events out, on kennel's own queue.
+        unsafe { libc::kevent(self.queue, &c, 1, ptr::null_mut(), 0, ptr::null()) };
+    }
+}
+
+impl Drop for Exit {
+    fn drop(&mut self) {
+        // SAFETY: the queue is this Exit's own and closed only here.
+        unsafe { libc::close(self.queue) };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     // Whether the calling thread is in the background band.

@@ -910,6 +910,7 @@ impl Workspace {
     // second copy that would write the same transcript.
     pub fn open(&mut self, session: &Session, window: &mut Window, cx: &mut Context<Workspace>) {
         self.onboarding_reopened();
+        self.opened_while_waiting(&session.id, cx);
         if let Some(index) = self.kennel.tab_for(session) {
             self.show(index, window, cx);
             return;

@@ -222,6 +222,8 @@ pub struct Workspace {
     pub(super) ports: super::ports::Ports,
     // The sessions running outside kennel, for the sidebar (elsewhere.rs).
     pub(super) elsewhere: Elsewhere,
+    // Sessions to open once the process that has them quits (when_quits.rs).
+    pub(super) quit_waits: super::when_quits::QuitWaits,
     pub(super) usage: UsageState,
     // Each running tab's secret, and the requests its programs asked of
     // the doorbell (callers.rs).
@@ -468,6 +470,7 @@ impl Workspace {
             changes: Changes::default(),
             ports: Default::default(),
             elsewhere: Elsewhere::default(),
+            quit_waits: Default::default(),
             usage: UsageState::default(),
             callers: Default::default(),
             watch: Watch::default(),

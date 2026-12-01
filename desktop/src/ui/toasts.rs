@@ -108,6 +108,9 @@ pub enum Act {
     Undelete(Box<(Placing, Placing)>),
     // Opens settings on the section the toast names.
     Settings(Section),
+    // Stops waiting for a process to quit to open its session
+    // (when_quits.rs), the wait with this token.
+    StopWaiting(u64),
 }
 
 impl Act {
@@ -117,6 +120,7 @@ impl Act {
             Act::Timeline(..) => "Open Undo",
             Act::Compare(_) => "Compare",
             Act::Settings(_) => "Open Settings",
+            Act::StopWaiting(_) => "Cancel",
             Act::HandOff(_) => "Continue In…",
             Act::ContinueOn(..) => "Continue",
             Act::Wake(_) => "Wake Them",
@@ -169,10 +173,11 @@ impl Toast {
     }
 }
 
-// The offer to continue cut-off turns, and work under way, which says how
-// it went in its place once done.
+// The offer to continue cut-off turns, work under way, which says how it
+// went in its place once done, and a wait for a process to quit, which
+// goes once the session opens.
 fn stays(note: Note, act: Option<&Act>) -> bool {
-    matches!(act, Some(Act::Continue(_))) || note == Note::Busy
+    matches!(act, Some(Act::Continue(_) | Act::StopWaiting(_))) || note == Note::Busy
 }
 
 // Whether a toast's timer may send it away: not under the pointer, not
@@ -574,7 +579,7 @@ impl Workspace {
 
     // Returns the serial of the toast that says it: a new one, or the
     // newest it merged into.
-    fn post(
+    pub(super) fn post(
         &mut self,
         note: Note,
         text: String,
@@ -628,7 +633,7 @@ impl Workspace {
         serial
     }
 
-    fn dismiss_toast(&mut self, serial: u64, cx: &mut Context<Workspace>) {
+    pub(super) fn dismiss_toast(&mut self, serial: u64, cx: &mut Context<Workspace>) {
         let calm = self.calm(cx);
         if let Some(toast) = self.toasts.list.iter_mut().find(|t| t.serial == serial) {
             toast.leaving = true;
@@ -902,6 +907,7 @@ impl Workspace {
                 self.undelete_folder(&before, &after, cx);
             }
             Some(Act::Continue(ids)) => self.continue_cut_off(ids, window, cx),
+            Some(Act::StopWaiting(token)) => self.stop_waiting(token),
             Some(Act::HandOff(id)) => {
                 if self.overlay.is_some() {
                     self.close_overlay(window, cx);

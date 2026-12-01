@@ -218,7 +218,9 @@ belong to Claude and Codex.
   Claude or Codex may have that session open, and which terminal it runs in. For a Claude
   running in another folder, Kennel also reads the `.git` file or folder above it and above
   the session's folder, to tell whether they are worktrees of one repository. It is read
-  once each time, used at once and kept nowhere.
+  once each time, used at once and kept nowhere. After “Open When It Quits”, Kennel also
+  holds a watch on the one process the question named, which the system ends when that
+  process quits; it reads nothing more of it, and the watch goes when Kennel quits.
 - **A race's worktrees**, for the compare view: Kennel runs Git in each lane's worktree to
   read what it changed against the base (`git diff`, `git status`, `git log`, the untracked
   files that aren't ignored) and reads each lane's transcript for the commands it ran. It

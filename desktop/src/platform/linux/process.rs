@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::env;
 use std::fs;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -196,6 +197,64 @@ pub fn in_background<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     match done.flatten() {
         Some(done) => done,
         None => work.take().expect("the work ran or is still here")(),
+    }
+}
+
+// A process kennel waits to see quit (ui/when_quits.rs): a pidfd, which
+// becomes readable when it exits, and an eventfd that ends the wait early.
+// A pidfd holds the process itself, not its number, so a pid reused after
+// it quits is never mistaken for it.
+pub struct Exit {
+    process: OwnedFd,
+    stop: OwnedFd,
+}
+
+// The exit of `pid`, to wait for, or None when it is gone already (or the
+// kernel is older than 5.3, which has no pidfd).
+pub fn exit_of(pid: u32) -> Option<Exit> {
+    // SAFETY: pidfd_open takes a pid and no flags, and returns a new fd.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0) };
+    if fd < 0 {
+        return None;
+    }
+    // SAFETY: the fd was just opened and nothing else owns it.
+    let process = unsafe { OwnedFd::from_raw_fd(fd as RawFd) };
+    // SAFETY: eventfd only reads its arguments and returns a new fd.
+    let stop = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC) };
+    if stop < 0 {
+        return None;
+    }
+    // SAFETY: the same.
+    let stop = unsafe { OwnedFd::from_raw_fd(stop) };
+    Some(Exit { process, stop })
+}
+
+impl Exit {
+    // Blocks until the process quits (true) or stop() is called (false).
+    pub fn wait(&self) -> bool {
+        let mut fds = [self.process.as_raw_fd(), self.stop.as_raw_fd()].map(|fd| libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        });
+        loop {
+            // SAFETY: two pollfds kennel owns, no timeout.
+            let got = unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
+            if got > 0 {
+                return fds[1].revents == 0 && fds[0].revents != 0;
+            }
+            if got < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
+            {
+                return false;
+            }
+        }
+    }
+
+    // Ends a wait under way, or the next one, without the process quitting.
+    pub fn stop(&self) {
+        let one: u64 = 1;
+        // SAFETY: eight bytes into kennel's own eventfd.
+        unsafe { libc::write(self.stop.as_raw_fd(), (&raw const one).cast(), 8) };
     }
 }
 

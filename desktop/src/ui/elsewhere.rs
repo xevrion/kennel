@@ -221,7 +221,7 @@ fn program(provider: Provider) -> &'static str {
 // Who has the session open, from the processes running now. Off the UI
 // thread: it reads every process's command line, and the Git folders of
 // the claudes running in other folders.
-fn holder_of(session: &Session, tabs: &OwnTabs) -> Holder {
+pub(super) fn holder_of(session: &Session, tabs: &OwnTabs) -> Holder {
     holder_among(platform::process::running().as_deref(), tabs, session)
 }
 
@@ -604,7 +604,12 @@ impl Workspace {
     // UI thread, then opens it, asks, or says which tab has it
     // (checked_elsewhere), with `then` to run once it opened without a
     // question. A click while another is looked up wins over it.
-    fn open_checked(&mut self, session: Session, then: Option<Then>, cx: &mut Context<Workspace>) {
+    pub(super) fn open_checked(
+        &mut self,
+        session: Session,
+        then: Option<Then>,
+        cx: &mut Context<Workspace>,
+    ) {
         let clicked = Instant::now();
         self.elsewhere.checks += 1;
         let check = self.elsewhere.checks;

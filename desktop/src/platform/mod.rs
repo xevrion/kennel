@@ -13,7 +13,7 @@
 //! | concern | Linux | macOS | Windows |
 //! |---|---|---|---|
 //! | ipc: the doorbell a second launch rings, and who rang | a unix socket in the state folder, answering only its user (`SO_PEERCRED`); the caller's parents, KENNEL variables and cgroup from `/proc` | the same, in the per-user temporary folder (confstr, never `$TMPDIR`) when the folder's path is too long for one (`getpeereid`); the caller (`LOCAL_PEERPID`), its parents from libproc, KENNEL variables from `KERN_PROCARGS2`, the process responsible for it | a named pipe for this user and state folder, closed to other machines and users; the caller (`GetNamedPipeClientProcessId`), its parents from Toolhelp, the tab job holding it |
-//! | process: groups, stopping them, the status line command, a process's folder, a tab's tree, the user's processes, the files a tab holds open, what a shell tab runs, the ports it listens on | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup, `/proc/PID/fd`, the terminal's foreground group (tpgid) and its leader's `cmdline`, the tree's socket inodes in `/proc/PID/net/tcp` and `tcp6` | the same, dying with the parent through a watcher, libproc, the hangup, libproc and `KERN_PROCARGS2`, `PROC_PIDLISTFDS`, `e_tpgid` and `KERN_PROCARGS2`, `PROC_PIDFDSOCKETINFO` | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it, Toolhelp and the PEB, not read yet, the newest program the shell started in the tab's job and its PEB, `GetExtendedTcpTable`'s listeners owned by the tab's job |
+//! | process: groups, stopping them, the status line command, a process's folder, a tab's tree, the user's processes, the files a tab holds open, what a shell tab runs, the ports it listens on, another process's exit | process groups, `killpg`, `sh -c` that dies with its parent, `/proc`, the terminal's hangup, `/proc/PID/fd`, the terminal's foreground group (tpgid) and its leader's `cmdline`, the tree's socket inodes in `/proc/PID/net/tcp` and `tcp6`, a pidfd and an eventfd | the same, dying with the parent through a watcher, libproc, the hangup, libproc and `KERN_PROCARGS2`, `PROC_PIDLISTFDS`, `e_tpgid` and `KERN_PROCARGS2`, `PROC_PIDFDSOCKETINFO`, kqueue's `NOTE_EXIT` and a user event | job objects, Git Bash or PowerShell, the PEB, a job object per tab that ends with it, Toolhelp and the PEB, not read yet, the newest program the shell started in the tab's job and its PEB, `GetExtendedTcpTable`'s listeners owned by the tab's job, the process handle and an event |
 //! | console: what runs outside a terminal, and the command line's output | nothing to do | nothing to do | the parent's console for `open`, `quit` and `--help`; claude reaches the status line by name on PATH; npm's codex.cmd gives way to its codex.exe |
 //! | memory: what a tab's programs use and their CPU time, whether it is busy, kennel's own CPU time, whether the machine is short of memory | `/proc`, PSS, `getrusage`, `/proc/pressure/memory` and `MemAvailable`, read with each sample | libproc, the physical footprint, `getrusage`, the kernel's memory pressure level and libdispatch's memory pressure source | the tab's job object and Toolhelp, the private working set, `GetProcessTimes`, `GlobalMemoryStatusEx`, read with each sample |
 //! | notify: desktop notifications | the freedesktop server on the session bus | gpui's, through UNUserNotificationCenter, from Kennel.app only | gpui's toasts, under kennel's AppUserModelID |
@@ -191,6 +191,11 @@ pub use imp::console;
 //   with what the system lets kennel read of its command line and folder,
 //   for `holder` to tell whether a session is open somewhere. None where
 //   the list itself can't be read.
+// - `exit_of(pid) -> Option<Exit>`: the exit of one of those processes, for
+//   "Open When It Quits" (ui/when_quits.rs). `Exit::wait()` blocks a thread
+//   of its own until the process quits (true) or `Exit::stop()` is called
+//   (false), with no timer. It holds the process, not its number, so a pid
+//   reused later is never mistaken for it. None when it is gone already.
 // - `make_executable(path)`, for tests that stand a script in for a program,
 //   with `RUNS_SCRIPTS` (whether one can: not on Windows) and
 //   `PROGRAM_EXTENSION` (what a program file's name ends with to be found).
@@ -1742,6 +1747,64 @@ pub fn colorref(color: gpui_kit::Rgba) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A process that runs until it is ended, for the exit tests. Only where
+    // a test can start `sleep` (process::RUNS_SCRIPTS).
+    fn sleeper() -> Option<std::process::Child> {
+        process::RUNS_SCRIPTS.then(|| {
+            std::process::Command::new("sleep")
+                .arg("30")
+                .spawn()
+                .unwrap()
+        })
+    }
+
+    // The wait ends as the process quits, and on its own thread, so the
+    // caller is never held.
+    #[test]
+    fn a_wait_ends_when_the_process_quits() {
+        let Some(mut child) = sleeper() else { return };
+        let exit = std::sync::Arc::new(process::exit_of(child.id()).unwrap());
+        let waiting = exit.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(waiting.wait()).unwrap());
+        assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
+        let quit = std::time::Instant::now();
+        child.kill().unwrap();
+        assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap());
+        eprintln!("heard the exit {:?} after it", quit.elapsed());
+        child.wait().unwrap();
+    }
+
+    // Stopped, the wait ends saying the process didn't quit, and it still
+    // runs.
+    #[test]
+    fn a_stopped_wait_ends_without_the_process_quitting() {
+        let Some(mut child) = sleeper() else { return };
+        let exit = std::sync::Arc::new(process::exit_of(child.id()).unwrap());
+        let waiting = exit.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(waiting.wait()).unwrap());
+        exit.stop();
+        assert!(!rx.recv_timeout(Duration::from_secs(5)).unwrap());
+        assert!(child.try_wait().unwrap().is_none());
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    // The watch holds the process, not its number: once it quit and was
+    // reaped, so that its pid is free to be reused, the wait still says it
+    // quit, and a pid with nothing behind it can't be watched at all.
+    #[test]
+    fn a_watch_is_of_the_process_not_its_pid() {
+        let Some(mut child) = sleeper() else { return };
+        let pid = child.id();
+        let exit = process::exit_of(pid).unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(exit.wait());
+        assert!(process::exit_of(pid).is_none());
+    }
 
     #[test]
     fn the_taskbar_flashes_only_for_one_more_wait_while_kennel_is_behind() {
