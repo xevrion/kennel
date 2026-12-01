@@ -31,6 +31,7 @@ use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{CARD, WakeTab};
 use crate::app::{Run, Status, Tab};
 use crate::keys;
+use crate::names;
 use crate::procs;
 use crate::terminal::TerminalView;
 use crate::undo::Wait;
@@ -261,7 +262,7 @@ impl Workspace {
             ringed(
                 popover_surface(t).id("new-output"),
                 Role::Button,
-                "New output",
+                "New Output",
                 t,
             )
             .absolute()
@@ -285,7 +286,7 @@ impl Workspace {
                     this.focus_active(window, cx);
                 }))
             })
-            .child("New output")
+            .child("New Output")
             .child(icon("icons/arrow-down.svg", ICON_SM, t.text_secondary)),
         )
     }
@@ -661,7 +662,10 @@ impl Workspace {
                     .text_color(t.text_muted)
                     .child(marks::spinner(t.text_muted))
                     .child(STARTING)
-                    .tooltip(tooltip(format!("Starting {}", tab.spec.label()), None))
+                    .tooltip(tooltip(
+                        format!("Starting {}", names::program(&tab.spec)),
+                        None,
+                    ))
             }
             Slot::Sleep => icon_button_bar("pane-sleep", "icons/moon.svg", "Sleep", t)
                 .tooltip(action_tooltip("Sleep", "sleep-tab"))
@@ -738,7 +742,7 @@ impl Workspace {
     // A tab whose agent waits for undo's copy of its folder (start in
     // tabs.rs). It reads as starting, as the terminal would: the header
     // says so, over the tab's last screen when it has one; a wait longer
-    // than a moment says what for, with "Start now". Until that shows,
+    // than a moment says what for, with "Start Now". Until that shows,
     // enter does nothing here, and after, only a press that began while it
     // showed starts the agent (see
     // WakeKey and held_key in tabs.rs): the enter that woke the tab,
@@ -749,7 +753,7 @@ impl Workspace {
             return Empty.into_any_element();
         };
         let id = tab.id;
-        let program = tab.spec.label().to_string();
+        let program = names::program(&tab.spec).to_string();
         let long = offers_start_now(&tab.status, Instant::now());
         let screen = (!long).then(|| self.render_waiting_screen(t)).flatten();
         let folder = tilde(&tab.spec.cwd, &self.kennel.home);
@@ -773,7 +777,7 @@ impl Workspace {
             .when(long, |el| {
                 let start_now = key_button(
                     "hold-start",
-                    "Start now",
+                    "Start Now",
                     &keys::key("wake-tab"),
                     Kind::Secondary,
                     t,

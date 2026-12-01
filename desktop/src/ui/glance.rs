@@ -157,11 +157,16 @@ pub(super) fn fit_font(size: f32, natural: Size<Pixels>, room: Size<Pixels>) -> 
 // alt does; opened by a key with no modifier, a key or a click closes it.
 pub(super) fn how_to_use(by: By) -> String {
     match by {
-        By::Key { held: true } => {
-            keys::fill("Click or press enter to go to it[, {peek-tab} for the next]")
-        }
-        By::Key { held: false } => "Click or press enter to go to it, esc to close".into(),
-        By::Hover => "Click or press enter to go to it".into(),
+        By::Key { held: true } => keys::fill(&format!(
+            "Click or press {} to go to it[, {{peek-tab}} for the next]",
+            keys::fixed("enter")
+        )),
+        By::Key { held: false } => format!(
+            "Click or press {} to go to it, {} to close",
+            keys::fixed("enter"),
+            keys::fixed("escape")
+        ),
+        By::Hover => format!("Click or press {} to go to it", keys::fixed("enter")),
     }
 }
 
@@ -554,7 +559,7 @@ impl Workspace {
             }
             None => {
                 let says = match (asleep, self.prefs.keep_screens) {
-                    (true, false) => "Asleep. Its last screen isn't kept",
+                    (true, false) => "Asleep. Its last screen isn't kept.",
                     (true, true) => "Asleep",
                     _ => "Nothing on its screen yet",
                 };
@@ -1022,12 +1027,15 @@ mod tests {
     fn the_card_says_how_to_use_it_the_way_it_was_opened() {
         let held = how_to_use(By::Key { held: true });
         let next = crate::keys::first("peek-tab").expect("the peek key has a key");
+        let (enter, esc) = (crate::keys::fixed("enter"), crate::keys::fixed("escape"));
         assert_eq!(
             held,
-            format!("Click or press enter to go to it, {next} for the next")
+            format!("Click or press {enter} to go to it, {next} for the next")
         );
-        assert!(how_to_use(By::Key { held: false }).ends_with("esc to close"));
-        assert_eq!(how_to_use(By::Hover), "Click or press enter to go to it");
+        let closes = format!("{esc} to close");
+        assert!(how_to_use(By::Key { held: false }).ends_with(&closes));
+        let hover = format!("Click or press {enter} to go to it");
+        assert_eq!(how_to_use(By::Hover), hover);
     }
 
     #[test]

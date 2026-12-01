@@ -17,9 +17,10 @@ use gpui_kit::*;
 use kennel::term::{BadPattern, FIND_LIMIT, FindMode, Found, Match, Screen, find_query_as};
 
 use super::TerminalView;
+use crate::keys;
 use crate::ui::controls::{
     action_tooltip, bare_input, field_toggle, grouped, icon, icon_button, input_frame,
-    popover_surface, tooltip, tooltip_delay,
+    popover_surface, tooltip_delay, tooltip_keyed,
 };
 use crate::ui::motion;
 use crate::ui::style::px;
@@ -421,7 +422,7 @@ impl TerminalView {
         );
         // With nothing to step through the arrows go quiet and do nothing.
         let can_step = !find.matches.is_empty();
-        let step = |id: &'static str, path: &'static str, label: &'static str, keys, older| {
+        let step = |id: &'static str, path: &'static str, label: &'static str, key, older| {
             if !can_step {
                 return div()
                     .id(id)
@@ -433,7 +434,7 @@ impl TerminalView {
                     .child(icon(path, ICON_SM, t.text_disabled));
             }
             icon_button(id, path, label, &t)
-                .tooltip(tooltip(label, Some(keys)))
+                .tooltip(tooltip_keyed(label, keys::fixed(key)))
                 .tooltip_show_delay(tooltip_delay())
                 .on_click(cx.listener(move |this, _, _, cx| this.step_find(older, cx)))
         };
@@ -452,7 +453,7 @@ impl TerminalView {
             false,
         );
         let close = icon_button("find-close", IconName::Close.path(), "Close find", &t)
-            .tooltip(tooltip("Close", Some("esc")))
+            .tooltip(tooltip_keyed("Close", keys::fixed("escape")))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| this.close_find(&CloseFind, window, cx)));
         let bar = popover_surface(&t)

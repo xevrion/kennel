@@ -102,7 +102,7 @@ pub fn link_held(mods: Modifiers, system: System) -> bool {
 pub fn link_click(system: System) -> &'static str {
     match system {
         System::Mac => "⌘-click",
-        System::Linux | System::Windows => "ctrl+click",
+        System::Linux | System::Windows => "Ctrl+click",
     }
 }
 
@@ -552,7 +552,7 @@ mod tests {
         assert!(link_held(ctrl, System::Linux) && !link_held(cmd, System::Linux));
         assert!(link_held(ctrl, System::Windows) && !link_held(cmd, System::Windows));
         assert!(link_held(cmd, System::Mac) && !link_held(ctrl, System::Mac));
-        assert_eq!(link_click(System::Linux), "ctrl+click");
+        assert_eq!(link_click(System::Linux), "Ctrl+click");
         assert_eq!(link_click(System::Mac), "⌘-click");
     }
 

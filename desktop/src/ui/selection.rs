@@ -4,12 +4,13 @@
 
 use gpui_kit::*;
 
-use super::controls::{Tone, named_badge_button, tooltip, tooltip_delay};
+use super::controls::{Tone, named_badge_button, tooltip_delay, tooltip_keyed};
 use super::sidebar::{Row, picked_label};
 use super::style::px;
 use super::style::{S2, TypeExt};
 use super::theme::Tokens;
 use super::workspace::Workspace;
+use crate::keys;
 use crate::platform::System;
 use crate::terminal::link_held;
 
@@ -186,7 +187,7 @@ impl Workspace {
         )
         .tabular_nums()
         .ml(px(S2))
-        .tooltip(tooltip("Clear the selection", Some("esc")))
+        .tooltip(tooltip_keyed("Clear the selection", keys::fixed("escape")))
         .tooltip_show_delay(tooltip_delay())
         .on_click(cx.listener(|this, _, window, cx| {
             if this.clear_selection(cx) {

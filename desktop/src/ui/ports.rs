@@ -114,7 +114,7 @@ fn tip(ports: &[u16]) -> String {
         [] => open,
         rest => {
             let others: Vec<String> = rest.iter().map(|port| format!(":{port}")).collect();
-            format!("{open}. Also listening on {}", others.join(", "))
+            format!("{open}. Also listening on {}.", others.join(", "))
         }
     }
 }
@@ -204,7 +204,7 @@ mod tests {
         assert_eq!(tip(&[3000]), "Open localhost:3000 in your browser");
         assert_eq!(
             tip(&[3000, 5173, 8080]),
-            "Open localhost:3000 in your browser. Also listening on :5173, :8080"
+            "Open localhost:3000 in your browser. Also listening on :5173, :8080."
         );
     }
 

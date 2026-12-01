@@ -741,8 +741,8 @@ impl Workspace {
         let next = frame.next_hidden.filter(|_| focused && frame.hidden > 0)?;
         let label = hidden_label(frame.hidden);
         let tip = match frame.hidden {
-            1 => "1 pane is hidden until there is room. Click to show it".to_string(),
-            n => format!("{n} panes are hidden until there is room. Click to show the next"),
+            1 => "1 pane is hidden until there is room. Click to show it.".to_string(),
+            n => format!("{n} panes are hidden until there is room. Click to show the next."),
         };
         Some(
             ghost_sm("hidden-panes", Role::Button, label.clone(), t)
@@ -934,7 +934,7 @@ impl Workspace {
         };
         if !self.kennel.any_off_screen() {
             self.toast(
-                "Every tab is on screen. Open another to show it beside this one".into(),
+                "Every tab is on screen. Open another to show it beside this one.".into(),
                 false,
                 cx,
             );
@@ -1148,7 +1148,7 @@ fn press_takes_keys(at: Point<Pixels>, spared: &[Option<Bounds<Pixels>>]) -> boo
 pub(super) fn map_label(kennel: &Kennel, place: usize, hiding: bool) -> String {
     let at = format!("Pane {} of {}", place + 1, kennel.places());
     match hiding {
-        true => format!("{at}. The others are hidden until there is room"),
+        true => format!("{at}. The others are hidden until there is room."),
         false => at,
     }
 }

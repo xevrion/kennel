@@ -5,6 +5,7 @@ use super::controls::{Kind, key_button};
 use super::style::px;
 use super::style::{H_PANE_HEADER, S8, S24, Type, TypeExt, W_NOTICE_LINE};
 use super::theme;
+use crate::keys;
 use crate::prefs::Prefs;
 
 gpui_kit::actions!(locked, [Dismiss]);
@@ -57,7 +58,7 @@ impl Render for Locked {
             .font_family(cx.theme().font_family.clone())
             .typ(Type::Body)
             .text_color(t.text_primary)
-            .child(div().typ(Type::Display).child("kennel is already running"))
+            .child(div().typ(Type::Display).child("Kennel is already running"))
             .child(
                 div()
                     .mt(px(S8))
@@ -66,14 +67,20 @@ impl Render for Locked {
                     .text_center()
                     .text_color(t.text_secondary)
                     .child(
-                        "kennel's old terminal UI or another kennel window has your tabs open. \
-                         Close it, then open kennel again.",
+                        "Kennel's old terminal UI or another Kennel window has your tabs open. \
+                         Close it, then open Kennel again.",
                     ),
             )
             .child(
                 div().mt(px(S24)).child(
-                    key_button("locked-quit", "Quit", "enter", Kind::Primary, &t)
-                        .on_click(|_, _, cx| cx.quit()),
+                    key_button(
+                        "locked-quit",
+                        "Quit",
+                        &keys::fixed("enter"),
+                        Kind::Primary,
+                        &t,
+                    )
+                    .on_click(|_, _, cx| cx.quit()),
                 ),
             )
             // A title bar's worth at the top moves the window: on a Mac

@@ -20,6 +20,7 @@ use super::workspace::Workspace;
 use crate::actions::{COMPOSER, CloseComposer, QueueMessage};
 use crate::app::Tab;
 use crate::keys;
+use crate::names;
 use crate::notify::News;
 use crate::queue::{Heard, Queue, When};
 use crate::{resume_at, usage};
@@ -87,7 +88,7 @@ impl Workspace {
         // A tab waiting for undo's copy starts by itself; enter on it
         // would skip the copy.
         if tab.holding() {
-            let text = format!("{} is still starting", tab.spec.label());
+            let text = format!("{} is still starting", names::program(&tab.spec));
             self.toast(text, false, cx);
             return;
         }
@@ -231,7 +232,7 @@ impl Workspace {
         if after.0 == Activity::Working {
             self.prompts.due.remove(&id);
         }
-        let label = self.kennel.by_id(id).map(|t| t.spec.label().to_string());
+        let label = (self.kennel.by_id(id)).map(|t| names::program(&t.spec).to_string());
         match self.prompts.queue.heard(id, before, after) {
             Heard::Nothing => {}
             Heard::Due => {
@@ -361,7 +362,7 @@ impl Workspace {
         let tab = self.kennel.tab().filter(|t| t.id == composer.tab)?;
         let t = theme::tokens(cx).clone();
         let id = tab.id;
-        let label = tab.spec.label().to_string();
+        let label = names::program(&tab.spec).to_string();
         let queued = self.prompts.queue.queued(id).is_some();
         let stall = self.resume.stalls.get(id);
         let when = When::of(tab.activity);
@@ -372,18 +373,18 @@ impl Workspace {
         let read = tab.source == Some(Source::Output);
         let says = match (stall, when) {
             (Some(stall), _) => format!(
-                "{label} is at its limit. Sends at {}",
+                "{label} is at its limit. Sends at {}.",
                 resume_at::clock_label(stall.resets_at, usage::now())
             ),
-            (None, When::Now) => format!("{label} is free. enter sends now"),
+            (None, When::Now) => format!("{label} is free. {} sends now.", keys::fixed("enter")),
             (None, When::AfterTurn) if read => {
                 format!("Comes back as a draft when {label} goes quiet")
             }
             (None, When::AfterTurn) => format!("Sends when {label} finishes"),
             (None, When::AfterAnswer) if called => {
-                format!("{label} needs you. Answering it keeps this as a draft")
+                format!("{label} needs you. Answering it keeps this as a draft.")
             }
-            (None, When::AfterAnswer) => format!("{label} needs you. Sends after"),
+            (None, When::AfterAnswer) => format!("{label} needs you. Sends after."),
         };
         let action = match (stall, when) {
             (None, When::Now) => "Send",
@@ -427,7 +428,7 @@ impl Workspace {
                     key_button_with(
                         "composer-close",
                         "Close",
-                        "esc",
+                        &keys::fixed("escape"),
                         Kind::Ghost,
                         Size::Md,
                         false,
@@ -440,7 +441,7 @@ impl Workspace {
                 key_button_with(
                     "composer-send",
                     action,
-                    "enter",
+                    &keys::fixed("enter"),
                     Kind::Primary,
                     Size::Md,
                     false,
@@ -482,7 +483,7 @@ impl Workspace {
     ) -> Option<Stateful<Div>> {
         let id = tab.id;
         let text = fit(self.prompts.queue.queued(id)?, 60);
-        let label = tab.spec.label();
+        let label = names::program(&tab.spec);
         // Free with a message still queued: you said no to a question, or
         // the tab slept and woke. Nothing will send it by itself then.
         let tip = match self.resume.stalls.get(id) {
@@ -491,7 +492,10 @@ impl Workspace {
                 resume_at::clock_label(stall.resets_at, usage::now())
             ),
             None if tab.activity == Activity::Idle => {
-                format!("{label} is free. Click, then enter sends it: {text}")
+                format!(
+                    "{label} is free. Click, then {} sends it: {text}",
+                    keys::fixed("enter")
+                )
             }
             None => format!("Sends when {label} finishes: {text}"),
         };

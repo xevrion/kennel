@@ -21,6 +21,7 @@ mod keymap_file;
 mod keys;
 mod log;
 mod lsp;
+mod names;
 mod notify;
 mod open_file;
 mod placement;

@@ -17,7 +17,7 @@ use kennel::state::TabSpec;
 use kennel::text::fit;
 
 use super::controls::{
-    Kind, divider, icon_button, key_button, modal_surface, tooltip, tooltip_delay,
+    Kind, divider, icon_button, key_button, modal_surface, tooltip_delay, tooltip_keyed,
 };
 use super::overlay::palette_footer;
 use super::settings::Section;
@@ -28,6 +28,7 @@ use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::actions::OpenInEditor;
 use crate::images::{self, Fit, Loaded, Picture};
+use crate::keys;
 use crate::open_file::{self, How};
 use crate::platform;
 use crate::terminal::{CLICK_WAIT, LinkContext, Quoting, Target, TerminalView, on_own_thread};
@@ -240,7 +241,7 @@ impl Workspace {
             How::Tab { words } => self.edit_in_tab(id, &plan.name, words, window, cx),
             How::Default => self.notice(
                 Note::Error,
-                "No editor found. Pick one in Settings › Terminal › “Editor”".into(),
+                "No editor found. Pick one in Settings › Terminal › “Editor”.".into(),
                 Some(Act::Settings(Section::Terminal)),
                 cx,
             ),
@@ -669,13 +670,19 @@ impl Workspace {
             )
             .when(is_file, |el| {
                 el.child(
-                    key_button("look-open", "Open in viewer", "enter", Kind::Ghost, &t)
-                        .on_click(cx.listener(|this, _, _, cx| this.open_in_viewer(cx))),
+                    key_button(
+                        "look-open",
+                        "Open in Viewer",
+                        &keys::fixed("enter"),
+                        Kind::Ghost,
+                        &t,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.open_in_viewer(cx))),
                 )
             })
             .child(
                 icon_button("look-close", IconName::Close.path(), "Close", &t)
-                    .tooltip(tooltip("Close", Some("esc")))
+                    .tooltip(tooltip_keyed("Close", keys::fixed("escape")))
                     .tooltip_show_delay(tooltip_delay())
                     .on_click(
                         cx.listener(|this, _, window, cx| this.close_look(&CloseLook, window, cx)),
