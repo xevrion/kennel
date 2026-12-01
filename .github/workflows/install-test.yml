@@ -80,7 +80,8 @@ jobs:
           export HOME=$RUNNER_TEMP/home
           # An install from before the rename to Kennel.app, which the
           # install replaces: a Mac's disk ignores case, and two bundles,
-          # or one still named kennel.app, would be wrong.
+          # or one still named kennel.app, would be wrong. With live on this
+          # passes only once getkennel.dev serves the install.sh that does.
           mkdir -p "$HOME/Applications/kennel.app/Contents"
           if [ "$LIVE" = true ]; then
             curl -fsSL https://getkennel.dev/install.sh | sh
@@ -152,7 +153,8 @@ jobs:
           got=$("$(brew --prefix)/bin/kennel-desktop" --version)
           echo "$got"
           [ "$got" = "kennel-desktop $VERSION" ]
-          # One bundle, under the new name.
+          # One bundle, under the new name. With live on this passes only
+          # once the tap has the cask that installs Kennel.app.
           [ "$(ls "$apps" | grep -ix kennel.app)" = Kennel.app ]
           if xattr -p com.apple.quarantine "$apps/Kennel.app" 2>/dev/null; then
             echo "Kennel.app still carries the quarantine mark"; exit 1

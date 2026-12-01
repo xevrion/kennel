@@ -109,13 +109,14 @@ done
 # kennel.app, from before the rename: a Mac's disk ignores case, so a
 # rename in place would keep the old name. Each copy there is first moved
 # aside, then the new one goes in under its own name, which leaves exactly
-# one Kennel.app on any disk.
+# one Kennel.app on any disk. The glob gives each copy's name as it is on
+# disk, so a failed install puts it back under that same name.
 aside=$tmp/old
 mkdir "$aside"
-for bundle in kennel.app Kennel.app; do
-    if [ -e "$apps/$bundle" ]; then
-        mv "$apps/$bundle" "$aside/$bundle"
-    fi
+for bundle in "$apps"/*.app; do
+    case $(basename "$bundle") in
+    [Kk]ennel.app) mv "$bundle" "$aside/" ;;
+    esac
 done
 if ! mv "$new" "$apps/Kennel.app"; then
     for bundle in "$aside"/*.app; do

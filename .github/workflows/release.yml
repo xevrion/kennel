@@ -160,7 +160,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build and package
-        run: desktop/packaging/macos/build.sh --release
+        run: |
+          desktop/packaging/macos/build.sh --release
+          # The zip holds Kennel.app and nothing beside it. Checked in the
+          # zip's own listing: the installer always names the bundle
+          # Kennel.app, and the Mac's disk would find kennel.app by it.
+          [ "$(zipinfo -1 dist/macos/*.zip | cut -d/ -f1 | sort -u)" = Kennel.app ]
       # The one-line install, end to end, against this zip served locally.
       - name: Try the installer
         run: |
