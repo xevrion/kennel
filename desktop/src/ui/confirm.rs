@@ -963,7 +963,7 @@ mod tests {
         assert_eq!(wording.title, "Wake “api fix”?");
         assert_eq!(
             wording.body,
-            "claude has it open now, as process 4312 in Terminal. Quit it there first."
+            "Claude has it open now, as process 4312 in Terminal. Quit it there first."
         );
         assert_eq!((wording.no, wording.yes), ("Cancel", "Wake Anyway"));
         assert!(!one.focus_is_yes());
@@ -975,7 +975,7 @@ mod tests {
             .body;
         assert_eq!(
             body,
-            "claude has it open now, as process 4400. End that process first."
+            "Claude has it open now, as process 4400. End that process first."
         );
         // Taken by --continue, the tooltip says so.
         let newest = Holder::Folder(crate::platform::Holding {

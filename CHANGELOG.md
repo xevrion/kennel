@@ -28,7 +28,7 @@ Every change you can see or feel in Kennel, newest first. The format follows
   Kennel on its settings.
 - A split with more panes than the window has room for says “+2 hidden” in the focused
   pane's header, and a click on it brings the next hidden pane in.
-- Waking a sleeping Claude or Codex tab, "Continue them" for turns cut off, and the tab
+- Waking a sleeping Claude or Codex tab, "Continue Them" for turns cut off, and the tab
   Kennel opens on when it starts first check that no other program has the session open,
   such as a terminal where you resumed it or an old program left after a crash. The tab says
   "Starting" while Kennel looks. If something may have the session, Kennel asks before it
