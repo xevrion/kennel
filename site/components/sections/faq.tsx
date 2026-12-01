@@ -48,8 +48,8 @@ export const FAQ: { q: string; a: string }[] = [
         a: "Claude Code and Codex resume by their exact session id. 30 other agent CLIs, any CLI you add and plain shells work too.",
     },
     {
-        q: "Is there a Kennel app for Windows and macOS?",
-        a: "Linux, macOS (Apple silicon; Intel in testing) and Windows. The same one-line install works on Linux and macOS, and Windows has its own in PowerShell. On Windows the basics have run on a real PC; notifications, undo, who wrote this and the brake there are in testing. Undo, who wrote a line and the brake's stop at a share have been used by hand on Linux only so far (the forecast, the reserve and the loop stop not by hand yet), and their automated tests also run on macOS; on macOS they're in testing too.",
+        q: "Does Kennel run on Windows and macOS?",
+        a: "Yes, it runs on Linux, macOS (Apple silicon; Intel in testing) and Windows. The same one-line install works on Linux and macOS, and Windows has its own in PowerShell. On Windows the basics have run on a real PC; notifications, undo, who wrote this and the brake there are in testing. Undo, who wrote a line and the brake's stop at a share have been used by hand on Linux only so far (the forecast, the reserve and the loop stop not by hand yet), and their automated tests also run on macOS; on macOS they're in testing too.",
     },
     {
         q: "Are the keys the same on macOS and Windows?",
