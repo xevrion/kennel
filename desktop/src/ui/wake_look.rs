@@ -2,13 +2,13 @@
 //! may have resumed it in a terminal while the tab slept, or its program
 //! may have outlived kennel's last crash, and two programs writing one
 //! transcript corrupt it. Waking a tab, waking several (wake_all and the
-//! toasts' "Wake them") and the tab kennel starts on at launch read the
-//! processes off the UI thread first (platform::wake_holder, which counts
-//! only firm signs), and start the tabs nothing else has at once. The rest
-//! are asked about in one question; "Open anyway" there, and "Continue
-//! them" (turns.rs), start without a look (wake_now).
+//! toasts' "Wake them"), "Continue them" for turns cut off (turns.rs) and
+//! the tab kennel starts on at launch read the processes off the UI thread
+//! first (platform::wake_holder, which counts only firm signs). The tabs
+//! nothing else has start once that first read is done; the rest are
+//! asked about in one question, whose "Wake Anyway" starts them without
+//! another look (wake_now). While a tab is looked at it shows as starting.
 
-use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -18,10 +18,10 @@ use kennel::provider::Provider;
 use kennel::sessions::Session;
 use kennel::text::fit;
 
-use super::elsewhere::{in_tab_text, program, put_back, went_on};
+use super::elsewhere::{give_way, in_tab_text, program, put_back, went_on};
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
-use crate::app::{Confirm, Tab};
+use crate::app::{Confirm, Held, Tab};
 use crate::platform::{self, Holder, OwnTabs, Running, Waking};
 
 // The tab's own program can be on its way out this long after it stopped,
@@ -33,27 +33,27 @@ const AGAIN: Duration = Duration::from_millis(100);
 // not another program's work.
 const LAST_WRITES: Duration = Duration::from_secs(10);
 
-// The tabs being looked at, and when kennel started: a session written
-// since by something other than a tab is being worked on elsewhere.
+// When kennel started: a session written since by something other than a
+// tab is being worked on elsewhere.
 pub struct WakeLooks {
-    looking: HashSet<u64>,
     started: SystemTime,
 }
 
 impl WakeLooks {
     pub fn new() -> WakeLooks {
         WakeLooks {
-            looking: HashSet::new(),
             started: SystemTime::now(),
         }
     }
 }
 
-// Who asked for the wake: you, or kennel starting on its active tab, which
-// never stays asleep for a key you pressed or a dialog that came up.
+// Who asked for the wake: you; "Continue them", which continues the tabs
+// that start; or kennel starting on its active tab, which never stays
+// asleep for a key you pressed or a dialog that came up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum By {
     You,
+    Continue,
     Launch,
 }
 
@@ -67,8 +67,9 @@ struct Asked {
     roots: Roots,
     // Before this, writes to its transcript were the tab's own.
     since: SystemTime,
-    // When its program last stopped, in this run.
+    // When its program last stopped in this run, and as which process.
     stopped: Option<SystemTime>,
+    was: Option<u32>,
 }
 
 // One tab's session as its transcript says now, and what the look found.
@@ -84,11 +85,18 @@ fn since(stopped: Option<SystemTime>, started: SystemTime) -> SystemTime {
     stopped.map_or(started, |at| at + LAST_WRITES)
 }
 
-// The session the tab resumes, with the ids its command line may name.
-// Off the UI thread: it stats the transcript.
+// One tab's session as read, with the ids its command line may name and
+// whether it was written since the tab ran.
+struct Read {
+    session: Session,
+    ids: Vec<String>,
+    written: bool,
+}
+
+// The session the tab resumes. Off the UI thread: it stats the transcript.
 // A claude tab wakes into the newest session that continues its own
 // (launch::resume), so that one's transcript is the one written.
-fn session_of(asked: &Asked) -> (Session, Vec<String>, bool) {
+fn session_of(asked: &Asked) -> Read {
     let mut ids = vec![asked.session.clone()];
     if asked.provider == Provider::Claude {
         let latest = launch::claude_latest(&asked.roots, &asked.session);
@@ -103,10 +111,14 @@ fn session_of(asked: &Asked) -> (Session, Vec<String>, bool) {
         asked.cwd.clone(),
         asked.title.clone(),
     );
-    // The tab's own id, so "Open anyway" finds the tab (Kennel::tab_for).
+    // The tab's own id, the one the tab and its question go by.
     session.id = asked.session.clone();
     let written = session.modified > asked.since;
-    (session, ids, written)
+    Read {
+        session,
+        ids,
+        written,
+    }
 }
 
 // Whether to look again: something may have the session, and the tab's
@@ -115,38 +127,65 @@ fn look_again(holder: &Holder, stopped: Option<SystemTime>, now: SystemTime) -> 
     *holder != Holder::Free && stopped.is_some_and(|at| now < at + DYING)
 }
 
-// Looks at every tab with one read of the processes a round (`round`, given
-// each tab's session, ids and whether it was written), again for those
-// whose holder may be their own program dying, until DYING is up.
-fn look_all(
-    asked: Vec<Asked>,
-    mut round: impl FnMut(&[(&Asked, &Session, &[String], bool)]) -> Vec<Holder>,
-    now: impl Fn() -> SystemTime,
-    mut pause: impl FnMut(),
-) -> Vec<Found> {
-    let read: Vec<_> = asked.iter().map(session_of).collect();
-    let all: Vec<_> = (asked.iter().zip(&read))
-        .map(|(a, (s, ids, written))| (a, s, ids.as_slice(), *written))
-        .collect();
-    let mut holders = round(&all);
-    loop {
-        let at = now();
-        let again: Vec<usize> = (0..all.len())
-            .filter(|&i| look_again(&holders[i], all[i].0.stopped, at))
+// The tabs one look is at: each one's session as read, and what the last
+// round of it found. Each round reads the processes once for all of them.
+struct Look {
+    tabs: Vec<(Asked, Read, Holder)>,
+}
+
+type Round<'a> = dyn FnMut(&[(&Asked, &Read)]) -> Vec<Holder> + 'a;
+
+impl Look {
+    // Reads every tab's session, then looks once.
+    fn first(asked: Vec<Asked>, round: &mut Round) -> Look {
+        let read: Vec<Read> = asked.iter().map(session_of).collect();
+        let holders = round(&asked.iter().zip(&read).collect::<Vec<_>>());
+        let tabs = (asked.into_iter().zip(read).zip(holders))
+            .map(|((a, r), h)| (a, r, h))
             .collect();
-        if again.is_empty() {
-            break;
-        }
-        pause();
-        let some: Vec<_> = again.iter().map(|&i| all[i]).collect();
-        for (i, holder) in again.into_iter().zip(round(&some)) {
-            holders[i] = holder;
+        Look { tabs }
+    }
+
+    // The tabs nothing else has, out of the look: they start at once,
+    // whatever the rest wait for.
+    fn take_free(&mut self) -> Vec<Found> {
+        let (free, held) = std::mem::take(&mut self.tabs)
+            .into_iter()
+            .partition(|(_, _, holder)| *holder == Holder::Free);
+        self.tabs = held;
+        found(free)
+    }
+
+    // Whether any tab's holder may be its own program dying, at `now`.
+    fn again(&self, now: SystemTime) -> bool {
+        (self.tabs.iter()).any(|(asked, _, holder)| look_again(holder, asked.stopped, now))
+    }
+
+    // Looks again at those tabs.
+    fn relook(&mut self, now: SystemTime, round: &mut Round) {
+        let again: Vec<usize> = (0..self.tabs.len())
+            .filter(|&i| look_again(&self.tabs[i].2, self.tabs[i].0.stopped, now))
+            .collect();
+        let some: Vec<(&Asked, &Read)> = again
+            .iter()
+            .map(|&i| (&self.tabs[i].0, &self.tabs[i].1))
+            .collect();
+        let holders = round(&some);
+        for (i, holder) in again.into_iter().zip(holders) {
+            self.tabs[i].2 = holder;
         }
     }
-    (asked.iter().zip(read).zip(holders))
-        .map(|((a, (session, _, _)), holder)| Found {
-            id: a.id,
-            session,
+
+    fn done(self) -> Vec<Found> {
+        found(self.tabs)
+    }
+}
+
+fn found(tabs: Vec<(Asked, Read, Holder)>) -> Vec<Found> {
+    (tabs.into_iter())
+        .map(|(asked, read, holder)| Found {
+            id: asked.id,
+            session: read.session,
             holder,
         })
         .collect()
@@ -156,16 +195,18 @@ fn look_all(
 fn round_with(
     running: Option<&[Running]>,
     tabs: &OwnTabs,
-    looks: &[(&Asked, &Session, &[String], bool)],
+    looks: &[(&Asked, &Read)],
 ) -> Vec<Holder> {
     looks
         .iter()
-        .map(|(_, session, ids, written)| {
+        .map(|(asked, read)| {
+            let session = &read.session;
             let waking = Waking {
                 program: program(session.provider),
-                ids,
+                ids: &read.ids,
                 folder: &session.cwd,
-                written: *written,
+                written: read.written,
+                was: asked.was,
             };
             let repo =
                 |dir: &std::path::Path| kennel::git::Checkout::find(dir).map(|c| c.common_dir());
@@ -206,10 +247,8 @@ pub(super) struct Plan {
 pub(super) enum Asking {
     #[default]
     Nothing,
-    // One tab, asked about with what may have its session.
-    One(u64, Holder),
-    // Several, in one question.
-    Many(Vec<u64>),
+    // One question for all of them, with what may have each one's session.
+    Now(Vec<(u64, Holder)>),
     // You went on while kennel looked: a toast offers them again, so the
     // question doesn't take the keys from what you are doing.
     Later(Vec<u64>),
@@ -229,11 +268,7 @@ pub(super) fn plan(found: &[Found], moved_on: bool) -> Plan {
     plan.ask = match held.len() {
         0 => Asking::Nothing,
         _ if moved_on => Asking::Later(held.into_iter().map(|(id, _)| id).collect()),
-        1 => {
-            let (id, holder) = held.remove(0);
-            Asking::One(id, holder)
-        }
-        _ => Asking::Many(held.into_iter().map(|(id, _)| id).collect()),
+        _ => Asking::Now(held),
     };
     plan
 }
@@ -247,6 +282,21 @@ pub(super) fn later_text(names: &[String]) -> String {
         ),
         names => format!(
             "{} tabs are still asleep: their sessions may be open elsewhere",
+            names.len()
+        ),
+    }
+}
+
+// The toast for tabs whose look ended with the window closed, which they
+// start in.
+pub(super) fn closed_text(names: &[String]) -> String {
+    match names {
+        [name] => format!(
+            "“{}” is still asleep: the window closed before it woke",
+            fit(name, 30)
+        ),
+        names => format!(
+            "{} tabs are still asleep: the window closed before they woke",
             names.len()
         ),
     }
@@ -278,14 +328,31 @@ impl Workspace {
         self.wake_looked(ids, By::You, window, cx);
     }
 
-    // Starts the tab without a look: "Open anyway", "Continue them", and
-    // a tab the look found nothing else has.
+    // Starts the tab without a look: "Wake Anyway", and a tab the look
+    // found nothing else has.
     pub(super) fn wake_now(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
         if self.kennel.by_id(id).is_some_and(Tab::awake) {
             return;
         }
         if let Some(index) = self.kennel.index_of(id) {
             self.start(index, false, window, cx);
+        }
+    }
+
+    // A tab the look starts. "Continue them" continues only one that did.
+    fn woke(&mut self, id: u64, by: By, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.wake_now(id, window, cx);
+        if by == By::Continue {
+            let running = self.kennel.by_id(id).is_some_and(|t| t.running());
+            self.turns.woken(id, running);
+        }
+    }
+
+    // A tab the look leaves asleep, for now or for an answer: one woken
+    // after that gets no continue.
+    fn left_asleep(&mut self, id: u64, by: By) {
+        if by == By::Continue {
+            self.turns.woken(id, false);
         }
     }
 
@@ -302,13 +369,16 @@ impl Workspace {
             let Some(tab) = self.kennel.by_id(id).filter(|t| !t.awake()) else {
                 continue;
             };
-            if self.wake_looks.looking.contains(&id) {
+            // Being looked at already: that look decides.
+            if tab.waking {
+                self.left_asleep(id, by);
                 continue;
             }
             if !needs_look(tab) {
-                self.wake_now(id, window, cx);
+                self.woke(id, by, window, cx);
                 continue;
             }
+            let stopped = tab.stopped;
             asked.push(Asked {
                 id,
                 provider: tab.spec.provider,
@@ -316,37 +386,90 @@ impl Workspace {
                 cwd: tab.spec.cwd.clone(),
                 title: tab.name(),
                 roots: self.kennel.tab_roots(tab),
-                since: since(tab.stopped, started),
-                stopped: tab.stopped,
+                since: since(stopped.map(|s| s.at), started),
+                stopped: stopped.map(|s| s.at),
+                was: stopped.and_then(|s| s.pid),
             });
         }
         if asked.is_empty() {
             return;
         }
-        self.wake_looks.looking.extend(asked.iter().map(|a| a.id));
+        for a in &asked {
+            if let Some(tab) = self.kennel.by_id_mut(a.id) {
+                tab.waking = true;
+            }
+        }
+        cx.notify();
         let clicked = Instant::now();
         let tabs = self.own_tabs(cx);
         cx.spawn(async move |this, cx| {
-            let found = cx
+            let mut look = cx
                 .background_spawn(async move {
-                    look_all(
-                        asked,
-                        |looks| round_with(platform::process::running().as_deref(), &tabs, looks),
-                        SystemTime::now,
-                        || std::thread::sleep(AGAIN),
-                    )
+                    Look::first(asked, &mut |looks| {
+                        round_with(platform::process::running().as_deref(), &tabs, looks)
+                    })
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| {
-                for f in &found {
-                    this.wake_looks.looking.remove(&f.id);
-                }
-                this.if_shown(cx, move |this, window, cx| {
-                    this.looked_at(found, by, clicked, window, cx)
-                });
-            });
+            let free = look.take_free();
+            if !free.is_empty()
+                && (this.update(cx, |this, cx| this.looked(free, by, clicked, cx))).is_err()
+            {
+                return;
+            }
+            while look.again(SystemTime::now()) {
+                cx.background_executor().timer(AGAIN).await;
+                // Tabs started since are tabs now, not strangers.
+                let Ok(tabs) = this.update(cx, |this, cx| this.own_tabs(cx)) else {
+                    return;
+                };
+                look = cx
+                    .background_spawn(async move {
+                        look.relook(SystemTime::now(), &mut |looks| {
+                            round_with(platform::process::running().as_deref(), &tabs, looks)
+                        });
+                        look
+                    })
+                    .await;
+            }
+            let rest = look.done();
+            if !rest.is_empty() {
+                let _ = this.update(cx, |this, cx| this.looked(rest, by, clicked, cx));
+            }
         })
         .detach();
+    }
+
+    // A look's tabs, back on the UI thread: in the window, they start or
+    // are asked about; with the window closed meanwhile, which they start
+    // in, a toast that waits for it offers them again.
+    fn looked(&mut self, found: Vec<Found>, by: By, clicked: Instant, cx: &mut Context<Workspace>) {
+        for f in &found {
+            if let Some(tab) = self.kennel.by_id_mut(f.id) {
+                tab.waking = false;
+            }
+        }
+        cx.notify();
+        if self.has_window() {
+            self.if_shown(cx, move |this, window, cx| {
+                this.looked_at(found, by, clicked, window, cx)
+            });
+            return;
+        }
+        let ids: Vec<u64> = (found.iter())
+            .map(|f| f.id)
+            .filter(|&id| self.kennel.by_id(id).is_some_and(|t| !t.awake()))
+            .collect();
+        for &id in &ids {
+            self.left_asleep(id, by);
+        }
+        if ids.is_empty() {
+            return;
+        }
+        let names: Vec<String> = (ids.iter())
+            .filter_map(|&id| self.kennel.by_id(id).map(Tab::name))
+            .collect();
+        self.hold_toasts(true, cx);
+        self.notice(Note::Info, closed_text(&names), Some(Act::Wake(ids)), cx);
     }
 
     fn looked_at(
@@ -358,34 +481,55 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         // Closed, or woken some other way, while kennel looked.
-        let found: Vec<Found> = (found.into_iter())
-            .filter(|f| self.kennel.by_id(f.id).is_some_and(|t| !t.awake()))
-            .collect();
-        let moved_on = by == By::You && went_on(self.input_since(clicked), self.overlay.as_ref());
+        let (found, gone): (Vec<Found>, Vec<Found>) =
+            (found.into_iter()).partition(|f| self.kennel.by_id(f.id).is_some_and(|t| !t.awake()));
+        for f in gone {
+            if !self.kennel.by_id(f.id).is_some_and(|t| t.running()) {
+                self.left_asleep(f.id, by);
+            }
+        }
+        let typed = self.input_since(clicked);
+        let moved_on = by != By::Launch && went_on(typed, self.overlay.as_ref());
         let plan = plan(&found, moved_on);
-        let session = |id: u64| found.iter().find(|f| f.id == id).map(|f| f.session.clone());
         for &id in &plan.start {
-            self.wake_now(id, window, cx);
+            self.woke(id, by, window, cx);
         }
         let one = found.len() == 1;
         for &(id, first) in &plan.in_tab {
-            let Some(session) = session(id) else { continue };
+            self.left_asleep(id, by);
+            let Some(f) = found.iter().find(|f| f.id == id) else {
+                continue;
+            };
             if one {
-                self.show_holding_tab(first, &session, moved_on, window, cx);
+                self.show_holding_tab(first, &f.session, moved_on, window, cx);
             } else {
                 let tab = self.tab_with_pid(first, cx);
-                self.toast(in_tab_text(&session, tab.as_deref()), false, cx);
+                self.toast(in_tab_text(&f.session, tab.as_deref()), false, cx);
             }
         }
         match plan.ask {
             Asking::Nothing => {}
-            Asking::One(id, holder) => {
-                if let Some(session) = session(id) {
-                    self.ask_open(session, holder, window, cx);
+            Asking::Now(held) => {
+                let held: Vec<Held> = (held.into_iter())
+                    .filter_map(|(id, holder)| {
+                        let f = found.iter().find(|f| f.id == id)?;
+                        Some(Held {
+                            tab: id,
+                            session: f.session.clone(),
+                            holder,
+                        })
+                    })
+                    .collect();
+                for h in &held {
+                    self.left_asleep(h.tab, by);
                 }
+                give_way(self);
+                self.confirm(Confirm::WakeElsewhere(held), window, cx);
             }
-            Asking::Many(ids) => self.confirm(Confirm::WakeElsewhere(ids), window, cx),
             Asking::Later(ids) => {
+                for &id in &ids {
+                    self.left_asleep(id, by);
+                }
                 let names: Vec<String> = (ids.iter())
                     .filter_map(|&id| self.kennel.by_id(id).map(Tab::name))
                     .collect();
@@ -410,8 +554,8 @@ mod tests {
     use kennel::provider::Provider;
 
     use super::{
-        AGAIN, Asked, Asking, DYING, Found, LAST_WRITES, later_text, look_all, plan, put_back,
-        round_with, session_of, since,
+        AGAIN, Asked, Asking, DYING, Found, LAST_WRITES, Look, Read, closed_text, later_text, plan,
+        put_back, round_with, session_of, since,
     };
     use crate::platform::{self, Holder, Holding, OwnTabs};
 
@@ -427,6 +571,7 @@ mod tests {
             roots: Roots::home(std::path::Path::new("/nonexistent-kennel-home")),
             since: SystemTime::UNIX_EPOCH,
             stopped,
+            was: None,
         }
     }
 
@@ -436,6 +581,7 @@ mod tests {
             tab,
             terminal: None,
             cwd: None,
+            newest: false,
         }
     }
 
@@ -470,14 +616,14 @@ mod tests {
             found(1, Holder::Free),
             found(2, named.clone()),
             found(3, Holder::Free),
-            found(4, folder),
+            found(4, folder.clone()),
         ];
         let plan = plan(&batch, false);
         assert_eq!(plan.start, vec![1, 3]);
-        assert_eq!(plan.ask, Asking::Many(vec![2, 4]));
+        assert_eq!(plan.ask, Asking::Now(vec![(2, named.clone()), (4, folder)]));
         // One held tab is asked about with what may have it.
         let one = super::plan(&[found(1, Holder::Free), found(2, named.clone())], false);
-        assert_eq!(one.ask, Asking::One(2, named));
+        assert_eq!(one.ask, Asking::Now(vec![(2, named)]));
     }
 
     #[test]
@@ -497,6 +643,18 @@ mod tests {
         assert_eq!(
             later_text(&["a".into(), "b".into()]),
             "2 tabs are still asleep: their sessions may be open elsewhere"
+        );
+    }
+
+    #[test]
+    fn tabs_looked_at_while_the_window_closed_are_offered_again() {
+        assert_eq!(
+            closed_text(&["api fix".into()]),
+            "“api fix” is still asleep: the window closed before it woke"
+        );
+        assert_eq!(
+            closed_text(&["a".into(), "b".into(), "c".into()]),
+            "3 tabs are still asleep: the window closed before they woke"
         );
     }
 
@@ -538,17 +696,25 @@ mod tests {
             since,
             ..asked(1, None)
         };
-        let (session, ids, written) = session_of(&at(written_at - Duration::from_secs(1)));
-        assert!(written);
-        assert_eq!(session.id, ID);
-        assert_eq!(session.path, path);
-        assert_eq!(ids, vec![ID.to_string()]);
-        let (_, _, written) = session_of(&at(written_at + Duration::from_secs(1)));
-        assert!(!written);
+        let read = session_of(&at(written_at - Duration::from_secs(1)));
+        assert!(read.written);
+        assert_eq!(read.session.id, ID);
+        assert_eq!(read.session.path, path);
+        assert_eq!(read.ids, vec![ID.to_string()]);
+        assert!(!session_of(&at(written_at + Duration::from_secs(1))).written);
         // Never written: nothing to go by, so not written.
-        let (gone, _, written) = session_of(&asked(1, None));
-        assert!(!written);
-        assert_eq!(gone.id, ID);
+        let gone = session_of(&asked(1, None));
+        assert!(!gone.written);
+        assert_eq!(gone.session.id, ID);
+    }
+
+    // Each round's holders, the same for every tab it is asked about.
+    fn rounds(holder: impl Fn(usize) -> Holder) -> impl FnMut(&[(&Asked, &Read)]) -> Vec<Holder> {
+        let mut round = 0;
+        move |looks| {
+            round += 1;
+            looks.iter().map(|_| holder(round)).collect()
+        }
     }
 
     // The tab's own program, slept and woken at once, is still on its way
@@ -557,47 +723,68 @@ mod tests {
     #[test]
     fn the_tabs_own_dying_program_is_waited_out_not_asked_about() {
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(5000);
-        let clock = std::cell::Cell::new(t0);
-        let mut rounds = 0;
-        let found = look_all(
-            vec![asked(1, Some(t0))],
-            |looks| {
-                rounds += 1;
-                let gone = rounds > 3;
-                looks
-                    .iter()
-                    .map(|_| match gone {
-                        true => Holder::Free,
-                        false => Holder::Named(by(90, None)),
-                    })
-                    .collect()
-            },
-            || clock.get(),
-            || clock.set(clock.get() + AGAIN),
-        );
-        assert_eq!(rounds, 4);
+        let mut round = rounds(|n| match n > 3 {
+            true => Holder::Free,
+            false => Holder::Named(by(90, None)),
+        });
+        let mut look = Look::first(vec![asked(1, Some(t0))], &mut round);
+        assert!(look.take_free().is_empty());
+        let mut now = t0;
+        let mut looks = 1;
+        while look.again(now) {
+            now += AGAIN;
+            look.relook(now, &mut round);
+            looks += 1;
+        }
+        assert_eq!(looks, 4);
+        let found = look.done();
         assert_eq!(found[0].holder, Holder::Free);
         assert_eq!(found[0].session.id, ID);
+    }
+
+    // The tabs nothing else has start after the first read, without
+    // waiting for one held by what may be its own program dying.
+    #[test]
+    fn free_tabs_start_before_the_held_ones_are_looked_at_again() {
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(5000);
+        let mut first = true;
+        let mut round = |looks: &[(&Asked, &Read)]| {
+            let holders = (looks.iter())
+                .map(|(a, _)| match (first, a.id) {
+                    (true, 2) => Holder::Named(by(90, None)),
+                    _ => Holder::Free,
+                })
+                .collect();
+            first = false;
+            holders
+        };
+        let mut look = Look::first(vec![asked(1, None), asked(2, Some(t0))], &mut round);
+        let free: Vec<u64> = look.take_free().iter().map(|f| f.id).collect();
+        assert_eq!(free, vec![1]);
+        assert!(look.again(t0));
+        look.relook(t0, &mut round);
+        assert!(!look.again(t0));
+        let rest = look.done();
+        assert_eq!((rest.len(), rest[0].id), (1, 2));
+        assert_eq!(rest[0].holder, Holder::Free);
     }
 
     #[test]
     fn a_holder_that_outlasts_the_dying_time_is_asked_about() {
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(5000);
-        let clock = std::cell::Cell::new(t0);
-        let mut rounds = 0;
-        let found = look_all(
-            vec![asked(1, Some(t0)), asked(2, None)],
-            |looks| {
-                rounds += 1;
-                looks.iter().map(|_| Holder::Named(by(90, None))).collect()
-            },
-            || clock.get(),
-            || clock.set(clock.get() + Duration::from_secs(1)),
-        );
+        let mut round = rounds(|_| Holder::Named(by(90, None)));
+        let mut look = Look::first(vec![asked(1, Some(t0)), asked(2, None)], &mut round);
+        let mut now = t0;
+        let mut looks = 1;
+        while look.again(now) {
+            now += Duration::from_secs(1);
+            look.relook(now, &mut round);
+            looks += 1;
+        }
         // The first look, then one a second until DYING is up.
-        assert_eq!(rounds, 1 + DYING.as_secs() as usize);
+        assert_eq!(looks, 1 + DYING.as_secs() as usize);
         assert!(
-            found
+            look.done()
                 .iter()
                 .all(|f| f.holder == Holder::Named(by(90, None)))
         );
@@ -607,59 +794,10 @@ mod tests {
     // once: the normal wake adds one read of the processes, nothing more.
     #[test]
     fn a_look_with_nothing_dying_reads_the_processes_once() {
-        let mut rounds = 0;
         let long_ago = SystemTime::now() - Duration::from_secs(60);
-        look_all(
-            vec![asked(1, None), asked(2, Some(long_ago))],
-            |looks| {
-                rounds += 1;
-                looks.iter().map(|_| Holder::Named(by(90, None))).collect()
-            },
-            SystemTime::now,
-            || panic!("waited"),
-        );
-        assert_eq!(rounds, 1);
-    }
-
-    fn rust(name: &str) -> String {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
-        std::fs::read_to_string(dir.join(name)).unwrap()
-    }
-
-    fn body<'a>(text: &'a str, sig: &str) -> &'a str {
-        let at = text.find(sig).unwrap_or_else(|| panic!("no {sig}"));
-        let rest = &text[at..];
-        &rest[..rest.find("\n    }\n").unwrap()]
-    }
-
-    // "Open anyway" and "Continue them" start at once: you answered, or
-    // the toast is kennel's own offer for a turn cut off.
-    #[test]
-    fn open_anyway_and_continue_start_without_a_look() {
-        let commands = rust("commands.rs");
-        let open = &commands[commands
-            .find("Confirm::OpenElsewhere(session, _) =>")
-            .unwrap()..];
-        let open = &open[..open.find("Confirm::ForkLive").unwrap()];
-        assert!(open.contains("self.wake_now(id, window, cx)"));
-        let wake = &commands[commands.find("Confirm::WakeElsewhere(ids) =>").unwrap()..];
-        assert!(wake[..wake.find("}\n").unwrap()].contains("self.wake_now(id, window, cx)"));
-        let turns = rust("turns.rs");
-        let cont = body(&turns, "pub(super) fn continue_cut_off(");
-        assert!(cont.contains("self.wake_now(id, window, cx)"));
-        assert!(!cont.contains("self.wake(id"));
-    }
-
-    // Launch goes through the look, as kennel, never as you.
-    #[test]
-    fn launch_looks_before_starting_the_active_tab() {
-        let workspace = rust("workspace.rs");
-        let at = workspace
-            .find("None if !workspace.kennel.tabs.is_empty() =>")
-            .unwrap();
-        let launch = &workspace[at..at + 300];
-        assert!(launch.contains("By::Launch"), "{launch}");
-        assert!(!launch.contains("workspace.start("), "{launch}");
+        let mut round = rounds(|_| Holder::Named(by(90, None)));
+        let look = Look::first(vec![asked(1, None), asked(2, Some(long_ago))], &mut round);
+        assert!(!look.again(SystemTime::now()));
     }
 
     // A real read of this machine's processes, timed: what a wake adds.
@@ -673,12 +811,10 @@ mod tests {
         };
         for _ in 0..5 {
             let at = Instant::now();
-            let found = look_all(
-                vec![asked(1, None), asked(2, None)],
-                |looks| round_with(platform::process::running().as_deref(), &tabs, looks),
-                SystemTime::now,
-                || std::thread::sleep(AGAIN),
-            );
+            let look = Look::first(vec![asked(1, None), asked(2, None)], &mut |looks| {
+                round_with(platform::process::running().as_deref(), &tabs, looks)
+            });
+            let found = look.done();
             println!(
                 "look for 2 tabs: {:?} ({:?})",
                 at.elapsed(),

@@ -1417,6 +1417,9 @@ pub struct Holding {
     pub terminal: Option<String>,
     // The folder it runs in, where that could be read.
     pub cwd: Option<PathBuf>,
+    // Its command line takes the folder's newest session (`claude
+    // --continue`, `codex resume --last`) rather than naming one.
+    pub newest: bool,
 }
 
 // kennel's own process and what it knows of its tabs, for `holder`.
@@ -1431,6 +1434,10 @@ pub struct OwnTabs {
     // typed into them. Only /resume, which takes keys, moves claude onto a
     // session it had before, so such a tab is still on the one it reported.
     pub settled: std::collections::HashSet<u32>,
+    // Every running tab's first process, reporting or not, for
+    // `wake_holder` to tell a tab from something else under kennel: where
+    // a parent's id outlives it (Windows), a stranger can seem to be.
+    pub firsts: std::collections::HashSet<u32>,
 }
 
 // How sure a process is to have the session, best first.
@@ -1568,6 +1575,7 @@ pub fn holder(
         tab: tab_of(p.pid),
         terminal: terminal_of(&by_pid, own, p.pid),
         cwd: p.cwd.clone(),
+        newest: false,
     };
     // The session `p`'s tab reports, if `p` is the claude that reports it:
     // the tab's agent, the first claude down from the tab's first process,
@@ -1609,7 +1617,14 @@ pub fn holder(
                 None => continue,
             },
         };
-        found.push((kind, holding(p)));
+        let newest = kind == Kind::Folder && takes_newest(p, program);
+        found.push((
+            kind,
+            Holding {
+                newest,
+                ..holding(p)
+            },
+        ));
     }
     let rank = |(kind, h): &(Kind, Holding)| match kind {
         // A tab that has it comes first: it stays there, whatever else may.
@@ -1687,28 +1702,60 @@ pub struct Waking<'a> {
     // started, for one that hasn't run in this run): something else is at
     // work on it.
     pub written: bool,
+    // The tab's own first process when it last ran in this run, which may
+    // still be on its way out after a sleep.
+    pub was: Option<u32>,
+}
+
+// Whether `p` is kennel's codex usage probe (usage::ask_codex), from the
+// command line it is started with.
+fn usage_probe(p: &Running) -> bool {
+    p.args.as_ref().is_some_and(|args| {
+        args.iter().any(|a| a == "app-server") && args.iter().any(|a| a == "features.plugins=false")
+    })
+}
+
+// Whether `p`'s command line takes its folder's newest session rather than
+// naming one: `claude --continue`, `codex resume --last`.
+fn takes_newest(p: &Running, program: &str) -> bool {
+    let flags: &[&str] = match program {
+        "codex" => &["--last"],
+        _ => &["-c", "--continue"],
+    };
+    p.args
+        .as_ref()
+        .is_some_and(|args| args.iter().any(|a| flags.contains(&a.as_str())))
 }
 
 // Who else may have the session a sleeping tab wakes on (ui/wake_look.rs).
 // Unlike `holder`, for a session no tab has, the session is the tab's, so
 // only firm signs count, and a wake asks only on one:
-// - kennel's own processes never count: its other tabs, its codex usage
-//   probe (usage::ask_codex) and the tab's own program still dying after a
-//   sleep all run under `tabs.kennel`. Another tab whose claude reports the
-//   session (`tabs.on`) has it, and that tab shows instead.
+// - Of kennel's own processes, only the tab's own last program (`was`),
+//   still dying after a sleep, and its codex usage probe never count.
+//   Another tab whose claude reports the session (`tabs.on`) has it, and
+//   that tab shows instead; a claude tab settled on another session
+//   (`tabs.settled`) hasn't it. Anything else in a tab, as a claude you
+//   typed into a shell tab, goes by the rules below, as that tab's
+//   (`firsts`) or, under kennel but in no tab it knows, as a stranger's.
 // - A claude or codex whose command line names the session has it.
 // - One that may have moved onto it without its command line saying so
 //   (claude's /resume, codex's /resume or its shared server) counts only
 //   once the transcript was written since the tab last ran, or, for codex,
 //   while it holds the rollout open (`holds`: Some(true) or Some(false)
-//   where its open files can be read, None where not). A claude counts that
-//   way only in the session's folder or another worktree of its repository
-//   (`reaches`); `claude --continue` there counts at once, as it takes the
-//   folder's newest session, and so does `codex resume --last`.
+//   where its open files can be read, None where not). Open files that say
+//   it hasn't the rollout clear it only while nothing was written: a read
+//   that failed comes back empty. A claude counts that way only in the
+//   session's folder or another worktree of its repository (`reaches`);
+//   `claude --continue` there counts at once, as it takes the folder's
+//   newest session, and so does `codex resume --last` where its open
+//   files can't be read.
 // - One kennel can't read counts only once the transcript was written.
 // The codex shared server (`codex app-server`) holds the rollouts its
 // clients have open, the tab's own last one among them, so holding it
 // counts only once it was written too.
+// A claude in the folder that resumed the session and has written nothing
+// since the tab ran isn't counted: that would ask about every claude in
+// the folder each time (TODO.md).
 pub fn wake_holder(
     running: Option<&[Running]>,
     tabs: &OwnTabs,
@@ -1724,6 +1771,7 @@ pub fn wake_holder(
             tab: Some(first),
             terminal: None,
             cwd: None,
+            newest: false,
         });
     }
     let Some(running) = running else {
@@ -1735,8 +1783,12 @@ pub fn wake_holder(
     let (own, program, written) = (tabs.kennel, waking.program, waking.written);
     let by_pid: std::collections::HashMap<u32, &Running> =
         running.iter().map(|p| (p.pid, p)).collect();
-    let kennels = |p: &Running| {
-        p.pid == own || p.ppid == own || parents(&by_pid, p.pid).any(|q| q.ppid == own)
+    // The process kennel started that `p` runs under, if any.
+    let top = |p: &Running| {
+        std::iter::once(p)
+            .chain(parents(&by_pid, p.pid))
+            .find(|q| q.ppid == own)
+            .map(|q| (q.pid, usage_probe(q)))
     };
     let has = |p: &Running, flags: &[&str]| {
         p.args
@@ -1744,9 +1796,32 @@ pub fn wake_holder(
             .is_some_and(|args| args.iter().any(|a| flags.contains(&a.as_str())))
     };
     let mut found: Vec<(Kind, Holding)> = Vec::new();
-    for p in running.iter().filter(|p| !kennels(p)) {
-        let runs = runs(p, program);
-        if runs == Some(false) {
+    for p in running.iter().filter(|p| p.pid != own) {
+        let is = runs(p, program);
+        if is == Some(false) {
+            continue;
+        }
+        // Once another tab has the dying program's pid, it is that tab's.
+        let top = top(p);
+        let dying = |first| Some(first) == waking.was && !tabs.firsts.contains(&first);
+        if top.is_some_and(|(first, probe)| probe || dying(first)) {
+            continue;
+        }
+        let tab = top
+            .map(|(first, _)| first)
+            .filter(|first| tabs.firsts.contains(first));
+        // The tab's own claude, not one its agent started, settled on
+        // another session.
+        let agent = || {
+            parents(&by_pid, p.pid)
+                .take_while(|q| q.pid != own)
+                .all(|q| runs(q, program) == Some(false))
+        };
+        if program == "claude"
+            && is == Some(true)
+            && tab.is_some_and(|first| tabs.settled.contains(&first))
+            && agent()
+        {
             continue;
         }
         let named = p.args.as_ref().is_some_and(|args| {
@@ -1754,7 +1829,8 @@ pub fn wake_holder(
                 .any(|a| ids.iter().any(|id| a.contains(id.as_str())))
         });
         let here = p.cwd.as_deref().is_some_and(|cwd| same(waking.folder, cwd));
-        let kind = match (&p.cwd, runs) {
+        let newest = here && takes_newest(p, program);
+        let kind = match (&p.cwd, is) {
             _ if named => Some(Kind::Named),
             (None, _) | (_, None) => written.then_some(Kind::Unreadable),
             _ if program == "codex" => {
@@ -1762,27 +1838,35 @@ pub fn wake_holder(
                 let near = if here { Kind::Folder } else { Kind::Reach };
                 match holds(p.pid) {
                     Some(true) if !server || written => Some(Kind::Named),
-                    Some(_) => None,
-                    None if here && has(p, &["--last"]) => Some(Kind::Folder),
+                    Some(_) if !written => None,
+                    Some(_) => Some(near),
+                    None if newest => Some(Kind::Folder),
                     None => written.then_some(near),
                 }
             }
-            _ if here && has(p, &["-c", "--continue"]) => Some(Kind::Folder),
+            _ if newest => Some(Kind::Folder),
             _ if here => written.then_some(Kind::Folder),
             (Some(cwd), _) if reaches(cwd) => written.then_some(Kind::Reach),
             _ => None,
         };
-        if let Some(kind) = kind {
-            let holding = Holding {
-                pid: p.pid,
-                tab: None,
-                terminal: terminal_of(&by_pid, own, p.pid),
-                cwd: p.cwd.clone(),
-            };
-            found.push((kind, holding));
-        }
+        let Some(kind) = kind else { continue };
+        let holding = Holding {
+            pid: p.pid,
+            tab,
+            terminal: terminal_of(&by_pid, own, p.pid),
+            cwd: p.cwd.clone(),
+            newest: newest && kind == Kind::Folder,
+        };
+        found.push((kind, holding));
     }
-    found.sort_by_key(|(kind, _)| *kind);
+    // As in `holder`: a tab that names it comes first, since it stays
+    // there whatever else may; otherwise one outside kennel, which you
+    // would have to go and quit.
+    let rank = |(kind, h): &(Kind, Holding)| match kind {
+        Kind::Named => (Kind::Named, h.tab.is_none()),
+        kind => (*kind, h.tab.is_some()),
+    };
+    found.sort_by_key(rank);
     let unreadable = found
         .iter()
         .filter(|(kind, _)| *kind == Kind::Unreadable)
@@ -2470,18 +2554,27 @@ mod tests {
         }
     }
 
+    // A holder whose command line takes the folder's newest session.
+    fn newest(pid: u32) -> Holding {
+        Holding {
+            newest: true,
+            ..by(pid)
+        }
+    }
+
     fn by(pid: u32) -> Holding {
         Holding {
             pid,
             tab: None,
             terminal: None,
             cwd: None,
+            newest: false,
         }
     }
 
     // The look before a tab wakes on SESSION in /work/app, the transcript
     // `written` since the tab last ran or not, with `holds` saying which
-    // processes have the rollout open.
+    // processes have the rollout open. The waking tab last ran as 20.
     fn waking_with(
         program: &str,
         running: Option<&[Running]>,
@@ -2495,6 +2588,7 @@ mod tests {
             ids: &ids,
             folder: Path::new("/work/app"),
             written,
+            was: Some(20),
         };
         who(wake_holder(running, tabs, &waking, same, reaches, holds))
     }
@@ -2513,41 +2607,134 @@ mod tests {
         )
     }
 
+    // kennel's tabs here run as 30, 40 and 60; 20 was the waking tab's.
+    fn running_tabs(settled: &[(u32, &str)]) -> OwnTabs {
+        let mut own = tabs(settled);
+        own.settled = settled.iter().map(|(pid, _)| *pid).collect();
+        own.firsts = [30, 40, 60].into();
+        own
+    }
+
     #[test]
-    fn kennels_own_processes_never_hold_a_waking_tabs_session() {
+    fn the_tabs_own_dying_program_and_the_usage_probe_never_count() {
         let resume = ["claude", "--resume", SESSION];
+        let probe = [
+            "node",
+            "/n/@openai/codex/bin/codex.js",
+            "-c",
+            "approval_policy=\"never\"",
+            "-c",
+            "features.plugins=false",
+            "app-server",
+        ];
         let running = [
             kennel_itself(),
-            // The tab's own claude, slept a moment ago and still exiting.
+            // The tab's own claude, slept a moment ago and still exiting,
+            // and what it started.
             proc(20, KENNEL, "claude", Some(&resume), Some("/work/app")),
-            // Another claude tab in the folder, reporting nothing.
-            proc(30, KENNEL, "claude", Some(&["claude"]), Some("/work/app")),
-            // A codex tab, and the usage probe through npm's wrapper.
+            proc(21, 20, "claude", Some(&["claude"]), Some("/work/app")),
+            // The usage probe through npm's wrapper.
+            proc(50, KENNEL, "node", Some(&probe), Some("/")),
+            proc(51, 50, "codex", Some(&["codex", "app-server"]), Some("/")),
+        ];
+        for written in [false, true] {
+            assert_eq!(waking("claude", &running, written), Holder::Free);
+            let open = |_| Some(true);
+            let held = waking_with("codex", Some(&running), &running_tabs(&[]), written, open);
+            assert_eq!(held, Holder::Free);
+        }
+    }
+
+    // A claude you started in a shell tab, or a codex tab that /resumed the
+    // session, is that tab's: kennel shows it rather than start a second.
+    #[test]
+    fn a_program_in_another_tab_counts_as_that_tabs() {
+        let shell = [
+            kennel_itself(),
+            proc(30, KENNEL, "zsh", Some(&["zsh"]), Some("/work/app")),
+            proc(
+                31,
+                30,
+                "claude",
+                Some(&["claude", "--resume", SESSION]),
+                Some("/work/app"),
+            ),
+        ];
+        let in_tab = |pid, tab| Holding {
+            tab: Some(tab),
+            ..by(pid)
+        };
+        let own = running_tabs(&[]);
+        let held = waking_with("claude", Some(&shell), &own, false, |_| None);
+        assert_eq!(held, Holder::Named(in_tab(31, 30)));
+        let codex = [
+            kennel_itself(),
             proc(
                 40,
                 KENNEL,
                 "codex",
                 Some(&["codex", "resume", OTHER]),
+                Some("/work/web"),
+            ),
+        ];
+        let holds = |pid| Some(pid == 40);
+        let held = waking_with("codex", Some(&codex), &own, true, holds);
+        assert_eq!(held, Holder::Named(in_tab(40, 40)));
+        // Under kennel but in no tab it knows: a stranger whose parent's id
+        // kennel's happens to have (Windows keeps a dead parent's id).
+        let stray = [
+            kennel_itself(),
+            proc(
+                70,
+                KENNEL,
+                "claude",
+                Some(&["claude", "--resume", SESSION]),
                 Some("/work/app"),
             ),
-            proc(
-                50,
-                KENNEL,
-                "node",
-                Some(&["node", "/n/@openai/codex/bin/codex.js", "app-server"]),
-                Some("/"),
-            ),
-            proc(51, 50, "codex", Some(&["codex", "app-server"]), Some("/")),
-            // What a tab's agent runs, below its claude.
-            proc(52, 30, "zsh", None, None),
-            proc(53, 52, "node", None, None),
         ];
-        for written in [false, true] {
-            assert_eq!(waking("claude", &running, written), Holder::Free);
-            let open = |_| Some(true);
-            let held = waking_with("codex", Some(&running), &tabs(&[]), written, open);
-            assert_eq!(held, Holder::Free);
-        }
+        let held = waking_with("claude", Some(&stray), &own, false, |_| None);
+        assert_eq!(held, Holder::Named(by(70)));
+        // The waking tab's old pid, taken by a tab started since.
+        let reused = [
+            kennel_itself(),
+            proc(
+                20,
+                KENNEL,
+                "claude",
+                Some(&["claude", "--resume", SESSION]),
+                Some("/work/app"),
+            ),
+        ];
+        let mut since = running_tabs(&[]);
+        since.firsts.insert(20);
+        let held = waking_with("claude", Some(&reused), &since, false, |_| None);
+        assert_eq!(held, Holder::Named(in_tab(20, 20)));
+    }
+
+    #[test]
+    fn a_claude_tab_settled_on_another_session_hasnt_it() {
+        let running = [
+            kennel_itself(),
+            proc(60, KENNEL, "claude", Some(&["claude"]), Some("/work/app")),
+        ];
+        let settled = running_tabs(&[(60, OTHER)]);
+        assert_eq!(
+            waking_with("claude", Some(&running), &settled, true, |_| None),
+            Holder::Free
+        );
+        // Typed into since its report, it may have /resumed onto this one.
+        let mut typed = settled.clone();
+        typed.settled.clear();
+        let held = waking_with("claude", Some(&running), &typed, true, |_| None);
+        let tab = Holding {
+            tab: Some(60),
+            ..by(60)
+        };
+        assert_eq!(held, Holder::Folder(tab));
+        assert_eq!(
+            waking_with("claude", Some(&running), &typed, false, |_| None),
+            Holder::Free
+        );
     }
 
     #[test]
@@ -2590,7 +2777,7 @@ mod tests {
                 Some(&["claude", flag]),
                 Some("/private/work/app"),
             )];
-            assert_eq!(waking("claude", &cont, false), Holder::Folder(by(7)));
+            assert_eq!(waking("claude", &cont, false), Holder::Folder(newest(7)));
         }
         // Another session named on its command line clears nothing once
         // the transcript was written: a /resume moves it on.
@@ -2621,8 +2808,11 @@ mod tests {
             waking_with("codex", Some(&client), &tabs(&[]), written, move |_| holds)
         };
         assert_eq!(run(false, Some(true)), Holder::Named(by(7)));
-        // Its open files say it hasn't it, whatever was written.
-        assert_eq!(run(true, Some(false)), Holder::Free);
+        // Its open files say it hasn't it, while nothing was written.
+        assert_eq!(run(false, Some(false)), Holder::Free);
+        // Written since, an empty list clears nothing: a read of its
+        // descriptors that failed comes back as one.
+        assert_eq!(run(true, Some(false)), Holder::Reach(by(7)));
         // Unread (Windows): its /resume reaches every folder, so a write
         // since says it may be the one.
         assert_eq!(run(false, None), Holder::Free);
@@ -2635,7 +2825,11 @@ mod tests {
             Some("/work/app"),
         )];
         let held = waking_with("codex", Some(&last), &tabs(&[]), false, |_| None);
-        assert_eq!(held, Holder::Folder(by(7)));
+        assert_eq!(held, Holder::Folder(newest(7)));
+        // Where its open files can be read, they say which it took.
+        let read = |holds| waking_with("codex", Some(&last), &tabs(&[]), false, move |_| holds);
+        assert_eq!(read(Some(false)), Holder::Free);
+        assert_eq!(read(Some(true)), Holder::Named(by(7)));
     }
 
     // Under codex's shared server the server holds the rollouts its
@@ -2806,7 +3000,9 @@ mod tests {
             Some(&["/home/me/.local/share/claude/versions/2.1.3", "--continue"]),
             Some("/work/app"),
         );
-        assert_eq!(held("claude", &[installed]), Holder::Folder(by(51)));
+        // --continue took the folder's newest session, and the tooltip
+        // says so (ui/elsewhere.rs why_may_hold).
+        assert_eq!(held("claude", &[installed]), Holder::Folder(newest(51)));
         // Started on another session by its id, it may have moved to this
         // one since: /clear, /resume and --fork-session change the session
         // and leave the command line as it was.

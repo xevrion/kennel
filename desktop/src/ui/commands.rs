@@ -996,9 +996,10 @@ impl Workspace {
                 }
                 self.locate_active();
             }
-            Confirm::WakeElsewhere(ids) => {
-                for id in ids {
-                    self.wake_now(id, window, cx);
+            // Started where they are: the tab you were on stays in front.
+            Confirm::WakeElsewhere(held) => {
+                for held in held {
+                    self.wake_now(held.tab, window, cx);
                 }
             }
             Confirm::ForkLive(session) => {

@@ -255,8 +255,16 @@ impl ConfirmDialog {
                     None => risk.into(),
                 })
             }
-            Confirm::WakeElsewhere(_) => {
-                Some("Two programs writing one session can corrupt it.".into())
+            Confirm::WakeElsewhere(held) => {
+                let risk = "Two programs writing one session can corrupt it.";
+                let why = match held.as_slice() {
+                    [one] => super::elsewhere::why_may_hold(&one.holder, &one.session),
+                    _ => None,
+                };
+                Some(match why {
+                    Some(why) => format!("{why} {risk}"),
+                    None => risk.into(),
+                })
             }
             _ => None,
         }
@@ -333,20 +341,20 @@ impl ConfirmDialog {
                 quoted: None,
                 title: format!("Open “{}”?", fit_title(&doorbell::quoted(&session.title))),
                 body: format!(
-                    "{} Quit it there first.",
-                    super::elsewhere::who_may_hold(holder, session, &kennel.home)
+                    "{} {}",
+                    super::elsewhere::who_may_hold(holder, session, &kennel.home),
+                    super::elsewhere::quit_first(holder)
                 ),
                 no: "Cancel",
                 yes: "Open Anyway",
             },
-            Confirm::WakeElsewhere(ids) => Wording {
+            Confirm::WakeElsewhere(held) => Wording {
                 quoted: None,
-                title: format!("Wake {} Tabs?", ids.len()),
-                body: format!(
-                    "The sessions of {} may still be open in another terminal or editor. \
-                     Quit them there first.",
-                    tab_names(kennel, ids)
-                ),
+                title: match held.as_slice() {
+                    [one] => format!("Wake “{}”?", fit_title(&tab_name(kennel, one.tab))),
+                    held => format!("Wake {} Tabs?", held.len()),
+                },
+                body: wake_body(kennel, held),
                 no: "Cancel",
                 yes: "Wake Anyway",
             },
@@ -518,18 +526,63 @@ fn fit_title(name: &str) -> String {
     }
 }
 
-// "“api fix”, “docs” and 2 more": the tabs a question is about, by name.
-fn tab_names(kennel: &Kennel, ids: &[u64]) -> String {
-    let names: Vec<String> = (ids.iter())
-        .filter_map(|&id| kennel.by_id(id))
-        .map(|tab| format!("“{}”", fit(&tab.name(), 24)))
-        .collect();
-    match names.as_slice() {
+fn tab_name(kennel: &Kennel, id: u64) -> String {
+    kennel.by_id(id).map(|tab| tab.name()).unwrap_or_default()
+}
+
+// "“api fix”, “docs” and 2 more", "process 4312 in Terminal and 1 more":
+// what a question is about.
+fn listed(items: &[String]) -> String {
+    match items {
         [] => String::new(),
         [one] => one.clone(),
         [a, b] => format!("{a} and {b}"),
         [a, b, c] => format!("{a}, {b} and {c}"),
         [a, b, rest @ ..] => format!("{a}, {b} and {} more", rest.len()),
+    }
+}
+
+// What may have the sessions of the tabs being woken: for one, the
+// process and where it runs, as for a session from elsewhere; for
+// several, each program that may, once, so you know what to quit.
+fn wake_body(kennel: &Kennel, held: &[crate::app::Held]) -> String {
+    if let [one] = held {
+        let who = super::elsewhere::who_may_hold(&one.holder, &one.session, &kennel.home);
+        return format!("{who} {}", super::elsewhere::quit_first(&one.holder));
+    }
+    let tabs: Vec<String> = (held.iter())
+        .map(|h| format!("“{}”", fit(&tab_name(kennel, h.tab), 24)))
+        .collect();
+    let mut pids = Vec::new();
+    let programs: Vec<String> = (held.iter())
+        .filter_map(|h| match &h.holder {
+            platform::Holder::Named(p)
+            | platform::Holder::Folder(p)
+            | platform::Holder::Reach(p) => Some(p),
+            platform::Holder::Unsure { maybe } => maybe.as_ref(),
+            platform::Holder::Free => None,
+        })
+        .filter(|p| {
+            let new = !pids.contains(&p.pid);
+            pids.push(p.pid);
+            new
+        })
+        .map(super::elsewhere::process)
+        .collect();
+    let tabs = listed(&tabs);
+    match programs.len() {
+        0 => format!(
+            "The sessions of {tabs} may still be open in another terminal or editor. \
+             Quit them there first."
+        ),
+        1 => format!(
+            "The sessions of {tabs} may still be open in another program: {}. Quit it first.",
+            programs[0]
+        ),
+        _ => format!(
+            "The sessions of {tabs} may still be open in other programs: {}. Quit those first.",
+            listed(&programs)
+        ),
     }
 }
 
@@ -877,8 +930,66 @@ mod tests {
             let index = kennel.insert(spec, None);
             ids.push(kennel.tabs[index].id);
         }
-        let ask = |ids: &[u64]| ConfirmDialog::new(Confirm::WakeElsewhere(ids.to_vec()), &kennel);
-        let two = ask(&ids[..2]);
+        let session = kennel::sessions::Session {
+            provider: kennel::provider::Provider::Claude,
+            id: "2f0c9a4e-1b2d-4c3e-8f90-a1b2c3d4e5f6".into(),
+            cwd: "/home/me/api".into(),
+            title: "tidy the api".into(),
+            modified: std::time::SystemTime::now(),
+            config: "/home/me/.claude".into(),
+            path: "/home/me/.claude/projects/-home-me-api/s.jsonl".into(),
+            headless: false,
+            version: None,
+        };
+        let process = |pid, terminal: Option<&str>| crate::platform::Holding {
+            pid,
+            tab: None,
+            terminal: terminal.map(String::from),
+            cwd: None,
+            newest: false,
+        };
+        let held = |id: u64, holder| crate::app::Held {
+            tab: id,
+            session: session.clone(),
+            holder,
+        };
+        use crate::platform::Holder;
+        let named = Holder::Named(process(4312, Some("Terminal")));
+        let ask =
+            |held: Vec<crate::app::Held>| ConfirmDialog::new(Confirm::WakeElsewhere(held), &kennel);
+        // One tab: what has it, and where to quit it, under the tab's name.
+        let one = ask(vec![held(ids[0], named.clone())]);
+        let wording = one.wording(&kennel);
+        assert_eq!(wording.title, "Wake “api fix”?");
+        assert_eq!(
+            wording.body,
+            "claude has it open now, as process 4312 in Terminal. Quit it there first."
+        );
+        assert_eq!((wording.no, wording.yes), ("Cancel", "Wake Anyway"));
+        assert!(!one.focus_is_yes());
+        assert!(one.yes_is_safe());
+        // One no terminal runs, as one a crash left: there is no "there".
+        let orphan = Holder::Named(process(4400, None));
+        let body = ask(vec![held(ids[0], orphan.clone())])
+            .wording(&kennel)
+            .body;
+        assert_eq!(
+            body,
+            "claude has it open now, as process 4400. End that process first."
+        );
+        // Taken by --continue, the tooltip says so.
+        let newest = Holder::Folder(crate::platform::Holding {
+            newest: true,
+            ..process(4312, Some("Terminal"))
+        });
+        let tip = ask(vec![held(ids[0], newest)]).yes_tip().unwrap();
+        assert!(
+            tip.starts_with("claude --continue takes the folder's newest session"),
+            "{tip}"
+        );
+        // Several: each program once, so you know what to quit.
+        let unsure = Holder::Unsure { maybe: None };
+        let two = ask(vec![held(ids[0], unsure.clone()), held(ids[1], unsure)]);
         let wording = two.wording(&kennel);
         assert_eq!(wording.title, "Wake 2 Tabs?");
         assert_eq!(
@@ -888,11 +999,25 @@ mod tests {
         );
         assert_eq!((wording.no, wording.yes), ("Cancel", "Wake Anyway"));
         assert!(!two.focus_is_yes());
-        assert!(two.yes_is_safe());
-        let all = ask(&ids).wording(&kennel).body;
-        assert!(
-            all.starts_with("The sessions of “api fix”, “docs” and 2 more may"),
-            "{all}"
+        let same = ask(vec![
+            held(ids[0], named.clone()),
+            held(ids[1], named.clone()),
+        ]);
+        assert_eq!(
+            same.wording(&kennel).body,
+            "The sessions of “api fix” and “docs” may still be open in another program: \
+             process 4312 in Terminal. Quit it first."
+        );
+        let all = ask(vec![
+            held(ids[0], named.clone()),
+            held(ids[1], Holder::Unsure { maybe: None }),
+            held(ids[2], named),
+            held(ids[3], orphan),
+        ]);
+        assert_eq!(
+            all.wording(&kennel).body,
+            "The sessions of “api fix”, “docs” and 2 more may still be open in other \
+             programs: process 4312 in Terminal and process 4400. Quit those first."
         );
     }
 

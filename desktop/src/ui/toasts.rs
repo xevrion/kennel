@@ -119,6 +119,7 @@ impl Act {
             Act::Settings(_) => "Open Settings",
             Act::HandOff(_) => "Continue In…",
             Act::ContinueOn(..) => "Continue",
+            Act::Wake(ids) if ids.len() == 1 => "Wake It",
             Act::Wake(_) => "Wake Them",
             Act::Sleep(..) => "Sleep It",
             Act::Inbox => "Open Inbox",

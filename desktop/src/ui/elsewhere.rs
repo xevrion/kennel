@@ -190,6 +190,7 @@ fn own_tabs_of(
         ..OwnTabs::default()
     };
     for (tab, pid, sent) in running {
+        tabs.firsts.insert(pid);
         let Some(on) = usage.reported_since(tab, pid) else {
             continue;
         };
@@ -401,7 +402,7 @@ pub(super) fn to_wake(had: Option<(u64, bool)>) -> Option<u64> {
 
 // "process 4312 in a terminal's name", "process 4312 in one of kennel's
 // tabs", or without the terminal where it isn't known.
-fn process(h: &Holding) -> String {
+pub(super) fn process(h: &Holding) -> String {
     match &h.terminal {
         _ if h.tab.is_some() => format!("process {} in one of Kennel's tabs", h.pid),
         Some(terminal) => format!("process {} in {terminal}", h.pid),
@@ -451,6 +452,13 @@ pub(super) fn why_may_hold(holder: &Holder, session: &Session) -> Option<String>
         _ => "/clear or /resume",
     };
     match (holder, session.provider) {
+        (Holder::Folder(h), _) if h.newest => Some(format!(
+            "{} takes the folder's newest session, which may be this one.",
+            match session.provider {
+                Provider::Codex => "codex resume --last",
+                _ => "claude --continue",
+            }
+        )),
         (Holder::Folder(_), _) => Some(format!(
             "After {switches}, {name}'s command line no longer says which session it has."
         )),
@@ -463,6 +471,31 @@ pub(super) fn why_may_hold(holder: &Holder, session: &Session) -> Option<String>
                 .into(),
         ),
         _ => None,
+    }
+}
+
+// What the question asks of you: quit the program "there", in the terminal
+// or tab who_may_hold names, or, for one that runs in neither (left by a
+// crash, say), end that process.
+pub(super) fn quit_first(holder: &Holder) -> &'static str {
+    let holding = match holder {
+        Holder::Named(h) | Holder::Folder(h) | Holder::Reach(h) => Some(h),
+        Holder::Unsure { maybe } => maybe.as_ref(),
+        Holder::Free => None,
+    };
+    match holding {
+        Some(h) if h.terminal.is_none() && h.tab.is_none() => "End that process first.",
+        _ => "Quit it there first.",
+    }
+}
+
+// Where the dialog's yes gives way to the question: the offer of
+// yesterday's sessions, which came up by itself, comes again next start
+// (pick_up.rs).
+pub(super) fn give_way(workspace: &mut Workspace) {
+    if matches!(workspace.overlay, Some(Overlay::PickUp(_))) {
+        workspace.prefs.picked_up_on = None;
+        workspace.save_prefs();
     }
 }
 
@@ -686,10 +719,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if matches!(self.overlay, Some(Overlay::PickUp(_))) {
-            self.prefs.picked_up_on = None;
-            self.save_prefs();
-        }
+        give_way(self);
         self.confirm(Confirm::OpenElsewhere(session, holder), window, cx);
     }
 
@@ -1327,6 +1357,7 @@ mod tests {
             tab: ours.then_some(3),
             terminal: terminal.map(String::from),
             cwd: None,
+            newest: false,
         }
     }
 

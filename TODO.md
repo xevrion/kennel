@@ -478,35 +478,50 @@ commit once it lands and is tried on a real screen.
 - [ ] **A look before waking a tab** (M, 2026-11-30, `wake-look`). Landed
       on the branch, tested with process lists as data only; needs a real
       screen and a real Codex before it moves to Done. Waking a tab, a batch
-      (`wake_all`, `Act::Wake`) and the tab Kennel starts on at launch go
-      through `ui/wake_look.rs`, which reads the processes off the UI thread
-      and judges them with `platform::wake_holder`:
-      - Kennel's own processes (anything under Kennel's pid: other tabs, the
-        `codex app-server` usage probe, the tab's own dying program) never
-        count; another tab whose status line reports the session shows.
+      (`wake_all`, `Act::Wake`), “Continue Them” and the tab Kennel starts on
+      at launch go through `ui/wake_look.rs`, which reads the processes off
+      the UI thread and judges them with `platform::wake_holder`; the tab
+      shows “Starting” while it looks:
+      - Of Kennel's own processes only the tab's own last program
+        (`Tab::stopped`'s pid, still dying after a sleep) and the
+        `codex app-server` usage probe never count. Another tab whose status
+        line reports the session shows, a Claude tab settled on another
+        session doesn't count, and anything else in a tab (a Claude typed
+        into a shell tab, a Codex tab that `/resume`d the session) counts by
+        the rules below as that tab's (`OwnTabs::firsts`), or as a
+        stranger's when it is under Kennel but in no tab Kennel knows (a
+        dead parent's id kept on Windows).
       - A Claude counts by its command line naming the session, by
         `--continue` in the folder, or, in the folder or a worktree of its
         repository, once the transcript was written after the tab last ran
         (`Tab::stopped`, or Kennel's start). A Codex counts by its command
-        line, by `resume --last` in the folder, by holding the rollout open
-        (`open_files`, Linux and macOS), or, unread, once the rollout was
-        written; Codex's shared server holding it counts only once it was
-        written.
-      - A batch starts the free tabs at once and asks once
-        (`Confirm::WakeElsewhere`, or `OpenElsewhere` for one); tabs left
-        while you went on get a toast with “Wake Them”. Launch never leaves
-        its tab asleep for a key or an overlay.
+        line, by holding the rollout open (`open_files`, Linux and macOS),
+        or, where that can't be read, by `resume --last` in the folder; and
+        any Codex once the rollout was written, since a failed read of its
+        open files comes back empty. Codex's shared server holding it counts
+        only once it was written.
+      - Not counted, on purpose: a Claude in the folder that `/resume`d the
+        session and has written nothing since the tab last ran (or since
+        Kennel started). Counting every Claude in the folder asked far too
+        often. Reading each process's start time and counting one that
+        started after the transcript's last write would catch it.
+      - A batch starts the free tabs after the first read and asks once
+        (`Confirm::WakeElsewhere`, naming the tab and its holder for one,
+        each program once for several); tabs left while you went on, or
+        while the window closed, get a toast with “Wake Them”. Launch never
+        leaves its tab asleep for a key or an overlay.
       - A holder found within 3 s of the tab stopping is looked at again
-        every 100 ms until then (npm's Codex leaves the real binary behind
-        for a moment, reparented).
+        every 100 ms until then, on the background executor's timer (npm's
+        Codex leaves the real binary behind for a moment, reparented).
       Still to try: on the real screen, wake a tab whose session a terminal
       resumed, wake a batch with one held, sleep and wake a Codex tab
       quickly (npm's Codex), and start Kennel on a tab whose Claude outlived
-      a crash; with Codex 0.157+ under its shared server, whether the server
-      keeps a slept tab's rollout open (then only a write since asks), and
-      whether a terminal Codex client that `/resume`d the session is caught
-      by the rollout's write time alone. On Windows (no open files), Codex
-      tabs ask only on a command line or a write since.
+      a crash, then “Continue Them”; with Codex 0.157+ under its shared
+      server, whether the server keeps a slept tab's rollout open (then
+      only a write since asks), and whether a terminal Codex client that
+      `/resume`d the session is caught by the rollout's write time alone. On
+      Windows (no open files), Codex tabs ask only on a command line,
+      `resume --last` or a write since.
 - [ ] **Claude's usage goes stale** (S, bug, 2026-11-22): on the owner's Mac
       the popover said "As of 5 h ago" for Claude while Claude was in use,
       and Refresh changed nothing. Landed on `prelaunch-usage-live`, needs a

@@ -217,7 +217,8 @@ impl Workspace {
             return div();
         };
         let id = tab.id;
-        if tab.holding() {
+        // Starting, or looked at before it does: the header says so.
+        if tab.holding() || tab.waking {
             return div();
         }
         let gone = self.folder_gone(tab, cx);
