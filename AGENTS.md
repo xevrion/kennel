@@ -287,14 +287,34 @@ version first, and the changelog says what replaces it.
   clever abstractions for one caller.
 - Comments explain why, in plain sentences, and only where the code doesn't
   say it already.
-- UI copy is sentence case, short and concrete ("3 awake", "Open folder"):
-  the first word and proper nouns (Claude, Codex, Git, GitHub, Windows,
-  macOS) take a capital, nothing else does. The product name stays
-  lowercase everywhere, even first in a sentence ("kennel is still
-  running"). Keys stay as they are written, like `alt+g` or `ctrl+shift+k`,
-  even first in a sentence ("esc cancels"), and so do program and agent
-  names shown as commands (claude, codex, opencode), paths and session
-  titles.
+- UI copy uses Title Case for the names of things you click or pick:
+  menu items in every menu, buttons, page, section and dialog titles
+  ("Open Session…", "Keep Copy"). Everything that is a phrase or a
+  sentence is sentence case: settings rows, tooltips, toasts,
+  notifications, dialog text, empty states, errors ("3 awake", "Ask
+  before closing a running tab"). One style on every system; only keys
+  and the tray's name ("menu bar" on a Mac) differ.
+- The product is "Kennel" in all prose and UI, also mid-sentence. It stays
+  `kennel` where it is an identifier: `kennel-desktop`, paths, package and
+  crate names, URLs, env vars, ids such as `app_id` and the bundle id.
+- An agent named as a product takes its vendor's spelling (Claude, Codex,
+  OpenCode, GitHub Copilot CLI; goose, omp and fx are lowercase by their
+  own brand), from the display name beside each preset, never from its
+  stored key. A command shown as what runs stays as typed (`claude
+  --resume <id>`). Tab names, agent names users typed and session titles
+  are shown exactly as stored. Proper nouns keep their spelling: Git,
+  GitHub, macOS, Windows, Linux.
+- Keys come from `keys.rs` and read as each system writes them: ⇧⌘T on a
+  Mac, Ctrl+Shift+T on Linux and Windows. A key starts a sentence as it is
+  shown ("Esc cancels"). keys.json keeps its own lowercase syntax.
+- `…` (never three dots) ends an item that asks for more before it acts.
+  No period on a label, a heading or a one-sentence toast; text with two
+  or more sentences ends each with one. No exclamation marks. Curly
+  double quotes around words the user wrote and around a control's label
+  quoted in a sentence; straight apostrophes. Units: "3 minutes ago",
+  "160 MB", "42%" in sentences, "4m", "1h 5m" where space is tight.
+- Errors say what failed, then what to do: "Couldn't make ~/.codex-work.
+  Run mkdir ~/.codex-work."
 - Search over copy compares lowercase on both sides, since the copy itself
   is capitalized.
 - Commit messages are a single line that says what changed for the user,

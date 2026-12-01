@@ -1835,8 +1835,8 @@ mod tests {
         assert_eq!(
             TipKind::Sleep.hint(),
             (
-                Some("alt+shift+z".into()),
-                "sleeps every idle tab but this one, and enter wakes one where it was".into()
+                Some("Alt+Shift+Z".into()),
+                "sleeps every idle tab but this one, and Enter wakes one where it was".into()
             )
         );
     }
@@ -1875,7 +1875,7 @@ mod tests {
     fn hiding_getting_started_says_where_it_comes_back() {
         assert_eq!(
             super::hidden_text(),
-            "Getting started is hidden. All keys (alt+/) brings it back"
+            "Getting started is hidden. All keys (Alt+/) brings it back"
         );
         crate::keys::set_for_test("help", &[]);
         assert_eq!(

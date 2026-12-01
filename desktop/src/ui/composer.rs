@@ -533,9 +533,9 @@ mod tests {
 
     #[test]
     fn wake_first_names_the_wake_key_while_it_has_one() {
-        assert_eq!(wake_first(), "Wake the tab first (enter)");
+        assert_eq!(wake_first(), "Wake the tab first (Enter)");
         keys::set_for_test("wake-tab", &["alt+n"]);
-        assert_eq!(wake_first(), "Wake the tab first (alt+n)");
+        assert_eq!(wake_first(), "Wake the tab first (Alt+N)");
         keys::set_for_test("wake-tab", &[]);
         assert_eq!(wake_first(), "Wake the tab first");
     }

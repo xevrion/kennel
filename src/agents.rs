@@ -118,6 +118,59 @@ pub fn find<'a>(agents: &'a [Agent], name: &str) -> Option<&'a Agent> {
     agents.iter().find(|a| a.name == name)
 }
 
+// How a preset's product is written, as its vendor writes it: the short
+// name for tab rows and toasts, the whole one where it is introduced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Brand {
+    pub short: &'static str,
+    pub full: &'static str,
+}
+
+// The brand of an agent whose name is still a preset's key. A name you
+// gave an agent is yours and is shown as you wrote it, so anything else,
+// "OpenCode" or "oc" included, has none.
+pub fn brand(name: &str) -> Option<Brand> {
+    BRANDS
+        .iter()
+        .find(|(key, _, _)| *key == name)
+        .map(|&(_, short, full)| Brand { short, full })
+}
+
+// Checked on each vendor's site or README on 2026-12-01. goose, omp and fx
+// are lowercase by their own brand.
+const BRANDS: [(&str, &str, &str); 30] = [
+    ("opencode", "OpenCode", "OpenCode"),
+    ("gemini", "Gemini", "Gemini CLI"),
+    ("aider", "Aider", "Aider"),
+    ("cursor", "Cursor", "Cursor CLI"),
+    ("copilot", "Copilot", "GitHub Copilot CLI"),
+    ("grok", "Grok", "Grok Build"),
+    ("agy", "Antigravity", "Antigravity CLI"),
+    ("amp", "Amp", "Amp"),
+    ("droid", "Droid", "Droid CLI"),
+    ("kimi", "Kimi", "Kimi Code CLI"),
+    ("kilo", "Kilo", "Kilo Code CLI"),
+    ("crush", "Crush", "Crush"),
+    ("qwen", "Qwen", "Qwen Code"),
+    ("pi", "Pi", "Pi"),
+    ("omp", "omp", "omp"),
+    ("devin", "Devin", "Devin CLI"),
+    ("hermes", "Hermes", "Hermes Agent"),
+    ("goose", "goose", "goose"),
+    ("cline", "Cline", "Cline CLI"),
+    ("openhands", "OpenHands", "OpenHands CLI"),
+    ("kiro", "Kiro", "Kiro CLI"),
+    ("codewhale", "Codewhale", "Codewhale"),
+    ("openclaude", "OpenClaude", "OpenClaude"),
+    ("qoder", "Qoder", "Qoder CLI"),
+    ("vibe", "Vibe", "Mistral Vibe"),
+    ("auggie", "Auggie", "Auggie CLI"),
+    ("command-code", "Command Code", "Command Code"),
+    ("maki", "Maki", "Maki"),
+    ("fx", "fx", "fx"),
+    ("rovodev", "Rovo Dev", "Rovo Dev CLI"),
+];
+
 // A missing file is no agents. A broken one is moved aside like a broken
 // tabs.json, so saving from the settings page never writes over your edit.
 pub fn load(dir: &Path) -> (Vec<Agent>, Option<Trouble>) {
@@ -578,6 +631,33 @@ mod tests {
             taken.push(checked);
         }
         assert!(presets().len() >= 30);
+    }
+
+    #[test]
+    fn every_preset_has_a_brand_and_only_its_own_key_finds_it() {
+        let names: Vec<String> = presets().into_iter().map(|p| p.name).collect();
+        for name in &names {
+            let brand = brand(name).unwrap_or_else(|| panic!("{name} has no brand"));
+            assert!(!brand.short.is_empty() && brand.full.contains(brand.short));
+        }
+        assert_eq!(BRANDS.len(), names.len());
+        assert!(
+            BRANDS
+                .iter()
+                .all(|(key, _, _)| names.iter().any(|n| n == key))
+        );
+        let opencode = brand("opencode").unwrap();
+        assert_eq!((opencode.short, opencode.full), ("OpenCode", "OpenCode"));
+        let copilot = brand("copilot").unwrap();
+        assert_eq!(
+            (copilot.short, copilot.full),
+            ("Copilot", "GitHub Copilot CLI")
+        );
+        assert_eq!(brand("goose").unwrap().short, "goose");
+        // A name you changed, or your own agent's, is shown as you wrote it.
+        for mine in ["OpenCode", "opencode ", "oc", "my-cli", "claude", ""] {
+            assert_eq!(brand(mine), None, "{mine:?}");
+        }
     }
 
     #[test]

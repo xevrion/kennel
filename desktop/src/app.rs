@@ -7225,7 +7225,7 @@ mod tests {
         assert_eq!(
             message,
             &crate::shown(
-                "~/gone isn't there any more. Move it back and press enter, or close this tab."
+                "~/gone isn't there any more. Move it back and press Enter, or close this tab."
             )
         );
         // With wake-tab taken away in keys.json, the sentence names no key.
