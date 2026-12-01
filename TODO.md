@@ -245,7 +245,7 @@ both DNS records). Right after the new site is deployed:
 
 **Works on every system, tested by a person**
 - [ ] Windows: the basics run on a real PC (tested by the owner, after a first round
-      on 2026-10-19 that found alt+g clashing with another app, everything lowercase and
+      on 2026-10-19 that found Alt+G clashing with another app, everything lowercase and
       notifications not showing, all three in wave C). Left: whether
       notifications show now, and undo, who wrote this and the brake there
       (`TESTING.txt` in the zip).
@@ -289,7 +289,7 @@ both DNS records). Right after the new site is deployed:
       (`.claude/bench/run.sh`). Check the tab menu's "Snooze" submenu, `s` in the inbox,
       and the settings row. Only the book (attention.rs), the order and the texts are
       tested; nothing has been seen on a screen yet. The Windows key `ctrl+shift+end`
-      (every free ctrl+shift letter is a recorder's) needs a try on a Windows PC.
+      (every free Ctrl+Shift letter is a recorder's) needs a try on a Windows PC.
 - [ ] Watching a tab on a real screen on each system: `KENNEL_DEMO='watch'` for the
       dialog (tab reaches the switch, space flips it, enter saves), then
       `watch=done` in a shell tab and `sleep 2; echo done` there: typed, the echo
@@ -683,14 +683,14 @@ commit once it lands and is tried on a real screen.
         segmented groups beside the search, project headings showed mono
         paths, every row started with Claude's mark, the preview's actions
         were bare words in a wrapped row, "Search inside" floated at the
-        bottom right, and shift+cmd+o clashes with task apps' global key.
+        bottom right, and ⇧⌘O clashes with task apps' global key.
         The search has "Search inside" beside it and a toolbar under it (the
         view and the usage days left, the agent right), a heading keeps its
         path only when two projects share a name, the agent mark shows only
         while the list holds more than one agent's sessions, rows are 40 px
         with 13 px figures, the preview has "Open", "Fork" and "Continue in…"
         as buttons and a "Copy" group (answer, id, path), and the Mac key is
-        shift+cmd+l with shift+cmd+o kept (sc-r2-library). Still to look at
+        ⇧⌘L with ⇧⌘O kept (sc-r2-library). Still to look at
         on the screen: the toolbar wrapping in a narrow window, and the copy
         group at the detail pane's 300 px.
       - [x] Undo's timeline at the new scale (sc-r2-timeline): "Copy as
@@ -1060,7 +1060,7 @@ commit once it lands and is tried on a real screen.
       and the same at the pane area's edge. A double-click on a
       name you aren't on, which switches and then opens the rename. The
       window title naming the workspace in the taskbar, the Dock and
-      alt+tab. Split view and workspaces built and run on Linux and Windows
+      Alt+Tab. Split view and workspaces built and run on Linux and Windows
       (`scripts/check.sh --all`, which this Mac can't run), and the TUI
       there opening and saving a `tabs.json` with workspaces and a split. Still to build: holding a dragged tab over a
       name to slide that workspace in and drop there (only a drop on the
@@ -1153,7 +1153,7 @@ commit once it lands and is tried on a real screen.
       to be tried in depth on a Mac): show Kennel, the tabs waiting on you, new tab,
       sleep idle tabs, and quit Kennel (with a confirm while agents work); a
       dot on the icon when something waits. Without a tray, a visible "quit
-      Kennel" and ctrl+q (cmd+q on macOS). Quit from anywhere
+      Kennel" and Ctrl+Q (⌘Q on macOS). Quit from anywhere
       landed 2026-10-18: `kennel-desktop quit`, a "quit Kennel" action on the
       still-running notification, and a footer quit button without a tray.
 - [x] **macOS and Windows**: platform modules (no OS checks outside them),
@@ -1226,7 +1226,7 @@ commit once it lands and is tried on a real screen.
     island does, a double click follows System Settings › Desktop & Dock,
     tab drags still reorder, and "Kennel is already running" moves from its
     top 40 px. On GNOME, X11 and Windows a drag from the header still moves
-    the window. The title "name — Kennel" in the Dock or taskbar, alt+tab
+    the window. The title "name — Kennel" in the Dock or taskbar, Alt+Tab
     and the GNOME overview with a long name.
   - **Sidebar.** One-line rows, `two-line-rows`, `select=1`,
     `drag-to=t2:4:20`, `rename` and a note edit on a one-line row, and with
@@ -1247,7 +1247,7 @@ commit once it lands and is tried on a real screen.
     switches, stepper, chips, fields, buttons), `new-tab` (run choice, the
     race and worktree switches' tooltips), `quit` (the solid strong answer
     and the ring on both answers; on Windows the main button first, and
-    left / shift+tab and right / tab moving the ring), the accent swatches'
+    left / Shift+Tab and right / tab moving the ring), the accent swatches'
     ring, a sleeping tab's card (large buttons), icon buttons' 12 px icons
     in round faces, a tooltip's caps on a Mac (`⇧` `⌘` `T`). The red ring
     on a field that won't do: `new-tab,folder=~/nope`, the environment
@@ -1341,7 +1341,7 @@ commit once it lands and is tried on a real screen.
       while composing, unmarkText commits what stands) and in fields
       (gpui-component's input, ui/ime_tests.rs) are unit and headless
       tested only. Type on a Mac with Pinyin, Kotoeri (convert with space,
-      move between clauses), 2-Set Korean and a dead key (option+e, e), in
+      move between clauses), 2-Set Korean and a dead key (⌥E, e), in
       a shell tab, Claude's prompt and the switcher; then on Linux (fcitx5
       or ibus) and Windows (Microsoft Pinyin, IME pad). A composition that
       runs past the grid's right edge is drawn on one line past it, not
@@ -1925,7 +1925,7 @@ commit once it lands and is tried on a real screen.
       opens at the pointer. With `background`: the header's tab name in
       gray, and for real, back to the primary text color when Kennel
       comes to the front.
-      The window title as "name — Kennel" in the Dock or taskbar, alt+tab
+      The window title as "name — Kennel" in the Dock or taskbar, Alt+Tab
       and the GNOME overview, with a long tab name. On Windows at 125%
       and 150% and a Mac at 1x and 2x: terminal columns evenly spaced,
       box drawing (Claude's frames, `htop`) with no seams, and that a
@@ -1963,7 +1963,7 @@ commit once it lands and is tried on a real screen.
       (confirm, new tab, pick up, environment, add agent, and the sheet
       footers: a race's keep and remove, undo's restore and its preview,
       the commits from who wrote this), and that in the
-      confirm left and shift+tab move the ring onto the left button and
+      confirm left and Shift+Tab move the ring onto the left button and
       right and tab onto the right one.
 - [ ] Build and check on Linux for Windows (`desktop/packaging/windows/build.sh
       clippy`), then on a Windows 11 PC (not built or seen yet): the
@@ -1981,7 +1981,7 @@ commit once it lands and is tried on a real screen.
       margin's outer edge, with no gray band or hard line, and isn't too
       faint to see on a light wallpaper; every edge and corner resizes, with
       the right arrow under the pointer and the terminal's own pointer
-      inside; maximized and tiled (super+left) drop the margin, edge and
+      inside; maximized and tiled (Super+Left) drop the margin, edge and
       shadow on those sides; the window buttons follow GNOME's layout
       (`gsettings set org.gnome.desktop.wm.preferences button-layout
       'close:'` puts close at the sidebar header's start, where it takes
@@ -2199,7 +2199,7 @@ commit once it lands and is tried on a real screen.
       `desktop/packaging/windows/build.sh clippy`. On Linux: `scripts/check.sh`
       on Rust 1.95. Try on the real screen: Quick Look's list of a tab's
       images, now asked of the disk off the UI thread (the clicked image
-      shows first, the others join it; alt+shift+i opens once the disk answers).
+      shows first, the others join it; Alt+Shift+I opens once the disk answers).
 - [ ] Left open by kennel light's orange (`polish-orange-tokens`):
       - Ask the owner: a violet accent choice (#7c2fd6 on light) for anyone
         who liked kennel light's old violet. Magenta there is ANSI pink, and
@@ -2265,10 +2265,10 @@ first.
 What the direction at the top of this file asks for: everything that makes
 your session history more useful. Re-picked on 2026-10-18 from waves B to D.
 
-- [x] **Session library** (landed 2026-10-18, alt+shift+g): a full page of
+- [x] **Session library** (landed 2026-10-18, Alt+Shift+G): a full page of
       every session on disk, by project and by day, with its title, length,
       last message and the files it touched; open or resume one with a
-      click. Builds on alt+g and its search.
+      click. Builds on Alt+G and its search.
 - [x] **What a session did** (landed 2026-10-18): the files it changed and
       the commands it ran, read from the transcript, shown before you resume
       it.
@@ -2421,10 +2421,10 @@ Small things that make a new user's first day better.
 - [x] **Change any key in settings** (M, fe17ad9): click an action, press
       its new key; a key that is already taken says by what. Windows
       defaults that stay clear of keys other apps grab system-wide (a
-      tester's alt+g opened Gemini; graphics overlays take alt+z, alt+r,
-      alt+f1). keys.json stays underneath.
-- [x] **Select several tabs** (M, e96d6a1): ctrl+click picks tabs,
-      shift+click a range; drag them into a folder together, or sleep,
+      tester's Alt+G opened Gemini; graphics overlays take Alt+Z, Alt+R,
+      Alt+F1). keys.json stays underneath.
+- [x] **Select several tabs** (M, e96d6a1): Ctrl+click picks tabs,
+      Shift+click a range; drag them into a folder together, or sleep,
       close or move them in one go.
 - [x] **Bigger or smaller interface** (S, 184bb81): a setting and a key
       that scale the whole UI, not only the terminal's font.
@@ -2604,10 +2604,10 @@ before it is built.
       while Kennel itself is in front.
 - [ ] **Mute per folder or tab, quiet hours** (M): Silence one noisy folder
       without turning every notification off.
-- [x] **Snooze a tab** (M): Hide a tab from alt+u and notifications until a
+- [x] **Snooze a tab** (M): Hide a tab from Alt+U and notifications until a
       time you pick. Built: 30 min, 1 hour or until opened, in memory only.
 - [x] **Watch a tab for some text** (M): "Notify me when it prints…" from the
-      tab menu or alt+shift+o: plain text, case ignored, `*` for anything on
+      tab menu or Alt+Shift+O: plain text, case ignored, `*` for anything on
       the line, read from new output only (src/watch.rs, ui/watch.rs). One
       notification or toast and an inbox line, then the watch ends, or keeps
       on at most every 10 s. An eye on the row while watched. In memory only.
@@ -2693,11 +2693,11 @@ before it is built.
       `ctrl+shift+;` reaches Kennel as written or as `ctrl+:` (both are
       bound), since every free `ctrl+shift` letter is taken (the spec asked
       for `ctrl+shift+e`, which the recorders take).
-- [ ] **Kitty keyboard protocol** (M): Programs can tell ctrl+enter, ctrl+i
+- [ ] **Kitty keyboard protocol** (M): Programs can tell Ctrl+Enter, Ctrl+I
       and tab, and other key combos apart.
 - [ ] **Import your Ghostty look** (M): Bring your Ghostty theme, font and
       cursor over in one click.
-- [ ] **Leader key** (M): Give alt+u and alt+e back to your shell.
+- [ ] **Leader key** (M): Give Alt+U and Alt+E back to your shell.
 - [ ] **One-line rows** (S): Fit twice as many tabs in the sidebar.
 - [ ] **'New output below' pill** (S): While you read back, a small pill tells
       you the agent kept going.
@@ -2987,7 +2987,7 @@ Kept from the original PRD, so new ideas stay small:
 
 - [x] **Reset terminal** (S, 2026-11-19, `feature-reset-terminal`). The
       `reset-terminal` key (`ctrl+shift+r`, `alt+cmd+r` on a Mac as in
-      Terminal, none on Windows where ctrl+shift+r is a recorder's), "Reset
+      Terminal, none on Windows where Ctrl+Shift+R is a recorder's), "Reset
       terminal" in a running tab's menu and Edit › "Reset terminal" on a Mac
       call `Screen::reset_modes` (`src/term.rs`): it draws a synchronized
       update the program never ended, then feeds alacritty the escapes for
@@ -3013,8 +3013,8 @@ Kept from the original PRD, so new ideas stay small:
 - [x] **Saved prompts** (S), on `feature-saved-prompts` (2026-11-19).
       Kept in desktop.json (`prompts`, read leniently: an entry Kennel
       can't read costs only itself and is written back as it was).
-      `saved-prompts` (alt+shift+t, shift+cmd+p, ctrl+shift+f5 on Windows,
-      since ctrl+shift+f4 is switch-account's) opens them under the pane's
+      `saved-prompts` (Alt+Shift+T, ⇧⌘P, Ctrl+Shift+F5 on Windows,
+      since Ctrl+Shift+F4 is switch-account's) opens them under the pane's
       more button; "Type a saved prompt" is a submenu of a running tab's
       menu. Enter or a click types one, 1 to 9 pick by
       place. Typed with `type_text` (a paste, bracketed when asked for, no
@@ -3126,7 +3126,7 @@ Kept from the original PRD, so new ideas stay small:
       ("1 of 1,000+"), with `grouped` (now in controls.rs) for the commas.
       "Aa" and ".*" toggles inside the field (`controls::field_toggle`,
       `H_FIELD_TOGGLE`), keys `find-case` and `find-regex` in keys.rs
-      (alt+c / alt+r, alt+cmd+c / alt+cmd+r, ctrl+m / ctrl+r on Windows),
+      (Alt+C / Alt+R, ⌥⌘C / ⌥⌘R, Ctrl+M / Ctrl+R on Windows),
       on the key sheet and in their tooltips through `action_tooltip`.
       `term::find_query_as` takes a `FindMode` and sets case with an inline
       flag, so a capital (or `\S`) no longer turns case on by itself; a regex
@@ -3148,7 +3148,7 @@ Kept from the original PRD, so new ideas stay small:
       counter width), keys and key sheet lists. Needs a real screen: the
       toggles' look and hover in every theme, their tooltips, the wider bar
       (now about 470 px) in a narrow split pane, and on Windows whether
-      ctrl+m reaches the field as itself and not as enter.
+      Ctrl+M reaches the field as itself and not as enter.
 - [x] **Change count on each row** (M), built on `feature-change-count`
       (2026-11-19): a Claude or Codex tab's row ends with "+120 −30, 4
       files" for what its folder has left uncommitted against HEAD
@@ -3259,7 +3259,7 @@ Kept from the original PRD, so new ideas stay small:
       `Dialog`/`AlertDialog` with their title, the menu `Menu`, list rows
       `ListBoxOption` with the selected one as active descendant. Tested
       headless with the whole workspace in a gpui `TestApp` window
-      (`ui/headless.rs`, `ui/focus_tests.rs`): tab and shift+tab round
+      (`ui/headless.rs`, `ui/focus_tests.rs`): tab and Shift+Tab round
       settings, new tab, picker, library, workspaces and the agent form,
       each claim, the held question, esc, the keys coming back on close
       and to the opener (after esc, saving the agent form and renaming a
@@ -3579,8 +3579,8 @@ Kept from the original PRD, so new ideas stay small:
         covers it; only the packages' JetBrains Mono recommendation landed.
       - `critique-fix-5` (1d8ed38): on Windows an agent installed while
         Kennel runs is found without a restart.
-      - `critique-fix-6` (9834d07): on Windows ctrl+c and a right click copy
-        a selection, a right click with none pastes, and ctrl+v pastes.
+      - `critique-fix-6` (9834d07): on Windows Ctrl+C and a right click copy
+        a selection, a right click with none pastes, and Ctrl+V pastes.
       - `critique-fix-7` (4ce1d4a, its two commits as one): pasting an image
         in a Claude or Codex tab presses the agent's image key; other tabs
         say which key to press. The right-click paste from fix-6 goes the
@@ -3691,8 +3691,8 @@ Kept from the original PRD, so new ideas stay small:
 - [x] Ghostty's env vars no longer leak into tab shells (9141d1b)
 - [x] Motion with gyotaku's spring: sidebar slide, rows glide, folders fold,
       new rows ease in (2327b49..4e06196)
-- [x] Find in the terminal, ctrl+shift+f (b9723f7, 35a7849, 0ffc4d9)
-- [x] Quick switcher, ctrl+shift+k; plain ctrl+k is kill-line in Claude,
+- [x] Find in the terminal, Ctrl+Shift+F (b9723f7, 35a7849, 0ffc4d9)
+- [x] Quick switcher, Ctrl+Shift+K; plain Ctrl+K is kill-line in Claude,
       Codex and the shell (70cc755, a77d101)
 - [x] One window only: a second launch focuses the open one (f0b58af)
 - [x] Desktop notification when a background tab finishes or waits on you,
@@ -3702,7 +3702,7 @@ Kept from the original PRD, so new ideas stay small:
       and `--folder` start it on a task, from scripts, editors and your own Git hooks
 - [x] Any coding agent CLI as a tab, with presets; per-folder environment
       for a second Claude or Codex account (08bda1a..925e51e)
-- [x] Memory per tab, auto-sleep for idle tabs, alt+shift+z sleeps them now
+- [x] Memory per tab, auto-sleep for idle tabs, Alt+Shift+Z sleeps them now
       (43737f4..8495761, 1c5795f)
 - [x] Idle tabs sleep when memory runs low, longest idle first, one at a time
       (ui/tight.rs). Built and tested on a Mac, where the memory pressure
@@ -3717,13 +3717,13 @@ Kept from the original PRD, so new ideas stay small:
       Kennel hear it there too, without a timer.
 - [x] scripts/bench.sh, a Numbers section, a 20 MB xz tarball
       (e1274fe..e6c10f1)
-- [x] Reopen closed tabs, ctrl+shift+t and "recently closed" in alt+g; alt+u
+- [x] Reopen closed tabs, Ctrl+Shift+T and "recently closed" in Alt+G; Alt+U
       goes to the tab that needs you (301e820..3261b85)
-- [x] Hide sleeping tabs, alt+shift+h; drop files on a tab to paste their
+- [x] Hide sleeping tabs, Alt+Shift+H; drop files on a tab to paste their
       paths (1a6bdaf..294b941)
 - [x] Git branch on each row, new tab in a worktree (0f4f834..f8c07bd)
-- [x] Search inside every session, tab in alt+g (06e9263)
-- [x] Claude and Codex usage limits and memory, alt+l, without a login token
+- [x] Search inside every session, tab in Alt+G (06e9263)
+- [x] Claude and Codex usage limits and memory, Alt+L, without a login token
       (a8dfba0)
 - [x] UI revamp: 31 themes with a dark and a light pick and an accent, a
       live theme gallery, new status marks, shared controls, and every
