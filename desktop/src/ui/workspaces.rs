@@ -14,7 +14,7 @@ use kennel::text::fit;
 
 use super::controls::{
     action_tooltip, divider, icon, icon_button, icon_button_on_lit, key_text, lit, on_lit, segment,
-    segmented, sheet_header, tooltip, tooltip_delay,
+    segmented, sheet_header, tooltip, tooltip_delay, tooltip_keyed,
 };
 use super::fx::SlideKey;
 use super::overlay::{LIST_PAD, MARK, MARK_GAP, ROW_X, palette_footer};
@@ -30,6 +30,7 @@ use crate::actions::{
     ShowWorkspaces, WorkspaceAccount, WorkspaceDown, WorkspaceUp,
 };
 use crate::app::{Confirm, Instead, Keep, Kennel, MoveAsked, SpaceCount, SpaceMove, SpaceTo};
+use crate::keys;
 
 pub const ICON: &str = "icons/layers.svg";
 const ROW: f32 = H_PALETTE_ROW;
@@ -223,7 +224,7 @@ fn folder_move_words(
         .first()
         .map_or(String::new(), |f| folder_name(f));
     let many = instead.folders.len() > 1;
-    let yes = if many { "Move folders" } else { "Move folder" };
+    let yes = if many { "Move Folders" } else { "Move Folder" };
     let rest = match instead.rest.len() {
         0 => "",
         1 => " The other tab you picked moves too.",
@@ -1096,7 +1097,7 @@ impl Workspace {
                     .group_hover(group, |s| s.visible())
                     .child(
                         button(("space-account", s), crate::assets::USER, "Account")
-                            .tooltip(tooltip("Account", Some("a")))
+                            .tooltip(tooltip_keyed("Account", keys::fixed("a")))
                             .tooltip_show_delay(tooltip_delay())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 cx.stop_propagation();
@@ -1105,7 +1106,7 @@ impl Workspace {
                     )
                     .child(
                         button(("space-rename", s), crate::assets::PENCIL, "Rename")
-                            .tooltip(tooltip("Rename", Some("r")))
+                            .tooltip(tooltip_keyed("Rename", keys::fixed("r")))
                             .tooltip_show_delay(tooltip_delay())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 cx.stop_propagation();
@@ -1115,7 +1116,7 @@ impl Workspace {
                     .when(!last, |el| {
                         el.child(
                             button(("space-delete", s), crate::assets::TRASH, "Delete")
-                                .tooltip(tooltip("Delete", Some("delete")))
+                                .tooltip(tooltip_keyed("Delete", keys::fixed("delete")))
                                 .tooltip_show_delay(tooltip_delay())
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     cx.stop_propagation();
@@ -1172,7 +1173,7 @@ impl Workspace {
                     .flex_1()
                     .typ(Type::Body)
                     .text_color(on_lit(selected, t.text_secondary, t))
-                    .child("New workspace"),
+                    .child("New Workspace"),
             )
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
                 if let Some(Overlay::Spaces(list)) = &mut this.overlay
@@ -1250,7 +1251,7 @@ mod tests {
             body.contains("The other tab you picked moves too."),
             "{body}"
         );
-        assert_eq!(yes, "Move folder");
+        assert_eq!(yes, "Move Folder");
         let both = Instead {
             folders: vec![work, play.clone()],
             rest: Vec::new(),
@@ -1264,7 +1265,7 @@ mod tests {
             "{body}"
         );
         assert!(body.contains("Move the 2 folders to Side"), "{body}");
-        assert_eq!(yes, "Move folders");
+        assert_eq!(yes, "Move Folders");
         let (title, _, _) = instead_words(&k, &MoveAsked::Folder(play), &one, &to);
         assert_eq!(title, "Move “play” with the folder it is in?");
     }

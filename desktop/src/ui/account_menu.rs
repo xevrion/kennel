@@ -111,7 +111,7 @@ pub fn follow_words(kennel: &Kennel, id: u64) -> (String, String) {
     (
         format!("Put “{name}” back on its {place}'s account?"),
         format!(
-            "Its session is on {on}. On its {place}'s account it would not find it, so kennel \
+            "Its session is on {on}. On its {place}'s account it would not find it, so Kennel \
              won't start it until it is back. The session stays on disk."
         ),
     )
@@ -232,7 +232,7 @@ impl Workspace {
                 && folders::account_key(tab.spec.provider).is_some()
             {
                 true => (
-                    "There is one account for this agent. Settings › Accounts adds another",
+                    "There is one account for this agent. Settings › Accounts adds another.",
                     Some(Act::Settings(Section::Accounts)),
                 ),
                 false => ("Only a Claude or Codex tab runs on an account", None),

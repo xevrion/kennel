@@ -35,6 +35,12 @@ Every change you can see or feel in kennel, newest first. The format follows
   Super+K (Win+K on Windows), on keycaps, in tooltips and in the key sheet. keys.json is
   written as before, lowercase. On a Mac a named key after the glyphs takes a capital too
   (⇧⌘ Down).
+- The pane, the timeline, races, who wrote this, commit by session, workspaces and
+  accounts write Kennel with a capital and agents by their own names (Claude, Codex,
+  OpenCode), give their buttons and titles Title Case ("Restore 3 Files", "Keep This One…"),
+  end text of two or more sentences with a period, and show Enter and Esc as your system
+  writes them. `kennel-desktop why`, `log` and `commits`, and the editor hover, say Claude
+  and Codex too; `why --json` is unchanged.
 - Tabs you pick to act on together are marked in a quiet grey with an edge in kennel's own
   themes, so orange is left to the tab waiting on you.
 - In light themes the dim behind a dialog or a palette is lighter, so the window behind stays
