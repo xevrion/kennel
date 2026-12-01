@@ -838,7 +838,10 @@ mod tests {
             )
         );
         // Under a minute it says no time at all.
-        assert!(table(&tabs, &home, 1_030).starts_with("api            claude  waiting  ~/api"));
+        assert!(
+            table(&tabs, &home, 1_030)
+                .starts_with(&crate::shown("api            claude  waiting  ~/api"))
+        );
         assert_eq!(table(&[], &home, 0), "no tabs");
         assert_eq!(
             waiting_list(&[api.clone()], 1_000 + 240),
