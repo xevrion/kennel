@@ -200,4 +200,31 @@ on yours.
     minutes” and what it asks. Then snooze a waiting tab (Windows `Ctrl+Shift+End`, Mac
     `⌥⌘Z`, or “Notifications” › “Snooze for 30 Minutes” in its menu): its row says “snoozed till” a time, the key for
     the tab that needs you passes it by, and no notification comes for it until then.
-36. Anything else that looks off, feels slow, or surprised you.
+**Screen readers** (only if you use one, or don't mind turning one on for ten minutes)
+Turn it on with `⌘F5` on a Mac (VoiceOver), `Win+Ctrl+Enter` on Windows (Narrator), or
+`Super+Alt+S` on GNOME (Orca). The same keys turn it off. Below, VO is `Ctrl+Option` on a Mac
+and the Narrator key is `Caps Lock` or `Insert`. Open a shell tab in a folder with a few files
+before you start.
+36. Click into the shell tab's terminal. The reader should say its name and what it is: “*folder*,
+    Shell”, then “text area” (VoiceOver), “document” (Narrator) or “terminal” (Orca). Say
+    exactly what it said. If it says nothing, or reads the whole window, that is the bug.
+37. Run `ls` (Mac, Linux) or `dir` (Windows). Then ask for the current line: `VO+L` on a Mac,
+    `Narrator+I` on Windows, `8` on the number pad (or `Caps Lock+I` with the laptop layout)
+    with Orca. It should read the line the cursor is on, the prompt. Then read everything:
+    `VO+A`, `Narrator+R`, or `+` on the number pad (`Caps Lock+;`) with Orca. It should read
+    the files `ls` printed, line by line, with no rows of blanks. If one of these keys does
+    nothing, use your reader's own “read line” and “read all” and say which you used. Did it
+    speak the new output by itself, as it came, or only when you asked? Both are worth knowing.
+38. Type `echo one two three` without pressing `Enter`, then press `Left` a few times. Does the
+    reader say the character the cursor moves past? Press `Enter`.
+39. Run `seq 1 200` (Mac, Linux) or `1..200` in PowerShell, then scroll up in the terminal
+    with the mouse or trackpad and read everything again: it should read the numbers in view,
+    not the last ones. Scroll back to the bottom.
+40. In a Claude tab, ask it something short. While it works, does the reader keep talking over
+    itself, or lag far behind? When it is done, read everything: is Claude's answer there?
+41. Close a tab that is running (the close key, `⌘W` on a Mac). The question should be read as
+    an alert: its title (“Close …?”), then what closing does. Press `Esc`.
+42. Open settings and the sidebar with the keyboard (`⌘,` on a Mac, `Ctrl+,` on Windows; then
+    `Ctrl+F6`, or `⌘F6` on a Mac, from the terminal for the sidebar) and move with `Tab`: does
+    every button and switch say its name? Say which ones say nothing, or the wrong thing.
+43. Anything else that looks off, feels slow, or surprised you.

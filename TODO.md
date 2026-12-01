@@ -2596,7 +2596,17 @@ Small things that make a new user's first day better.
       Still to do: try VoiceOver, Orca and Narrator; give lists (the
       sidebar's tabs, the palettes, the menu) list roles and
       `aria_active_descendant` on the selected row, so a reader follows the
-      arrow keys; name the terminal pane and say what a tab's status is.
+      arrow keys; say what a tab's status is. The terminal is done in code
+      (`terminal/a11y.rs`: `Role::Terminal` named "proj, Claude", a text
+      run per row on screen with the caret at the cursor, read at most
+      every 300 ms and only after a change, and uncached in pane.rs while a
+      reader is connected, since gpui drops a cached view's nodes from a
+      frame that reuses it), and so is a question's body (`aria_description`
+      and a label node) and a dialog's line under its title. Left: the hand
+      pass in TESTING.md's "Screen readers"; whether VoiceOver speaks new
+      output by itself or only when asked (if only when asked, announce new
+      lines through a polite live region); and the caret for agents that hide
+      the cursor and draw their own, like Claude, which gets none now.
 - [ ] **Resize the sidebar from the keyboard** (S): the divider takes only
       a drag now.
 
