@@ -11,7 +11,7 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{self, Command};
 
-use crate::platform::{Running, ports, tree};
+use crate::platform::{Ended, Running, ports, tree};
 
 #[cfg(feature = "holder")]
 pub use crate::platform::unix::spawn_detached;
@@ -229,9 +229,22 @@ pub fn exit_of(pid: u32) -> Option<Exit> {
     Some(Exit { process, stop })
 }
 
+// What poll's answer for the pidfd and the stop eventfd says. A pidfd is
+// readable once its process quit; an error or a closed fd on it means the
+// wait can't go on.
+fn ended(process: libc::c_short, stop: libc::c_short) -> Ended {
+    if stop != 0 {
+        Ended::Stopped
+    } else if process & libc::POLLIN != 0 {
+        Ended::Quit
+    } else {
+        Ended::Failed
+    }
+}
+
 impl Exit {
-    // Blocks until the process quits (true) or stop() is called (false).
-    pub fn wait(&self) -> bool {
+    // Blocks until the process quits, stop() is called or poll fails.
+    pub fn wait(&self) -> Ended {
         let mut fds = [self.process.as_raw_fd(), self.stop.as_raw_fd()].map(|fd| libc::pollfd {
             fd,
             events: libc::POLLIN,
@@ -241,11 +254,11 @@ impl Exit {
             // SAFETY: two pollfds kennel owns, no timeout.
             let got = unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
             if got > 0 {
-                return fds[1].revents == 0 && fds[0].revents != 0;
+                return ended(fds[0].revents, fds[1].revents);
             }
             if got < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
             {
-                return false;
+                return Ended::Failed;
             }
         }
     }

@@ -39,7 +39,7 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA, PROCESS_TERMINATE, PROCESS_VM_READ,
 };
 
-use crate::platform::{Running, ports, tree};
+use crate::platform::{Ended, Running, ports, tree};
 
 // A handle kennel opened, closed when dropped.
 pub(super) struct Handle(HANDLE);
@@ -606,8 +606,8 @@ pub fn exit_of(pid: u32) -> Option<Exit> {
 }
 
 impl Exit {
-    // Blocks until the process quits (true) or stop() is called (false).
-    pub fn wait(&self) -> bool {
+    // Blocks until the process quits, stop() is called or the wait fails.
+    pub fn wait(&self) -> Ended {
         use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
         use windows_sys::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};
 
@@ -615,7 +615,11 @@ impl Exit {
         // SAFETY: two handles kennel owns, open with SYNCHRONIZE. The stop
         // event comes first, so it wins when both are signaled.
         let got = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE) };
-        got == WAIT_OBJECT_0 + 1
+        match got {
+            WAIT_OBJECT_0 => Ended::Stopped,
+            _ if got == WAIT_OBJECT_0 + 1 => Ended::Quit,
+            _ => Ended::Failed,
+        }
     }
 
     // Ends a wait under way, or the next one, without the process quitting.

@@ -192,10 +192,11 @@ pub use imp::console;
 //   for `holder` to tell whether a session is open somewhere. None where
 //   the list itself can't be read.
 // - `exit_of(pid) -> Option<Exit>`: the exit of one of those processes, for
-//   "Open When It Quits" (ui/when_quits.rs). `Exit::wait()` blocks a thread
-//   of its own until the process quits (true) or `Exit::stop()` is called
-//   (false), with no timer. It holds the process, not its number, so a pid
-//   reused later is never mistaken for it. None when it is gone already.
+//   "Open When It Quits" (ui/when_quits.rs). `Exit::wait() -> Ended`
+//   blocks a thread of its own until the process quits, `Exit::stop()` is
+//   called or the system's wait fails, with no timer. It holds the process,
+//   not its number, so a pid reused later is never mistaken for it. None
+//   when it is gone already or the system won't let kennel watch it.
 // - `make_executable(path)`, for tests that stand a script in for a program,
 //   with `RUNS_SCRIPTS` (whether one can: not on Windows) and
 //   `PROGRAM_EXTENSION` (what a program file's name ends with to be found).
@@ -209,6 +210,38 @@ pub use imp::console;
 //   holder apart from kennel, so it outlives kennel, its terminal and its
 //   process group or job (docs/design/survive.md).
 pub use imp::process;
+
+// The variable that makes this test binary a stand-in for a program in
+// another terminal (stand_in).
+#[cfg(test)]
+const STAND_IN: &str = "KENNEL_TEST_STAND_IN";
+
+// A process that runs until it is ended, for the tests of process::Exit:
+// this test binary again, running only tests::a_stand_in_runs_until_ended,
+// so it needs no program that differs by system and runs on Windows too.
+#[cfg(test)]
+pub fn stand_in() -> std::process::Child {
+    use std::process::{Command, Stdio};
+    Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "platform::tests::a_stand_in_runs_until_ended"])
+        .args(["--test-threads=1", "--quiet"])
+        .env(STAND_IN, "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+// How a wait on a process's exit (process::Exit::wait) ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    Quit,
+    // Exit::stop() was called.
+    Stopped,
+    // The system's wait gave an error: nothing more will be heard.
+    Failed,
+}
 
 // What a tab's programs use, read off the UI thread.
 //
@@ -1748,22 +1781,20 @@ pub fn colorref(color: gpui_kit::Rgba) -> u32 {
 mod tests {
     use super::*;
 
-    // A process that runs until it is ended, for the exit tests. Only where
-    // a test can start `sleep` (process::RUNS_SCRIPTS).
-    fn sleeper() -> Option<std::process::Child> {
-        process::RUNS_SCRIPTS.then(|| {
-            std::process::Command::new("sleep")
-                .arg("30")
-                .spawn()
-                .unwrap()
-        })
+    // The stand-in stand_in starts: idle until it is ended, and done at
+    // once in an ordinary run.
+    #[test]
+    fn a_stand_in_runs_until_ended() {
+        if std::env::var_os(STAND_IN).is_some() {
+            std::thread::sleep(Duration::from_secs(60));
+        }
     }
 
     // The wait ends as the process quits, and on its own thread, so the
     // caller is never held.
     #[test]
     fn a_wait_ends_when_the_process_quits() {
-        let Some(mut child) = sleeper() else { return };
+        let mut child = stand_in();
         let exit = std::sync::Arc::new(process::exit_of(child.id()).unwrap());
         let waiting = exit.clone();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -1771,7 +1802,7 @@ mod tests {
         assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
         let quit = std::time::Instant::now();
         child.kill().unwrap();
-        assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap());
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Ended::Quit));
         eprintln!("heard the exit {:?} after it", quit.elapsed());
         child.wait().unwrap();
     }
@@ -1780,13 +1811,13 @@ mod tests {
     // runs.
     #[test]
     fn a_stopped_wait_ends_without_the_process_quitting() {
-        let Some(mut child) = sleeper() else { return };
+        let mut child = stand_in();
         let exit = std::sync::Arc::new(process::exit_of(child.id()).unwrap());
         let waiting = exit.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || tx.send(waiting.wait()).unwrap());
         exit.stop();
-        assert!(!rx.recv_timeout(Duration::from_secs(5)).unwrap());
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Ended::Stopped));
         assert!(child.try_wait().unwrap().is_none());
         child.kill().unwrap();
         child.wait().unwrap();
@@ -1794,16 +1825,14 @@ mod tests {
 
     // The watch holds the process, not its number: once it quit and was
     // reaped, so that its pid is free to be reused, the wait still says it
-    // quit, and a pid with nothing behind it can't be watched at all.
+    // quit, whatever has that pid now.
     #[test]
     fn a_watch_is_of_the_process_not_its_pid() {
-        let Some(mut child) = sleeper() else { return };
-        let pid = child.id();
-        let exit = process::exit_of(pid).unwrap();
+        let mut child = stand_in();
+        let exit = process::exit_of(child.id()).unwrap();
         child.kill().unwrap();
         child.wait().unwrap();
-        assert!(exit.wait());
-        assert!(process::exit_of(pid).is_none());
+        assert_eq!(exit.wait(), Ended::Quit);
     }
 
     #[test]

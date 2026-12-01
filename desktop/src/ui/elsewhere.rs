@@ -266,7 +266,10 @@ pub(super) fn keep_free(
 // moments ago asks first; who may have it open (`holder`, holder_of
 // outside the tests); and whether its folder is still there. Off the UI
 // thread.
-fn look_now(session: Session, holder: impl FnOnce(&Session) -> Holder) -> (Session, Holder, bool) {
+pub(super) fn look_now(
+    session: Session,
+    holder: impl FnOnce(&Session) -> Holder,
+) -> (Session, Holder, bool) {
     let session = fresh(session);
     let holder = holder(&session);
     let there = session.cwd.is_dir();
@@ -395,7 +398,7 @@ pub(super) fn to_wake(had: Option<(u64, bool)>) -> Option<u64> {
 
 // "process 4312 in a terminal's name", "process 4312 in one of kennel's
 // tabs", or without the terminal where it isn't known.
-fn process(h: &Holding) -> String {
+pub(super) fn process(h: &Holding) -> String {
     match &h.terminal {
         _ if h.tab.is_some() => format!("process {} in one of Kennel's tabs", h.pid),
         Some(terminal) => format!("process {} in {terminal}", h.pid),
@@ -678,7 +681,7 @@ impl Workspace {
     // Whether to open `session` anyway, though `holder` may have it. The
     // offer of yesterday's sessions, which came up by itself, gives way to
     // the question and comes again next start (pick_up.rs).
-    fn ask_open(
+    pub(super) fn ask_open(
         &mut self,
         session: Session,
         holder: Holder,
@@ -788,7 +791,7 @@ impl Workspace {
     // went on while kennel looked, when the toast names it instead. A tab
     // that closed or slept since is said to, and nothing opens: look again
     // by opening it again.
-    fn show_holding_tab(
+    pub(super) fn show_holding_tab(
         &mut self,
         first: u32,
         session: &Session,
@@ -813,7 +816,12 @@ impl Workspace {
         }
     }
 
-    fn bring_here(&mut self, session: Session, window: &mut Window, cx: &mut Context<Workspace>) {
+    pub(super) fn bring_here(
+        &mut self,
+        session: Session,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
         self.elsewhere.seen.retain(|s| s.session.id != session.id);
         self.open(&session, window, cx);
         self.locate_active();

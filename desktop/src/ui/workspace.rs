@@ -683,6 +683,9 @@ impl Workspace {
                 .update(cx, |this, cx| this.should_close(window, cx))
                 .unwrap_or(true)
         });
+        // A session whose process quit while the window was closed opens
+        // now (when_quits.rs).
+        self.look_after_quits(cx);
         // Whatever it said is over now that the window is back.
         let note = std::mem::take(&mut self.running_note);
         if let (Some(bus), true) = (self.bus.clone(), note != 0) {

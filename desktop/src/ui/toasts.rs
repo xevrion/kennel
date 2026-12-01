@@ -111,6 +111,9 @@ pub enum Act {
     // Stops waiting for a process to quit to open its session
     // (when_quits.rs), the wait with this token.
     StopWaiting(u64),
+    // Opens the session whose process quit while you were at work in
+    // kennel (when_quits.rs).
+    OpenWaited(Box<kennel::sessions::Session>),
 }
 
 impl Act {
@@ -121,6 +124,7 @@ impl Act {
             Act::Compare(_) => "Compare",
             Act::Settings(_) => "Open Settings",
             Act::StopWaiting(_) => "Cancel",
+            Act::OpenWaited(_) => "Open",
             Act::HandOff(_) => "Continue In…",
             Act::ContinueOn(..) => "Continue",
             Act::Wake(_) => "Wake Them",
@@ -174,10 +178,12 @@ impl Toast {
 }
 
 // The offer to continue cut-off turns, work under way, which says how it
-// went in its place once done, and a wait for a process to quit, which
-// goes once the session opens.
+// went in its place once done, a wait for a process to quit, which goes
+// once it quit and kennel looked again, and the offer to open the session
+// then.
 fn stays(note: Note, act: Option<&Act>) -> bool {
-    matches!(act, Some(Act::Continue(_) | Act::StopWaiting(_))) || note == Note::Busy
+    let waits = matches!(act, Some(Act::StopWaiting(_) | Act::OpenWaited(_)));
+    matches!(act, Some(Act::Continue(_))) || waits || note == Note::Busy
 }
 
 // Whether a toast's timer may send it away: not under the pointer, not
@@ -633,6 +639,16 @@ impl Workspace {
         serial
     }
 
+    // The close button or a swipe: a toast that says kennel waits for a
+    // process to quit takes its wait with it, so nothing opens unseen.
+    fn dismiss_by_hand(&mut self, serial: u64, cx: &mut Context<Workspace>) {
+        let toast = self.toasts.list.iter().find(|t| t.serial == serial);
+        if let Some(Act::StopWaiting(token)) = toast.and_then(|t| t.act.as_ref()) {
+            self.stop_waiting(*token);
+        }
+        self.dismiss_toast(serial, cx);
+    }
+
     pub(super) fn dismiss_toast(&mut self, serial: u64, cx: &mut Context<Workspace>) {
         let calm = self.calm(cx);
         if let Some(toast) = self.toasts.list.iter_mut().find(|t| t.serial == serial) {
@@ -771,6 +787,10 @@ impl Workspace {
     fn throw_toast(&mut self, serial: u64, velocity: f32, cx: &mut Context<Workspace>) {
         let calm = self.calm(cx);
         let out = -(self.toasts.width.get().max(H_TOAST) + S12);
+        let toast = self.toasts.list.iter().find(|t| t.serial == serial);
+        if let Some(Act::StopWaiting(token)) = toast.and_then(|t| t.act.as_ref()) {
+            self.stop_waiting(*token);
+        }
         if let Some(toast) = self.toasts.list.iter_mut().find(|t| t.serial == serial) {
             toast.leaving = true;
             toast._dismiss = Task::ready(());
@@ -908,6 +928,7 @@ impl Workspace {
             }
             Some(Act::Continue(ids)) => self.continue_cut_off(ids, window, cx),
             Some(Act::StopWaiting(token)) => self.stop_waiting(token),
+            Some(Act::OpenWaited(session)) => self.open_waited(*session, window, cx),
             Some(Act::HandOff(id)) => {
                 if self.overlay.is_some() {
                     self.close_overlay(window, cx);
@@ -1310,7 +1331,7 @@ fn close_badge(
         el.on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
             cx.stop_propagation();
             if !this.swipe_ate_click(serial, e.is_keyboard()) {
-                this.dismiss_toast(serial, cx);
+                this.dismiss_by_hand(serial, cx);
             }
         }))
     })

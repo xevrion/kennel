@@ -261,7 +261,7 @@ impl ConfirmDialog {
     fn wait_label(&self) -> Option<&'static str> {
         match &self.kind {
             Confirm::OpenElsewhere(_, holder) => {
-                super::when_quits::pid_of(holder).map(|_| "Open When It Quits")
+                super::when_quits::holding_of(holder).map(|_| "Open When It Quits")
             }
             _ => None,
         }
@@ -338,8 +338,12 @@ impl ConfirmDialog {
                 quoted: None,
                 title: format!("Open “{}”?", fit_title(&doorbell::quoted(&session.title))),
                 body: format!(
-                    "{} Quit it there first.",
-                    super::elsewhere::who_may_hold(holder, session, &kennel.home)
+                    "{} {}",
+                    super::elsewhere::who_may_hold(holder, session, &kennel.home),
+                    match super::when_quits::holding_of(holder) {
+                        Some(_) => "Quit it there first, or open it here when it quits.",
+                        None => "Quit it there first.",
+                    }
                 ),
                 no: "Cancel",
                 yes: "Open Anyway",
@@ -678,7 +682,7 @@ impl Workspace {
             } else {
                 button_with("confirm-wait", label, Kind::Secondary, Size::Md, false, &t)
                     .tooltip(tooltip(
-                        "Kennel opens it here the moment that process quits",
+                        "Kennel opens it in a tab the moment that process quits",
                         None,
                     ))
                     .tooltip_show_delay(tooltip_delay())

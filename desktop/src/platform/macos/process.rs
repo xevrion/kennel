@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::process::{self, Command};
 use std::{mem, ptr};
 
-use crate::platform::{Running, ports, tree};
+use crate::platform::{Ended, Running, ports, tree};
 
 #[cfg(feature = "holder")]
 pub use crate::platform::unix::spawn_detached;
@@ -498,8 +498,8 @@ pub fn exit_of(pid: u32) -> Option<Exit> {
 }
 
 impl Exit {
-    // Blocks until the process quits (true) or stop() is called (false).
-    pub fn wait(&self) -> bool {
+    // Blocks until the process quits, stop() is called or kevent fails.
+    pub fn wait(&self) -> Ended {
         // SAFETY: an empty kevent is valid; it is only written.
         let mut heard: libc::kevent = unsafe { mem::zeroed() };
         loop {
@@ -507,10 +507,14 @@ impl Exit {
             let got =
                 unsafe { libc::kevent(self.queue, ptr::null(), 0, &mut heard, 1, ptr::null()) };
             if got == 1 {
-                return heard.filter == libc::EVFILT_PROC;
+                return match heard.filter {
+                    _ if heard.flags & libc::EV_ERROR != 0 => Ended::Failed,
+                    libc::EVFILT_PROC => Ended::Quit,
+                    _ => Ended::Stopped,
+                };
             }
             if got < 0 && !interrupted() {
-                return false;
+                return Ended::Failed;
             }
         }
     }
