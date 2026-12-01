@@ -909,7 +909,7 @@ fn entry_receipt(index: &Index, folder: &Path, home: &Path, e: &Entry) -> Receip
     let id: String = session.id.chars().take(8).collect();
     Receipt {
         title: format!("{} {id}, {}", session.provider.name(), local(e.at)),
-        agent: Some(session.provider.label().to_string()),
+        agent: Some(session.provider.name().to_string()),
         session: Some(session.id.clone()),
         tab: None,
         folder: Some(paths::tilde(&session.cwd, home)),

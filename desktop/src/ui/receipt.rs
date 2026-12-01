@@ -212,7 +212,7 @@ fn copy_receipt(moment: &Moment, folder: &str, now: SystemTime) -> Receipt {
     }
     Receipt {
         title: format!("Changes in {folder} since {taken}"),
-        agent: snapshot.label.agent.clone(),
+        agent: (snapshot.label.agent.as_deref()).map(|a| crate::names::agent(a).to_string()),
         session: snapshot.label.session.clone(),
         tab: snapshot.label.tab.clone(),
         folder: Some(folder.to_string()),
@@ -301,6 +301,7 @@ mod tests {
             "{md}"
         );
         assert!(md.contains("- `src/lib.rs` edited\n"), "{md}");
+        assert!(md.contains("- Agent: Claude\n"), "{md}");
         assert!(md.contains("**Prompt**\n\nunknown"), "{md}");
         assert!(md.contains("**Commands:** unknown"), "{md}");
         assert!(md.contains("whoever changed them"), "{md}");

@@ -13,9 +13,9 @@ use crate::text::{mask_command, mask_secrets, visible};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Receipt {
-    // The receipt's heading, like "claude, 2026-11-16 14:02".
+    // The receipt's heading, like "Claude 5f2a1c3d, 2026-11-16 14:02".
     pub title: String,
-    // "claude" or "codex".
+    // The agent as people read it: "Claude", "Codex", "OpenCode".
     pub agent: Option<String>,
     pub session: Option<String>,
     // The tab it ran in, when it came from one.
@@ -309,8 +309,8 @@ mod tests {
 
     fn full() -> Receipt {
         Receipt {
-            title: "claude, 2026-11-16 14:02".into(),
-            agent: Some("claude".into()),
+            title: "Claude 5f2a, 2026-11-16 14:02".into(),
+            agent: Some("Claude".into()),
             session: Some("5f2a".into()),
             tab: Some("api".into()),
             folder: Some("~/api".into()),
@@ -363,9 +363,9 @@ mod tests {
     fn a_full_receipt_reads_as_markdown() {
         let md = full().markdown();
         let want = "\
-### claude, 2026-11-16 14:02
+### Claude 5f2a, 2026-11-16 14:02
 
-- Agent: claude
+- Agent: Claude
 - Session: `5f2a`
 - Tab: api
 - Folder: `~/api`
@@ -551,7 +551,7 @@ agent $ rg foo
             &[full(), full()],
         );
         assert!(md.starts_with("## What the agents did in \\~/api\n\n_kennel couldn't read"));
-        assert_eq!(md.matches("### claude").count(), 2);
+        assert_eq!(md.matches("### Claude").count(), 2);
         let empty = markdown("x", &[], &[]);
         assert!(empty.contains("No session kennel can see"));
     }

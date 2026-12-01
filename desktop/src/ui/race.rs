@@ -1936,7 +1936,7 @@ impl Workspace {
                 let tab = self.kennel.lane_tab(lane);
                 receipt::Receipt {
                     title: format!("Lane {}: {}", i + 1, self.kennel.lane_label(lane)),
-                    agent: Some(lane.agent.label().to_string()),
+                    agent: Some(lane.agent.name().to_string()),
                     session: tab.and_then(|t| t.spec.session.clone()),
                     tab: tab.map(Tab::name),
                     folder: Some(tilde(&lane.path, home)),
