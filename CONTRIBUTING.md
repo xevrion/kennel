@@ -129,6 +129,12 @@ Code that differs between systems lives in `src/platform` or
 
 `scripts/check.sh` runs everything a pull request needs:
 
+- no color or size written out in a call in `desktop/src/ui` (hex and rgb
+  colors, `px()` and `rems()` of a number, gpui's steps like `.gap_2()`):
+  colors come from `Tokens`, sizes from `style.rs`, and the few exceptions
+  are listed in the script with why (`scripts/check.sh --literals` runs
+  only this). It doesn't see a size constant a view defines for itself, so
+  a new size goes in `style.rs`, not in one
 - `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo test --workspace`
 - the core library's tests again on stable Rust, from the repo root

@@ -1,7 +1,8 @@
 # The checks every pull request runs, the same ones scripts/check.sh runs on
-# a machine of your own: formatting, clippy with warnings as errors and the
-# tests for the desktop app on Linux, macOS and Windows, the core library on
-# stable Rust, the license files, cargo deny and the site's lint and build.
+# a machine of your own: the design literals in views, formatting, clippy
+# with warnings as errors and the tests for the desktop app on Linux, macOS
+# and Windows, the core library on stable Rust, the license files, cargo
+# deny and the site's lint and build.
 # It needs no secrets, so it runs the same on pull requests from forks.
 name: checks
 
@@ -33,6 +34,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      # Colors and sizes in views come from Tokens and style.rs; this needs
+      # only bash and awk, so it fails a pull request in a second.
+      - name: Design literals
+        if: runner.os == 'Linux'
+        run: scripts/check.sh --literals
       - name: System libraries
         if: runner.os == 'Linux'
         run: |
