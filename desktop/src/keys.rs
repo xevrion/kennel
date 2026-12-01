@@ -104,7 +104,7 @@ pub const ENTRIES: &[Entry] = &[
     // answer (picker.rs, session_keys).
     Entry {
         id: "copy-answer",
-        name: "Copy Last Answer",
+        name: "Copy Last Answer as Written",
         binds: &[(CONTEXT, &CopyAnswer)],
     },
     Entry {
@@ -163,7 +163,7 @@ pub const ENTRIES: &[Entry] = &[
     // that, until its modifiers are let go (ui/glance.rs).
     Entry {
         id: "peek-tab",
-        name: "Peek at Previous Tab",
+        name: "Peek at Previous Tab While Held",
         binds: &[(CONTEXT, &PeekTab)],
     },
     Entry {
@@ -265,7 +265,7 @@ pub const ENTRIES: &[Entry] = &[
     // the sidebar, where no terminal has focus.
     Entry {
         id: "wake-tab",
-        name: "Wake Tab",
+        name: "Wake a Sleeping Tab",
         binds: &[(CARD, &WakeTab), (LIST, &WakeTab)],
     },
     Entry {
@@ -285,12 +285,12 @@ pub const ENTRIES: &[Entry] = &[
     },
     Entry {
         id: "who-wrote",
-        name: "Who Wrote a Line",
+        name: "Who Wrote a Line, and Ask Why",
         binds: &[(CONTEXT, &WhoWrote)],
     },
     Entry {
         id: "timeline",
-        name: "Undo from Timeline",
+        name: "Undo What an Agent Did, from the Timeline",
         binds: &[(CONTEXT, &ShowTimeline)],
     },
     // From a race's lane, or anywhere once one is open.
@@ -326,12 +326,12 @@ pub const ENTRIES: &[Entry] = &[
     // goes in the new pane; esc there leaves the layout as it was.
     Entry {
         id: "split-pane",
-        name: "Split Pane",
+        name: "Split Pane and Pick Its Tab",
         binds: &[(CONTEXT, &SplitPane)],
     },
     Entry {
         id: "close-pane",
-        name: "Close Pane",
+        name: "Close Pane, Keep Its Tab Running",
         binds: &[(CONTEXT, &ClosePane)],
     },
     Entry {
@@ -356,7 +356,7 @@ pub const ENTRIES: &[Entry] = &[
     },
     Entry {
         id: "zoom-pane",
-        name: "Zoom Pane",
+        name: "Show Only This Pane, or All Panes",
         binds: &[(CONTEXT, &ZoomPane)],
     },
     // Workspaces (ui/workspaces.rs). Pressed again, the switcher closes.
@@ -379,13 +379,13 @@ pub const ENTRIES: &[Entry] = &[
     // from one to the next; pressed again, or esc, back to the terminal.
     Entry {
         id: "focus-controls",
-        name: "Move Focus to Buttons",
+        name: "Move Focus to the Buttons",
         binds: &[(CONTEXT, &FocusControls)],
     },
     // Pressed again in the quick look, it closes it.
     Entry {
         id: "show-images",
-        name: "Show Images",
+        name: "Show the Tab's Images",
         binds: &[(CONTEXT, &LookAtImages), (LOOK_CONTEXT, &CloseLook)],
     },
     Entry {
@@ -440,17 +440,17 @@ pub const ENTRIES: &[Entry] = &[
     },
     Entry {
         id: "select-all",
-        name: "Select All in Terminal",
+        name: "Select All Terminal Text",
         binds: &[(KEY_CONTEXT, &SelectAll)],
     },
     Entry {
         id: "clear-screen",
-        name: "Clear Terminal and Scrollback",
+        name: "Clear Screen and Scrollback",
         binds: &[(KEY_CONTEXT, &ClearScreen)],
     },
     Entry {
         id: "reset-terminal",
-        name: "Reset Stuck Terminal",
+        name: "Reset a Stuck Terminal",
         binds: &[(KEY_CONTEXT, &ResetTerminal)],
     },
     // The Mac's text field keys, sent to the prompt as the bytes shells,
@@ -503,7 +503,7 @@ pub const ENTRIES: &[Entry] = &[
     // Pressed again while the labels are up, it puts them away.
     Entry {
         id: "hints",
-        name: "Pick a Path, Link or ID on Screen",
+        name: "Label Paths, Links, Hashes and IDs to Open",
         binds: &[(KEY_CONTEXT, &ShowHints)],
     },
     Entry {

@@ -295,7 +295,7 @@ const TABS: [Line; 41] = [
         TEXT,
     ),
     Line::new(
-        "Inbox and Timeline: Copy Turn as Markdown",
+        "Inbox, Timeline and Race: Copy Turn as Markdown",
         Keys::Main(&["copy-receipt"]),
         TEXT,
     ),
@@ -1150,6 +1150,40 @@ mod tests {
         }
     }
 
+    // A line for one key's action names it as Settings › Keys does, so a
+    // search on either finds the words seen on the other. A line that says
+    // more about a place or a menu starts with that name.
+    #[test]
+    fn one_key_lines_use_the_name_settings_shows() {
+        const SAYS_MORE: [&str; 7] = [
+            "inbox",
+            "library",
+            "saved-prompts",
+            "show-usage",
+            "snooze-tab",
+            "switch-account",
+            "workspaces",
+        ];
+        for (_, lines) in GROUPS {
+            for line in lines.iter() {
+                let id = match &line.keys {
+                    Keys::Main([id]) | Keys::Every(id) => *id,
+                    _ => continue,
+                };
+                let name = crate::keys::ENTRIES
+                    .iter()
+                    .find(|entry| entry.id == id)
+                    .map(|entry| entry.name)
+                    .unwrap_or_else(|| panic!("{id} is not in keys.rs"));
+                if SAYS_MORE.contains(&id) {
+                    assert!(line.action.starts_with(name), "{id}: {}", line.action);
+                } else {
+                    assert_eq!(line.action, name, "{id}");
+                }
+            }
+        }
+    }
+
     // A key nobody changes reads as the Mac writes keys there, as every
     // other line's do, and stays as it is elsewhere.
     #[test]
@@ -1328,7 +1362,7 @@ mod tests {
             ),
             ("Inbox: What Finished, Asked or Exited", &["Alt+I"]),
             ("In the Inbox: Snooze Tab, Mark All Read", &["S", "R"]),
-            ("Inbox and Timeline: Copy Turn as Markdown", &["M"]),
+            ("Inbox, Timeline and Race: Copy Turn as Markdown", &["M"]),
             (
                 "Snooze Tab for 30 Minutes, 1 Hour or Until Opened",
                 &["Alt+Shift+S"],
