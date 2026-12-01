@@ -22,7 +22,7 @@ use super::elsewhere::{give_way, in_tab_text, program, put_back, went_on};
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::{Confirm, Held, Tab};
-use crate::platform::{self, Holder, OwnTabs, Running, Waking};
+use crate::platform::{self, Holder, Holding, OwnTabs, Running, Waking};
 
 // The tab's own program can be on its way out this long after it stopped,
 // outside kennel's processes by then: npm's codex leaves the real codex
@@ -242,7 +242,8 @@ fn round_with(
 pub(super) struct Plan {
     // Nothing else has their session: they start.
     pub start: Vec<u64>,
-    // Another of kennel's tabs has it, the one with this first process.
+    // Another of kennel's tabs has it, the one with this first process
+    // (Holding::tab, not the process that has it, which may be under it).
     pub in_tab: Vec<(u64, u32)>,
     pub ask: Asking,
 }
@@ -265,7 +266,7 @@ pub(super) fn plan(found: &[Found], moved_on: bool) -> Plan {
     for f in found {
         match &f.holder {
             Holder::Free => plan.start.push(f.id),
-            Holder::Named(h) if h.tab.is_some() => plan.in_tab.push((f.id, h.pid)),
+            Holder::Named(Holding { tab: Some(tab), .. }) => plan.in_tab.push((f.id, *tab)),
             holder => held.push((f.id, holder.clone())),
         }
     }
@@ -671,6 +672,10 @@ mod tests {
         assert_eq!(plan.in_tab, vec![(1, 77)]);
         assert!(plan.start.is_empty());
         assert_eq!(plan.ask, Asking::Nothing);
+        // A claude typed into shell tab 30 runs as 31: tab 30 is shown,
+        // by its first process, which is what the views go by.
+        let typed = super::plan(&[found(1, Holder::Named(by(31, Some(30))))], false);
+        assert_eq!(typed.in_tab, vec![(1, 30)]);
     }
 
     const S1: &str = "11111111-6a4d-4c3b-9e8f-1a2b3c4d5e6f";
