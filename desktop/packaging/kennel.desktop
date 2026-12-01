@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=kennel
+Name=Kennel
 GenericName=Agent Terminal
 Comment=Named tabs for your Claude Code, Codex and shell sessions
 Exec=kennel-desktop

@@ -59,7 +59,7 @@ first time.
    desktop/packaging/macos/build.sh --open
    ```
 
-That makes `dist/macos/kennel.app` and opens it. You can drag it into Applications. To try a
+That makes `dist/macos/Kennel.app` and opens it. You can drag it into Applications. To try a
 newer version later: `git pull`, then the same build line.
 
 You need `claude` for the Claude checks and `codex` for the Codex one. Kennel finds them on

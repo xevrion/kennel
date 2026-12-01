@@ -1,5 +1,5 @@
 {
-  description = "kennel: named tabs for your Claude Code, Codex and shell sessions";
+  description = "Kennel: named tabs for your Claude Code, Codex and shell sessions";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
 

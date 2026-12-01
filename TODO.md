@@ -221,8 +221,8 @@ The supporting features below stand on the same engine.
 The repo goes public when every box here is ticked.
 
 **Signed Mac builds** (Apple Developer Program enrollment sent 2026-11-28,
-pending): today's kennel.app is ad hoc signed, so every download and
-Homebrew install meets "Apple could not verify kennel.app" with only Done and
+pending): today's Kennel.app is ad hoc signed, so every download and
+Homebrew install meets "Apple could not verify Kennel.app" with only Done and
 Move to Bin. Once approved:
 - [ ] The owner makes a Developer ID Application certificate and an
       app-specific password (or an App Store Connect API key) and adds them as
@@ -250,7 +250,7 @@ both DNS records). Right after the new site is deployed:
       notifications show now, and undo, who wrote this and the brake there
       (`TESTING.txt` in the zip).
 - [ ] macOS: the basics run on an Apple silicon Mac (the owner uses it daily). Left:
-      notifications from kennel.app, the menu bar in depth, undo, the brake and why
+      notifications from Kennel.app, the menu bar in depth, undo, the brake and why
       there, and an Intel Mac.
 - [ ] Linux: the leftovers below that need the real screen (drag and drop on Wayland,
       a notification click raising the window, the awake-count popover).
@@ -329,7 +329,7 @@ checked 2026-10-20)
       installing for the user without sudo:
       `curl -fsSL https://getkennel.dev/install.sh | sh` (Linux, macOS; puts the app
       where the system expects it: ~/.local with a .desktop entry and icon on Linux,
-      ~/Applications/kennel.app on macOS),
+      ~/Applications/Kennel.app on macOS),
       `powershell -ExecutionPolicy Bypass -c "irm https://getkennel.dev/install.ps1 | iex"`
       (Windows; Start menu shortcut with Kennel's AppUserModelID, see AGENTS.md), and
       `curl.exe -fsSLo install.cmd https://getkennel.dev/install.cmd && install.cmd && del install.cmd`
@@ -3455,7 +3455,7 @@ Kept from the original PRD, so new ideas stay small:
       clippy from a Mac (cross `cargo clippy` with stub C headers and
       pkg-config). The sounds are Kennel's own now (see "Kennel's own
       sounds" above). Still needs a real screen: hear them on Linux and
-      Windows, see the Dock badge on kennel.app, the flash on a Windows
+      Windows, see the Dock badge on Kennel.app, the flash on a Windows
       taskbar, a number in a Linux dock, and check Do Not Disturb holds the
       sound on KDE, GNOME and Windows. Still open: a number on the Windows
       taskbar (an overlay icon per count), a sound file of your own

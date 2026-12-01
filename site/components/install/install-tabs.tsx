@@ -39,7 +39,7 @@ const COMMANDS: Record<System, { command: string; prompt: string; promises: stri
   macos: {
     command: INSTALL,
     prompt: "$",
-    promises: ["Checked against its SHA-256", "kennel.app in your Applications, no sudo"],
+    promises: ["Checked against its SHA-256", "Kennel.app in your Applications, no sudo"],
     also: [{ via: "Homebrew", command: "brew install --cask xevrion/tap/kennel" }],
   },
   windows: {

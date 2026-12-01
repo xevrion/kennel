@@ -40,11 +40,11 @@ Recommends:     mesa-vulkan-drivers
 Recommends:     jetbrains-mono-fonts
 
 %description
-kennel keeps every coding agent you run in one window, as a sidebar of named
-tabs. Each tab runs the real claude, codex, your shell or another agent CLI,
-and comes back after a restart in the same session, resumed by its exact
-session id. Native, built with Rust and GPUI; it opens no network connections
-of its own.
+Kennel keeps every coding agent you run in one window, as a sidebar of named
+tabs. Each tab runs the real Claude Code, Codex CLI, your shell or another
+agent CLI, and comes back after a restart in the same session, resumed by
+its exact session id. Native, built with Rust and GPUI; it opens no network
+connections of its own.
 
 %prep
 %setup -q -n %{tarball}

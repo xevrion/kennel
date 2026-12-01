@@ -161,10 +161,10 @@ screen recording, automation) on behalf of the "responsible" app of a
 process, which children inherit through fork and exec. A new session
 (setsid) does not change it. So:
 
-- A holder started by kennel.app is kennel's, and every agent it starts is
+- A holder started by Kennel.app is kennel's, and every agent it starts is
   too, exactly as today: an agent asking for the microphone or your
   Documents folder asks as kennel, and what you allowed kennel stays allowed.
-- That holds after kennel.app quits or crashes: the holder's responsible app
+- That holds after Kennel.app quits or crashes: the holder's responsible app
   is still kennel's bundle.
 - It is why the holder must be started by the app, not registered as a
   launchd agent. A launch agent would be responsible for itself, so its
@@ -172,7 +172,7 @@ process, which children inherit through fork and exec. A new session
 - Keychain items (claude keeps its login there) check the program asking,
   claude or node, not kennel, so nothing changes. They need your login
   session, which the holder keeps until you log out.
-- A new kennel.app with a different signature can lose the grants made to
+- A new Kennel.app with a different signature can lose the grants made to
   the old one. That is already true today for kennel itself, and the holder
   doesn't change it.
 - The holder is not an app, so App Nap doesn't slow it. The power assertion
@@ -180,9 +180,9 @@ process, which children inherit through fork and exec. A new session
   no app is attached, the holder should hold it.
 
 None of this is tried yet: it is what Apple documents and what the code
-does. Before it ships, someone tries on a Mac with kennel.app: a tab asking
+does. Before it ships, someone tries on a Mac with Kennel.app: a tab asking
 for the microphone from a held tab, the app quit with alt+q and crashed with
-`kill -9`, and launchd's handling of kennel.app's processes when the app
+`kill -9`, and launchd's handling of Kennel.app's processes when the app
 ends.
 
 ## Windows

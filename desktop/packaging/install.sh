@@ -18,10 +18,10 @@ if [ -x "$here/kennel-desktop" ]; then
 else
     desktop=$(cd "$here/.." && pwd)
     if ! command -v cargo >/dev/null; then
-        echo "kennel needs Rust to build: https://rustup.rs" >&2
+        echo "Kennel needs Rust to build: https://rustup.rs" >&2
         exit 1
     fi
-    echo "building kennel desktop (a few minutes the first time)..."
+    echo "Building Kennel (a few minutes the first time)…"
     (cd "$desktop" && cargo build --profile desktop -p kennel-desktop)
     target=${CARGO_TARGET_DIR:-$desktop/../target}
     bin=$target/desktop/kennel-desktop
@@ -64,7 +64,7 @@ if command -v update-desktop-database >/dev/null; then
     update-desktop-database -q "$data/applications" 2>/dev/null || true
 fi
 
-echo "installed kennel desktop:"
+echo "Installed Kennel:"
 echo "  $bin_dir/kennel-desktop"
 echo "  open it from your app menu, or run kennel-desktop"
 case ":$PATH:" in

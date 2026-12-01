@@ -111,8 +111,11 @@ jobs:
           $exe = Join-Path $env:LOCALAPPDATA "Programs\kennel\kennel-desktop.exe"
           $run = Start-Process $exe -ArgumentList "--version" -Wait -PassThru
           if ($run.ExitCode -ne 0) { throw "kennel-desktop --version exited with $($run.ExitCode)" }
-          $link = Join-Path ([Environment]::GetFolderPath("Programs")) "kennel.lnk"
+          $link = Join-Path ([Environment]::GetFolderPath("Programs")) "Kennel.lnk"
           if (-not (Test-Path $link)) { throw "no Start menu entry" }
+          # The folder ignores case, so only its listing shows the real name.
+          $names = @(Get-ChildItem -File (Split-Path $link) | Where-Object { $_.Name -ieq "Kennel.lnk" } | ForEach-Object Name)
+          if ($names.Count -ne 1 -or $names[0] -cne "Kennel.lnk") { throw "the Start menu entry is named $names, not Kennel.lnk" }
           & ./site/public/uninstall.ps1
           if (Test-Path $exe) { throw "uninstall left kennel-desktop.exe" }
           Stop-Process $server
@@ -157,7 +160,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build and package
-        run: desktop/packaging/macos/build.sh --release
+        run: |
+          desktop/packaging/macos/build.sh --release
+          # The zip holds Kennel.app and nothing beside it. Checked in the
+          # zip's own listing: the installer always names the bundle
+          # Kennel.app, and the Mac's disk would find kennel.app by it.
+          [ "$(zipinfo -1 dist/macos/*.zip | cut -d/ -f1 | sort -u)" = Kennel.app ]
       # The one-line install, end to end, against this zip served locally.
       - name: Try the installer
         run: |
@@ -166,11 +174,12 @@ jobs:
           python3 -m http.server --directory served 8765 >/dev/null 2>&1 &
           sleep 1
           KENNEL_RELEASE_URL=http://127.0.0.1:8765 sh site/public/install.sh
-          ~/Applications/kennel.app/Contents/MacOS/kennel-desktop --version
-          lipo -archs ~/Applications/kennel.app/Contents/MacOS/kennel-desktop
-          codesign --verify --deep ~/Applications/kennel.app
+          [ "$(ls ~/Applications | grep -ix kennel.app)" = Kennel.app ]
+          ~/Applications/Kennel.app/Contents/MacOS/kennel-desktop --version
+          lipo -archs ~/Applications/Kennel.app/Contents/MacOS/kennel-desktop
+          codesign --verify --deep ~/Applications/Kennel.app
           bash site/public/uninstall.sh
-          test ! -e ~/Applications/kennel.app
+          test ! -e ~/Applications/Kennel.app
       - uses: actions/upload-artifact@v4
         with:
           name: macos-universal

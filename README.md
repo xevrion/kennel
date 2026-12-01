@@ -54,8 +54,8 @@ the brake there are in testing). Agent tabs need `claude` or `codex` on your `PA
 work without them.
 
 **Unsigned builds.** Kennel isn't signed yet. The one-line installers and Homebrew handle it; a
-`kennel.app` unzipped from a browser download needs this once:
-`xattr -dr com.apple.quarantine /Applications/kennel.app`. On Windows, if SmartScreen warns,
+`Kennel.app` unzipped from a browser download needs this once:
+`xattr -dr com.apple.quarantine /Applications/Kennel.app`. On Windows, if SmartScreen warns,
 choose **More info**, then **Run anyway**.
 
 <details>
@@ -70,7 +70,7 @@ Each [release](https://github.com/xevrion/kennel/releases) carries:
 | Debian, Ubuntu | `sudo apt install ./kennel_<version>_amd64.deb` |
 | Fedora | `sudo dnf install ./kennel-<version>-1.x86_64.rpm` |
 | openSUSE | `sudo zypper install --allow-unsigned-rpm ./kennel-<version>-1.x86_64.rpm` |
-| macOS | `kennel-<version>-macos-universal.zip`: move `kennel.app` to Applications |
+| macOS | `kennel-<version>-macos-universal.zip`: move `Kennel.app` to Applications |
 | Windows | `kennel-<version>-windows-x86_64.zip`: unzip it and run `kennel-desktop.exe` |
 
 Linux builds need glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later) and a

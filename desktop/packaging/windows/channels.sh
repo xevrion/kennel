@@ -6,7 +6,7 @@
 #   desktop/packaging/windows/channels.sh dist/SHA256SUMS
 #
 # The version is read from the name of the Windows zip SHA256SUMS lists.
-# desktop/packaging/windows/test-channels.ps1 installs kennel from what this
+# desktop/packaging/windows/test-channels.ps1 installs Kennel from what this
 # writes.
 #
 # Writes:
@@ -62,7 +62,7 @@ mkdir -p "$out"
 id=Xevrion.Kennel
 # The newest schema the winget of a year ago reads (1.10 and later): a
 # manifest with a newer one makes an older winget warn, and winget validate
-# fail. Nothing kennel's manifests use is newer than 1.10.
+# fail. Nothing Kennel's manifests use is newer than 1.10.
 schema=1.10.0
 upper=$(printf '%s' "$sha" | tr 'a-f' 'A-F')
 
@@ -117,18 +117,18 @@ PublisherUrl: https://github.com/xevrion
 PublisherSupportUrl: https://github.com/xevrion/kennel/issues
 PrivacyUrl: https://github.com/xevrion/kennel/blob/main/PRIVACY.md
 Author: Yash Bavadiya
-PackageName: kennel
+PackageName: Kennel
 PackageUrl: https://github.com/xevrion/kennel
 License: MIT
 LicenseUrl: https://github.com/xevrion/kennel/blob/main/LICENSE
 Copyright: Copyright (c) 2026 Yash Bavadiya
 ShortDescription: Named tabs for your Claude Code, Codex and shell sessions, restored after every restart
 Description: |-
-  kennel keeps every coding agent you run in one window, as a sidebar of named tabs. Each tab
-  runs the real claude, codex, your shell or another agent CLI, exactly as it ships. Quit,
-  reboot or crash, and every tab comes back with its name and folder, resumed by its exact
-  session id. kennel writes nothing to your Claude or Codex config, never reads login tokens,
-  and opens no network connections of its own.
+  Kennel keeps every coding agent you run in one window, as a sidebar of named tabs. Each tab
+  runs the real Claude Code, Codex CLI, your shell or another agent CLI, exactly as it ships.
+  Quit, reboot or crash, and every tab comes back with its name and folder, resumed by its
+  exact session id. Kennel writes nothing to your Claude or Codex config, never reads login
+  tokens, and opens no network connections of its own.
 Moniker: kennel
 Tags:
 - ai

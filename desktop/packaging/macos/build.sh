@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds kennel on a Mac and wraps it as kennel.app, for testing. Run it on
+# Builds Kennel on a Mac and wraps it as Kennel.app, for testing. Run it on
 # the Mac itself, from a clone of the repository:
 #
-#   desktop/packaging/macos/build.sh            build dist/macos/kennel.app
+#   desktop/packaging/macos/build.sh            build dist/macos/Kennel.app
 #   desktop/packaging/macos/build.sh --open     build it, then open it
 #   desktop/packaging/macos/build.sh --release  one app for Apple silicon and
 #       Intel, zipped as dist/macos/kennel-VERSION-macos-universal.zip
@@ -20,16 +20,16 @@ set -eu
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 desktop=$repo/desktop
 out=$repo/dist/macos
-app=$out/kennel.app
+app=$out/Kennel.app
 release=
 [ "${1:-}" = --release ] && release=1
 
 if [ "$(uname -s)" != Darwin ]; then
-    echo "build.sh: this builds kennel on a Mac; on Linux use scripts/check-macos.sh" >&2
+    echo "build.sh: this builds Kennel on a Mac; on Linux use scripts/check-macos.sh" >&2
     exit 1
 fi
 if ! xcode-select -p >/dev/null 2>&1; then
-    echo "kennel needs Apple's command line tools. Run this, then this script again:" >&2
+    echo "Kennel needs Apple's command line tools. Run this, then this script again:" >&2
     echo "  xcode-select --install" >&2
     exit 1
 fi
@@ -37,7 +37,7 @@ if ! command -v cargo >/dev/null 2>&1; then
     if [ -x "$HOME/.cargo/bin/cargo" ]; then
         PATH=$HOME/.cargo/bin:$PATH
     else
-        echo "kennel needs Rust. Install it with this, then open a new terminal and run this script again:" >&2
+        echo "Kennel needs Rust. Install it with this, then open a new terminal and run this script again:" >&2
         echo "  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh" >&2
         exit 1
     fi
@@ -55,7 +55,7 @@ if command -v rustup >/dev/null 2>&1; then
     PATH=$(dirname "$(rustup which --toolchain "$channel" cargo)"):$PATH
 fi
 
-echo "building kennel (the first build takes a few minutes)..."
+echo "Building Kennel (the first build takes a few minutes)…"
 target=${CARGO_TARGET_DIR:-$repo/target}
 if [ -n "$release" ]; then
     # Both kinds of Mac, joined into one binary.
@@ -74,7 +74,10 @@ else
 fi
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$desktop/Cargo.toml" | head -n 1)
 
-rm -rf "$app"
+# Older builds made kennel.app. A Mac's disk ignores case, so removing
+# Kennel.app removes that one too; naming both covers a disk that doesn't,
+# and the folder is made again with the new name, never renamed in place.
+rm -rf "$out/kennel.app" "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/kennel-desktop"
 
@@ -102,8 +105,8 @@ cat >"$app/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>kennel</string>
-    <key>CFBundleDisplayName</key><string>kennel</string>
+    <key>CFBundleName</key><string>Kennel</string>
+    <key>CFBundleDisplayName</key><string>Kennel</string>
     <key>CFBundleIdentifier</key><string>io.github.xevrion.kennel</string>
     <key>CFBundleExecutable</key><string>kennel-desktop</string>
     <key>CFBundleIconFile</key><string>kennel</string>
@@ -123,13 +126,13 @@ if [ -n "$release" ]; then
     rm -f "$zip"
     # ditto keeps the bundle's signature and modes the way Finder expects.
     ditto -c -k --keepParent "$app" "$zip"
-    echo "packed $zip"
+    echo "Packed $zip"
     exit 0
 fi
 
 echo
-echo "built $app (kennel $version)"
-echo "open it with: open \"$app\"  (or drag it into Applications)"
+echo "Built $app (Kennel $version)"
+echo "Open it with: open \"$app\"  (or drag it into Applications)"
 if [ "${1:-}" = "--open" ]; then
     open "$app"
 fi

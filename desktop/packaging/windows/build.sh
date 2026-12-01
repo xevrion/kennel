@@ -157,7 +157,7 @@ windows_path=$(printf '%s' "$gpui_windows/src" | sed 's|/|\\|g')
 # Windows line endings, which cmd.exe needs.
 sed 's/$/\r/' >"$out/run.bat" <<EOF
 @echo off
-rem A test build of kennel compiles GPUI's shaders when it starts, from the
+rem A test build of Kennel compiles GPUI's shaders when it starts, from the
 rem folder they were in on the Linux machine that built it. Windows reads
 rem that path as the same folder on the current drive, so put the shipped
 rem copies there first.
@@ -174,7 +174,7 @@ if errorlevel 1 (
 start "" "%~dp0kennel-desktop.exe"
 EOF
 sed 's/$/\r/' >"$out/README.txt" <<EOF
-This is a test build of kennel. Start it with run.bat, not by opening
+This is a test build of Kennel. Start it with run.bat, not by opening
 kennel-desktop.exe directly.
 
 kennel-desktop.exe compiles its shaders when it starts, from this folder on
@@ -183,7 +183,7 @@ the drive it runs from:
     $windows_path
 
 run.bat copies the files in the shaders folder there first. Started any
-other way, kennel can't draw its window.
+other way, Kennel can't draw its window.
 EOF
 ls -l "$out"
-echo "done. copy $out to the Windows PC and double-click run.bat"
+echo "Done. Copy $out to the Windows PC and double-click run.bat"

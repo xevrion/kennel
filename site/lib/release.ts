@@ -29,7 +29,7 @@ export const DOWNLOADS: Record<Os, { name: string; assets: Asset[] }> = {
     name: "macOS",
     assets: [
       {
-        label: "kennel.app",
+        label: "Kennel.app",
         note: "Apple silicon and Intel, .zip",
         href: latest(`kennel-${VERSION}-macos-universal.zip`),
       },

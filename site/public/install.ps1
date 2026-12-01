@@ -1,9 +1,9 @@
-# kennel's installer for Windows, in PowerShell:
+# Kennel's installer for Windows, in PowerShell:
 #   irm https://getkennel.dev/install.ps1 | iex
 #
 # Downloads the newest release from GitHub, checks it against the release's
 # SHA256SUMS, and installs it for your user only, with no admin rights:
-# kennel goes in %LOCALAPPDATA%\Programs\kennel, a Start menu entry makes it
+# Kennel goes in %LOCALAPPDATA%\Programs\kennel, a Start menu entry makes it
 # searchable and pinnable, and its folder joins your user PATH so
 # `kennel-desktop` works in a terminal. Running it again installs the newest
 # version over the old one; your tabs and settings stay where they are. The
@@ -15,9 +15,9 @@ $repo = "https://github.com/xevrion/kennel"
 # KENNEL_RELEASE_URL points at another folder of release files, for testing.
 $base = if ($env:KENNEL_RELEASE_URL) { $env:KENNEL_RELEASE_URL } else { "$repo/releases/latest/download" }
 $dir = Join-Path $env:LOCALAPPDATA "Programs\kennel"
-$startMenu = Join-Path ([Environment]::GetFolderPath("Programs")) "kennel.lnk"
-# The id kennel's notifications go by (gpui_notify::APP_ID); the shortcut
-# carries it so they show kennel's name and icon.
+$startMenu = Join-Path ([Environment]::GetFolderPath("Programs")) "Kennel.lnk"
+# The id Kennel's notifications go by (gpui_notify::APP_ID); the shortcut
+# carries it so they show Kennel's name and icon.
 $appId = "io.github.xevrion.kennel"
 
 function Say($text) { Write-Host "kennel: $text" }
@@ -36,15 +36,15 @@ function Get-Status($uri, $out) {
     }
 }
 
-if (-not [Environment]::Is64BitOperatingSystem) { Fail "kennel needs 64-bit Windows." }
+if (-not [Environment]::Is64BitOperatingSystem) { Fail "Kennel needs 64-bit Windows." }
 if (Get-Process -Name "kennel-desktop" -ErrorAction SilentlyContinue) {
-    Fail "kennel is running. Quit it first (the tray icon's menu, Quit kennel), then run this again."
+    Fail "Kennel is running. Quit it first (the tray icon's menu, Quit Kennel), then run this again."
 }
-# A tab's console host can outlive kennel for a moment, and it runs from
-# kennel's folder, so the old copy couldn't be moved while it does.
+# A tab's console host can outlive Kennel for a moment, and it runs from
+# Kennel's folder, so the old copy couldn't be moved while it does.
 $console = Get-Process -Name "OpenConsole" -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -and $_.Path.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) }
-if ($console) { Fail "a tab of kennel's is still closing (OpenConsole.exe). Wait a moment, then run this again." }
+if ($console) { Fail "a tab of Kennel's is still closing (OpenConsole.exe). Wait a moment, then run this again." }
 
 # A run that stopped halfway can leave the old copy aside as kennel.old-*.
 # If no whole copy is in its place, the newest one goes back now. None is
@@ -67,13 +67,13 @@ if ($aside.Count -gt 0 -and -not (Test-Whole)) {
         try {
             Rename-Item -Path $dir -NewName ("kennel.half-" + [Guid]::NewGuid())
         } catch {
-            Fail "the last install stopped halfway and a file in $dir is in use: $_. Your old kennel is at $($aside[0].FullName)."
+            Fail "the last install stopped halfway and a file in $dir is in use: $_. Your old Kennel is at $($aside[0].FullName)."
         }
     }
     try {
         Rename-Item -Path $aside[0].FullName -NewName (Split-Path $dir -Leaf)
     } catch {
-        Fail "couldn't put your old kennel back from $($aside[0].FullName): $_. It is still there; run this again."
+        Fail "couldn't put your old Kennel back from $($aside[0].FullName): $_. It is still there; run this again."
     }
 }
 
@@ -82,7 +82,7 @@ New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
     $status = Get-Status "$base/SHA256SUMS" "$tmp\SHA256SUMS"
     if ($status -eq 404) {
-        Fail "no kennel release is published yet, so there is nothing to install ($base/SHA256SUMS isn't there). Watch $repo/releases for the first one."
+        Fail "no Kennel release is published yet, so there is nothing to install ($base/SHA256SUMS isn't there). Watch $repo/releases for the first one."
     }
     if ($status -eq 0) { Fail "couldn't reach $base. Check your internet connection and run this again." }
     if ($status -ne 200) { Fail "$base answered HTTP $status for SHA256SUMS. Run this again in a few minutes." }
@@ -110,7 +110,7 @@ try {
         try {
             Rename-Item -Path $dir -NewName (Split-Path $old -Leaf)
         } catch {
-            Fail "couldn't move the old kennel aside, a file in $dir is in use: $_. Nothing was deleted."
+            Fail "couldn't move the old Kennel aside, a file in $dir is in use: $_. Nothing was deleted."
         }
     }
     New-Item -ItemType Directory -Force -Path $programs | Out-Null
@@ -126,10 +126,10 @@ try {
             } catch {
                 # The half-made copy couldn't be cleared, so the old one
                 # can't go back yet; the next run of this puts it back.
-                Fail "couldn't put the new kennel in place: $why. Your old kennel is at $old; run this again to put it back."
+                Fail "couldn't put the new Kennel in place: $why. Your old Kennel is at $old; run this again to put it back."
             }
         }
-        Fail "couldn't put the new kennel in place: $why. Your old one is untouched."
+        Fail "couldn't put the new Kennel in place: $why. Your old one is untouched."
     }
     if (Test-Path $old) { Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue }
     # Old copies and half-made ones left by runs that stopped halfway go
@@ -143,6 +143,13 @@ try {
     Get-ChildItem -Recurse -File $dir | Unblock-File
 
     $exe = Join-Path $dir "kennel-desktop.exe"
+    # The entry is named Kennel.lnk, and was kennel.lnk before. The Start
+    # menu's folder ignores case, so saving over kennel.lnk would keep that
+    # name: the old one is deleted first and the new one made under its own.
+    foreach ($linkName in "kennel.lnk", "Kennel.lnk") {
+        $path = Join-Path (Split-Path $startMenu) $linkName
+        if (Test-Path $path) { Remove-Item -Force $path }
+    }
     $shell = New-Object -ComObject WScript.Shell
     $link = $shell.CreateShortcut($startMenu)
     $link.TargetPath = $exe
@@ -190,7 +197,7 @@ public static class KennelLink {
         [KennelLink]::SetAppId($startMenu, $appId)
     } catch {
         # Only the notifications' name and icon depend on it.
-        Say "couldn't set the Start menu entry's app id; notifications may show without kennel's icon"
+        Say "couldn't set the Start menu entry's app id; notifications may show without Kennel's icon"
     }
 
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
@@ -200,9 +207,9 @@ public static class KennelLink {
         Say "added $dir to your PATH (new terminals will see it)"
     }
 
-    Write-Host "installed kennel:"
+    Write-Host "Installed Kennel:"
     Write-Host "  $exe"
-    Write-Host "  open it from the Start menu (search for kennel), and pin it there or to the taskbar"
+    Write-Host "  open it from the Start menu (search for Kennel), and pin it there or to the taskbar"
 } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

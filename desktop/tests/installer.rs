@@ -64,7 +64,7 @@ fn a_move_that_fails_puts_the_old_copy_back() {
     assert!(
         lines[back..gone]
             .iter()
-            .any(|l| l.contains("Your old kennel is at $old"))
+            .any(|l| l.contains("Your old Kennel is at $old"))
     );
 }
 

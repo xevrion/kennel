@@ -15,4 +15,4 @@ rm -f "$bin_dir/kennel-desktop" \
 if command -v update-desktop-database >/dev/null; then
     update-desktop-database -q "$data/applications" 2>/dev/null || true
 fi
-echo "removed kennel desktop. your tabs are still in ${XDG_STATE_HOME:-$HOME/.local/state}/kennel"
+echo "Removed Kennel. Your tabs are still in ${XDG_STATE_HOME:-$HOME/.local/state}/kennel."
