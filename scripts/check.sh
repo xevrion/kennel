@@ -126,9 +126,11 @@ design_literals() {
             bad = 0
         }
         FNR == 1 { name = FILENAME; sub(/.*\//, "", name); testing = 0; prev = "" }
-        # A test module runs to the end of its file.
+        # A test module runs to the brace that closes it, which rustfmt puts
+        # at the start of a line; code after it is checked again.
         prev ~ /^#\[cfg\(test\)\]/ && /^mod [a-z0-9_]+ \{/ { testing = 1 }
         { prev = $0 }
+        testing && /^\}/ { testing = 0; next }
         testing { next }
         {
             line = $0
@@ -209,6 +211,11 @@ design_literals_self_test() (
             exit 1
         fi
     done
+    printf '%s\n' "${clean[@]}" "${tests[@]}" 'div().w(px(13.))' >"$dir/view.rs"
+    if design_literals "$dir" >/dev/null; then
+        echo "self-test: missed a literal after a test module" >&2
+        exit 1
+    fi
     printf '%s\n' "${clean[@]}" "${tests[@]}" >"$dir/view.rs"
     printf '%s\n' 'const RED: u32 = 0xff0000;' >"$dir/palettes.rs"
     printf '%s\n' 'div().h(px(18.))' 'div().w(px(S8))' >"$dir/pill.rs"
