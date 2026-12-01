@@ -269,7 +269,7 @@ mod tests {
     #[test]
     fn a_new_notification_gets_a_new_id_and_a_replacement_keeps_its_own() {
         let (bus, asked) = bus();
-        assert_eq!(bus.post(0, "api", "claude finished", false).unwrap(), 1);
+        assert_eq!(bus.post(0, "api", "Claude finished", false).unwrap(), 1);
         assert_eq!(bus.post(0, "docs", "codex finished", false).unwrap(), 2);
         // A clone hands out from the same count, as the workspace's copies do.
         assert_eq!(
@@ -288,16 +288,16 @@ mod tests {
             })
             .collect();
         assert_eq!(tags, [tag(1), tag(2), tag(1)]);
-        assert_eq!(bus.post(0, "web", "claude finished", false).unwrap(), 3);
+        assert_eq!(bus.post(0, "web", "Claude finished", false).unwrap(), 3);
     }
 
     #[test]
     fn only_the_still_running_note_has_the_quit_button() {
-        let plain = note(4, "api", "claude finished", false);
+        let plain = note(4, "api", "Claude finished", false);
         assert!(plain.actions.is_empty());
         assert_eq!(
             (plain.title.as_ref(), plain.body.as_ref()),
-            ("api", "claude finished")
+            ("api", "Claude finished")
         );
         let quit = note(5, "Kennel is still running", "2 tabs keep going", true);
         assert_eq!(quit.actions.len(), 1);
@@ -312,7 +312,7 @@ mod tests {
     fn a_bus_whose_task_is_gone_says_so() {
         let (bus, asked) = bus();
         drop(asked);
-        assert!(bus.post(0, "api", "claude finished", false).is_err());
+        assert!(bus.post(0, "api", "Claude finished", false).is_err());
         assert!(bus.ask(Request::Close(1)).is_err());
     }
 }

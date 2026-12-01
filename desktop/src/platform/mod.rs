@@ -226,7 +226,7 @@ pub use imp::memory;
 //   background thread. Where only the App on the main thread can show a
 //   notification (gpui's, on macOS and Windows), `connect` spawns a
 //   foreground task with `cx` and `Bus` is a channel to it.
-// - `show_with_quit`: `show` with a "quit kennel" button, heard as
+// - `show_with_quit`: `show` with a "Quit Kennel" button, heard as
 //   `Heard::Quit`, where the system's notifications have buttons.
 // - `identify(cx)`: tells the system who kennel is, before any window opens.
 //   macOS and Windows share gpui_notify.rs.
@@ -1213,7 +1213,7 @@ pub struct LocalTime {
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub enum Heard {
     Clicked(u32),
-    // The "quit kennel" button on the notification `show_with_quit` showed.
+    // The "Quit Kennel" button on the notification `show_with_quit` showed.
     Quit(u32),
     Closed(u32),
     // The server stopped or started, so the ids kennel holds mean nothing.

@@ -103,7 +103,7 @@ impl Workspace {
             return;
         }
         let asks = tab.asked.as_ref().map(|asked| asked.row.as_str());
-        let body = notify::still_waiting(tab.spec.label(), waited, asks);
+        let body = notify::still_waiting(notify::who(&tab.spec), waited, asks);
         self.announce_with(id, News::StillWaiting, body, cx);
     }
 

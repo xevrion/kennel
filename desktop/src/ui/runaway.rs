@@ -12,7 +12,7 @@ use super::meter::QUIET_NOW;
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::Tab;
-use crate::notify::News;
+use crate::notify::{self, News};
 use crate::procs;
 use crate::runaway::{self, Now, Seen, Verdict};
 
@@ -60,7 +60,7 @@ impl Workspace {
         if let Some(doing) = runaway::doing(tab.activity, busy) {
             what = format!("{what} {doing}");
         }
-        let body = format!("{} is {what}", tab.spec.label());
+        let body = format!("{} is {what}", notify::who(&tab.spec));
         if self.has_window() {
             let name = fit(&tab.name(), 24);
             let verdict = runaway::sleep_it(seen.pid, self.runaway_now(tab, busy, cx), QUIET_NOW);

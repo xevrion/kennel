@@ -154,7 +154,7 @@ pub fn printed(who: &str, text: &str) -> String {
     format!("{who} printed “{}”", kennel::text::fit(text, 60))
 }
 
-// The reminder: "claude has waited 20 min: Run git push --force", with what
+// The reminder: "Claude has waited 20 min: Run git push --force", with what
 // the agent asks once the transcript has said (the row's words).
 pub fn still_waiting(who: &str, waited: Duration, asks: Option<&str>) -> String {
     let waited = crate::attention::waited(waited);
@@ -193,8 +193,8 @@ const fn tray_words(system: System) -> (&'static str, &'static str) {
 
 // It also says how to quit for good: from the tray when a panel shows
 // kennel's icon, else with `quit_key` once the window is back, or its
-// sidebar's button when keys.json took the key away. The note's own "quit
-// kennel" button does it too, where the server shows buttons.
+// sidebar's button when keys.json took the key away. The note's own "Quit
+// Kennel" button does it too, where the server shows buttons.
 pub fn still_running(tabs: usize, tray: bool, quit_key: Option<&str>) -> String {
     let tabs = match tabs {
         1 => "1 tab keeps".to_string(),
@@ -511,15 +511,33 @@ mod tests {
     }
 
     #[test]
+    fn notifications_name_what_runs_in_the_tab_as_its_vendor_writes_it() {
+        let spec = |json: &str| serde_json::from_str::<TabSpec>(json).unwrap();
+        let claude = spec(r#"{"cwd": "/", "provider": "claude"}"#);
+        assert_eq!(News::Finished.text(who(&claude)), "Claude finished");
+        // An agent added from a preset keeps the preset's key as its name.
+        let preset = spec(r#"{"cwd": "/", "provider": "shell", "agent": "opencode"}"#);
+        assert_eq!(
+            News::Waiting.text(who(&preset)),
+            "OpenCode is waiting on you"
+        );
+        // A name you gave an agent is shown as you wrote it.
+        let own = spec(r#"{"cwd": "/", "provider": "shell", "agent": "my-bot"}"#);
+        assert_eq!(printed(who(&own), "done"), "my-bot printed “done”");
+        let shell = spec(r#"{"cwd": "/", "provider": "shell"}"#);
+        assert_eq!(News::Failed.text(who(&shell)), "Shell stopped on an error");
+    }
+
+    #[test]
     fn a_reminder_says_how_long_and_what_is_asked() {
         let twenty = Duration::from_secs(20 * 60);
         assert_eq!(
-            still_waiting("claude", twenty, Some("Run git push --force")),
-            "claude has waited 20 min: Run git push --force"
+            still_waiting("Claude", twenty, Some("Run git push --force")),
+            "Claude has waited 20 min: Run git push --force"
         );
         assert_eq!(
-            still_waiting("codex", twenty, None),
-            "codex has waited 20 min"
+            still_waiting("Codex", twenty, None),
+            "Codex has waited 20 min"
         );
     }
 
