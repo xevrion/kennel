@@ -18,6 +18,7 @@ use kennel::{risk, turn};
 use super::toasts::{Act, Note};
 use super::workspace::Workspace;
 use crate::app::Tab;
+use crate::notify;
 use crate::tripwire::{self, Mark, Watch};
 use crate::undo;
 
@@ -265,11 +266,12 @@ fn watched(tab: &Tab) -> bool {
         && tab.spec.session.is_some()
 }
 
-// "claude in api", as the alarm names the tab.
+// "Claude in api", as the alarm names the tab; only "Claude" when the
+// tab's name is the agent's own.
 fn who(tab: &Tab) -> String {
-    let (agent, name) = (tab.spec.label().to_string(), tab.name());
-    match agent == name {
-        true => agent,
+    let (agent, name) = (notify::who(&tab.spec), tab.name());
+    match tab.spec.label() == name {
+        true => agent.to_string(),
         false => format!("{agent} in {name}"),
     }
 }

@@ -1170,7 +1170,7 @@ impl Workspace {
                 }
             }
             "usage" => self.open_usage(window, cx),
-            // The popover's "Last 7 days…", clicked.
+            // The popover's "Last 7 Days", clicked.
             "usage-history" => self.show_usage_history(window, cx),
             // limits=42:91 is a status line saying the open tab's account
             // used 42% of its 5-hour window and 91% of its week, and

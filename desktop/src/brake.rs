@@ -394,25 +394,27 @@ impl Pace {
 }
 
 // What the notification and the inbox say: "Stopped at about 21% of your
-// 5-hour window, its brake is 20%".
+// 5-hour window, its brake is 20%. Its session is kept."
 pub fn describe(trip: &Trip, slept: bool) -> String {
     let what = if slept { "Put to sleep" } else { "Stopped" };
     let share = trip.share.floor();
     match trip.why {
         Why::Tab => format!(
-            "{what} at about {share}% of your 5-hour window, its brake is {}%. Its session is kept",
+            "{what} at about {share}% of your 5-hour window, its brake is {}%. Its session is kept.",
             trip.limit
         ),
         Why::Away => format!(
-            "{what} at about {share}% of your 5-hour window, the brake for while you're away is {}%. Its session is kept",
+            "{what} at about {share}% of your 5-hour window, the brake for while you're away is {}%. Its session is kept.",
             trip.limit
         ),
         Why::Reserve => format!(
-            "{what} with {share}% of your 5-hour window used, to keep the last {}% for you. Its session is kept",
+            "{what} with {share}% of your 5-hour window used, to keep the last {}% for you. Its session is kept.",
             trip.limit
         ),
         Why::Loop => {
-            format!("{what} after the same call failed {share} times in a row. Its session is kept")
+            format!(
+                "{what} after the same call failed {share} times in a row. Its session is kept."
+            )
         }
     }
 }
@@ -907,7 +909,7 @@ mod tests {
         };
         assert_eq!(
             describe(&trip, false),
-            "Stopped at about 21% of your 5-hour window, its brake is 20%. Its session is kept"
+            "Stopped at about 21% of your 5-hour window, its brake is 20%. Its session is kept."
         );
         let away = Trip {
             why: Why::Away,
@@ -915,7 +917,7 @@ mod tests {
         };
         assert_eq!(
             describe(&away, true),
-            "Put to sleep at about 21% of your 5-hour window, the brake for while you're away is 20%. Its session is kept"
+            "Put to sleep at about 21% of your 5-hour window, the brake for while you're away is 20%. Its session is kept."
         );
         let reserve = Trip {
             why: Why::Reserve,
@@ -924,7 +926,7 @@ mod tests {
         };
         assert_eq!(
             describe(&reserve, false),
-            "Stopped with 81% of your 5-hour window used, to keep the last 20% for you. Its session is kept"
+            "Stopped with 81% of your 5-hour window used, to keep the last 20% for you. Its session is kept."
         );
         let looped = Trip {
             why: Why::Loop,
@@ -934,7 +936,7 @@ mod tests {
         };
         assert_eq!(
             describe(&looped, true),
-            "Put to sleep after the same call failed 8 times in a row. Its session is kept"
+            "Put to sleep after the same call failed 8 times in a row. Its session is kept."
         );
     }
 }

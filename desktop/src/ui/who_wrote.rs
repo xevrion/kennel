@@ -884,7 +884,7 @@ impl Workspace {
             return;
         };
         if tab.activity == kennel::term::Activity::Blocked {
-            let text = "It's waiting on you. Answer it first, then ask";
+            let text = "It's waiting on you. Answer it first, then ask.";
             self.toast(text.into(), false, cx);
             return;
         }

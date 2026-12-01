@@ -25,7 +25,7 @@ use crate::app::Tab;
 
 // Why the tab menu's line is greyed out, and what the key says, in a tab
 // whose program writes no transcript kennel reads.
-pub(super) const ONLY: &str = "Only claude and codex tabs";
+pub(super) const ONLY: &str = "Only Claude and Codex tabs";
 
 // Which transcript to read: a tab's, found the way resuming finds it (the
 // newest after a /clear, unless the tab is held on its own), with whether
@@ -252,7 +252,7 @@ fn written_lately(path: &Path) -> bool {
         .is_ok_and(sessions::live)
 }
 
-// "Copied claude's last answer, 42 lines".
+// "Copied Claude's last answer, 42 lines".
 pub(super) fn copied(provider: Provider, answer: &Answer, elsewhere: bool) -> String {
     let lines = match answer.text.lines().count() {
         1 => "1 line".to_string(),
@@ -263,16 +263,16 @@ pub(super) fn copied(provider: Provider, answer: &Answer, elsewhere: bool) -> St
     } else {
         "last answer"
     };
-    let copied = format!("Copied {}'s {which}, {lines}", provider.label());
+    let copied = format!("Copied {}'s {which}, {lines}", provider.name());
     if elsewhere {
-        format!("{copied}. Another terminal may still be writing that session")
+        format!("{copied}. Another terminal may still be writing that session.")
     } else {
         copied
     }
 }
 
 fn nothing(provider: Provider) -> String {
-    format!("No answer from {} to copy yet", provider.label())
+    format!("No answer from {} to copy yet", provider.name())
 }
 
 #[cfg(test)]
@@ -554,17 +554,17 @@ mod tests {
         let text = (1..=42).map(|n| format!("line {n}\n")).collect::<String>();
         assert_eq!(
             copied(Provider::Claude, &answer(&text, false), false),
-            "Copied claude's last answer, 42 lines"
+            "Copied Claude's last answer, 42 lines"
         );
         assert_eq!(
             copied(Provider::Codex, &answer("Done.", true), false),
-            "Copied codex's answer from the turn before this one, 1 line"
+            "Copied Codex's answer from the turn before this one, 1 line"
         );
         assert_eq!(
             copied(Provider::Claude, &answer("Looking.", false), true),
-            "Copied claude's last answer, 1 line. Another terminal may still be writing that session"
+            "Copied Claude's last answer, 1 line. Another terminal may still be writing that session."
         );
-        assert_eq!(nothing(Provider::Codex), "No answer from codex to copy yet");
+        assert_eq!(nothing(Provider::Codex), "No answer from Codex to copy yet");
     }
 
     #[test]

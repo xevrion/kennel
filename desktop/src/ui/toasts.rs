@@ -114,17 +114,17 @@ impl Act {
     fn label(&self) -> &'static str {
         match self {
             Act::Reopen(_) | Act::Unpick(_) | Act::Unrestore(_) | Act::Undelete(_) => "Undo",
-            Act::Timeline(..) => "Open undo",
+            Act::Timeline(..) => "Open Undo",
             Act::Compare(_) => "Compare",
-            Act::Settings(_) => "Open settings",
-            Act::HandOff(_) => "Continue in…",
+            Act::Settings(_) => "Open Settings",
+            Act::HandOff(_) => "Continue In…",
             Act::ContinueOn(..) => "Continue",
-            Act::Wake(_) => "Wake them",
-            Act::Sleep(..) => "Sleep it",
-            Act::Inbox => "Open inbox",
-            Act::Ask(..) => "Ask why",
-            Act::Continue(ids) if ids.len() == 1 => "Continue it",
-            Act::Continue(_) => "Continue them",
+            Act::Wake(_) => "Wake Them",
+            Act::Sleep(..) => "Sleep It",
+            Act::Inbox => "Open Inbox",
+            Act::Ask(..) => "Ask Why",
+            Act::Continue(ids) if ids.len() == 1 => "Continue It",
+            Act::Continue(_) => "Continue Them",
         }
     }
 }
@@ -450,10 +450,10 @@ impl Saving {
     fn failed(self, why: &str) -> String {
         match self {
             Saving::Tabs => format!(
-                "Couldn't save your tabs. {why}, so changes since then won't be there after a restart"
+                "Couldn't save your tabs. {why}, so changes since then won't be there after a restart."
             ),
             Saving::Closed => format!(
-                "Couldn't save closed tabs. {why}, so tabs closed since then can't be reopened after a restart"
+                "Couldn't save closed tabs. {why}, so tabs closed since then can't be reopened after a restart."
             ),
         }
     }
@@ -1573,7 +1573,7 @@ mod tests {
             // The button a toast has, with something inside it that notes
             // where it ends.
             let t = crate::ui::theme::derive(&crate::ui::palettes::PALETTES[0], None);
-            let action = super::action_button("Continue it", &t)
+            let action = super::action_button("Continue It", &t)
                 .child(noting(self.action_ends.clone(), true).absolute())
                 .into_any_element();
             let face = super::toast_face(
@@ -1710,7 +1710,7 @@ mod tests {
         assert_eq!(note, Note::CutOff);
         assert_eq!(
             text,
-            format!("{name}\nCut off while running cargo test when kennel stopped")
+            format!("{name}\nCut off while running cargo test when Kennel stopped")
         );
     }
 
@@ -1815,7 +1815,7 @@ mod tests {
         assert_eq!(note, Note::Error);
         assert_eq!(
             text,
-            "Couldn't save your tabs. The disk is full, so changes since then won't be there after a restart"
+            "Couldn't save your tabs. The disk is full, so changes since then won't be there after a restart."
         );
         assert_eq!(split(&text, true).0, "Couldn't save your tabs");
         assert!(save_news(Saving::Tabs, &full(), true).is_none());
@@ -2125,12 +2125,12 @@ mod tests {
         // A tab's name on a line of its own leads whole, its ". " too.
         assert_eq!(
             split(
-                "Fix login. Add tests\nCut off mid-turn when kennel stopped",
+                "Fix login. Add tests\nCut off mid-turn when Kennel stopped",
                 false
             ),
             (
                 "Fix login. Add tests",
-                Some("Cut off mid-turn when kennel stopped")
+                Some("Cut off mid-turn when Kennel stopped")
             )
         );
     }

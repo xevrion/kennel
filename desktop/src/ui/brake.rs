@@ -520,7 +520,7 @@ impl Workspace {
         self.save(cx);
         match at {
             Some(at) => self.done(
-                format!("kennel stops {name} at about {at}% of your 5-hour window"),
+                format!("Kennel stops {name} at about {at}% of your 5-hour window"),
                 cx,
             ),
             None => self.done(format!("No brake on {name}"), cx),
@@ -992,7 +992,7 @@ impl Workspace {
             // Its account's other ones with room offer to go on there, in
             // place of opening the inbox.
             let (words, act) = match self.offer_for_tab(id) {
-                Some((words, act)) => (format!(" · {words}"), act),
+                Some((words, act)) => (format!(" {words}."), act),
                 None => (String::new(), Act::Inbox),
             };
             self.notice(
@@ -1056,12 +1056,9 @@ impl Workspace {
             }
         }
         for (root, provider, name, used, resets_at) in due {
-            let who = match provider {
-                Provider::Codex => "Codex",
-                _ => "Claude",
-            };
+            let who = provider.name();
             let body = format!(
-                "{} at {}%. {}",
+                "{} at {}%. {}.",
                 window_words(&name),
                 used.floor(),
                 usage::resets(resets_at, now)
@@ -1072,7 +1069,7 @@ impl Workspace {
             if self.window_active(cx) {
                 match offer {
                     Some((words, act)) => {
-                        let text = format!("{who} usage: {body} · {words}");
+                        let text = format!("{who} usage: {body} {words}.");
                         self.notice(Note::Info, text, Some(act), cx);
                     }
                     None => self.toast(format!("{who} usage: {body}"), false, cx),
@@ -1163,7 +1160,7 @@ impl Workspace {
     }
 }
 
-// "At this pace it runs out at 15:40, 1 h 20 min before it resets", for
+// "At this pace it runs out at 15:40, 1 hour 20 minutes before it resets", for
 // the meter's tooltip and the popover.
 pub(super) fn forecast_note(out: i64, resets_at: i64, now: i64) -> String {
     let time = |at: i64| UNIX_EPOCH + Duration::from_secs(at.max(0) as u64);

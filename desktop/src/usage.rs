@@ -347,15 +347,16 @@ pub fn codex_limits(snapshot: &Value, as_of: i64, stale: bool) -> Option<Limits>
     })
 }
 
-// What a codex window of so many minutes is called.
+// What a codex window of so many minutes is called: "5 h" is the key the
+// meter looks for (ui/brake.rs FIVE), the rest are shown as they are.
 fn window_name(minutes: i64) -> String {
     match minutes {
         300 => "5 h".into(),
         10_080 => "Weekly".into(),
         40_000..=46_000 => "Monthly".into(),
-        m if m > 0 && m % 1440 == 0 => format!("{} days", m / 1440),
-        m if m > 0 && m % 60 == 0 => format!("{} h", m / 60),
-        m => format!("{m} min"),
+        m if m > 0 && m % 1440 == 0 => format!("{}-day", m / 1440),
+        m if m > 0 && m % 60 == 0 => format!("{}-hour", m / 60),
+        m => format!("{m}-minute"),
     }
 }
 
@@ -516,7 +517,7 @@ fn read_tail(path: &Path, max: u64) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-// "Resets in 2 h 10 min", "Resets in 3 days 4 h", "Has reset".
+// "Resets in 2 hours 10 minutes", "Resets in 3 days 4 hours", "Has reset".
 pub fn resets(at: i64, now: i64) -> String {
     let left = at - now;
     if left <= 0 {
@@ -525,31 +526,37 @@ pub fn resets(at: i64, now: i64) -> String {
     format!("Resets in {}", how_long(left))
 }
 
-// "2 h 10 min", "3 days 4 h", "under a minute".
+// "2 hours 10 minutes", "3 days 4 hours", "under a minute": spelled out,
+// for sentences. Rows and meters write "2h 10m" (ui/usage.rs short_left).
 pub fn how_long(secs: i64) -> String {
     let left = secs.max(0);
     let (days, hours, minutes) = (left / 86_400, left % 86_400 / 3600, left % 3600 / 60);
     match (days, hours, minutes) {
         (0, 0, 0) => "under a minute".to_string(),
-        (0, 0, m) => format!("{m} min"),
-        (0, h, 0) => format!("{h} h"),
-        (0, h, m) => format!("{h} h {m} min"),
-        (1, 0, _) => "1 day".to_string(),
-        (1, h, _) => format!("1 day {h} h"),
-        (d, 0, _) => format!("{d} days"),
-        (d, h, _) => format!("{d} days {h} h"),
+        (0, 0, m) => count(m, "minute"),
+        (0, h, 0) => count(h, "hour"),
+        (0, h, m) => format!("{} {}", count(h, "hour"), count(m, "minute")),
+        (d, 0, _) => count(d, "day"),
+        (d, h, _) => format!("{} {}", count(d, "day"), count(h, "hour")),
     }
 }
 
-// "just now", "12 min ago", "3 h ago", "2 days ago".
+// "1 minute", "3 minutes".
+fn count(n: i64, unit: &str) -> String {
+    match n {
+        1 => format!("1 {unit}"),
+        n => format!("{n} {unit}s"),
+    }
+}
+
+// "just now", "12 minutes ago", "3 hours ago", "2 days ago".
 pub fn ago(at: i64, now: i64) -> String {
     let past = (now - at).max(0);
     match past {
         0..60 => "just now".into(),
-        60..3600 => format!("{} min ago", past / 60),
-        3600..86_400 => format!("{} h ago", past / 3600),
-        86_400..172_800 => "1 day ago".into(),
-        _ => format!("{} days ago", past / 86_400),
+        60..3600 => format!("{} ago", count(past / 60, "minute")),
+        3600..86_400 => format!("{} ago", count(past / 3600, "hour")),
+        _ => format!("{} ago", count(past / 86_400, "day")),
     }
 }
 
@@ -777,9 +784,9 @@ mod tests {
         assert_eq!(window_name(300), "5 h");
         assert_eq!(window_name(10_080), "Weekly");
         assert_eq!(window_name(43_200), "Monthly");
-        assert_eq!(window_name(2880), "2 days");
-        assert_eq!(window_name(120), "2 h");
-        assert_eq!(window_name(45), "45 min");
+        assert_eq!(window_name(2880), "2-day");
+        assert_eq!(window_name(120), "2-hour");
+        assert_eq!(window_name(45), "45-minute");
     }
 
     fn rollout(dir: &Path, name: &str, lines: &[&str]) {
@@ -914,17 +921,23 @@ wait
     fn times_read_plainly() {
         assert_eq!(resets(100, 100), "Has reset");
         assert_eq!(resets(130, 100), "Resets in under a minute");
-        assert_eq!(resets(100 + 25 * 60, 100), "Resets in 25 min");
-        assert_eq!(resets(100 + 2 * 3600, 100), "Resets in 2 h");
-        assert_eq!(resets(100 + 2 * 3600 + 600, 100), "Resets in 2 h 10 min");
+        assert_eq!(resets(100 + 25 * 60, 100), "Resets in 25 minutes");
+        assert_eq!(resets(100 + 2 * 3600, 100), "Resets in 2 hours");
+        assert_eq!(
+            resets(100 + 2 * 3600 + 600, 100),
+            "Resets in 2 hours 10 minutes"
+        );
+        assert_eq!(resets(100 + 3600 + 60, 100), "Resets in 1 hour 1 minute");
         assert_eq!(resets(100 + 86_400 + 60, 100), "Resets in 1 day");
+        assert_eq!(resets(100 + 86_400 + 3600, 100), "Resets in 1 day 1 hour");
         assert_eq!(
             resets(100 + 3 * 86_400 + 4 * 3600, 100),
-            "Resets in 3 days 4 h"
+            "Resets in 3 days 4 hours"
         );
         assert_eq!(ago(100, 110), "just now");
-        assert_eq!(ago(100, 100 + 12 * 60), "12 min ago");
-        assert_eq!(ago(100, 100 + 3 * 3600), "3 h ago");
+        assert_eq!(ago(100, 100 + 60), "1 minute ago");
+        assert_eq!(ago(100, 100 + 12 * 60), "12 minutes ago");
+        assert_eq!(ago(100, 100 + 3 * 3600), "3 hours ago");
         assert_eq!(ago(100, 100 + 86_400), "1 day ago");
         assert_eq!(ago(100, 100 + 9 * 86_400), "9 days ago");
         // A clock that went backwards is not "in the future".

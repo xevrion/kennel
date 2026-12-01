@@ -154,7 +154,7 @@ pub fn printed(who: &str, text: &str) -> String {
     format!("{who} printed “{}”", kennel::text::fit(text, 60))
 }
 
-// The reminder: "Claude has waited 20 min: Run git push --force", with what
+// The reminder: "Claude has waited 20 minutes: Run git push --force", with what
 // the agent asks once the transcript has said (the row's words).
 pub fn still_waiting(who: &str, waited: Duration, asks: Option<&str>) -> String {
     let waited = crate::attention::waited(waited);
@@ -529,15 +529,34 @@ mod tests {
     }
 
     #[test]
+    fn the_program_is_named_as_its_vendor_writes_it_and_yours_as_you_did() {
+        // As tabs.json keeps it: the provider's key and the agent's name.
+        let spec = |provider: &str, agent: Option<&str>| -> TabSpec {
+            let json = serde_json::json!({"cwd": "/w", "provider": provider, "agent": agent});
+            serde_json::from_value(json).unwrap()
+        };
+        assert_eq!(who(&spec("claude", None)), "Claude");
+        assert_eq!(who(&spec("codex", None)), "Codex");
+        assert_eq!(who(&spec("shell", Some("opencode"))), "OpenCode");
+        assert_eq!(who(&spec("shell", Some("goose"))), "goose");
+        assert_eq!(who(&spec("shell", Some("my agent"))), "my agent");
+    }
+
+    #[test]
     fn a_reminder_says_how_long_and_what_is_asked() {
         let twenty = Duration::from_secs(20 * 60);
         assert_eq!(
             still_waiting("Claude", twenty, Some("Run git push --force")),
-            "Claude has waited 20 min: Run git push --force"
+            "Claude has waited 20 minutes: Run git push --force"
         );
         assert_eq!(
             still_waiting("Codex", twenty, None),
-            "Codex has waited 20 min"
+            "Codex has waited 20 minutes"
+        );
+        let hour = Duration::from_secs(65 * 60);
+        assert_eq!(
+            still_waiting("Codex", hour, None),
+            "Codex has waited 1 hour 5 minutes"
         );
     }
 

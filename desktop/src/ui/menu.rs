@@ -3204,7 +3204,7 @@ mod tests {
             Some((
                 "Copy last answer".to_string(),
                 false,
-                "Only claude and codex tabs"
+                "Only Claude and Codex tabs"
             ))
         );
     }

@@ -53,7 +53,7 @@ pub fn idle(activity: Activity, busy: Option<bool>) -> bool {
     activity == Activity::Idle && busy == Some(false)
 }
 
-// What the tab is doing, said after what it uses ("claude is using 5 GB
+// What the tab is doing, said after what it uses ("Claude is using 5 GB
 // while at work"): nothing when it is idle, or when kennel can't tell.
 pub fn doing(activity: Activity, busy: Option<bool>) -> Option<&'static str> {
     match (activity, busy) {
@@ -63,7 +63,7 @@ pub fn doing(activity: Activity, busy: Option<bool>) -> Option<&'static str> {
     }
 }
 
-// The tab "Sleep it" is about, when it is offered (right after a reading)
+// The tab "Sleep It" is about, when it is offered (right after a reading)
 // and again when it is clicked (after a reading of its own, ui/runaway.rs).
 #[derive(Clone, Copy, Debug)]
 pub struct Now {
@@ -79,7 +79,7 @@ pub struct Now {
     pub armed: bool,
 }
 
-// What "Sleep it" for run `ran` of the tab's program does.
+// What "Sleep It" for run `ran` of the tab's program does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Verdict {
     Sleep,
@@ -89,7 +89,7 @@ pub enum Verdict {
     Gone,
 }
 
-// Whether "Sleep it", offered for run `ran` of the tab's program, sleeps
+// Whether "Sleep It", offered for run `ran` of the tab's program, sleeps
 // it, by the same rules idle tabs are slept by (app.rs Idle::may_sleep): an
 // agent at work or waiting on you, a command running, a tree that couldn't
 // be read, a tab that printed less than `quiet_for` ago (an agent that
@@ -356,7 +356,7 @@ pub fn explain(flag: Flag, limit: Option<u64>, size: impl Fn(u64) -> String) -> 
     let mut chars = what.chars();
     let first = chars.next().map(|c| c.to_uppercase().collect::<String>());
     format!(
-        "{}{}. It keeps running until you sleep it",
+        "{}{}. It keeps running until you sleep it.",
         first.unwrap_or_default(),
         chars.as_str()
     )
@@ -833,7 +833,7 @@ mod tests {
         assert!(replaces_figure(memory));
         assert_eq!(
             explain(memory, LIMIT, size),
-            "Using 6 GB, over your 4 GB limit. It keeps running until you sleep it"
+            "Using 6 GB, over your 4 GB limit. It keeps running until you sleep it."
         );
         let cpu = Flag::Cpu {
             percent: 97,

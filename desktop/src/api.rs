@@ -491,11 +491,14 @@ fn pad(text: &str, width: usize) -> String {
     format!("{fitted}{}", " ".repeat(short))
 }
 
-// The state with how long it has held, where that is known: "waiting 4 min".
+// The state with how long it has held, once that is a minute or more:
+// "waiting 4m", short like the ends of the sidebar's rows, for the table's
+// column.
 fn state_for(tab: &Tab, now: i64) -> String {
     match (tab.state, tab.since) {
-        (State::Working | State::Waiting, Some(since)) => {
-            format!("{} {}", tab.state.word(), usage::how_long(now - since))
+        (State::Working | State::Waiting, Some(since)) if now - since >= 60 => {
+            let held = std::time::Duration::from_secs(u64::try_from(now - since).unwrap_or(0));
+            format!("{} {}", tab.state.word(), crate::attention::ago(held))
         }
         _ => tab.state.word().to_string(),
     }
@@ -830,14 +833,16 @@ mod tests {
         assert_eq!(
             table(&tabs, &home, 1_000 + 240),
             crate::shown(
-                "api            claude  waiting 4 min  ~/api  Run git push\n\
-                 documentation  claude  asleep         ~/documentation"
+                "api            claude  waiting 4m  ~/api  Run git push\n\
+                 documentation  claude  asleep      ~/documentation"
             )
         );
+        // Under a minute it says no time at all.
+        assert!(table(&tabs, &home, 1_030).starts_with("api            claude  waiting  ~/api"));
         assert_eq!(table(&[], &home, 0), "no tabs");
         assert_eq!(
             waiting_list(&[api.clone()], 1_000 + 240),
-            "api (claude) for 4 min: Run git push"
+            "api (claude) for 4 minutes: Run git push"
         );
         assert_eq!(waiting_list(&[], 0), "nothing is waiting on you");
         let event = Event::Changed {

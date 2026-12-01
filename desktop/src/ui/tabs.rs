@@ -127,7 +127,7 @@ impl Workspace {
         }
         let failed = matches!(self.kennel.tabs[index].status, Status::Failed(_));
         if lost && !failed {
-            let text = "kennel never learned which Codex session this tab had, so it started a new one.[ {open-session} lists the earlier ones.]";
+            let text = "Kennel never learned which Codex session this tab had, so it started a new one.[ {open-session} lists the earlier ones.]";
             self.toast(keys::fill(text), false, cx);
         }
         self.save(cx);
@@ -460,8 +460,9 @@ impl Workspace {
                 let key =
                     crate::platform::image_paste_key(Provider::Claude, crate::platform::SYSTEM)
                         .map_or("ctrl+v", |key| key.name);
+                let key = keys::fixed(key);
                 let text = format!(
-                    "The clipboard holds only an image. If this program reads images itself, press {key}"
+                    "The clipboard holds only an image. If this program reads images itself, press {key}."
                 );
                 self.toast(text, false, cx);
             }
@@ -695,7 +696,7 @@ impl Workspace {
             .filter(|t| t.running() && loses_session(t))
         {
             let name = fit(&tab.name(), 24);
-            let text = format!("{name} hasn't found its session yet, so kennel left it running");
+            let text = format!("{name} hasn't found its session yet, so Kennel left it running");
             self.notice(Note::Info, text, None, cx);
             return;
         }
@@ -1050,7 +1051,7 @@ impl Workspace {
                     cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
                     let short = fit(&id, 13);
                     self.done(
-                        format!("Copied session id {short}. Found no tab for it"),
+                        format!("Copied session id {short}. Found no tab for it."),
                         cx,
                     );
                 }

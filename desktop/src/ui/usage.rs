@@ -530,7 +530,7 @@ impl Workspace {
                     } else if self.usage.answered_without_limits(dir) {
                         "No plan limits for this account"
                     } else {
-                        "Nothing yet. It shows once a claude tab on this account gets an answer"
+                        "Nothing yet. It shows once a Claude tab on this account gets an answer."
                     };
                     vec![note(why, t)]
                 }
@@ -559,8 +559,8 @@ impl Workspace {
                     rows.push(updated_line(sections.len(), text, tip, t));
                     rows
                 }
-                None if self.usage.asking.contains(dir) => vec![note("Asking codex…", t)],
-                None => vec![note("Codex didn't answer. Refresh asks again", t)],
+                None if self.usage.asking.contains(dir) => vec![note("Asking Codex…", t)],
+                None => vec![note("Codex didn't answer. “Refresh” asks again.", t)],
             };
             let label = self.account_name(Provider::Codex, dir);
             let plan = self.usage.codex.get(dir).and_then(|l| l.plan.clone());
@@ -771,7 +771,7 @@ impl Workspace {
             .child(column("5-hour"))
             .child(column("Weekly"))
             .tooltip(tooltip(
-                "Estimates from each session's tokens. The plans don't publish how they count",
+                "Estimates from each session's tokens. The plans don't publish how they count.",
                 None,
             ))
             .tooltip_show_delay(tooltip_delay());
@@ -786,7 +786,7 @@ impl Workspace {
     // The foot: Refresh and the way to the library's usage view, which has
     // every session on the machine and not only the tabs.
     fn foot(&self, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
-        let label = format!("Last {} days…", self.shelf.usage_days());
+        let label = format!("Last {} Days", self.shelf.usage_days());
         let history = ghost_sm("usage-history", Role::Button, label.clone(), t)
             .mr(px(-S6))
             .child(label)
@@ -804,7 +804,7 @@ impl Workspace {
         let refresh = (!self.usage.asked.is_empty()).then(|| {
             ghost_sm("usage-refresh", Role::Button, refresh_label, t)
                 .child(refresh_label)
-                .tooltip(tooltip("Ask codex for its limits again", None))
+                .tooltip(tooltip("Ask Codex for its limits again", None))
                 .tooltip_show_delay(tooltip_delay())
                 .when(!asking, |el| {
                     el.on_click(cx.listener(|this, _, _, cx| this.refresh_usage(cx)))
@@ -968,7 +968,7 @@ impl Workspace {
             let Some(limits) = self.account_limits(slot.provider, &slot.dir) else {
                 continue;
             };
-            let who = agent_name(slot.provider);
+            let who = slot.provider.name();
             said.push(match &slot.account {
                 Some(account) => format!("{who} · {account}"),
                 None => who.to_string(),
@@ -1028,14 +1028,6 @@ impl Workspace {
     }
 }
 
-// "Claude", "Codex".
-fn agent_name(provider: Provider) -> &'static str {
-    match provider {
-        Provider::Codex => "Codex",
-        _ => "Claude",
-    }
-}
-
 // What a window has used, as shown: nothing once it has started over.
 fn shown_used(limit: &Limit, now: i64) -> f64 {
     let reset = limit.window.resets_at.is_some_and(|at| at <= now);
@@ -1063,8 +1055,22 @@ fn short_name(name: &str, room: bool) -> String {
         WEEKLY if room => "Week".into(),
         WEEKLY => "Wk".into(),
         "Monthly" => "Month".into(),
-        other => other.into(),
+        other => short_window(other).unwrap_or_else(|| other.into()),
     }
+}
+
+// "2d", "2h", "45m" for a window usage::window_name calls "2-day", "2-hour"
+// or "45-minute", so the meter writes every window the short way.
+fn short_window(name: &str) -> Option<String> {
+    let (n, unit) = name.split_once('-')?;
+    n.parse::<u32>().ok()?;
+    let unit = match unit {
+        "day" => "d",
+        "hour" => "h",
+        "minute" => "m",
+        _ => return None,
+    };
+    Some(format!("{n}{unit}"))
 }
 
 // "5-hour window", "Weekly", for its tooltip.
@@ -1091,12 +1097,12 @@ fn meter_line(
         Some(account) if both => div()
             .flex()
             .gap(px(S4))
-            .child(name(agent_name(provider).into(), t.text_secondary).flex_none())
+            .child(name(provider.name().into(), t.text_secondary).flex_none())
             .child(name(format!("· {account}"), t.text_muted)),
         Some(account) => div().flex().child(name(account, t.text_secondary)),
         None => div()
             .flex()
-            .child(name(agent_name(provider).into(), t.text_secondary)),
+            .child(name(provider.name().into(), t.text_secondary)),
     };
     div()
         .flex()
@@ -1172,10 +1178,7 @@ fn account_block(
     body: Vec<AnyElement>,
     t: &Tokens,
 ) -> AnyElement {
-    let name = match provider {
-        Provider::Codex => "Codex",
-        _ => "Claude",
-    };
+    let name = provider.name();
     let header = div()
         .flex()
         .items_center()
@@ -1296,22 +1299,22 @@ fn updated_note(
     now: i64,
 ) -> (String, Option<&'static str>) {
     let ago = usage::ago(limits.as_of, now);
-    let claude = (now - limits.as_of >= 60).then_some("Updates while a claude tab works in kennel");
+    let claude = (now - limits.as_of >= 60).then_some("Updates while a Claude tab works in Kennel");
     match (provider, limits.stale) {
         (Provider::Codex, true) => (
-            format!("Updated {ago} from codex's last turn"),
+            format!("Updated {ago} from Codex's last turn"),
             Some(if failed {
-                "Codex didn't answer. Showing its last turn"
+                "Codex didn't answer. Showing its last turn."
             } else {
-                "From the newest codex session on this account"
+                "From the newest Codex session on this account"
             }),
         ),
         (Provider::Codex, false) => (
-            format!("Updated {ago} from codex"),
-            Some("Asked when this opens, at most every 5 min, or with Refresh"),
+            format!("Updated {ago} from Codex"),
+            Some("Asked when this opens, at most every 5 minutes, or with “Refresh”"),
         ),
         (_, true) => (format!("Updated {ago} from Claude Code's cache"), claude),
-        (_, false) => (format!("Updated {ago} from a claude tab"), claude),
+        (_, false) => (format!("Updated {ago} from a Claude tab"), claude),
     }
 }
 
@@ -1537,39 +1540,39 @@ mod tests {
         let said = |provider, as_of, stale, failed| {
             updated_note(provider, &limits(as_of, stale), failed, now)
         };
-        let claude_tip = Some("Updates while a claude tab works in kennel");
+        let claude_tip = Some("Updates while a Claude tab works in Kennel");
         // Said even when new: knowing they are is part of trusting them.
         // New Claude figures need no word on what brings newer ones.
         assert_eq!(
             said(Provider::Claude, now - 30, false, false),
-            ("Updated just now from a claude tab".to_string(), None)
+            ("Updated just now from a Claude tab".to_string(), None)
         );
         assert_eq!(
             said(Provider::Claude, now - 180, false, false),
             (
-                "Updated 3 min ago from a claude tab".to_string(),
+                "Updated 3 minutes ago from a Claude tab".to_string(),
                 claude_tip
             )
         );
         assert_eq!(
             said(Provider::Claude, now - 3600, true, false),
             (
-                "Updated 1 h ago from Claude Code's cache".to_string(),
+                "Updated 1 hour ago from Claude Code's cache".to_string(),
                 claude_tip
             )
         );
         assert_eq!(
             said(Provider::Codex, now, false, false),
             (
-                "Updated just now from codex".to_string(),
-                Some("Asked when this opens, at most every 5 min, or with Refresh")
+                "Updated just now from Codex".to_string(),
+                Some("Asked when this opens, at most every 5 minutes, or with “Refresh”")
             )
         );
         assert_eq!(
             said(Provider::Codex, now - 2 * 3600, true, true),
             (
-                "Updated 2 h ago from codex's last turn".to_string(),
-                Some("Codex didn't answer. Showing its last turn")
+                "Updated 2 hours ago from Codex's last turn".to_string(),
+                Some("Codex didn't answer. Showing its last turn.")
             )
         );
         // Read from a rollout while codex answers (brake.rs), it doesn't
@@ -1577,8 +1580,8 @@ mod tests {
         assert_eq!(
             said(Provider::Codex, now - 60, true, false),
             (
-                "Updated 1 min ago from codex's last turn".to_string(),
-                Some("From the newest codex session on this account")
+                "Updated 1 minute ago from Codex's last turn".to_string(),
+                Some("From the newest Codex session on this account")
             )
         );
         // Drawn quiet only past STALE.
@@ -1902,6 +1905,10 @@ mod tests {
         assert_eq!(short_name("Weekly", true), "Week");
         assert_eq!(short_name("Weekly", false), "Wk");
         assert_eq!(short_name("Monthly", false), "Month");
+        assert_eq!(short_name("2-day", false), "2d");
+        assert_eq!(short_name("2-hour", true), "2h");
+        assert_eq!(short_name("45-minute", true), "45m");
+        assert_eq!(short_name("Fable weekly", true), "Fable weekly");
         assert_eq!(short_left(-5), "<1m");
         assert_eq!(short_left(30), "<1m");
         assert_eq!(short_left(45 * 60), "45m");

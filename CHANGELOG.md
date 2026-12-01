@@ -52,6 +52,16 @@ Every change you can see or feel in kennel, newest first. The format follows
   agents named as their makers write them ("Gemini CLI" in Settings › Agents, "OpenCode" in
   "New tabs run"). Theme names read "Kennel Dark" and "Kennel Light", and time choices in
   settings read 15m, 1h and 4h.
+- Notifications, toasts, the inbox and the usage popover name agents as their makers
+  write them ("Claude finished", "OpenCode is waiting on you") and Kennel with a capital,
+  say how long in words ("Claude has waited 20 minutes", "Resets in 2 hours 10 minutes",
+  "Updated 3 minutes ago") and end every sentence of a longer message with a period.
+  Toast buttons read in Title Case ("Open Inbox", "Sleep It", "Continue Them"), and so
+  do "Mark All Read" and the usage popover's "Last 7 Days", which lost its "…" since it
+  only opens a view. Tight places keep the short form: the meter's own windows ("2h",
+  "45m"), an account's row in Settings › Accounts ("20m ago") and the state column of
+  `kennel-desktop tabs` ("waiting 4m"), while `kennel-desktop waiting` says "for 4
+  minutes".
 - Tabs you pick to act on together are marked in a quiet grey with an edge in kennel's own
   themes, so orange is left to the tab waiting on you.
 - In light themes the dim behind a dialog or a palette is lighter, so the window behind stays

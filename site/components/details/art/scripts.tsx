@@ -19,8 +19,8 @@ const BAR_Z = TOP + 1.4;
 
 const LINES = [
   { text: "$ kennel-desktop waiting", at: 1, prompt: true },
-  { text: "api (claude) for 4 min: Run git push", at: 2 },
-  { text: "web (codex) for 1 min: waits on you", at: 2 },
+  { text: "api (claude) for 4 minutes: Run git push", at: 2 },
+  { text: "web (codex) for 1 minute: waits on you", at: 2 },
   { text: "$ kennel-desktop waiting --json | jq length", at: 3, prompt: true },
   { text: "2", at: 4 },
 ] as const;

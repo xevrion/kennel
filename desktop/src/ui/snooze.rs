@@ -167,7 +167,7 @@ impl Workspace {
         let until = self.kennel.nudges.snoozed(tab.id, SystemTime::now())?;
         let label = format!("snoozed {}", till(until, true));
         let width = px(small_width(&label) + S8);
-        let tip = keys::fill("Snoozed[. {snooze-tab} steps to the next snooze, then off]");
+        let tip = keys::fill("Snoozed[. {snooze-tab} steps to the next snooze, then off.]");
         let mark = div()
             .id(("row-snooze", tab.id))
             .flex_none()
