@@ -5,6 +5,7 @@ use super::controls::{Kind, key_button};
 use super::style::px;
 use super::style::{H_PANE_HEADER, S8, S24, Type, TypeExt, W_NOTICE_LINE};
 use super::theme;
+use crate::keys;
 use crate::prefs::Prefs;
 
 gpui_kit::actions!(locked, [Dismiss]);
@@ -72,8 +73,14 @@ impl Render for Locked {
             )
             .child(
                 div().mt(px(S24)).child(
-                    key_button("locked-quit", "Quit", "enter", Kind::Primary, &t)
-                        .on_click(|_, _, cx| cx.quit()),
+                    key_button(
+                        "locked-quit",
+                        "Quit",
+                        &keys::fixed("enter"),
+                        Kind::Primary,
+                        &t,
+                    )
+                    .on_click(|_, _, cx| cx.quit()),
                 ),
             )
             // A title bar's worth at the top moves the window: on a Mac

@@ -40,9 +40,9 @@ pub const ARG: &str = "lsp";
 pub const USAGE: &str = "\
 usage: kennel-desktop lsp
 
-A language server for your editor: hover a line to see which claude or codex
+A language server for your editor: hover a line to see which Claude or Codex
 session wrote it, when, and what you had asked it, and open that session in
-kennel from the code lens above it. The editor starts it and talks to it over
+Kennel from the code lens above it. The editor starts it and talks to it over
 standard input and output; desktop/README.md has the setup for a few editors.";
 
 // How long an index answers before a request has it read again.
@@ -333,7 +333,7 @@ impl<W: Write> Server<W> {
             _ => self.error(
                 id,
                 METHOD_NOT_FOUND,
-                &format!("kennel does not know {method}"),
+                &format!("Kennel does not know {method}"),
             ),
         }
     }
@@ -588,13 +588,13 @@ impl<W: Write> Server<W> {
             let failed = project.is_some_and(|p| p.failed);
             let text = match reading {
                 Some((read, total)) if total > 0 => {
-                    format!("kennel is reading your sessions ({read} of {total}).")
+                    format!("Kennel is reading your sessions ({read} of {total}).")
                 }
                 None if failed => {
-                    "kennel couldn't read your sessions. It tries again on a hover half a minute from now, or when you save."
+                    "Kennel couldn't read your sessions. It tries again on a hover half a minute from now, or when you save."
                         .to_string()
                 }
-                _ => "kennel is reading your sessions.".to_string(),
+                _ => "Kennel is reading your sessions.".to_string(),
             };
             return self.reply(id, markdown(&text));
         };
@@ -644,7 +644,7 @@ impl<W: Write> Server<W> {
             .filter_map(|span| {
                 let edit = &index.edits()[span.edit?];
                 let session = &index.sessions()[edit.session].session;
-                let mut title = format!("{} {}", session.provider.label(), why::ago(edit.at, now));
+                let mut title = format!("{} {}", session.provider.name(), why::ago(edit.at, now));
                 if let Some(prompt) = index.prompt(edit) {
                     title.push_str(": ");
                     title.push_str(&text::fit(&mask_secrets(prompt), LENS_PROMPT));
@@ -665,7 +665,7 @@ impl<W: Write> Server<W> {
     // taken from the editor, so the command can't open anything else.
     fn execute(&mut self, id: Value, params: &Value) {
         if params["command"].as_str() != Some(OPEN) {
-            return self.error(id, INVALID_PARAMS, "kennel only knows kennel.open");
+            return self.error(id, INVALID_PARAMS, "Kennel only knows kennel.open");
         }
         let args = &params["arguments"];
         let (Some(uri), Some(line)) = (args[0].as_str(), args[1].as_u64()) else {
@@ -686,21 +686,21 @@ impl<W: Write> Server<W> {
         let tx = self.tx.clone();
         thread::spawn(move || {
             let outcome = match open(&resume) {
-                Answer::Done => Ok(format!("Opened session {} in kennel.", resume.id)),
+                Answer::Done => Ok(format!("Opened session {} in Kennel.", resume.id)),
                 Answer::AsksYou => Ok(format!(
-                    "kennel asks in its window before it opens session {}, since this editor \
+                    "Kennel asks in its window before it opens session {}, since this editor \
                      runs in one of its tabs.",
                     resume.id
                 )),
                 Answer::Refused(why) if why == doorbell::UNKNOWN => Err(
-                    "The running kennel is older than this. Resume the session with Open a session there."
+                    "The running Kennel is older than this. Resume the session with “Open Session…” there."
                         .into(),
                 ),
-                Answer::Refused(why) => Err(format!("kennel said: {why}")),
+                Answer::Refused(why) => Err(format!("Kennel said: {why}")),
                 Answer::Nobody => Err(format!(
-                    "kennel is not running. Start it and try again, or run kennel-desktop why {place} --open"
+                    "Kennel is not running. Start it and try again, or run kennel-desktop why {place} --open"
                 )),
-                Answer::Silent | Answer::Quit(_) => Err("kennel did not answer in time.".into()),
+                Answer::Silent | Answer::Quit(_) => Err("Kennel did not answer in time.".into()),
             };
             let _ = tx.send(Event::Opened(id, outcome));
         });
@@ -726,17 +726,17 @@ impl<W: Write> Server<W> {
             index: Some(index),
         }) = self.lookup(uri)
         else {
-            return Err("kennel is still reading your sessions. Try again in a moment.".into());
+            return Err("Kennel is still reading your sessions. Try again in a moment.".into());
         };
         let edit = origins
             .get(line)
             .filter(|o| why::sure(o.confidence))
             .and_then(|o| o.edit)
-            .ok_or("kennel can't tell which session wrote that line.")?;
+            .ok_or("Kennel can't tell which session wrote that line.")?;
         let resume = why::resume(&index, edit);
         resume
             .check()
-            .map_err(|err| format!("kennel can't open that session: {err}."))?;
+            .map_err(|err| format!("Kennel can't open that session: {err}."))?;
         let place = format!("{}:{}", paths::tilde(&path, &self.setup.home), line + 1);
         Ok((resume, place))
     }
@@ -762,27 +762,27 @@ fn project_in(dir: &Path) -> PathBuf {
 fn said(index: &Index, origin: &Origin, home: &Path, now: SystemTime) -> Option<String> {
     let Some(i) = origin.edit else {
         return origin.rough.then(|| {
-            "kennel: unknown. This long file's diff ran out of time, so kennel couldn't tell which session wrote this."
+            "Kennel: unknown. This long file's diff ran out of time, so Kennel couldn't tell which session wrote this."
                 .to_string()
         });
     };
     let edit = &index.edits()[i];
     if let Some(unread) = origin.edit.and_then(|i| index.unread_of(i)) {
         return Some(format!(
-            "kennel: unknown. {}, so kennel won't say which session wrote this.",
+            "Kennel: unknown. {}, so Kennel won't say which session wrote this.",
             unread.message()
         ));
     }
     if !why::sure(origin.confidence) {
         return Some(
-            "kennel: unknown. More than one session wrote this text, so kennel won't guess which."
+            "Kennel: unknown. More than one session wrote this text, so Kennel won't guess which."
                 .to_string(),
         );
     }
     let session = &index.sessions()[edit.session].session;
     let mut text = format!(
         "**{}** wrote this {} ({})",
-        session.provider.label(),
+        session.provider.name(),
         why::ago(edit.at, now),
         origin.confidence.label()
     );
@@ -1059,7 +1059,7 @@ mod tests {
         editor.initialize(&api);
         editor.open(&file, "fn route() {\n    serve();\n}\n");
         let text = editor.hover_text(&file, 1);
-        assert!(text.starts_with("**claude** wrote this "), "{text}");
+        assert!(text.starts_with("**Claude** wrote this "), "{text}");
         assert!(text.contains("(exact)"), "{text}");
         assert!(text.contains("You asked: add a router"), "{text}");
         assert!(text.contains("aaaa\\-0001"), "{text}");
@@ -1122,7 +1122,7 @@ mod tests {
         let mut editor = Editor::start(home.setup(opened.clone(), quiet));
         editor.initialize(&api);
         let text = editor.hover_text(&file, 1);
-        assert!(text.starts_with("kennel: unknown."), "{text}");
+        assert!(text.starts_with("Kennel: unknown."), "{text}");
         assert!(
             !text.contains("first") && !text.contains("second"),
             "{text}"
@@ -1161,7 +1161,7 @@ mod tests {
         let command = &lenses[0]["command"];
         let title = command["title"].as_str().unwrap();
         assert!(
-            title.starts_with("claude ") && title.ends_with(": write lib"),
+            title.starts_with("Claude ") && title.ends_with(": write lib"),
             "{title}"
         );
         assert_eq!(command["command"], OPEN);
@@ -1179,7 +1179,7 @@ mod tests {
         assert_eq!(shown["method"], "window/showMessage");
         assert_eq!(
             shown["params"]["message"],
-            "Opened session aaaa-0001 in kennel."
+            "Opened session aaaa-0001 in Kennel."
         );
         assert!(editor.stop());
     }
@@ -1204,7 +1204,7 @@ mod tests {
         assert_eq!(shown["params"]["type"], 1);
         assert_eq!(
             shown["params"]["message"],
-            "kennel can't tell which session wrote that line."
+            "Kennel can't tell which session wrote that line."
         );
         // Arguments that are not a file and a line are refused outright.
         let answer = editor.ask(
@@ -1233,7 +1233,7 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
-        assert!(message.starts_with("kennel is not running."), "{message}");
+        assert!(message.starts_with("Kennel is not running."), "{message}");
         assert!(
             message.ends_with(&crate::shown("why ~/api/lib.rs:1 --open")),
             "{message}"

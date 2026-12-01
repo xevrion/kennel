@@ -20,7 +20,7 @@ use kennel::text::{age, fit, mask_secrets};
 
 use super::controls::{
     Kind, Named, Size, Tone, badge, button_sized, divider, empty_state, icon, icon_button, lift,
-    middle, progress, quoted, ringed, section_label, start, tooltip, tooltip_delay,
+    middle, progress, quoted, ringed, section_label, start, tooltip, tooltip_delay, tooltip_keyed,
 };
 use super::marks;
 use super::overlay::{
@@ -39,6 +39,7 @@ use super::who_commits::Commits;
 use super::workspace::{Overlay, Workspace};
 use crate::app::{Kennel, Tab};
 use crate::doorbell::Resume;
+use crate::keys;
 use crate::why;
 
 // "Who wrote this?": a file of the open tab's project, found by typing a
@@ -597,12 +598,12 @@ fn removed_place(gone: &Gone, lines: usize) -> (&'static str, String) {
 // saying a person did.
 fn nobody(group: &Group) -> String {
     match &group.unread {
-        Some(why) => format!("{why}, so kennel won't guess"),
+        Some(why) => format!("{why}, so Kennel won't guess"),
         None if group.several => {
-            "Several sessions wrote the same text, so kennel won't guess".into()
+            "Several sessions wrote the same text, so Kennel won't guess".into()
         }
-        None if group.rough => "kennel couldn't tell".into(),
-        None => "Not from a session kennel can see".into(),
+        None if group.rough => "Kennel couldn't tell".into(),
+        None => "Not from a session Kennel can see".into(),
     }
 }
 
@@ -1042,7 +1043,7 @@ impl Workspace {
             n => format!("{n} files"),
         };
         let commit = view.root.is_some().then(|| {
-            button_sized("who-commits", "Commit by session", Kind::Ghost, Size::Sm, t)
+            button_sized("who-commits", "Commit by Session", Kind::Ghost, Size::Sm, t)
                 .tooltip(tooltip(
                     "Split the changes not committed yet into one commit per session",
                     None,
@@ -1151,7 +1152,7 @@ impl Workspace {
                 "Back to the files",
                 t,
             )
-            .tooltip(tooltip("Back to the files", Some("esc")))
+            .tooltip(tooltip_keyed("Back to the files", keys::fixed("escape")))
             .tooltip_show_delay(tooltip_delay())
             .on_click(cx.listener(|this, _, window, cx| {
                 this.who_escape(window, cx);
@@ -1160,7 +1161,7 @@ impl Workspace {
         });
         let said = match &look.found {
             Some(Ok(found)) => Some(match found.touchers.len() {
-                0 => "No session kennel can see edited it".to_string(),
+                0 => "No session Kennel can see edited it".to_string(),
                 1 => "1 session worked on it".into(),
                 n => format!("{n} sessions worked on it"),
             }),
@@ -1264,7 +1265,7 @@ impl Workspace {
                     1 => "1 session".to_string(),
                     n => format!("{n} sessions"),
                 };
-                format!("{sessions} read in {:.1} s", f.took.as_secs_f32())
+                format!("{sessions} read in {:.1} seconds", f.took.as_secs_f32())
             })
             .unwrap_or_default();
         let footer = palette_footer(took, None, t);
@@ -1354,7 +1355,7 @@ impl Workspace {
                                     div()
                                         .typ(Type::BodyStrong)
                                         .text_color(t.text_primary)
-                                        .child(who.resume.provider.label()),
+                                        .child(who.resume.provider.name()),
                                 )
                                 .child(
                                     div()
@@ -1381,7 +1382,13 @@ impl Workspace {
                                 )
                                 // enter opens the picked group, so only
                                 // its tooltip names it.
-                                .tooltip(tooltip("Open this session", picked.then_some("enter")))
+                                .when(picked, |el| {
+                                    el.tooltip(tooltip_keyed(
+                                        "Open this session",
+                                        keys::fixed("enter"),
+                                    ))
+                                })
+                                .when(!picked, |el| el.tooltip(tooltip("Open this session", None)))
                                 .tooltip_show_delay(tooltip_delay())
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.who_open_group(g, window, cx)
@@ -1469,7 +1476,7 @@ impl Workspace {
             .collect()
     }
 
-    // "Sessions that worked on this file", the latest first: a click opens
+    // "Sessions on This File", the latest first: a click opens
     // one at the last line it wrote.
     fn who_side(
         &self,
@@ -1542,7 +1549,7 @@ impl Workspace {
                 .px(px(S8))
                 .typ(Type::Prose)
                 .text_color(t.text_muted)
-                .child("None that kennel can see")
+                .child("None that Kennel can see")
         });
         // A wrong answer is worse than none: a session kennel can't fully
         // read shows as unsure, and this says why.
@@ -1574,7 +1581,7 @@ impl Workspace {
                     .overflow_y_scroll()
                     .track_scroll(&look.side)
                     .children(unread)
-                    .child(section_label("Sessions that worked on this file", t).pl(px(S8)))
+                    .child(section_label("Sessions on This File", t).pl(px(S8)))
                     .children(rows)
                     .children(empty)
                     .children(self.who_removed(found, look, t, cx)),
@@ -1583,7 +1590,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    // "Removed or changed here": what sessions took out at the line asked about (or
+    // "Removed or Changed Here": what sessions took out at the line asked about (or
     // anywhere in the file, without one) that the file no longer has,
     // newest first. None when there is nothing.
     fn who_removed(
@@ -1602,8 +1609,8 @@ impl Workspace {
         }
         let now = SystemTime::now();
         let label = match look.line {
-            Some(_) => "Removed or changed here",
-            None => "Removed or changed in this file",
+            Some(_) => "Removed or Changed Here",
+            None => "Removed or Changed in This File",
         };
         let rows = shown.into_iter().enumerate().map(|(i, removed)| {
             let gone = &removed.gone;
@@ -1634,7 +1641,7 @@ impl Workspace {
                         div()
                             .typ(Type::Caption)
                             .text_color(t.text_muted)
-                            .child(format!("kennel isn't sure which session {verb} them")),
+                            .child(format!("Kennel isn't sure which session {verb} them")),
                     )
                     .children(
                         first.map(|l| div().typ(Type::Mono).text_color(t.text_muted).child(l)),
@@ -1643,7 +1650,7 @@ impl Workspace {
             };
             let file = look.file.clone();
             let hover = t.hover;
-            let agent = who.resume.provider.label();
+            let agent = who.resume.provider.name();
             let prompt = who.prompt.clone();
             let when = ago(who.at, now);
             let name = format!("Open {}", who.resume.title);
@@ -1675,7 +1682,7 @@ impl Workspace {
                         .typ(Type::Caption)
                         .text_color(t.text_muted)
                         .child(match &prompt {
-                            Some(p) => format!("{when} · {} · \"{p}\"", sure(gone.confidence)),
+                            Some(p) => format!("{when} · {} · “{p}”", sure(gone.confidence)),
                             None => format!("{when} · {}", sure(gone.confidence)),
                         }),
                 )
@@ -1849,8 +1856,8 @@ mod tests {
             rough,
             unread: None,
         };
-        assert_eq!(nobody(&group(true)), "kennel couldn't tell");
-        assert_eq!(nobody(&group(false)), "Not from a session kennel can see");
+        assert_eq!(nobody(&group(true)), "Kennel couldn't tell");
+        assert_eq!(nobody(&group(false)), "Not from a session Kennel can see");
     }
 
     #[test]

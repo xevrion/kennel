@@ -21,7 +21,7 @@ use crate::app::{Kennel, Status, Tab};
 
 // What a lane is said to be when no tab runs there and none was closed:
 // the record was saved, and kennel stopped before the tab started.
-pub const NEVER_STARTED: &str = "kennel stopped before it started";
+pub const NEVER_STARTED: &str = "Kennel stopped before it started";
 
 // One lane as the sidebar and the compare view show it.
 #[derive(Clone, Debug, PartialEq)]
@@ -60,6 +60,17 @@ impl Choice {
             account,
             space: target.workspace,
             label: target.label,
+        }
+    }
+
+    // The label as the dialog shows it, the agent by its product's name:
+    // "Claude in Work" for the stored "claude in Work".
+    pub fn shown(&self) -> String {
+        match self.label.strip_prefix(self.provider.label()) {
+            Some(rest) if rest.is_empty() || rest.starts_with(' ') => {
+                format!("{}{rest}", self.provider.name())
+            }
+            _ => self.label.clone(),
         }
     }
 
@@ -396,7 +407,7 @@ impl Kennel {
         }
     }
 
-    // "claude · work" for a lane on another account, "codex" otherwise.
+    // "Claude · work" for a lane on another account, "Codex" otherwise.
     pub fn lane_label(&self, lane: &Lane) -> String {
         let folder = lane.env.as_deref().and_then(|f| self.folder(f));
         let space = lane.space.as_deref().and_then(|id| {
@@ -404,8 +415,8 @@ impl Kennel {
             Some(self.space_account_name_of(id).unwrap_or(space.name.clone()))
         });
         match folder.map(|f| f.name.clone()).or(space) {
-            Some(account) => format!("{} · {}", lane.agent.label(), fit(&account, 20)),
-            None => lane.agent.label().to_string(),
+            Some(account) => format!("{} · {}", lane.agent.name(), fit(&account, 20)),
+            None => lane.agent.name().to_string(),
         }
     }
 }
@@ -644,6 +655,20 @@ mod tests {
     }
 
     #[test]
+    fn a_choice_shows_its_agent_by_name_only_where_the_label_names_it() {
+        let shown = |label: &str| {
+            let mut c = Choice::own(Provider::Claude);
+            c.label = label.into();
+            c.shown()
+        };
+        assert_eq!(shown("claude"), "Claude");
+        assert_eq!(shown("claude in Work"), "Claude in Work");
+        assert_eq!(shown("claudex"), "claudex");
+        assert_eq!(shown("my claude"), "my claude");
+        assert_eq!(Choice::own(Provider::Codex).shown(), "Codex");
+    }
+
+    #[test]
     fn a_lane_on_another_account_runs_in_a_folder_with_its_variables() {
         let mut k = kennel();
         let work = k.new_folder("work");
@@ -673,7 +698,7 @@ mod tests {
             vars.iter()
                 .any(|(key, v)| key == "CLAUDE_CONFIG_DIR" && Path::new(v) == me(".claude-work"))
         );
-        assert_eq!(k.lane_label(&race.lanes[1]), "claude · work");
+        assert_eq!(k.lane_label(&race.lanes[1]), "Claude · work");
         // The race folder's own lanes, and a lane whose folder went, run
         // with the race folder's variables.
         assert_eq!(k.lane_folder(&id, &race.lanes[0]), id);
@@ -724,7 +749,7 @@ mod tests {
         assert_eq!(k.roots(Place::at(Some(&own))).claude, me(".claude-work"));
         // The race folder's own lane stays on Main's account.
         assert_eq!(claude_dir(k.vars(Place::at(Some(&id)))), None);
-        assert_eq!(k.lane_label(&race.lanes[1]), "claude · Work account");
+        assert_eq!(k.lane_label(&race.lanes[1]), "Claude · Work account");
 
         // Raced from inside Work, its lanes are on Work's account already,
         // and the race folder sits in Work.

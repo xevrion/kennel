@@ -43,7 +43,7 @@ pub const USAGE: &str = "\
 usage: kennel-desktop log [FOLDER] [--since TIME] [--until TIME] [--file FILE]
                           [--json | --markdown]
 
-What the claude and codex sessions on this machine did in FOLDER's project
+What the Claude and Codex sessions on this machine did in FOLDER's project
 (default: the current folder), newest first: each thing you asked a session,
 with the files its answer changed and every command it ran. Read from the
 sessions' transcripts; nothing is changed.
@@ -663,7 +663,7 @@ fn lines(
     for path in &history.unread {
         writeln!(
             out,
-            "kennel couldn't read {}, so what it ran is missing here",
+            "Kennel couldn't read {}, so what it ran is missing here",
             paths::tilde(path, home)
         )?;
     }
@@ -671,7 +671,7 @@ fn lines(
     if entries.is_empty() {
         writeln!(
             out,
-            "\nno session kennel can see changed files or ran commands here"
+            "\nNo session Kennel can see changed files or ran commands here"
         )?;
         return Ok(());
     }
@@ -686,7 +686,7 @@ fn lines(
         writeln!(
             out,
             "\n{} {}  {}, {}{started}",
-            session.provider.label(),
+            session.provider.name(),
             session.id,
             local(e.at),
             why::ago(e.at, now)
@@ -705,7 +705,7 @@ fn lines(
                 }
             }
             None if index.sessions()[e.session].untold_at(e.at) => {
-                writeln!(out, "    (asked in a message codex encrypted)")?
+                writeln!(out, "    (asked in a message Codex encrypted)")?
             }
             None => writeln!(out, "    (before you asked it anything)")?,
         }
@@ -862,7 +862,7 @@ fn as_markdown(index: &Index, folder: &Path, filter: &Filter, history: &History)
         .iter()
         .map(|path| {
             format!(
-                "kennel couldn't read {}, so what it ran is missing here",
+                "Kennel couldn't read {}, so what it ran is missing here",
                 paths::tilde(path, home)
             )
         })
@@ -908,8 +908,8 @@ fn entry_receipt(index: &Index, folder: &Path, home: &Path, e: &Entry) -> Receip
         .collect();
     let id: String = session.id.chars().take(8).collect();
     Receipt {
-        title: format!("{} {id}, {}", session.provider.label(), local(e.at)),
-        agent: Some(session.provider.label().to_string()),
+        title: format!("{} {id}, {}", session.provider.name(), local(e.at)),
+        agent: Some(session.provider.name().to_string()),
         session: Some(session.id.clone()),
         tab: None,
         folder: Some(paths::tilde(&session.cwd, home)),
@@ -968,7 +968,7 @@ pub fn turn_receipt(
     if !history.unread.is_empty() {
         receipt
             .notes
-            .push("kennel couldn't read all of this session, so commands may be missing".into());
+            .push("Kennel couldn't read all of this session, so commands may be missing".into());
     }
     Some((receipt, entry.at))
 }

@@ -1,5 +1,5 @@
 // `kennel-desktop commits [FOLDER] [--dry-run] [--signoff]`: the uncommitted changes in
-// FOLDER's checkout, split into one commit per claude or codex session that
+// FOLDER's checkout, split into one commit per Claude or Codex session that
 // made them and one for the lines no session wrote (kennel::commits). The
 // plan is printed first; the commits are made on the branch that is out only
 // after you say yes, and nothing is pushed.
@@ -21,7 +21,7 @@ pub const USAGE: &str = "\
 usage: kennel-desktop commits [FOLDER] [--dry-run] [--signoff]
 
 Splits the uncommitted changes in FOLDER's Git checkout (default: the current
-folder) into one commit per claude or codex session that made them, each with
+folder) into one commit per Claude or Codex session that made them, each with
 a message drafted from what you asked it, and one more for the lines no
 session wrote. Which session made a change is read from the sessions on this
 machine, as `why` does.
@@ -37,7 +37,7 @@ commit.cleanup says. The pre-commit and post-commit hooks don't
 run, since your files hold every commit's changes at once; the plan says
 when you have one. Each message names the session and holds the first line
 of what you asked it, so both go wherever you push. New files no session
-wrote are left out. When one change mixes lines from two authors, kennel
+wrote are left out. When one change mixes lines from two authors, Kennel
 says where and commits nothing.
 
 --dry-run      show the plan and stop
@@ -189,12 +189,12 @@ pub(crate) fn done(plan: &Plan, made: &Made) -> String {
     out
 }
 
-// "claude aaaa-0001, 2h ago" or "no session".
+// "Claude aaaa-0001, 2h ago" or "no session".
 pub(crate) fn author(commit: &commits::Commit, now: SystemTime) -> String {
     match &commit.by {
         Some(by) => format!(
             "{} {}, {}",
-            by.session.provider.label(),
+            by.session.provider.name(),
             text::visible(&by.session.id),
             why::ago(by.at, now)
         ),
@@ -285,7 +285,7 @@ pub(crate) fn hooks_note(plan: &Plan) -> Option<String> {
     }
     if !message.is_empty() {
         out.push(format!(
-            "Your {} {} run{}: kennel needs Git 2.36 or later for that.",
+            "Your {} {} run{}: Kennel needs Git 2.36 or later for that.",
             listed(&message),
             plural(&message, "hook doesn't", "hooks don't"),
             if tree.is_empty() { "" } else { " either" }
@@ -451,7 +451,7 @@ mod tests {
             assert_eq!(
                 hooks_note(&plan).as_deref(),
                 Some(
-                    "Your pre-commit hook doesn't run, since your files hold every commit's changes at once. Run pre-commit yourself first if you count on it. Your commit-msg hook doesn't run either: kennel needs Git 2.36 or later for that."
+                    "Your pre-commit hook doesn't run, since your files hold every commit's changes at once. Run pre-commit yourself first if you count on it. Your commit-msg hook doesn't run either: Kennel needs Git 2.36 or later for that."
                 )
             );
             return;
@@ -479,7 +479,7 @@ mod tests {
         plan.hooks.run.clear();
         assert_eq!(
             hooks_note(&plan).as_deref(),
-            Some("Your commit-msg hook doesn't run: kennel needs Git 2.36 or later for that.")
+            Some("Your commit-msg hook doesn't run: Kennel needs Git 2.36 or later for that.")
         );
     }
 

@@ -154,7 +154,7 @@ fn an_editor_hears_who_wrote_a_line_over_the_servers_pipes() {
         }
         thread::sleep(Duration::from_millis(10));
     }
-    assert!(said.starts_with("**claude** wrote this"), "{said}");
+    assert!(said.starts_with("**Claude** wrote this"), "{said}");
     assert!(said.contains("You asked: start the server"), "{said}");
 
     let lenses = server.ask(
@@ -170,7 +170,7 @@ fn an_editor_hears_who_wrote_a_line_over_the_servers_pipes() {
     let shown = server.heard.last().unwrap();
     assert_eq!(shown["method"], "window/showMessage");
     let message = shown["params"]["message"].as_str().unwrap();
-    assert!(message.starts_with("kennel is not running."), "{message}");
+    assert!(message.starts_with("Kennel is not running."), "{message}");
 
     assert_eq!(server.ask("shutdown", Value::Null)["result"], Value::Null);
     server.notify("exit", Value::Null);

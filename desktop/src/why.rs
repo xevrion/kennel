@@ -47,16 +47,16 @@ pub enum Outcome {
 pub const USAGE: &str = "\
 usage: kennel-desktop why FILE[:LINE[-END]] [--was] [--open] [--json]
 
-Which claude or codex session wrote those lines of FILE (all of it without a
+Which Claude or Codex session wrote those lines of FILE (all of it without a
 line), read from the sessions on this machine: the lines, the agent, when,
-what you had asked it, how sure kennel is, and the session's id. Lines no
-session kennel can see explains are a person's, or another tool's.
+what you had asked it, how sure Kennel is, and the session's id. Lines no
+session Kennel can see explains are a person's, or another tool's.
 
 --was    what sessions took out at those lines (anywhere in FILE without a
          line) that it no longer has: the lines, where they were, the agent,
-         when, what you had asked it and how sure kennel is
+         when, what you had asked it and how sure Kennel is
 --open   open the session that wrote the first of those lines in a tab of
-         the running kennel (or the tab that has it), or start kennel with it;
+         the running Kennel (or the tab that has it), or start Kennel with it;
          none when several sessions wrote that text. With --was, the session
          that took out the newest of them
 --json   the same as JSON, for editors";
@@ -252,7 +252,7 @@ fn none_to_open(spans: &[Span]) -> &'static str {
     if spans.iter().any(|s| s.rough) {
         "Kennel couldn't tell which session wrote those lines, so it opens none"
     } else {
-        "no session Kennel can see wrote those lines, so there is none to open"
+        "No session Kennel can see wrote those lines, so there is none to open"
     }
 }
 
@@ -346,7 +346,7 @@ fn was(
             Outcome::Done(ExitCode::FAILURE)
         }
         None => {
-            eprintln!("no session Kennel can see took lines out there, so there is none to open");
+            eprintln!("No session Kennel can see took lines out there, so there is none to open");
             Outcome::Done(ExitCode::FAILURE)
         }
     }
@@ -382,7 +382,7 @@ fn print_gone(index: &Index, file: &Path, home: &Path, gone: &[Gone], lines: usi
     println!("{}", paths::tilde(file, home));
     print_unread(index, file);
     if gone.is_empty() {
-        println!("  nothing a session Kennel can see took out there is missing now");
+        println!("  Nothing a session Kennel can see took out there is missing now");
         return;
     }
     let width = (gone.iter())
@@ -793,7 +793,7 @@ mod tests {
         );
         assert_eq!(
             none_to_open(&[span(false)]),
-            "no session Kennel can see wrote those lines, so there is none to open"
+            "No session Kennel can see wrote those lines, so there is none to open"
         );
     }
 

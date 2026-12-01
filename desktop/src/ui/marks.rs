@@ -374,7 +374,7 @@ pub const IN_A_TAB: &str = "In a tab";
 // Beside the title of a codex session archived in codex (Session::archived),
 // which codex won't resume until it is unarchived.
 pub const ARCHIVED: &str = "Archived";
-pub const ARCHIVED_TIP: &str = "Archived in codex: run codex unarchive to resume it";
+pub const ARCHIVED_TIP: &str = "Archived in Codex: run codex unarchive to resume it";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SessionTag {

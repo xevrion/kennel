@@ -191,7 +191,7 @@ impl Workspace {
             || (tab.spec.agent.as_deref())
                 .is_some_and(|name| self.kennel.agent(name).is_none_or(|a| !a.resumes(session)));
         match &tab.status {
-            Status::Exited { .. } if fresh => "Start again",
+            Status::Exited { .. } if fresh => "Start Again",
             Status::Exited { .. } => "Resume",
             Status::Failed(_) => "Retry",
             _ => "Wake",
@@ -249,14 +249,14 @@ impl Workspace {
         let close = match focused {
             true => key_button_with(
                 ("bar-close", id),
-                "Close tab",
+                "Close Tab",
                 &keys::key("close-tab"),
                 Kind::Ghost,
                 Size::Md,
                 false,
                 t,
             ),
-            false => button_sized(("bar-close", id), "Close tab", Kind::Ghost, Size::Md, t),
+            false => button_sized(("bar-close", id), "Close Tab", Kind::Ghost, Size::Md, t),
         }
         .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
         let buttons = div()
@@ -327,7 +327,7 @@ impl Workspace {
         let resume = (self.kennel.resume_account(id))
             .map(|other| format!("Resume on {}", fit(&other.name, 20)));
         let wake = match (back, &resume) {
-            (true, _) => card_button("card-wake", "Move back", &keys::key(key), kind, &t)
+            (true, _) => card_button("card-wake", "Move Back", &keys::key(key), kind, &t)
                 .on_click(cx.listener(move |this, _, window, cx| this.move_back(id, window, cx))),
             (false, Some(label)) => card_button("card-wake", label, &keys::key(key), kind, &t)
                 .on_click(
@@ -343,12 +343,12 @@ impl Workspace {
         });
         let start_over = moved.is_some().then(|| {
             let key = keys::key("retry-tab");
-            card_button("card-new", "New session", &key, Kind::Secondary, &t)
+            card_button("card-new", "New Session", &key, Kind::Secondary, &t)
                 .on_click(cx.listener(move |this, _, window, cx| this.start_over(id, window, cx)))
         });
         let close = card_button(
             "card-close",
-            "Close tab",
+            "Close Tab",
             &keys::key("close-tab"),
             Kind::Ghost,
             &t,
@@ -356,12 +356,12 @@ impl Workspace {
         .on_click(cx.listener(move |this, _, window, cx| this.ask_close(id, window, cx)));
         let setup = missing.is_some().then(|| {
             let key = keys::key("wake-tab");
-            card_button("card-agents", "Set up agents", &key, Kind::Primary, &t)
+            card_button("card-agents", "Set Up Agents", &key, Kind::Primary, &t)
                 .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)))
         });
         // The meta line's room for the path, from average advances: the
         // program and its separator take the rest.
-        let program = tab.spec.label().to_string();
+        let program = crate::names::program(&tab.spec).to_string();
         let path = tilde(&tab.spec.cwd, &self.kennel.home);
         let words = program.len() + 3;
         let path_room = width - px(2. * S24) - px(6.5 * words as f32);

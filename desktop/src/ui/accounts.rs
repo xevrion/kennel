@@ -138,7 +138,7 @@ pub(super) fn keep_words(kennel: &Kennel, keeps: &[Keep]) -> String {
             } else {
                 "the folder"
             };
-            // One tab needs no count: "kennel keeps it on work, in a folder
+            // One tab needs no count: "Kennel keeps it on work, in a folder
             // called work."
             parts.push(match one {
                 true => format!("in {what} {name}"),
@@ -161,9 +161,9 @@ pub(super) fn keep_words(kennel: &Kennel, keeps: &[Keep]) -> String {
     };
     if one {
         let sep = if list.starts_with("in ") { "," } else { ":" };
-        return format!("kennel keeps it {on}{sep} {list}.");
+        return format!("Kennel keeps it {on}{sep} {list}.");
     }
-    format!("kennel keeps them {on}: {list}.")
+    format!("Kennel keeps them {on}: {list}.")
 }
 
 // How many tabs the keeps are for.
@@ -330,7 +330,7 @@ pub(super) fn changed_body(what: &str, n: usize, on: &str, var: &str) -> String 
     match n {
         1 => format!(
             "{what} has its session on {on}. With {var} changed it would look for its \
-             session under another account and not find it, so kennel won't start it until \
+             session under another account and not find it, so Kennel won't start it until \
              it is back on that account. The session stays on disk."
         ),
         _ => {
@@ -340,7 +340,7 @@ pub(super) fn changed_body(what: &str, n: usize, on: &str, var: &str) -> String 
             };
             format!(
                 "{what} have their sessions on {on}. With {var} changed they would look for \
-                 their sessions under another account and not find them, so kennel won't \
+                 their sessions under another account and not find them, so Kennel won't \
                  start them until they are back on {back}. The sessions stay on disk."
             )
         }
@@ -354,12 +354,12 @@ pub(super) fn moved_body(n: usize, on: &str) -> String {
     match n {
         1 => format!(
             "Its session is on {on}. Where it goes it would run on another account and not \
-             find its session, so kennel won't start it until it is back. The session stays \
+             find its session, so Kennel won't start it until it is back. The session stays \
              on disk, and moving the tab back finds it again."
         ),
         _ => format!(
             "Their sessions are on {on}. Where they go they would run on another account \
-             and not find their sessions, so kennel won't start them until they are back. \
+             and not find their sessions, so Kennel won't start them until they are back. \
              The sessions stay on disk, and moving the tabs back finds them again."
         ),
     }
@@ -770,7 +770,7 @@ impl Workspace {
             add,
             Line {
                 mark: "icons/plus.svg",
-                name: "Add account…".into(),
+                name: "Add Account…".into(),
                 detail: "By name, signed in inside a tab".into(),
                 path: false,
                 current: false,
@@ -784,7 +784,7 @@ impl Workspace {
             other,
             Line {
                 mark: "icons/settings-2.svg",
-                name: "Another account…".into(),
+                name: "Another Account…".into(),
                 detail: "By its variables, like CLAUDE_CONFIG_DIR".into(),
                 path: false,
                 current: false,
@@ -957,20 +957,20 @@ mod tests {
             changed_body("1 tab in it", 1, "the work account", var),
             "1 tab in it has its session on the work account. With CLAUDE_CONFIG_DIR \
              changed it would look for its session under another account and not find it, \
-             so kennel won't start it until it is back on that account. The session stays \
+             so Kennel won't start it until it is back on that account. The session stays \
              on disk."
         );
         assert_eq!(
             changed_body("2 tabs in it", 2, "their own accounts", var),
             "2 tabs in it have their sessions on their own accounts. With CLAUDE_CONFIG_DIR \
              changed they would look for their sessions under another account and not find \
-             them, so kennel won't start them until they are back on their accounts. The \
+             them, so Kennel won't start them until they are back on their accounts. The \
              sessions stay on disk."
         );
         assert_eq!(
             moved_body(1, "the work account"),
             "Its session is on the work account. Where it goes it would run on another \
-             account and not find its session, so kennel won't start it until it is back. \
+             account and not find its session, so Kennel won't start it until it is back. \
              The session stays on disk, and moving the tab back finds it again."
         );
         assert!(moved_body(3, "the work account").starts_with("Their sessions are on"));
@@ -998,7 +998,7 @@ mod tests {
         }];
         assert_eq!(
             keep_words(&k, &keeps),
-            "kennel keeps it on work, in a folder called work."
+            "Kennel keeps it on work, in a folder called work."
         );
         let api = k.new_folder("api");
         let kept = |into| {
@@ -1009,11 +1009,11 @@ mod tests {
         };
         assert_eq!(
             keep_words(&k, &kept(KeepIn::Folder(api.clone()))),
-            "kennel keeps it on work, in the folder api."
+            "Kennel keeps it on work, in the folder api."
         );
         assert_eq!(
             keep_words(&k, &kept(KeepIn::Set(api))),
-            "kennel keeps it on work: the folder api keeps work."
+            "Kennel keeps it on work: the folder api keeps work."
         );
         let space = k.spaces[0].id.clone();
         let (title, body) = keep_accounts_words(&k, &space, &BTreeMap::new(), &keeps);
@@ -1023,7 +1023,7 @@ mod tests {
             body,
             format!(
                 "1 tab has its session on the work account, and on default it would not find \
-                 it. kennel keeps it on work, in a folder called work. New tabs in {name} run \
+                 it. Kennel keeps it on work, in a folder called work. New tabs in {name} run \
                  on default. No tab closes."
             )
         );
@@ -1048,7 +1048,7 @@ mod tests {
         ];
         assert_eq!(
             keep_words(&k, &keeps),
-            "kennel keeps them on default: 2 in a folder called default, and the folder \
+            "Kennel keeps them on default: 2 in a folder called default, and the folder \
              api keeps default too."
         );
     }

@@ -30,6 +30,7 @@ use super::theme::{Elevation, Tokens};
 use super::who_wrote;
 use super::workspace::{Overlay, Workspace};
 use crate::commits as cli;
+use crate::keys;
 
 // The files each commit lists before "N more files", which opens the rest:
 // a reformatted tree puts thousands in one commit.
@@ -207,10 +208,10 @@ impl Workspace {
         let home = &self.kennel.home;
         let title = match &c.stage {
             Stage::Ready(plan) | Stage::Committing(plan) => match plan.commits.len() {
-                1 => format!("1 commit on {}", plan.branch),
-                n => format!("{n} commits on {}", plan.branch),
+                1 => format!("1 Commit on {}", plan.branch),
+                n => format!("{n} Commits on {}", plan.branch),
             },
-            _ => "Commit by session".into(),
+            _ => "Commit by Session".into(),
         };
         let top = div()
             .flex()
@@ -251,20 +252,31 @@ impl Workspace {
                 centered(empty_state("icons/git-branch.svg", *heading, "", t)).into_any_element()
             }
         };
-        let back = key_button("commits-back", "Back", "esc", Kind::Ghost, t).on_click(cx.listener(
-            |this, _, window, cx| {
-                this.who_escape(window, cx);
-            },
-        ));
+        let back = key_button(
+            "commits-back",
+            "Back",
+            &keys::fixed("escape"),
+            Kind::Ghost,
+            t,
+        )
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.who_escape(window, cx);
+        }));
         let action = match &c.stage {
             Stage::Ready(plan) => Some(
-                key_button("commits-make", &make_label(plan), "enter", Kind::Primary, t)
-                    .on_click(cx.listener(|this, _, _, cx| this.make_commits(cx))),
+                key_button(
+                    "commits-make",
+                    &make_label(plan),
+                    &keys::fixed("enter"),
+                    Kind::Primary,
+                    t,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.make_commits(cx))),
             ),
             Stage::Committing(_) => Some(key_button_off(
                 "commits-make",
                 "Committing…",
-                "enter",
+                &keys::fixed("enter"),
                 Kind::Primary,
                 Size::Md,
                 t,
@@ -390,7 +402,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap(px(S2))
-                .child(section_label("Left as they are, new files no session wrote", t).pl_0())
+                .child(section_label("Left Out: New Files No Session Wrote", t).pl_0())
                 .children(plan.left_out.iter().take(left_shown).map(|p| {
                     div()
                         .typ(Type::MonoSmall)
@@ -551,8 +563,8 @@ fn capitalized(text: &str) -> String {
 
 fn make_label(plan: &Plan) -> String {
     match plan.commits.len() {
-        1 => "Make 1 commit".into(),
-        n => format!("Make {n} commits"),
+        1 => "Make 1 Commit".into(),
+        n => format!("Make {n} Commits"),
     }
 }
 

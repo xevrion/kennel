@@ -151,7 +151,7 @@ impl Workspace {
     }
 }
 
-const NOTHING: &str = "This turn changed no file and ran no command kennel can see";
+const NOTHING: &str = "This turn changed no file and ran no command Kennel can see";
 
 // The turn's receipt, or the copy's when no turn is found, with whether it
 // is the turn's.
@@ -198,11 +198,11 @@ fn copy_receipt(moment: &Moment, folder: &str, now: SystemTime) -> Receipt {
     let why = if snapshot.label.why.restores() {
         "A restore took this copy, not a turn"
     } else {
-        "kennel found no turn in a transcript for this copy"
+        "Kennel found no turn in a transcript for this copy"
     };
     let mut notes = vec![format!(
-        "From the copy kennel kept {taken}: the files that are different in the folder now, \
-         whoever changed them. {why}"
+        "From the copy Kennel kept {taken}: the files that are different in the folder now, \
+         whoever changed them. {why}."
     )];
     if since.more_deleted > 0 {
         notes.push(format!(
@@ -212,7 +212,7 @@ fn copy_receipt(moment: &Moment, folder: &str, now: SystemTime) -> Receipt {
     }
     Receipt {
         title: format!("Changes in {folder} since {taken}"),
-        agent: snapshot.label.agent.clone(),
+        agent: (snapshot.label.agent.as_deref()).map(|a| crate::names::agent(a).to_string()),
         session: snapshot.label.session.clone(),
         tab: snapshot.label.tab.clone(),
         folder: Some(folder.to_string()),
@@ -301,6 +301,7 @@ mod tests {
             "{md}"
         );
         assert!(md.contains("- `src/lib.rs` edited\n"), "{md}");
+        assert!(md.contains("- Agent: Claude\n"), "{md}");
         assert!(md.contains("**Prompt**\n\nunknown"), "{md}");
         assert!(md.contains("**Commands:** unknown"), "{md}");
         assert!(md.contains("whoever changed them"), "{md}");

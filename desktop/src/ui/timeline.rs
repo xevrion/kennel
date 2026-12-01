@@ -37,6 +37,7 @@ use super::toasts::{Act, Note};
 use super::workspace::{Overlay, Workspace};
 use crate::clock::clock;
 use crate::keys;
+use crate::names;
 use crate::procs;
 use crate::undo;
 
@@ -185,9 +186,9 @@ impl Since {
     // A group's heading: what happened to its files since the copy.
     fn label(self) -> &'static str {
         match self {
-            Since::Deleted => "Deleted since",
-            Since::Changed => "Changed since",
-            Since::New => "New since",
+            Since::Deleted => "Deleted Since",
+            Since::Changed => "Changed Since",
+            Since::New => "New Since",
         }
     }
 
@@ -292,6 +293,14 @@ fn files(n: usize) -> String {
     }
 }
 
+// The same in a button's Title Case: "Restore 3 Files".
+fn files_title(n: usize) -> String {
+    match n {
+        1 => "1 File".into(),
+        n => format!("{} Files", grouped(n)),
+    }
+}
+
 // "120 bytes", "4 KB", "3.2 MB": a project's files are often small, which
 // procs::size would round up to a megabyte.
 pub(super) fn bytes(n: u64) -> String {
@@ -327,7 +336,7 @@ fn not_kept(skipped: &[Skipped]) -> Option<String> {
         parts.push(format!("{text}, over {limit}"));
     }
     if other > 0 {
-        parts.push(format!("{} kennel couldn't read", files(other)));
+        parts.push(format!("{} Kennel couldn't read", files(other)));
     }
     (!parts.is_empty()).then(|| format!("Not kept: {}", parts.join("; ")))
 }
@@ -558,7 +567,7 @@ impl Workspace {
         cx.notify();
     }
 
-    // "claude in api-fix", for the first tab whose agent is at work in the
+    // "Claude in api-fix", for the first tab whose agent is at work in the
     // folder now.
     pub(super) fn at_work_in(&self, folder: &std::path::Path) -> Option<String> {
         let tab = self.kennel.tabs.iter().find(|t| {
@@ -566,14 +575,15 @@ impl Workspace {
                 && t.activity == Activity::Working
                 && kennel::platform::same_path(&t.spec.cwd, folder)
         })?;
-        let (agent, name) = (tab.spec.label().to_string(), tab.name());
+        let (agent, name) = (tab.spec.label(), tab.name());
+        let shown = names::program(&tab.spec);
         Some(match agent == name {
-            true => agent,
-            false => format!("{agent} in {name}"),
+            true => shown.to_string(),
+            false => format!("{shown} in {name}"),
         })
     }
 
-    // "Undo this turn" on the copy that ended a turn: a preview of putting
+    // "Undo This Turn" on the copy that ended a turn: a preview of putting
     // back, from the turn's first copy, only what the turn changed and is
     // still as it left it. `enter` then restores it like any other plan,
     // with its own copy first, so it can be undone from the toast.
@@ -766,7 +776,7 @@ impl Workspace {
         let header = sheet_header_named(
             "timeline-title",
             ICON,
-            format!("Undo changes in {}", timeline.name),
+            format!("Undo Changes in {}", timeline.name),
             modal_width(WIDTH, window),
             &t,
         )
@@ -800,21 +810,21 @@ impl Workspace {
             Load::Ready(moments) if moments.is_empty() && undo_on => centered(empty_state(
                 ICON,
                 "No copies yet",
-                "kennel keeps one when an agent in a tab here starts or goes to work",
+                "Kennel keeps one when an agent in a tab here starts or goes to work",
                 &t,
             )),
             Load::Ready(moments) if moments.is_empty() => centered(
                 empty_state(
                     ICON,
                     "No copies yet",
-                    "Undo is off, so kennel keeps none",
+                    "Undo is off, so Kennel keeps none",
                     &t,
                 )
                 .child(
                     div().mt(px(S16)).child(
                         button_sized(
                             "timeline-undo-on",
-                            "Turn on undo",
+                            "Turn On Undo",
                             Kind::Primary,
                             Size::Md,
                             &t,
@@ -962,7 +972,7 @@ impl Workspace {
         let git = timeline.lost_refs().iter().enumerate().map(|(ix, change)| {
             let bring = button_sized(
                 ("timeline-git", ix),
-                "Bring back",
+                "Bring Back",
                 Kind::Secondary,
                 Size::Sm,
                 t,
@@ -990,7 +1000,7 @@ impl Workspace {
         let undo_turn = ends_turn.then(|| {
             button_sized(
                 "timeline-undo-turn",
-                "Undo this turn…",
+                "Undo This Turn…",
                 Kind::Secondary,
                 Size::Md,
                 t,
@@ -1002,7 +1012,7 @@ impl Workspace {
         let restore = if count == 0 {
             button_off(
                 "timeline-preview",
-                "Restore everything…",
+                "Restore Everything…",
                 Kind::Primary,
                 Size::Md,
                 t,
@@ -1011,11 +1021,17 @@ impl Workspace {
             .tooltip_show_delay(tooltip_delay())
         } else {
             let label = match timeline.picked.len() {
-                0 => "Restore everything…".to_string(),
-                n => format!("Restore {}…", files(n)),
+                0 => "Restore Everything…".to_string(),
+                n => format!("Restore {}…", files_title(n)),
             };
-            key_button("timeline-preview", &label, "enter", Kind::Primary, t)
-                .on_click(cx.listener(|this, _, _, cx| this.plan_restore(cx)))
+            key_button(
+                "timeline-preview",
+                &label,
+                &keys::fixed("enter"),
+                Kind::Primary,
+                t,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.plan_restore(cx)))
         };
         let remove_box = any_new.then(|| {
             check_row(div().id("timeline-remove"), ALSO_REMOVE, remove, true, t)
@@ -1065,7 +1081,7 @@ impl Workspace {
         };
         let now = SystemTime::now();
         let title = match timeline.undoing_turn {
-            true => "Undo this turn".to_string(),
+            true => "Undo This Turn".to_string(),
             false => format!("Restore to {}", clock(wall(moment.snapshot.at), now)),
         };
         let top = copy_top(title, undo::describe(&moment.snapshot), None, t);
@@ -1074,14 +1090,19 @@ impl Workspace {
         let back = if restoring {
             button_off("timeline-back", "Back", Kind::Ghost, Size::Md, t)
         } else {
-            key_button("timeline-back", "Back", "esc", Kind::Ghost, t).on_click(cx.listener(
-                |this, _, _, cx| {
-                    if let Some(Overlay::Timeline(timeline)) = &mut this.overlay {
-                        timeline.back();
-                        cx.notify();
-                    }
-                },
-            ))
+            key_button(
+                "timeline-back",
+                "Back",
+                &keys::fixed("escape"),
+                Kind::Ghost,
+                t,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(Overlay::Timeline(timeline)) = &mut this.overlay {
+                    timeline.back();
+                    cx.notify();
+                }
+            }))
         };
         let (body, action, said): (AnyElement, Option<Stateful<Div>>, Option<Div>) = match preview {
             Preview::Planning => (
@@ -1121,14 +1142,20 @@ impl Workspace {
                     let body = self.timeline_plan_list(timeline, plan, cx);
                     (body.into_any_element(), None, Some(div()))
                 } else {
-                    let label = format!("Restore {}", files(n));
+                    let label = format!("Restore {}", files_title(n));
                     // The button keeps its words while the files go back,
                     // and the line beside it says that they are.
                     let button = if restoring {
                         button_off("timeline-restore", &label, Kind::Primary, Size::Md, t)
                     } else {
-                        key_button("timeline-restore", &label, "enter", Kind::Primary, t)
-                            .on_click(cx.listener(|this, _, _, cx| this.submit_timeline(cx)))
+                        key_button(
+                            "timeline-restore",
+                            &label,
+                            &keys::fixed("enter"),
+                            Kind::Primary,
+                            t,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.submit_timeline(cx)))
                     };
                     let said = restoring.then(|| {
                         note_row(
@@ -1155,7 +1182,7 @@ impl Workspace {
             None => div()
                 .typ(Type::Small)
                 .text_color(t.text_muted)
-                .child("kennel keeps a copy of what this replaces first, so it can be undone"),
+                .child("Kennel keeps a copy of what this replaces first, so it can be undone"),
         };
         let buttons = [back.into_any_element()]
             .into_iter()
@@ -1330,10 +1357,10 @@ enum PlanLine<'a> {
 // and what it leaves alone and why.
 fn plan_lines(plan: &Plan) -> Vec<PlanLine<'_>> {
     let groups = [
-        (ChangeKind::Restore, "Put back as it was", false),
-        (ChangeKind::Recreate, "Brought back", false),
-        (ChangeKind::Remove, "Removed, new since", true),
-        (ChangeKind::Clear, "Removed to make room for a folder", true),
+        (ChangeKind::Restore, "Put Back as It Was", false),
+        (ChangeKind::Recreate, "Brought Back", false),
+        (ChangeKind::Remove, "Removed, New Since", true),
+        (ChangeKind::Clear, "Removed to Make Room for a Folder", true),
     ];
     let mut lines = Vec::new();
     for (kind, heading, removes) in groups {
@@ -1345,7 +1372,7 @@ fn plan_lines(plan: &Plan) -> Vec<PlanLine<'_>> {
         lines.extend(changes.into_iter().map(PlanLine::Change));
     }
     if !plan.blocked.is_empty() {
-        lines.push(PlanLine::Head("Left as it is", plan.blocked.len(), false));
+        lines.push(PlanLine::Head("Left as It Is", plan.blocked.len(), false));
         lines.extend(
             plan.blocked
                 .iter()
@@ -1470,7 +1497,7 @@ fn note_row(mark: impl IntoElement, text: impl Into<SharedString>, color: Hsla) 
 // A group's heading in the files and preview lists, as tall as their rows,
 // its count at the right in figures of one width. A uniform_list lays its
 // rows out as wide as what they hold, so each row asks for the list's whole
-// width: without it the count sits against the label ("Deleted since3").
+// width: without it the count sits against the label ("Deleted Since3").
 fn group_head(label: &'static str, n: usize, color: Hsla, t: &Tokens) -> AnyElement {
     section_label(label, t)
         .w_full()
@@ -1829,7 +1856,7 @@ fn plan_row(path: &str, note: Option<After>, chars: usize, t: &Tokens) -> Div {
 
 // A new file a restore leaves alone, while the box above stays unticked.
 fn kept_tip() -> String {
-    format!("Kept as it is. Tick “{ALSO_REMOVE}” to remove it")
+    format!("Kept as it is. Tick “{ALSO_REMOVE}” to remove it.")
 }
 
 #[cfg(test)]
@@ -1862,7 +1889,7 @@ mod tests {
                 canvas(
                     move |_, window, cx| {
                         let rows = [
-                            super::group_head("Deleted since", 3, t.danger_text, &t),
+                            super::group_head("Deleted Since", 3, t.danger_text, &t),
                             super::plan_row("src/a.rs", None, 40, &t).into_any_element(),
                         ];
                         let room = size(
@@ -1884,7 +1911,7 @@ mod tests {
     }
 
     // A group's heading keeps its count at the right of the list, not
-    // against its label ("Deleted since3"), and the rows under it span the
+    // against its label ("Deleted Since3"), and the rows under it span the
     // list as their hover does.
     #[test]
     fn rows_take_the_lists_whole_width() {
@@ -1986,7 +2013,7 @@ mod tests {
         };
         assert_eq!(
             not_kept(&[unreadable]).as_deref(),
-            Some("Not kept: 1 file kennel couldn't read")
+            Some("Not kept: 1 file Kennel couldn't read")
         );
     }
 
@@ -2069,8 +2096,8 @@ mod tests {
         for stop in [
             "control:Copy as Markdown",
             &format!("control:{ALSO_REMOVE}"),
-            "control:Undo this turn…",
-            "control:Restore everything…",
+            "control:Undo This Turn…",
+            "control:Restore Everything…",
         ] {
             assert!(stops.iter().any(|s| s == stop), "{stop}: {stops:?}");
         }

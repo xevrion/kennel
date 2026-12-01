@@ -24,6 +24,7 @@ use kennel::state::NotRun;
 use kennel::term::Activity;
 
 use crate::app::{Starting, Status, Tab};
+use crate::names;
 use crate::platform;
 use crate::prefs::Prefs;
 
@@ -192,7 +193,7 @@ impl Keeper {
         let (mut keeper, tell) = Keeper::new();
         keeper.running = keeper.run(state, tell);
         if !keeper.running {
-            eprintln!("kennel: couldn't start the thread that keeps copies for undo");
+            eprintln!("kennel-desktop: couldn't start the thread that keeps copies for undo");
         }
         keeper
     }
@@ -236,7 +237,7 @@ impl Keeper {
                         false => work(),
                     }))
                     .unwrap_or_else(|_| {
-                        let error = std::io::Error::other("kennel's copy stopped short");
+                        let error = std::io::Error::other("Kennel's copy stopped short");
                         Err(Error::Io("keep a copy of the folder".into(), error))
                     });
                     lock(&shared).copying = None;
@@ -800,7 +801,7 @@ pub fn finished(keeper: &mut Keeper, tabs: &mut [Tab], kept: &Kept) -> Vec<(u64,
         .collect()
 }
 
-// "Start now" on a held tab: it runs without waiting for its copy, which
+// "Start Now" on a held tab: it runs without waiting for its copy, which
 // then says so (`rush`). The pane offers it only after a while (start_now
 // in ui/tabs.rs).
 pub fn start_now(keeper: &mut Keeper, tab: &mut Tab) -> Option<Cleared> {
@@ -834,8 +835,10 @@ pub fn refused(prefs: &Prefs, tab: &Tab, home: &Path) -> Option<String> {
     let why = snapshots::uncovered(&tab.spec.cwd, home)?;
     let name = kennel::paths::tilde(&tab.spec.cwd, home);
     let reason = match why {
-        Uncovered::Home => "it is your home folder, or holds it. Start the tab in a project folder",
-        Uncovered::Disk => "it is a whole disk. Start the tab in a project folder",
+        Uncovered::Home => {
+            "it is your home folder, or holds it. Start the tab in a project folder."
+        }
+        Uncovered::Disk => "it is a whole disk. Start the tab in a project folder.",
         Uncovered::Secrets => "it holds keys, tokens or passwords, like ~/.ssh or ~/.aws",
     };
     Some(format!("Undo keeps no copies of {name}: {reason}"))
@@ -845,14 +848,14 @@ pub fn refused(prefs: &Prefs, tab: &Tab, home: &Path) -> Option<String> {
 pub fn uncovered_line(why: Uncovered) -> &'static str {
     match why {
         Uncovered::Home => {
-            "kennel doesn't keep copies of your whole home folder. Start the tab in a project folder"
+            "Kennel doesn't keep copies of your whole home folder. Start the tab in a project folder."
         }
         Uncovered::Disk => {
-            "kennel doesn't keep copies of a whole disk. Start the tab in a project folder"
+            "Kennel doesn't keep copies of a whole disk. Start the tab in a project folder."
         }
         Uncovered::Secrets => {
             "This folder holds keys, tokens or passwords (like ~/.ssh or ~/.aws), \
-             and kennel never copies those"
+             and Kennel never copies those"
         }
     }
 }
@@ -903,12 +906,12 @@ pub fn before_command(tab: &Tab, command: &str, late: bool) -> Label {
     }
 }
 
-// "Before claude in api-fix started", for the timeline.
+// "Before Claude in api-fix started", for the timeline.
 pub fn describe(snapshot: &Snapshot) -> String {
     let label = &snapshot.label;
     let who = match (&label.agent, &label.tab) {
-        (Some(agent), Some(tab)) if agent != tab => format!("{agent} in {tab}"),
-        (Some(agent), _) => agent.clone(),
+        (Some(agent), Some(tab)) if agent != tab => format!("{} in {tab}", names::agent(agent)),
+        (Some(agent), _) => names::agent(agent).to_string(),
         (None, Some(tab)) => tab.clone(),
         (None, None) => "an agent".into(),
     };
@@ -929,7 +932,7 @@ pub fn describe(snapshot: &Snapshot) -> String {
                 false => format!("Before {who} ran {command}"),
             }
         }
-        Why::Other => "A copy from a newer kennel".into(),
+        Why::Other => "A copy from a newer Kennel".into(),
     }
 }
 
@@ -938,7 +941,7 @@ pub fn failure(folder: &Path, home: &Path, error: &Error) -> String {
     let name = kennel::paths::tilde(folder, home);
     match error {
         Error::Full => format!(
-            "Undo couldn't keep a copy of {name}: the disk is full. The agent goes on as usual"
+            "Undo couldn't keep a copy of {name}: the disk is full. The agent goes on as usual."
         ),
         error => format!("Undo couldn't keep a copy of {name}: {error}"),
     }
@@ -1542,7 +1545,7 @@ mod tests {
         }
         let late = late.expect("no copy of the folder");
         assert!(late.snapshot().label.late);
-        assert_eq!(describe(late.snapshot()), "After claude in tab 3 started");
+        assert_eq!(describe(late.snapshot()), "After Claude in tab 3 started");
     }
 
     // The same with the copy already reading the folder when the first tab
@@ -1575,8 +1578,8 @@ mod tests {
             let released = keeper.released(&kept);
             assert_eq!(released, if rushed { vec![] } else { vec![3] });
             let said = match rushed {
-                true => "After claude in tab 3 started",
-                false => "Before claude in tab 3 started",
+                true => "After Claude in tab 3 started",
+                false => "Before Claude in tab 3 started",
             };
             assert_eq!(describe(kept.result.unwrap().snapshot()), said);
         }
@@ -1851,7 +1854,7 @@ mod tests {
         assert_eq!(ids, vec![1]);
         assert!(!tabs[0].holding());
         assert!(!first.label.late);
-        assert_eq!(describe(first), "Before claude in tab 1 started");
+        assert_eq!(describe(first), "Before Claude in tab 1 started");
         // And all of it comes back.
         let store = Store::open(state.path(), folder.path()).unwrap();
         let plan = store
@@ -1971,7 +1974,7 @@ mod tests {
         assert!(finished(&mut keeper, &mut tabs, &done(a, began)).is_empty());
     }
 
-    // "Start now" runs a held tab's launch at once, and its copy says it
+    // "Start Now" runs a held tab's launch at once, and its copy says it
     // is from after the agent started. A tab not waiting starts nothing.
     #[test]
     fn start_now_runs_a_waiting_tab_and_marks_its_copy_late() {
@@ -2206,7 +2209,7 @@ mod tests {
         }
         let late = late.unwrap();
         assert!(late.snapshot().label.late);
-        assert_eq!(describe(late.snapshot()), "After claude in tab 2 started");
+        assert_eq!(describe(late.snapshot()), "After Claude in tab 2 started");
     }
 
     #[test]
@@ -2384,11 +2387,11 @@ mod tests {
         let say = |l| describe(&snapshot(l));
         assert_eq!(
             say(label(Why::Started, Some("claude"), Some("api-fix"))),
-            "Before claude in api-fix started"
+            "Before Claude in api-fix started"
         );
         assert_eq!(
             say(label(Why::Working, Some("codex"), Some("codex"))),
-            "Before codex went to work"
+            "Before Codex went to work"
         );
         assert_eq!(
             say(label(Why::StillWorking, None, Some("api"))),
@@ -2404,19 +2407,19 @@ mod tests {
         };
         assert_eq!(
             say(command.clone()),
-            "Before claude in api ran rm -rf build"
+            "Before Claude in api ran rm -rf build"
         );
         let late = Label {
             late: true,
             ..command
         };
-        assert_eq!(say(late), "After claude in api ran rm -rf build");
+        assert_eq!(say(late), "After Claude in api ran rm -rf build");
         let end = label(Why::TurnEnded, Some("claude"), Some("api"));
-        assert_eq!(say(end.clone()), "After claude in api finished a turn");
+        assert_eq!(say(end.clone()), "After Claude in api finished a turn");
         let late = Label { late: true, ..end };
         assert_eq!(
             say(late),
-            "After claude in api finished a turn and began another"
+            "After Claude in api finished a turn and began another"
         );
     }
 
@@ -2446,7 +2449,7 @@ mod tests {
         });
         let kept = next_kept(&keeper).result.unwrap();
         assert!(kept.snapshot().label.late);
-        assert_eq!(describe(kept.snapshot()), "While claude in api-fix worked");
+        assert_eq!(describe(kept.snapshot()), "While Claude in api-fix worked");
         // One taken at once is from before.
         std::fs::write(folder.path().join("a.txt"), "b").unwrap();
         keeper.keep(Job {
@@ -2461,7 +2464,7 @@ mod tests {
         assert!(!kept.snapshot().label.late);
         assert_eq!(
             describe(kept.snapshot()),
-            "Before claude in api-fix went to work"
+            "Before Claude in api-fix went to work"
         );
     }
 

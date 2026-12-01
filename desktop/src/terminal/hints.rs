@@ -352,9 +352,9 @@ impl TerminalView {
                 Some(anchored().position(at).child(keycap_label(rest, &t)))
             });
         let says = if hints.keys.who {
-            "Who wrote this? Type a file's label".to_string()
+            "Who wrote this? Type a file's label.".to_string()
         } else {
-            "Type a label to open it. shift copies it, w first asks who wrote it".to_string()
+            "Type a label to open it. Shift copies it, W first asks who wrote it.".to_string()
         };
         let layer = div().absolute().top_0().left_0().children(labels);
         let chip = div()
