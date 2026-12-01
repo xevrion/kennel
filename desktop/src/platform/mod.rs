@@ -1840,11 +1840,25 @@ mod tests {
         child.wait().unwrap();
     }
 
-    // The watch holds the process, not its number: once it quit and was
-    // reaped, so that its pid is free to be reused, the wait still says it
-    // quit, whatever has that pid now.
+    // The watch hears the process itself quit, not its number come free: a
+    // process that quit but wasn't reaped yet still has its pid taken, so a
+    // watch that asked the system whether the pid is there (kill(pid, 0),
+    // OpenProcess by number) would wait on. A pid reused after that can't
+    // be mistaken for it either, since the watch never looks at the number
+    // again; one reused before the watch began is what the look after it
+    // catches (ui/when_quits.rs, still_holds).
     #[test]
     fn a_watch_is_of_the_process_not_its_pid() {
+        let mut child = stand_in();
+        let exit = std::sync::Arc::new(process::exit_of(child.id()).unwrap());
+        let waiting = exit.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(waiting.wait()).unwrap());
+        child.kill().unwrap();
+        // Not reaped: the pid is still the quit process's.
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Ended::Quit));
+        child.wait().unwrap();
+        // And once it is free, a watch begun before still says it quit.
         let mut child = stand_in();
         let exit = process::exit_of(child.id()).unwrap();
         child.kill().unwrap();
