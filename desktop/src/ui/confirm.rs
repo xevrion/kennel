@@ -287,6 +287,12 @@ impl ConfirmDialog {
         self.wording(kennel).title
     }
 
+    // What a screen reader reads after the title: the body, which says
+    // what saying yes does.
+    pub fn description(&self, kennel: &Kennel) -> String {
+        self.wording(kennel).body
+    }
+
     fn wording(&self, kennel: &Kennel) -> Wording {
         match &self.kind {
             Confirm::Close(id) => {
@@ -810,6 +816,8 @@ impl Workspace {
         let quoted = copy.quoted.map(|text| {
             div()
                 .id("confirm-quoted")
+                .role(Role::Label)
+                .aria_value(text.clone())
                 .track_scroll(&scroll)
                 .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
                 .mt(px(S12))
@@ -840,7 +848,15 @@ impl Workspace {
         // sentence would outshout the question.
         dialog_body(copy.title, None, &t)
             .child(presses)
-            .child(prose_quiet_keys(&copy.body, Type::Reading, t.text_secondary, &t).mt(px(S8)))
+            .child(
+                // Its own node too: the dialog's description is only a hint
+                // on a Mac, which VoiceOver may be set not to read.
+                prose_quiet_keys(&copy.body, Type::Reading, t.text_secondary, &t)
+                    .id("confirm-body")
+                    .role(Role::Label)
+                    .aria_value(copy.body.clone())
+                    .mt(px(S8)),
+            )
             .children(quoted)
             .children(caption)
             .child(dialog_footer().child(no).children(wait).child(yes))
@@ -1232,6 +1248,17 @@ mod tests {
         // The root, behind the scrim, heard none of the four presses: what
         // the workspace's own listener missed.
         assert_eq!(root_heard, 0);
+    }
+
+    #[test]
+    fn a_screen_reader_hears_the_question_and_then_what_yes_does() {
+        let missing = std::path::PathBuf::from("/nonexistent/kennel-state");
+        let (kennel, _) = crate::app::Kennel::load(missing, "/home/me".into(), "/".into());
+        let quit = held_quit();
+        let wording = quit.wording(&kennel);
+        assert_eq!(quit.title(&kennel), wording.title);
+        assert_eq!(quit.description(&kennel), wording.body);
+        assert!(!quit.description(&kennel).is_empty());
     }
 
     #[test]

@@ -340,9 +340,15 @@ impl Workspace {
         let root = self.modal_root(kind);
         // A dialog to a screen reader, named by its title; a question it
         // has to answer is an alert.
-        let (role, name) = match self.overlay.as_ref() {
-            Some(Overlay::Confirm(dialog)) => (Role::AlertDialog, dialog.title(&self.kennel)),
-            _ => (Role::Dialog, kind.name().to_string()),
+        // Its body is read after the name, as gpui makes no node of plain
+        // text.
+        let (role, name, body) = match self.overlay.as_ref() {
+            Some(Overlay::Confirm(dialog)) => (
+                Role::AlertDialog,
+                dialog.title(&self.kennel),
+                Some(dialog.description(&self.kennel)),
+            ),
+            _ => (Role::Dialog, kind.name().to_string(), None),
         };
         // The page: the whole window on the sidebar's plane, nothing of the
         // panes showing round or under it.
@@ -359,6 +365,7 @@ impl Workspace {
                         .id("dialog")
                         .role(role)
                         .aria_label(name)
+                        .when_some(body, |el, body| el.aria_description(body))
                         .key_context(context.as_str())
                         .track_focus(&root)
                         .tab_group()
@@ -376,6 +383,7 @@ impl Workspace {
             .id("dialog")
             .role(role)
             .aria_label(name)
+            .when_some(body, |el, body| el.aria_description(body))
             // Its stops together, in the order they are drawn, which is
             // reading order (keyboard.rs, tab_within).
             .key_context(context.as_str())
