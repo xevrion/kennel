@@ -494,6 +494,13 @@ impl Toasts {
         self.list.iter().map(|t| t.text.as_str()).collect()
     }
 
+    // The toasts not on their way out.
+    #[cfg(test)]
+    pub(super) fn standing_texts(&self) -> Vec<String> {
+        let standing = self.list.iter().filter(|t| !t.leaving);
+        standing.map(|t| t.text.clone()).collect()
+    }
+
     // Under the pointer, or a toast in it pressed: no timer sends one away.
     fn held(&self) -> bool {
         self.hovered || self.swipe.is_some()
@@ -641,7 +648,7 @@ impl Workspace {
 
     // The close button or a swipe: a toast that says kennel waits for a
     // process to quit takes its wait with it, so nothing opens unseen.
-    fn dismiss_by_hand(&mut self, serial: u64, cx: &mut Context<Workspace>) {
+    pub(super) fn dismiss_by_hand(&mut self, serial: u64, cx: &mut Context<Workspace>) {
         let toast = self.toasts.list.iter().find(|t| t.serial == serial);
         if let Some(Act::StopWaiting(token)) = toast.and_then(|t| t.act.as_ref()) {
             self.stop_waiting(*token);
@@ -784,7 +791,7 @@ impl Workspace {
 
     // A swiped toast goes on out past the window's edge, from where it was
     // let go and as fast; under reduced motion it is just gone.
-    fn throw_toast(&mut self, serial: u64, velocity: f32, cx: &mut Context<Workspace>) {
+    pub(super) fn throw_toast(&mut self, serial: u64, velocity: f32, cx: &mut Context<Workspace>) {
         let calm = self.calm(cx);
         let out = -(self.toasts.width.get().max(H_TOAST) + S12);
         let toast = self.toasts.list.iter().find(|t| t.serial == serial);

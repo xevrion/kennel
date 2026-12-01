@@ -385,11 +385,7 @@ impl Workspace {
         let Some(who) = self.quit_waits.get(token).map(|w| w.who.clone()) else {
             return;
         };
-        let lately = Instant::now().checked_sub(QUIET);
-        let busy = went_on(
-            lately.is_some_and(|at| self.input_since(at)),
-            self.overlay.as_ref(),
-        );
+        let busy = self.at_work(Instant::now());
         let has = has(self.tab_with(&session.id));
         let quit = on_quit(has, holder, there, self.has_window(), busy);
         if quit == Quit::Hold {
@@ -400,6 +396,16 @@ impl Workspace {
         self.if_shown(cx, move |this, window, cx| {
             this.after_quit(quit, session, &who, busy, window, cx)
         });
+    }
+
+    // Whether you are at work in kennel at `now`: you typed or clicked in
+    // the QUIET before it, or a dialog is up.
+    fn at_work(&self, now: Instant) -> bool {
+        let lately = now.checked_sub(QUIET);
+        went_on(
+            lately.is_some_and(|at| self.input_since(at)),
+            self.overlay.as_ref(),
+        )
     }
 
     fn after_quit(
@@ -478,6 +484,7 @@ mod tests {
     use super::{Begin, Has, Quit, QuitWaits, begin, has, holding_of, on_quit, still_holds, watch};
     use crate::platform::process::{self, exit_of};
     use crate::platform::{Ended, Holder, Holding, stand_in};
+    use crate::ui::headless::Headless;
 
     fn session(id: &str) -> Session {
         Session {
@@ -674,6 +681,127 @@ mod tests {
         assert!(!still_holds(4312, &Holder::Free));
         assert!(!still_holds(4312, &Holder::Named(holding(4313))));
         assert!(!still_holds(4312, &Holder::Unsure { maybe: None }));
+    }
+
+    // The workspace's side, in a window that never reaches a screen: what
+    // the toast, a tab opening and the window coming back do to a wait.
+
+    fn session_in(id: &str, cwd: &str) -> Session {
+        Session {
+            cwd: PathBuf::from(cwd),
+            ..session(id)
+        }
+    }
+
+    // A wait as the question's answer leaves it, for a process that never
+    // quits while the test runs (the test itself): its token and toast.
+    fn waiting(h: &mut Headless, id: &str) -> (u64, u64) {
+        h.window.update(|this, _, cx| {
+            let exit = exit_of(std::process::id());
+            this.watch_quit(
+                session(id),
+                "process 4312 in Ghostty".into(),
+                exit,
+                true,
+                cx,
+            );
+            let wait = this.quit_waits.list.last().unwrap();
+            (wait.token, wait.toast.unwrap())
+        })
+    }
+
+    fn waits(h: &mut Headless) -> usize {
+        h.read(|this, _, _| this.quit_waits.list.len())
+    }
+
+    fn toasts(h: &mut Headless) -> Vec<String> {
+        h.read(|this, _, _| this.toasts.standing_texts())
+    }
+
+    #[test]
+    fn the_wait_toasts_close_button_or_a_swipe_cancels_the_wait() {
+        let mut h = Headless::new();
+        let (_, serial) = waiting(&mut h, "a");
+        let text = "“fix the parser” opens in a tab when process 4312 in Ghostty quits";
+        assert_eq!(toasts(&mut h), [text]);
+        h.window
+            .update(|this, _, cx| this.dismiss_by_hand(serial, cx));
+        assert_eq!(waits(&mut h), 0);
+        assert!(toasts(&mut h).is_empty());
+        let (_, serial) = waiting(&mut h, "b");
+        h.window
+            .update(|this, _, cx| this.throw_toast(serial, -2000., cx));
+        assert_eq!(waits(&mut h), 0);
+        // Its Cancel too.
+        let (token, _) = waiting(&mut h, "c");
+        h.window.update(|this, _, _| this.stop_waiting(token));
+        assert_eq!(waits(&mut h), 0);
+    }
+
+    #[test]
+    fn opening_the_session_meanwhile_ends_its_wait_and_toast() {
+        let mut h = Headless::new();
+        waiting(&mut h, "a");
+        waiting(&mut h, "b");
+        h.window
+            .update(|this, _, cx| this.opened_while_waiting("a", cx));
+        let left = h.read(|this, _, _| {
+            let ids = this.quit_waits.list.iter();
+            ids.map(|w| w.session.id.clone()).collect::<Vec<_>>()
+        });
+        assert_eq!(left, ["b"]);
+        assert_eq!(toasts(&mut h).len(), 1);
+        // Every way a tab opens a session goes through Workspace::open,
+        // which ends the wait before anything else.
+        let tabs = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui/tabs.rs"))
+            .unwrap();
+        let open = tabs
+            .split("pub fn open(&mut self, session: &Session")
+            .nth(1)
+            .unwrap();
+        let first = open.lines().take(4).collect::<String>();
+        assert!(
+            first.contains("self.opened_while_waiting(&session.id, cx);"),
+            "{first}"
+        );
+    }
+
+    // The process quit while the window was closed (in the tray): the
+    // wait holds, and the look runs again once the window is back.
+    #[test]
+    fn a_quit_heard_with_the_window_closed_settles_when_it_comes_back() {
+        let mut h = Headless::new();
+        let gone = session_in("a", "/nonexistent/kennel-when-quits-test");
+        h.window.update(|this, _, cx| {
+            this.window = None;
+            this.watch_quit(gone, "process 4312 in Ghostty".into(), None, false, cx);
+        });
+        h.wait(Duration::ZERO);
+        assert_eq!(waits(&mut h), 1);
+        assert!(toasts(&mut h).is_empty());
+        h.window.update(|this, window, cx| this.attach(window, cx));
+        h.wait(Duration::ZERO);
+        assert_eq!(waits(&mut h), 0);
+        let said = toasts(&mut h);
+        assert!(
+            said.iter().any(|t| t.ends_with("isn't there any more")),
+            "{said:?}"
+        );
+    }
+
+    // Typed or clicked in the last three seconds, or a dialog up: a quit
+    // offers the session in a toast instead of taking the keys.
+    #[test]
+    fn you_are_at_work_for_three_seconds_after_input() {
+        let mut h = Headless::new();
+        h.window.update(|this, _, _| {
+            this.overlay = None;
+            this.saw_input();
+            let now = Instant::now();
+            assert!(this.at_work(now));
+            assert!(this.at_work(now + Duration::from_secs(2)));
+            assert!(!this.at_work(now + Duration::from_secs(4)));
+        });
     }
 
     #[test]

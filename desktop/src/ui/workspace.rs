@@ -614,7 +614,7 @@ impl Workspace {
     }
 
     // Everything that belongs to one window, done again for each new one.
-    fn attach(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+    pub(super) fn attach(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         // window_place stays as saved until the window moves: one that
         // opened in the middle because its display was unplugged goes back
         // there next time, if it is plugged in again by then.
