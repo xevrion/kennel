@@ -655,6 +655,20 @@ mod tests {
     }
 
     #[test]
+    fn a_choice_shows_its_agent_by_name_only_where_the_label_names_it() {
+        let shown = |label: &str| {
+            let mut c = Choice::own(Provider::Claude);
+            c.label = label.into();
+            c.shown()
+        };
+        assert_eq!(shown("claude"), "Claude");
+        assert_eq!(shown("claude in Work"), "Claude in Work");
+        assert_eq!(shown("claudex"), "claudex");
+        assert_eq!(shown("my claude"), "my claude");
+        assert_eq!(Choice::own(Provider::Codex).shown(), "Codex");
+    }
+
+    #[test]
     fn a_lane_on_another_account_runs_in_a_folder_with_its_variables() {
         let mut k = kennel();
         let work = k.new_folder("work");
