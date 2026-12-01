@@ -27,6 +27,7 @@ use kennel::text::fit;
 use super::controls::{icon, icon_button, key_text, ringed, tooltip, tooltip_delay};
 use super::fx::{Presence, TabId};
 use super::marks::{self, Shape};
+use super::menu::SET_A_BRAKE;
 use super::spring::Spring;
 use super::style::px;
 use super::style::{
@@ -306,9 +307,10 @@ impl TipKind {
                 ),
             ),
             TipKind::Brake => {
-                let words =
-                    "Right-click it and pick “Set a Brake” to stop it at a share you choose";
-                return (None, words.into());
+                let words = format!(
+                    "Right-click it and pick “{SET_A_BRAKE}” to stop it at a share you choose"
+                );
+                return (None, words);
             }
             TipKind::Split => ("split-pane", "splits the pane you are in".into()),
         };
@@ -1783,9 +1785,9 @@ mod tests {
     use std::time::Instant;
 
     use super::{
-        ALL_SET_HOLD, ECHO, Frame, Guide, Lesson, Opened, ROW, Seen, Shape, Spring, TICK,
-        TICK_DAMPING, TIP_NAME, Taught, Tip, TipKind, all_done, braked, changes, corner, crowded,
-        open_rows, past_share, squeeze, takes_place, tick_off, tip_ended,
+        ALL_SET_HOLD, ECHO, Frame, Guide, Lesson, Opened, ROW, SET_A_BRAKE, Seen, Shape, Spring,
+        TICK, TICK_DAMPING, TIP_NAME, Taught, Tip, TipKind, all_done, braked, changes, corner,
+        crowded, open_rows, past_share, squeeze, takes_place, tick_off, tip_ended,
     };
     use crate::platform::System;
     use crate::prefs::{ListState, Onboarding, TIPS};
@@ -1860,7 +1862,7 @@ mod tests {
         // whatever keys.json says.
         let (key, words) = TipKind::Brake.hint();
         assert_eq!(key, None);
-        assert!(words.starts_with("Right-click it and pick “Set a Brake”"));
+        assert!(words.starts_with(&format!("Right-click it and pick “{SET_A_BRAKE}”")));
         // A tip whose key keys.json took away has "" for it, and its line
         // goes; the sleep tip's second key goes with its clause.
         crate::keys::set_for_test("wake-tab", &[]);

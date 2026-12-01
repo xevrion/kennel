@@ -173,6 +173,8 @@ enum Item {
 // on the right and the space between.
 pub(super) const MENU_WIDTH: f32 = 256.;
 const SUB_WIDTH: f32 = 224.;
+// The tab menu's brake item, which the brake tip names (onboarding.rs).
+pub(super) const SET_A_BRAKE: &str = "Set a brake";
 // The widest they grow to fit their lines, which cut off past it: an
 // earlier session's title and age would otherwise run the submenu off the
 // window (see sub_side).
@@ -253,7 +255,7 @@ impl Item {
             Item::RevealFile => crate::platform::show_file(crate::platform::SYSTEM).into(),
             Item::WhoWrote => "Who wrote this?".into(),
             Item::CopyFilePath => "Copy path".into(),
-            Item::BrakeMenu(None) => "Set a brake".into(),
+            Item::BrakeMenu(None) => SET_A_BRAKE.into(),
             Item::BrakeMenu(Some(at)) => format!("Brake at {at}%"),
             Item::BrakeAt(at) => format!("Stop at {at}% of my 5-hour window"),
             Item::BrakeOff => "No brake".into(),
