@@ -225,9 +225,11 @@ i7-14700HX), release build, five shell tabs, on 2026-10-17, and not measured aga
 160 MB of memory (PSS) for Kennel and its tabs (each agent CLI is its own process on top), about
 1 second to the first window, and about 1% of one core when idle. On a MacBook Pro (Apple M6,
 macOS 27.0), measured by hand on 2026-12-01 with five shell tabs: 0.28 seconds to the first
-frame (0.50 on a busy machine), and 0.34% of one core when idle. A Mac reads memory another way (the physical
-footprint), so its figures are in the guide, apart from these. Waking a tab costs Kennel about
-20 ms; the rest is your agent starting up. [How, and how to measure yours](desktop/README.md#numbers).
+frame (0.50 on a busy machine), and 0.34% of one core when idle. Mac memory is measured as the
+physical footprint, which doesn't compare with PSS, so those figures are only in the guide.
+Waking a tab costs Kennel about 20 milliseconds (on the Mac, with undo off; with undo on, a
+folder's first copy comes first); the rest is your agent starting up.
+[How, and how to measure yours](desktop/README.md#numbers).
 
 ## Why It Exists
 

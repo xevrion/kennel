@@ -869,17 +869,19 @@ Five sessions on each, each timing several starts and then measuring 60 idle sec
 - **First window** counts from starting the process until the window maps. On Wayland it is timed from a `WAYLAND_DEBUG` log, which slows startup a little.
 - **Download**: in the 0.1.0 release (2026-11-28, built as one codegen unit), the Linux binary is 60.8 MB (already stripped; GPUI and the emoji font are most of it) and the `.tar.xz` is 23.2 MB. The Windows zip is 15.1 MB, with a 39.2 MB `kennel-desktop.exe`. Read from the release's own files on 2026-12-01.
 
-**On a Mac**, measured on 2026-12-01 at commit `39e8aefa`: one MacBook Pro (Apple M6, 12 cores, 32 GB, macOS 27.0, its built-in 120 Hz screen), release build (`--profile desktop`), tabs running `/bin/zsh`. `scripts/bench.sh` is Linux only, so its method was followed by hand, with a small measuring patch (not in the repo) that prints when the first frame was presented and when a woken tab's first output reached the window. Memory here is the physical footprint (what Activity Monitor shows, read with `footprint`), not PSS, so it doesn't compare with the Linux table above. The machine was busy: other builds ran at the same time, at a load average of 8 to 120, and the window was mostly behind another app.
+**On a Mac**, measured on 2026-12-01 at commit `39e8aefa`: one MacBook Pro (Apple M6, 12 cores, 32 GB, macOS 27.0, its built-in 120 Hz screen), release build (`--profile desktop`), tabs running `/bin/zsh`. `scripts/bench.sh` is Linux only, so its method was followed by hand, with a small measuring patch (not in the repo) that prints when the first frame was presented and when a woken tab's first output reached Kennel's UI thread (drawing it takes one more frame). Memory here is the physical footprint (what Activity Monitor shows, read with `footprint`), not PSS, so it doesn't compare with the Linux table above. The machine was busy: other builds ran at the same time, at a load average of 8 to 120, and the window was mostly behind another app.
 
-| | macOS (physical footprint) |
+| | macOS |
 |---|---|
 | First frame on screen, 5 tabs (median) | 0.28 seconds at load 8 to 12, 0.50 seconds at load 70 to 87 |
-| Memory, most tabs asleep | 72, 74 and 76 MB with 5, 20 and 50 tabs |
-| Memory, all tabs running | 81 MB with 5 tabs (92 MB with their shells), 79 MB with 20 (122 MB) |
+| Memory (physical footprint), most tabs asleep | 72, 74 and 76 MB with 5, 20 and 50 tabs |
+| Memory (physical footprint), all tabs running | 81 MB with 5 tabs (92 MB with their shells), 79 MB with 20 (122 MB) |
 | Idle CPU, share of one core (median) | 0.34% with 5 tabs, 0.48% with 20 |
 | Waking a tab, Kennel's part (median) | 19 ms with undo off |
 
-- **Waking a tab** costs Kennel about 20 ms; the rest is your agent starting up. That is from the call `Enter` or Wake makes to the tab's first output: 19 ms (12 to 31 ms over 22 wakes) with undo off, with a stand-in that prints at once in place of the agent. Real Claude and Codex take longer than that to draw their first screen, and their wakes haven't been timed. With undo on, a folder copied before adds a few ms (23 to 44 ms in all); the first copy of a folder comes before the agent: about 0.1 seconds for 52 files, and 0.9 seconds (up to 2.8 seconds on a busy disk) for 688 files and 56 MB.
+`footprint` rounds to whole MB, and its readings moved about 20 MB between runs of the same setup (52 to 72 MB with 5 tabs mostly asleep, 69 to 94 MB with all 5 running), so the small steps between rows aren't real differences.
+
+- **Waking a tab** costs Kennel about 20 milliseconds; the rest is your agent starting up. That is from the call `Enter` or Wake makes to the tab's first output: 19 milliseconds (12 to 31 over 22 wakes) with undo off, with a stand-in that prints at once in place of the agent. Real Claude and Codex take longer than that to draw their first screen, and their wakes haven't been timed. With undo on, a folder copied before adds 4 to 25 milliseconds (23 to 44 in all, by folder size); the first copy of a folder comes before the agent: about 0.1 seconds for 52 files, and 0.9 seconds (up to 2.8 seconds on a busy disk) for 688 files, 56 MB without .git.
 - **Download**: the arm64 binary is 26.9 MB stripped and 11.7 MB zipped on its own (`ditto -c -k`); a Mac binary carries no emoji font. The 0.1.0 release's zip, with one binary for both Apple silicon and Intel, is 24.3 MB.
 
 To measure on your machine, and against another app:
