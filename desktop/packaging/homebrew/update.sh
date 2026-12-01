@@ -67,4 +67,4 @@ grep -q "^  sha256 \"$mac_sha\"$" "$cask" || die "no sha256 line in $cask"
 grep -q "/v$version/$linux\"$" "$formula" || die "no url line in $formula"
 grep -q "^  sha256 \"$linux_sha\"$" "$formula" || die "no sha256 line in $formula"
 
-echo "Homebrew cask and formula now point at kennel $version"
+echo "Homebrew cask and formula now point at Kennel $version"
