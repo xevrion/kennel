@@ -252,7 +252,7 @@ fn none_to_open(spans: &[Span]) -> &'static str {
     if spans.iter().any(|s| s.rough) {
         "Kennel couldn't tell which session wrote those lines, so it opens none"
     } else {
-        "no session Kennel can see wrote those lines, so there is none to open"
+        "No session Kennel can see wrote those lines, so there is none to open"
     }
 }
 
@@ -346,7 +346,7 @@ fn was(
             Outcome::Done(ExitCode::FAILURE)
         }
         None => {
-            eprintln!("no session Kennel can see took lines out there, so there is none to open");
+            eprintln!("No session Kennel can see took lines out there, so there is none to open");
             Outcome::Done(ExitCode::FAILURE)
         }
     }
@@ -382,7 +382,7 @@ fn print_gone(index: &Index, file: &Path, home: &Path, gone: &[Gone], lines: usi
     println!("{}", paths::tilde(file, home));
     print_unread(index, file);
     if gone.is_empty() {
-        println!("  nothing a session Kennel can see took out there is missing now");
+        println!("  Nothing a session Kennel can see took out there is missing now");
         return;
     }
     let width = (gone.iter())
@@ -793,7 +793,7 @@ mod tests {
         );
         assert_eq!(
             none_to_open(&[span(false)]),
-            "no session Kennel can see wrote those lines, so there is none to open"
+            "No session Kennel can see wrote those lines, so there is none to open"
         );
     }
 

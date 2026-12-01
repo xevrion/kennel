@@ -671,7 +671,7 @@ fn lines(
     if entries.is_empty() {
         writeln!(
             out,
-            "\nno session Kennel can see changed files or ran commands here"
+            "\nNo session Kennel can see changed files or ran commands here"
         )?;
         return Ok(());
     }
