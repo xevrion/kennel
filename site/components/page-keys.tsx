@@ -14,7 +14,7 @@ type Act = "picker" | "needs" | "sleep" | "sheet";
 const PAGE: { keys: string; what: string; here: string; act: Act }[] = [
   { keys: "alt+g", what: "Open any session", here: "finds one here", act: "picker" },
   { keys: "alt+u", what: "Jump to the tab waiting longest", here: "goes to it", act: "needs" },
-  { keys: "alt+shift+z", what: "Sleep every idle tab", here: "puts the kennel to bed", act: "sleep" },
+  { keys: "alt+shift+z", what: "Sleep every idle tab", here: "sleeps the demo's tabs", act: "sleep" },
   { keys: "alt+/", what: "Every key", here: "this sheet", act: "sheet" },
 ];
 
