@@ -652,19 +652,24 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         // The pid as the system has it: Git Bash's own pids are its own, and
         // it tells Windows' in /proc/PID/winpid, which Linux doesn't have.
-        let out = run_own(
-            "sleep 30 & { cat /proc/$!/winpid || echo $!; } > started 2>/dev/null; \
-             printf partial; wait",
-            b"",
-            tmp.path(),
-            Duration::from_millis(300),
-        );
-        assert_eq!(out, b"");
-        let pid: u32 = fs::read_to_string(tmp.path().join("started"))
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
+        // A busy machine can take longer than the deadline just to start the
+        // shell, which is then stopped before it starts anything: tried again
+        // with a longer one until it has.
+        let pid: u32 = [300, 1000, 3000, 10_000]
+            .into_iter()
+            .find_map(|ms| {
+                let out = run_own(
+                    "sleep 30 & { cat /proc/$!/winpid || echo $!; } > started 2>/dev/null; \
+                     printf partial; wait",
+                    b"",
+                    tmp.path(),
+                    Duration::from_millis(ms),
+                );
+                assert_eq!(out, b"");
+                let started = fs::read_to_string(tmp.path().join("started")).ok()?;
+                started.trim().parse().ok()
+            })
+            .expect("the command never got to start what it starts");
         let gone = (0..1500).any(|_| {
             thread::sleep(Duration::from_millis(20));
             !crate::platform::memory::alive(pid)
