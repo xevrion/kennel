@@ -86,7 +86,7 @@ impl Keys {
 
 // A key nobody changes, written as the system writes its keys, as every
 // other line's are: shift+enter is ⇧↩ on a Mac and Shift+Enter elsewhere. What isn't a key (agent:codex,
-// 1-9) stays as it is, and a modifier held alone is its glyph there.
+// 1–9) stays as it is, and a modifier held alone is its glyph there.
 fn fixed(text: &str, system: crate::platform::System) -> String {
     use crate::platform::System;
     // The key a Mac calls delete is backspace.
@@ -423,7 +423,7 @@ const PANES: [Line; 8] = [
     ),
     Line::new(
         "In Workspaces: Go to One, New, Rename, Account",
-        Keys::Fixed(&["1-9", "n", "r", "a"]),
+        Keys::Fixed(&["1–9", "n", "r", "a"]),
         TEXT,
     ),
     Line::new(
@@ -1222,7 +1222,7 @@ mod tests {
         assert_eq!(fixed("delete", System::Mac), "⌫");
         assert_eq!(fixed("ctrl", System::Mac), "⌃");
         assert_eq!(fixed("agent:codex", System::Mac), "agent:codex");
-        assert_eq!(fixed("1-9", System::Mac), "1-9");
+        assert_eq!(fixed("1–9", System::Mac), "1–9");
     }
 
     // The daily keys come first, and worktrees, races and undo wait in a
@@ -1406,7 +1406,7 @@ mod tests {
             ),
             (
                 "In Workspaces: Go to One, New, Rename, Account",
-                &["1-9", "N", "R", "A"],
+                &["1–9", "N", "R", "A"],
             ),
             (
                 "In Workspaces: Reorder, Delete",
