@@ -137,7 +137,7 @@ export function GitHubPill({ label = "GitHub" }: { label?: string }) {
   );
 }
 
-const UNQUARANTINE = "xattr -dr com.apple.quarantine /Applications/kennel.app";
+const UNQUARANTINE = "xattr -dr com.apple.quarantine /Applications/Kennel.app";
 
 // A command in a small pill you click to copy.
 function CopyChip({ text }: { text: string }) {
@@ -157,7 +157,7 @@ function CopyChip({ text }: { text: string }) {
   );
 }
 
-// What to know before opening the download: kennel.app and the Windows
+// What to know before opening the download: Kennel.app and the Windows
 // build aren't signed yet (README.md, "Install"), and the Linux builds
 // are x86_64 only. Null until the browser says which system it is.
 // `brief` is the hero's: one line under the install line, with the Mac's
@@ -182,7 +182,7 @@ export function DownloadNote({ className = "", brief = false }: { className?: st
 function MacNote({ className }: { className: string }) {
   return (
     <div className={`dl-fade flex w-full min-w-0 flex-col items-center gap-2 px-4 ${className}`}>
-      <p className="max-w-full">Not signed yet: after moving kennel.app to Applications, run this once.</p>
+      <p className="max-w-full">Not signed yet: after moving Kennel.app to Applications, run this once.</p>
       <CopyChip text={UNQUARANTINE} />
     </div>
   );
@@ -205,7 +205,7 @@ function MacBrief({ className }: { className: string }) {
         </button>
       </p>
       <div id="dl-unquarantine" hidden={!open} className="dl-fade max-w-full">
-        <p className="mb-2">After moving kennel.app to Applications, run this once.</p>
+        <p className="mb-2">After moving Kennel.app to Applications, run this once.</p>
         <CopyChip text={UNQUARANTINE} />
       </div>
     </div>

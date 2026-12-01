@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # Removes what install.sh put in place, on Linux or macOS:
 #   curl -fsSL https://getkennel.dev/uninstall.sh | bash
-# Your tabs and settings stay in kennel's state folder, and no Claude or
+# Your tabs and settings stay in Kennel's state folder, and no Claude or
 # Codex session is touched.
 set -euo pipefail
 
 bin_dir=${XDG_BIN_HOME:-$HOME/.local/bin}
 
 if [ "$(uname -s)" = Darwin ]; then
-    rm -rf "$HOME/Applications/kennel.app"
+    # kennel.app is the name from before the rename to Kennel.app; on a
+    # Mac's disk, which ignores case, the two are one folder.
+    rm -rf "$HOME/Applications/Kennel.app" "$HOME/Applications/kennel.app"
     rm -f "$bin_dir/kennel-desktop"
-    echo "removed kennel. your tabs and settings are still in kennel's state folder"
+    echo "Removed Kennel. Your tabs and settings are still in its state folder."
     exit 0
 fi
 
@@ -24,4 +26,4 @@ rm -f "$bin_dir/kennel-desktop" \
 if command -v update-desktop-database >/dev/null; then
     update-desktop-database -q "$data/applications" 2>/dev/null || true
 fi
-echo "removed kennel desktop. your tabs are still in ${XDG_STATE_HOME:-$HOME/.local/state}/kennel"
+echo "Removed Kennel. Your tabs are still in ${XDG_STATE_HOME:-$HOME/.local/state}/kennel."

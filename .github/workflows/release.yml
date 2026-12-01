@@ -166,11 +166,12 @@ jobs:
           python3 -m http.server --directory served 8765 >/dev/null 2>&1 &
           sleep 1
           KENNEL_RELEASE_URL=http://127.0.0.1:8765 sh site/public/install.sh
-          ~/Applications/kennel.app/Contents/MacOS/kennel-desktop --version
-          lipo -archs ~/Applications/kennel.app/Contents/MacOS/kennel-desktop
-          codesign --verify --deep ~/Applications/kennel.app
+          [ "$(ls ~/Applications | grep -ix kennel.app)" = Kennel.app ]
+          ~/Applications/Kennel.app/Contents/MacOS/kennel-desktop --version
+          lipo -archs ~/Applications/Kennel.app/Contents/MacOS/kennel-desktop
+          codesign --verify --deep ~/Applications/Kennel.app
           bash site/public/uninstall.sh
-          test ! -e ~/Applications/kennel.app
+          test ! -e ~/Applications/Kennel.app
       - uses: actions/upload-artifact@v4
         with:
           name: macos-universal

@@ -78,7 +78,10 @@ jobs:
       - name: curl -fsSL https://getkennel.dev/install.sh | sh
         run: |
           export HOME=$RUNNER_TEMP/home
-          mkdir -p "$HOME"
+          # An install from before the rename to Kennel.app, which the
+          # install replaces: a Mac's disk ignores case, and two bundles,
+          # or one still named kennel.app, would be wrong.
+          mkdir -p "$HOME/Applications/kennel.app/Contents"
           if [ "$LIVE" = true ]; then
             curl -fsSL https://getkennel.dev/install.sh | sh
           else
@@ -89,11 +92,13 @@ jobs:
           got=$("$HOME/.local/bin/kennel-desktop" --version)
           echo "$got"
           [ "$got" = "kennel-desktop $VERSION" ]
-          codesign --verify --deep "$HOME/Applications/kennel.app"
-          if xattr -p com.apple.quarantine "$HOME/Applications/kennel.app" 2>/dev/null; then
-            echo "kennel.app carries the quarantine mark"; exit 1
+          [ "$(ls "$HOME/Applications")" = Kennel.app ]
+          codesign --verify --deep "$HOME/Applications/Kennel.app"
+          if xattr -p com.apple.quarantine "$HOME/Applications/Kennel.app" 2>/dev/null; then
+            echo "Kennel.app carries the quarantine mark"; exit 1
           fi
           bash site/public/uninstall.sh
+          test ! -e "$HOME/Applications/Kennel.app"
           test ! -e "$HOME/Applications/kennel.app"
 
   macos-zip:
@@ -114,12 +119,14 @@ jobs:
           mkdir Applications
           ditto -x -k "$name" Applications
           # What a browser's download carries, and the README's command for it.
-          xattr -w com.apple.quarantine "0081;00000000;Safari;" Applications/kennel.app
-          xattr -dr com.apple.quarantine Applications/kennel.app
-          got=$(Applications/kennel.app/Contents/MacOS/kennel-desktop --version)
+          # Kennel.app, or kennel.app in releases from before the rename;
+          # a Mac's disk finds either by the new name.
+          xattr -w com.apple.quarantine "0081;00000000;Safari;" Applications/Kennel.app
+          xattr -dr com.apple.quarantine Applications/Kennel.app
+          got=$(Applications/Kennel.app/Contents/MacOS/kennel-desktop --version)
           echo "$got"
           [ "$got" = "kennel-desktop $VERSION" ]
-          lipo -archs Applications/kennel.app/Contents/MacOS/kennel-desktop
+          lipo -archs Applications/Kennel.app/Contents/MacOS/kennel-desktop
 
   macos-homebrew-cask:
     needs: version
@@ -145,12 +152,14 @@ jobs:
           got=$("$(brew --prefix)/bin/kennel-desktop" --version)
           echo "$got"
           [ "$got" = "kennel-desktop $VERSION" ]
-          if xattr -p com.apple.quarantine "$apps/kennel.app" 2>/dev/null; then
-            echo "kennel.app still carries the quarantine mark"; exit 1
+          # One bundle, under the new name.
+          [ "$(ls "$apps" | grep -ix kennel.app)" = Kennel.app ]
+          if xattr -p com.apple.quarantine "$apps/Kennel.app" 2>/dev/null; then
+            echo "Kennel.app still carries the quarantine mark"; exit 1
           fi
-          codesign --verify --deep "$apps/kennel.app"
+          codesign --verify --deep "$apps/Kennel.app"
           brew uninstall --cask kennel
-          test ! -e "$apps/kennel.app"
+          test ! -e "$apps/Kennel.app"
           test ! -e "$(brew --prefix)/bin/kennel-desktop"
       - name: brew style and audit
         env:

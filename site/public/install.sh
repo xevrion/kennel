@@ -1,5 +1,5 @@
 #!/bin/sh
-# kennel's installer for Linux and macOS:
+# Kennel's installer for Linux and macOS:
 #   curl -fsSL https://getkennel.dev/install.sh | sh
 # (Windows: irm https://getkennel.dev/install.ps1 | iex)
 #
@@ -8,7 +8,7 @@
 # sudo, and nothing outside your home folder:
 # - Linux: the app, its icon and an app menu entry (the install.sh inside the
 #   release), so it shows up in your launcher's search and can be pinned.
-# - macOS: kennel.app in ~/Applications, where Spotlight and Launchpad find
+# - macOS: Kennel.app in ~/Applications, where Spotlight and Launchpad find
 #   it, and `kennel-desktop` in ~/.local/bin for the command line.
 # Running it again installs the newest version over the old one; your tabs
 # and settings stay where they are. The source of this script is
@@ -66,7 +66,7 @@ trap 'rm -rf "$tmp"' EXIT INT TERM
 fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS"
 case $code in
 2??) ;;
-404) die "no kennel release is published yet, so there is nothing to install ($base/SHA256SUMS isn't there). Watch $repo/releases for the first one, or build from source: $repo#run-locally" ;;
+404) die "no Kennel release is published yet, so there is nothing to install ($base/SHA256SUMS isn't there). Watch $repo/releases for the first one, or build from source: $repo#run-locally" ;;
 000) die "couldn't reach $base. Check your internet connection and run this again" ;;
 *) die "$base answered HTTP $code for SHA256SUMS. Run this again in a few minutes" ;;
 esac
@@ -96,16 +96,39 @@ apps=$HOME/Applications
 bin_dir=$HOME/.local/bin
 mkdir -p "$apps" "$bin_dir" "$tmp/app"
 ditto -x -k "$tmp/$name" "$tmp/app"
-[ -d "$tmp/app/kennel.app" ] || die "the download has no kennel.app in it"
-# The old copy goes only once the new one is unpacked and whole.
-rm -rf "$apps/kennel.app"
-mv "$tmp/app/kennel.app" "$apps/kennel.app"
-ln -sf "$apps/kennel.app/Contents/MacOS/kennel-desktop" "$bin_dir/kennel-desktop"
-echo "installed kennel:"
-echo "  $apps/kennel.app (open it from Spotlight or Launchpad, or drag it to the Dock)"
+# The app is Kennel.app; releases before the rename hold kennel.app.
+new=
+for bundle in Kennel.app kennel.app; do
+    if [ -d "$tmp/app/$bundle" ]; then
+        new=$tmp/app/$bundle
+        break
+    fi
+done
+[ -n "$new" ] || die "the download has no Kennel.app in it"
+# The old copy goes only once the new one is unpacked and whole. It may be
+# kennel.app, from before the rename: a Mac's disk ignores case, so a
+# rename in place would keep the old name. Each copy there is first moved
+# aside, then the new one goes in under its own name, which leaves exactly
+# one Kennel.app on any disk.
+aside=$tmp/old
+mkdir "$aside"
+for bundle in kennel.app Kennel.app; do
+    if [ -e "$apps/$bundle" ]; then
+        mv "$apps/$bundle" "$aside/$bundle"
+    fi
+done
+if ! mv "$new" "$apps/Kennel.app"; then
+    for bundle in "$aside"/*.app; do
+        [ -e "$bundle" ] && mv "$bundle" "$apps/"
+    done
+    die "couldn't put Kennel.app in $apps, so the old copy stays as it was"
+fi
+ln -sf "$apps/Kennel.app/Contents/MacOS/kennel-desktop" "$bin_dir/kennel-desktop"
+echo "Installed Kennel:"
+echo "  $apps/Kennel.app (open it from Spotlight or Launchpad, or drag it to the Dock)"
 echo "  $bin_dir/kennel-desktop"
 case ":$PATH:" in
 *":$bin_dir:"*) ;;
 *) echo "  ($bin_dir is not on your PATH, so open the app from Spotlight)" ;;
 esac
-echo "  if kennel was open, quit it (cmd+q) and open it again to use the new version"
+echo "  if Kennel was open, quit it (⌘Q) and open it again to use the new version"

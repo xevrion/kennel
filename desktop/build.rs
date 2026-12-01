@@ -40,13 +40,13 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "CompanyName", "kennel"
-      VALUE "FileDescription", "kennel"
+      VALUE "CompanyName", "Kennel"
+      VALUE "FileDescription", "Kennel"
       VALUE "FileVersion", "{version}"
       VALUE "InternalName", "{name}"
       VALUE "LegalCopyright", "Copyright Yash Bavadiya, {license} license"
       VALUE "OriginalFilename", "{name}.exe"
-      VALUE "ProductName", "kennel"
+      VALUE "ProductName", "Kennel"
       VALUE "ProductVersion", "{version}"
     END
   END
