@@ -127,7 +127,7 @@ impl Lesson {
             Lesson::Sessions => "Reopen a session",
             Lesson::Next => "Next tab",
             Lesson::NeedsYou => "What needs you",
-            Lesson::Keys => "All keys",
+            Lesson::Keys => "All Keys",
         }
     }
 
@@ -1777,7 +1777,7 @@ fn corner(list: ListState, has_tab: bool, entered: bool) -> (bool, bool) {
 // What the toast says once getting started is hidden: where it comes
 // back, with the key while there is one.
 fn hidden_text() -> String {
-    keys::fill("Getting Started is hidden. All Keys[ ({help})] brings it back.")
+    keys::fill("Getting Started is hidden. “All Keys”[ ({help})] brings it back.")
 }
 
 #[cfg(test)]
@@ -1878,12 +1878,12 @@ mod tests {
     fn hiding_getting_started_says_where_it_comes_back() {
         assert_eq!(
             super::hidden_text(),
-            "Getting Started is hidden. All Keys (Alt+/) brings it back."
+            "Getting Started is hidden. “All Keys” (Alt+/) brings it back."
         );
         crate::keys::set_for_test("help", &[]);
         assert_eq!(
             super::hidden_text(),
-            "Getting Started is hidden. All Keys brings it back."
+            "Getting Started is hidden. “All Keys” brings it back."
         );
     }
 
