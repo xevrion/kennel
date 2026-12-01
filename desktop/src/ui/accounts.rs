@@ -199,7 +199,7 @@ pub(super) fn keep_accounts_words(
 ) -> (String, String) {
     let name = (kennel.spaces.iter().find(|s| s.id == space)).map_or("", |s| s.name.as_str());
     let new = new_account_name(kennel, space, env);
-    let title = format!("Change {}'s account?", fit(name, 24));
+    let title = format!("Change {}'s Account?", fit(name, 24));
     let body = format!(
         "{} {} New tabs in {} run on {new}. No tab closes.",
         kept_body(distinct_tabs(keeps), &on_words(keeps), &new),
@@ -212,7 +212,7 @@ pub(super) fn keep_accounts_words(
 // Running new tabs on another account: its title and body.
 pub(super) fn new_tabs_words(kennel: &Kennel, name: &str, keeps: &[Keep]) -> (String, String) {
     let name = fit(name, 24);
-    let title = format!("Run new tabs on {name}?");
+    let title = format!("Run New Tabs on {name}?");
     let body = format!(
         "{} {} New tabs in every workspace that sets no account run on {name}. No tab closes.",
         kept_body(distinct_tabs(keeps), &on_words(keeps), &name),
@@ -296,16 +296,16 @@ pub(super) fn leave_words(
             let title = match tabs {
                 [one] => {
                     let name = kennel.by_id(*one).map(|t| t.name()).unwrap_or_default();
-                    format!("Take “{}” out of its account?", fit(&name, 30))
+                    format!("Take “{}” Out of Its Account?", fit(&name, 30))
                 }
-                _ => "Take these tabs out of their account?".to_string(),
+                _ => "Take These Tabs Out of Their Account?".to_string(),
             };
-            (title, moved_body(n, &on), "Move anyway")
+            (title, moved_body(n, &on), "Move Anyway")
         }
         AccountChange::FolderEnv { id, .. } => (
-            format!("Change {}'s account?", folder(id)),
+            format!("Change {}'s Account?", folder(id)),
             changed_body(&format!("{count} in it"), n, &on, var),
-            "Change anyway",
+            "Change Anyway",
         ),
         AccountChange::DeleteFolder(id) => (
             format!("Delete {}?", folder(id)),
@@ -315,12 +315,12 @@ pub(super) fn leave_words(
                 &on,
                 var,
             ),
-            "Delete anyway",
+            "Delete Anyway",
         ),
         AccountChange::PlaceFolder { id, .. } => (
-            format!("Move {} out of its account?", folder(id)),
+            format!("Move {} Out of Its Account?", folder(id)),
             changed_body(&format!("{count} in it"), n, &on, var),
-            "Move anyway",
+            "Move Anyway",
         ),
     }
 }
@@ -564,8 +564,8 @@ impl Workspace {
         self.save(cx);
         let saved = match count {
             0 => "Folder environment cleared".to_string(),
-            1 => "Saved 1 variable. New tabs in the folder get it".to_string(),
-            n => format!("Saved {n} variables. New tabs in the folder get them"),
+            1 => "Saved 1 variable. New tabs in the folder get it.".to_string(),
+            n => format!("Saved {n} variables. New tabs in the folder get them."),
         };
         self.done(saved, cx);
         cx.notify();
@@ -1018,7 +1018,7 @@ mod tests {
         let space = k.spaces[0].id.clone();
         let (title, body) = keep_accounts_words(&k, &space, &BTreeMap::new(), &keeps);
         let name = &k.spaces[0].name;
-        assert_eq!(title, format!("Change {name}'s account?"));
+        assert_eq!(title, format!("Change {name}'s Account?"));
         assert_eq!(
             body,
             format!(
@@ -1086,7 +1086,7 @@ mod tests {
         assert_eq!(tabs, [c]);
         assert_eq!(change, AccountChange::NewFolder(vec![c, sh]));
         let (title, body, _) = leave_words(&k, &tabs, var, &change);
-        assert_eq!(title, "Take “c” out of its account?");
+        assert_eq!(title, "Take “c” Out of Its Account?");
         assert!(body.starts_with("Its session is on"), "{body}");
         // The shell alone has nothing to lose.
         assert!(new_folder_ask(&mut k, &[sh]).is_none());

@@ -32,7 +32,7 @@ pub(super) const EYE_OFF: &str = "icons/eye-off.svg";
 pub(super) const WATCH_MARK: f32 = ICON_SM;
 
 const KEEP_LABEL: &str = "Keep watching after a match";
-const DESCRIPTION: &str = "kennel tells you when new output has this text. Case doesn't \
+const DESCRIPTION: &str = "Kennel tells you when new output has this text. Case doesn't \
                            matter, and * stands for anything on the same line. What you type \
                            into the tab doesn't count.";
 
@@ -123,7 +123,7 @@ impl Workspace {
         }
     }
 
-    // "Stop watching", in the dialog or the tab's menu.
+    // "Stop Watching", in the dialog or the tab's menu.
     pub(super) fn stop_watch(&mut self, id: u64, cx: &mut Context<Workspace>) {
         if self.set_watch(id, None, cx) {
             self.done("Stopped watching the tab".into(), cx);
@@ -232,7 +232,7 @@ impl Workspace {
         // keeps to the left, away from the two that are.
         let stop = form.watched.then(|| {
             let id = form.tab;
-            button("watch-stop", "Stop watching", Kind::Ghost, &t).on_click(cx.listener(
+            button("watch-stop", "Stop Watching", Kind::Ghost, &t).on_click(cx.listener(
                 move |this, _, window, cx| {
                     this.stop_watch(id, cx);
                     this.close_overlay(window, cx);
@@ -264,7 +264,7 @@ impl Workspace {
             .child(div().flex_1())
             .child(answers);
         dialog_body(
-            format!("Notify me when {name} prints…"),
+            format!("Notify Me When {name} Prints…"),
             Some(DESCRIPTION),
             &t,
         )
@@ -298,7 +298,7 @@ fn watching_said(watching: &Watching) -> String {
 pub(super) fn watch_mark(tab: &Tab, color: Hsla) -> Option<Stateful<Div>> {
     let watching = tab.watching()?;
     let tip = keys::fill(&format!(
-        "{}[. {{watch-tab}} changes it]",
+        "{}[. {{watch-tab}} changes it.]",
         watching_said(watching)
     ));
     Some(

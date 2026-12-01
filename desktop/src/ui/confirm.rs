@@ -273,8 +273,8 @@ impl ConfirmDialog {
                     quoted: None,
                     title: format!("Close “{}”?", fit_title(&name)),
                     body,
-                    no: "Keep it",
-                    yes: "Close tab",
+                    no: "Keep It",
+                    yes: "Close Tab",
                 }
             }
             Confirm::CloseTabs(ids) => {
@@ -288,10 +288,10 @@ impl ConfirmDialog {
                 };
                 Wording {
                     quoted: None,
-                    title: format!("Close {n} tabs?"),
+                    title: format!("Close {n} Tabs?"),
                     body,
-                    no: "Keep them",
-                    yes: "Close tabs",
+                    no: "Keep Them",
+                    yes: "Close Tabs",
                 }
             }
             Confirm::Quit => {
@@ -303,7 +303,7 @@ impl ConfirmDialog {
                 };
                 Wording {
                     quoted: None,
-                    title: "Quit kennel?".into(),
+                    title: "Quit Kennel?".into(),
                     body: format!("{tabs} now. Next time only the tab you were on starts again."),
                     no: "Stay",
                     yes: "Quit",
@@ -320,7 +320,7 @@ impl ConfirmDialog {
                     LIVE.as_secs() / 60
                 ),
                 no: "Cancel",
-                yes: "Fork anyway",
+                yes: "Fork Anyway",
             },
             Confirm::OpenElsewhere(session, holder) => Wording {
                 quoted: None,
@@ -330,11 +330,11 @@ impl ConfirmDialog {
                     super::elsewhere::who_may_hold(holder, session, &kennel.home)
                 ),
                 no: "Cancel",
-                yes: "Open anyway",
+                yes: "Open Anyway",
             },
             Confirm::RemoveWorktree { top, .. } => Wording {
                 quoted: None,
-                title: format!("Remove worktree “{}”?", fit_title(&folder_name(top))),
+                title: format!("Remove Worktree “{}”?", fit_title(&folder_name(top))),
                 body: format!(
                     "Git deletes {} and everything in it, ignored files like .env and \
                      build output too. It refuses if a tracked file is changed or a file \
@@ -342,26 +342,26 @@ impl ConfirmDialog {
                      without the folder.",
                     tilde(top, &kennel.home)
                 ),
-                no: "Keep it",
-                yes: "Remove worktree",
+                no: "Keep It",
+                yes: "Remove Worktree",
             },
             Confirm::ClearCopies => Wording {
                 quoted: None,
-                title: "Clear every copy kennel keeps?".into(),
+                title: "Clear Every Copy Kennel Keeps?".into(),
                 body: "Every tab's timeline empties, so nothing an agent did before now can \
                        be undone. Your project files stay as they are."
                     .into(),
-                no: "Keep them",
-                yes: "Clear copies",
+                no: "Keep Them",
+                yes: "Clear Copies",
             },
             Confirm::DeleteSet(name) => Wording {
                 quoted: None,
-                title: format!("Delete the set “{}”?", fit_title(name)),
+                title: format!("Delete the Set “{}”?", fit_title(name)),
                 body: "The new tab dialog stops offering it. Tabs and folders it opened \
                        stay, and so do their sessions."
                     .into(),
-                no: "Keep it",
-                yes: "Delete set",
+                no: "Keep It",
+                yes: "Delete Set",
             },
             Confirm::DeleteWorkspace(id, keep) => {
                 let (name, mut body) = super::workspaces::delete_words(kennel, id);
@@ -370,10 +370,10 @@ impl ConfirmDialog {
                 }
                 Wording {
                     quoted: None,
-                    title: format!("Delete the workspace “{}”?", fit_title(&name)),
+                    title: format!("Delete the Workspace “{}”?", fit_title(&name)),
                     body,
-                    no: "Keep it",
-                    yes: "Delete workspace",
+                    no: "Keep It",
+                    yes: "Delete Workspace",
                 }
             }
             Confirm::MoveFolderInstead { asked, instead, to } => {
@@ -393,7 +393,7 @@ impl ConfirmDialog {
                     title: question.title,
                     body: question.body,
                     quoted: question.task,
-                    no: "Don't open",
+                    no: "Don't Open",
                     yes: question.yes,
                 }
             }
@@ -403,7 +403,7 @@ impl ConfirmDialog {
                     quoted: None,
                     title,
                     body,
-                    no: "Keep it",
+                    no: "Keep It",
                     yes,
                 }
             }
@@ -414,8 +414,8 @@ impl ConfirmDialog {
                 Wording {
                     title,
                     body,
-                    no: "Keep it",
-                    yes: "Change account",
+                    no: "Keep It",
+                    yes: "Change Account",
                     quoted: None,
                 }
             }
@@ -424,8 +424,8 @@ impl ConfirmDialog {
                 Wording {
                     title,
                     body,
-                    no: "Keep it",
-                    yes: "Change account",
+                    no: "Keep It",
+                    yes: "Change Account",
                     quoted: None,
                 }
             }
@@ -434,8 +434,8 @@ impl ConfirmDialog {
                 Wording {
                     title,
                     body,
-                    no: "Keep it",
-                    yes: "Follow anyway",
+                    no: "Keep It",
+                    yes: "Follow Anyway",
                     quoted: None,
                 }
             }
@@ -515,7 +515,7 @@ fn yes_kind(safe: bool, strong: bool) -> Kind {
 }
 
 // Closing several tabs leaves a toast whose undo opens them all again.
-const UNDO: &str = "Undo on the toast that follows brings the tabs back.";
+const UNDO: &str = "“Undo” on the toast that follows brings the tabs back.";
 
 // What closing a tab whose session is saved leaves: the keys that bring it
 // back, as many of them as have a key.
@@ -627,7 +627,7 @@ impl Workspace {
             key_button_off("confirm-yes", copy.yes, "y", yes_kind, Size::Md, &t)
                 .tooltip_show_delay(tooltip_delay())
                 .tooltip(tooltip(
-                    "Wait a moment: this was asked from outside kennel",
+                    "Wait a moment: this was asked from outside Kennel",
                     None,
                 ))
         } else if let Some(why) = yes_tip {

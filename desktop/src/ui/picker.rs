@@ -398,7 +398,7 @@ fn inside_items(printed: usize, sessions: &[usize]) -> Vec<Item> {
     if printed == 0 {
         return rows.collect();
     }
-    let mut items = vec![Item::Heading("In your tabs")];
+    let mut items = vec![Item::Heading("In Your Tabs")];
     items.extend((0..printed).map(Item::Printed));
     if !sessions.is_empty() {
         items.push(Item::Heading("Sessions"));
@@ -430,7 +430,9 @@ fn lines_in_tabs(n: usize) -> String {
 }
 
 // Under the empty state of a title search, as the library says it.
-pub(super) const TITLES_LINE: &str = "tab searches inside every session";
+pub(super) fn titles_line() -> String {
+    format!("{} searches inside every session", keys::fixed("tab"))
+}
 
 // What a search inside that found nothing left out, under its title.
 pub(super) fn searched(end: End) -> String {
@@ -448,8 +450,8 @@ pub(super) const NO_SESSIONS: &str = "No Claude or Codex sessions yet";
 
 pub(super) fn no_sessions_line() -> String {
     keys::fill(
-        "Claude and Codex save each session on this computer, and kennel lists them here\
-         [. {new-tab} starts one]",
+        "Claude and Codex save each session on this computer, and Kennel lists them here\
+         [. {new-tab} starts one.]",
     )
 }
 
@@ -1147,7 +1149,7 @@ impl Workspace {
             None => vec![note("No transcript to show for this tab")],
             Some((_, None)) => Vec::new(),
             Some((_, Some(None))) => vec![note(
-                "Couldn't read this session's transcript. It may have moved or been cleaned up",
+                "Couldn't read this session's transcript. It may have moved or been cleaned up.",
             )],
             Some((s, Some(Some(preview)))) => {
                 let lines = preview_lines(preview);
@@ -1195,7 +1197,7 @@ impl Workspace {
                                     .typ(Type::Small)
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(t.text_muted)
-                                    .child("Where it stopped"),
+                                    .child("Where It Stopped"),
                             )
                             .children(buttons),
                     )
@@ -1309,7 +1311,7 @@ impl Workspace {
             // Only titles and folders were searched, as the library says it:
             // what was said may still have it, one key away.
             let title = format!("No title or folder has {}", quoted(query));
-            empty_state(IconName::Search.path(), title, TITLES_LINE, t).into_any_element()
+            empty_state(IconName::Search.path(), title, titles_line(), t).into_any_element()
         }
     }
 
@@ -1537,7 +1539,7 @@ fn said_line(who: Who, provider: Provider, text: &str, t: &Tokens) -> AnyElement
     let (label, color) = match who {
         Who::First => ("First", t.text_primary),
         Who::You => ("You", t.text_primary),
-        Who::Agent => (provider.label(), t.text_secondary),
+        Who::Agent => (provider.name(), t.text_secondary),
     };
     div()
         .flex()
@@ -1626,7 +1628,7 @@ impl Row<'_> {
             badge("Unknown", Tone::Warn, t)
                 .id("unknown")
                 .tooltip(tooltip(
-                    "kennel can't fully read this session, so it may have edited the file",
+                    "Kennel can't fully read this session, so it may have edited the file",
                     None,
                 ))
         });
@@ -1808,7 +1810,7 @@ fn filter_with(list: &[Session], kennel: &Kennel, words: &Filter, facts: &Facts)
     if closed.is_empty() {
         return sessions.map(Item::Session).collect();
     }
-    let mut items = vec![Item::Heading("Recently closed")];
+    let mut items = vec![Item::Heading("Recently Closed")];
     items.extend(closed.into_iter().map(Item::Closed));
     let sessions: Vec<Item> = sessions.map(Item::Session).collect();
     if !sessions.is_empty() {
@@ -1879,7 +1881,7 @@ mod tests {
         if closed.is_empty() {
             return sessions.map(Item::Session).collect();
         }
-        let mut items = vec![Item::Heading("Recently closed")];
+        let mut items = vec![Item::Heading("Recently Closed")];
         items.extend(closed.into_iter().map(Item::Closed));
         let sessions: Vec<Item> = sessions.map(Item::Session).collect();
         if !sessions.is_empty() {
@@ -1999,7 +2001,7 @@ mod tests {
         assert_eq!(filter(&list, &k, "agent:codex"), [Item::Session(1)]);
         assert_eq!(
             filter(&list, &k, "agent:claude"),
-            [Item::Heading("Recently closed"), Item::Closed(0)]
+            [Item::Heading("Recently Closed"), Item::Closed(0)]
         );
     }
     use kennel::closed::{self, Closed};
@@ -2164,7 +2166,7 @@ mod tests {
         assert_eq!(
             filter(&list, &k, ""),
             [
-                Item::Heading("Recently closed"),
+                Item::Heading("Recently Closed"),
                 Item::Closed(0),
                 Item::Heading("Sessions"),
                 Item::Session(1),
@@ -2172,7 +2174,7 @@ mod tests {
         );
         assert_eq!(
             filter(&list, &k, "parser"),
-            [Item::Heading("Recently closed"), Item::Closed(0)]
+            [Item::Heading("Recently Closed"), Item::Closed(0)]
         );
         // Only sessions match: no headings at all.
         assert_eq!(filter(&list, &k, "docs"), [Item::Session(1)]);
@@ -2182,12 +2184,12 @@ mod tests {
         k.closed[0].tab.name = Some("parser work".into());
         assert_eq!(
             filter(&list, &k, "fix the"),
-            [Item::Heading("Recently closed"), Item::Closed(0)]
+            [Item::Heading("Recently Closed"), Item::Closed(0)]
         );
     }
 
     const LIST: [Item; 6] = [
-        Item::Heading("Recently closed"),
+        Item::Heading("Recently Closed"),
         Item::Closed(0),
         Item::Closed(1),
         Item::Heading("Sessions"),
@@ -2328,8 +2330,8 @@ mod search_tests {
     #[test]
     fn an_empty_list_reads_without_a_key() {
         let with =
-            "Claude and Codex save each session on this computer, and kennel lists them here";
-        assert_eq!(no_sessions_line(), format!("{with}. Alt+N starts one"));
+            "Claude and Codex save each session on this computer, and Kennel lists them here";
+        assert_eq!(no_sessions_line(), format!("{with}. Alt+N starts one."));
         crate::keys::set_for_test("new-tab", &[]);
         let line = no_sessions_line();
         assert_eq!(line, with);
@@ -2356,7 +2358,7 @@ mod search_tests {
         assert_eq!(
             inside_items(2, &[4, 7]),
             [
-                Heading("In your tabs"),
+                Heading("In Your Tabs"),
                 Printed(0),
                 Printed(1),
                 Heading("Sessions"),
@@ -2365,7 +2367,7 @@ mod search_tests {
             ]
         );
         // Before any session matched, and with no tab's line at all.
-        assert_eq!(inside_items(1, &[]), [Heading("In your tabs"), Printed(0)]);
+        assert_eq!(inside_items(1, &[]), [Heading("In Your Tabs"), Printed(0)]);
         assert_eq!(inside_items(0, &[3]), [Session(3)]);
         // The highlight starts on the first tab's line, past the heading.
         assert_eq!(super::first_selectable(&inside_items(1, &[3]), 0), 1);

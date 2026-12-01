@@ -173,12 +173,12 @@ fn keep_move_words(
     let name = |id: u64| kennel.by_id(id).map(|t| t.name()).unwrap_or_default();
     let title = match asked {
         MoveAsked::Tabs(tabs) => match tabs.as_slice() {
-            [one] => format!("Move “{}” with its account?", fit(&name(*one), 30)),
-            many => format!("Move these {} tabs with their accounts?", many.len()),
+            [one] => format!("Move “{}” with Its Account?", fit(&name(*one), 30)),
+            many => format!("Move These {} Tabs with Their Accounts?", many.len()),
         },
         MoveAsked::Folder(id) => {
             let folder = kennel.folder(id).map_or(String::new(), |f| f.name.clone());
-            format!("Move “{}” with its account?", fit(&folder, 30))
+            format!("Move “{}” with Its Account?", fit(&folder, 30))
         }
     };
     let space = match to {
@@ -231,7 +231,7 @@ fn folder_move_words(
     };
     let (title, body) = match asked {
         MoveAsked::Folder(id) => (
-            format!("Move “{}” with the folder it is in?", folder_name(id)),
+            format!("Move “{}” with the Folder It Is In?", folder_name(id)),
             format!(
                 "A folder above it sets {var}, which {says} which account its tabs' \
                  sessions are in. Moved on its own, they would look for their sessions \
@@ -240,7 +240,7 @@ fn folder_move_words(
             ),
         ),
         MoveAsked::Tabs(tabs) if many => (
-            format!("Move these {} tabs with their folders?", tabs.len()),
+            format!("Move These {} Tabs with Their Folders?", tabs.len()),
             format!(
                 "Their folders set {var}, which {says} which account each tab's session \
                  is in. Moved out of them, the tabs would look for their sessions under \
@@ -253,9 +253,9 @@ fn folder_move_words(
             let title = match tabs.as_slice() {
                 [one] => {
                     let name = kennel.by_id(*one).map(|t| t.name()).unwrap_or_default();
-                    format!("Move “{}” with its folder?", fit(&name, 30))
+                    format!("Move “{}” with Its Folder?", fit(&name, 30))
                 }
-                _ => format!("Move these {} tabs with their folder?", tabs.len()),
+                _ => format!("Move These {} Tabs with Their Folder?", tabs.len()),
             };
             let (who, what, it) = match tabs.len() {
                 1 => ("the tab", "its session", "it"),
@@ -1243,7 +1243,7 @@ mod tests {
             keep: Vec::new(),
         };
         let (title, body, yes) = instead_words(&k, &MoveAsked::Tabs(vec![1, 9]), &one, &to);
-        assert_eq!(title, "Move these 2 tabs with their folder?");
+        assert_eq!(title, "Move These 2 Tabs with Their Folder?");
         assert!(body.starts_with("The folder work sets CLAUDE_CONFIG_DIR, which says"));
         assert!(body.contains("to Side"), "{body}");
         assert!(
@@ -1258,7 +1258,7 @@ mod tests {
             keep: Vec::new(),
         };
         let (title, body, yes) = instead_words(&k, &MoveAsked::Tabs(vec![1, 2]), &both, &to);
-        assert_eq!(title, "Move these 2 tabs with their folders?");
+        assert_eq!(title, "Move These 2 Tabs with Their Folders?");
         assert!(
             body.starts_with("Their folders set CLAUDE_CONFIG_DIR and CODEX_HOME, which say"),
             "{body}"
@@ -1266,7 +1266,7 @@ mod tests {
         assert!(body.contains("Move the 2 folders to Side"), "{body}");
         assert_eq!(yes, "Move Folders");
         let (title, _, _) = instead_words(&k, &MoveAsked::Folder(play), &one, &to);
-        assert_eq!(title, "Move “play” with the folder it is in?");
+        assert_eq!(title, "Move “play” with the Folder It Is In?");
     }
 
     // The moves are decided by Kennel::plan_tabs_move and plan_folder_move

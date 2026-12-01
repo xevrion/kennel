@@ -41,6 +41,11 @@ Every change you can see or feel in kennel, newest first. The format follows
   you"). Menus use Title Case ("Quit Kennel"), and so do the mini window's hide button and the
   buttons of the dialog that moves folders ("Move Folder"). What `--json` prints, the words `open`
   takes and everything Kennel stores are as before.
+- The session picker, the library, the tab switcher, the new tab dialog and the other dialogs
+  write buttons, headings and dialog titles in Title Case ("Close Tab", "Open Anyway", "Pick
+  Up Where You Left Off"), say Kennel with a capital, and name agents as their vendors write
+  them ("Codex has it open now", GitHub Copilot CLI under "More Agents"). Messages of two
+  sentences end with a period.
 - Tabs you pick to act on together are marked in a quiet grey with an edge in kennel's own
   themes, so orange is left to the tab waiting on you.
 - In light themes the dim behind a dialog or a palette is lighter, so the window behind stays

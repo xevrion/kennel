@@ -339,8 +339,8 @@ impl Workspace {
             }
         }));
         let title = match form.at {
-            Some(_) => "Edit saved prompt",
-            None => "Add a saved prompt",
+            Some(_) => "Edit Saved Prompt",
+            None => "Add a Saved Prompt",
         };
         dialog_body(title, Some(DESCRIPTION), &t)
             .child(div().mt(px(FIELD_GAP)).child(field))

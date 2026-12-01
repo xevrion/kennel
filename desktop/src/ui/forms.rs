@@ -321,7 +321,7 @@ impl Workspace {
         for (i, field) in fields.enumerate() {
             column = column.child(field.when(i > 0, |el| el.mt(px(FIELD_GAP))));
         }
-        let body = dialog_body("Add your own agent", Some(AGENT_NOTE), &t)
+        let body = dialog_body("Add Your Own Agent", Some(AGENT_NOTE), &t)
             .child(column)
             .children(form.error.clone().map(|err| field_error(err, &t)))
             .child(
@@ -332,7 +332,7 @@ impl Workspace {
                         ),
                     )
                     .child(
-                        dialog_button("agent-add", "Add agent", "enter", Kind::Primary, &t)
+                        dialog_button("agent-add", "Add Agent", "enter", Kind::Primary, &t)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 if let Some(Overlay::Agent(form)) = this.overlay.take() {
                                     this.submit_agent(form, window, cx);

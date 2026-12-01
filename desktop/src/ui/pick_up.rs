@@ -340,25 +340,25 @@ impl Workspace {
         });
         let more = offer.total.saturating_sub(offer.sessions.len());
         let all = if more > 0 {
-            format!("Open these {}", offer.sessions.len())
+            format!("Open These {}", offer.sessions.len())
         } else if offer.total == 1 {
-            "Open it".to_string()
+            "Open It".to_string()
         } else {
-            "Open them all".to_string()
+            "Open Them All".to_string()
         };
         let open = dialog_button("pick-up-all", &all, "enter", Kind::Primary, &t)
             .on_click(cx.listener(|this, _, window, cx| this.pick_up_all(window, cx)));
         let pick = dialog_button(
             "pick-up-pick",
-            "Pick in the library",
+            "Pick in the Library",
             "p",
             Kind::Secondary,
             &t,
         )
         .on_click(cx.listener(|this, _, window, cx| this.pick_up_pick(window, cx)));
-        let later = dialog_button("pick-up-later", "Not now", "esc", Kind::Ghost, &t)
+        let later = dialog_button("pick-up-later", "Not Now", "esc", Kind::Ghost, &t)
             .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)));
-        dialog_body("Pick up where you left off", None, &t)
+        dialog_body("Pick Up Where You Left Off", None, &t)
             .child(
                 div()
                     .mt(px(S6))
@@ -487,7 +487,7 @@ fn brought_back(added: usize, left_out: usize) -> String {
     match (added, left_out) {
         (added, 0) => format!("{} back, asleep", count(added)),
         (0, n) => left(n),
-        (added, n) => format!("{} back, asleep. {}", count(added), left(n)),
+        (added, n) => format!("{} back, asleep. {}.", count(added), left(n)),
     }
 }
 
@@ -523,7 +523,7 @@ mod tests {
         );
         assert_eq!(
             brought_back(2, 2),
-            "2 sessions back, asleep. 2 sessions left out: they may be open elsewhere now"
+            "2 sessions back, asleep. 2 sessions left out: they may be open elsewhere now."
         );
     }
     use crate::platform;

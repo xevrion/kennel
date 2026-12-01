@@ -19,6 +19,7 @@ use super::workspace::{Overlay, Workspace};
 use crate::actions::FocusTask;
 use crate::app::Starting;
 use crate::keys;
+use crate::names;
 use crate::platform::process;
 use crate::queue::Queue;
 
@@ -45,7 +46,7 @@ fn place_task(
     let held = launch::add_task_or_hold(launch, program, task)?;
     queue.set_starting(id, &held);
     Some(format!(
-        "{label} starts without the task on its command line, where Windows could change a quote, a line break or one of % & | < > ^ ( ). kennel types it in once {label} is ready."
+        "{label} starts without the task on its command line, where Windows could change a quote, a line break or one of % & | < > ^ ( ). Kennel types it in once {label} is ready."
     ))
 }
 
@@ -91,7 +92,8 @@ impl Workspace {
         if !starting.fresh || !launch::takes_task(&tab.spec) {
             return;
         }
-        let (id, label) = (tab.id, tab.spec.label().to_string());
+        // The toast names the agent as its vendor writes it.
+        let (id, label) = (tab.id, names::program(&tab.spec).to_string());
         // An account that has never held a session is one claude or codex
         // signs in to first, and a task on its command line could be lost
         // on the way. It is typed in once the agent says it is ready.
@@ -103,7 +105,7 @@ impl Workspace {
                 .map_or_else(|| tilde(&dir, &self.kennel.home), |l| l.name);
             self.prompts.queue.set_starting(id, task.trim());
             let text = format!(
-                "{} has no sessions yet. Sign in in the new tab, then the task goes in",
+                "{} has no sessions yet. Sign in in the new tab, then the task goes in.",
                 fit(&name, 24)
             );
             self.toast(text, false, cx);
@@ -222,12 +224,27 @@ mod tests {
     const BRIEF: &str = "Go on with a task.\nAsked first: fix \"login\" & signup";
 
     #[test]
+    fn the_task_toast_names_the_agent_as_its_vendor_writes_it() {
+        let label = |provider: &str, agent: Option<&str>| {
+            let spec: kennel::state::TabSpec = serde_json::from_value(serde_json::json!({
+                "cwd": "/w/app", "provider": provider, "agent": agent,
+            }))
+            .unwrap();
+            crate::names::program(&spec).to_string()
+        };
+        assert_eq!(label("claude", None), "Claude");
+        assert_eq!(label("shell", Some("opencode")), "OpenCode");
+        assert_eq!(label("shell", Some("copilot")), "Copilot");
+        assert_eq!(label("shell", Some("my agent")), "my agent");
+    }
+
+    #[test]
     fn a_task_cmd_would_change_is_held_for_the_tab_and_typed_in_when_its_agent_is_free() {
         let mut queue = Queue::default();
         let mut l = launch("claude");
         let program = Path::new("C:/npm/claude.cmd");
-        let said = place_task(&mut queue, (7, "claude"), &mut l, Some(program), BRIEF);
-        assert!(said.is_some_and(|s| s.contains("kennel types it in once claude is ready")));
+        let said = place_task(&mut queue, (7, "Claude"), &mut l, Some(program), BRIEF);
+        assert!(said.is_some_and(|s| s.contains("Kennel types it in once Claude is ready")));
         assert_eq!(l.args, ["--flag"], "nothing went on the command line");
         assert_eq!(queue.queued(7), Some(BRIEF));
         assert_eq!(queue.queued(8), None);
@@ -241,7 +258,7 @@ mod tests {
         let mut queue = Queue::default();
         for program in [Path::new("/usr/bin/claude"), Path::new("C:/bin/claude.exe")] {
             let mut l = launch("claude");
-            let said = place_task(&mut queue, (7, "claude"), &mut l, Some(program), BRIEF);
+            let said = place_task(&mut queue, (7, "Claude"), &mut l, Some(program), BRIEF);
             assert_eq!(said, None);
             assert_eq!(l.args.last().map(String::as_str), Some(BRIEF));
             assert_eq!(queue.queued(7), None);

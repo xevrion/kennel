@@ -104,14 +104,15 @@ pub fn follow_words(kennel: &Kennel, id: u64) -> (String, String) {
         || "its account".to_string(),
         |l| format!("the {} account", l.name),
     );
-    let place = match tab.map(|t| place_source(kennel, t)) {
-        Some(Source::Space(_)) => "workspace",
-        _ => "folder",
+    // The title names the place in Title Case, the body in a sentence.
+    let (place, title_place) = match tab.map(|t| place_source(kennel, t)) {
+        Some(Source::Space(_)) => ("workspace", "Workspace"),
+        _ => ("folder", "Folder"),
     };
     (
-        format!("Put “{name}” back on its {place}'s account?"),
+        format!("Put “{name}” Back on Its {title_place}'s Account?"),
         format!(
-            "Its session is on {on}. On its {place}'s account it would not find it, so kennel \
+            "Its session is on {on}. On its {place}'s account it would not find it, so Kennel \
              won't start it until it is back. The session stays on disk."
         ),
     )
@@ -232,7 +233,7 @@ impl Workspace {
                 && folders::account_key(tab.spec.provider).is_some()
             {
                 true => (
-                    "There is one account for this agent. Settings › Accounts adds another",
+                    "There is one account for this agent. Settings › Accounts adds another.",
                     Some(Act::Settings(Section::Accounts)),
                 ),
                 false => ("Only a Claude or Codex tab runs on an account", None),
@@ -355,7 +356,7 @@ mod tests {
         let loose = tab(&mut k, None);
         let (title, body) = follow_words(&k, loose);
         assert!(
-            title.ends_with("back on its workspace's account?"),
+            title.ends_with("Back on Its Workspace's Account?"),
             "{title}"
         );
         assert!(body.contains("On its workspace's account"), "{body}");
@@ -365,7 +366,7 @@ mod tests {
         k.set_folder_env(&api, env);
         let inside = tab(&mut k, Some(&api));
         let (title, body) = follow_words(&k, inside);
-        assert!(title.ends_with("back on its folder's account?"), "{title}");
+        assert!(title.ends_with("Back on Its Folder's Account?"), "{title}");
         assert!(body.contains("On its folder's account"), "{body}");
     }
 }

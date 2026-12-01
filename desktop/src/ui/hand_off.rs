@@ -112,7 +112,7 @@ impl Places {
                 provider,
                 folder: self.own.clone(),
                 workspace: None,
-                label: format!("{} in {}", provider.label(), fit(name, 24)),
+                label: format!("{} in {}", provider.name(), fit(name, 24)),
                 pick: Some(dir.to_path_buf()),
             });
             self.targets.len() - 1
@@ -196,7 +196,7 @@ impl Workspace {
             return;
         }
         let Some(source) = self.tab_source(id) else {
-            let text = "This tab has no session yet. Send it something first";
+            let text = "This tab has no session yet. Send it something first.";
             self.toast(text.into(), false, cx);
             return;
         };
@@ -312,7 +312,7 @@ impl Workspace {
                     return;
                 }
                 let Some(brief) = brief else {
-                    let text = "Couldn't read this session's transcript. It may have moved or been cleaned up";
+                    let text = "Couldn't read this session's transcript. It may have moved or been cleaned up.";
                     this.toast(text.into(), true, cx);
                     return;
                 };
@@ -461,7 +461,7 @@ impl Workspace {
     pub(super) fn hand_off_button(&self, t: &Tokens, cx: &mut Context<Workspace>) -> Stateful<Div> {
         button_sized(
             "library-hand-off",
-            "Continue in…",
+            "Continue In…",
             Kind::Secondary,
             Size::Md,
             t,
@@ -535,10 +535,9 @@ impl Workspace {
         self.open_hand_off(source, brief, places, window, cx);
         let index = match &self.overlay {
             Some(Overlay::NewTab(dialog)) => dialog.handoff.as_ref().and_then(|h| {
-                h.places
-                    .targets
-                    .iter()
-                    .position(|t| t.label == place || t.provider.label() == place)
+                h.places.targets.iter().position(|t| {
+                    t.label.eq_ignore_ascii_case(place) || t.provider.label() == place
+                })
             }),
             _ => None,
         };
@@ -645,7 +644,7 @@ pub(super) fn brief_section(
                 .pt(px(S2))
                 .child(icon("icons/eye-off.svg", ICON_XS, t.text_muted)),
         )
-        .child("Keys and passwords are masked here only. The new agent can still read the transcript it names");
+        .child("Keys and passwords are masked here only. The new agent can still read the transcript it names.");
     div()
         .flex()
         .flex_col()
@@ -816,7 +815,7 @@ mod tests {
         let t = p.target().unwrap();
         assert_eq!(t.provider, Provider::Claude);
         assert_eq!(t.pick.as_deref(), Some("/h/.claude".as_ref()));
-        assert_eq!(t.label, "claude in default");
+        assert_eq!(t.label, "Claude in default");
         assert_eq!(p.folder_for(&CLAUDE), Some("work".into()));
         assert_eq!(p.pick_for(&CLAUDE), Some(PathBuf::from("/h/.claude")));
         // Asked again, it is found, not added twice.
