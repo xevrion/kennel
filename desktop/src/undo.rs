@@ -193,7 +193,7 @@ impl Keeper {
         let (mut keeper, tell) = Keeper::new();
         keeper.running = keeper.run(state, tell);
         if !keeper.running {
-            eprintln!("kennel: couldn't start the thread that keeps copies for undo");
+            eprintln!("kennel-desktop: couldn't start the thread that keeps copies for undo");
         }
         keeper
     }
