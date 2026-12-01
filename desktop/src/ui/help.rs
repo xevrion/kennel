@@ -24,7 +24,7 @@ const ICON_KEYS: &str = "icons/keyboard.svg";
 const NO_KEY: &str = "No key";
 
 // After the title, where there is room for it.
-const NOTE: &str = "Everything kennel does from the keyboard";
+const NOTE: &str = "Everything Kennel does from the keyboard";
 
 // A line's keys, by the ids in keys.rs, so a key changed in keys.json shows
 // here too.
@@ -49,7 +49,7 @@ impl Keys {
     // What the line shows: alternatives side by side, and a chord as one
     // entry with its keys joined by " then ". A chord missing a key is no
     // chord at all. One of a pair missing its key leaves NO_KEY in its
-    // place, so "Next and previous tab" never shows alt+k alone as if it
+    // place, so "Next and Previous Tab" never shows alt+k alone as if it
     // did both.
     fn shown(&self) -> Vec<String> {
         match self {
@@ -194,7 +194,7 @@ const TEXT: bool = false;
 // inbox and what a tab can do. Worktrees, races and undo have a group of
 // their own further on.
 const TABS: [Line; 41] = [
-    Line::new("New tab", Keys::Main(&["new-tab"]), RUNS),
+    Line::new("New Tab", Keys::Main(&["new-tab"]), RUNS),
     // The dialog's field and run choice no longer spell these out over
     // themselves, so they are here.
     Line::new(
@@ -207,85 +207,65 @@ const TABS: [Line; 41] = [
         Keys::Fixed(&["up", "down"]),
         TEXT,
     ),
+    Line::new("Go to Tab or Folder", Keys::Main(&["quick-switch"]), RUNS),
     Line::new(
-        "Go to a tab or folder by name",
-        Keys::Main(&["quick-switch"]),
-        RUNS,
-    ),
-    Line::new(
-        "Go to the tab that needs you",
+        "Go to the Tab That Needs You",
         Keys::Main(&["needs-you"]),
         RUNS,
     ),
     Line::on_tab(
-        "Next and previous tab",
+        "Next and Previous Tab",
         Keys::Main(&["next-tab", "prev-tab"]),
         RUNS,
     ),
     Line::on_tab(
-        "Peek at the tab you were on before, until you let go",
+        "Peek at Previous Tab While Held",
         Keys::Main(&["peek-tab"]),
         RUNS,
     ),
-    Line::new("Jump to a tab", Keys::Numbers, TEXT),
-    Line::new(
-        "Hold to see each tab's number",
-        Keys::Fixed(&["ctrl"]),
-        TEXT,
-    ),
-    Line::new("Sleep the tab", Keys::Main(&["sleep-tab"]), TEXT),
-    Line::new("Wake a sleeping tab", Keys::Main(&["wake-tab"]), TEXT),
-    Line::new(
-        "Sleep every idle tab but this one",
-        Keys::Main(&["sleep-idle"]),
-        RUNS,
-    ),
-    Line::on_tab("Close the tab", Keys::Main(&["close-tab"]), RUNS),
-    Line::new(
-        "Reopen the tab you closed",
-        Keys::Main(&["reopen-tab"]),
-        RUNS,
-    ),
-    Line::on_tab("Rename the tab", Keys::Main(&["rename-tab"]), RUNS),
-    Line::on_tab("Note on the tab", Keys::Main(&["note-tab"]), RUNS),
+    Line::new("Jump to a Tab", Keys::Numbers, TEXT),
+    Line::new("Show Tab Numbers While Held", Keys::Fixed(&["ctrl"]), TEXT),
+    Line::new("Sleep Tab", Keys::Main(&["sleep-tab"]), TEXT),
+    Line::new("Wake a Sleeping Tab", Keys::Main(&["wake-tab"]), TEXT),
+    Line::new("Sleep Other Idle Tabs", Keys::Main(&["sleep-idle"]), RUNS),
+    Line::on_tab("Close Tab", Keys::Main(&["close-tab"]), RUNS),
+    Line::new("Reopen Closed Tab", Keys::Main(&["reopen-tab"]), RUNS),
+    Line::on_tab("Rename Tab", Keys::Main(&["rename-tab"]), RUNS),
+    Line::on_tab("Note on Tab", Keys::Main(&["note-tab"]), RUNS),
     Line::on_tab(
-        "Move the tab down and up",
+        "Move Tab Down and Up",
         Keys::Main(&["move-tab-down", "move-tab-up"]),
         RUNS,
     ),
-    Line::new("Open a session", Keys::Main(&["open-session"]), RUNS),
+    Line::new("Open Session", Keys::Main(&["open-session"]), RUNS),
     Line::new(
         "There, search inside the sessions and tabs",
         Keys::Fixed(&["tab"]),
         TEXT,
     ),
     Line::new(
-        "Filter sessions by agent, by where they ran",
+        "Filter Sessions by Agent or Project",
         Keys::Fixed(&["agent:codex", "in:api"]),
         TEXT,
     ),
     Line::new(
-        "Filter sessions by account, by how recent",
+        "Filter Sessions by Account or Age",
         Keys::Fixed(&["acct:work", "since:2d"]),
         TEXT,
     ),
     Line::new(
-        "Filter sessions written in the last 2 minutes, cut off mid-turn",
+        "Filter Live Sessions or Ones Cut Off Mid-Turn",
         Keys::Fixed(&["live", "cut"]),
         TEXT,
     ),
     Line::new(
-        "Filter sessions that edited a file",
+        "Filter Sessions That Edited a File",
         Keys::Fixed(&["file:src/x.rs"]),
         TEXT,
     ),
+    Line::new("Library of Every Session", Keys::Main(&["library"]), RUNS),
     Line::new(
-        "Every session, by project, by day or what it used",
-        Keys::Main(&["library"]),
-        RUNS,
-    ),
-    Line::new(
-        "Library: this project, agent, view, usage's days",
+        "Library: Project, Agent, View, Usage Days",
         Keys::Main(&[
             "library-folder",
             "library-agent",
@@ -295,42 +275,38 @@ const TABS: [Line; 41] = [
         TEXT,
     ),
     Line::new(
-        "Selected session: fork a claude one into a tab",
+        "Selected Session: Fork Claude Session",
         Keys::Main(&["session-fork"]),
         TEXT,
     ),
     Line::new(
-        "Selected session: copy its id, its file's path",
+        "Selected Session: Copy ID or Path",
         Keys::Main(&["session-copy-id", "session-copy-path"]),
         TEXT,
     ),
     Line::new(
-        "Inbox: what finished, asked or exited",
+        "Inbox: What Finished, Asked or Exited",
         Keys::Main(&["inbox"]),
         RUNS,
     ),
     Line::new(
-        "In the inbox: snooze the tab, mark all read",
+        "In the Inbox: Snooze Tab, Mark All Read",
         Keys::Fixed(&["s", "r"]),
         TEXT,
     ),
     Line::new(
-        "Inbox and timeline: copy what the turn did as Markdown",
+        "Inbox and Timeline: Copy Turn as Markdown",
         Keys::Main(&["copy-receipt"]),
         TEXT,
     ),
     Line::on_tab(
-        "Snooze the tab: 30 min, 1 hour, until you open it, off",
+        "Snooze Tab for 30 Minutes, 1 Hour or Until Opened",
         Keys::Main(&["snooze-tab"]),
         RUNS,
     ),
+    Line::on_tab("Watch Tab for Text", Keys::Main(&["watch-tab"]), RUNS),
     Line::on_tab(
-        "Notify me when the tab prints some text",
-        Keys::Main(&["watch-tab"]),
-        RUNS,
-    ),
-    Line::on_tab(
-        "Send a message when the agent is free",
+        "Send When the Agent Is Free",
         Keys::Main(&["queue-message"]),
         RUNS,
     ),
@@ -341,37 +317,37 @@ const TABS: [Line; 41] = [
         TEXT,
     ),
     Line::on_tab(
-        "Type a saved prompt into the tab; a digit picks one",
+        "Type a Saved Prompt, or Pick One by Digit",
         Keys::Main(&["saved-prompts"]),
         RUNS,
     ),
     Line::on_tab(
-        "Copy the agent's last answer, as it wrote it",
+        "Copy Last Answer as Written",
         Keys::Main(&["copy-answer"]),
         RUNS,
     ),
     Line::on_tab(
-        "Open the tab's folder in your editor",
+        "Open Folder in Editor",
         Keys::Main(&["open-in-editor"]),
         RUNS,
     ),
     Line::new(
-        "New tab that starts on a task",
+        "New Tab on a Task",
         Keys::Then("new-tab", "focus-task"),
         TEXT,
     ),
     Line::new(
-        "New tab running another agent",
+        "New Tab Running Another Agent",
         Keys::Then("new-tab", "more-agents"),
         TEXT,
     ),
     Line::on_tab(
-        "Continue the session in another agent or account",
+        "Continue in Another Agent or Account",
         Keys::Main(&["hand-off"]),
         RUNS,
     ),
     Line::on_tab(
-        "Switch this tab's account: continue on another, or a new tab there",
+        "Switch Account, Here or in a New Tab",
         Keys::Main(&["switch-account"]),
         RUNS,
     ),
@@ -379,49 +355,49 @@ const TABS: [Line; 41] = [
 
 const LATER: [Line; 6] = [
     Line::new(
-        "New tab in a Git worktree",
+        "New Tab in a Git Worktree",
         Keys::Then("new-tab", "toggle-worktree"),
         TEXT,
     ),
     Line::new(
-        "Race one task across agents, each in its own worktree",
+        "Race a Task Across Agents, Each in a Worktree",
         Keys::Then("new-tab", "toggle-race"),
         TEXT,
     ),
     // No key on Windows unless keys.json gives it one.
-    Line::keyed("Compare a race's lanes", Keys::Main(&["compare-race"])),
+    Line::keyed("Compare Race Lanes", Keys::Main(&["compare-race"])),
     Line::new(
-        "In a race: a lane's files, keep its work",
+        "In a Race: Show a Lane's Files, Keep Its Work",
         Keys::Fixed(&["enter", "k"]),
         TEXT,
     ),
     Line::new(
-        "Who wrote a line, and ask that agent why",
+        "Who Wrote a Line, and Ask Why",
         Keys::Main(&["who-wrote"]),
         RUNS,
     ),
     Line::on_tab(
-        "Undo what an agent did, from the tab's timeline",
+        "Undo What an Agent Did, from the Timeline",
         Keys::Main(&["timeline"]),
         RUNS,
     ),
 ];
 
-const FOLDERS: [Line; 1] = [Line::new("New folder", Keys::Main(&["new-folder"]), RUNS)];
+const FOLDERS: [Line; 1] = [Line::new("New Folder", Keys::Main(&["new-folder"]), RUNS)];
 
 const PANES: [Line; 8] = [
     Line::on_tab(
-        "Split the pane, and pick a tab for the new one",
+        "Split Pane and Pick Its Tab",
         Keys::Main(&["split-pane"]),
         RUNS,
     ),
     Line::on_tab(
-        "Close the pane, its tab keeps running",
+        "Close Pane, Keep Its Tab Running",
         Keys::Main(&["close-pane"]),
         RUNS,
     ),
     Line::new(
-        "Go to the pane left, right, above, below",
+        "Go to Pane Left, Right, Above or Below",
         Keys::Main(&[
             "focus-pane-left",
             "focus-pane-right",
@@ -431,27 +407,27 @@ const PANES: [Line; 8] = [
         TEXT,
     ),
     Line::on_tab(
-        "Show only this pane, or every pane again",
+        "Show Only This Pane, or All Panes",
         Keys::Main(&["zoom-pane"]),
         RUNS,
     ),
     Line::new(
-        "Workspaces: switch, make, rename, delete",
+        "Workspaces: Switch, Make, Rename, Delete",
         Keys::Main(&["workspaces"]),
         RUNS,
     ),
     Line::new(
-        "Next and previous workspace",
+        "Next and Previous Workspace",
         Keys::Main(&["next-workspace", "prev-workspace"]),
         RUNS,
     ),
     Line::new(
-        "In the workspaces: go to one, new, rename, account",
+        "In Workspaces: Go to One, New, Rename, Account",
         Keys::Fixed(&["1-9", "n", "r", "a"]),
         TEXT,
     ),
     Line::new(
-        "In the workspaces: reorder, delete",
+        "In Workspaces: Reorder, Delete",
         Keys::Fixed(&["shift+up", "shift+down", "delete"]),
         TEXT,
     ),
@@ -459,90 +435,81 @@ const PANES: [Line; 8] = [
 
 const VIEW: [Line; 22] = [
     Line::new(
-        "Show or hide the sidebar",
+        "Show or Hide Sidebar",
         Keys::Main(&["toggle-sidebar"]),
         RUNS,
     ),
-    Line::new("Full screen", Keys::Main(&["full-screen"]), RUNS),
+    Line::new("Full Screen", Keys::Main(&["full-screen"]), RUNS),
     Line::new(
-        "Show or hide the mini window",
+        "Show or Hide Mini Window",
         Keys::Main(&["mini-window"]),
         RUNS,
     ),
-    Line::on_tab(
-        "Look at the tab's images",
-        Keys::Main(&["show-images"]),
-        RUNS,
-    ),
-    Line::new("Between the images", Keys::Fixed(&["left", "right"]), TEXT),
+    Line::on_tab("Show the Tab's Images", Keys::Main(&["show-images"]), RUNS),
     Line::new(
-        "Hide or show sleeping tabs",
+        "Previous and Next Image",
+        Keys::Fixed(&["left", "right"]),
+        TEXT,
+    ),
+    Line::new(
+        "Hide or Show Sleeping Tabs",
         Keys::Main(&["hide-sleeping"]),
         RUNS,
     ),
     Line::new(
-        "Plan usage: Claude and Codex limits and each tab's share",
+        "Plan Usage: Claude and Codex Limits, Each Tab's Share",
         Keys::Main(&["show-usage"]),
         RUNS,
     ),
     Line::new(
-        "Terminal font bigger, smaller, reset",
+        "Terminal Font Bigger, Smaller, Reset",
         Keys::Main(&["zoom-in", "zoom-out", "zoom-reset"]),
         TEXT,
     ),
     Line::new(
-        "Everything bigger, smaller, reset",
+        "Everything Bigger, Smaller, Reset",
         Keys::Main(&["interface-bigger", "interface-smaller", "interface-reset"]),
         TEXT,
     ),
-    Line::new("Scroll back", Keys::Fixed(&["shift+pgup"]), TEXT),
+    Line::new("Scroll Back", Keys::Fixed(&["shift+pgup"]), TEXT),
+    Line::keyed("Clear Screen and Scrollback", Keys::Main(&["clear-screen"])),
+    Line::keyed("Reset a Stuck Terminal", Keys::Main(&["reset-terminal"])),
+    Line::keyed("Select All Terminal Text", Keys::Main(&["select-all"])),
     Line::keyed(
-        "Clear the screen and scrollback",
-        Keys::Main(&["clear-screen"]),
-    ),
-    Line::keyed(
-        "Reset a terminal a program left stuck",
-        Keys::Main(&["reset-terminal"]),
-    ),
-    Line::keyed(
-        "Select all the terminal's text",
-        Keys::Main(&["select-all"]),
-    ),
-    Line::keyed(
-        "To the line's start and end",
+        "Go to Line Start and End",
         Keys::Main(&["line-start", "line-end"]),
     ),
     Line::keyed(
-        "Back and forward a word",
+        "Move Back and Forward a Word",
         Keys::Main(&["word-back", "word-forward"]),
     ),
     Line::keyed(
-        "Delete back to the line's start",
+        "Delete to Line Start",
         Keys::Main(&["delete-to-line-start"]),
     ),
-    Line::new("Find in the terminal", Keys::Main(&["find"]), TEXT),
+    Line::new("Find in Terminal", Keys::Main(&["find"]), TEXT),
     Line::new(
-        "Older and newer match",
+        "Older and Newer Match",
         Keys::Fixed(&["enter", "shift+enter"]),
         TEXT,
     ),
     Line::new(
-        "Match case and regex in find",
+        "Match Case and Regex in Find",
         Keys::Main(&["find-case", "find-regex"]),
         TEXT,
     ),
     Line::new(
-        "Label paths, links, hashes and ids to open",
+        "Label Paths, Links, Hashes and IDs to Open",
         Keys::Main(&["hints"]),
         TEXT,
     ),
     Line::new(
-        "With a label's keys, copy instead of open",
+        "Copy Instead of Open, with a Label's Keys",
         Keys::Fixed(&["shift"]),
         TEXT,
     ),
     Line::new(
-        "Before a label, ask who wrote that file",
+        "Ask Who Wrote the File, Before a Label",
         Keys::Fixed(&["w"]),
         TEXT,
     ),
@@ -550,14 +517,14 @@ const VIEW: [Line; 22] = [
 
 const APP: [Line; 5] = [
     Line::new("Settings", Keys::Main(&["settings"]), RUNS),
-    Line::new("All keys", Keys::Main(&["help"]), TEXT),
+    Line::new("All Keys", Keys::Main(&["help"]), TEXT),
     // From there tab goes on through the buttons, and esc comes back.
     Line::new(
-        "To the buttons, then tab between them",
+        "Move Focus to the Buttons",
         Keys::Main(&["focus-controls"]),
         TEXT,
     ),
-    Line::new("Close a dialog, menu or sheet", Keys::Cancel, TEXT),
+    Line::new("Close a Dialog, Menu or Sheet", Keys::Cancel, TEXT),
     Line::new("Quit", Keys::Every("quit"), TEXT),
 ];
 
@@ -572,9 +539,9 @@ const NOT_ON_THE_SHEET: [&str; 5] = ["copy", "paste", "retry-tab", "close-window
 const GROUPS: [(&str, &[Line]); 6] = [
     ("Tabs", &TABS),
     ("Folders", &FOLDERS),
-    ("Panes and workspaces", &PANES),
+    ("Panes and Workspaces", &PANES),
     ("View", &VIEW),
-    ("Worktrees, races and undo", &LATER),
+    ("Worktrees, Races and Undo", &LATER),
     ("App", &APP),
 ];
 
@@ -592,7 +559,7 @@ const MOUSE: [&str; 13] = [
     "Double-click a tab, or its name over the pane, to rename it",
     "Click the path over the pane to copy it",
     "Drop files on a tab to paste their paths",
-    "Hold shift to select text in an app that uses the mouse",
+    "Hold Shift to select text in an app that uses the mouse",
 ];
 
 // MOUSE with the selecting click first and the click that opens links
@@ -600,7 +567,11 @@ const MOUSE: [&str; 13] = [
 // with a plain click".
 fn mouse_tips(plain: bool) -> Vec<String> {
     let click = link_click(platform::SYSTEM);
-    let select = format!("{click} tabs to select several, shift+click for a range");
+    let range = match platform::SYSTEM {
+        platform::System::Mac => "⇧-click",
+        _ => "Shift+click",
+    };
+    let select = format!("{click} tabs to select several, {range} for a range");
     let open = format!(
         "{} a link, or a path with a line, to open it",
         if plain { "Click" } else { click }
@@ -617,7 +588,7 @@ fn mouse_tips(plain: bool) -> Vec<String> {
 // keys.rs, so it is written out.
 fn console_tip(system: platform::System) -> Option<&'static str> {
     (platform::right_click(system, false) == platform::Console::Paste).then_some(
-        "With text selected, ctrl+c or a right-click copies it; with none, a right-click pastes",
+        "With text selected, Ctrl+C or a right-click copies it; with none, a right-click pastes",
     )
 }
 
@@ -745,9 +716,9 @@ impl Workspace {
         // spells out neither. Beside the filter in a narrow window the note
         // would only show cut off; the title says enough there.
         let header = if wide {
-            sheet_header_noted(ICON_KEYS, "All keys", NOTE, &t)
+            sheet_header_noted(ICON_KEYS, "All Keys", NOTE, &t)
         } else {
-            sheet_header(ICON_KEYS, "All keys", &t).child(div().flex_1())
+            sheet_header(ICON_KEYS, "All Keys", &t).child(div().flex_1())
         };
         let title = header.mx(px(-S12)).pr(px(S16)).child(field);
         let groups: Vec<Option<Div>> = GROUPS
@@ -1028,12 +999,12 @@ impl Workspace {
         if !reread.problems.iter().any(|p| p.error) {
             let file = keymap_file::FILE;
             let text = match reread.changed.as_slice() {
-                [] => format!("{file} read. Every key is kennel's own"),
+                [] => format!("{file} read. Every key is Kennel's own."),
                 changed if changed.len() <= 4 => {
-                    format!("{file} read. Yours now: {}", changed.join(", "))
+                    format!("{file} read. Yours now: {}.", changed.join(", "))
                 }
                 changed => format!(
-                    "{file} read. Yours now: {} and {} more",
+                    "{file} read. Yours now: {} and {} more.",
                     changed[..3].join(", "),
                     changed.len() - 3
                 ),
@@ -1228,10 +1199,10 @@ mod tests {
         assert_eq!(
             &tabs[..4],
             [
-                "New tab",
+                "New Tab",
                 "There, recent folders and sets, or the rest of a path",
                 "There, what the tab runs",
-                "Go to a tab or folder by name"
+                "Go to Tab or Folder"
             ]
         );
         for later in ["race", "worktree", "Compare", "Who wrote", "Undo"] {
@@ -1240,7 +1211,7 @@ mod tests {
         assert!(
             GROUPS
                 .iter()
-                .any(|(name, _)| *name == "Worktrees, races and undo")
+                .any(|(name, _)| *name == "Worktrees, Races and Undo")
         );
     }
 
@@ -1254,7 +1225,7 @@ mod tests {
     #[test]
     fn the_sheet_says_how_ctrl_c_and_a_right_click_copy_on_windows() {
         let tip = super::console_tip(System::Windows).unwrap();
-        assert!(tip.contains("ctrl+c") && tip.contains("right-click pastes"));
+        assert!(tip.contains("Ctrl+C") && tip.contains("right-click pastes"));
         assert_eq!(super::console_tip(System::Linux), None);
         assert_eq!(super::console_tip(System::Mac), None);
     }
@@ -1274,33 +1245,30 @@ mod tests {
         assert_eq!(
             found("sleep"),
             [
-                "Sleep the tab",
-                "Wake a sleeping tab",
-                "Sleep every idle tab but this one",
-                "Hide or show sleeping tabs",
+                "Sleep Tab",
+                "Wake a Sleeping Tab",
+                "Sleep Other Idle Tabs",
+                "Hide or Show Sleeping Tabs",
             ]
         );
-        assert_eq!(
-            found("alt z"),
-            ["Sleep the tab", "Sleep every idle tab but this one"]
-        );
+        assert_eq!(found("alt z"), ["Sleep Tab", "Sleep Other Idle Tabs"]);
         assert_eq!(found("alt+z"), found("alt z"));
-        assert_eq!(found("ALT+SHIFT+Z"), ["Sleep every idle tab but this one"]);
+        assert_eq!(found("ALT+SHIFT+Z"), ["Sleep Other Idle Tabs"]);
         assert_eq!(
             found("folder"),
             [
                 "There, recent folders and sets, or the rest of a path",
-                "Go to a tab or folder by name",
-                "Open the tab's folder in your editor",
-                "New folder"
+                "Go to Tab or Folder",
+                "Open Folder in Editor",
+                "New Folder"
             ]
         );
         assert!(found("zzz").is_empty());
         // Nothing typed leaves every line but the two Linux has no key for.
         assert_eq!(found("  ").len(), 81);
-        assert!(!found("word").contains(&"Back and forward a word"));
-        assert_eq!(found("clear"), ["Clear the screen and scrollback"]);
-        assert_eq!(found("stuck"), ["Reset a terminal a program left stuck"]);
+        assert!(!found("word").contains(&"Move Back and Forward a Word"));
+        assert_eq!(found("clear"), ["Clear Screen and Scrollback"]);
+        assert_eq!(found("stuck"), ["Reset a Stuck Terminal"]);
     }
 
     // The sheet as it was written by hand before the keys came from
@@ -1313,103 +1281,79 @@ mod tests {
             .map(|line| (line.action, line.keys.shown()))
             .collect();
         let before: [(&str, &[&str]); 83] = [
-            ("New tab", &["Alt+N"]),
+            ("New Tab", &["Alt+N"]),
             (
                 "There, recent folders and sets, or the rest of a path",
                 &["Tab"],
             ),
             ("There, what the tab runs", &["Up", "Down"]),
-            ("Go to a tab or folder by name", &["Ctrl+Shift+K"]),
-            ("Go to the tab that needs you", &["Alt+U"]),
-            ("Next and previous tab", &["Alt+J", "Alt+K"]),
-            (
-                "Peek at the tab you were on before, until you let go",
-                &["Alt+Shift+V"],
-            ),
-            ("Jump to a tab", &["Ctrl+1–9"]),
-            ("Hold to see each tab's number", &["Ctrl"]),
-            ("Sleep the tab", &["Alt+Z"]),
-            ("Wake a sleeping tab", &["Enter"]),
-            ("Sleep every idle tab but this one", &["Alt+Shift+Z"]),
-            ("Close the tab", &["Alt+W"]),
-            ("Reopen the tab you closed", &["Ctrl+Shift+T"]),
-            ("Rename the tab", &["Alt+E"]),
-            ("Note on the tab", &["Alt+Shift+E"]),
-            ("Move the tab down and up", &["Alt+Shift+J", "Alt+Shift+K"]),
-            ("Open a session", &["Alt+G"]),
+            ("Go to Tab or Folder", &["Ctrl+Shift+K"]),
+            ("Go to the Tab That Needs You", &["Alt+U"]),
+            ("Next and Previous Tab", &["Alt+J", "Alt+K"]),
+            ("Peek at Previous Tab While Held", &["Alt+Shift+V"]),
+            ("Jump to a Tab", &["Ctrl+1–9"]),
+            ("Show Tab Numbers While Held", &["Ctrl"]),
+            ("Sleep Tab", &["Alt+Z"]),
+            ("Wake a Sleeping Tab", &["Enter"]),
+            ("Sleep Other Idle Tabs", &["Alt+Shift+Z"]),
+            ("Close Tab", &["Alt+W"]),
+            ("Reopen Closed Tab", &["Ctrl+Shift+T"]),
+            ("Rename Tab", &["Alt+E"]),
+            ("Note on Tab", &["Alt+Shift+E"]),
+            ("Move Tab Down and Up", &["Alt+Shift+J", "Alt+Shift+K"]),
+            ("Open Session", &["Alt+G"]),
             ("There, search inside the sessions and tabs", &["Tab"]),
             (
-                "Filter sessions by agent, by where they ran",
+                "Filter Sessions by Agent or Project",
                 &["agent:codex", "in:api"],
             ),
             (
-                "Filter sessions by account, by how recent",
+                "Filter Sessions by Account or Age",
                 &["acct:work", "since:2d"],
             ),
             (
-                "Filter sessions written in the last 2 minutes, cut off mid-turn",
+                "Filter Live Sessions or Ones Cut Off Mid-Turn",
                 &["live", "cut"],
             ),
-            ("Filter sessions that edited a file", &["file:src/x.rs"]),
+            ("Filter Sessions That Edited a File", &["file:src/x.rs"]),
+            ("Library of Every Session", &["Alt+Shift+G"]),
             (
-                "Every session, by project, by day or what it used",
-                &["Alt+Shift+G"],
-            ),
-            (
-                "Library: this project, agent, view, usage's days",
+                "Library: Project, Agent, View, Usage Days",
                 &["Alt+F", "Alt+C", "Alt+D", "Alt+P"],
             ),
+            ("Selected Session: Fork Claude Session", &["Alt+Shift+B"]),
             (
-                "Selected session: fork a claude one into a tab",
-                &["Alt+Shift+B"],
-            ),
-            (
-                "Selected session: copy its id, its file's path",
+                "Selected Session: Copy ID or Path",
                 &["Alt+Shift+C", "Alt+Shift+P"],
             ),
-            ("Inbox: what finished, asked or exited", &["Alt+I"]),
-            ("In the inbox: snooze the tab, mark all read", &["S", "R"]),
+            ("Inbox: What Finished, Asked or Exited", &["Alt+I"]),
+            ("In the Inbox: Snooze Tab, Mark All Read", &["S", "R"]),
+            ("Inbox and Timeline: Copy Turn as Markdown", &["M"]),
             (
-                "Inbox and timeline: copy what the turn did as Markdown",
-                &["M"],
-            ),
-            (
-                "Snooze the tab: 30 min, 1 hour, until you open it, off",
+                "Snooze Tab for 30 Minutes, 1 Hour or Until Opened",
                 &["Alt+Shift+S"],
             ),
-            ("Notify me when the tab prints some text", &["Alt+Shift+O"]),
-            ("Send a message when the agent is free", &["Alt+A"]),
+            ("Watch Tab for Text", &["Alt+Shift+O"]),
+            ("Send When the Agent Is Free", &["Alt+A"]),
             (
                 "There, send or queue it, and a new line",
                 &["Enter", "Shift+Enter"],
             ),
             (
-                "Type a saved prompt into the tab; a digit picks one",
+                "Type a Saved Prompt, or Pick One by Digit",
                 &["Alt+Shift+T"],
             ),
+            ("Copy Last Answer as Written", &["Alt+Shift+A"]),
+            ("Open Folder in Editor", &["Alt+Shift+D"]),
+            ("New Tab on a Task", &["Alt+N then Alt+T"]),
+            ("New Tab Running Another Agent", &["Alt+N then Alt+M"]),
+            ("Continue in Another Agent or Account", &["Alt+Shift+N"]),
+            ("Switch Account, Here or in a New Tab", &["Alt+Shift+L"]),
+            ("New Folder", &["Ctrl+Shift+N"]),
+            ("Split Pane and Pick Its Tab", &["Ctrl+Shift+\\"]),
+            ("Close Pane, Keep Its Tab Running", &["Alt+Shift+W"]),
             (
-                "Copy the agent's last answer, as it wrote it",
-                &["Alt+Shift+A"],
-            ),
-            ("Open the tab's folder in your editor", &["Alt+Shift+D"]),
-            ("New tab that starts on a task", &["Alt+N then Alt+T"]),
-            ("New tab running another agent", &["Alt+N then Alt+M"]),
-            (
-                "Continue the session in another agent or account",
-                &["Alt+Shift+N"],
-            ),
-            (
-                "Switch this tab's account: continue on another, or a new tab there",
-                &["Alt+Shift+L"],
-            ),
-            ("New folder", &["Ctrl+Shift+N"]),
-            (
-                "Split the pane, and pick a tab for the new one",
-                &["Ctrl+Shift+\\"],
-            ),
-            ("Close the pane, its tab keeps running", &["Alt+Shift+W"]),
-            (
-                "Go to the pane left, right, above, below",
+                "Go to Pane Left, Right, Above or Below",
                 &[
                     "Alt+Shift+Left",
                     "Alt+Shift+Right",
@@ -1417,70 +1361,73 @@ mod tests {
                     "Alt+Shift+Down",
                 ],
             ),
-            ("Show only this pane, or every pane again", &["Alt+Shift+F"]),
+            ("Show Only This Pane, or All Panes", &["Alt+Shift+F"]),
             (
-                "Workspaces: switch, make, rename, delete",
+                "Workspaces: Switch, Make, Rename, Delete",
                 &["Alt+Shift+Space"],
             ),
             (
-                "Next and previous workspace",
+                "Next and Previous Workspace",
                 &["Alt+Shift+PgDn", "Alt+Shift+PgUp"],
             ),
             (
-                "In the workspaces: go to one, new, rename, account",
+                "In Workspaces: Go to One, New, Rename, Account",
                 &["1-9", "N", "R", "A"],
             ),
             (
-                "In the workspaces: reorder, delete",
+                "In Workspaces: Reorder, Delete",
                 &["Shift+Up", "Shift+Down", "Delete"],
             ),
-            ("Show or hide the sidebar", &["Alt+S"]),
-            ("Full screen", &["Alt+Shift+Enter"]),
-            ("Show or hide the mini window", &["Alt+Shift+M"]),
-            ("Look at the tab's images", &["Alt+Shift+I"]),
-            ("Between the images", &["Left", "Right"]),
-            ("Hide or show sleeping tabs", &["Alt+Shift+H"]),
+            ("Show or Hide Sidebar", &["Alt+S"]),
+            ("Full Screen", &["Alt+Shift+Enter"]),
+            ("Show or Hide Mini Window", &["Alt+Shift+M"]),
+            ("Show the Tab's Images", &["Alt+Shift+I"]),
+            ("Previous and Next Image", &["Left", "Right"]),
+            ("Hide or Show Sleeping Tabs", &["Alt+Shift+H"]),
             (
-                "Plan usage: Claude and Codex limits and each tab's share",
+                "Plan Usage: Claude and Codex Limits, Each Tab's Share",
                 &["Alt+L"],
             ),
             (
-                "Terminal font bigger, smaller, reset",
+                "Terminal Font Bigger, Smaller, Reset",
                 &["Ctrl+=", "Ctrl+-", "Ctrl+0"],
             ),
             (
-                "Everything bigger, smaller, reset",
+                "Everything Bigger, Smaller, Reset",
                 &["Alt+=", "Alt+-", "Alt+0"],
             ),
-            ("Scroll back", &["Shift+PgUp"]),
-            ("Clear the screen and scrollback", &["Ctrl+Shift+L"]),
-            ("Reset a terminal a program left stuck", &["Ctrl+Shift+R"]),
-            ("Select all the terminal's text", &["Ctrl+Shift+A"]),
-            ("To the line's start and end", &[]),
-            ("Back and forward a word", &[]),
-            ("Delete back to the line's start", &["Ctrl+Shift+Backspace"]),
-            ("Find in the terminal", &["Ctrl+Shift+F"]),
-            ("Older and newer match", &["Enter", "Shift+Enter"]),
-            ("Match case and regex in find", &["Alt+C", "Alt+R"]),
-            ("Label paths, links, hashes and ids to open", &["Alt+H"]),
-            ("With a label's keys, copy instead of open", &["Shift"]),
-            ("Before a label, ask who wrote that file", &["W"]),
-            ("New tab in a Git worktree", &["Alt+N then Alt+B"]),
+            ("Scroll Back", &["Shift+PgUp"]),
+            ("Clear Screen and Scrollback", &["Ctrl+Shift+L"]),
+            ("Reset a Stuck Terminal", &["Ctrl+Shift+R"]),
+            ("Select All Terminal Text", &["Ctrl+Shift+A"]),
+            ("Go to Line Start and End", &[]),
+            ("Move Back and Forward a Word", &[]),
+            ("Delete to Line Start", &["Ctrl+Shift+Backspace"]),
+            ("Find in Terminal", &["Ctrl+Shift+F"]),
+            ("Older and Newer Match", &["Enter", "Shift+Enter"]),
+            ("Match Case and Regex in Find", &["Alt+C", "Alt+R"]),
+            ("Label Paths, Links, Hashes and IDs to Open", &["Alt+H"]),
+            ("Copy Instead of Open, with a Label's Keys", &["Shift"]),
+            ("Ask Who Wrote the File, Before a Label", &["W"]),
+            ("New Tab in a Git Worktree", &["Alt+N then Alt+B"]),
             (
-                "Race one task across agents, each in its own worktree",
+                "Race a Task Across Agents, Each in a Worktree",
                 &["Alt+N then Alt+R"],
             ),
-            ("Compare a race's lanes", &["Alt+Shift+R"]),
-            ("In a race: a lane's files, keep its work", &["Enter", "K"]),
-            ("Who wrote a line, and ask that agent why", &["Alt+Shift+Y"]),
+            ("Compare Race Lanes", &["Alt+Shift+R"]),
             (
-                "Undo what an agent did, from the tab's timeline",
+                "In a Race: Show a Lane's Files, Keep Its Work",
+                &["Enter", "K"],
+            ),
+            ("Who Wrote a Line, and Ask Why", &["Alt+Shift+Y"]),
+            (
+                "Undo What an Agent Did, from the Timeline",
                 &["Alt+Shift+U"],
             ),
             ("Settings", &["Ctrl+,"]),
-            ("All keys", &["Alt+/"]),
-            ("To the buttons, then tab between them", &["Ctrl+F6"]),
-            ("Close a dialog, menu or sheet", &["Esc"]),
+            ("All Keys", &["Alt+/"]),
+            ("Move Focus to the Buttons", &["Ctrl+F6"]),
+            ("Close a Dialog, Menu or Sheet", &["Esc"]),
             ("Quit", &["Alt+Q", "Ctrl+Shift+Q"]),
         ];
         let before: Vec<(&str, Vec<String>)> = before
@@ -1528,7 +1475,7 @@ mod tests {
 
     #[test]
     fn chords_are_found_by_either_key() {
-        assert!(found("alt b").contains(&"New tab in a Git worktree"));
+        assert!(found("alt b").contains(&"New Tab in a Git Worktree"));
         assert!(found("ctrl ,").contains(&"Settings"));
     }
 
@@ -1546,15 +1493,15 @@ mod tests {
     #[test]
     fn a_pair_missing_one_key_says_so_in_its_place() {
         crate::keys::set_for_test("prev-tab", &[]);
-        assert_eq!(keys_of("Next and previous tab"), ["Alt+J", "No key"]);
+        assert_eq!(keys_of("Next and Previous Tab"), ["Alt+J", "No key"]);
         crate::keys::set_for_test("next-tab", &[]);
-        assert!(keys_of("Next and previous tab").is_empty());
+        assert!(keys_of("Next and Previous Tab").is_empty());
         // The placeholder is not a key to search by.
         crate::keys::set_for_test("next-tab", &["alt+j"]);
-        assert!(!found("no").contains(&"Next and previous tab"));
+        assert!(!found("no").contains(&"Next and Previous Tab"));
         // Tab numbers pulled apart group into ranges.
         crate::keys::set_for_test("select-tab-3", &["alt+3"]);
-        assert_eq!(keys_of("Jump to a tab"), ["Ctrl+1–2", "Alt+3", "Ctrl+4–9"]);
+        assert_eq!(keys_of("Jump to a Tab"), ["Ctrl+1–2", "Alt+3", "Ctrl+4–9"]);
     }
 
     // Four errors and two warnings fit the three toasts that show at once,
@@ -1601,10 +1548,10 @@ mod tests {
     fn lines_that_act_on_the_tab_wait_for_one() {
         let with = tryable(true);
         let without = tryable(false);
-        assert!(with.contains(&"Rename the tab") && with.contains(&"Close the tab"));
-        assert!(!without.contains(&"Rename the tab") && !without.contains(&"Close the tab"));
-        assert!(without.contains(&"New tab") && without.contains(&"Settings"));
+        assert!(with.contains(&"Rename Tab") && with.contains(&"Close Tab"));
+        assert!(!without.contains(&"Rename Tab") && !without.contains(&"Close Tab"));
+        assert!(without.contains(&"New Tab") && without.contains(&"Settings"));
         // Sleeping a tab stops it at once, so it is never run from here.
-        assert!(!with.contains(&"Sleep the tab"));
+        assert!(!with.contains(&"Sleep Tab"));
     }
 }
