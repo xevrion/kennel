@@ -48,9 +48,10 @@ fail() {
 # the design.
 #
 # The places a literal belongs, or is allowed for now, are listed here, each
-# with why: "file" allows the whole file, "file:text" only the lines in it
-# that contain text. An entry that no longer matches anything fails too, so
-# the list shrinks as literals are fixed.
+# with why: "file" allows the whole file, "file:text" one line in it that
+# contains text (written twice, two lines), so a second literal added to the
+# same file later fails. An entry that no longer matches anything fails too,
+# so the list shrinks as literals are fixed.
 allowed_literals=(
     # The palettes are where every theme's colors are written down.
     "palettes.rs"
@@ -70,6 +71,7 @@ allowed_literals=(
     # KENNEL_DEMO steps (debug builds only) open menus at fixed points of
     # the window for screenshots.
     "demo.rs"
+    "menu.rs:Menu::new(id, point(px(180.), px(120.)))"
     "menu.rs:Menu::new(id, point(px(180.), px(120.)))"
     # Scroll offsets within a pixel of the end count as at the end.
     "confirm.rs:scroll.offset().y > px(1.)"
@@ -150,7 +152,8 @@ design_literals() {
             gsub(/(->|for|impl)[[:space:]]+(Hsla|Rgba)[[:space:]]*\{/, "", line)
             if (!literal(line)) next
             for (i = 1; i <= n; i++) {
-                if (file[i] == name && (text[i] == "" || index($0, text[i]))) {
+                if (file[i] != name) continue
+                if (text[i] == "" || (!used[i] && index($0, text[i]))) {
                     used[i] = 1
                     next
                 }
@@ -259,6 +262,16 @@ design_literals_self_test() (
         exit 1
     fi
     rm "$dir/other.rs"
+    printf '%s\n' 'div().h(px(18.))' 'div().w(px(S8))' 'div().h(px(18.))' >"$dir/pill.rs"
+    if design_literals "$dir" "${allowed[@]}" >/dev/null; then
+        echo "self-test: an entry for one line allowed two" >&2
+        exit 1
+    fi
+    if ! design_literals "$dir" "${allowed[@]}" "pill.rs:.h(px(18.))"; then
+        echo "self-test: an entry written twice didn't allow two lines" >&2
+        exit 1
+    fi
+    printf '%s\n' 'div().h(px(18.))' 'div().w(px(S8))' >"$dir/pill.rs"
     if design_literals "$dir" "${allowed[@]}" "pill.rs:.w(px(9.))" >/dev/null; then
         echo "self-test: kept an entry that matches nothing" >&2
         exit 1
