@@ -882,13 +882,7 @@ impl Workspace {
                     }
                 }
             }
-            Some(Act::Wake(ids)) => {
-                for id in ids {
-                    if self.kennel.by_id(id).is_some_and(|t| !t.awake()) {
-                        self.wake(id, window, cx);
-                    }
-                }
-            }
+            Some(Act::Wake(ids)) => self.wake_all(&ids, window, cx),
             Some(Act::Sleep(id, pid)) => self.sleep_runaway(id, pid, window, cx),
             Some(Act::Unpick(ids)) => self.unpick(ids, window, cx),
             Some(Act::Settings(section)) => {

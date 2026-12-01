@@ -992,9 +992,14 @@ impl Workspace {
                     .map(|tab| (tab.id, tab.running()));
                 self.open(&session, window, cx);
                 if let Some(id) = super::elsewhere::to_wake(had) {
-                    self.wake(id, window, cx);
+                    self.wake_now(id, window, cx);
                 }
                 self.locate_active();
+            }
+            Confirm::WakeElsewhere(ids) => {
+                for id in ids {
+                    self.wake_now(id, window, cx);
+                }
             }
             Confirm::ForkLive(session) => {
                 self.fork(&session, window, cx);

@@ -168,8 +168,10 @@ pub use imp::console;
 //   where the system won't say, and paths resolve against the tab's folder.
 // - `open_files(pid)`: the files the processes in the tab whose program runs
 //   as `pid` hold open, so a codex tab learns the rollout its own codex
-//   writes (launch::codex_held). None where they can't be read, and the
-//   tab goes by time alone (launch::discover_codex).
+//   writes (launch::codex_held), and the look before a tab wakes learns
+//   whether another codex has its rollout open (`wake_holder`). None where
+//   they can't be read, and the tab goes by time alone
+//   (launch::discover_codex).
 // - `listening(roots) -> Vec<Option<Vec<u16>>>`: for each tab whose program
 //   runs as one of `roots`, the TCP ports the processes in its tree listen
 //   on, in any order and maybe twice (`shown_ports` makes them a row's), or
@@ -189,8 +191,8 @@ pub use imp::console;
 //   Asked only after output, never on a timer.
 // - `running() -> Option<Vec<Running>>`: the user's own processes, each
 //   with what the system lets kennel read of its command line and folder,
-//   for `holder` to tell whether a session is open somewhere. None where
-//   the list itself can't be read.
+//   for `holder` and `wake_holder` to tell whether a session is open
+//   somewhere. None where the list itself can't be read.
 // - `make_executable(path)`, for tests that stand a script in for a program,
 //   with `RUNS_SCRIPTS` (whether one can: not on Windows) and
 //   `PROGRAM_EXTENSION` (what a program file's name ends with to be found).
@@ -1564,13 +1566,7 @@ pub fn holder(
     let holding = |p: &Running| Holding {
         pid: p.pid,
         tab: tab_of(p.pid),
-        terminal: parents(&by_pid, p.pid)
-            .take_while(|p| p.pid != own && p.ppid != 0)
-            .find(|p| {
-                let stem = program_stem(&p.name);
-                !BETWEEN.contains(&stem.as_str()) && !SCRIPT_RUNTIMES.contains(&stem.as_str())
-            })
-            .map(|p| p.name.strip_suffix(".exe").unwrap_or(&p.name).to_string()),
+        terminal: terminal_of(&by_pid, own, p.pid),
         cwd: p.cwd.clone(),
     };
     // The session `p`'s tab reports, if `p` is the claude that reports it:
@@ -1661,6 +1657,143 @@ fn kind_of(
         Some(cwd) if reaches(cwd) => Some(Kind::Reach),
         Some(_) => None,
         None => Some(Kind::Unreadable),
+    }
+}
+
+// The program `pid` runs in (Holding::terminal), from its parents.
+fn terminal_of(
+    by_pid: &std::collections::HashMap<u32, &Running>,
+    own: u32,
+    pid: u32,
+) -> Option<String> {
+    parents(by_pid, pid)
+        .take_while(|p| p.pid != own && p.ppid != 0)
+        .find(|p| {
+            let stem = program_stem(&p.name);
+            !BETWEEN.contains(&stem.as_str()) && !SCRIPT_RUNTIMES.contains(&stem.as_str())
+        })
+        .map(|p| p.name.strip_suffix(".exe").unwrap_or(&p.name).to_string())
+}
+
+// The session a sleeping tab is about to wake on, for `wake_holder`.
+pub struct Waking<'a> {
+    // claude or codex.
+    pub program: &'a str,
+    // The ids its command line may name: the tab's, and for claude the
+    // newest one that continues it (launch::claude_latest).
+    pub ids: &'a [String],
+    pub folder: &'a Path,
+    // Its transcript was written since the tab last ran (or since kennel
+    // started, for one that hasn't run in this run): something else is at
+    // work on it.
+    pub written: bool,
+}
+
+// Who else may have the session a sleeping tab wakes on (ui/wake_look.rs).
+// Unlike `holder`, for a session no tab has, the session is the tab's, so
+// only firm signs count, and a wake asks only on one:
+// - kennel's own processes never count: its other tabs, its codex usage
+//   probe (usage::ask_codex) and the tab's own program still dying after a
+//   sleep all run under `tabs.kennel`. Another tab whose claude reports the
+//   session (`tabs.on`) has it, and that tab shows instead.
+// - A claude or codex whose command line names the session has it.
+// - One that may have moved onto it without its command line saying so
+//   (claude's /resume, codex's /resume or its shared server) counts only
+//   once the transcript was written since the tab last ran, or, for codex,
+//   while it holds the rollout open (`holds`: Some(true) or Some(false)
+//   where its open files can be read, None where not). A claude counts that
+//   way only in the session's folder or another worktree of its repository
+//   (`reaches`); `claude --continue` there counts at once, as it takes the
+//   folder's newest session, and so does `codex resume --last`.
+// - One kennel can't read counts only once the transcript was written.
+// The codex shared server (`codex app-server`) holds the rollouts its
+// clients have open, the tab's own last one among them, so holding it
+// counts only once it was written too.
+pub fn wake_holder(
+    running: Option<&[Running]>,
+    tabs: &OwnTabs,
+    waking: &Waking,
+    same: impl Fn(&Path, &Path) -> bool,
+    reaches: impl Fn(&Path) -> bool,
+    holds: impl Fn(u32) -> Option<bool>,
+) -> Holder {
+    let ids = waking.ids;
+    if let Some((&first, _)) = tabs.on.iter().find(|(_, on)| ids.contains(on)) {
+        return Holder::Named(Holding {
+            pid: first,
+            tab: Some(first),
+            terminal: None,
+            cwd: None,
+        });
+    }
+    let Some(running) = running else {
+        return match waking.written {
+            true => Holder::Unsure { maybe: None },
+            false => Holder::Free,
+        };
+    };
+    let (own, program, written) = (tabs.kennel, waking.program, waking.written);
+    let by_pid: std::collections::HashMap<u32, &Running> =
+        running.iter().map(|p| (p.pid, p)).collect();
+    let kennels = |p: &Running| {
+        p.pid == own || p.ppid == own || parents(&by_pid, p.pid).any(|q| q.ppid == own)
+    };
+    let has = |p: &Running, flags: &[&str]| {
+        p.args
+            .as_ref()
+            .is_some_and(|args| args.iter().any(|a| flags.contains(&a.as_str())))
+    };
+    let mut found: Vec<(Kind, Holding)> = Vec::new();
+    for p in running.iter().filter(|p| !kennels(p)) {
+        let runs = runs(p, program);
+        if runs == Some(false) {
+            continue;
+        }
+        let named = p.args.as_ref().is_some_and(|args| {
+            args.iter()
+                .any(|a| ids.iter().any(|id| a.contains(id.as_str())))
+        });
+        let here = p.cwd.as_deref().is_some_and(|cwd| same(waking.folder, cwd));
+        let kind = match (&p.cwd, runs) {
+            _ if named => Some(Kind::Named),
+            (None, _) | (_, None) => written.then_some(Kind::Unreadable),
+            _ if program == "codex" => {
+                let server = has(p, &["app-server"]);
+                let near = if here { Kind::Folder } else { Kind::Reach };
+                match holds(p.pid) {
+                    Some(true) if !server || written => Some(Kind::Named),
+                    Some(_) => None,
+                    None if here && has(p, &["--last"]) => Some(Kind::Folder),
+                    None => written.then_some(near),
+                }
+            }
+            _ if here && has(p, &["-c", "--continue"]) => Some(Kind::Folder),
+            _ if here => written.then_some(Kind::Folder),
+            (Some(cwd), _) if reaches(cwd) => written.then_some(Kind::Reach),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            let holding = Holding {
+                pid: p.pid,
+                tab: None,
+                terminal: terminal_of(&by_pid, own, p.pid),
+                cwd: p.cwd.clone(),
+            };
+            found.push((kind, holding));
+        }
+    }
+    found.sort_by_key(|(kind, _)| *kind);
+    let unreadable = found
+        .iter()
+        .filter(|(kind, _)| *kind == Kind::Unreadable)
+        .count();
+    match found.into_iter().next() {
+        None => Holder::Free,
+        Some((Kind::Named, h)) => Holder::Named(h),
+        Some((Kind::Folder, h)) => Holder::Folder(h),
+        Some((Kind::Reach, h)) => Holder::Reach(h),
+        Some((Kind::Unreadable, _)) if unreadable > 1 => Holder::Unsure { maybe: None },
+        Some((Kind::Unreadable, h)) => Holder::Unsure { maybe: Some(h) },
     }
 }
 
@@ -2344,6 +2477,216 @@ mod tests {
             terminal: None,
             cwd: None,
         }
+    }
+
+    // The look before a tab wakes on SESSION in /work/app, the transcript
+    // `written` since the tab last ran or not, with `holds` saying which
+    // processes have the rollout open.
+    fn waking_with(
+        program: &str,
+        running: Option<&[Running]>,
+        tabs: &OwnTabs,
+        written: bool,
+        holds: impl Fn(u32) -> Option<bool>,
+    ) -> Holder {
+        let ids = [SESSION.to_string()];
+        let waking = Waking {
+            program,
+            ids: &ids,
+            folder: Path::new("/work/app"),
+            written,
+        };
+        who(wake_holder(running, tabs, &waking, same, reaches, holds))
+    }
+
+    fn waking(program: &str, running: &[Running], written: bool) -> Holder {
+        waking_with(program, Some(running), &tabs(&[]), written, |_| None)
+    }
+
+    fn kennel_itself() -> Running {
+        proc(
+            KENNEL,
+            1,
+            "kennel-desktop",
+            Some(&["kennel-desktop"]),
+            Some("/"),
+        )
+    }
+
+    #[test]
+    fn kennels_own_processes_never_hold_a_waking_tabs_session() {
+        let resume = ["claude", "--resume", SESSION];
+        let running = [
+            kennel_itself(),
+            // The tab's own claude, slept a moment ago and still exiting.
+            proc(20, KENNEL, "claude", Some(&resume), Some("/work/app")),
+            // Another claude tab in the folder, reporting nothing.
+            proc(30, KENNEL, "claude", Some(&["claude"]), Some("/work/app")),
+            // A codex tab, and the usage probe through npm's wrapper.
+            proc(
+                40,
+                KENNEL,
+                "codex",
+                Some(&["codex", "resume", OTHER]),
+                Some("/work/app"),
+            ),
+            proc(
+                50,
+                KENNEL,
+                "node",
+                Some(&["node", "/n/@openai/codex/bin/codex.js", "app-server"]),
+                Some("/"),
+            ),
+            proc(51, 50, "codex", Some(&["codex", "app-server"]), Some("/")),
+            // What a tab's agent runs, below its claude.
+            proc(52, 30, "zsh", None, None),
+            proc(53, 52, "node", None, None),
+        ];
+        for written in [false, true] {
+            assert_eq!(waking("claude", &running, written), Holder::Free);
+            let open = |_| Some(true);
+            let held = waking_with("codex", Some(&running), &tabs(&[]), written, open);
+            assert_eq!(held, Holder::Free);
+        }
+    }
+
+    #[test]
+    fn a_command_line_naming_the_session_holds_it_anywhere() {
+        let running = [
+            kennel_itself(),
+            proc(
+                7,
+                1,
+                "claude",
+                Some(&["claude", "--resume", SESSION]),
+                Some("/elsewhere"),
+            ),
+        ];
+        assert_eq!(waking("claude", &running, false), Holder::Named(by(7)));
+        // A codex that outlived kennel's crash, reparented, still names it.
+        let codex = [proc(
+            8,
+            1,
+            "codex",
+            Some(&["codex", "resume", SESSION]),
+            Some("/work/app"),
+        )];
+        assert_eq!(waking("codex", &codex, false), Holder::Named(by(8)));
+    }
+
+    #[test]
+    fn a_claude_in_the_folder_counts_only_on_firm_signs() {
+        let plain = [proc(7, 1, "claude", Some(&["claude"]), Some("/work/app"))];
+        assert_eq!(waking("claude", &plain, false), Holder::Free);
+        // Its transcript was written since the tab ran: that claude may be
+        // the one writing it, after a /resume.
+        assert_eq!(waking("claude", &plain, true), Holder::Folder(by(7)));
+        // --continue takes the folder's newest session, which may be this.
+        for flag in ["-c", "--continue"] {
+            let cont = [proc(
+                7,
+                1,
+                "claude",
+                Some(&["claude", flag]),
+                Some("/private/work/app"),
+            )];
+            assert_eq!(waking("claude", &cont, false), Holder::Folder(by(7)));
+        }
+        // Another session named on its command line clears nothing once
+        // the transcript was written: a /resume moves it on.
+        let other = [proc(
+            7,
+            1,
+            "claude",
+            Some(&["claude", "-r", OTHER]),
+            Some("/work/app"),
+        )];
+        assert_eq!(waking("claude", &other, false), Holder::Free);
+        assert_eq!(waking("claude", &other, true), Holder::Folder(by(7)));
+    }
+
+    #[test]
+    fn a_claude_elsewhere_counts_only_from_a_worktree_once_written() {
+        let apart = [proc(7, 1, "claude", Some(&["claude"]), Some("/work/web"))];
+        assert_eq!(waking("claude", &apart, true), Holder::Free);
+        let worktree = [proc(7, 1, "claude", Some(&["claude"]), Some("/work/app-2"))];
+        assert_eq!(waking("claude", &worktree, false), Holder::Free);
+        assert_eq!(waking("claude", &worktree, true), Holder::Reach(by(7)));
+    }
+
+    #[test]
+    fn a_codex_counts_by_the_rollout_it_holds_open_where_that_can_be_read() {
+        let client = [proc(7, 1, "codex", Some(&["codex"]), Some("/work/web"))];
+        let run = |written, holds: Option<bool>| {
+            waking_with("codex", Some(&client), &tabs(&[]), written, move |_| holds)
+        };
+        assert_eq!(run(false, Some(true)), Holder::Named(by(7)));
+        // Its open files say it hasn't it, whatever was written.
+        assert_eq!(run(true, Some(false)), Holder::Free);
+        // Unread (Windows): its /resume reaches every folder, so a write
+        // since says it may be the one.
+        assert_eq!(run(false, None), Holder::Free);
+        assert_eq!(run(true, None), Holder::Reach(by(7)));
+        let last = [proc(
+            7,
+            1,
+            "codex",
+            Some(&["codex", "resume", "--last"]),
+            Some("/work/app"),
+        )];
+        let held = waking_with("codex", Some(&last), &tabs(&[]), false, |_| None);
+        assert_eq!(held, Holder::Folder(by(7)));
+    }
+
+    // Under codex's shared server the server holds the rollouts its
+    // clients had, the tab's own last one among them: only a write since
+    // the tab ran says another client is on it.
+    #[test]
+    fn codexs_shared_server_counts_only_once_the_rollout_was_written() {
+        let server = [proc(
+            9,
+            1,
+            "codex",
+            Some(&["codex", "app-server", "--listen"]),
+            Some("/"),
+        )];
+        let run =
+            |written| waking_with("codex", Some(&server), &tabs(&[]), written, |_| Some(true));
+        assert_eq!(run(false), Holder::Free);
+        assert_eq!(run(true), Holder::Named(by(9)));
+    }
+
+    #[test]
+    fn another_tab_that_reports_the_session_has_it() {
+        let held = waking_with("claude", Some(&[]), &tabs(&[(60, SESSION)]), false, |_| {
+            None
+        });
+        let tab = Holding {
+            tab: Some(60),
+            ..by(60)
+        };
+        assert_eq!(held, Holder::Named(tab));
+        let other = waking_with("claude", Some(&[]), &tabs(&[(60, OTHER)]), false, |_| None);
+        assert_eq!(other, Holder::Free);
+    }
+
+    #[test]
+    fn what_kennel_cant_read_counts_only_once_the_transcript_was_written() {
+        let unread = [
+            proc(7, 1, "node", None, Some("/work/app")),
+            proc(8, 1, "claude", Some(&["claude"]), None),
+        ];
+        assert_eq!(waking("claude", &unread[..1], false), Holder::Free);
+        let maybe = Holder::Unsure { maybe: Some(by(7)) };
+        assert_eq!(waking("claude", &unread[..1], true), maybe);
+        assert_eq!(
+            waking("claude", &unread, true),
+            Holder::Unsure { maybe: None }
+        );
+        // No list at all.
+        let none = |written| waking_with("claude", None, &tabs(&[]), written, |_| None);
+        assert_eq!(none(false), Holder::Free);
+        assert_eq!(none(true), Holder::Unsure { maybe: None });
     }
 
     // Each tab's first process here is a multiple of ten, and what runs in

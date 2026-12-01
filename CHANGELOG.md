@@ -28,6 +28,12 @@ Every change you can see or feel in Kennel, newest first. The format follows
   Kennel on its settings.
 - A split with more panes than the window has room for says “+2 hidden” in the focused
   pane's header, and a click on it brings the next hidden pane in.
+- Waking a sleeping Claude or Codex tab, and the tab Kennel opens on when it starts, first
+  checks that no other program has its session open, such as a terminal where you resumed it
+  or an old program left after a crash. If one may, Kennel asks before it starts the tab, and
+  asks once for all the tabs you wake together. Kennel's own tabs never trigger the question,
+  and neither does its Codex usage reading or a tab's program that is still exiting after a
+  quick sleep. Tabs with nothing else on their session start right away.
 
 ### Changed
 

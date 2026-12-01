@@ -293,7 +293,7 @@ impl Workspace {
                 .ask(id, running, started, tab.activity, reported);
             match step {
                 Step::Wake => {
-                    self.wake(id, window, cx);
+                    self.wake_now(id, window, cx);
                     let running = self.kennel.by_id(id).is_some_and(|t| t.running());
                     self.turns.continuing.woken(id, running);
                 }

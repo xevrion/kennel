@@ -133,6 +133,7 @@ impl ConfirmDialog {
         let yes_focused = !matches!(
             kind,
             Confirm::OpenElsewhere(..)
+                | Confirm::WakeElsewhere(_)
                 | Confirm::RemoveWorktree { .. }
                 | Confirm::ClearCopies
                 | Confirm::DeleteSet(_)
@@ -236,7 +237,10 @@ impl ConfirmDialog {
     // still have is what you do every day, with the risk said in words. Red
     // stays for answers that lose something.
     fn yes_is_safe(&self) -> bool {
-        matches!(self.kind, Confirm::ForkLive(_) | Confirm::OpenElsewhere(..))
+        matches!(
+            self.kind,
+            Confirm::ForkLive(_) | Confirm::OpenElsewhere(..) | Confirm::WakeElsewhere(_)
+        )
     }
 
     // What the yes button's tooltip says beyond its key: what opening
@@ -250,6 +254,9 @@ impl ConfirmDialog {
                     Some(why) => format!("{why} {risk}"),
                     None => risk.into(),
                 })
+            }
+            Confirm::WakeElsewhere(_) => {
+                Some("Two programs writing one session can corrupt it.".into())
             }
             _ => None,
         }
@@ -331,6 +338,17 @@ impl ConfirmDialog {
                 ),
                 no: "Cancel",
                 yes: "Open Anyway",
+            },
+            Confirm::WakeElsewhere(ids) => Wording {
+                quoted: None,
+                title: format!("Wake {} Tabs?", ids.len()),
+                body: format!(
+                    "The sessions of {} may still be open in another terminal or editor. \
+                     Quit them there first.",
+                    tab_names(kennel, ids)
+                ),
+                no: "Cancel",
+                yes: "Wake Anyway",
             },
             Confirm::RemoveWorktree { top, .. } => Wording {
                 quoted: None,
@@ -497,6 +515,21 @@ fn fit_title(name: &str) -> String {
             format!("{words}…")
         }
         _ => cut,
+    }
+}
+
+// "“api fix”, “docs” and 2 more": the tabs a question is about, by name.
+fn tab_names(kennel: &Kennel, ids: &[u64]) -> String {
+    let names: Vec<String> = (ids.iter())
+        .filter_map(|&id| kennel.by_id(id))
+        .map(|tab| format!("“{}”", fit(&tab.name(), 24)))
+        .collect();
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [a, b, c] => format!("{a}, {b} and {c}"),
+        [a, b, rest @ ..] => format!("{a}, {b} and {} more", rest.len()),
     }
 }
 
@@ -812,6 +845,55 @@ mod tests {
         assert!(from_tab.is_from_outside());
         let own = ConfirmDialog::new(Confirm::Quit, &kennel);
         assert!(own.settled() && !own.is_from_outside());
+    }
+
+    // Tabs woken together that something else may have are asked about
+    // once, by name, starting on Cancel.
+    #[test]
+    fn tabs_woken_together_are_asked_about_in_one_question() {
+        let missing = std::path::PathBuf::from("/nonexistent/kennel-state");
+        let (mut kennel, _) = crate::app::Kennel::load(missing, "/home/me".into(), "/".into());
+        let mut ids = Vec::new();
+        for name in ["api fix", "docs", "web", "cli"] {
+            let spec = kennel::state::TabSpec {
+                name: Some(name.into()),
+                cwd: "/nonexistent/work".into(),
+                provider: kennel::provider::Provider::Claude,
+                session: None,
+                folder: None,
+                above: None,
+                agent: None,
+                note: None,
+                pinned: false,
+                screen: None,
+                brake: None,
+                forked_from: None,
+                not_run: None,
+                workspace: None,
+                pane: None,
+                account: None,
+                chosen_account: None,
+            };
+            let index = kennel.insert(spec, None);
+            ids.push(kennel.tabs[index].id);
+        }
+        let ask = |ids: &[u64]| ConfirmDialog::new(Confirm::WakeElsewhere(ids.to_vec()), &kennel);
+        let two = ask(&ids[..2]);
+        let wording = two.wording(&kennel);
+        assert_eq!(wording.title, "Wake 2 Tabs?");
+        assert_eq!(
+            wording.body,
+            "The sessions of “api fix” and “docs” may still be open in another terminal or \
+             editor. Quit them there first."
+        );
+        assert_eq!((wording.no, wording.yes), ("Cancel", "Wake Anyway"));
+        assert!(!two.focus_is_yes());
+        assert!(two.yes_is_safe());
+        let all = ask(&ids).wording(&kennel).body;
+        assert!(
+            all.starts_with("The sessions of “api fix”, “docs” and 2 more may"),
+            "{all}"
+        );
     }
 
     #[test]

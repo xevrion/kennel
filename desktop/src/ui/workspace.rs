@@ -51,6 +51,7 @@ use super::toasts::{Saving, Toasts};
 use super::turns::Turns;
 use super::undo_setting::{CopiesSize, ExcludeField};
 use super::usage::UsageState;
+use super::wake_look::By;
 use super::watch::WatchForm;
 use super::who_wrote::WhoView;
 use super::workspaces::SpaceList;
@@ -222,6 +223,8 @@ pub struct Workspace {
     pub(super) ports: super::ports::Ports,
     // The sessions running outside kennel, for the sidebar (elsewhere.rs).
     pub(super) elsewhere: Elsewhere,
+    // Sleeping tabs looked at before they wake (wake_look.rs).
+    pub(super) wake_looks: super::wake_look::WakeLooks,
     pub(super) usage: UsageState,
     // Each running tab's secret, and the requests its programs asked of
     // the doorbell (callers.rs).
@@ -468,6 +471,7 @@ impl Workspace {
             changes: Changes::default(),
             ports: Default::default(),
             elsewhere: Elsewhere::default(),
+            wake_looks: super::wake_look::WakeLooks::new(),
             usage: UsageState::default(),
             callers: Default::default(),
             watch: Watch::default(),
@@ -553,8 +557,12 @@ impl Workspace {
         workspace.measure_room(mode, None, window);
         match open {
             Some(open) => workspace.open_dir(open, window, cx),
+            // After a look, as a wake: its program may have outlived a
+            // crash, or you resumed its session in a terminal since.
             None if !workspace.kennel.tabs.is_empty() => {
-                workspace.start(workspace.kennel.active, false, window, cx)
+                let active = workspace.kennel.tab().map(|tab| tab.id);
+                let active: Vec<u64> = active.into_iter().collect();
+                workspace.wake_looked(&active, By::Launch, window, cx)
             }
             None => {}
         }

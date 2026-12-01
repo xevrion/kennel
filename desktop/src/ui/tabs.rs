@@ -652,19 +652,8 @@ impl Workspace {
         true
     }
 
-    // A tab that is awake, or waiting for undo's copy to start, stays as
-    // it is.
-    pub(super) fn wake(&mut self, id: u64, window: &mut Window, cx: &mut Context<Workspace>) {
-        if self.kennel.by_id(id).is_some_and(Tab::awake) {
-            return;
-        }
-        if let Some(index) = self.kennel.index_of(id) {
-            self.start(index, false, window, cx);
-        }
-    }
-
     // The tab keys and menu on a selection: the running ones sleep, the
-    // rest wake.
+    // rest wake (wake_all in wake_look.rs).
     pub(super) fn sleep_all(
         &mut self,
         ids: &[u64],
@@ -673,19 +662,6 @@ impl Workspace {
     ) {
         for &id in ids {
             self.sleep(id, window, cx);
-        }
-    }
-
-    pub(super) fn wake_all(
-        &mut self,
-        ids: &[u64],
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) {
-        for &id in ids {
-            if self.kennel.by_id(id).is_some_and(|t| !t.awake()) {
-                self.wake(id, window, cx);
-            }
         }
     }
 

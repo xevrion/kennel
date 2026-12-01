@@ -233,6 +233,10 @@ pub struct Tab {
     // first (ui/switcher.rs). Only for this run.
     pub left: Option<Instant>,
     pub slept: Option<Slept>,
+    // When its program last stopped in this run: what its transcript says
+    // after that, a moment for its last lines aside, was written by
+    // something else (ui/wake_look.rs).
+    pub stopped: Option<SystemTime>,
     // Where unpinning puts a tab pinned in this run: before this tab, when
     // that one is still in the tab's folder.
     pub unpin_before: Option<u64>,
@@ -321,6 +325,7 @@ impl Tab {
             quiet_since: Instant::now(),
             left: None,
             slept: None,
+            stopped: None,
             unpin_before: None,
             asked: None,
             cut_off: None,
@@ -449,6 +454,9 @@ impl Tab {
     // Dropping the terminal view drops its pty, which kills the child. A
     // tab waiting for undo's copy gives up its place (undo::Ticket).
     pub fn stop(&mut self) {
+        if self.running() || self.pid.is_some() {
+            self.stopped = Some(SystemTime::now());
+        }
         self.status = Status::Sleeping;
         self.slept = None;
         self.activity = Activity::Idle;
@@ -493,6 +501,9 @@ pub enum Confirm {
     // A session no tab has that another claude or codex may have open, by
     // what the processes running now say (ui/elsewhere.rs).
     OpenElsewhere(Session, crate::platform::Holder),
+    // Sleeping tabs being woken together whose sessions another claude or
+    // codex may have open (ui/wake_look.rs).
+    WakeElsewhere(Vec<u64>),
     // A git worktree's folder, and the clone where git runs to remove it.
     RemoveWorktree {
         top: PathBuf,
@@ -8110,6 +8121,35 @@ mod tests {
         // It still fails with the way back when it wakes.
         let id = k.tabs[0].id;
         assert!(wake(&mut k, id).unwrap_err().contains(".claude-acme"));
+    }
+
+    // The look before a wake goes by when the tab's program last stopped
+    // (ui/wake_look.rs): a sleep or an exit says, a tab that never ran
+    // doesn't.
+    #[test]
+    fn a_tab_remembers_when_its_program_last_stopped() {
+        let home = tempfile::tempdir().unwrap();
+        let (mut k, _) = Kennel::load(home.path().join("no-state"), home.path().into(), "/".into());
+        k.insert(spec("one"), None);
+        let tab = &mut k.tabs[0];
+        tab.stop();
+        assert_eq!(tab.stopped, None, "never ran");
+        let before = SystemTime::now();
+        tab.began(Some(7), Instant::now());
+        tab.stop();
+        assert!(tab.stopped.is_some_and(|at| at >= before));
+        let slept = tab.stopped;
+        // Stopping a tab that is asleep already changes nothing.
+        tab.stop();
+        assert_eq!(tab.stopped, slept);
+        let id = tab.id;
+        k.tabs[0].began(Some(8), Instant::now());
+        k.exited(id, 1, Vec::new());
+        assert!(
+            k.tabs[0]
+                .stopped
+                .is_some_and(|at| slept.is_some_and(|s| at >= s))
+        );
     }
 
     // Two codex tabs started in one folder, their programs `pid` 1 and 2.

@@ -211,7 +211,7 @@ pub(super) fn fresh(mut session: Session) -> Session {
     session
 }
 
-fn program(provider: Provider) -> &'static str {
+pub(super) fn program(provider: Provider) -> &'static str {
     match provider {
         Provider::Codex => "codex",
         _ => "claude",
@@ -286,7 +286,13 @@ pub(super) fn archived_note(session: &Session) -> String {
 // The session a closed tab put back would resume, as its transcript says
 // now. Never written, it is looked for by its id and folder alone. Off the
 // UI thread.
-fn put_back(roots: &Roots, provider: Provider, id: String, cwd: PathBuf, title: String) -> Session {
+pub(super) fn put_back(
+    roots: &Roots,
+    provider: Provider,
+    id: String,
+    cwd: PathBuf,
+    title: String,
+) -> Session {
     sessions::find(roots, provider, &id).unwrap_or(Session {
         provider,
         id,
@@ -470,7 +476,7 @@ fn capitalized(text: &str) -> String {
 
 // The toast for a session one of kennel's tabs has open, by the tab's
 // name, or None when that tab closed or slept while kennel looked.
-fn in_tab_text(session: &Session, tab: Option<&str>) -> String {
+pub(super) fn in_tab_text(session: &Session, tab: Option<&str>) -> String {
     let title = fit(&session.title, 30);
     match tab {
         Some(tab) => format!("“{title}” is open in “{}” already", fit(tab, 30)),
@@ -673,7 +679,7 @@ impl Workspace {
     // Whether to open `session` anyway, though `holder` may have it. The
     // offer of yesterday's sessions, which came up by itself, gives way to
     // the question and comes again next start (pick_up.rs).
-    fn ask_open(
+    pub(super) fn ask_open(
         &mut self,
         session: Session,
         holder: Holder,
@@ -783,7 +789,7 @@ impl Workspace {
     // went on while kennel looked, when the toast names it instead. A tab
     // that closed or slept since is said to, and nothing opens: look again
     // by opening it again.
-    fn show_holding_tab(
+    pub(super) fn show_holding_tab(
         &mut self,
         first: u32,
         session: &Session,
@@ -1720,12 +1726,13 @@ mod tests {
         assert!(body(&text, "fn show_holding_tab(").contains("shown_tab(index, moved_on)"));
         assert!(body(&text, "pub(super) fn read_elsewhere(").contains("if !e.due() {"));
         // "Open anyway" wakes the closed tab put back asleep while kennel
-        // asked.
+        // asked, or the sleeping tab a wake asked about, without another
+        // look.
         let commands = fs::read_to_string(src.join("commands.rs")).unwrap();
         let answer = body(&commands, "pub(super) fn answer(");
         assert!(answer.contains(
             "if let Some(id) = super::elsewhere::to_wake(had) {\n                    \
-             self.wake(id, window, cx);"
+             self.wake_now(id, window, cx);"
         ));
     }
 
