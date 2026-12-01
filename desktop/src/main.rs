@@ -69,7 +69,7 @@ use crate::ui::locked::Locked;
 use crate::ui::workspace::{Workspace, window_options};
 
 const USAGE: &str = "\
-kennel-desktop: a sidebar of named tabs for your claude, codex and shell sessions
+kennel-desktop: a sidebar of named tabs for your Claude, Codex and shell sessions
 
 usage: kennel-desktop [DIR]
        kennel-desktop open [DIR] [--claude | --codex | --shell | --agent NAME] [--name NAME]
@@ -84,25 +84,26 @@ usage: kennel-desktop [DIR]
        kennel-desktop lsp
        kennel-desktop tabs | waiting | events [--json]
 
-DIR is where new tabs start (default: the current folder). With kennel already
+DIR is where new tabs start (default: the current folder). With Kennel already
 running, `kennel-desktop DIR` opens a new tab there instead.
 
-open adds a tab in DIR to the running kennel and shows its window, or starts
-kennel with that tab. It runs claude, codex, a shell or an agent you added in
-settings (--agent claude, codex, shell or its name; default: what the
+open adds a tab in DIR to the running Kennel and shows its window, or starts
+Kennel with that tab. It runs Claude, Codex, a shell or an agent you added in
+Settings (--agent claude, codex, shell or its name; default: what the
 settings page picked), named NAME in the sidebar. --folder NAME puts it in
-the sidebar folder called NAME, made if there is none. --task starts a new claude or codex
+the sidebar folder called NAME, made if there is none. --task starts a new Claude or Codex
 session on TEXT as its first message; a shell or another agent gets TEXT
-typed in on one line, without enter.
+typed in on one line, without Enter.
 
-quit asks the running kennel to quit. While tabs run it asks in its window
-first, as alt+q does, --force or not: anything running as you can send it.
+quit asks the running Kennel to quit. While tabs run it asks in its window
+first, as its quit key does, --force or not: anything running as you can send
+it.
 
-why says which claude or codex session wrote those lines of FILE, when, and
+why says which Claude or Codex session wrote those lines of FILE, when, and
 what you had asked it; --open opens that session in a tab, and --json is for
 editors (kennel-desktop why --help says more).
 
-log lists what the claude and codex sessions did in FOLDER's project, newest
+log lists what the Claude and Codex sessions did in FOLDER's project, newest
 first: each thing you asked, the files its answer changed and every command it
 ran (kennel-desktop log --help says more).
 
@@ -116,12 +117,12 @@ per session that made them, and one for the lines no session wrote. It shows
 the plan and commits only when you say yes; nothing is pushed (kennel-desktop
 commits --help says more).
 
-recover rebuilds files claude sessions wrote in FOLDER's project that are gone
+recover rebuilds files Claude sessions wrote in FOLDER's project that are gone
 or differ now, byte for byte from what the sessions recorded, into a new folder
 beside it, never into FOLDER (kennel-desktop recover --help says more).
 
 drill shows undo and the brake working on this machine, on a throwaway project in
-kennel's state folder, and prints a report to paste into an issue.
+Kennel's state folder, and prints a report to paste into an issue.
 
 lsp is a language server for editors: hover a line to see which session wrote
 it. The editor starts it; it talks over its standard input and output.
@@ -130,9 +131,10 @@ tabs lists your tabs and what each is doing, waiting the ones waiting on you,
 and events prints each change as it happens, for scripts with --json
 (kennel-desktop tabs --help says more).
 
-Closing the window leaves running tabs running (a switch in settings); open
-kennel again to see them, alt+q or ctrl+shift+q to quit. Only one kennel runs
-at a time, kennel's old terminal UI included.";
+Closing the window leaves running tabs running (a switch in Settings); open
+Kennel again to see them, and quit with Alt+Q or Ctrl+Shift+Q on Linux,
+Ctrl+Shift+Q on Windows or ⌘Q on a Mac. Only one Kennel runs at a time, its
+old terminal UI included.";
 
 // How long `quit` waits for kennel to be gone before saying it is.
 const QUIT_WAIT: Duration = Duration::from_secs(5);
@@ -249,7 +251,7 @@ fn check_agent(program: Option<&Program>, state_dir: &Path) -> Result<(), String
         return Ok(());
     }
     Err(format!(
-        "kennel has no agent called {name}: use claude, codex or shell, \
+        "Kennel has no agent called {name}: use claude, codex or shell, \
          or add {name} in Settings › Agents first"
     ))
 }
@@ -402,7 +404,7 @@ fn main() -> ExitCode {
     if lock.is_none() && profile::on() {
         console::attach_parent_console();
         eprintln!(
-            "kennel-desktop: kennel is running with this state folder; \
+            "kennel-desktop: Kennel is running with this state folder; \
              profile with KENNEL_STATE_DIR set to a throwaway folder"
         );
         return ExitCode::FAILURE;
@@ -423,18 +425,18 @@ fn main() -> ExitCode {
             Answer::Done => {
                 match ask {
                     Ring::Focus => {
-                        eprintln!("kennel is already running, asked it to show its window")
+                        eprintln!("Kennel is already running, asked it to show its window")
                     }
                     Ring::Open(open) if open.task.is_some() => eprintln!(
-                        "asked the running kennel to open a tab in {} with the task",
+                        "asked the running Kennel to open a tab in {} with the task",
                         default_dir.display()
                     ),
                     Ring::Open(_) => eprintln!(
-                        "asked the running kennel to open a tab in {}",
+                        "asked the running Kennel to open a tab in {}",
                         default_dir.display()
                     ),
                     Ring::Session(resume) => {
-                        eprintln!("asked the running kennel to open session {}", resume.id)
+                        eprintln!("asked the running Kennel to open session {}", resume.id)
                     }
                     Ring::Usage(..) | Ring::Quit(_) | Ring::Asked(_) => {}
                 }
@@ -443,7 +445,7 @@ fn main() -> ExitCode {
             // Rung from a program in one of kennel's own tabs.
             Answer::AsksYou => {
                 eprintln!(
-                    "this runs in one of kennel's tabs, so kennel asks in its window before \
+                    "this runs in one of Kennel's tabs, so Kennel asks in its window before \
                      it opens anything"
                 );
                 return ExitCode::SUCCESS;
@@ -451,21 +453,21 @@ fn main() -> ExitCode {
             // Only a kennel-desktop from before `why` refuses a session.
             Answer::Refused(why) if why == doorbell::UNKNOWN && resume.is_some() => {
                 eprintln!(
-                    "kennel-desktop: the running kennel is older than why --open; \
-                     resume the session with Open a session there"
+                    "kennel-desktop: the running Kennel is older than why --open; \
+                     resume the session with “Open a session” there"
                 );
                 return ExitCode::FAILURE;
             }
             // Nor a tab with a task, a folder or an agent of your own.
             Answer::Refused(why) if why == doorbell::UNKNOWN && matches!(ask, Ring::Open(_)) => {
                 eprintln!(
-                    "kennel-desktop: the running kennel is older than open --task, \
+                    "kennel-desktop: the running Kennel is older than open --task, \
                      --folder and --agent; quit it and start it again"
                 );
                 return ExitCode::FAILURE;
             }
             Answer::Refused(why) => {
-                eprintln!("kennel-desktop: the running kennel said: {why}");
+                eprintln!("kennel-desktop: the running Kennel said: {why}");
                 return ExitCode::FAILURE;
             }
             Answer::Nobody | Answer::Silent | Answer::Quit(_) => {}
@@ -498,7 +500,7 @@ fn main() -> ExitCode {
         None => {
             // Launched from a desktop menu nobody sees stderr, so the window
             // says it too.
-            eprintln!("kennel is already running");
+            eprintln!("Kennel is already running");
             None
         }
     };
@@ -520,12 +522,12 @@ fn quit(force: bool) -> ExitCode {
     // Without a lock file kennel has never run here, and taking the lock
     // just to find that out would create the state folder.
     if !state_dir.join("lock").exists() {
-        eprintln!("kennel is not running");
+        eprintln!("Kennel is not running");
         return ExitCode::SUCCESS;
     }
     match state::held(&state_dir) {
         Ok(false) => {
-            eprintln!("kennel is not running");
+            eprintln!("Kennel is not running");
             return ExitCode::SUCCESS;
         }
         Ok(true) => {}
@@ -540,9 +542,9 @@ fn quit(force: bool) -> ExitCode {
     match doorbell::ring(&state_dir, &Ring::Quit(Quit::new(force))) {
         Answer::Quit(Quitting::Now) => {
             if gone(&state_dir) {
-                eprintln!("kennel quit");
+                eprintln!("Kennel quit");
             } else {
-                eprintln!("asked kennel to quit, and it is still stopping its tabs");
+                eprintln!("asked Kennel to quit, and it is still stopping its tabs");
             }
             ExitCode::SUCCESS
         }
@@ -551,38 +553,38 @@ fn quit(force: bool) -> ExitCode {
                 1 => "1 tab is".to_string(),
                 n => format!("{n} tabs are"),
             };
-            eprintln!("{tabs} running, so kennel asks in its window first");
+            eprintln!("{tabs} running, so Kennel asks in its window first");
             ExitCode::SUCCESS
         }
         Answer::Done | Answer::AsksYou => {
-            eprintln!("asked kennel to quit");
+            eprintln!("asked Kennel to quit");
             ExitCode::SUCCESS
         }
         // Only a kennel-desktop from before this command refuses a quit.
         Answer::Refused(why) if why == doorbell::UNKNOWN => {
             eprintln!(
-                "kennel-desktop: the running kennel is older than the quit command, \
+                "kennel-desktop: the running Kennel is older than the quit command, \
                  so quit it from its window"
             );
             ExitCode::FAILURE
         }
         Answer::Refused(why) => {
-            eprintln!("kennel-desktop: the running kennel said: {why}");
+            eprintln!("kennel-desktop: the running Kennel said: {why}");
             ExitCode::FAILURE
         }
         // The lock is held and nothing listens: kennel's old terminal UI, or a
         // kennel-desktop that could not open its socket.
         Answer::Nobody => {
             eprintln!(
-                "kennel-desktop: kennel is running but does not listen for commands. \
-                 if it is kennel's old terminal UI, quit it there"
+                "kennel-desktop: Kennel is running but does not listen for commands. \
+                 If it is Kennel's old terminal UI, quit it there."
             );
             ExitCode::FAILURE
         }
         // It listened but did not answer: busy or hung. If busy, the request
         // is still queued and kennel acts on it later.
         Answer::Silent => {
-            eprintln!("kennel-desktop: kennel did not answer in time");
+            eprintln!("kennel-desktop: Kennel did not answer in time");
             ExitCode::FAILURE
         }
     }

@@ -90,7 +90,7 @@ const TABS_WAIT: Duration = Duration::from_secs(5);
 // script asking for the tabs over and over can't pile up their copies.
 // `events` callers count only until they listen (api::MOST_LISTENERS).
 const MOST_CALLERS: usize = 16;
-const BUSY: &str = "kennel is busy answering others";
+const BUSY: &str = "Kennel is busy answering others";
 // An events caller too slow to take a line for this long is let go.
 const EVENT_WAIT: Duration = Duration::from_secs(5);
 const OPEN: &[u8] = b"open";
@@ -109,7 +109,7 @@ const ASKING: &[u8] = b"ok asking ";
 const ASKS_YOU: &[u8] = b"ok asks you\n";
 // Why `quit` from a program in a tab is refused.
 pub const QUIT_FROM_TAB: &str =
-    "kennel quits from its window or a terminal of your own, not for a program in one of its tabs";
+    "Kennel quits from its window or a terminal of your own, not for a program in one of its tabs";
 // A status line run is cancelled when the next update comes; telling kennel
 // must not be what makes it slow.
 const REPORT_WAIT: Duration = Duration::from_millis(500);
@@ -117,14 +117,14 @@ const ANSWER: &[u8] = b"ok\n";
 const ANSWER_TABS: &[u8] = b"ok\t";
 const REFUSED: &[u8] = b"no ";
 // Before the window side has first said what its tabs are.
-const STARTING: &str = "kennel is still starting";
+const STARTING: &str = "Kennel is still starting";
 // Why a request this kennel cannot parse is refused. Every kennel-desktop
 // since the doorbell says it, so a caller can tell an older one apart.
 pub const UNKNOWN: &str = "kennel does not know that request";
 // Said to a caller running as another user, whose request is never read: a
 // socket the umask left open to a group must not let its members quit
 // every tab, open tabs or send usage reports (ipc::same_user).
-const NOT_YOURS: &str = "kennel answers only its own user";
+const NOT_YOURS: &str = "Kennel answers only its own user";
 // A running kennel answers at once; one that does not is hung, and the second
 // instance says kennel is already running instead.
 const WAIT: Duration = Duration::from_secs(2);
@@ -349,7 +349,7 @@ impl Open {
         }
         if self.task.as_deref().map_or(0, |t| task_bytes(t).len()) > LONGEST_TASK {
             return Err(format!(
-                "the task is longer than kennel takes ({} KB); put it in a file and ask \
+                "the task is longer than Kennel takes ({} KB); put it in a file and ask \
                  the agent to read that",
                 LONGEST_TASK >> 10
             ));
@@ -479,7 +479,7 @@ pub fn quoted(text: &str) -> String {
 
 fn unseen(what: &str, c: char) -> String {
     format!(
-        "{what} has a character that doesn't show as itself (U+{:04X}); kennel shows you \
+        "{what} has a character that doesn't show as itself (U+{:04X}); Kennel shows you \
          what a tab asks for, so it takes none",
         c as u32
     )
@@ -1073,7 +1073,7 @@ fn parse(line: &[u8]) -> Result<Option<Ring>, String> {
     {
         return match how {
             FORCE => Ok(Some(Ring::Quit(Quit::new(true)))),
-            _ => Err("kennel quits with force or without it, nothing else".into()),
+            _ => Err("Kennel quits with force or without it, nothing else".into()),
         };
     }
     if let Some(rest) = line
@@ -1093,7 +1093,7 @@ fn parse(line: &[u8]) -> Result<Option<Ring>, String> {
         let token = String::from_utf8_lossy(token).into_owned();
         return serde_json::from_slice(json)
             .map(|report| Some(Ring::Usage(token, report)))
-            .map_err(|_| "the usage report is not one kennel reads".into());
+            .map_err(|_| "the usage report is not one Kennel reads".into());
     }
     if let Some(rest) = line
         .strip_prefix(SESSION)
@@ -1121,7 +1121,7 @@ fn parse(line: &[u8]) -> Result<Option<Ring>, String> {
             Provider::ALL
                 .into_iter()
                 .find(|known| known.label().as_bytes() == p)
-                .ok_or("kennel runs claude, codex or shell")?,
+                .ok_or("Kennel opens claude, codex or shell (the words open takes)")?,
         )),
     };
     Ok(Some(Ring::Open(Open {
@@ -1157,7 +1157,7 @@ fn parse_tab(fields: &[u8]) -> Result<Open, String> {
     let task = match task {
         b"" => None,
         json => serde_json::from_slice::<String>(json)
-            .map_err(|_| "the task is not one kennel reads")?
+            .map_err(|_| "the task is not one Kennel reads")?
             .trim()
             .to_string()
             .into(),
@@ -1198,7 +1198,7 @@ fn parse_session(fields: &[u8]) -> Result<Resume, String> {
     let provider = [Provider::Claude, Provider::Codex]
         .into_iter()
         .find(|known| known.label().as_bytes() == provider)
-        .ok_or("kennel resumes claude and codex sessions")?;
+        .ok_or("Kennel resumes Claude and Codex sessions (claude or codex)")?;
     let text = |bytes| std::str::from_utf8(bytes).map(str::to_string);
     let path = |bytes| ipc::path_from_bytes(bytes).ok_or("a path is not one this system reads");
     Ok(Resume {
