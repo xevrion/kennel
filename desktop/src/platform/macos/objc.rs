@@ -14,6 +14,14 @@ unsafe extern "C" {
     fn objc_msgSend();
     fn class_getInstanceMethod(class: Id, selector: Id) -> Id;
     fn method_getImplementation(method: Id) -> Option<unsafe extern "C" fn()>;
+    fn objc_allocateClassPair(superclass: Id, name: *const c_char, extra: usize) -> Id;
+    fn objc_registerClassPair(class: Id);
+    fn class_addMethod(
+        class: Id,
+        selector: Id,
+        implementation: unsafe extern "C" fn(),
+        types: *const c_char,
+    ) -> bool;
     fn method_setImplementation(
         method: Id,
         implementation: unsafe extern "C" fn(),
@@ -43,6 +51,65 @@ pub unsafe fn replace_method(
             return None;
         }
         method_setImplementation(method, implementation)
+    }
+}
+
+// A subclass of NSObject named `name` with one instance method,
+// `selector`, that takes one object and returns nothing ("v@:@"), such as
+// a notification's observer. The class already made when there is one by
+// that name; null when the runtime won't make it.
+//
+// SAFETY: `implementation` must take (self, _cmd, object) and return
+// nothing.
+pub unsafe fn observer_class(
+    name: &CStr,
+    selector: &CStr,
+    implementation: extern "C" fn(Id, Id, Id),
+) -> Id {
+    let made = class(name);
+    if !made.is_null() {
+        return made;
+    }
+    unsafe {
+        let new = objc_allocateClassPair(class(c"NSObject"), name.as_ptr(), 0);
+        if new.is_null() {
+            return new;
+        }
+        let implementation = std::mem::transmute::<extern "C" fn(Id, Id, Id), unsafe extern "C" fn()>(
+            implementation,
+        );
+        class_addMethod(
+            new,
+            sel_registerName(selector.as_ptr()),
+            implementation,
+            c"v@:@".as_ptr(),
+        );
+        objc_registerClassPair(new);
+        new
+    }
+}
+
+// `[center addObserver:observer selector:selector name:name object:nil]`.
+//
+// SAFETY: `center` must be an NSNotificationCenter, `observer` an object
+// with the method `selector` taking the notification, and `name` an
+// NSString. The center doesn't keep the observer: it has to live as long
+// as it observes.
+pub unsafe fn observe(center: Id, observer: Id, selector: &CStr, name: Id) {
+    if center.is_null() || observer.is_null() {
+        return;
+    }
+    type Message = unsafe extern "C" fn(Id, Id, Id, Id, Id, Id);
+    unsafe {
+        let message = std::mem::transmute::<unsafe extern "C" fn(), Message>(objc_msgSend);
+        message(
+            center,
+            sel_registerName(c"addObserver:selector:name:object:".as_ptr()),
+            observer,
+            sel_registerName(selector.as_ptr()),
+            name,
+            std::ptr::null_mut(),
+        );
     }
 }
 

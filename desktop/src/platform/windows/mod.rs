@@ -9,6 +9,7 @@ pub mod fonts;
 pub mod input;
 pub mod ipc;
 pub mod memory;
+pub mod motion;
 pub mod notify;
 pub mod power;
 pub mod process;

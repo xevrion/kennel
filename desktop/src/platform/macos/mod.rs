@@ -10,6 +10,7 @@ pub mod fonts;
 pub mod input;
 pub mod ipc;
 pub mod memory;
+pub mod motion;
 pub mod notify;
 mod objc;
 pub mod power;

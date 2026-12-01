@@ -665,6 +665,9 @@ fn run(
         platform::window::app_menus(cx);
         platform::window::read_title_clicks(cx);
         profile::step("menus");
+        // Before the window, so its first frame already moves as the
+        // system asks.
+        platform::follow_motion(cx);
         if profile::on() {
             profile::report();
             eprintln!(
