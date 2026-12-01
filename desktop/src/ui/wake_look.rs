@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 use gpui_kit::*;
-use kennel::launch::{self, Roots};
+use kennel::launch::{self, Hold, Roots};
 use kennel::provider::Provider;
 use kennel::sessions::Session;
 use kennel::text::fit;
@@ -65,6 +65,9 @@ struct Asked {
     cwd: PathBuf,
     title: String,
     roots: Roots,
+    // What keeps a claude tab on its own session rather than the one its
+    // /clear went on in (Kennel::hold), as its launch goes by.
+    hold: Hold,
     // Before this, writes to its transcript were the tab's own.
     since: SystemTime,
     // When its program last stopped in this run, and as which process.
@@ -94,14 +97,15 @@ struct Read {
 }
 
 // The session the tab resumes. Off the UI thread: it stats the transcript.
-// A claude tab wakes into the newest session that continues its own
-// (launch::resume), so that one's transcript is the one written.
+// A claude tab wakes into the newest session that continues its own, unless
+// it is held back on its own (launch::claude_writes, as Kennel::starting
+// goes by), so that one's transcript is the one written.
 fn session_of(asked: &Asked) -> Read {
     let mut ids = vec![asked.session.clone()];
     if asked.provider == Provider::Claude {
-        let latest = launch::claude_latest(&asked.roots, &asked.session);
-        if latest != asked.session {
-            ids.push(latest);
+        let writes = launch::claude_writes(&asked.roots, &asked.session, &asked.hold);
+        if writes != asked.session {
+            ids.push(writes);
         }
     }
     let mut session = put_back(
@@ -386,6 +390,7 @@ impl Workspace {
                 cwd: tab.spec.cwd.clone(),
                 title: tab.name(),
                 roots: self.kennel.tab_roots(tab),
+                hold: self.kennel.hold(id),
                 since: since(stopped.map(|s| s.at), started),
                 stopped: stopped.map(|s| s.at),
                 was: stopped.and_then(|s| s.pid),
@@ -548,9 +553,10 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
     use std::time::{Duration, Instant, SystemTime};
 
-    use kennel::launch::Roots;
+    use kennel::launch::{Hold, Roots};
     use kennel::provider::Provider;
 
     use super::{
@@ -569,6 +575,7 @@ mod tests {
             cwd: "/work/app".into(),
             title: "app".into(),
             roots: Roots::home(std::path::Path::new("/nonexistent-kennel-home")),
+            hold: Hold::default(),
             since: SystemTime::UNIX_EPOCH,
             stopped,
             was: None,
@@ -664,6 +671,76 @@ mod tests {
         assert_eq!(plan.in_tab, vec![(1, 77)]);
         assert!(plan.start.is_empty());
         assert_eq!(plan.ask, Asking::Nothing);
+    }
+
+    const S1: &str = "11111111-6a4d-4c3b-9e8f-1a2b3c4d5e6f";
+    const S2: &str = "22222222-6a4d-4c3b-9e8f-1a2b3c4d5e6f";
+
+    fn write_claude(home: &std::path::Path, id: &str, lines: &[serde_json::Value]) -> PathBuf {
+        let path = home.join(format!(".claude/projects/-work-app/{id}.jsonl"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    fn prompt(id: &str) -> serde_json::Value {
+        serde_json::json!({
+            "type": "user", "sessionId": id, "cwd": "/work/app",
+            "message": {"role": "user", "content": "fix it"},
+        })
+    }
+
+    // A tab opened on S1 from "Earlier sessions", whose /clear went on in
+    // S2 that tab 30 runs, is held back on S1 at launch (Kennel::hold), so
+    // the look is at S1: tab 30 on S2 doesn't have it.
+    #[test]
+    fn a_tab_held_back_on_its_own_session_is_looked_at_on_that_one() {
+        let home = tempfile::tempdir().unwrap();
+        let cont = serde_json::json!({
+            "type": "continued-in", "sessionId": S1, "continuedInSessionId": S2,
+        });
+        let s1 = write_claude(home.path(), S1, &[prompt(S1), cont]);
+        write_claude(home.path(), S2, &[prompt(S2)]);
+        let at = |hold| Asked {
+            session: S1.into(),
+            roots: Roots::home(home.path()),
+            hold,
+            // Nothing written since the tab ran: only a firm sign counts.
+            since: SystemTime::now() + Duration::from_secs(3600),
+            ..asked(1, None)
+        };
+        let held = at(Hold {
+            from: None,
+            others: vec![S2.into()],
+        });
+        let read = session_of(&held);
+        assert_eq!(read.ids, vec![S1.to_string()]);
+        assert_eq!(read.session.path, s1);
+        // Tab 30 reports S2, and a claude in the folder names it.
+        let tabs = OwnTabs {
+            kennel: 1,
+            on: [(30, S2.to_string())].into(),
+            ..OwnTabs::default()
+        };
+        let other = platform::Running {
+            pid: 40,
+            ppid: 2,
+            name: "claude".into(),
+            args: Some(vec!["claude".into(), "--resume".into(), S2.into()]),
+            cwd: Some("/work/app".into()),
+        };
+        let running = [other];
+        assert_eq!(
+            round_with(Some(&running), &tabs, &[(&held, &read)]),
+            vec![Holder::Free]
+        );
+        // Followed on, as it is with nothing holding it, it is S2's.
+        let free = at(Hold::default());
+        let read = session_of(&free);
+        assert_eq!(read.ids, vec![S1.to_string(), S2.to_string()]);
+        let holder = round_with(Some(&running), &tabs, &[(&free, &read)]);
+        assert!(matches!(&holder[0], Holder::Named(h) if h.tab == Some(30)));
     }
 
     #[test]

@@ -1694,8 +1694,8 @@ fn terminal_of(
 pub struct Waking<'a> {
     // claude or codex.
     pub program: &'a str,
-    // The ids its command line may name: the tab's, and for claude the
-    // newest one that continues it (launch::claude_latest).
+    // The ids its command line may name: the tab's, and for claude the one
+    // it will write to when that is another (launch::claude_writes).
     pub ids: &'a [String],
     pub folder: &'a Path,
     // Its transcript was written since the tab last ran (or since kennel
