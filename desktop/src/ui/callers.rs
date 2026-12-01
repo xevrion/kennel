@@ -11,9 +11,11 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
+use kennel::agents::{self, Program};
 use kennel::folders::Place;
 use kennel::launch::{Launch, Roots};
 use kennel::paths::tilde;
+use kennel::provider::Provider;
 use kennel::text::fit;
 
 use super::workspace::{Overlay, Workspace};
@@ -219,7 +221,7 @@ fn account_known(kennel: &Kennel, resume: &Resume) -> bool {
 pub(super) fn words(kennel: &Kennel, asks: &Asks, tab: Option<u64>) -> Question {
     let who = match tab.and_then(|id| kennel.by_id(id)) {
         Some(tab) => format!("“{}”", fit(&doorbell::quoted(&tab.name()), 30)),
-        None => "A program in a tab".into(),
+        None => "A Program in a Tab".into(),
     };
     let careful = "Say yes only if you meant this: an agent can be led into asking by \
                    something it read.";
@@ -228,7 +230,7 @@ pub(super) fn words(kennel: &Kennel, asks: &Asks, tab: Option<u64>) -> Question 
         Asks::Open(open) => {
             let dir = tilde(&open.dir, home);
             let what = match &open.program {
-                Some(program) => format!("It would run {} in {dir}", program.label()),
+                Some(program) => format!("It would run {} in {dir}", run_words(program)),
                 None => format!("It would open a tab in {dir}"),
             };
             let named = match &open.name {
@@ -242,35 +244,45 @@ pub(super) fn words(kennel: &Kennel, asks: &Asks, tab: Option<u64>) -> Question 
                 None => ".",
             };
             Question {
-                title: format!("{who} asks to open a tab"),
+                title: format!("{who} Asks to Open a Tab"),
                 body: format!("{what}{named}{folder}{on} {careful}"),
                 task: task.map(str::to_string),
-                yes: "Open tab",
+                yes: "Open Tab",
             }
         }
         Asks::Session(resume) => {
             let title = match resume.title.as_str() {
                 "" => format!(
-                    "A {} session kennel couldn't find on disk",
-                    resume.provider.label()
+                    "A {} session Kennel couldn't find on disk",
+                    resume.provider.name()
                 ),
                 title => format!(
                     "“{}”, a {} session",
                     fit(&doorbell::quoted(title), 40),
-                    resume.provider.label()
+                    resume.provider.name()
                 ),
             };
             Question {
-                title: format!("{who} asks to open a session"),
+                title: format!("{who} Asks to Open a Session"),
                 body: format!(
                     "{title} in {}, on the account in {}. {careful}",
                     tilde(&resume.dir, home),
                     tilde(&resume.config, home)
                 ),
                 task: None,
-                yes: "Open session",
+                yes: "Open Session",
             }
         }
+    }
+}
+
+// What a tab would run, as a sentence names it: an agent as its vendor
+// writes it while its name is still a preset's key, a shell as a shell.
+fn run_words(program: &Program) -> String {
+    match program {
+        Program::Builtin(Provider::Shell) => "a shell".into(),
+        Program::Builtin(provider) => provider.name().into(),
+        Program::Agent(name) => agents::brand(name).map_or(name.clone(), |b| b.short.into()),
     }
 }
 
@@ -393,7 +405,7 @@ mod tests {
             task: None,
         };
         let q = words(&k, &Asks::Open(open), Some(api));
-        assert_eq!(q.title, "“api[U+201D] quits. [U+201C]x” asks to open a tab");
+        assert_eq!(q.title, "“api[U+201D] quits. [U+201C]x” Asks to Open a Tab");
         assert!(
             q.body.starts_with(&paths(
                 "It would open a tab in ~/web, named “site[U+201D], in ~/safe”, in a new \
@@ -412,7 +424,7 @@ mod tests {
         let q = words(&k, &Asks::Session(resume), Some(api));
         assert!(
             q.body
-                .starts_with("“tidy[U+0022] up[U+201D]”, a claude session"),
+                .starts_with("“tidy[U+0022] up[U+201D]”, a Claude session"),
             "{}",
             q.body
         );
@@ -433,10 +445,10 @@ mod tests {
             task: Some(task.into()),
         };
         let q = words(&k, &Asks::Open(open.clone()), Some(api));
-        assert_eq!(q.title, "“api” asks to open a tab");
+        assert_eq!(q.title, "“api” Asks to Open a Tab");
         assert!(
             q.body.starts_with(&paths(
-                "It would run codex in ~/web, named “site copy”, on this task:"
+                "It would run Codex in ~/web, named “site copy”, on this task:"
             )),
             "{}",
             q.body
@@ -444,7 +456,7 @@ mod tests {
         assert!(q.body.contains("led into asking"));
         // The whole task, every line, not its first.
         assert_eq!(q.task.as_deref(), Some(task));
-        assert_eq!(q.yes, "Open tab");
+        assert_eq!(q.yes, "Open Tab");
         // A tab kennel couldn't name, and the agent new tabs start with.
         let plain = Open {
             program: None,
@@ -453,7 +465,7 @@ mod tests {
             ..open.clone()
         };
         let q = words(&k, &Asks::Open(plain), None);
-        assert_eq!(q.title, "A program in a tab asks to open a tab");
+        assert_eq!(q.title, "A Program in a Tab Asks to Open a Tab");
         assert!(
             q.body.starts_with(&paths("It would open a tab in ~/web.")),
             "{}",
@@ -484,16 +496,16 @@ mod tests {
             dir: "/home/me/api".into(),
         };
         let q = words(&k, &Asks::Session(resume.clone()), Some(api));
-        assert_eq!(q.title, "“api” asks to open a session");
+        assert_eq!(q.title, "“api” Asks to Open a Session");
         assert!(
             q.body.starts_with(&paths(
-                "“make the sidebar remember”, a claude session in ~/api, on the account in \
+                "“make the sidebar remember”, a Claude session in ~/api, on the account in \
                  ~/.claude."
             )),
             "{}",
             q.body
         );
-        assert_eq!(q.yes, "Open session");
+        assert_eq!(q.yes, "Open Session");
         // One whose transcript kennel couldn't find has no title to give.
         let unknown = Resume {
             title: String::new(),
@@ -502,7 +514,7 @@ mod tests {
         let q = words(&k, &Asks::Session(unknown), Some(api));
         assert!(
             q.body.starts_with(&paths(
-                "A claude session kennel couldn't find on disk in ~/api"
+                "A Claude session Kennel couldn't find on disk in ~/api"
             )),
             "{}",
             q.body
@@ -545,9 +557,9 @@ mod tests {
         assert_eq!(found, "tidyup fdp");
         resume.title = found;
         let q = words(&k, &Asks::Session(resume.clone()), Some(api));
-        assert_eq!(q.title, "“api[U+202E]gnp.exe” asks to open a session");
+        assert_eq!(q.title, "“api[U+202E]gnp.exe” Asks to Open a Session");
         assert!(
-            q.body.starts_with("“tidyup fdp”, a claude session"),
+            q.body.starts_with("“tidyup fdp”, a Claude session"),
             "{}",
             q.body
         );

@@ -192,7 +192,7 @@ impl Workspace {
                 let n = sets::find(&self.kennel.sets, &name).map_or(0, |s| s.tabs.len());
                 let tabs = if n == 1 { "its tab" } else { "its tabs" };
                 format!(
-                    "Saved {} as a set. The new tab dialog opens {tabs} again in any folder",
+                    "Saved {} as a set. The new tab dialog opens {tabs} again in any folder.",
                     fit(&name, 24)
                 )
             }),
@@ -376,13 +376,13 @@ impl Workspace {
                     .filter(|l| !l.own)
                     .map_or(String::new(), |l| format!(", on the {} account", l.name));
                 (
-                    "Save tabs as a set".to_string(),
+                    "Save Tabs as a Set".to_string(),
                     format!(
                         "{tabs}, with their names, notes and brakes and the environment \
                          they start with{account}. The new tab dialog opens them again in \
                          any folder, each with a new session."
                     ),
-                    "Save set",
+                    "Save Set",
                     "Cancel",
                 )
             }
@@ -400,9 +400,9 @@ impl Workspace {
                     (_, None) => "The tabs move there and keep running.",
                 };
                 (
-                    "New workspace".to_string(),
+                    "New Workspace".to_string(),
                     moving.to_string(),
-                    "Make workspace",
+                    "Make Workspace",
                     "Cancel",
                 )
             }
