@@ -87,7 +87,7 @@ const onSide = (x: number, y: number, z: number) => {
 const NOTES = [
   { title: "Never mid-work", text: "Not while its agent works, waits on you or runs a build." },
   { title: "By itself, if you like", text: "Set it to 15 minutes, an hour or four, and idle tabs sleep on their own." },
-  { title: "No blank pane", text: "A waking tab keeps its last screen, dimmed, for at most 2.5 s, until the agent has drawn. Then the live one fades in." },
+  { title: "No blank pane", text: "A waking tab keeps its last screen, dimmed, for at most 2.5 seconds, until the agent has drawn. Then the live one fades in." },
 ];
 
 export function Lights({ head }: { head: React.ReactNode }) {
