@@ -1,6 +1,6 @@
 # Kennel
 
-> Kennel is a free, open-source desktop app that keeps every coding agent you run (Claude Code, Codex and 30 more agent CLIs) in one window, and resumes Claude Code and Codex sessions by their exact id after a restart.
+> Kennel is a free, open-source desktop app that keeps every coding agent you run (Claude Code, Codex CLI and 30 more agent CLIs) in one window, and resumes Claude Code and Codex sessions by their exact id after a restart.
 
 Kennel is a native desktop app (Rust, drawn on the GPU, no browser inside) with a sidebar of named tabs. Each tab runs the real `claude`, `codex`, a shell or any other agent CLI, exactly as it ships. Quit, reboot or crash, and every tab comes back in the same folder; Claude Code and Codex tabs resume their exact session with `claude --resume <id>` or `codex resume <id>`. A turn an agent was in the middle of when Kennel stopped is cut off; its session is kept. When a Claude Code tab's transcript ends in the middle of a turn, Kennel says so on its row at the next start (“Cut off while running cargo test”) and offers “Continue Them”, which wakes those tabs and types continue into each once it is free. A tab that comes back waiting on you or working, one you have typed into, one its brake holds or one with a brake Kennel hasn't read a recent share for yet, a turn that had ended, and Codex tabs are left alone.
 

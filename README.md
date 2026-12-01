@@ -85,7 +85,7 @@ prints.
 To remove Kennel: `curl -fsSL https://getkennel.dev/uninstall.sh | bash` (Linux, macOS),
 `irm https://getkennel.dev/uninstall.ps1 | iex` (Windows), `brew uninstall --cask kennel`
 (`--formula` on Linux), `scoop uninstall kennel` or `nix profile remove kennel`. Your tabs and
-settings stay, and no Claude or Codex session is touched.
+settings stay, and no Claude Code or Codex CLI session is touched.
 
 From source, with Rust and GPUI's libraries ([CONTRIBUTING.md](CONTRIBUTING.md#building)):
 `git clone https://github.com/xevrion/kennel && kennel/desktop/packaging/install.sh`.
@@ -113,7 +113,7 @@ by mistake comes back with `Ctrl+Shift+T` · `⇧⌘T` · `Ctrl+Shift+T`.
 
 ### One Window for Every Agent CLI
 
-Each tab runs the real CLI, exactly as it ships: Claude, Codex, a shell, or any other agent
+Each tab runs the real CLI, exactly as it ships: Claude Code, Codex CLI, a shell, or any other agent
 CLI. Kennel draws no chat window of its own, so a new CLI feature works the day it ships. Tabs
 sit in folders you can nest, drag and fold, and can be pinned to the top.
 
