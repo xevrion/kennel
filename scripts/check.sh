@@ -129,8 +129,13 @@ design_literals() {
         }
         FNR == 1 { name = FILENAME; sub(/.*\//, "", name); testing = 0; prev = "" }
         # A test module runs to the brace that closes it, which rustfmt puts
-        # at the start of a line; code after it is checked again.
-        prev ~ /^#\[cfg\(test\)\]/ && /^mod [a-z0-9_]+ \{/ { testing = 1 }
+        # at the start of a line; code after it is checked again. One that
+        # closes on the line it opens (mod tests {}) is only that line.
+        prev ~ /^#\[cfg\(test\)\]/ && /^mod [a-z0-9_]+ \{/ {
+            prev = $0
+            if (!/\}[[:space:]]*$/) testing = 1
+            next
+        }
         { prev = $0 }
         testing && /^\}/ { testing = 0; next }
         testing { next }
@@ -233,6 +238,11 @@ design_literals_self_test() (
     printf '%s\n' "${clean[@]}" "${tests[@]}" 'div().w(px(13.))' >"$dir/view.rs"
     if design_literals "$dir" >/dev/null; then
         echo "self-test: missed a literal after a test module" >&2
+        exit 1
+    fi
+    printf '%s\n' '#[cfg(test)]' 'mod tests { use super::*; }' 'div().w(px(13.))' >"$dir/view.rs"
+    if design_literals "$dir" >/dev/null; then
+        echo "self-test: missed a literal after a one-line test module" >&2
         exit 1
     fi
     printf '%s\n' "${clean[@]}" "${tests[@]}" >"$dir/view.rs"
