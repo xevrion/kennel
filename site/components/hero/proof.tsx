@@ -10,7 +10,8 @@ import { formatStars, useStars } from "@/lib/stars";
 // measured, nothing sent anywhere, and the stars once GitHub says. A row
 // of dashed cells in the numbers' language, quieter: mono figure, one line
 // under it. Every figure is from the README's "Numbers" (desktop/README.md),
-// measured by scripts/bench.sh; change them there and here together.
+// measured by scripts/bench.sh, and the download size is read from the
+// 0.1.0 release's .tar.xz; change them there and here together.
 
 const FACTS = [
   { value: "MIT", label: "Free and open source" },
@@ -44,7 +45,7 @@ export function Proof() {
       <p className="t-small relative flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-smoke sm:px-6">
         <Dashes className="absolute inset-x-0 top-0" />
         <span>
-          Measured with scripts/bench.sh on one Linux laptop on 2026-10-17; the download is 0.1.0's.
+          Measured with scripts/bench.sh on one Linux laptop on 2026-10-17; the download size is 0.1.0's.
         </span>
         {stars ? (
           <a
