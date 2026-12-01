@@ -100,6 +100,7 @@ mod tripwire;
 mod turns;
 mod undo_setting;
 mod usage;
+mod wake_look;
 mod watch;
 mod who_commits;
 mod who_wrote;

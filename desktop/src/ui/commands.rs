@@ -992,9 +992,15 @@ impl Workspace {
                     .map(|tab| (tab.id, tab.running()));
                 self.open(&session, window, cx);
                 if let Some(id) = super::elsewhere::to_wake(had) {
-                    self.wake(id, window, cx);
+                    self.wake_now(id, window, cx);
                 }
                 self.locate_active();
+            }
+            // Started where they are: the tab you were on stays in front.
+            Confirm::WakeElsewhere(held) => {
+                for held in held {
+                    self.wake_now(held.tab, window, cx);
+                }
             }
             Confirm::ForkLive(session) => {
                 self.fork(&session, window, cx);

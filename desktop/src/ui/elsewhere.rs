@@ -190,6 +190,7 @@ fn own_tabs_of(
         ..OwnTabs::default()
     };
     for (tab, pid, sent) in running {
+        tabs.firsts.insert(pid);
         let Some(on) = usage.reported_since(tab, pid) else {
             continue;
         };
@@ -211,7 +212,7 @@ pub(super) fn fresh(mut session: Session) -> Session {
     session
 }
 
-fn program(provider: Provider) -> &'static str {
+pub(super) fn program(provider: Provider) -> &'static str {
     match provider {
         Provider::Codex => "codex",
         _ => "claude",
@@ -286,7 +287,13 @@ pub(super) fn archived_note(session: &Session) -> String {
 // The session a closed tab put back would resume, as its transcript says
 // now. Never written, it is looked for by its id and folder alone. Off the
 // UI thread.
-fn put_back(roots: &Roots, provider: Provider, id: String, cwd: PathBuf, title: String) -> Session {
+pub(super) fn put_back(
+    roots: &Roots,
+    provider: Provider,
+    id: String,
+    cwd: PathBuf,
+    title: String,
+) -> Session {
     sessions::find(roots, provider, &id).unwrap_or(Session {
         provider,
         id,
@@ -395,7 +402,7 @@ pub(super) fn to_wake(had: Option<(u64, bool)>) -> Option<u64> {
 
 // "process 4312 in a terminal's name", "process 4312 in one of kennel's
 // tabs", or without the terminal where it isn't known.
-fn process(h: &Holding) -> String {
+pub(super) fn process(h: &Holding) -> String {
     match &h.terminal {
         _ if h.tab.is_some() => format!("process {} in one of Kennel's tabs", h.pid),
         Some(terminal) => format!("process {} in {terminal}", h.pid),
@@ -445,6 +452,13 @@ pub(super) fn why_may_hold(holder: &Holder, session: &Session) -> Option<String>
         _ => "/clear or /resume",
     };
     match (holder, session.provider) {
+        (Holder::Folder(h), _) if h.newest => Some(format!(
+            "{} takes the folder's newest session, which may be this one.",
+            match session.provider {
+                Provider::Codex => "codex resume --last",
+                _ => "claude --continue",
+            }
+        )),
         (Holder::Folder(_), _) => Some(format!(
             "After {switches}, {name}'s command line no longer says which session it has."
         )),
@@ -460,6 +474,31 @@ pub(super) fn why_may_hold(holder: &Holder, session: &Session) -> Option<String>
     }
 }
 
+// What the question asks of you: quit the program "there", in the terminal
+// or tab who_may_hold names, or, for one that runs in neither (left by a
+// crash, say), end that process.
+pub(super) fn quit_first(holder: &Holder) -> &'static str {
+    let holding = match holder {
+        Holder::Named(h) | Holder::Folder(h) | Holder::Reach(h) => Some(h),
+        Holder::Unsure { maybe } => maybe.as_ref(),
+        Holder::Free => None,
+    };
+    match holding {
+        Some(h) if h.terminal.is_none() && h.tab.is_none() => "End that process first.",
+        _ => "Quit it there first.",
+    }
+}
+
+// Where the dialog's yes gives way to the question: the offer of
+// yesterday's sessions, which came up by itself, comes again next start
+// (pick_up.rs).
+pub(super) fn give_way(workspace: &mut Workspace) {
+    if matches!(workspace.overlay, Some(Overlay::PickUp(_))) {
+        workspace.prefs.picked_up_on = None;
+        workspace.save_prefs();
+    }
+}
+
 fn capitalized(text: &str) -> String {
     let mut chars = text.chars();
     chars
@@ -470,7 +509,7 @@ fn capitalized(text: &str) -> String {
 
 // The toast for a session one of kennel's tabs has open, by the tab's
 // name, or None when that tab closed or slept while kennel looked.
-fn in_tab_text(session: &Session, tab: Option<&str>) -> String {
+pub(super) fn in_tab_text(session: &Session, tab: Option<&str>) -> String {
     let title = fit(&session.title, 30);
     match tab {
         Some(tab) => format!("“{title}” is open in “{}” already", fit(tab, 30)),
@@ -673,17 +712,14 @@ impl Workspace {
     // Whether to open `session` anyway, though `holder` may have it. The
     // offer of yesterday's sessions, which came up by itself, gives way to
     // the question and comes again next start (pick_up.rs).
-    fn ask_open(
+    pub(super) fn ask_open(
         &mut self,
         session: Session,
         holder: Holder,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if matches!(self.overlay, Some(Overlay::PickUp(_))) {
-            self.prefs.picked_up_on = None;
-            self.save_prefs();
-        }
+        give_way(self);
         self.confirm(Confirm::OpenElsewhere(session, holder), window, cx);
     }
 
@@ -783,7 +819,7 @@ impl Workspace {
     // went on while kennel looked, when the toast names it instead. A tab
     // that closed or slept since is said to, and nothing opens: look again
     // by opening it again.
-    fn show_holding_tab(
+    pub(super) fn show_holding_tab(
         &mut self,
         first: u32,
         session: &Session,
@@ -1321,6 +1357,7 @@ mod tests {
             tab: ours.then_some(3),
             terminal: terminal.map(String::from),
             cwd: None,
+            newest: false,
         }
     }
 
@@ -1720,12 +1757,13 @@ mod tests {
         assert!(body(&text, "fn show_holding_tab(").contains("shown_tab(index, moved_on)"));
         assert!(body(&text, "pub(super) fn read_elsewhere(").contains("if !e.due() {"));
         // "Open anyway" wakes the closed tab put back asleep while kennel
-        // asked.
+        // asked, or the sleeping tab a wake asked about, without another
+        // look.
         let commands = fs::read_to_string(src.join("commands.rs")).unwrap();
         let answer = body(&commands, "pub(super) fn answer(");
         assert!(answer.contains(
             "if let Some(id) = super::elsewhere::to_wake(had) {\n                    \
-             self.wake(id, window, cx);"
+             self.wake_now(id, window, cx);"
         ));
     }
 

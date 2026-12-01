@@ -211,14 +211,19 @@ belong to Claude and Codex.
 - **The programs running on your computer**, when you open a session no tab has (from the
   sidebar's “Elsewhere” group, the picker, the library, the welcome, “Who Wrote This?”,
   `why --open`, an earlier session under “Session” in a tab's menu or the session Kennel is started with),
-  when a closed Claude or Codex tab is put back, and for the offer of yesterday's
+  when a closed Claude or Codex tab is put back, when a sleeping Claude or Codex tab wakes
+  (and the one Kennel opens on as it starts, and those “Continue Them” wakes), and for the
+  offer of yesterday's
   sessions once as Kennel starts and again when you take it: their names, parents,
   command lines and folders (yours only on Linux and macOS; on Windows the command line and
   folder only of programs named like Claude, Codex, node, bun or deno), to tell whether a
   Claude or Codex may have that session open, and which terminal it runs in. For a Claude
   running in another folder, Kennel also reads the `.git` file or folder above it and above
-  the session's folder, to tell whether they are worktrees of one repository. It is read
-  once each time, used at once and kept nowhere.
+  the session's folder, to tell whether they are worktrees of one repository. For a tab that
+  wakes, Kennel also reads when the session's transcript was last written, and on Linux and
+  macOS the files each Codex holds open, in a terminal or in another Kennel tab, to tell
+  whether it has that session's rollout. It is read once each time (a few times in a row, for up to 3 seconds, right after
+  the tab slept), used at once and kept nowhere.
 - **A race's worktrees**, for the compare view: Kennel runs Git in each lane's worktree to
   read what it changed against the base (`git diff`, `git status`, `git log`, the untracked
   files that aren't ignored) and reads each lane's transcript for the commands it ran. It

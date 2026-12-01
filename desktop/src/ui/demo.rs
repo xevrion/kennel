@@ -272,6 +272,7 @@ impl Workspace {
                     tab: None,
                     terminal: Some("term".into()),
                     cwd: None,
+                    newest: false,
                 });
                 self.confirm(Confirm::OpenElsewhere(fake_session(), holder), window, cx);
             }

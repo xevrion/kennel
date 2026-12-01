@@ -38,6 +38,8 @@ pub enum Shape {
 impl Shape {
     pub fn of(tab: &Tab) -> Shape {
         match &tab.status {
+            // Looked at before it wakes (ui/wake_look.rs).
+            _ if tab.waking && !tab.awake() => Shape::Starting,
             Status::Holding { .. } => Shape::Starting,
             Status::Running(run) if run.starting() => Shape::Starting,
             Status::Running(_) => match tab.activity {

@@ -12,6 +12,7 @@ use kennel::turn::{self, Call, Ending};
 use super::controls::{tooltip, tooltip_delay};
 use super::style::{Type, TypeExt};
 use super::toasts::{Act, Note};
+use super::wake_look::By;
 use super::workspace::Workspace;
 use crate::app::Tab;
 use crate::attention::What;
@@ -49,6 +50,12 @@ pub struct Turns {
 }
 
 impl Turns {
+    // The wake "Continue them" asked for is done, or the look before it
+    // left the tab asleep (wake_look.rs).
+    pub(super) fn woken(&mut self, id: u64, running: bool) {
+        self.continuing.woken(id, running);
+    }
+
     // kennel is quitting: mid-turn.json stays as it is from here on, and
     // the write in progress, if any, is what the quit waits for.
     pub(super) fn quit(&mut self) -> Option<Task<()>> {
@@ -264,14 +271,16 @@ impl Workspace {
     // (tabs.rs), so it is left as it is and the toast says so. A tab with
     // a brake kennel can't check yet, as right after a start, is left
     // alone too, rather than spend past its brake until the shares are
-    // read.
+    // read. The tabs to wake are looked at first, as any wake is: a turn
+    // cut off by a crash may have left its program running
+    // (wake_look.rs), and one that stays asleep gets no continue.
     pub(super) fn continue_cut_off(
         &mut self,
         ids: Vec<u64>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let (mut held, mut unread) = (Vec::new(), Vec::new());
+        let (mut held, mut unread, mut wake) = (Vec::new(), Vec::new(), Vec::new());
         for id in ids {
             let Some(tab) = self.kennel.by_id(id).filter(|t| t.cut_off.is_some()) else {
                 continue;
@@ -292,14 +301,11 @@ impl Workspace {
                 .continuing
                 .ask(id, running, started, tab.activity, reported);
             match step {
-                Step::Wake => {
-                    self.wake(id, window, cx);
-                    let running = self.kennel.by_id(id).is_some_and(|t| t.running());
-                    self.turns.continuing.woken(id, running);
-                }
+                Step::Wake => wake.push(id),
                 step => self.continue_step(id, step, cx),
             }
         }
+        self.wake_looked(&wake, By::Continue, window, cx);
         if !held.is_empty() {
             self.toast(turns::braked(&held), false, cx);
         }
