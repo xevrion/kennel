@@ -35,6 +35,12 @@ Every change you can see or feel in kennel, newest first. The format follows
   Super+K (Win+K on Windows), on keycaps, in tooltips and in the key sheet. keys.json is
   written as before, lowercase. On a Mac a named key after the glyphs takes a capital too
   (⇧⌘ Down).
+- Settings, the key sheet, the welcome and getting started follow one style: buttons, titles
+  and the key sheet's commands in Title Case ("Add Account…", "Reopen Closed Tab"), the rest
+  as sentences that end in a period when there are two or more, Kennel with a capital, and
+  agents named as their makers write them ("Gemini CLI" in Settings › Agents, "OpenCode" in
+  "New tabs run"). Theme names read "Kennel Dark" and "Kennel Light", and time choices in
+  settings read 15m, 1h and 4h.
 - Tabs you pick to act on together are marked in a quiet grey with an edge in kennel's own
   themes, so orange is left to the tab waiting on you.
 - In light themes the dim behind a dialog or a palette is lighter, so the window behind stays
