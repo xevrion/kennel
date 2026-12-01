@@ -564,8 +564,8 @@ impl Workspace {
         self.save(cx);
         let saved = match count {
             0 => "Folder environment cleared".to_string(),
-            1 => "Saved 1 variable. New tabs in the folder get it".to_string(),
-            n => format!("Saved {n} variables. New tabs in the folder get them"),
+            1 => "Saved 1 variable. New tabs in the folder get it.".to_string(),
+            n => format!("Saved {n} variables. New tabs in the folder get them."),
         };
         self.done(saved, cx);
         cx.notify();

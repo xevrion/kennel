@@ -233,7 +233,7 @@ impl Workspace {
                 && folders::account_key(tab.spec.provider).is_some()
             {
                 true => (
-                    "There is one account for this agent. Settings › Accounts adds another",
+                    "There is one account for this agent. Settings › Accounts adds another.",
                     Some(Act::Settings(Section::Accounts)),
                 ),
                 false => ("Only a Claude or Codex tab runs on an account", None),

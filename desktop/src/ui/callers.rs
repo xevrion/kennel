@@ -147,7 +147,7 @@ impl Workspace {
         );
         if asking || self.callers.looking {
             return Some(
-                "kennel is asking you about something else; ask again once you have answered",
+                "Kennel is asking you about something else; ask again once you have answered",
             );
         }
         let said_no = self.callers.refused.get(&tab);
@@ -192,7 +192,7 @@ impl Workspace {
     }
 }
 
-const UNKNOWN_ACCOUNT: &str = "kennel opens a session from a tab only from its own account's \
+const UNKNOWN_ACCOUNT: &str = "Kennel opens a session from a tab only from its own account's \
      folder, a workspace's or a sidebar folder's";
 
 // Whether a session a tab asks for is in an account kennel opens sessions
