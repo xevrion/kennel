@@ -11,7 +11,7 @@ export function Sleep() {
         head={
           <BandHead
             title={["Sixteen tabs.", "Three lights on."]}
-            lede="Idle tabs stop and give their memory back. Press enter in one and it wakes, a claude or codex tab into its exact session."
+            lede="Idle tabs stop and give their memory back. Press Enter in one and it wakes, a Claude or Codex tab into its exact session."
           />
         }
       />

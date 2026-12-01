@@ -125,7 +125,7 @@ const NOTES = [
   },
   {
     title: "What it asks",
-    text: "A waiting claude tab says what it wants, like “Run git push --force”, when its transcript is clear.",
+    text: "A waiting Claude tab says what it wants, like “Run git push --force”, when its transcript is clear.",
   },
   { title: "Everything that happened", keys: "alt+i", text: "Every finish, question, failure and sleep, newest first." },
   {
@@ -282,7 +282,7 @@ export function Mailboxes({ head }: { head: React.ReactNode }) {
             ref.current = el;
           }}
           viewBox="-112 -96 378 292"
-          label={`${NAMES.length} tabs as mailboxes; ${waiting} have their flag up, waiting on you. alt+u opens the one that has waited longest.`}
+          label={`${NAMES.length} tabs as mailboxes; ${waiting} have their flag up, waiting on you. Alt+U opens the one that has waited longest.`}
           className="h-auto w-full max-w-[640px] select-none"
         >
           {/* The ground. */}

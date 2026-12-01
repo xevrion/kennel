@@ -10,7 +10,7 @@ import { REPO, SECTIONS } from "@/lib/sections";
 // four, and corner to corner in the 2 x 2.
 const NUMBERS = [
   { value: "~1", unit: "s", label: "to the first window" },
-  { value: "160", unit: "MB", label: "for kennel and five shell tabs" },
+  { value: "160", unit: "MB", label: "for Kennel and five shell tabs" },
   { value: "0", label: "hooks in your agents" },
   // 0.6 to 1.2 % across the README's runs.
   { value: "~1", unit: "%", label: "of one core when idle" },
@@ -37,7 +37,7 @@ export function Numbers() {
         <div className="relative px-6 py-4 sm:px-10">
           <Dashes className="absolute inset-x-0 top-0" />
           <p className="t-small text-smoke">
-            Measured on one Linux laptop with five shell tabs, on 2026-10-17, and not measured again since. Settings › About shows your own: kennel&apos;s memory, CPU and start time, and each tab&apos;s memory
+            Measured on one Linux laptop with five shell tabs, on 2026-10-17, and not measured again since. Settings › About shows your own: Kennel&apos;s memory, CPU and start time, and each tab&apos;s memory
             (that card is not yet tried on a screen).{" "}
             <a
               className="rounded-(--radius-key) text-ash underline decoration-rule-hi underline-offset-4 transition-colors duration-(--dur-hover) hover:text-chalk hover:decoration-ash pointer-coarse:py-[13px]"

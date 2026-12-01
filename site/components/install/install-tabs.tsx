@@ -186,7 +186,7 @@ function Command({ system }: { system: System }) {
           </span>
           {command}
         </code>
-        <CopyPill text={command} label="copy the install command" />
+        <CopyPill text={command} label="Copy the install command" />
       </div>
 
       <ul className="relative grid sm:grid-cols-3">
@@ -219,7 +219,7 @@ function Command({ system }: { system: System }) {
             <code className="min-w-0 flex-1 font-term text-[12.5px] leading-[1.6] text-ash [overflow-wrap:anywhere] sm:text-[13.5px]">
               {line}
             </code>
-            <CopyPill text={line} label={`copy the ${via} command`} small />
+            <CopyPill text={line} label={`Copy the ${via} command`} small />
           </li>
         ))}
       </ul>
@@ -236,7 +236,7 @@ function CopyPill({ text, label, small = false }: { text: string; label: string;
       <button
         type="button"
         onClick={copy}
-        aria-label={copied ? "copied" : label}
+        aria-label={copied ? "Copied" : label}
         className={`press flex h-9 flex-none items-center gap-2 rounded-full text-[13px] font-medium transition-colors duration-200 pointer-coarse:h-11 pointer-coarse:min-w-11 ${
           small ? "w-9 justify-center" : "pr-3.5 pl-3"
         } ${copied ? "bg-primary text-primary-foreground" : "bg-foreground/[0.07] text-chalk hover:bg-foreground/[0.12]"}`}
@@ -253,7 +253,7 @@ function CopyPill({ text, label, small = false }: { text: string; label: string;
         )}
       </button>
       <span className="sr-only" aria-live="polite">
-        {copied ? "copied to the clipboard" : ""}
+        {copied ? "Copied to the clipboard" : ""}
       </span>
     </>
   );

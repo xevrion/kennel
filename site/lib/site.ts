@@ -3,11 +3,11 @@
 
 export const SITE_URL = "https://getkennel.dev";
 
-export const NAME = "kennel";
+export const NAME = "Kennel";
 
 // The title leads with the headline and keeps what people search for
 // (Claude Code, Codex) in the first 60 characters, which results show.
-export const TITLE = "kennel: every coding agent, one window (Claude Code, Codex)";
+export const TITLE = "Kennel: every coding agent, one window (Claude Code, Codex)";
 
 // 140 to 160 characters, so search results show all of it, in the words
 // people search with: desktop app, Claude Code, Codex, coding agents,
@@ -33,4 +33,4 @@ export const HEADLINE = "every coding agent, one window. Close it, they come bac
 // The one-line definition used everywhere kennel is described (the README,
 // the GitHub About box, social bios), so every mention reads the same.
 export const DEFINITION =
-  "kennel is a free, open-source desktop app that keeps every coding agent you run (Claude Code, Codex and 30 more agent CLIs) in one window, resumes Claude Code and Codex sessions by their exact id after a restart, and knows what each agent did: it can undo an agent's changes to your files, open the session that wrote a line, and stop a tab before it uses up your plan.";
+  "Kennel is a free, open-source desktop app that keeps every coding agent you run (Claude Code, Codex and 30 more agent CLIs) in one window, resumes Claude Code and Codex sessions by their exact id after a restart, and knows what each agent did: it can undo an agent's changes to your files, open the session that wrote a line, and stop a tab before it uses up your plan.";

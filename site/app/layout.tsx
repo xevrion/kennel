@@ -35,13 +35,13 @@ export const metadata: Metadata = {
     url: "/",
     siteName: NAME,
     locale: "en_US",
-    title: `kennel: ${HEADLINE}`,
+    title: `Kennel: ${HEADLINE}`,
     description: DESCRIPTION,
   },
   // No handle: the repo names no account for kennel on X.
   twitter: {
     card: "summary_large_image",
-    title: `kennel: ${HEADLINE}`,
+    title: `Kennel: ${HEADLINE}`,
     description: DESCRIPTION,
   },
 };

@@ -7,7 +7,7 @@
        appstreamcli validate desktop/packaging/io.github.xevrion.kennel.metainfo.xml -->
 <component type="desktop-application">
   <id>io.github.xevrion.kennel</id>
-  <name>kennel</name>
+  <name>Kennel</name>
   <summary>Named tabs for your Claude Code, Codex and shell sessions</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT AND OFL-1.1</project_license>
@@ -18,11 +18,11 @@
 
   <description>
     <p>
-      kennel keeps every coding agent you run in one window, as a sidebar of named tabs. Each
-      tab runs the real claude, codex, your shell or another agent CLI, exactly as it ships.
-      Quit, reboot or crash, and every tab comes back with its name and folder. A claude or
-      codex tab resumes its exact session by id, and other agents continue their latest
-      session where their CLI has a flag for it.
+      Kennel keeps every coding agent you run in one window, as a sidebar of named tabs. Each
+      tab runs the real Claude Code, Codex CLI, your shell or another agent CLI, exactly as it
+      ships. Quit, reboot or crash, and every tab comes back with its name and folder. A
+      Claude or Codex tab resumes its exact session by id, and other agents continue their
+      latest session where their CLI has a flag for it.
     </p>
     <ul>
       <li>Opens any Claude or Codex session already on disk, from any terminal and any date,
@@ -32,10 +32,10 @@
       <li>Puts idle tabs to sleep to free their memory, and wakes a Claude or Codex tab into
         its exact session</li>
       <li>Folders with their own environment, so one folder can use a second account</li>
-      <li>Git branches per tab, and new tabs in a fresh git worktree</li>
+      <li>Git branches per tab, and new tabs in a fresh Git worktree</li>
     </ul>
     <p>
-      kennel is native, built with Rust and GPUI. It writes nothing to your Claude or Codex
+      Kennel is native, built with Rust and GPUI. It writes nothing to your Claude or Codex
       config, never reads login tokens, and opens no network connections of its own.
     </p>
   </description>

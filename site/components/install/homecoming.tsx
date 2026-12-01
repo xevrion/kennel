@@ -155,7 +155,7 @@ export function Homecoming({ className = "" }: { className?: string }) {
     <Iso
       svgRef={ref}
       viewBox="-222 -92 356 282"
-      label="kennel's doghouse with its door open, and Claude, Codex, Gemini and a shell queued up the path, going in one by one."
+      label="Kennel's doghouse with its door open, and Claude, Codex, Gemini and a shell queued up the path, going in one by one."
       className={className}
     >
       {/* The ground, and the path up to the door. */}

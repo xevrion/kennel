@@ -87,7 +87,7 @@ const onSide = (x: number, y: number, z: number) => {
 const NOTES = [
   { title: "Never mid-work", text: "Not while its agent works, waits on you or runs a build." },
   { title: "By itself, if you like", text: "Set it to 15 minutes, an hour or four, and idle tabs sleep on their own." },
-  { title: "No blank pane", text: "A waking tab keeps its last screen, dimmed, for at most 2.5 s, until the agent has drawn. Then the live one fades in." },
+  { title: "No blank pane", text: "A waking tab keeps its last screen, dimmed, for at most 2.5 seconds, until the agent has drawn. Then the live one fades in." },
 ];
 
 export function Lights({ head }: { head: React.ReactNode }) {
@@ -290,7 +290,7 @@ export function Lights({ head }: { head: React.ReactNode }) {
               ref.current = el;
             }}
             viewBox="-200 -266 482 516"
-            label={`kennel at night: a house with ${TABS.length} windows, one per tab, ${count} lit. Click a window to wake or sleep that tab.`}
+            label={`Kennel at night: a house with ${TABS.length} windows, one per tab, ${count} lit. Click a window to wake or sleep that tab.`}
             className="h-auto w-full max-w-[500px] select-none [--win-dark:color-mix(in_oklab,var(--foreground)_30%,var(--background))] [--win-ink:#0a0a0a] [--win-edge:color-mix(in_oklab,var(--foreground)_40%,var(--background))] [--win-lit:#fafafa] dark:[--win-dark:var(--background)] dark:[--win-edge:#fafafa]"
           >
             <defs>

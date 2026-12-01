@@ -8,24 +8,24 @@ import { REPO, SECTIONS } from "@/lib/sections";
 // (app/structured-data.tsx) reads them as they are.
 export const FAQ: { q: string; a: string }[] = [
     {
-        q: "How does kennel resume a Claude Code session after a restart?",
-        a: "It saves each tab's session id the moment it changes, then resumes it with claude --resume or codex resume, in the folder it started in. When a claude tab's transcript ends in the middle of a turn, kennel says so at the next start and usually offers to continue it.",
+        q: "How does Kennel resume a Claude Code session after a restart?",
+        a: "It saves each tab's session id the moment it changes, then resumes it with claude --resume or codex resume, in the folder it started in. When a Claude tab's transcript ends in the middle of a turn, Kennel says so at the next start and usually offers to continue it.",
     },
     {
-        q: "Does kennel change my Claude or Codex settings?",
+        q: "Does Kennel change my Claude or Codex settings?",
         a: "No. It never writes to ~/.claude or ~/.codex, installs no hooks and never reads your login.",
     },
     {
         q: "What can undo bring back?",
-        a: "Files in the tab's folder that git's ignore rules don't exclude (read even in a folder that isn't a repository), up to 50 MB each; node_modules, .venv and __pycache__ are left out unless you change that. Not databases, and nothing outside the folder. Undo is off until you turn it on in Settings › Undo. While it is on, an agent tab's agent waits for the first copy of its folder, which takes seconds for a big folder, unless you press Start now.",
+        a: "Files in the tab's folder that Git's ignore rules don't exclude (read even in a folder that isn't a repository), up to 50 MB each; node_modules, .venv and __pycache__ are left out unless you change that. Not databases, and nothing outside the folder. Undo is off until you turn it on in Settings › Undo. While it is on, an agent tab's agent waits for the first copy of its folder, which takes seconds for a big folder, unless you press “Start Now”.",
     },
     {
-        q: "How does kennel know which agent wrote a line?",
+        q: "How does Kennel know which agent wrote a line?",
         a: "It replays the edits Claude Code and Codex record in their own session files. When it isn't sure, it says unknown.",
     },
     {
         q: "Can I see who wrote a line from my editor?",
-        a: "kennel-desktop lsp is a language server: hover a line to see the session that wrote it and what you had asked, or \"unknown\" when kennel isn't sure, and open that session in kennel from the code lens. It is tested by scripted sessions over pipes on a Mac, not yet in an editor. kennel-desktop why FILE:LINE --json gives the same answer to scripts.",
+        a: "kennel-desktop lsp is a language server: hover a line to see the session that wrote it and what you had asked, or “unknown” when Kennel isn't sure, and open that session in Kennel from the code lens. It is tested by scripted sessions over pipes on a Mac, not yet in an editor. kennel-desktop why FILE:LINE --json gives the same answer to scripts.",
     },
     {
         q: "Can I see what my Claude and Codex sessions did in a project?",
@@ -33,31 +33,31 @@ export const FAQ: { q: string; a: string }[] = [
     },
     {
         q: "Can I show my tabs in a status bar or a shell prompt?",
-        a: "kennel-desktop tabs lists every tab with its agent, state and folder, waiting lists the tabs waiting on you with what they ask, and events prints a line each time a tab changes. Add --json to any of them for scripts. They only read, and kennel answers them only for your own user, on its local socket.",
+        a: "kennel-desktop tabs lists every tab with its agent, state and folder, waiting lists the tabs waiting on you with what they ask, and events prints a line each time a tab changes. Add --json to any of them for scripts. They only read, and Kennel answers them only for your own user, on its local socket.",
     },
     {
         q: "How does the brake count my usage?",
-        a: "From each session's own token counts. A claude tab's sessions from before a /clear count after kennel starts again; a codex tab's from before kennel last started aren't counted.",
+        a: "From each session's own token counts. A Claude tab's sessions from before a /clear count after Kennel starts again; a Codex tab's from before Kennel last started aren't counted.",
     },
     {
         q: "Can the brake stop a tab before the window runs out?",
-        a: "The brake is experimental: it is tested with stand-in agents that burn tokens on a schedule, not yet on a real claude run. A tab's brake stops it at its share of the window: esc first, then sleep. While an agent works, the forecast says when your 5-hour window runs out at the pace of the last 15 minutes, once the percentage has grown at least 3 points, if that is before it resets. The forecast only says so; it never stops a tab. Two settings, off unless you turn them on, do stop tabs: one keeps the end of the window for the tab you're in, and one stops a tab whose agent fails the same call the same way in 8 turns in a row with nothing else between, never one that sleeps between tries. Those two are tested on hand-written transcripts and the forecast only in unit tests, not yet on a running agent.",
+        a: "The brake is experimental: it is tested with stand-in agents that burn tokens on a schedule, not yet on a real Claude run. A tab's brake stops it at its share of the window: Esc first, then sleep. While an agent works, the forecast says when your 5-hour window runs out at the pace of the last 15 minutes, once the percentage has grown at least 3 points, if that is before it resets. The forecast only says so; it never stops a tab. Two settings, off unless you turn them on, do stop tabs: one keeps the end of the window for the tab you're in, and one stops a tab whose agent fails the same call the same way in 8 turns in a row with nothing else between, never one that sleeps between tries. Those two are tested on hand-written transcripts and the forecast only in unit tests, not yet on a running agent.",
     },
     {
         q: "Which agents does it work with?",
         a: "Claude Code and Codex resume by their exact session id. 30 other agent CLIs, any CLI you add and plain shells work too.",
     },
     {
-        q: "Is there a kennel app for Windows and macOS?",
-        a: "Linux, macOS (Apple silicon; Intel in testing) and Windows. The same one-line install works on Linux and macOS, and Windows has its own in PowerShell. On Windows the basics have run on a real PC; notifications, undo, who wrote this and the brake there are in testing. Undo, who wrote a line and the brake's stop at a share have been used by hand on Linux only so far (the forecast, the reserve and the loop stop not by hand yet), and their automated tests also run on macOS; on macOS they're in testing too.",
+        q: "Does Kennel run on Windows and macOS?",
+        a: "Yes, it runs on Linux, macOS (Apple silicon; Intel in testing) and Windows. The same one-line install works on Linux and macOS, and Windows has its own in PowerShell. On Windows the basics have run on a real PC; notifications, undo, who wrote this and the brake there are in testing. Undo, who wrote a line and the brake's stop at a share have been used by hand on Linux only so far (the forecast, the reserve and the loop stop not by hand yet), and their automated tests also run on macOS; on macOS they're in testing too.",
     },
     {
         q: "Are the keys the same on macOS and Windows?",
-        a: "No. This page shows the Linux keys. On a Mac they're cmd keys (cmd+o opens a session, shift+cmd+u undoes), and on Windows kennel stays off alt (ctrl+shift+p, ctrl+shift+backspace). All keys in the app shows yours, and every key can be changed.",
+        a: "No. This page shows the Linux keys. On a Mac they're ⌘ keys (⌘O opens a session, ⇧⌘U undoes), and on Windows Kennel stays off Alt (Ctrl+Shift+P, Ctrl+Shift+Backspace). “All Keys” in the app shows yours, and every key can be changed.",
     },
     {
         q: "Is it free? Do I need an account?",
-        a: "Free and MIT licensed, with no account and no telemetry. kennel's own code opens no network connections; the usage popover asks codex app-server, which talks to OpenAI.",
+        a: "Free and MIT licensed, with no account and no telemetry. Kennel's own code opens no network connections; the usage popover asks codex app-server, which talks to OpenAI.",
     },
 ];
 

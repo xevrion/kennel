@@ -115,17 +115,17 @@ export function ClosedArt() {
             <Slab from={[MENU.x0, MENU.y0, MENU.z]} to={[MENU.x1, MENU.y1, MENU.z + 0.18]} edge="var(--k-edge)" />
             <g transform={onTop(MENU.x0 + 0.4, MENU.y0 + 0.15, MENU.z + 0.18)} stroke="none" className="font-mono">
               <text x={0} y={12} fontSize={8} fill="var(--k-fg)">
-                show kennel
+                Show Kennel
               </text>
               <text x={0} y={28} fontSize={6.5} fill="var(--k-muted)">
-                waiting on you
+                Waiting on You
               </text>
               <text x={0} y={41} fontSize={8} fill="var(--k-fg)">
-                ws leak <tspan fill="var(--k-muted)">· claude</tspan>
+                ws leak <tspan fill="var(--k-muted)">· Claude</tspan>
               </text>
               <line x1={-2} x2={76} y1={51} y2={51} stroke="var(--k-edge)" />
               <text x={0} y={64} fontSize={8} fill="var(--k-fg)">
-                sleep idle tabs
+                Sleep Idle Tabs
               </text>
             </g>
           </motion.g>

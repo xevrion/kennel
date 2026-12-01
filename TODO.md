@@ -1,11 +1,11 @@
-# kennel TODO
+# Kennel TODO
 
 What to build next, roughly in order, and ideas worth keeping. Tick things off
 as they land; move a line to "done" with its commit.
 
 ## Direction
 
-kennel is the home for your agent sessions: every Claude Code and Codex
+Kennel is the home for your agent sessions: every Claude Code and Codex
 session you have ever run, in one native window, private and light on a
 laptop. New work should make that history more useful, not add a terminal
 multiplexer, a team cloud or a task board. The work for it is wave B of the
@@ -13,7 +13,7 @@ roadmap, after the launch checklist.
 
 ## Headline features
 
-The three features kennel is built around. Each stands on what kennel already
+The three features Kennel is built around. Each stands on what Kennel already
 has: it reads every Claude Code and Codex session on the computer, from any
 terminal and any date, runs the real CLIs and resumes them by exact id. The
 README, the site, llms.txt and the link preview describe them only once they
@@ -24,7 +24,7 @@ The three:
 1. **Undo anything an agent did** (L): `rm -rf`, `git reset --hard`, a file
    overwritten or emptied, by any agent or command, not only the agent's own
    edits. Before an agent tab's agent runs, and as it starts working,
-   kennel takes a private snapshot of that tab's folder (kennel's own
+   Kennel takes a private snapshot of that tab's folder (Kennel's own
    content-addressed store in its state folder, `src/snapshots/`, not a git
    repository: tracked and untracked files, .gitignore respected, big files
    skipped, deduplicated, old snapshots pruned, a size cap). Built
@@ -72,7 +72,7 @@ The three:
    its first copy something of its own: it says `awake` now, which the
    README's field table says. Not from undo:
    with `CLAUDE_CONFIG_DIR` and `CODEX_HOME` pointed at empty folders,
-   three `app::tests` about finding claude and codex sessions fail; they
+   three `app::tests` about finding Claude and Codex sessions fail; they
    should make their own.
    A timeline per tab says what changed
    since each snapshot; restore one file, a folder or everything, and the
@@ -80,27 +80,27 @@ The three:
    uses the engine below. It covers shell commands too, not only the agent's
    own edits, with nothing to install. Honest limits: only files under the
    tab's folder, not databases or anything outside it.
-2. **Every line remembers why** (M): point at a line and kennel opens the
+2. **Every line remembers why** (M): point at a line and Kennel opens the
    exact session that wrote it, with its memory, so you can ask the agent
    why. See "Ask the agent that wrote it" below. Built and merged
    2026-10-20 (54a40b8, the engine and `why`; e4a9383, Who wrote this?),
    reviewed by a separate pass and fixed. Checked against real histories on
    this machine: 5,306 exact and 429 likely answers across 7 files matched
    the transcripts' latest edit to that line, one flagged line checked by
-   hand (kennel was right), 8 lines not resolved. Left: a hand-checked
+   hand (Kennel was right), 8 lines not resolved. Left: a hand-checked
    sample of lines whose author is known, Codex patches in it, and how a
-   real claude or codex takes the question typed in 1.5 s after waking (a
+   real Claude or Codex takes the question typed in 1.5 s after waking (a
    startup menu could catch it).
 3. **Which agent is eating your limit, with a brake** (M): every Claude
    and Codex tab shows its share of your 5-hour and weekly use (from the
-   token counts in its session file, laid over the account's use claude
+   token counts in its session file, laid over the account's use Claude
    reports), so the tab burning it is obvious. Set a brake per tab or for while you're away
-   ("stop at 20% of my window", "nothing over 50% overnight"): kennel stops
+   ("stop at 20% of my window", "nothing over 50% overnight"): Kennel stops
    that tab (esc, then sleep, resumable) before it drains the account.
    Built 2026-10-20, merged a4cb198 (`src/share.rs`, `desktop/src/brake.rs`,
    `desktop/src/ui/brake.rs`): shares on rows and in the popover, a brake
    per tab and one for while you're away. On Linux it meets the brake's test
-   bar against fake claude and codex CLIs burning tokens on a schedule
+   bar against fake Claude and Codex CLIs burning tokens on a schedule
    (trips at its share every run, never below, an agent ignoring esc is
    slept, waking resumes the exact session, the away brake waits for away).
    Reviewed 2026-10-20 by a separate pass that tried to break it, and fixed:
@@ -109,12 +109,12 @@ The three:
    it had used, a fork read before its original took the original's turns,
    a system bus that never answered stopped every brake, and a bad
    `away_after` reset every setting.
-   Left: Windows and macOS testers, a real claude and codex run (esc as
+   Left: Windows and macOS testers, a real Claude and Codex run (esc as
    their stop key is from their own UIs, not tried here), the screen lock
    on macOS and Windows, a fork that copied all of its original (both
-   start at the same call, so the first read keeps the turns), and a codex
-   tab's sessions from before kennel last started, which are not counted
-   (a claude tab's are, from claude's continued-in records).
+   start at the same call, so the first read keeps the turns), and a Codex
+   tab's sessions from before Kennel last started, which are not counted
+   (a Claude tab's are, from Claude's continued-in records).
    It looks ahead since 2026-11-15 (`src/calls.rs`, `brake::Pace`): the
    meter and the popover say when the 5-hour window runs out at the pace
    the account's percentage grew at in the last 15 minutes (shown only,
@@ -130,7 +130,7 @@ The three:
    Codex's turn_aborted between tries, subagent lines, a cut tail, a
    rewritten file). Not yet done, so neither stop counts as done: both
    run end to end against a fake agent that burns tokens on a script, as
-   the bar above asks, and against a real claude and codex (the loop stop
+   the bar above asks, and against a real Claude and Codex (the loop stop
    above all, since a false stop costs a turn); Codex's tool output and
    turn_aborted formats checked against real rollouts (none on this Mac);
    an agent polling without sleeping that gets the same failure each time
@@ -145,7 +145,7 @@ The three:
    other tab spent; splitting a session's spend by who ran it when is
    not done.
 
-The line for all of it: **kennel knows what every agent did, and can take
+The line for all of it: **Kennel knows what every agent did, and can take
 it back.**
 
 **The test bar for these three.** People will trust their work and their
@@ -164,7 +164,7 @@ real and on Windows and macOS by a tester:
   the preview shows exactly what will change. A property test replays random
   sequences of edits, deletes and restores and checks no content is ever
   lost.
-- Crash safety: kennel killed in the middle of a snapshot or a restore
+- Crash safety: Kennel killed in the middle of a snapshot or a restore
   leaves the store readable and the project untouched or fully restored,
   never half. A full disk fails the snapshot loudly and never the agent.
 - Snapshots never slow an agent down (taken off the main thread, measured
@@ -188,9 +188,9 @@ The supporting features below stand on the same engine.
       of MB of history. `kennel-desktop why <file>:<line>` prints it,
       `--open` wakes that session, `--json` for editors.
 - [x] **Ask the agent that wrote it** (M, e4a9383): point at a line (a file dropped
-      on kennel, a path in a tab, the command, an editor) and kennel opens
+      on Kennel, a path in a tab, the command, an editor) and Kennel opens
       the exact session that wrote it, with its memory, so you can ask why.
-      Works on code written before kennel was installed, no hooks.
+      Works on code written before Kennel was installed, no hooks.
 - [ ] **Take back one agent's work** (M): undo only what one session did to
       your files, keeping the other agents' and your own changes; a preview
       first, hunks that no longer apply are listed, never touches git
@@ -245,7 +245,7 @@ both DNS records). Right after the new site is deployed:
 
 **Works on every system, tested by a person**
 - [ ] Windows: the basics run on a real PC (tested by the owner, after a first round
-      on 2026-10-19 that found alt+g clashing with another app, everything lowercase and
+      on 2026-10-19 that found Alt+G clashing with another app, everything lowercase and
       notifications not showing, all three in wave C). Left: whether
       notifications show now, and undo, who wrote this and the brake there
       (`TESTING.txt` in the zip).
@@ -259,10 +259,10 @@ both DNS records). Right after the new site is deployed:
       (suspects: screens.rs and images.rs caches, find hits, the search index,
       scrollback, sleep freeing its grid). Only the self-test and the dry run have run
       (macOS, 2026-11-15); the script's Linux side has never run. The chart and the
-      numbers go in the README once both pass. On the Mac, check that the kennel it
+      numbers go in the README once both pass. On the Mac, check that the Kennel it
       starts from a terminal keeps the stand-ins first on its `PATH` (it is given the
       terminal so it skips the login shell's), and that the warning shows without one.
-- [ ] Plain clicks on links on a real screen on each system: in a shell and in a claude
+- [ ] Plain clicks on links on a real screen on each system: in a shell and in a Claude
       tab that takes the mouse, hovering a URL, an OSC 8 link and `src/foo.rs:3` shows
       the underline and the hand with no key held, a click opens it once, a press that
       drags selects (or reaches the program, with no drag reports before its press)
@@ -289,7 +289,7 @@ both DNS records). Right after the new site is deployed:
       (`.claude/bench/run.sh`). Check the tab menu's "Snooze" submenu, `s` in the inbox,
       and the settings row. Only the book (attention.rs), the order and the texts are
       tested; nothing has been seen on a screen yet. The Windows key `ctrl+shift+end`
-      (every free ctrl+shift letter is a recorder's) needs a try on a Windows PC.
+      (every free Ctrl+Shift letter is a recorder's) needs a try on a Windows PC.
 - [ ] Watching a tab on a real screen on each system: `KENNEL_DEMO='watch'` for the
       dialog (tab reaches the switch, space flips it, enter saves), then
       `watch=done` in a shell tab and `sleep 2; echo done` there: typed, the echo
@@ -306,7 +306,7 @@ both DNS records). Right after the new site is deployed:
 checked 2026-10-20)
 - [ ] Release builds on every push of a tag, for five targets: Linux x86_64 and
       aarch64, macOS Apple silicon and Intel, Windows x86_64 (a zip kept together:
-      the exe, its shaders and kennel's own conpty.dll and OpenConsole.exe). Plus
+      the exe, its shaders and Kennel's own conpty.dll and OpenConsole.exe). Plus
       `.deb`, `.rpm` and the AUR PKGBUILDs on Linux (written, in
       desktop/packaging/aur/). Windows on ARM runs the x86_64 build.
 - [ ] A release workflow on GitHub Actions: written (`.github/workflows/release.yml`,
@@ -331,19 +331,19 @@ checked 2026-10-20)
       where the system expects it: ~/.local with a .desktop entry and icon on Linux,
       ~/Applications/kennel.app on macOS),
       `powershell -ExecutionPolicy Bypass -c "irm https://getkennel.dev/install.ps1 | iex"`
-      (Windows; Start menu shortcut with kennel's AppUserModelID, see AGENTS.md), and
+      (Windows; Start menu shortcut with Kennel's AppUserModelID, see AGENTS.md), and
       `curl.exe -fsSLo install.cmd https://getkennel.dev/install.cmd && install.cmd && del install.cmd`
       for PCs whose security software blocks the PowerShell line. Check whether a
       download made this way escapes the macOS quarantine and the Windows "protected
       your PC" screen for an unsigned build, and say so in the guide.
-- [ ] `kennel-desktop update` for direct installs, and a quiet "kennel 0.2 is out"
-      line in settings (the only network request kennel would make: opt-in, said
+- [ ] `kennel-desktop update` for direct installs, and a quiet "Kennel 0.2 is out"
+      line in settings (the only network request Kennel would make: opt-in, said
       in PRIVACY.md). Package manager installs update through their manager.
 - [ ] Two channels: stable and preview (`kennel-desktop channel set preview`), so
       testers get builds early without breaking everyone.
 - [x] Package managers: Homebrew (cask for macOS, formula for Linux, in the shared
       `xevrion/homebrew-tap`), Scoop (the shared `xevrion/scoop-bucket`), the Nix flake and
-      an AppImage on the release. `.github/workflows/install-test.yml` installs kennel through
+      an AppImage on the release. `.github/workflows/install-test.yml` installs Kennel through
       each, and every one-line install and release file, from the published release and
       checks `kennel-desktop --version`; `live: true` runs the exact README commands against
       the public channels. Green on 2026-11-28. ✅ 2026-11-28
@@ -353,18 +353,18 @@ checked 2026-10-20)
       install-test with `live: true`.
 - [ ] AUR: submit kennel-bin once the owner has an AUR account with this machine's key.
 - [ ] Check on a real PC whether Scoop's Start menu entry, which has no AppUserModelID,
-      shows notifications with kennel's icon, and whether SmartScreen shows. Later: mise.
-- [ ] Uninstall said plainly for each, including that kennel's own state folder stays
+      shows notifications with Kennel's icon, and whether SmartScreen shows. Later: mise.
+- [ ] Uninstall said plainly for each, including that Kennel's own state folder stays
       unless you delete it.
 - [ ] Tag `v0.1.0` and publish the release with every file and notes from CHANGELOG.md.
 - [ ] Later: signed and notarized macOS builds, a signed Windows exe, so neither
       system warns.
 
-**Looks like kennel**
+**Looks like Kennel**
 - [x] The brand in the desktop app: its fonts and colours (site/BRAND.md), with the
-      app's own themes kept as a choice (79f623e: the "kennel" theme, Funnel Sans).
+      app's own themes kept as a choice (79f623e: the "Kennel" theme, Funnel Sans).
 - [x] A full black dark theme ("dark with full black", asked on 2026-10-19; e19983d,
-      "kennel black", right after kennel in the gallery): true
+      "kennel black", right after Kennel in the gallery): true
       #000 behind everything, for OLED screens, in the brand's colours.
 - [ ] A new hero screenshot and a short demo video of the restart, for the README and
       the posts.
@@ -450,34 +450,34 @@ commit once it lands and is tried on a real screen.
 
 - [ ] **Codex: archived sessions, the shared server, encrypted messages**
       (S, bugs, 2026-11-29, `codex-fixes`). Landed on the branch, tested on
-      fixtures and a throwaway `CODEX_HOME` only; needs a real codex 0.157+
+      fixtures and a throwaway `CODEX_HOME` only; needs a real Codex 0.157+
       before it moves to Done:
       - `archived_sessions/` is read everywhere `sessions/` is; the picker
         and library mark "Archived", and opening one says to run
-        `codex unarchive` (codex refuses to resume it).
-      - Under codex's shared server (`app-server-daemon/daemon.pid`) no tab
-        holds its rollout, so a new codex tab goes by folder and time.
+        `codex unarchive` (Codex refuses to resume it).
+      - Under Codex's shared server (`app-server-daemon/daemon.pid`) no tab
+        holds its rollout, so a new Codex tab goes by folder and time.
         Left open: `/new` and `/resume` aren't followed there; the server
         runs tool commands with the first client's environment, so a
         folder's variables other than `CODEX_HOME` miss later tabs (offer
-        `--no-daemon` for codex tabs? ask the owner first).
+        `--no-daemon` for Codex tabs? ask the owner first).
       - Encrypted agent messages (openai/codex#28058) are never words; an
         edit after one names no prompt.
-      - Not handled yet: codex's `local_thread_store_compression` feature
+      - Not handled yet: Codex's `local_thread_store_compression` feature
         (off by default, under development) turns rollouts older than 7
         days into `.jsonl.zst`, which no reader opens.
 
 - [ ] **A look before waking a tab** (M, 2026-11-30): waking a sleeping
-      claude or codex tab, and the tab kennel starts on at launch, start its
+      Claude or Codex tab, and the tab Kennel starts on at launch, start its
       session without asking whether another terminal resumed it meanwhile,
       or whether its old program outlived a crash. Routing both through
       `start_after_look` (tried on `daily-fixes`, taken out again) asked far
       too often. A version that lands must:
-      - Leave out kennel's own processes: `kind_of` counts any codex with a
-        readable folder as `Kind::Reach`, so another codex tab, or the
+      - Leave out Kennel's own processes: `kind_of` counts any Codex with a
+        readable folder as `Kind::Reach`, so another Codex tab, or the
         `codex app-server` usage probe (`ui/usage.rs`), made every wake of a
-        codex tab ask.
-      - Count only the same folder for a wake: any other claude tab there
+        Codex tab ask.
+      - Count only the same folder for a wake: any other Claude tab there
         with no status line report gives `Holder::Folder` and asks.
       - Ask once for a batch: in `wake_all` and `Act::Wake(ids)` the first
         question's dialog turns every later look into `Step::Later`, so those
@@ -486,34 +486,34 @@ commit once it lands and is tried on a real screen.
         the look finds the tab's old program still going (`Holder::Named`
         with its own pid) and toasts "try again".
 - [ ] **Claude's usage goes stale** (S, bug, 2026-11-22): on the owner's Mac
-      the popover said "As of 5 h ago" for Claude while claude was in use,
+      the popover said "As of 5 h ago" for Claude while Claude was in use,
       and Refresh changed nothing. Landed on `prelaunch-usage-live`, needs a
       try on the real screen before it moves to Done:
       - The popover's one "As of" line went by the oldest figures of every
         account, so a Codex rollout's last turn or a second Claude account's
         cache made it say "5 h ago" over new Claude figures. Each account
         now says its own age, its source and what updates it.
-      - A status line run again with no answer since (claude's
+      - A status line run again with no answer since (Claude's
         `refreshInterval`, a key, a mode change) counted as a new reading.
         Now a report of the same session with the same
         `cost.total_api_duration_ms` and figures keeps its first age.
       - Figures over 30 minutes old are grey in the popover and the meter.
-      - Refresh only shows with a Codex account and says it asks codex;
-        nothing kennel may do brings Claude's sooner.
-      - Checked against claude 2.1.326's status line input: `rate_limits`
+      - Refresh only shows with a Codex account and says it asks Codex;
+        nothing Kennel may do brings Claude's sooner.
+      - Checked against Claude 2.1.326's status line input: `rate_limits`
         has `five_hour` and `seven_day` with `used_percentage` and
         `resets_at` (unix seconds), only for subscribers after the first
-        answer and only while their reset is ahead, as kennel reads them.
+        answer and only while their reset is ahead, as Kennel reads them.
         `.claude.json`'s `cachedUsageUtilization` on the owner's Mac was
         42 h old on 2026-11-26: Claude Code rewrites it rarely, so it is no
         stand-in for live figures.
-      Still to find out on the owner's Mac: whether his claude tabs report
-      at all (a claude typed into a shell tab, or run outside kennel, never
+      Still to find out on the owner's Mac: whether his Claude tabs report
+      at all (a Claude typed into a shell tab, or run outside Kennel, never
       does; nor one in a folder he hasn't trusted, or with
-      `disableAllHooks`). If a kennel claude tab that is working still shows
-      old figures, look at whether its `--settings` reaches claude and the
+      `disableAllHooks`). If a Kennel Claude tab that is working still shows
+      old figures, look at whether its `--settings` reaches Claude and the
       bridge's exe path still exists (a dev build's target folder removed
-      under a running kennel would leave every tab's bridge missing).
+      under a running Kennel would leave every tab's bridge missing).
 
 - [ ] **Native feel, the hard parts** (M), after the makeover rounds:
       - Scrolling that feels like the system's: momentum and elastic
@@ -588,7 +588,7 @@ commit once it lands and is tried on a real screen.
         gallery's heading names the card under the pointer, its author and
         license, on one line cut short so hovering never moves the cards
         (sc-settings).
-      - [x] Every sidebar row ends in claude's "✳" title glyph, asleep ones
+      - [x] Every sidebar row ends in Claude's "✳" title glyph, asleep ones
         too: noise repeated down the whole list. The mark shows only while
         the tabs run more than one program now (sc-scale). The session picker
         does the same for its rows, and the quick switcher drops the dot of
@@ -613,7 +613,7 @@ commit once it lands and is tried on a real screen.
         are 22 px, 20 apart, so the ring keeps 16 px clear (sc-settings).
       - Still to look at on the screen (sc-settings): the settings page at
         1280x800 and 1512x949, the traffic lights over its nav, the page
-        with kennel's own window buttons on Linux, four theme cards a row
+        with Kennel's own window buttons on Linux, four theme cards a row
         at 800 px, 16 px section titles and 60 px rows on every theme.
       - [x] The quick switcher floats over the terminal with no backdrop,
         names each folder twice (a heading row and a chip on every tab),
@@ -681,16 +681,16 @@ commit once it lands and is tried on a real screen.
         glyph chips at 12 px.
       - [x] The library (from the owner's screenshots): its header crammed two
         segmented groups beside the search, project headings showed mono
-        paths, every row started with claude's mark, the preview's actions
+        paths, every row started with Claude's mark, the preview's actions
         were bare words in a wrapped row, "Search inside" floated at the
-        bottom right, and shift+cmd+o clashes with task apps' global key.
+        bottom right, and ⇧⌘O clashes with task apps' global key.
         The search has "Search inside" beside it and a toolbar under it (the
         view and the usage days left, the agent right), a heading keeps its
         path only when two projects share a name, the agent mark shows only
         while the list holds more than one agent's sessions, rows are 40 px
         with 13 px figures, the preview has "Open", "Fork" and "Continue in…"
         as buttons and a "Copy" group (answer, id, path), and the Mac key is
-        shift+cmd+l with shift+cmd+o kept (sc-r2-library). Still to look at
+        ⇧⌘L with ⇧⌘O kept (sc-r2-library). Still to look at
         on the screen: the toolbar wrapping in a narrow window, and the copy
         group at the detail pane's 300 px.
       - [x] Undo's timeline at the new scale (sc-r2-timeline): "Copy as
@@ -772,18 +772,18 @@ commit once it lands and is tried on a real screen.
       `feature-accounts-ux` from docs/design/accounts-ux.md, unit tested on a
       Mac only. Look, dark and light, at Settings › Accounts (rows, "New
       tabs", the buttons, "Found on this computer", the add and rename form),
-      the welcome's "kennel found 2 more Claude accounts" card, a stopped
+      the welcome's "Kennel found 2 more Claude accounts" card, a stopped
       tab's card with "Resume on X" beside "Move back", the account
       submenu from the pane badge, the row's account, the tab menu and
       `switch-account`, the new tab dialog's account "Change", "Run new tabs
       on work?", the low-account toasts, and the switcher's "Add account…"
-      row. Check with a real claude that a brief held for an unsigned account
-      is typed once the agent is ready after `/login`, and with a real codex
-      that it starts on the empty `CODEX_HOME` kennel makes. KENNEL_DEMO:
+      row. Check with a real Claude that a brief held for an unsigned account
+      is typed once the agent is ready after `/login`, and with a real Codex
+      that it starts on the empty `CODEX_HOME` Kennel makes. KENNEL_DEMO:
       `accounts`, `account-add=NAME`, `account-add-form=NAME`,
       `account-rename=NAME`, `account-submit`, `account-default=NAME`,
       `account-pick=NAME`, `account-menu`, `accounts-found`. Owner's call still open: whether making that one
-      empty codex folder is fine, and the keys `alt+shift+l`,
+      empty Codex folder is fine, and the keys `alt+shift+l`,
       `ctrl+shift+f4`, `alt+cmd+l`. Not built from the design: an account
       list in place of "Change" stepping in the new tab dialog, the found
       card's name fields (names are edited in Settings), "Use for a
@@ -811,19 +811,19 @@ commit once it lands and is tried on a real screen.
       tab silently joining the focused tab's folder and account),
       `critique-fix-11` (edits.rs, A20: a long file's diff that runs out of
       time keeps who wrote the lines that still match, at most `likely`, and
-      lines it couldn't place say "kennel couldn't tell"; commit by session
+      lines it couldn't place say "Kennel couldn't tell"; commit by session
       refuses a change with such lines) and `critique-fix-12` (commits.rs: commit by session runs the
       prepare-commit-msg and commit-msg hooks through `git hook run`, says
       which hooks run, and signs off only when asked; still to try on a
       Windows PC, on Linux with Git 2.34, and its box on a real screen).
-      `critique-fix-2` (an agent inside a tab could quit kennel or open
+      `critique-fix-2` (an agent inside a tab could quit Kennel or open
       tabs through `KENNEL_SOCKET`) is replaced by `fix-doorbell-security`,
       landed too (see "Done"). Still to try on a real screen: the new tab
       dialog's folder line and "Change", a toast holding while `tab` is on
       its Undo, a submenu near the window's right and bottom edges, a CJK
       tab name in the pane header, and on a Mac the away brake while you
       type in another app and with the screen locked. The away brake still
-      counts only kennel's own keys on Linux and Windows (`power::idle`
+      counts only Kennel's own keys on Linux and Windows (`power::idle`
       returns None there: GNOME's idle monitor and `GetLastInputInfo` are
       the way, each to be built and tried on one).
 - [ ] **The UX audit of 2026-11-19** (L): 70 findings, each checked
@@ -835,7 +835,7 @@ commit once it lands and is tried on a real screen.
       program stays "Starting"; long sheet titles and paths are cut badly;
       dialog footers are built six ways; hard-coded keys in copy; "Delete
       folder" reads as deleting files; raw save errors; tabs.json written on
-      every tab switch on the UI thread; claude wakes walk its projects on
+      every tab switch on the UI thread; Claude wakes walk its projects on
       the UI thread). All six `ux-*` branches landed together on
       `integrate-ux` (2026-11-20), merged over main's newer features, with
       their rules carried to those: `switch-account` and `saved-prompts`
@@ -879,7 +879,7 @@ commit once it lands and is tried on a real screen.
       running the tests on Linux and Windows, and the app itself on each.
 - [ ] **The tray menu on a real screen** (S, `polish-tray`): "Settings…"
       opening settings from the menu bar on a Mac and from the tray on
-      Windows and Linux, the "2 more in kennel" row, and the tooltip
+      Windows and Linux, the "2 more in Kennel" row, and the tooltip
       ("2 working", "1 waiting") everywhere it shows. Left from the plan:
       real section headers for "Waiting on you" and "Finished" on macOS 14
       and later (`NSMenuItem.sectionHeader`), behind `platform/macos`; they
@@ -887,17 +887,17 @@ commit once it lands and is tried on a real screen.
 - [ ] **Try the review fixes of 2026-11-18 on a real PC** (M): landed on
       `land-review-fixes` from a Mac, where the Windows and Linux code was
       only type-checked. Still to try: on a Windows PC, an agent installed
-      while kennel runs being found without a restart (`critique-fix-5`),
+      while Kennel runs being found without a restart (`critique-fix-5`),
       `ctrl+c` and a right click copying a selection, a right click with none
       pasting and `ctrl+v` pasting (`critique-fix-6`), and installing again
-      keeping the old kennel, with an install stopped halfway bringing it
-      back (`critique-fix-14`); the image paste key there (claude's `alt+v`,
-      codex's still in testing, `critique-fix-7`); "Continue at the reset"
-      reading the zone claude names on Windows (`critique-fix-8`); the
+      keeping the old Kennel, with an install stopped halfway bringing it
+      back (`critique-fix-14`); the image paste key there (Claude's `alt+v`,
+      Codex's still in testing, `critique-fix-7`); "Continue at the reset"
+      reading the zone Claude names on Windows (`critique-fix-8`); the
       window reopening where it was, on its display and maximized or full
       screen, on Linux and Windows, and on X11 with several monitors at the
       top left (`critique-fix-4`); and OSC 52 copies from real vim, tmux and
-      codex on a screen, with the setting and the toast (`critique-fix-3`).
+      Codex on a screen, with the setting and the toast (`critique-fix-3`).
       The Linux `open_files` build is in the "Codex tabs that can't tell"
       item below. Also `scripts/check.sh --all` on Linux for these commits.
 - [ ] **Not built yet**: nothing from this list. Race the agents is built
@@ -910,14 +910,14 @@ commit once it lands and is tried on a real screen.
       stand-in agent that logs `rm -rf` and runs it with `sh`, the classifier
       on a table of commands, and the state of a turn that asks before a
       command (copy taken while it waits, judged once idle). Left: measure
-      whether claude writes a tool_use to its transcript before it reports
+      whether Claude writes a tool_use to its transcript before it reports
       itself blocked and before it runs the command, and how long before, in
       auto mode and in prompt mode; check that a permission prompt reaches
-      kennel as `state=blocked` with no source, and a background agent's as
+      Kennel as `state=blocked` with no source, and a background agent's as
       `state=blocked:id=...` (the tripwire goes by the agent's own prompt
       only, tested with the signs alone); how often a command run
-      without asking finds no copy done before its logged time; a real claude and a
-      real codex tab on a screen, the toast and "Open undo" in screenshots
+      without asking finds no copy done before its logged time; a real Claude and a
+      real Codex tab on a screen, the toast and "Open undo" in screenshots
       (no KENNEL_DEMO step drives it yet); the red state on the tab row the
       design asked for (only the toast is built); Linux and Windows builds
       and runs (`scripts/check.sh --all`); undo's full disk and case-blind
@@ -938,8 +938,8 @@ commit once it lands and is tried on a real screen.
       recover FOLDER` built on a branch (edits::Index::rebuild,
       desktop/src/recover.rs), writing only into a new folder beside the
       project. Tested on hand-written transcripts and a property test of
-      random edits with damaged records. Left: real claude transcripts of
-      Edit, MultiEdit and Write from several versions, whether claude logs
+      random edits with damaged records. Left: real Claude transcripts of
+      Edit, MultiEdit and Write from several versions, whether Claude logs
       an `rm` as a `bashEditDiff` that takes every line out (the one command
       `rebuild` passes over), and whether its lines keep a CRLF file's \r
       and say "\ No newline at end of file" (a patch with no \r can't tell
@@ -953,7 +953,7 @@ commit once it lands and is tried on a real screen.
       and Windows runs; a big history's speed.
 - [ ] **Turn receipts, the rest** (M): built on a branch
       (snapshots/turns.rs, receipt.rs, ui/receipts.rs): a copy as each
-      claude or codex turn ends, a receipt on the inbox row and the copy, and
+      Claude or Codex turn ends, a receipt on the inbox row and the copy, and
       "Undo this turn…" in the timeline. Tested on a Mac: the turn's plan
       and restore in throwaway folders, a property test of two sessions
       interleaving turns in one folder, facts::turn on a fixture. Left: the
@@ -961,7 +961,7 @@ commit once it lands and is tried on a real screen.
       it; share::Book::spent_by is the place); the start-up digest and
       grouping the timeline's copies by turn; a key for "Undo this turn"
       (a click only now) and screenshots of the receipt, the button and the
-      preview; a real claude and codex turn, a turn that asks for permission
+      preview; a real Claude and Codex turn, a turn that asks for permission
       mid-way on a screen (a prompt is the middle of a turn now, tested only
       on the status steps); how often a turn's first copy is late on a big
       folder, which leaves it with no receipt or undo; Linux and Windows runs;
@@ -975,26 +975,26 @@ commit once it lands and is tried on a real screen.
       throwaway repos. Left: the rows and the button in screenshots (no
       KENNEL_DEMO step makes a lost branch yet); a keyboard way to bring one
       back (it is a click only); Linux and Windows runs, a Windows git on the
-      PATH portable-pty gives kennel; a repo whose refs are a reftable (read
+      PATH portable-pty gives Kennel; a repo whose refs are a reftable (read
       as none for now); how long `git rev-list --count` takes on a big repo
       with 60 copies open in the timeline; telling a `git stash pop` from a
       drop (both read as "popped or dropped").
 - [ ] **Split view on a real screen** (built headless only; nothing of it
       has been seen yet). The split, the focus ring and its glide, the
-      quieter headers and the rows' fills and layout maps in kennel's own
+      quieter headers and the rows' fills and layout maps in Kennel's own
       theme, a light one and a high-contrast one (`KENNEL_DEMO` steps
       `layout=two`, `layout=three`, `layout=big-left`, `layout=grid`,
       `split=right`, `split=down`, `split-key`, `pane-focus=N`,
-      `zoom-pane`, `pane-line=N:SHARE`). claude's screen and scrollback
+      `zoom-pane`, `pane-line=N:SHARE`). Claude's screen and scrollback
       after a divider drag, a split and a close. A press in another pane:
       a drag selects from the first press, a plain click on a link only
       gives it the keys, and the wheel scrolls the pane under the pointer
-      without moving the keys. The pane keys inside claude, codex and a
+      without moving the keys. The pane keys inside Claude, Codex and a
       shell on each system (`ctrl+shift+arrows` takes word selection from
       PowerShell on Windows). The title bar with two rows of panes: window
       dragging, double click to maximize, the Mac's lights in the top left
-      pane, Windows' snap layouts and kennel's own buttons in the top right
-      one. CPU at rest with four panes of idle claude tabs, and while the
+      pane, Windows' snap layouts and Kennel's own buttons in the top right
+      one. CPU at rest with four panes of idle Claude tabs, and while the
       ring glides, and the ring staying on its pane's edges during a
       divider drag, a window resize and the sidebar's slide. One click on
       a header button (sleep, wake, more) or a side card's Wake in a pane
@@ -1016,7 +1016,7 @@ commit once it lands and is tried on a real screen.
       with `KENNEL_SLOW=10` to catch the cards halfway). The feel of the
       preview's cards gliding between zones and fading on a drop, on a
       Mac, a Windows PC and a GNOME session, at 60 Hz and on a high
-      refresh screen, in kennel's own theme, a light one and a
+      refresh screen, in Kennel's own theme, a light one and a
       high-contrast one. The lifted row giving way to the chip as the
       pointer leaves the list, and coming back over it. A drop over every
       part of a pane: the terminal, a sleeping tab's card, the "new
@@ -1024,28 +1024,28 @@ commit once it lands and is tried on a real screen.
       header's map in the top row without moving the window (the Mac's
       lights and Windows' snap layouts too), and by a lower pane's whole
       header. A pane dragged onto the list leaving the split. CPU while a
-      tab is held still over the panes and once the cards fade. claude's
+      tab is held still over the panes and once the cards fade. Claude's
       screen after a drop resizes it once. Still to build: a drop line in
       the list for a pane held over it, esc to cancel a pane's drag, and the
       preview while the floating sidebar covers the panes.
 - [ ] **Workspaces on a real screen** (built and unit tested, never seen:
       `KENNEL_DEMO` steps `new-workspace=NAME`, `workspace=NAME` or
       `workspace=N`, `workspaces`, with `KENNEL_SLOW=10` to catch the
-      slide halfway). The strip under the sidebar's header in kennel's own
+      slide halfway). The strip under the sidebar's header in Kennel's own
       theme, a light one and a high-contrast one: its thumb gliding, the
       amber and quiet dots, a name too long falling back to the one-button
       strip, five workspaces. The slide between two workspaces of four
       panes each on a Mac, a Windows PC and a GNOME session, at 60 Hz and
       on a high refresh screen, and the CPU while it slides and at rest
-      after (scripts/bench.sh); claude's screen after a switch, which must
+      after (scripts/bench.sh); Claude's screen after a switch, which must
       not have redrawn. The switcher's rows, their rename and delete
       buttons on hover, digits, `n`, `r`, `delete` and `shift` with an
       arrow. A tab dropped on a name in the strip. The workspace keys
-      inside claude, codex and a shell on each system: `alt+shift+space`
+      inside Claude, Codex and a shell on each system: `alt+shift+space`
       and `alt+shift+pgdn` / `pgup` on Linux (and that no desktop takes
       `alt+shift+space`), `ctrl+cmd+o` and `ctrl+cmd+]` / `[` on a Mac,
       `ctrl+shift+f11` and `ctrl+f12` / `ctrl+shift+f12` on Windows,
-      inside PowerShell and console programs. The question for a claude tab dragged out of a folder
+      inside PowerShell and console programs. The question for a Claude tab dragged out of a folder
       that sets `CLAUDE_CONFIG_DIR`, for one moved to another workspace,
       for several picked from two such folders, and for a folder inside
       one moved on its own, from its menu and to a new workspace
@@ -1060,7 +1060,7 @@ commit once it lands and is tried on a real screen.
       and the same at the pane area's edge. A double-click on a
       name you aren't on, which switches and then opens the rename. The
       window title naming the workspace in the taskbar, the Dock and
-      alt+tab. Split view and workspaces built and run on Linux and Windows
+      Alt+Tab. Split view and workspaces built and run on Linux and Windows
       (`scripts/check.sh --all`, which this Mac can't run), and the TUI
       there opening and saving a `tabs.json` with workspaces and a split. Still to build: holding a dragged tab over a
       name to slide that workspace in and drop there (only a drop on the
@@ -1069,17 +1069,17 @@ commit once it lands and is tried on a real screen.
       old workspace sliding out while the new one slides in (only the new
       one is drawn, coming in from its side and fading up), and a screen
       reader naming the strip's dots.
-- [ ] **Transcripts kennel hasn't checked, the rest**: edits.rs and share.rs
+- [ ] **Transcripts Kennel hasn't checked, the rest**: edits.rs and share.rs
       count the records they can't read and leave a session from a version
       past `formats::CLAUDE` / `CODEX` unread (why, Who wrote this?, lsp,
       the brake). Left: the same for the session library's facts.rs and for
-      `log`; a "Transcripts read: claude 1.0 to 2.1, codex 0.30 to 0.60" line
-      in settings; fixtures from real claude and codex releases between and
+      `log`; a "Transcripts read: Claude 1.0 to 2.1, Codex 0.30 to 0.60" line
+      in settings; fixtures from real Claude and Codex releases between and
       past those (the range is only as wide as the fixtures), moving the
       range when they pass; timing the extra version look on a large
       real history; and a format so changed that the finders match nothing,
       which the tally can't see: it stays at 0 of 0, the session reads as one
-      that edited nothing, and its lines show as "not from a session kennel
+      that edited nothing, and its lines show as "not from a session Kennel
       can see" (a version past the range with no edit record at all, in a
       transcript that names the file, could say unknown instead).
 - [ ] **What used to be here, the rest**: `why --was` and "Removed or
@@ -1091,7 +1091,7 @@ commit once it lands and is tried on a real screen.
       worktree's edits merged into the clone; and timing it on a long real
       history (it follows them in the same replay as who wrote each line,
       timed so far only on generated transcripts).
-- [ ] **Files kennel couldn't read, on Linux and Windows**: a broken or unreadable
+- [ ] **Files Kennel couldn't read, on Linux and Windows**: a broken or unreadable
       `tabs.json`, `closed.json`, `agents.json` or `desktop.json` is never saved over,
       settings are saved off the window's thread, and a byte order mark reads fine.
       Tested on a Mac only (the unit tests). Left: `scripts/check.sh` on Linux, the
@@ -1100,25 +1100,25 @@ commit once it lands and is tried on a real screen.
       startup warning for an unreadable `desktop.json`, a size key held down with no
       stall, and the last setting changed before quitting still there after a restart.
 - [ ] **Resume fixes, left to try for real** (the unit tests pass on a Mac):
-      new codex tabs with a real codex, which checks that codex has written
-      its rollout 2 s after kennel first sees it working (a tab looks only
+      new Codex tabs with a real Codex, which checks that Codex has written
+      its rollout 2 s after Kennel first sees it working (a tab looks only
       from then, `Discovery` in `desktop/src/app.rs`, and takes the one
       unclaimed rollout in its folder that began after it started,
-      `launch::discover_codex`; if codex writes it later, the one there can
-      be a terminal's or another tab's, and waking the tab runs two codex on
+      `launch::discover_codex`; if Codex writes it later, the one there can
+      be a terminal's or another tab's, and waking the tab runs two Codex on
       one session), before 0.1.0 ships; on a
-      real Windows PC, a task with `&` or `"` for an npm claude or codex, and
+      real Windows PC, a task with `&` or `"` for an npm Claude or Codex, and
       the editor variables tabs leave out; `why --open` against a running
-      kennel on a real screen (the ask first dialog, the many-sessions list);
+      Kennel on a real screen (the ask first dialog, the many-sessions list);
       `scripts/check.sh` with Rust 1.95 on Linux.
 - [ ] **Resume fixes, not built for Windows yet**: the editor's variables
       tabs leave out (`launch::outer`, `src/platform/windows.rs`) and the task
-      left out for an npm claude or codex (`platform::cmd_mangles`,
+      left out for an npm Claude or Codex (`platform::cmd_mangles`,
       `ui/task.rs`) have unit tests on a Mac only. Run
       `desktop/packaging/windows/build.sh clippy` on Linux, then give each its
       line in CHANGELOG.md under 0.1.0.
 - [ ] **Codex tabs that can't tell their session from another, on Windows**:
-      on Linux and macOS a codex tab now learns the rollout its own codex
+      on Linux and macOS a Codex tab now learns the rollout its own Codex
       holds open (`platform::process::open_files`, `launch::codex_held`) and
       follows `/new` and `/resume`. Windows still goes by time alone: a tab
       learns none while a second unclaimed rollout in its folder began after
@@ -1130,7 +1130,7 @@ commit once it lands and is tried on a real screen.
       `a_file_a_child_holds_open_is_the_tabs` on Linux, and
       `desktop/packaging/windows/build.sh clippy` for the Windows stub,
       before this ships.
-- [ ] **Tasks for an npm claude or codex on Windows refuse too much**: any
+- [ ] **Tasks for an npm Claude or Codex on Windows refuse too much**: any
       `(` or `)` leaves the task out, so plain ones like "rename foo() to
       bar" have to be typed in the tab. Quoting for cmd's own rules would let
       them through.
@@ -1138,7 +1138,7 @@ commit once it lands and is tried on a real screen.
       that reopens your newest session, a "getting started" list that ticks
       itself off, one-time tips, keys that light up when you use the mouse,
       press states and small confirmations everywhere. Extended 2026-11-16: the
-      welcome counts the sessions kennel found, the list goes on to a second part
+      welcome counts the sessions Kennel found, the list goes on to a second part
       (undo, who wrote a line, the brake), three more tips (first copy, a fifth of
       the 5-hour window, three agents running), and empty lists name their key.
       The second part and the first copy tip were taken out in polish batch 5,
@@ -1150,11 +1150,11 @@ commit once it lands and is tried on a real screen.
       sidebar.
 - [x] **Tray icon on every OS** (Linux landed 2026-10-18; the Windows notification
       area and the macOS menu bar landed the same day, c47e88b; the menu bar is still
-      to be tried in depth on a Mac): show kennel, the tabs waiting on you, new tab,
-      sleep idle tabs, and quit kennel (with a confirm while agents work); a
+      to be tried in depth on a Mac): show Kennel, the tabs waiting on you, new tab,
+      sleep idle tabs, and quit Kennel (with a confirm while agents work); a
       dot on the icon when something waits. Without a tray, a visible "quit
-      kennel" and ctrl+q (cmd+q on macOS). Quit from anywhere
-      landed 2026-10-18: `kennel-desktop quit`, a "quit kennel" action on the
+      Kennel" and Ctrl+Q (⌘Q on macOS). Quit from anywhere
+      landed 2026-10-18: `kennel-desktop quit`, a "quit Kennel" action on the
       still-running notification, and a footer quit button without a tray.
 - [x] **macOS and Windows**: platform modules (no OS checks outside them),
       Cmd shortcuts on macOS, ConPTY on Windows, process memory and
@@ -1164,7 +1164,7 @@ commit once it lands and is tried on a real screen.
       and 2 landed 2026-10-18 (platform modules, the Windows cross-build
       script, the macOS check script, the Windows icon); wave 3 filled in the
       Windows and macOS platform modules, and every row of
-      `desktop/src/platform/mod.rs` has real code on all three systems. kennel has
+      `desktop/src/platform/mod.rs` has real code on all three systems. Kennel has
       run on a Mac and a Windows PC; what is left to test there is in the launch
       checklist. The symlink test in `src/launch.rs`
       (`discover_codex_matches_canonical_cwd`) runs on every system now
@@ -1199,7 +1199,7 @@ commit once it lands and is tried on a real screen.
 - [ ] **The native look on a real screen** (ui-native; unit and headless
       tested only, no window was opened and no screenshot taken). The
       makeover is in CHANGELOG 0.1.0; what each surface needs looked at,
-      with its `KENNEL_DEMO` steps, in kennel's theme, kennel black, nord, a
+      with its `KENNEL_DEMO` steps, in Kennel's theme, kennel black, nord, a
       light theme and a high-contrast one, at 1x and 2x, on a Mac, a
       Windows PC at 100, 125 and 150%, GNOME and KDE:
   - **Everywhere.** The system font (SF Pro at 12 on a Mac, Segoe UI,
@@ -1224,9 +1224,9 @@ commit once it lands and is tried on a real screen.
     header button or the path in the top 28 px is immediate and never
     moves the window, a drag from the empty header or the gap above the
     island does, a double click follows System Settings › Desktop & Dock,
-    tab drags still reorder, and "kennel is already running" moves from its
+    tab drags still reorder, and "Kennel is already running" moves from its
     top 40 px. On GNOME, X11 and Windows a drag from the header still moves
-    the window. The title "name — kennel" in the Dock or taskbar, alt+tab
+    the window. The title "name — Kennel" in the Dock or taskbar, Alt+Tab
     and the GNOME overview with a long name.
   - **Sidebar.** One-line rows, `two-line-rows`, `select=1`,
     `drag-to=t2:4:20`, `rename` and a note edit on a one-line row, and with
@@ -1240,14 +1240,14 @@ commit once it lands and is tried on a real screen.
   - **Pane header and terminal.** The 12 px medium name and sans path, a
     long path shortening before the status, the 24 px buttons 2 px apart,
     `more-menu` hanging from its button. Terminal columns evenly spaced at
-    125 and 150% and on a Mac at 1x and 2x, box drawing (claude's frames,
+    125 and 150% and on a Mac at 1x and 2x, box drawing (Claude's frames,
     `htop`) with no seams, images placed by programs that read the cell
     size, `scroll=40`'s badge centered in its pill, the find bar's field.
   - **Buttons, fields and controls.** Every settings page (segments,
     switches, stepper, chips, fields, buttons), `new-tab` (run choice, the
     race and worktree switches' tooltips), `quit` (the solid strong answer
     and the ring on both answers; on Windows the main button first, and
-    left / shift+tab and right / tab moving the ring), the accent swatches'
+    left / Shift+Tab and right / tab moving the ring), the accent swatches'
     ring, a sleeping tab's card (large buttons), icon buttons' 12 px icons
     in round faces, a tooltip's caps on a Mac (`⇧` `⌘` `T`). The red ring
     on a field that won't do: `new-tab,folder=~/nope`, the environment
@@ -1341,8 +1341,8 @@ commit once it lands and is tried on a real screen.
       while composing, unmarkText commits what stands) and in fields
       (gpui-component's input, ui/ime_tests.rs) are unit and headless
       tested only. Type on a Mac with Pinyin, Kotoeri (convert with space,
-      move between clauses), 2-Set Korean and a dead key (option+e, e), in
-      a shell tab, claude's prompt and the switcher; then on Linux (fcitx5
+      move between clauses), 2-Set Korean and a dead key (⌥E, e), in
+      a shell tab, Claude's prompt and the switcher; then on Linux (fcitx5
       or ibus) and Windows (Microsoft Pinyin, IME pad). A composition that
       runs past the grid's right edge is drawn on one line past it, not
       wrapped.
@@ -1369,7 +1369,7 @@ commit once it lands and is tried on a real screen.
       layers; `Elevation::Inset` is new and the white rim is gone. Menus,
       dialogs, the palettes, tooltips, toasts, the dragged tab, cards and
       the pane preview lost their CSS border, and one scrim (0.40 dark,
-      0.16 light) replaced the quick one. Look at, in kennel's theme,
+      0.16 light) replaced the quick one. Look at, in Kennel's theme,
       kennel black, nord and a light theme: `menu`, `picker`, `settings`,
       `quit`, `help`, `toast=...`, a tooltip, a tab drag, the narrow
       window's floating sidebar and the terminal's scroll badge. Judge
@@ -1448,7 +1448,7 @@ commit once it lands and is tried on a real screen.
       (ages, counts, sizes); Title and Heading 13/18 Medium; Display 15/20;
       Prose 12/20; Search 13/18; keycaps and badges Label (11 Medium sans).
       gpui-kit's Lucide icons load with a 1.5 stroke (`assets::thin`), and
-      kennel's own Lucide copies are 1.5 too. Look at: SF Pro at 12 on a
+      Kennel's own Lucide copies are 1.5 too. Look at: SF Pro at 12 on a
       Mac at 1x and 2x, Segoe UI on Windows, GNOME and KDE; whether the
       1.5 strokes are too faint at 12 px on a 1x screen; that tabular
       figures hold the awake count and the palette tallies still. Badges,
@@ -1482,7 +1482,7 @@ commit once it lands and is tried on a real screen.
       with a reserved slot; the compare view's lane rows have state
       badges, a tally in the foot, colored `+a -r`, an `empty_state` for a
       diff error, and `key_button_off` for keep and remove. Look at, in
-      kennel's theme, nord and a light theme: `accounts` with two or three
+      Kennel's theme, nord and a light theme: `accounts` with two or three
       accounts and `accounts-found`, `account-add-form=`,
       `account-add-form=!,account-submit`, `account-rename=NAME`,
       `space-account`, `space-account-step=2`, `account-menu`, `new-tab`
@@ -1502,7 +1502,7 @@ commit once it lands and is tried on a real screen.
       The open row and every list's chosen row are `controls::lift` (selected
       fill + `Elevation::Inset`) instead of `accent_bar`, which is gone.
       `selected_focused` is not used: in nord the name on it falls to 4.38:1 and
-      kennel's dark themes' muted words to 2.4:1, so the tint waits for a token
+      Kennel's dark themes' muted words to 2.4:1, so the tint waits for a token
       that keeps the floors; picked rows still carry the accent. `text_primary`
       now also reads on the selected fill over the chrome, pane and overlay
       (Tokyo Night Day, Everforest Light and Solarized Light came out a little
@@ -1515,7 +1515,7 @@ commit once it lands and is tried on a real screen.
       WP2/WP4). The footer's jump field lost its keycap (the key is in its
       tooltip), the sidebar divider is invisible at rest, strong on hover and
       accent while dragged, and status glyphs, chevrons and the asleep ring sit
-      in a 12 px slot. Look at, in kennel's theme, nord and a light theme,
+      in a 12 px slot. Look at, in Kennel's theme, nord and a light theme,
       window in front and behind (`background`): the sidebar with a few tabs,
       `two-line-rows`, `select=1` (picked rows beside the lifted open row),
       `drag-to=t2:4:20`, `rename`, a note edit on a one- line row, `picker`,
@@ -1547,7 +1547,7 @@ commit once it lands and is tried on a real screen.
       Reading and comparing show the library's spinner (counted in
       `spin_wanted`), restoring says so in the footer with Back and the
       button off, and a plan that failed shows an empty state with why.
-      Look at, in kennel's theme, nord and a light theme: `keep-copy`,
+      Look at, in Kennel's theme, nord and a light theme: `keep-copy`,
       `timeline`, `timeline-down`, `timeline-pick=src/main.rs`,
       `timeline-remove`, `timeline-enter` (the preview),
       `timeline-state=reading`, `planning`, `restoring`, `failed` and
@@ -1603,7 +1603,7 @@ commit once it lands and is tried on a real screen.
       new. Tooltips: `W_TOOLTIP` 320, text wraps, the row is laid out from
       the top (`items_start`) and the keycap centered on the first 16 px
       line, so the key stays on the first line. New KENNEL_DEMO steps `toast-busy=TEXT` and `toast-warn=TEXT`.
-      Look at, in kennel's theme, kennel black and a light theme:
+      Look at, in Kennel's theme, kennel black and a light theme:
       `toast=Copied_path`, `error=Couldn't_save_your_tabs:_the_disk_is_full`
       with the pointer on it and after `copy-toast`, `slept=...`,
       `toast-busy=Removing_worktree`, `toast-warn=api_is_using_5_GB`,
@@ -1681,7 +1681,7 @@ commit once it lands and is tried on a real screen.
       every spring names its timing from style.rs (`TICK` moved there; a
       test in fx.rs checks it and that menus, overlays, controls, confirm
       and the picker hold no spring). Look at, with `KENNEL_SLOW=10` and
-      without, in kennel's own theme and a light one: folding a folder of
+      without, in Kennel's own theme and a light one: folding a folder of
       several tabs and one holding an inner folder, near the list's top
       and scrolled; folding then unfolding at once; a long drag of a tab
       down a long list (the line should never trail the pointer) and into
@@ -1709,7 +1709,7 @@ commit once it lands and is tried on a real screen.
       the press, with a press catcher over the sheet while it is open, and
       a wrapped segmented control is one rounded rectangle with a row's
       pill radius on its corners. Demo steps:
-      `font-list`, `font-list=down|up|enter|esc`. Look at, in kennel's
+      `font-list`, `font-list=down|up|enter|esc`. Look at, in Kennel's
       theme, kennel black, nord and a light theme: `settings` (the nav's
       icons at 14 px against the 16 px header icon; the card shadows on
       kennel black and on a white light theme, and whether the pulled-in
@@ -1749,7 +1749,7 @@ commit once it lands and is tried on a real screen.
       bars are the default 4 px and its hover is `track`. New KENNEL_DEMO
       steps: `new-tab-place`, `new-tab-account` (the dialog's "Change"
       buttons) and `signoff` (commit by session's box). Look at, in
-      kennel's theme, kennel black and a light theme: `new-tab`,
+      Kennel's theme, kennel black and a light theme: `new-tab`,
       `new-tab,more`, `new-tab,more,more-filter=zzz`, `new-tab,folder=~/`
       and its list, `new-tab,worktree`, `new-tab,new-tab-place`, `who`,
       `who,who-file=PATH:LINE` and `down`, a file dragged over it,
@@ -1774,14 +1774,14 @@ commit once it lands and is tried on a real screen.
       a tab starts, wakes and has files held over it, and with a program
       that paints its own background (OSC 11) or full-width colored lines
       at the bottom. On a Mac the main window now sets
-      `app_owns_titlebar_drag`: kennel moves it from the headers' empty
+      `app_owns_titlebar_drag`: Kennel moves it from the headers' empty
       parts and the gap above the island on the first move after a press
       (`chrome::TitlePress`), never on the press, and not while a tab, a
       pane or a divider is being dragged. Check: a click on a tab row,
       the header's buttons or the path in the top 28 px is immediate and
       never moves the window; a drag from the empty header moves it; a
       double click follows System Settings › Desktop & Dock; tab drag
-      still reorders; the "kennel is already running" window moves from
+      still reorders; the "Kennel is already running" window moves from
       its top 40 px. On GNOME, X11 and Windows a drag from the header
       still moves the window (it now starts on the first move there too,
       except on Windows, where the system's hit test takes the press).
@@ -1811,7 +1811,7 @@ commit once it lands and is tried on a real screen.
       echo a fading `accent_soft` pill, the unticked circle as wide as the
       check's drawn circle; a tip's key and words are one `StyledText`.
       Look at, in a dark and a light theme and a narrow sidebar:
-      `welcome-agents=both,welcome-sessions=8`, `welcome-agents=claude,
+      `welcome-agents=both,welcome-sessions=8`, `welcome-agents=Claude,
       welcome-sessions=3`, `welcome-agents=none,welcome-sessions=0`,
       `welcome-agents=both,welcome-sessions=0`, `accounts-found`, a
       workspace with nothing in it (with one tab open, `new-workspace=Work`
@@ -1841,7 +1841,7 @@ commit once it lands and is tried on a real screen.
       usage view's day bars have `R_BAR` ends, the usage strip's bottom line
       is a `divider`, and a project's "N more" line shows a primary "Show
       all" (enter in its tooltip) in the detail pane. New demo steps:
-      `picker-down=N` and `library-more`. Look at, in kennel's theme, kennel
+      `picker-down=N` and `library-more`. Look at, in Kennel's theme, Kennel
       black and a light theme: `scanning,picker`, `scanning,library`,
       `picker`, `picker,picker-down=3` (the preview's buttons against the
       ages), `picker,inside,query=the`, `library`, `library,library-more`,
@@ -1864,7 +1864,7 @@ commit once it lands and is tried on a real screen.
       agents" list and its button (new_tab.rs), each moved to a style.rs
       icon size.
 - [ ] Check the design token changes on a real screen (none of it has been
-      seen yet), in kennel's own theme, a light theme and a high-contrast
+      seen yet), in Kennel's own theme, a light theme and a high-contrast
       one, at interface sizes 1.0 and 1.5, on a Mac, a Windows PC at 100,
       125 and 150% and GNOME. `KENNEL_DEMO` steps that show each:
       `quit` and `settings` (the dialog scrim, now 40% dark and 16% light, which
@@ -1873,7 +1873,7 @@ commit once it lands and is tried on a real screen.
       `timeline` (the same scrim, no lighter one now, and the three widths: 480, 640,
       960), `menu` (softer
       popover shadow, plain-width separator, 12 px submenu arrow),
-      `finished` (the unseen dot in lamplight on kennel's theme), `locate`
+      `finished` (the unseen dot in lamplight on Kennel's theme), `locate`
       (the ring in the text color, a whole number of pixels thick), `busy`
       and `blocked` (gray running dots beside the amber ring), `sleep` and
       `fresh` (the asleep ring and the getting started list's circles), and
@@ -1891,11 +1891,11 @@ commit once it lands and is tried on a real screen.
       The new 12-spoke spinner (`busy`) at 10 px: whether the spokes stay
       apart at 1x and read as turning, and its CPU next to the old arc's
       with `.claude/bench/run.sh` (not measured yet). Left for the owner:
-      kennel dark's accent (amber today, lamplight proposed) and kennel
+      kennel dark's accent (amber today, lamplight proposed) and Kennel
       light's (Catppuccin violet today, ink proposed); the marker and the
       unseen dot already keep off amber without them.
 - [ ] Check the sidebar changes on a real screen (none of it has been seen
-      yet), in kennel's own theme, a light theme and a high-contrast one:
+      yet), in Kennel's own theme, a light theme and a high-contrast one:
       that moving between tabs no longer shifts the open row's name (it
       stays regular weight), that the open row's sleep and close show only
       under the pointer, fading in over the end of its name as on other
@@ -1907,28 +1907,28 @@ commit once it lands and is tried on a real screen.
       `select=1`): the open row's bar in gray, picked rows' edge in
       border_strong, the header's name and buttons in gray; and for real,
       that clicking another app does the same and coming back undoes it.
-      Dragging the header's empty part and the "kennel" moves the window
+      Dragging the header's empty part and the "Kennel" moves the window
       on a Mac, on GNOME and KDE, and on Windows with its own caption,
       where the header's buttons and awake count must still take clicks.
       A double click there now does what a title bar's does: on a Mac what
       System Settings says (zoom, minimize or nothing), on Linux it zooms,
-      and on Windows kennel leaves it to the system, which treats that
+      and on Windows Kennel leaves it to the system, which treats that
       part as its caption and should maximize once, not twice.
       The awake count's digits and word on one baseline. The settings
       nav's picked section in regular weight (`settings`).
 - [ ] Check the pane header, terminal and toast changes on a real screen
-      (none of it has been seen yet), in kennel's own theme, a light theme
+      (none of it has been seen yet), in Kennel's own theme, a light theme
       and a high-contrast one. The more menu (`more-menu`, and a real
       click on the header's `...`): its right edge meets the button's, its
       top sits 4 px under it, it still drops in as it opens, and "move to"
       opens its submenu to the left there; a right click on a row still
       opens at the pointer. With `background`: the header's tab name in
-      gray, and for real, back to the primary text color when kennel
+      gray, and for real, back to the primary text color when Kennel
       comes to the front.
-      The window title as "name — kennel" in the Dock or taskbar, alt+tab
+      The window title as "name — Kennel" in the Dock or taskbar, Alt+Tab
       and the GNOME overview, with a long tab name. On Windows at 125%
       and 150% and a Mac at 1x and 2x: terminal columns evenly spaced,
-      box drawing (claude's frames, `htop`) with no seams, and that a
+      box drawing (Claude's frames, `htop`) with no seams, and that a
       program that reads the cell size in pixels still draws images in
       place. `scroll=40`: the "40 lines up" pill, 18 px with round ends,
       its text centered. Toasts (`done=Saved`, `slept=Put_2_tabs_to_sleep`,
@@ -1939,7 +1939,7 @@ commit once it lands and is tried on a real screen.
       never an Undo while passing word is up, and that a new toast never
       flashes in and straight out.
 - [ ] Check the dialog, menu and sheet changes on a real screen (none of it
-      has been seen yet), in kennel's own theme, a light theme and a
+      has been seen yet), in Kennel's own theme, a light theme and a
       high-contrast one: tooltips on `bg_elevated` with an edge and the
       popover shadow (`tip`, or hovering a header button), in place of the inverted
       block, and their keycaps readable on it; menu keys as plain gray text
@@ -1963,14 +1963,14 @@ commit once it lands and is tried on a real screen.
       (confirm, new tab, pick up, environment, add agent, and the sheet
       footers: a race's keep and remove, undo's restore and its preview,
       the commits from who wrote this), and that in the
-      confirm left and shift+tab move the ring onto the left button and
+      confirm left and Shift+Tab move the ring onto the left button and
       right and tab onto the right one.
 - [ ] Build and check on Linux for Windows (`desktop/packaging/windows/build.sh
       clippy`), then on a Windows 11 PC (not built or seen yet): the
       window's edge in the theme's border color (DWMWA_BORDER_COLOR, from
       `Tokens::window_edge`) in a dark, a light and a high-contrast theme,
       the caption's text going gray when another window comes in front and
-      back when kennel does, and on Windows 10 that nothing changes.
+      back when Kennel does, and on Windows 10 that nothing changes.
 - [ ] Build on Linux (`scripts/check.sh`; written on a Mac, where
       `platform/client_frame.rs` compiles and its tests pass but
       `platform/linux/window.rs` was not built), then check GNOME on
@@ -1981,11 +1981,11 @@ commit once it lands and is tried on a real screen.
       margin's outer edge, with no gray band or hard line, and isn't too
       faint to see on a light wallpaper; every edge and corner resizes, with
       the right arrow under the pointer and the terminal's own pointer
-      inside; maximized and tiled (super+left) drop the margin, edge and
+      inside; maximized and tiled (Super+Left) drop the margin, edge and
       shadow on those sides; the window buttons follow GNOME's layout
       (`gsettings set org.gnome.desktop.wm.preferences button-layout
       'close:'` puts close at the sidebar header's start, where it takes
-      the "kennel" wordmark's place; with `'close,minimize,maximize:'`
+      the "Kennel" wordmark's place; with `'close,minimize,maximize:'`
       the three cost about 40 px more than the wordmark, so with a
       two-digit count the header drops "awake" below 285 px, the new
       folder button below 249 and the count below 221, and with two
@@ -2048,7 +2048,7 @@ commit once it lands and is tried on a real screen.
       opens the window menu at the pointer and does nothing; on KDE or
       without a portal it still maximizes. Read once at start
       (platform/linux/window.rs); a change waits for the next start
-      unless kennel listens for SettingChanged.
+      unless Kennel listens for SettingChanged.
 - [ ] Check the Dock icon's menu on a real Mac (built, not seen yet,
       ui/dock_menu.rs): a right click lists the tabs waiting on you and
       the ones that finished, a pick brings the window up on that tab
@@ -2059,7 +2059,7 @@ commit once it lands and is tried on a real screen.
 - [ ] Windows' jump list (the taskbar icon's right click): GPUI fills it
       from the same dock menu, each item a new `kennel-desktop
       --dock-action N`, which main.rs refuses today. Accept the flag, hand
-      it to the running kennel through the doorbell
+      it to the running Kennel through the doorbell
       (`cx.perform_dock_menu_action`), open one when none runs, keep the
       list to static items (new tab, the mini window) since a list of tabs
       would go stale, then set `DOCK_MENU` on Windows. Needs a Windows PC.
@@ -2071,12 +2071,12 @@ commit once it lands and is tried on a real screen.
       front they close it and run; `cmd+w` closes that sheet and `cmd+.`
       cancels a dialog. Scroll bars stay up with "Show scroll bars: Always"
       (and "Always show scrollbars" on Windows) and follow a change once
-      kennel comes back to the front. A right press on a tab, a drag to
+      Kennel comes back to the front. A right press on a tab, a drag to
       "Rename" and a release there renames it, on every system, and the
       pane's `...` opens on the press.
 - [ ] Check the Mac's menu bar on a real Mac (not seen yet): File, Edit,
       View, Window and Help each show the item's key from keys.json (and
-      follow a change to it after kennel reads keys.json again), grey out
+      follow a change to it after Kennel reads keys.json again), grey out
       where the key would do nothing (find outside a terminal, undo, redo
       and cut outside a text field, copy, paste and select all outside
       both, everything with the window closed), and do what the key does;
@@ -2092,7 +2092,7 @@ commit once it lands and is tried on a real screen.
       `clear-screen`) and not seen on a Mac yet.
 - [ ] Try the Mac's terminal keys on a real Mac (built and unit tested,
       not pressed yet): `cmd+k` in a shell tab leaves the prompt at the top
-      with nothing to scroll back to, and in a claude tab, a codex tab and
+      with nothing to scroll back to, and in a Claude tab, a Codex tab and
       any other agent that draws in place on the main screen, whether it
       draws itself again at once or only at its next change, and whether
       that change lands at the rows it remembers, below the moved prompt,
@@ -2100,39 +2100,39 @@ commit once it lands and is tried on a real screen.
       terminals do, or leaving those tabs' screens alone); `cmd+a` then
       `cmd+c` copies the scrollback; `cmd+backspace`, `cmd+left`,
       `cmd+right`, `option+left` and `option+right` do what they say in
-      zsh, bash, fish, claude and codex, with "Use option as meta" off and
+      zsh, bash, fish, Claude and Codex, with "Use option as meta" off and
       on; in vim `cmd+left` goes to the line's start, and in tmux
       `option+left` still reaches an `M-Left` binding. Linux's `ctrl+shift+l`, `ctrl+shift+a` and
       `ctrl+shift+backspace` the same on the Linux machine. Windows has no
       default for these yet: find free keys there, if testers ask.
 - [ ] Check resizing on the real screen (TESTING.md 30): drag the window's
-      edge for a few seconds with claude busy in the open tab and two more
-      claude tabs awake, and look for copies of its screen in the
+      edge for a few seconds with Claude busy in the open tab and two more
+      Claude tabs awake, and look for copies of its screen in the
       scrollback, then switch tabs and check each fits and redraws once.
       Also check, with `child_size::GAP` set to a few seconds in a test
-      build, whether claude garbles its screen while it knows only the old
-      width, which is the reason the gap is kept short. Nothing tests how kennel's own glue drives the wait (`set_size`,
+      build, whether Claude garbles its screen while it knows only the old
+      width, which is the reason the gap is kept short. Nothing tests how Kennel's own glue drives the wait (`set_size`,
       `wait_for_child` and `came_into_view` in `terminal/mod.rs`, the
       `in_pane` check in `ui/pane.rs`, the `GridChanged` arm in
       `ui/tabs.rs` that leaves hidden tabs alone), only the timing in
       `terminal/child_size.rs`, so that hidden tabs hear nothing during a
       drag is untested. Not tried on Windows, where ConPTY redraws
-      at the size it was told while kennel's grid may already be another.
+      at the size it was told while Kennel's grid may already be another.
 
 - [ ] Check on the real screen: a notification click and a second launch
       bring the window up. On niri this relies on
       `debug { honor-xdg-activation-with-invalid-serial }` in the niri
       config; without it the window stays where it is.
 - [ ] **Raise the window on niri without the debug flag** (S, bug): tabs no
-      longer get kennel's launch token (`XDG_ACTIVATION_TOKEN`,
-      `DESKTOP_STARTUP_ID`, stripped in `src/launch.rs`), but kennel still
+      longer get Kennel's launch token (`XDG_ACTIVATION_TOKEN`,
+      `DESKTOP_STARTUP_ID`, stripped in `src/launch.rs`), but Kennel still
       raises its own window from a notification click or a second launch
       with no valid serial, so niri ignores it unless the flag above is set.
       What the user gets: the window comes up on niri as it does elsewhere.
       Needs a fresh activation token for each raise (the notification's
       `activation-token` signal, or the second launch's own token passed
       over the doorbell), tried on niri.
-- [ ] Check on the real screen, with a real claude: searching inside finds what a
+- [ ] Check on the real screen, with a real Claude: searching inside finds what a
       running session just wrote, a session started while the picker or library is
       open is searched, and the library narrowed to a project before it is grouped
       keeps its rows without blinking. A second "waiting on you" right after you
@@ -2154,13 +2154,13 @@ commit once it lands and is tried on a real screen.
       hides everything in it, and its unread count and status include the inner
       folders' tabs. Deleting a folder that has folders in it asks what happens
       to them, the same as for its tabs. Stored as an optional parent on each
-      folder in tabs.json, so an older kennel still loads the file and just
+      folder in tabs.json, so an older Kennel still loads the file and just
       shows the folders flat. Inner folders show in the tab menu's "Move to"
       list and the multi-select move, and indented so the nesting reads at a glance.
 
 - [ ] **Faint black specks in text while the window is focused.** They go away
       when the window loses focus. Need a zoomed screenshot to find which cells.
-      Suspects: claude's own cursor/input box redrawing on focus-in, or the
+      Suspects: Claude's own cursor/input box redrawing on focus-in, or the
       block cursor's glyph.
 - [ ] Before launch, on the real screen (niri): drag a file from a file
       manager onto a tab (only X11 drops were tested), click the awake count
@@ -2176,7 +2176,7 @@ commit once it lands and is tried on a real screen.
         flags. Needs grapheme clustering, mode 2027.
   - [ ] Look: background opacity and blur, padding, a heavier font weight
         (JetBrains Mono ExtraBold).
-- [x] **Launching kennel again focuses the running window** instead of the
+- [x] **Launching Kennel again focuses the running window** instead of the
       "already running" screen (a24d60d: the doorbell asks the running one to show
       its window; the screen is only the fallback when it can't be reached).
 - [ ] Try the terminal link and crash fixes where they can't be tested here. Unit
@@ -2199,7 +2199,7 @@ commit once it lands and is tried on a real screen.
       `desktop/packaging/windows/build.sh clippy`. On Linux: `scripts/check.sh`
       on Rust 1.95. Try on the real screen: Quick Look's list of a tab's
       images, now asked of the disk off the UI thread (the clicked image
-      shows first, the others join it; alt+shift+i opens once the disk answers).
+      shows first, the others join it; Alt+Shift+I opens once the disk answers).
 - [ ] Left open by kennel light's orange (`polish-orange-tokens`):
       - Ask the owner: a violet accent choice (#7c2fd6 on light) for anyone
         who liked kennel light's old violet. Magenta there is ANSI pink, and
@@ -2212,6 +2212,12 @@ commit once it lands and is tried on a real screen.
         swatch (#a85400) and Yellow look nearly the same, and yellow is the
         waiting hue there. Tag the theme's swatch, or shift or drop Yellow
         when the theme's accent is already the waiting colour.
+- [ ] **Two presets to check** (S, 2026-12-01). cursor.com's CLI docs now
+      forward to Grok Build's and say “Cursor is now Grok Build”, so the
+      `cursor` and `grok` presets may be one product. OpenCode now installs
+      as `@opencode/cli`: check that the command is still `opencode` and
+      that `opencode --continue` still resumes. Both came up while checking
+      how each vendor writes its name.
 
 ## Roadmap
 
@@ -2222,9 +2228,9 @@ first.
 ### Wave A, landed 2026-10-18 (e0d3285)
 
 - [x] **Continue when the limit resets** (M): When your 5-hour limit runs out,
-      kennel types 'continue' into the stalled tabs the minute it resets.
+      Kennel types 'continue' into the stalled tabs the minute it resets.
 - [x] **Send when the agent is free** (M): Write your next instruction now;
-      kennel types it in when the agent finishes.
+      Kennel types it in when the agent finishes.
 - [x] **Start a tab with a task** (S): Type the task in the new tab dialog and
       the agent starts on it right away.
 - [x] **Waiting and working timers** (S): See 'waiting 12 min' on a row and
@@ -2237,7 +2243,7 @@ first.
       suspend in the middle of an agent's long task.
 - [x] **Last screen of sleeping tabs** (M): A sleeping tab shows where it
       stopped instead of a blank card.
-- [x] **The last screen holds while a tab wakes** (M): Opening kennel or
+- [x] **The last screen holds while a tab wakes** (M): Opening Kennel or
       waking a tab shows where you left off at once, dimmed a little with a
       "Starting" badge, and the live terminal fades in once it has drawn
       about as much and gone quiet, or after 2.5 s. Still needs a try with
@@ -2259,65 +2265,65 @@ first.
 What the direction at the top of this file asks for: everything that makes
 your session history more useful. Re-picked on 2026-10-18 from waves B to D.
 
-- [x] **Session library** (landed 2026-10-18, alt+shift+g): a full page of
+- [x] **Session library** (landed 2026-10-18, Alt+Shift+G): a full page of
       every session on disk, by project and by day, with its title, length,
       last message and the files it touched; open or resume one with a
-      click. Builds on alt+g and its search.
+      click. Builds on Alt+G and its search.
 - [x] **What a session did** (landed 2026-10-18): the files it changed and
       the commands it ran, read from the transcript, shown before you resume
       it.
 - [x] **Pick up where you left off** (landed 2026-10-18): on start, "yesterday
       you had 4 sessions going" with one key to wake them all.
 - [ ] **Sessions running elsewhere, in the sidebar** (M, built 2026-11-15, not yet
-      tried on a real screen): a claude or codex session written in another
+      tried on a real screen): a Claude or Codex session written in another
       terminal or editor in the last 10 minutes, that no tab has, shows dimmed
       under "Elsewhere" at the foot of the sidebar with its folder and, when
-      a claude transcript marks it and every record read names a version
-      kennel was checked on, working or done. A click opens it on its exact
-      session only when the process list (`platform::holder`) shows no claude
-      or codex may have it, counting any in its folder whatever id its command
-      line names, any codex, a claude in another worktree of the repository,
-      and kennel's own tabs the same way, except a claude tab whose status
+      a Claude transcript marks it and every record read names a version
+      Kennel was checked on, working or done. A click opens it on its exact
+      session only when the process list (`platform::holder`) shows no Claude
+      or Codex may have it, counting any in its folder whatever id its command
+      line names, any Codex, a Claude in another worktree of the repository,
+      and Kennel's own tabs the same way, except a Claude tab whose status
       line named another session with nothing typed into it from 10 s before
       that report on; otherwise it asks, naming the process and
       its terminal. The picker, library, welcome, "Who wrote this?",
-      `why --open`, a session kennel starts with and a closed tab put back
+      `why --open`, a session Kennel starts with and a closed tab put back
       (`ctrl+shift+t`, the picker, the closed tabs' undo) go through the same
       check, and the pick up offer drops sessions that aren't free, when it
       shows and again when you take it. Read with the memory meter while the
       sidebar is drawn, no timer of its own. Left before it counts as
       landed: try it on the real screen with a real
-      claude and codex in another terminal; check the turn rules in
+      Claude and Codex in another terminal; check the turn rules in
       `src/turn.rs` and the process matching (npm, native and Homebrew
-      installs, claude's renamed process, the terminal names) against today's
-      CLIs; check which sessions claude's `/resume` can open from another
+      installs, Claude's renamed process, the terminal names) against today's
+      CLIs; check which sessions Claude's `/resume` can open from another
       folder (other worktrees of the repository, an all-projects view), since
-      a claude in an unrelated folder counts as free, and whether codex's
-      `/resume` really offers every folder's; check that a codex tab's
-      session follows its `/new` and `/resume`, so codex tabs on another
-      session stop counting; check on a real claude that its status line
+      a Claude in an unrelated folder counts as free, and whether Codex's
+      `/resume` really offers every folder's; check that a Codex tab's
+      session follows its `/new` and `/resume`, so Codex tabs on another
+      session stop counting; check on a real Claude that its status line
       names the new session within a few seconds of a `/resume`, which the
-      10 s `SETTLED` rule in `ui/elsewhere.rs` leans on (a claude tab typed
+      10 s `SETTLED` rule in `ui/elsewhere.rs` leans on (a Claude tab typed
       into since its last report still counts);
       on Windows, leave out other users' processes, whose command lines
       can't be read, so another user's or an elevated node, bun or deno
       (or a 32-bit one) doesn't make every open ask; run `scripts/check.sh`
       on Linux and the Windows build and clippy, whose `process::running()`
       and `parameter_text` were written without either at hand; waking a
-      sleeping tab, and the tab kennel starts on at launch, still start
+      sleeping tab, and the tab Kennel starts on at launch, still start
       their session with no look at the processes (see "A look before
       waking a tab" under Next up); on the real screen, reopen a closed tab
-      whose session another terminal resumed, start kennel on a session
+      whose session another terminal resumed, start Kennel on a session
       while the offer of yesterday's sessions comes up, and open a session
-      a tab's claude started with `--resume` (the tab should show, or the
+      a tab's Claude started with `--resume` (the tab should show, or the
       toast name it); a key path to the sidebar rows. Codex rows show neither
-      working nor done: a resumed codex appends to its rollout without a new
-      `session_meta` (checked in codex's rollout recorder), so nothing names
-      the version that wrote its end; tell codex turns again once kennel has a
+      working nor done: a resumed Codex appends to its rollout without a new
+      `session_meta` (checked in Codex's rollout recorder), so nothing names
+      the version that wrote its end; tell Codex turns again once Kennel has a
       sure way to know that version. The same gap reaches the version check
-      in `edits.rs` and `share.rs` for a codex resumed after an update, which
+      in `edits.rs` and `share.rs` for a Codex resumed after an update, which
       reads it from that first record. Later: a line in the
-      usage popover for what sessions outside kennel spent of the 5-hour
+      usage popover for what sessions outside Kennel spent of the 5-hour
       window, which no brake can stop.
 - [ ] **One history for every agent**: opencode, gemini and other CLIs that
       keep sessions on disk join the same library and search.
@@ -2328,7 +2334,7 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       folder, one agent or one account. Built as filter words in the picker's
       and the library's search (`agent:`, `in:`, `acct:`, `since:`, `live`,
       `cut`, `file:`), each shown as a chip, with a warning chip for a word
-      kennel can't read (src/filter.rs, ui/filters.rs). `file:` keeps the
+      Kennel can't read (src/filter.rs, ui/filters.rs). `file:` keeps the
       sessions that edited a file, from the same replay as Who wrote this?.
       Tested without a screen: parse and keeps on hand-built sessions, plain
       queries listing exactly what they did before, and `file:` on Claude and
@@ -2356,27 +2362,27 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       report or another terminal without hunting for its file.
 - [x] **Fork a session into a new tab** (M): Try a second approach from the
       same point without losing the first. Claude only. Left: a try with a
-      real claude on the owner's screen: that claude takes `--session-id`
+      real Claude on the owner's screen: that Claude takes `--session-id`
       with `--fork-session`, that a fork quit before its first message
       forks again after a restart, that one with a message resumes under
-      kennel's id, and that its title catches up. Codex sessions are not
+      Kennel's id, and that its title catches up. Codex sessions are not
       forked yet.
 - [ ] **Exact resume for more agents** (L): opencode, gemini and others wake
       into their own session, not just the latest one in the folder. qwen, pi
-      and goose do now, by an id kennel gives them (checked against their docs,
+      and goose do now, by an id Kennel gives them (checked against their docs,
       not tried with the CLIs). Left: opencode (database), gemini (its store
       moved between versions), cursor (store not documented), amp (threads on
       its server), and a check of the remaining presets' docs for an id flag.
-- [x] **Continue in another agent or account** (M): Move a task from claude to
-      codex, or to your second account, without retyping the context. Built as
+- [x] **Continue in another agent or account** (M): Move a task from Claude to
+      Codex, or to your second account, without retyping the context. Built as
       "Continue in…" (`alt+shift+n`, the tab menu, the library, the limit stop's
       toast): a brief from the transcript, typed into the real CLI as its first
       prompt, so nothing is imported. Tested on fixture transcripts without a
-      screen. Left: a real codex given a claude transcript's path (does it read
+      screen. Left: a real Codex given a Claude transcript's path (does it read
       it, and is the brief enough without it); the dialog, the brief's field and
       the toast on the real screen (`KENNEL_DEMO=hand-off=codex`); the brief
       typed in after the start on a Windows PC with npm's claude.cmd or
-      codex.cmd; whether `ctrl+shift+f2` reaches kennel on Windows (the spec's
+      codex.cmd; whether `ctrl+shift+f2` reaches Kennel on Windows (the spec's
       `ctrl+shift+o` is a recorder's key, which the key tests refuse); on the
       real screen, that a tab stopped at its limit and handed on keeps its
       "Continue at" mark unarmed through the reset with the setting on and a
@@ -2384,20 +2390,20 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
       (`Workspace::handed_on` from `submit_new_tab` has none, nor the
       `new_tab_exact` line or the `prompts_ready` call).
 - [ ] **Links that open a session** (S): A link in your notes opens that exact
-      session in kennel.
+      session in Kennel.
 - [x] **Earlier sessions of a tab** (S): Get back to the session a tab ran
-      before you typed /clear. Built: "Earlier sessions" in a claude tab's
+      before you typed /clear. Built: "Earlier sessions" in a Claude tab's
       menu (resume or fork), and "Continued from" / "Continued in" links in
       the library, read from the continued-in records in the transcripts'
       tails, tested on fixtures. Left: a look on a screen (KENNEL_DEMO step
-      `earlier`), and confirming on a real claude that every version from
+      `earlier`), and confirming on a real Claude that every version from
       1.0 to 2.1 writes the continued-in record and resumes the old session
       after it, and writes no user or assistant record into the old
       transcript on resume before you type (which would end the hold early).
       A tab held back on an earlier session is held only for the run; after
       a restart with no tab on the later session, it resumes that one.
-      Opening one asks whenever the tab it came from still runs claude in
-      that folder (that claude's `/resume` could reach it); on a real claude,
+      Opening one asks whenever the tab it came from still runs Claude in
+      that folder (that Claude's `/resume` could reach it); on a real Claude,
       see whether that tab's status line can be trusted to skip the question.
 
 ### Wave C, before launch
@@ -2405,29 +2411,30 @@ your session history more useful. Re-picked on 2026-10-18 from waves B to D.
 Small things that make a new user's first day better.
 
 - [x] **Every agent you have, found for you** (landed 2026-10-19, 30 presets): the new tab
-      dialog lists every agent CLI kennel knows that is on your PATH (Linux,
+      dialog lists every agent CLI Kennel knows that is on your PATH (Linux,
       macOS and Windows alike), with no setup and no adding presets in
       settings first (one row of four and "More agents" since 0bd24e6). Each
       row says honestly
-      what waking does: "resumes the exact session" for claude and codex,
+      what waking does: "resumes the exact session" for Claude and Codex,
       "continues the latest" or "starts fresh" for the rest. More presets
       too, each command and resume flag checked against the CLI's own docs.
 - [x] **Change any key in settings** (M, fe17ad9): click an action, press
       its new key; a key that is already taken says by what. Windows
       defaults that stay clear of keys other apps grab system-wide (a
-      tester's alt+g opened Gemini; graphics overlays take alt+z, alt+r,
-      alt+f1). keys.json stays underneath.
-- [x] **Select several tabs** (M, e96d6a1): ctrl+click picks tabs,
-      shift+click a range; drag them into a folder together, or sleep,
+      tester's Alt+G opened Gemini; graphics overlays take Alt+Z, Alt+R,
+      Alt+F1). keys.json stays underneath.
+- [x] **Select several tabs** (M, e96d6a1): Ctrl+click picks tabs,
+      Shift+click a range; drag them into a folder together, or sleep,
       close or move them in one go.
 - [x] **Bigger or smaller interface** (S, 184bb81): a setting and a key
       that scale the whole UI, not only the terminal's font.
 - [x] **Proper capitalization** (S, ea47366..5048bad): sentence case in every
       menu, setting, dialog, the tray and notifications ("New tab", "Quit
-      kennel"), as professional apps do. The name "kennel" stays lowercase.
-- [ ] **Windows notifications don't show** (tester, 2026-10-19): a claude
+      kennel"), as professional apps did then. The name "kennel" stayed
+      lowercase; the copy style of 2026-12-01 replaced both rules.
+- [ ] **Windows notifications don't show** (tester, 2026-10-19): a Claude
       tab finishing in the background gave no toast. Likely ConPTY from
-      Windows dropping claude's OSC 7501 reports; the fix to try is a
+      Windows dropping Claude's OSC 7501 reports; the fix to try is a
       sideloaded conpty.dll and OpenConsole.exe (microsoft/terminal, MIT)
       beside the exe, which portable-pty prefers. Check first whether the
       tab's dot changes on Windows. The sideload is in `kennel-w5.zip`
@@ -2435,47 +2442,47 @@ Small things that make a new user's first day better.
       on the tester.
 - [x] **Claude Code without flicker or scroll jumps** (checked 2026-10-20, 7afd8d6): Claude Code
       scrolling to the top of history while it writes, and flickering, happen in the
-      terminal, which kennel draws.
+      terminal, which Kennel draws.
       Synchronized output (mode 2026) was already there; a view scrolled back now
       keeps its place when a redraw clears the scrollback (it went to the bottom,
       never the top). desktop/README.md says what is and isn't fixed. Left: a
       redraw that isn't synchronized can still show a part-drawn frame; check
-      on the real screen with a real claude whether its redraws are synchronized.
-- [x] **Clean copy** (S, c059e21): text copied from a claude tab without the indentation and
-      trailing spaces claude's layout adds.
+      on the real screen with a real Claude whether its redraws are synchronized.
+- [x] **Clean copy** (S, c059e21): text copied from a Claude tab without the indentation and
+      trailing spaces Claude's layout adds.
 - [ ] **Notifications that say which tab** (S): A notification names the tab,
       folder and how long it has waited, not just 'waiting for input'.
-- [x] **Waiting on what** (S, landed 2026-11-15): a claude tab waiting on you
+- [x] **Waiting on what** (S, landed 2026-11-15): a Claude tab waiting on you
       says what for on its row, in the inbox and in the notification ("Run git
       push --force", "Asks: Postgres or SQLite?"), from the transcript's one
       open tool call (`src/turn.rs`); anything unclear keeps "waiting on you".
-      Tested against hand-written transcripts only. Left: a real claude run
-      to see whether claude writes the call to its transcript before it shows
+      Tested against hand-written transcripts only. Left: a real Claude run
+      to see whether Claude writes the call to its transcript before it shows
       the question, and how often it is there by the time it asks (one read,
       then one more 300 ms later); the row, inbox and notification looked at
       on a real screen, in light and dark themes and a narrow sidebar; and
-      codex once its rollouts are checked for how an approval is logged.
+      Codex once its rollouts are checked for how an approval is logged.
 - [x] **Turns cut off by a crash, a quit or a reboot** (S, landed 2026-11-15):
-      `mid-turn.json` notes the claude sessions working or waiting on you
+      `mid-turn.json` notes the Claude sessions working or waiting on you
       (and which), is left as it is on quit, the next start reads each
       transcript's end and marks the turns it shows unfinished ("asking to
       run" for one that was waiting, never "running"), and one toast that
       stays until taken or closed (no timer or newer toast sends it away)
       wakes them and types continue once each is free, never into a tab that
-      comes back waiting on you, one you have typed into since kennel
-      started, one its brake holds, or one with a brake kennel has no recent
+      comes back waiting on you, one you have typed into since Kennel
+      started, one its brake holds, or one with a brake Kennel has no recent
       share to check against. Tested with
       transcripts cut after every record, and the note, the quit, the toast
       stack and the continue steps without a window. Left, all with a real
-      claude: whether
-      claude writes `[Request interrupted…]` when kennel stops it on quit (if
+      Claude: whether
+      Claude writes `[Request interrupted…]` when Kennel stops it on quit (if
       so, a quit reads as finished and is never offered), whether it sends a
-      status report within 1.5 s of drawing once resumed (else kennel types
+      status report within 1.5 s of drawing once resumed (else Kennel types
       continue without enter), what
       continue does after a turn that was waiting on a permission, a real
       crash and a real power cut, a startup menu that could catch the typed
       word; the row and the toast on a real screen; Linux and Windows; and
-      codex. Also left: a tab with a brake is almost never continued right
+      Codex. Also left: a tab with a brake is almost never continued right
       after a start, since shares are read only for running tabs; reading
       the shares of the cut-off tabs before deciding would let those with
       room left go on.
@@ -2490,7 +2497,7 @@ Small things that make a new user's first day better.
 - [x] **A new tab dialog that holds 20 agents** (S, 0bd24e6, `alt+m` opens the list):
       the run choice is a grid of tall tiles, 4 a row, with no scroll or cap,
       so 20 found CLIs make 6 rows and push the dialog off a laptop screen.
-      One row of 4 tiles (claude, codex, shell, your last used agent), then
+      One row of 4 tiles (Claude, Codex, shell, your last used agent), then
       "More agents (N)": a list you type to filter, with each agent's mark
       and wake note, arrows and enter. The dialog stays the same height
       whatever is installed; number keys stay on the top row. Test with 30
@@ -2508,7 +2515,7 @@ Small things that make a new user's first day better.
       pause, still reads as working until it stops; a question asked
       without a bell (an allow or deny menu) reads as finished, so a
       notification says finished while it waits on you (a queued message
-      is kept out of it: it becomes a draft); try a real claude started by
+      is kept out of it: it becomes a draft); try a real Claude started by
       hand in a shell tab with its notifications sent as OSC 9, which
       should leave the shell tab waiting on you and awake until you type;
       answering OSC 99 `p=?` queries; nothing drives `TerminalView` or the
@@ -2520,7 +2527,7 @@ Small things that make a new user's first day better.
 - [ ] **Background agent count** (S): See '+2 agents' when Claude runs
       background agents in a tab.
 - [ ] **Filter the sidebar by status or agent** (S): Show only the tabs
-      waiting on you, or only codex tabs.
+      waiting on you, or only Codex tabs.
 - [x] **Keyboard pass** (M): every button, switch, segment, stepper and
       checkbox is a tab stop with a ring from Tokens (`controls::keyable`);
       tab stays inside a dialog or popover (`ui/keyboard.rs`); `ctrl+f6` /
@@ -2531,7 +2538,7 @@ Small things that make a new user's first day better.
       nothing there, so only the answer it marks takes enter. Settings tabs
       down the page, the theme cards and key list as stops in place.
       theme.rs tests the ring at 3:1 on every surface of every theme and
-      accent; actions.rs tests, against kennel's default keys and the fixed
+      accent; actions.rs tests, against Kennel's default keys and the fixed
       ones on every system, which key runs what on a control. No test drives
       focus in a window, so `tab_within` (tab kept inside a dialog),
       `give_keys_back` (the keys back on the same tab only) and `keys_lost`
@@ -2569,7 +2576,7 @@ before it is built.
       over the last 7, 14 or 30 days, a bar per day, and the sessions that
       used most. Each account is its own whole, never added to another.
       Tested on fixtures (two Claude accounts and a Codex one, a fork, a
-      message on several lines, a transcript kennel can't read, day edges
+      message on several lines, a transcript Kennel can't read, day edges
       in other time zones and across a change of clocks), equal to the
       brake's weights, and by a golden `--json` run. Left: a look at the
       view on the real screen in a dark and a light theme, with one account
@@ -2586,7 +2593,7 @@ before it is built.
       could take tens of seconds of CPU. Measure it on a real account (read
       only), say it in the README, and keep what was read between openings
       if it is slow.
-- [ ] **Presets for claude and codex** (M): Make 'claude opus, high effort' a
+- [ ] **Presets for Claude and Codex** (M): Make 'Claude opus, high effort' a
       tab type that still resumes by exact id.
 - [ ] **Worktree setup** (M): A new worktree gets its .env and dependencies,
       so the agent's first build works.
@@ -2594,13 +2601,13 @@ before it is built.
       has waited too long. Built with snooze below; the screen check is in the
       launch checklist.
 - [ ] **Toasts for background tabs** (S): Notice a tab that needs you even
-      while kennel itself is in front.
+      while Kennel itself is in front.
 - [ ] **Mute per folder or tab, quiet hours** (M): Silence one noisy folder
       without turning every notification off.
-- [x] **Snooze a tab** (M): Hide a tab from alt+u and notifications until a
+- [x] **Snooze a tab** (M): Hide a tab from Alt+U and notifications until a
       time you pick. Built: 30 min, 1 hour or until opened, in memory only.
 - [x] **Watch a tab for some text** (M): "Notify me when it prints…" from the
-      tab menu or alt+shift+o: plain text, case ignored, `*` for anything on
+      tab menu or Alt+Shift+O: plain text, case ignored, `*` for anything on
       the line, read from new output only (src/watch.rs, ui/watch.rs). One
       notification or toast and an inbox line, then the watch ends, or keeps
       on at most every 10 s. An eye on the row while watched. In memory only.
@@ -2609,17 +2616,17 @@ before it is built.
 - [ ] **Mark unread, with a reason** (S): Flag a tab to come back to, and tell
       'waiting on CI' apart from 'stalled'.
 - [x] **Copy the last answer** (M): Copy the agent's latest reply as the
-      model wrote it, Markdown and code fences intact, from any claude or
-      codex tab, awake or asleep, and from the picker and the library.
+      model wrote it, Markdown and code fences intact, from any Claude or
+      Codex tab, awake or asleep, and from the picker and the library.
       Read from the transcript (facts::last_answer), tested on fixtures:
-      an answer split around tool calls, a turn still going, codex's
+      an answer split around tool calls, a turn still going, Codex's
       agent_message, a tail cut in the middle of a record, a 4 MB
       transcript, and the text byte for byte. Still left: a try on a real
       screen (the menu line greyed out with its reason, the fourth button
       beside "Copy id" in the picker, the toast) and against a real
-      claude and codex session, on Linux, macOS and Windows, including
-      whether codex writes an image-only prompt as an empty user_message
-      with `images` or `local_images`, and claude as a user record with
+      Claude and Codex session, on Linux, macOS and Windows, including
+      whether Codex writes an image-only prompt as an empty user_message
+      with `images` or `local_images`, and Claude as a user record with
       only an image block, as the fixtures guess (a prompt that is only
       another kind of attachment, such as a PDF, starts no turn of its
       own, so its answer is joined to the turn before's); that a tab
@@ -2627,7 +2634,7 @@ before it is built.
       the copy assumes when it gives the turn before's answer, and that
       the program's own turn reports idle while a background agent works
       on; whether
-      `shift+cmd+y` reaches kennel on a Mac with the Stickies service on,
+      `shift+cmd+y` reaches Kennel on a Mac with the Stickies service on,
       and `ctrl+shift+insert` on Windows.
 - [x] **Show which account each tab runs on** (S): Once a folder sets
       `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, the row and pane header name the
@@ -2653,7 +2660,7 @@ before it is built.
       a bulk sleep.
 - [ ] **Folder emoji, color and defaults** (S): Tell your work account folder
       from your personal one at a glance.
-- [ ] **Tab templates** (M): Open your usual set of tabs (claude, codex, a dev
+- [ ] **Tab templates** (M): Open your usual set of tabs (Claude, Codex, a dev
       server) for a project in one step. Built as project sets, saved from
       the tabs you have (`src/sets.rs`, `desktop/src/ui/sets.rs`, the
       folder menu, the new tab dialog's "Sets", Settings › Tabs): sets.json
@@ -2664,7 +2671,7 @@ before it is built.
       `KENNEL_DEMO` steps `save-set=NAME` and `open-set=NAME` screenshotted
       with stand-in agents; a look on the real screen (the "Sets" heading,
       the picked set in the dialog, the name dialog, the settings rows, a
-      task reaching claude as its first prompt and a shell's line waiting
+      task reaching Claude as its first prompt and a shell's line waiting
       unentered); Windows paths (`\` in a saved folder, drive letters) on a
       Windows PC; and a way to write a tab's task in the app instead of in
       sets.json.
@@ -2681,16 +2688,16 @@ before it is built.
       every font size, the fade, `calm` making it instant, a path opening in
       the editor, `w` reaching "Who wrote this?", a session id switching
       tabs, the labels going at once when output scrolls an idle tab, typing
-      labels with an input method active); whether claude, codex and zsh
+      labels with an input method active); whether Claude, Codex and zsh
       (run-help) use `alt+h`; `scripts/check.sh` on Linux; on Windows, whether
-      `ctrl+shift+;` reaches kennel as written or as `ctrl+:` (both are
+      `ctrl+shift+;` reaches Kennel as written or as `ctrl+:` (both are
       bound), since every free `ctrl+shift` letter is taken (the spec asked
       for `ctrl+shift+e`, which the recorders take).
-- [ ] **Kitty keyboard protocol** (M): Programs can tell ctrl+enter, ctrl+i
+- [ ] **Kitty keyboard protocol** (M): Programs can tell Ctrl+Enter, Ctrl+I
       and tab, and other key combos apart.
 - [ ] **Import your Ghostty look** (M): Bring your Ghostty theme, font and
       cursor over in one click.
-- [ ] **Leader key** (M): Give alt+u and alt+e back to your shell.
+- [ ] **Leader key** (M): Give Alt+U and Alt+E back to your shell.
 - [ ] **One-line rows** (S): Fit twice as many tabs in the sidebar.
 - [ ] **'New output below' pill** (S): While you read back, a small pill tells
       you the agent kept going.
@@ -2712,11 +2719,11 @@ before it is built.
   stuck.
 - Minimum contrast: Claude's dim gray and diff colors stay readable on every
   theme.
-- Follow the system's dark or light mode: kennel and the agents inside it
+- Follow the system's dark or light mode: Kennel and the agents inside it
   switch with your desktop.
 - Crisp text and window: Text looks as crisp as in the best native terminals, including
   Claude's boxes and spinners, with an optional see-through window.
-- Agents survive a kennel crash or upgrade: Updating or crashing kennel no
+- Agents survive a Kennel crash or upgrade: Updating or crashing Kennel no
   longer kills agents in the middle of their work. Design and a spike behind
   the `holder` feature: docs/design/survive.md, which lists what is left (L).
 - Processes of a tab: See what a tab is running and stop one runaway process
@@ -2730,16 +2737,16 @@ before it is built.
 - Agents that drive other tabs: A lead agent starts workers in other tabs and
   waits for them.
 - AI tab names and folders (asked 2026-11-28): with an API key you add,
-  kennel names a new tab from its first prompt instead of you typing it. It
+  Kennel names a new tab from its first prompt instead of you typing it. It
   then compares that topic with the tabs already running: a match goes into
   that tab's folder, and anything else gets a new folder. A preference picks
   how the sidebar sorts, by topic or by folder as today. Open questions:
-  - "Nothing leaves the machine": this would be kennel's first network
+  - "Nothing leaves the machine": this would be Kennel's first network
     connection that isn't the update check. So it is off until you add a
     key, says what it sends (the first prompt, or only the tab titles) and
     where, goes in PRIVACY.md, and may be better as a plugin (a separate
     program).
-  - A key typed into kennel has to be stored safely, in the system keychain,
+  - A key typed into Kennel has to be stored safely, in the system keychain,
     never in desktop.json.
   - Could a local model or the agent's own CLI do the naming instead, so
     nothing leaves the machine?
@@ -2753,25 +2760,25 @@ before it is built.
   it in your browser; start a tab with a browser MCP server (Chrome
   DevTools or Playwright) passed on the command line (`claude --mcp-config`,
   `codex -c mcp_servers...`), so nothing is written to `~/.claude` or
-  `~/.codex`; or a browser pane inside kennel, the costliest, since GPUI has
+  `~/.codex`; or a browser pane inside Kennel, the costliest, since GPUI has
   no web view.
 
 ### Decided against for now
 
 - **Resuming the same session on another account** (2026-11-19). When a
   tab hits its limit, "Continue in…" starts a new session on the other
-  account from a written brief and the old transcript's path; kennel
+  account from a written brief and the old transcript's path; Kennel
   doesn't copy the transcript into the other account's folder to resume
-  it there, since kennel never writes transcripts and claude may drop or
+  it there, since Kennel never writes transcripts and Claude may drop or
   warn about the first account's thinking anyway (not checked on a real
-  claude). Asked for by people with several Claude subscriptions; revisit
+  Claude). Asked for by people with several Claude subscriptions; revisit
   only if the brief proves too thin.
 
 - Status labels: Mark tabs as todo, in progress, in review or done, and
-  group by that. A task board is not what kennel is.
+  group by that. A task board is not what Kennel is.
 - Done shelf: Move finished work out of the way without closing it. Sleep
   and pins cover it.
-- One task, several agents: Send the same task to claude and codex, or two
+- One task, several agents: Send the same task to Claude and Codex, or two
   models, in separate worktrees and compare. That is an orchestrator.
 - Command palette: Find any action by typing, with its key shown next to
   it. The key sheet (alt+/) already finds and runs any action.
@@ -2787,30 +2794,30 @@ before it is built.
   menu.
 - Transcript age and disk use: Know that Claude is about to clean up an old
   session before it is gone, and see what takes disk space.
-- Review a tab's changes: See what the agent changed without leaving kennel.
+- Review a tab's changes: See what the agent changed without leaving Kennel.
 - Warn when two agents share a checkout: Know when two awake agents are
   editing the same working tree.
 
 ## Terminal engine
 
-Today: alacritty_terminal keeps the grid, kennel draws it with GPUI. Every
+Today: alacritty_terminal keeps the grid, Kennel draws it with GPUI. Every
 nicety native terminals have (images, grapheme clusters, font shaping details) is ours to
 build. Options, none started:
 
 - Keep alacritty_terminal and add the missing pieces one by one.
 - libghostty-vt: Ghostty's terminal state as a library. Better correctness
-  (graphemes, kitty protocols), still kennel's renderer. Zig toolchain, young
+  (graphemes, kitty protocols), still Kennel's renderer. Zig toolchain, young
   C API.
 - Run inside real Ghostty, as a terminal program: perfect rendering for free,
-  but it would be a terminal UI again, which kennel archived for this app.
+  but it would be a terminal UI again, which Kennel archived for this app.
 
 ## After launch
 
 Work for after the first release. Each still has to earn its place against
-"What kennel is not" before it is built.
+"What Kennel is not" before it is built.
 
 - Small releases with clear notes, often.
-- A short "kennel in 60 seconds" video on the site and the README, and one short demo per
+- A short "Kennel in 60 seconds" video on the site and the README, and one short demo per
   headline feature.
 
 **Things other people can build on**
@@ -2822,31 +2829,31 @@ Work for after the first release. Each still has to earn its place against
   waiting time), `kennel-desktop waiting`, `kennel-desktop open <session>`. For Raycast,
   Stream Deck, status bars (waybar, desktop shells), shell prompts showing "2 waiting".
 - The write side: `kennel-desktop open DIR --task "..." --agent NAME --folder NAME` is
-  built (see Done). Left: model and effort for claude and codex on the command line,
+  built (see Done). Left: model and effort for Claude and Codex on the command line,
   `send TAB text`, `focus --waiting` and `toggle`; `send` waits for the doorbell to say
   which caller may do what (read tabs, open tabs, type into one).
 - Later, a local events stream (a tab started waiting, finished, slept) on the doorbell
   socket, read-only first.
 - An agent guide (`getkennel.dev/agent-guide.md`) and a skill, so a coding agent can set
-  kennel up and use `why` for you.
+  Kennel up and use `why` for you.
 
-**Plugins and a marketplace** (welcomed, decided 2026-10-20), in three steps so kennel
+**Plugins and a marketplace** (welcomed, decided 2026-10-20), in three steps so Kennel
 stays fast and safe:
 1. A gallery of things that are data, not code: themes, agent presets (command, resume
    flag, how its status shows), key maps, folder setups (the environment for a second
    account). Small files, installed with one click, reviewed in a community repo, shown on
    the site.
-2. Plugins as their own programs, talking to kennel over a local API (the doorbell socket,
+2. Plugins as their own programs, talking to Kennel over a local API (the doorbell socket,
    or a new one): read tabs and their status, get events (started waiting, finished,
    slept), open a tab or a session, add a command to the command list, show a small badge
    or a line on a tab. Each plugin declares what it needs (read tabs, open tabs, see
-   output) and kennel asks once before granting it. A plugin that crashes or hangs can't
-   take kennel down; kennel never loads code into its own process. The `why`, `tabs` and
+   output) and Kennel asks once before granting it. A plugin that crashes or hangs can't
+   take Kennel down; Kennel never loads code into its own process. The `why`, `tabs` and
    `waiting` commands above are the first pieces of this API.
 3. A marketplace on getkennel.dev and inside settings: browse, install, update and remove
    plugins and gallery items, each with its source repo, its permissions and who made it.
    Reviewed before listing; a plugin that misbehaves is pulled.
-- Later, if people ask for it: panels drawn inside kennel by a plugin, sandboxed (for
+- Later, if people ask for it: panels drawn inside Kennel by a plugin, sandboxed (for
   example WebAssembly), only after steps 1 to 3 have real users.
 
 **Docs**
@@ -2867,14 +2874,14 @@ stays fast and safe:
 ## Ideas
 
 - Folders: a default start folder per folder, colors or emoji per folder.
-- Agents by exact session id, like claude and codex: opencode
+- Agents by exact session id, like Claude and Codex: opencode
   (`opencode --session <id>`), gemini (`gemini --resume <uuid>`). Both make
-  their own ids, so kennel would have to read them from their stores (see
+  their own ids, so Kennel would have to read them from their stores (see
   "Exact resume for more agents"). Today they resume with their own
   "continue latest" flag.
 - Later, paid users.
 
-## What kennel is not
+## What Kennel is not
 
 Kept from the original PRD, so new ideas stay small:
 
@@ -2887,7 +2894,7 @@ Kept from the original PRD, so new ideas stay small:
   level of up to three columns), but no nesting, no layout language, no
   config file for panes and no remote attach. A pane only shows a tab the
   sidebar already has. Plugins are welcome as their own programs over a
-  local API, never as code loaded into kennel (see "Plugins and a
+  local API, never as code loaded into Kennel (see "Plugins and a
   marketplace").
 - Closing a tab never deletes anything; transcripts belong to Claude and Codex.
 
@@ -2895,17 +2902,17 @@ Kept from the original PRD, so new ideas stay small:
 
 - [x] **Daily fixes from the 2026-11-30 audit** (S, `daily-fixes`), each
       with a unit test, not yet tried on a real screen:
-      - Sleeping a codex tab by hand before it learned its session leaves it
+      - Sleeping a Codex tab by hand before it learned its session leaves it
         running with a toast (`loses_session` in `ui/tabs.rs`), as the timer,
         low memory and the brake already did.
-      - A claude tab whose status line named another session, with nothing
+      - A Claude tab whose status line named another session, with nothing
         typed into it from 10 s before that report on, no longer counts as a
         holder (`OwnTabs::settled`, `platform::holder`). Codex tabs still
-        count: kennel has no fresh word of which session a codex tab is on.
-      - A session no claude or codex may have open opens without a question,
+        count: Kennel has no fresh word of which session a Codex tab is on.
+      - A session no Claude or Codex may have open opens without a question,
         however lately it was written (`step` in `ui/elsewhere.rs`); the
-        "active in the last 2 minutes" question is gone. Only a claude or
-        codex kennel can't see at all (in a container or a VM, or on another
+        "active in the last 2 minutes" question is gone. Only a Claude or
+        Codex Kennel can't see at all (in a container or a VM, or on another
         machine writing a shared folder) was caught by it, and only while it
         was writing.
       - A sleeping tab whose folder went says "Folder missing" on its card,
@@ -2916,7 +2923,7 @@ Kept from the original PRD, so new ideas stay small:
       - "More agents" in the new tab dialog shows no count at zero
         (`more_count` in `ui/new_tab.rs`); the dimmed row stays so the
         dialog keeps its height.
-- [x] **kennel's own sounds** (S, 2026-11-30, `signature-sounds`). Two
+- [x] **Kennel's own sounds** (S, 2026-11-30, `signature-sounds`). Two
       marimba sounds from `scripts/sounds.py` (pure Python, byte-identical
       on the same machine), 24 kHz mono 16-bit, in
       `desktop/assets/sounds` and carried in the binary (`Chime::wav`).
@@ -2926,7 +2933,7 @@ Kept from the original PRD, so new ideas stay small:
       canberra-gtk-play that plays it, with a 3 second limit on each and
       a notification or event media role; each falls back to the system's
       own sound. "Done" and "Needs you" beside the switch play them
-      (`alert::play`, no do-not-disturb check). Played through kennel's
+      (`alert::play`, no do-not-disturb check). Played through Kennel's
       code on this Mac by a throwaway test; not yet heard inside the app,
       or at all on Linux and Windows.
 - [x] **Toasts as a stack** (M, 2026-11-22, `feature-toasts`). Toasts pile
@@ -2980,7 +2987,7 @@ Kept from the original PRD, so new ideas stay small:
 
 - [x] **Reset terminal** (S, 2026-11-19, `feature-reset-terminal`). The
       `reset-terminal` key (`ctrl+shift+r`, `alt+cmd+r` on a Mac as in
-      Terminal, none on Windows where ctrl+shift+r is a recorder's), "Reset
+      Terminal, none on Windows where Ctrl+Shift+R is a recorder's), "Reset
       terminal" in a running tab's menu and Edit › "Reset terminal" on a Mac
       call `Screen::reset_modes` (`src/term.rs`): it draws a synchronized
       update the program never ended, then feeds alacritty the escapes for
@@ -3000,14 +3007,14 @@ Kept from the original PRD, so new ideas stay small:
       with a TUI killed by `kill -9` (htop, vim) on each system, and the
       menu bar item and `option+cmd+r` on a Mac. Not done: the tty's own
       modes (echo off, raw), which live on the program's side of the pty
-      and need `stty sane`; kennel could set the pty's termios from its
+      and need `stty sane`; Kennel could set the pty's termios from its
       side later.
 
 - [x] **Saved prompts** (S), on `feature-saved-prompts` (2026-11-19).
-      Kept in desktop.json (`prompts`, read leniently: an entry kennel
+      Kept in desktop.json (`prompts`, read leniently: an entry Kennel
       can't read costs only itself and is written back as it was).
-      `saved-prompts` (alt+shift+t, shift+cmd+p, ctrl+shift+f5 on Windows,
-      since ctrl+shift+f4 is switch-account's) opens them under the pane's
+      `saved-prompts` (Alt+Shift+T, ⇧⌘P, Ctrl+Shift+F5 on Windows,
+      since Ctrl+Shift+F4 is switch-account's) opens them under the pane's
       more button; "Type a saved prompt" is a submenu of a running tab's
       menu. Enter or a click types one, 1 to 9 pick by
       place. Typed with `type_text` (a paste, bracketed when asked for, no
@@ -3018,7 +3025,7 @@ Kept from the original PRD, so new ideas stay small:
       digits and desktop.json's reading in unit tests. Still needs a real
       screen: the list hanging from the more button and its digits, the
       submenu, the settings rows and dialog, and a prompt typed into a
-      real claude, codex and shell tab on Linux, macOS and Windows
+      real Claude, Codex and shell tab on Linux, macOS and Windows
       (bracketed paste lands as one message, enter goes only when set).
       Not done: moving a prompt up or down the list.
 
@@ -3047,8 +3054,8 @@ Kept from the original PRD, so new ideas stay small:
       tabs.json goes through a writer thread shared with desktop.json
       (`writes.rs`: newest text per file, `writes::now` for the quit path
       and tests, `flush` on quit, a failed write still toasts). Where a
-      claude transcript was found is kept and asked first (one stat; gone
-      from there, walked for again). Reopening a codex tab asks only the
+      Claude transcript was found is kept and asked first (one stat; gone
+      from there, walked for again). Reopening a Codex tab asks only the
       day folders (`Rollouts::has`) and leaves a walk to the wake. Off the
       UI thread: the race view's lane transcripts, tab completion in the
       new tab dialog (and `complete_dir` filters by name before a stat), the
@@ -3064,11 +3071,11 @@ Kept from the original PRD, so new ideas stay small:
       padding and rail, and the sidebar while scrolling fast.
 
 - [x] **Edge states, from the UX review** (2026-11-19, `ux-states`). The
-      welcome looks for claude and codex again when the window comes back
+      welcome looks for Claude and Codex again when the window comes back
       or the agents change (`Welcome::recheck`), and offers "Open a
       session" only where it leads somewhere (`cards::offers_open`); a
       program silent at start stops showing as starting after
-      STARTING_GRACE (3 s, 10 s for claude and codex) without counting as
+      STARTING_GRACE (3 s, 10 s for Claude and Codex) without counting as
       started (`Run::quiet`); the sidebar's spinner counts only rows in
       sight (`sidebar::overlaps`, `spins_in_sidebar`), with ux-speed's
       culling building the rows; the sidebar docks only
@@ -3096,11 +3103,11 @@ Kept from the original PRD, so new ideas stay small:
       (32.5 MB, not 25.4 MB). That is Rust's bug, not ours; the release
       workflow goes through rustup's proxies and was never hit by it.
 - [x] **Accounts by name** (2026-11-19, `feature-accounts-ux`): accounts
-      and `default_account` in desktop.json (kennel::accounts, lenient, kept
+      and `default_account` in desktop.json (Kennel::accounts, lenient, kept
       as written by `unread`), a tab's own `chosen_account` in tabs.json
       (folders::Place carries it, so every reader of a tab's account sees it),
       names from added accounts and the prefix rule, Settings › Accounts with
-      finding folders by name, adding (codex's one empty folder), renaming,
+      finding folders by name, adding (Codex's one empty folder), renaming,
       removing, new tabs' account with its question, the account submenu and
       `switch-account`, "Continue in…" onto added accounts in the session's
       folder, the brief held until an unsigned account is ready, the offers
@@ -3119,7 +3126,7 @@ Kept from the original PRD, so new ideas stay small:
       ("1 of 1,000+"), with `grouped` (now in controls.rs) for the commas.
       "Aa" and ".*" toggles inside the field (`controls::field_toggle`,
       `H_FIELD_TOGGLE`), keys `find-case` and `find-regex` in keys.rs
-      (alt+c / alt+r, alt+cmd+c / alt+cmd+r, ctrl+m / ctrl+r on Windows),
+      (Alt+C / Alt+R, ⌥⌘C / ⌥⌘R, Ctrl+M / Ctrl+R on Windows),
       on the key sheet and in their tooltips through `action_tooltip`.
       `term::find_query_as` takes a `FindMode` and sets case with an inline
       flag, so a capital (or `\S`) no longer turns case on by itself; a regex
@@ -3141,9 +3148,9 @@ Kept from the original PRD, so new ideas stay small:
       counter width), keys and key sheet lists. Needs a real screen: the
       toggles' look and hover in every theme, their tooltips, the wider bar
       (now about 470 px) in a narrow split pane, and on Windows whether
-      ctrl+m reaches the field as itself and not as enter.
+      Ctrl+M reaches the field as itself and not as enter.
 - [x] **Change count on each row** (M), built on `feature-change-count`
-      (2026-11-19): a claude or codex tab's row ends with "+120 −30, 4
+      (2026-11-19): a Claude or Codex tab's row ends with "+120 −30, 4
       files" for what its folder has left uncommitted against HEAD
       (`kennel::changes`: `git diff --numstat HEAD --relative` and
       `git ls-files --others --exclude-standard`, new files counted whole
@@ -3232,7 +3239,7 @@ Kept from the original PRD, so new ideas stay small:
       system (that a Mac and Windows report the modifiers let go while the
       key repeats), the live card's redraw cost with a busy agent, the
       alt hover beside a window manager's alt-drag on Linux, and whether
-      claude or codex use `alt+shift+v`.
+      Claude or Codex use `alt+shift+v`.
 - [x] **Keyboard focus through dialogs and settings** (UI.md C6), built on
       `feature-keyboard-focus` (2026-11-19) from
       `docs/design/keyboard-focus.md`. Every tab binding goes through
@@ -3252,7 +3259,7 @@ Kept from the original PRD, so new ideas stay small:
       `Dialog`/`AlertDialog` with their title, the menu `Menu`, list rows
       `ListBoxOption` with the selected one as active descendant. Tested
       headless with the whole workspace in a gpui `TestApp` window
-      (`ui/headless.rs`, `ui/focus_tests.rs`): tab and shift+tab round
+      (`ui/headless.rs`, `ui/focus_tests.rs`): tab and Shift+Tab round
       settings, new tab, picker, library, workspaces and the agent form,
       each claim, the held question, esc, the keys coming back on close
       and to the opener (after esc, saving the agent form and renaming a
@@ -3306,7 +3313,7 @@ Kept from the original PRD, so new ideas stay small:
       selection (now tinted blue) and the timeline in Gruvbox Light.
 - [x] **Race the agents** built on `feature-race` (2026-11-18), from
       docs/design/race.md: "Race the task across agents" in the new tab
-      dialog (`toggle-race`), two to four lanes of claude, codex or either
+      dialog (`toggle-race`), two to four lanes of Claude, Codex or either
       on another workspace's or folder's account (merged with the
       workspace accounts work: `Kennel::account_places` is the list both
       "Continue in…" and the lanes use), each an ordinary tab in its own worktree off one
@@ -3362,7 +3369,7 @@ Kept from the original PRD, so new ideas stay small:
       and `tidy` (with `task=` and `folder=` first), on Linux and a Mac;
       the lane's agent picker (a click moves it to the next choice; a
       menu may read better); side by side opening the lanes in split view;
-      the toast after real claude and codex turns; whether a lane's
+      the toast after real Claude and Codex turns; whether a lane's
       transcript is found for the commands and time while its tab is
       still new; the keep and tidy questions with real repos and hooks
       (cherry-pick runs the checkout's hooks and signing); the keys on
@@ -3371,15 +3378,15 @@ Kept from the original PRD, so new ideas stay small:
       scoring lanes, racing without Git, more than four lanes. "Start" on
       a lane after a restart types the masked task the record keeps.
 
-- [x] **A codex test that aged out** (2026-11-19): two app tests wrote
-      their codex rollouts into a fixed `sessions/2026/11/16` folder, and
-      kennel only looks for a tab's rollout in the last few days' folders,
+- [x] **A Codex test that aged out** (2026-11-19): two app tests wrote
+      their Codex rollouts into a fixed `sessions/2026/11/16` folder, and
+      Kennel only looks for a tab's rollout in the last few days' folders,
       so they began failing three days later. They now write into today's
-      folder. Not a bug in kennel itself.
+      folder. Not a bug in Kennel itself.
 - [x] **The mini window** built on `feature-mini-window` (2026-11-18,
       docs/design/mini-window.md): a second window (`ui/mini.rs`) listing,
       from every workspace, the tabs waiting on you, working and finished
-      unseen; a click opens kennel on that tab. Toggled by the
+      unseen; a click opens Kennel on that tab. Toggled by the
       `mini-window` key, the tray, View on a Mac and Settings › Background;
       `mini`, `mini_x`, `mini_y`, `mini_display` in desktop.json; resized
       with the interface size (`Workspace::fit_mini`). Unit tested (the
@@ -3390,16 +3397,16 @@ Kept from the original PRD, so new ideas stay small:
       a full screen app and on every Space, a click or a drag on the mini
       window leaves the keys where they were (`keep_up` sets
       `becomesKeyOnlyIfNeeded` to YES), with hover and tooltips while
-      kennel isn't in front, a click on a row brings kennel
+      Kennel isn't in front, a click on a row brings Kennel
       forward on that tab with the keys in it, the header drags it, it comes back where it
-      was, and a click on kennel in the Dock with the main window closed
+      was, and a click on Kennel in the Dock with the main window closed
       and the mini window up opens the main window
       (`platform::window::reopen_always`). On Windows: topmost, no taskbar
       button, no title bar of Windows' own above its header and five rows
       without a scroll, no focus taken when it opens, when a row's or the
       x's click lands or when the header drags it (`keep_up`: MA_NOACTIVATE
       and WS_EX_NOACTIVATE), the window following the drag as it goes and
-      not only once the mouse is up, hover and tooltips while kennel isn't
+      not only once the mouse is up, hover and tooltips while Kennel isn't
       in front. On Linux: GNOME
       and KDE "Always on top" from the header's right click, the sway and
       niri rules in the README, X11 with several monitors, the keys going
@@ -3411,11 +3418,11 @@ Kept from the original PRD, so new ideas stay small:
       main window closed, closing the main window with nothing running
       quits with it, a display unplugged brings it back at the main one's
       top right, and a change of interface size resizes it in place.
-- [x] **The launch check's codex lookup off the UI thread** (2026-11-19,
+- [x] **The launch check's Codex lookup off the UI thread** (2026-11-19,
       `polish-codex-lookup`). `sessions::rollout_in` looks first in the
       three day folders a UUIDv7 id's time names (`rollout_on_its_day`:
-      the UTC day and one either side, as codex files by local day), then
-      walks. Waking a codex tab whose place gives another account than it
+      the UTC day and one either side, as Codex files by local day), then
+      walks. Waking a Codex tab whose place gives another account than it
       last ran on asks `launch::moved_from_with`, which leaves any whole
       walk of a `sessions/` to its caller: `Workspace::find_rollout` runs
       it with `background_spawn`, keeps the tab asleep meanwhile (no blank
@@ -3446,7 +3453,7 @@ Kept from the original PRD, so new ideas stay small:
       taskbar button, the Unity launcher entry signal on the session bus
       notifications already use. Linux and Windows type-check and pass
       clippy from a Mac (cross `cargo clippy` with stub C headers and
-      pkg-config). The sounds are kennel's own now (see "kennel's own
+      pkg-config). The sounds are Kennel's own now (see "Kennel's own
       sounds" above). Still needs a real screen: hear them on Linux and
       Windows, see the Dock badge on kennel.app, the flash on a Windows
       taskbar, a number in a Linux dock, and check Do Not Disturb holds the
@@ -3457,10 +3464,10 @@ Kept from the original PRD, so new ideas stay small:
       `account` in tabs.json, layered under its folders' (`folders::env_at`,
       `Place`); the switcher's account list and `a`, the workspace
       environment dialog, "Account…" for a folder (an empty
-      `CLAUDE_CONFIG_DIR=` for kennel's own under a workspace on another
+      `CLAUDE_CONFIG_DIR=` for Kennel's own under a workspace on another
       account); changing a workspace's account, moving tabs or folders to a
       workspace on another account and deleting a workspace ask once and
-      keep each claude and codex tab with a session on its account
+      keep each Claude and Codex tab with a session on its account
       (`Kennel::keeps_for`, `apply_keeps`); running tabs read sessions,
       brake, meter and usage from the account they started on
       (`Kennel::tab_roots`); new tabs, the picker's and library's `acct:`,
@@ -3471,19 +3478,19 @@ Kept from the original PRD, so new ideas stay small:
       a session on any workspace's account is let through
       (`callers::account_known`). An empty `CLAUDE_CONFIG_DIR` or
       `CODEX_HOME` never reaches a tab (`launch::unset_when_empty` in
-      `Launch::command`, `env -u` in the resume command), since claude's
+      `Launch::command`, `env -u` in the resume command), since Claude's
       own code reads an empty one as a path, not as unset.
       Unit tested: tabs.json round trips (a file from before workspace
       accounts saves byte for byte, a lone Main with an account is written,
-      hand-edited `env` and `account` load leniently), env layering kennel <
+      hand-edited `env` and `account` load leniently), env layering Kennel <
       workspace < folder chain, naming and `unique`, every keep path and
-      that asking changes nothing, running tabs and a codex tab with no id
+      that asking changes nothing, running tabs and a Codex tab with no id
       yet, the label cache, sets, hand-off ordering and `why` reading a
       workspace's account. Not yet tried on a real screen (see "Workspace
       accounts on a real screen" under "Next up").
 - [x] **A tab loses its chat when its folder's account changes under it**
       (2152f37, bug): editing a folder's variables, deleting a folder and
-      moving one in the sidebar now ask first when a claude or codex tab
+      moving one in the sidebar now ask first when a Claude or Codex tab
       with a session, asleep or running, would change account
       (`Kennel::account_shifts`, `Confirm::LeaveAccount` with an
       `AccountChange`); "Keep it" changes nothing and brings the
@@ -3500,7 +3507,7 @@ Kept from the original PRD, so new ideas stay small:
       sits, and one already off its account is never asked about or kept
       on the wrong one. Merged with main's `TabSpec::account` and
       `launch::moved_from`: the launch looks for the session under the
-      account the tab last ran on, then every account kennel knows, and a
+      account the tab last ran on, then every account Kennel knows, and a
       tab whose session is elsewhere fails with "Move back" to a workspace
       or folder on that account instead of starting an empty session. A
       tab opened, forked or brought back from a session records that
@@ -3519,29 +3526,29 @@ Kept from the original PRD, so new ideas stay small:
         folder (`tabs::dialog_folder`, `new_tab::tab_joins`).
       - A6: on macOS input in any app counts as being here, from
         CoreGraphics, and a locked screen as away (in testing); Linux and
-        Windows stay on kennel's own keys.
+        Windows stay on Kennel's own keys.
       - A14: a toast holds while the keys are on its button.
       - A17: the pane header and the tab row count CJK and emoji at their
         drawn width.
       - A18: menus and submenus stay inside the window.
       - A19: a crash says its exit code in the status tooltip and the
         session list.
-      - A23: a claude tab's share counts the sessions before its `/clear`s
-        after a restart, from claude's continued-in records
+      - A23: a Claude tab's share counts the sessions before its `/clear`s
+        after a restart, from Claude's continued-in records
         (`launch::claude_earlier`, landed on main since), so nothing new
-        goes in `tabs.json`, unlike the first attempt; codex tabs still
+        goes in `tabs.json`, unlike the first attempt; Codex tabs still
         count from the restart. Each project folder is read once for all
         its tabs, only transcripts written in the window are read
         (`launch::Clears`), and asleep tabs wait until they wake; a test
         checks the share and the brake after a restart.
-      - A25: tabs no longer get kennel's launch activation token; raising
+      - A25: tabs no longer get Kennel's launch activation token; raising
         the window on niri is its own item above.
       The first attempt's source-reading tests (`include_str!` on the
       code) were left out; the logic they guarded is unit tested instead.
       The review's second round is done too: A14's focus bookkeeping
       (`toasts::keys_moved`) and A17's row clip (`tab_row::name_clipped`)
       are tested as helpers the wiring calls; the wiring itself has no test,
-      as kennel has no GPUI view tests.
+      as Kennel has no GPUI view tests.
 - [x] **The approved fixes from the persona reviews**, landed on
       `land-review-fixes` (2026-11-18) on top of split view and workspaces.
       Unit tested on a Mac; the Windows and Linux parts are only
@@ -3549,8 +3556,8 @@ Kept from the original PRD, so new ideas stay small:
       review fixes of 2026-11-18 on a real PC" above. The hashes below are
       the branch's before it merges; a rebase changes them, so search the
       log by the commit message if one is missing. What each branch fixed:
-      - `critique-fix-1` (7952146, 8e4d146, 23c39fb, 3e91840): a claude or
-        codex tab moved off the account its session is under (dragged out,
+      - `critique-fix-1` (7952146, 8e4d146, 23c39fb, 3e91840): a Claude or
+        Codex tab moved off the account its session is under (dragged out,
         its folder deleted, the folder's `CLAUDE_CONFIG_DIR` or
         `CODEX_HOME` changed) no longer wakes into a blank session under
         the other account: tabs.json keeps the account (`account`), waking
@@ -3559,10 +3566,10 @@ Kept from the original PRD, so new ideas stay small:
         right account. Moving back reaches a folder in another workspace and
         takes the tab there; a move main already asked about (the
         LeaveAccount question) isn't toasted again. Codex tabs learn the
-        rollout their own codex holds open on Linux and macOS
+        rollout their own Codex holds open on Linux and macOS
         (`open_files`), follow `/new` and `/resume`, and never take a
         `codex exec` or sub-agent rollout.
-      - `critique-fix-3` (b35f922): OSC 52 copies from vim, tmux or codex
+      - `critique-fix-3` (b35f922): OSC 52 copies from vim, tmux or Codex
         reach the clipboard behind a setting, with a toast naming the tab;
         programs can never read the clipboard.
       - `critique-fix-4` (6606c52, 5ffd29b, 04b6fee): the window opens where
@@ -3571,18 +3578,18 @@ Kept from the original PRD, so new ideas stay small:
         left out, since main's own (any installed monospace family) already
         covers it; only the packages' JetBrains Mono recommendation landed.
       - `critique-fix-5` (1d8ed38): on Windows an agent installed while
-        kennel runs is found without a restart.
-      - `critique-fix-6` (9834d07): on Windows ctrl+c and a right click copy
-        a selection, a right click with none pastes, and ctrl+v pastes.
+        Kennel runs is found without a restart.
+      - `critique-fix-6` (9834d07): on Windows Ctrl+C and a right click copy
+        a selection, a right click with none pastes, and Ctrl+V pastes.
       - `critique-fix-7` (4ce1d4a, its two commits as one): pasting an image
-        in a claude or codex tab presses the agent's image key; other tabs
+        in a Claude or Codex tab presses the agent's image key; other tabs
         say which key to press. The right-click paste from fix-6 goes the
         same way.
       - `critique-fix-8` (1f05e41, 1e93252, 8c8c13d): "Continue at the
         reset" keeps a tab its brake holds or that is busy, reads the zone
-        claude names, never stops a tab over an old limit message still in
+        Claude names, never stops a tab over an old limit message still in
         view, and a busy tab its brake let go is looked at five times a
-        minute apart before kennel leaves it.
+        minute apart before Kennel leaves it.
       - `critique-fix-9` (b8ff6bf): `kennel-desktop why` reads
         FILE:LINE:COLUMN.
       - `critique-fix-10` (c90de73, from `critique-fix-10-rebuilt`): undo
@@ -3593,12 +3600,12 @@ Kept from the original PRD, so new ideas stay small:
         outlast a restart; a snooze stays with its tab when loading puts
         each workspace's tabs together (`spaces::tidy` returns the order).
       - `critique-fix-14` (565905f, d6c5107, 43ef617): installing again on
-        Windows keeps the old kennel until the new one is in place, and an
+        Windows keeps the old Kennel until the new one is in place, and an
         install stopped halfway brings it back.
-      - `critique-fix-15` (e1e7baa): a codex tab on a mini model counts a
+      - `critique-fix-15` (e1e7baa): a Codex tab on a mini model counts a
         fifth toward its share.
-- [x] **Programs in a tab can't drive kennel through its socket**
-      (`fix-doorbell-security`, CRITIQUES A3). kennel asks the system who
+- [x] **Programs in a tab can't drive Kennel through its socket**
+      (`fix-doorbell-security`, CRITIQUES A3). Kennel asks the system who
       rang (`ipc::caller`: the parents, the KENNEL variables, and the
       responsible process on macOS, the cgroup on Linux, the tab's job on
       Windows) and `doorbell::judge` tells you from a tab. From a tab,
@@ -3607,7 +3614,7 @@ Kept from the original PRD, so new ideas stay small:
       `quit` is refused; focus, `tabs`, `waiting`, `events` and the status
       line still work, and usage reports count only for the tab whose
       per-run secret (`KENNEL_TAB_TOKEN`) they carry, on its started
-      account. After review: only the four variables kennel sets on tabs
+      account. After review: only the four variables Kennel sets on tabs
       mark a caller (`platform::TAB_VARS`), the question names the tab by
       its processes, never the token, and shows the whole task, the name,
       the sidebar folder and its account, and a session's title from its
@@ -3617,13 +3624,13 @@ Kept from the original PRD, so new ideas stay small:
       no `y` (`ConfirmDialog::is_from_outside`),
       `--force` included (`Quit::decide`), since `launchctl submit`,
       `systemd-run` or a scheduled task escape every check; tokens go when
-      a run ends, and a report counts only for a running, bridged claude
+      a run ends, and a report counts only for a running, bridged Claude
       tab on its started account. After the second review: the task box
       says the task's size and when some of it is below; a tab's request
       is refused for more than two blank lines in a row, a run of more than
       40 spaces, or a character that hides (bidi, zero-width, tags,
       variation selectors) in any field (`Open::check_from_tab`,
-      `Resume::check_from_tab`), and for a session outside kennel's and the
+      `Resume::check_from_tab`), and for a session outside Kennel's and the
       sidebar folders' accounts (`callers::account_known`). After the
       third review: a click is heard by the window itself
       (`confirm::every_press`), since the scrim keeps it from the
@@ -3638,8 +3645,8 @@ Kept from the original PRD, so new ideas stay small:
       the hold reset by typing or a click) on a real screen;
       compile and run the Linux and Windows lookups (`linux/ipc.rs`,
       `windows/ipc.rs`, `process::tab_holding`) with `scripts/check.sh
-      --all`, and on Linux check a kennel started from the desktop gets a
-      cgroup of its own. Not fixable in kennel alone: a command started
+      --all`, and on Linux check a Kennel started from the desktop gets a
+      cgroup of its own. Not fixable in Kennel alone: a command started
       through the system (above) can still open a tab without asking, and
       any program running as you can read a tab's token from its
       environment and send made-up usage for it.
@@ -3655,7 +3662,7 @@ Kept from the original PRD, so new ideas stay small:
       failed under load because its caller still gave up after the real
       2 second WAIT while 16 answers were being written. The tests' `ring`,
       `tabs`, `events` and `read_line` now wait LONG (`Calling`, the
-      caller's side of `Hearing`), so only a kennel that really said
+      caller's side of `Hearing`), so only a Kennel that really said
       nothing fails one; what each checks is unchanged, and the refusal
       comes as soon as the 17th caller is heard, a sync point, not a time.
       30 runs in a row passed on a Mac with a release build beside them,
@@ -3677,16 +3684,16 @@ Kept from the original PRD, so new ideas stay small:
       past JetBrains Mono. Unit tested; still to try on a screen: each choice
       reaching open tabs, the blink stopping, a long font list wrapping, and the
       Linux fallback on a system without JetBrains Mono.
-- [x] Spinner no longer sticks when claude's idle report is split or lost
+- [x] Spinner no longer sticks when Claude's idle report is split or lost
       (4632b48)
 - [x] Clickable links, OSC 8 hyperlinks (5c6db27)
 - [x] App icon, install script, release tarball for friends (337d04f)
 - [x] Ghostty's env vars no longer leak into tab shells (9141d1b)
 - [x] Motion with gyotaku's spring: sidebar slide, rows glide, folders fold,
       new rows ease in (2327b49..4e06196)
-- [x] Find in the terminal, ctrl+shift+f (b9723f7, 35a7849, 0ffc4d9)
-- [x] Quick switcher, ctrl+shift+k; plain ctrl+k is kill-line in claude,
-      codex and the shell (70cc755, a77d101)
+- [x] Find in the terminal, Ctrl+Shift+F (b9723f7, 35a7849, 0ffc4d9)
+- [x] Quick switcher, Ctrl+Shift+K; plain Ctrl+K is kill-line in Claude,
+      Codex and the shell (70cc755, a77d101)
 - [x] One window only: a second launch focuses the open one (f0b58af)
 - [x] Desktop notification when a background tab finishes or waits on you,
       switch in settings (56f909b, f7900af, 0995269)
@@ -3694,8 +3701,8 @@ Kept from the original PRD, so new ideas stay small:
       adds a tab from a terminal (a24d60d, 8c6c03c); `open --task`, `--agent`
       and `--folder` start it on a task, from scripts, editors and your own Git hooks
 - [x] Any coding agent CLI as a tab, with presets; per-folder environment
-      for a second claude or codex account (08bda1a..925e51e)
-- [x] Memory per tab, auto-sleep for idle tabs, alt+shift+z sleeps them now
+      for a second Claude or Codex account (08bda1a..925e51e)
+- [x] Memory per tab, auto-sleep for idle tabs, Alt+Shift+Z sleeps them now
       (43737f4..8495761, 1c5795f)
 - [x] Idle tabs sleep when memory runs low, longest idle first, one at a time
       (ui/tight.rs). Built and tested on a Mac, where the memory pressure
@@ -3707,16 +3714,16 @@ Kept from the original PRD, so new ideas stay small:
       awake and see them go one at a time. Neither says so between readings
       yet (`tight_signals` is None): a PSI trigger on `/proc/pressure/memory`
       and a thread on `CreateMemoryResourceNotification` would let a hidden
-      kennel hear it there too, without a timer.
+      Kennel hear it there too, without a timer.
 - [x] scripts/bench.sh, a Numbers section, a 20 MB xz tarball
       (e1274fe..e6c10f1)
-- [x] Reopen closed tabs, ctrl+shift+t and "recently closed" in alt+g; alt+u
+- [x] Reopen closed tabs, Ctrl+Shift+T and "recently closed" in Alt+G; Alt+U
       goes to the tab that needs you (301e820..3261b85)
-- [x] Hide sleeping tabs, alt+shift+h; drop files on a tab to paste their
+- [x] Hide sleeping tabs, Alt+Shift+H; drop files on a tab to paste their
       paths (1a6bdaf..294b941)
 - [x] Git branch on each row, new tab in a worktree (0f4f834..f8c07bd)
-- [x] Search inside every session, tab in alt+g (06e9263)
-- [x] Claude and Codex usage limits and memory, alt+l, without a login token
+- [x] Search inside every session, tab in Alt+G (06e9263)
+- [x] Claude and Codex usage limits and memory, Alt+L, without a login token
       (a8dfba0)
 - [x] UI revamp: 31 themes with a dark and a light pick and an accent, a
       live theme gallery, new status marks, shared controls, and every
@@ -3726,8 +3733,8 @@ Kept from the original PRD, so new ideas stay small:
       tabs take the size when shown; the timing tested with a stand-in in a
       real terminal that logs each size it hears. Left: see "Check resizing
       on the real screen" under Next up
-- [x] Settings › About shows kennel's footprint and copies it as Markdown;
-      scripts/soak.sh and its stand-in agent check kennel stays the same size
+- [x] Settings › About shows Kennel's footprint and copies it as Markdown;
+      scripts/soak.sh and its stand-in agent check Kennel stays the same size
       for hours (the full runs and the card on a real screen are in the launch
       checklist)
 - [x] `kennel-desktop log [FOLDER] [--since] [--file] [--json]`: what every
@@ -3744,7 +3751,7 @@ Kept from the original PRD, so new ideas stay small:
       open the session; tested by scripted sessions over pipes on a Mac.
       Left: a real editor, Linux, and Windows (stdin and stdout in a
       program with no console window of its own)
-- [x] Copy from programs (OSC 52): what codex, nvim or tmux copy reaches
+- [x] Copy from programs (OSC 52): what Codex, nvim or tmux copy reaches
       your clipboard, up to 1 MB, with a toast and a switch in settings;
       programs can't read it back. Tested by feeding the escape to the
       terminal; not yet tried with real programs on a screen

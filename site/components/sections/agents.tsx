@@ -10,10 +10,10 @@ const NOTES = [
   { title: "Claude and Codex", text: "Resumed by their exact session id after a restart." },
   {
     title: "Presets",
-    text: "opencode, gemini, grok, cursor, copilot, aider, kimi, amp, droid, crush, qwen, goose and more.",
+    text: "OpenCode, Gemini CLI, Grok Build, Cursor CLI, GitHub Copilot CLI, Aider, Kimi Code CLI, Amp, Droid CLI, Crush, Qwen Code, goose and more.",
     mono: true,
   },
-  { title: "Anything else", text: "A shell, or a CLI kennel has never heard of." },
+  { title: "Anything else", text: "A shell, or a CLI Kennel has never heard of." },
 ];
 
 export function Agents() {

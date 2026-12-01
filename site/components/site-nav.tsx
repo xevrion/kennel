@@ -106,7 +106,7 @@ export function SiteNav() {
           href="#top"
           onClick={() => setOpen(false)}
           className="press relative flex h-8 flex-none items-center rounded-full px-2"
-          aria-label="kennel, back to top"
+          aria-label="Kennel, back to top"
         >
           <Wordmark size={22} />
         </a>
@@ -193,7 +193,7 @@ function GitHubChip({ className = "" }: { className?: string }) {
   return (
     <a
       href={REPO}
-      aria-label={stars ? `kennel on GitHub, ${stars} stars` : "kennel on GitHub"}
+      aria-label={stars ? `Kennel on GitHub, ${stars} stars` : "Kennel on GitHub"}
       className={`${QUIET} min-w-8 justify-center gap-1.5 ${stars ? "pr-2.5 pl-2" : ""} ${className}`}
     >
       <GitHubMark className="size-4" />

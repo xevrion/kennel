@@ -152,8 +152,8 @@ export function QueueArt() {
           api
         </text>
       </g>
-      <Key x={10.3} y={0.5} label="alt" w={1.75} />
-      <Key x={12.2} y={0.5} label="a" w={1.1} />
+      <Key x={10.3} y={0.5} label="Alt" w={1.75} />
+      <Key x={12.2} y={0.5} label="A" w={1.1} />
 
       {/* The tab, working. */}
       <polygon points={poly([0.4, 1.5, TOP], [W - 0.4, 1.5, TOP], [W - 0.4, 3.75, TOP], [0.4, 3.75, TOP])} fill="var(--k-row)" />

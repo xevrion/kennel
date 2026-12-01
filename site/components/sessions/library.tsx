@@ -89,7 +89,7 @@ export function Library({ className = "" }: { className?: string }) {
     <Iso
       svgRef={ref}
       viewBox="-275 -85 470 352"
-      label="kennel's window floats behind every claude and codex session on the computer, laid out by project. A search finds one, and it rises into the window, where it resumes in a new tab."
+      label="Kennel's window floats behind every Claude and Codex session on the computer, laid out by project. A search finds one, and it rises into the window, where it resumes in a new tab."
       className={className}
     >
       {/* Where the window stands: its footprint and the drops to the floor. */}

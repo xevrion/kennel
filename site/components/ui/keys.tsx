@@ -1,5 +1,20 @@
-// Keycaps. kennel is made for keyboard people, so keys show up wherever a
-// key works, written the app's way: alt+g, ctrl+shift+t.
+// Keycaps. Kennel is made for keyboard people, so keys show up wherever a
+// key works. A key is given the way keys.json writes it ("alt+g",
+// "ctrl+shift+t") and shown the way the app shows it on Linux: a capital
+// first, Alt+G, Ctrl+Shift+T, Esc.
+
+// One part of a key as its cap reads: "alt" is Alt, "g" is G, "f1" is F1,
+// "cmd" is ⌘.
+export function keyLabel(part: string): string {
+  if (part === "cmd") return "⌘";
+  if (part.length === 1 || /^f\d+$/.test(part)) return part.toUpperCase();
+  return part.charAt(0).toUpperCase() + part.slice(1);
+}
+
+// A whole key as one label: "alt+shift+z" is Alt+Shift+Z.
+export function comboLabel(keys: string): string {
+  return keys.split("+").map(keyLabel).join("+");
+}
 
 export function Key({ children, tone = "pane" }: { children: React.ReactNode; tone?: "pane" | "porch" }) {
   return (
@@ -10,7 +25,7 @@ export function Key({ children, tone = "pane" }: { children: React.ReactNode; to
           : "bg-pane text-ash shadow-[inset_0_0_0_1px_var(--rule-hi),inset_0_-1px_0_rgb(0_0_0/0.45)]"
       }`}
     >
-      {children}
+      {typeof children === "string" ? keyLabel(children) : children}
     </kbd>
   );
 }
@@ -18,7 +33,7 @@ export function Key({ children, tone = "pane" }: { children: React.ReactNode; to
 export function Keys({ keys, tone }: { keys: string; tone?: "pane" | "porch" }) {
   return (
     // data-keys: page-keys.tsx finds every keycap of a held key by it.
-    <span className="inline-flex items-center gap-[3px] align-middle" aria-label={keys} data-keys={keys}>
+    <span className="inline-flex items-center gap-[3px] align-middle" aria-label={comboLabel(keys)} data-keys={keys}>
       {keys.split("+").map((k, i) => (
         <Key key={`${k}-${i}`} tone={tone}>
           {k}
@@ -33,11 +48,11 @@ export function Keys({ keys, tone }: { keys: string; tone?: "pane" | "porch" }) 
 export function AppKeys({ keys }: { keys: string }) {
   return (
     <kbd
-      aria-label={keys}
+      aria-label={comboLabel(keys)}
       data-keys={keys}
       className="inline-flex h-[18px] flex-none items-center rounded-[4px] bg-app-fg/[0.07] px-1.5 font-app text-[11.5px] leading-none font-medium text-app-muted shadow-[inset_0_0_0_1px_var(--app-edge)]"
     >
-      {keys}
+      {comboLabel(keys)}
     </kbd>
   );
 }

@@ -1,6 +1,6 @@
 # Changelog
 
-Every change you can see or feel in kennel, newest first. The format follows
+Every change you can see or feel in Kennel, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
@@ -9,24 +9,24 @@ Every change you can see or feel in kennel, newest first. The format follows
 ### Added
 
 - Every tab shows the logo of what it runs, before its name: Claude's orange starburst,
-  Codex's cloud, Gemini's spark and the logos of 26 more agents kennel knows, in their own
+  Codex's cloud, Gemini's spark and the logos of 26 more agents Kennel knows, in their own
   colors, or in the theme's text color for the ones that are black or white. A shell shows a
   terminal. They sit before the name in the sidebar (on the tabs that run something other
-  than most of its tabs, so one shell among claude tabs stands out), the pane header and the quick switcher, and beside sessions in the picker, the library and
+  than most of its tabs, so one shell among Claude tabs stands out), the pane header and the quick switcher, and beside sessions in the picker, the library and
   the new tab dialog.
 
-- More ways to install kennel, each tried in CI against the published release:
+- More ways to install Kennel, each tried in CI against the published release:
   Homebrew on macOS (`brew install --cask xevrion/tap/kennel`) and on Linux
   (`brew install --formula xevrion/tap/kennel`), Scoop
   (from the `xevrion/scoop-bucket` bucket), Nix on NixOS (`nix run github:xevrion/kennel`),
   and an AppImage for any Linux distro (`kennel-<version>-linux-x86_64.AppImage`): make it
   executable and run it, nothing to install. They all carry the same build as the release
   files.
-- "Done" and "Needs you" beside the sound switch in Settings › Notifications play the two
+- “Done” and “Needs You” beside the sound switch in Settings › Notifications play the two
   sounds, so you can hear them before you turn them on.
-- "Settings…" in the tray's menu (the menu bar's on a Mac), just above quitting, opens
-  kennel on its settings.
-- A split with more panes than the window has room for says "+2 hidden" in the focused
+- “Settings…” in the tray's menu (the menu bar's on a Mac), just above quitting, opens
+  Kennel on its settings.
+- A split with more panes than the window has room for says “+2 hidden” in the focused
   pane's header, and a click on it brings the next hidden pane in.
 
 ### Changed
@@ -68,72 +68,76 @@ Every change you can see or feel in kennel, newest first. The format follows
   end text of two or more sentences with a period, and show Enter and Esc as your system
   writes them. `kennel-desktop why`, `log` and `commits`, and the editor hover, say Claude
   and Codex too; `why --json` is unchanged.
-- Tabs you pick to act on together are marked in a quiet grey with an edge in kennel's own
+- The READMEs, the website and llms.txt write Kennel with a capital, agents by their vendors'
+  names (Claude Code, Codex CLI, GitHub Copilot CLI), keys as each system shows them
+  (Ctrl+Shift+K, ⌘P) and buttons and menus in Title Case. Commands, paths and keys.json
+  examples are written as you type them. Software centers list the app as Kennel.
+- Tabs you pick to act on together are marked in a quiet grey with an edge in Kennel's own
   themes, so orange is left to the tab waiting on you.
 - In light themes the dim behind a dialog or a palette is lighter, so the window behind stays
   clean instead of going muddy grey, and the dialog's shadow lifts it off the page.
 - The chosen choice in a segmented control (Settings, the new tab dialog) has a crisp edge, so
   it shows at a glance in light themes and in Nord, where it had nearly melted into its groove.
-- kennel light wears kennel's orange, darkened to read on its pale panes, where it was violet:
+- The “Kennel Light” theme wears Kennel's orange, darkened to read on its pale panes, where it was violet:
   for the tab waiting on you, focus and the main button, as in the dark. Work going on spins
   in the ink, as it does in lamplight in the dark, and selected terminal text is grey, even
   with an accent of your own, which used to tint it.
   Catppuccin Latte keeps the violet for anyone who liked it.
 - Undo is off on a new install, so an agent tab starts at once instead of waiting for a
-  copy of its folder. Turn it on in Settings › Undo, or with "Turn on undo" in a tab's
-  timeline. A kennel that already had undo on keeps it on.
+  copy of its folder. Turn it on in Settings › Undo, or with “Turn On Undo” in a tab's
+  timeline. A Kennel that already had undo on keeps it on.
 - When desktop.json can't be read, the warning says plainly that undo is off and keeps no
   copies until the file is fixed or you turn it on again.
-- Getting started ends at "All set" once its five daily keys are ticked, instead of going
-  on to undo, who wrote a line and the brake, and the "kennel kept a copy" tip is gone. A
-  list an older kennel left on those three is done.
+- Getting Started ends at “All set” once its five daily keys are ticked, instead of going
+  on to undo, who wrote a line and the brake, and the “Kennel kept a copy” tip is gone. A
+  list an older Kennel left on those three is done.
 - The getting started list waits for your first tab, so the welcome is the one place that
   says how to start.
-- The tray's menu says "2 more in kennel" for the tabs it has no room for, in place of
-  "… 2 more", and its tooltip leads with the count atop the sidebar ("kennel · 2 waiting",
-  "kennel · 1 working"), snoozed tabs counted as waiting there too.
+- The tray's menu says “2 more in Kennel” for the tabs it has no room for, in place of
+  “… 2 more”, and its tooltip leads with the count atop the sidebar (“Kennel · 2 waiting”,
+  “Kennel · 1 working”), snoozed tabs counted as waiting there too.
 - A tab that finished a turn you haven't seen has a bigger dot in its own blue, apart from
   the working spinner and the amber of waiting, and a turn that ends in the open tab while
-  you're in another app gets the dot too, until you come back to kennel.
-- Two sounds instead of the alert beep, kennel's own and the same on Linux, macOS and
+  you're in another app gets the dot too, until you come back to Kennel.
+- Two sounds instead of the alert beep, Kennel's own and the same on Linux, macOS and
   Windows: three rising marimba notes when a turn finishes where you weren't looking, and
-  two when a tab needs you, even in another pane. Where kennel's sound can't play, the
+  two when a tab needs you, even in another pane. Where Kennel's sound can't play, the
   system's own plays instead. The sound is on for new installs; if you had it off, it stays
-  off until you turn on "Play a sound when a tab finishes or needs you" in Settings ›
+  off until you turn on “Play a sound when a tab finishes or needs you” in Settings ›
   Background.
-- A claude or codex turn that ends on an error tells you it stopped on an error and waits on
+- A Claude or Codex turn that ends on an error tells you it stopped on an error and waits on
   you, with the needs-you sound, and one you stop with esc no longer says it finished.
 - The usage meter and popover say which agent, account and plan each limit belongs to: the
-  meter reads "✳ Claude  5h 42%  Week 53%" (with the account after a "·" when the agent has
-  more than one), every popover section names its account ("Claude · default") with its plan
-  as a tag for Claude as well as Codex, and the rows read "5-hour" and "Weekly". The
+  meter reads “✳ Claude  5h 42%  Week 53%” (with the account after a “·” when the agent has
+  more than one), every popover section names its account (“Claude · default”) with its plan
+  as a tag for Claude as well as Codex, and the rows read “5-hour” and “Weekly”. The
   meter's thin bars and its tooltip's reset times moved into the popover, which has them for
   every account.
-- The usage meter shows a line for each agent kennel has figures for, so Claude and Codex
+- The usage meter shows a line for each agent Kennel has figures for, so Claude and Codex
   sit one above the other (the open tab's account first, at most two lines; the popover lists
   every account). On a narrow sidebar a line names only the account after the agent's mark.
-  Every popover section says when its figures came and from where ("Updated 3 min
-  ago from a claude tab"), an account with no figures yet says why (codex not answering
+  Every popover section says when its figures came and from where (“Updated 3 minutes
+  ago from a Claude tab”), an account with no figures yet says why (Codex not answering
   too), and with tabs on more than
   one account each tab in the list names its account.
 - The sidebar's header holds the count, + and hide sidebar: the inbox button shows only
   while something is new, and New folder moved into the menu a right click on + opens (its
   key works as before, and +'s tooltip says so).
-- The keys button left the sidebar's foot; All keys is still on its key (`alt+/`, `cmd+/`
-  on a Mac, `f1` on Windows), in the Help menu on a Mac, and every key is in Settings › Keys.
-- Selecting tabs no longer hides how many wait on you: "3 selected" is a small badge beside
-  "1 waiting", and a click on it clears the selection.
-- The inbox has a footer only when there is something in it to say, and "3 new · 2 earlier"
+- The keys button left the sidebar's foot; All Keys is still on its key (`Alt+/`, `⌘/`
+  on a Mac, `F1` on Windows), in the Help menu on a Mac, and every key is in Settings › Keys.
+- Selecting tabs no longer hides how many wait on you: “3 selected” is a small badge beside
+  “1 waiting”, and a click on it clears the selection.
+- The inbox has a footer only when there is something in it to say, and “3 new · 2 earlier”
   only when it lists both.
 - The highlighted row in the inbox is lifted like every other list's, so its mark keeps the
   color that says what happened.
-- The library's detail leaves out "Files changed" and "Commands" for a session that
-  changed no files or ran no commands, instead of printing "None" under them, and its
+- The library's detail leaves out “Files changed” and “Commands” for a session that
+  changed no files or ran no commands, instead of printing “None” under them, and its
   turns sit on the line under the title, after the folder.
-- The library's "Copy" group of Answer, Id and Path folded into a ··· menu at the end of
-  the selected session's title, with "Copy last answer", "Copy session id" and "Copy
-  transcript path" and their keys.
-- The library with no sessions yet is one icon, one line and a "New tab" button, without the
+- The library's “Copy” group of Answer, Id and Path folded into a ··· menu at the end of
+  the selected session's title, with “Copy Last Answer”, “Copy Session ID” and “Copy
+  Transcript Path” and their keys.
+- The library with no sessions yet is one icon, one line and a “New Tab” button, without the
   views and agent filters it showed before, and a library page with nothing listed no longer
   draws an empty foot.
 - The library's usage view with no token counts shows a chart icon instead of the inbox's,
@@ -142,28 +146,28 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The usage popover's bars stay grey until a limit is 80% used, then turn amber, and red
   from 95%, the way the meter's figures do, so orange no longer shows on a limit with room.
   Figures over 30 minutes old draw their bars a fainter grey still, so new and old stay apart.
-- The usage popover's foot is one line, Refresh and Last 7 days: kennel's memory left it
+- The usage popover's foot is one line, Refresh and Last 7 Days: Kennel's memory left it
   (Settings › About shows it, with each tab's), and so did Sleep idle, which keeps its key and
   its menu entry.
 - A toast's button ends at its edge, and its close button is a round badge on its top left
   corner that shows under the pointer, so nothing on the toast moves or leaves a gap for it.
-- The toast offering to continue a turn cut off when kennel stopped has the amber alert, as
+- The toast offering to continue a turn cut off when Kennel stopped has the amber alert, as
   its row in the inbox does, in place of the inbox tray, and for one tab leads with the tab's
-  name: "release notes 0.4", then "Cut off while running cargo test when kennel stopped".
-- Toasts that open the inbox, like the "While you were away" summary, say "Open inbox" on
-  their button instead of "Open".
+  name: “release notes 0.4”, then “Cut off while running cargo test when Kennel stopped”.
+- Toasts that open the inbox, like the “While you were away” summary, say “Open Inbox” on
+  their button instead of “Open”.
 - Closing a tab whose agent is working, or waiting on you mid-turn, says first that closing
   stops this turn.
 - Opening a session something else may still have open asks in one short sentence where it
-  runs and as which process, and "Open anyway" is a plain button rather than a red one;
-  why kennel can't be sure, and what two programs on one session risk, are in its tooltip.
-  "Fork anyway" is the main button too, since forking only reads the original. A long
+  runs and as which process, and “Open Anyway” is a plain button rather than a red one;
+  why Kennel can't be sure, and what two programs on one session risk, are in its tooltip.
+  “Fork Anyway” is the main button too, since forking only reads the original. A long
   session or tab name in a dialog's title ends on a whole word.
-- The sidebar's "Elsewhere" header looks like a folder's, with its count as a plain figure.
-- The new tab dialog shows "In a new worktree" only for a folder in a Git checkout, and keeps
-  "Race the task across agents" under "More options" there, instead of greying both out
-  elsewhere, and in a submodule a line says why neither is there; `alt+b` and `alt+r` work as
-  before. The line saying claude and codex wake into their exact session is gone, since every
+- The sidebar's “Elsewhere” header looks like a folder's, with its count as a plain figure.
+- The new tab dialog shows “In a new worktree” only for a folder in a Git checkout, and keeps
+  “Race the task across agents” under “More Options” there, instead of greying both out
+  elsewhere, and in a submodule a line says why neither is there; `Alt+B` and `Alt+R` work as
+  before. The line saying Claude and Codex wake into their exact session is gone, since every
   such tab does; a shell or an agent that wakes another way still says how.
 - Settings rows no longer carry an icon in a tile, and section headings no tile of their
   own: the page reads by its words. Agents and accounts keep their marks.
@@ -171,37 +175,37 @@ Every change you can see or feel in kennel, newest first. The format follows
   now, and the settings search still finds a row by it.
 - In settings, a line under the header appears once the page scrolls under it, and a
   section picked in the nav lands with its title at the same height as the first one's.
-- The settings header no longer says "Settings" beside a gear: once a section's own title
+- The settings header no longer says “Settings” beside a gear: once a section's own title
   scrolls up under it, the header names that section, in line with the page.
 - A theme's heading in settings names the theme alone. Who made it and its license are on
   its card's tooltip, and under About › Themes for the two in use.
-- Settings lines that named a key first now end with it ("The tab you're on always shows.
-  ⇧⌘H hides or shows them"), and Getting started has a switch like the rows around it in
+- Settings lines that named a key first now end with it (“The tab you're on always shows.
+  ⇧⌘H hides or shows them.”), and Getting Started has a switch like the rows around it in
   place of a Hide button.
 - In Settings › Keys a key's caps reach the row's end: the reset button takes room only on
   a key you changed.
-- The key sheet (All keys) leads with the daily keys: new, switch, sleep and wake, then
+- The key sheet (All Keys) leads with the daily keys: new, switch, sleep and wake, then
   sessions and the inbox. Worktrees, races, who wrote a line and undo have a group of their
-  own further down, the "There, …" lines sit in under the line they go on from, and on a
+  own further down, the “There, …” lines sit in under the line they go on from, and on a
   Mac every key reads the Mac way (⇧↩, not shift+enter). Settings › Keys lists who wrote a
   line beside undo.
-- On a Mac the settings row for kennel's icon says "Show kennel in the menu bar", where it
+- On a Mac the settings row for Kennel's icon says “Show Kennel in the menu bar”, where it
   is, instead of the tray.
 - Settings regroup their rows: Terminal holds what the terminal does with keys, links,
   files and copies (option as meta, plain clicks, the editor, programs' copies), and
   Background is now two sections, Notifications and Usage, the brakes under Usage.
-- Settings › Agents lists your agents and one "Add agent…" button, whose list holds the
+- Settings › Agents lists your agents and one “Add Agent…” button, whose list holds the
   presets you haven't added, each with its logo, and your own command, in place of a wall of 30 preset chips.
-- A tab waiting on you keeps its amber ring and "Waiting 3m" pill, but its row is no longer
+- A tab waiting on you keeps its amber ring and “Waiting 3m” pill, but its row is no longer
   washed in amber, which read as a second selection. With two lines per row the pill sits at
   the end of the name's line, where pointing at the row swaps in its buttons.
-- A tab stopped by the usage limit says "Limit" at the end of its row in amber, and "Resumes
-  8:42pm" in the accent once kennel will continue it (in the text color where the accent is
-  kennel's orange, which means a tab waits on you), in the same type as the row's timer
-  instead of grey monospace. "Queued", "Braked", the 5-hour share and a dev server's port match.
+- A tab stopped by the usage limit says “Limit” at the end of its row in amber, and “Resumes
+  8:42pm” in the accent once Kennel will continue it (in the text color where the accent is
+  Kennel's orange, which means a tab waits on you), in the same type as the row's timer
+  instead of grey monospace. “Queued”, “Braked”, the 5-hour share and a dev server's port match.
 - A tab on screen in a split no longer repeats the layout's little map on its sidebar row: its
   quieter fill says it is on screen, and the map in its pane header says where.
-- Dragging tabs in the sidebar no longer lights up in kennel's orange, which means a tab
+- Dragging tabs in the sidebar no longer lights up in Kennel's orange, which means a tab
   waits on you: the line where they will land takes the color that marks where you are (the
   text color where the accent is that orange), the counts on the dragged card and on the
   folder they go into sit on quiet badges, and that folder is tinted as picked tabs are.
@@ -210,20 +214,20 @@ Every change you can see or feel in kennel, newest first. The format follows
   monospace path like `~/c/w/packages/charts`. It says nothing when the folder only repeats
   the name of the sidebar folder the tab sits in, and its tooltip has the whole path.
 - The picker and the quick switcher mark the row enter takes with the same quiet grey lift
-  as the rest of kennel, not a solid orange or violet slab, so its marks, logos, tags and
+  as the rest of Kennel, not a solid orange or violet slab, so its marks, logos, tags and
   matched letters keep their own colors on it.
 - The quick switcher's rows read like the sidebar's: no ring on every sleeping tab, a
   sleeping tab's name dimmed instead, the unseen dot where the sidebar has it, and the
   agent's logo before the name.
-- The picker's foot no longer repeats the Titles/Inside chip as a "Search inside" button: it
+- The picker's foot no longer repeats the Titles/Inside chip as a “Search Inside” button: it
   shows the count and the keys for what the list does (enter opens, tab flips to Inside or
   Titles, and the library's key), each one a button too.
 - The picker's preview has one copy button, an icon that copies the agent's last answer.
   Copying the session's id or its transcript's path stays on their keys (see the key sheet).
-- A session that is open in a tab says "In a tab" in the picker and the library, in one quiet
-  tag, where a ring and "Open" read as asleep and open at once.
-- A title search in the picker that finds nothing says "No title or folder has …", as the
-  library does, instead of claiming no session mentions it, and its foot says "0 sessions".
+- A session that is open in a tab says “In a tab” in the picker and the library, in one quiet
+  tag, where a ring and “Open” read as asleep and open at once.
+- A title search in the picker that finds nothing says “No title or folder has …”, as the
+  library does, instead of claiming no session mentions it, and its foot says “0 sessions”.
 - Searching inside sessions shows the next place the word was said rather than the first
   prompt, which is usually the title already above it; a word said only in the title is
   marked in the title, with no second line repeating it.
@@ -235,9 +239,9 @@ Every change you can see or feel in kennel, newest first. The format follows
   find bar, a tab being dragged) gets the same line of light in dark themes. They come in on a short fade, about 140 ms, from
   the side they open from, and close at once; with reduced motion they just appear.
 - The pane header fits a long folder by its parts: the whole path, then only the folder it
-  ends in, then nothing, instead of cutting it mid-word down to a lone "…". Its tooltip
+  ends in, then nothing, instead of cutting it mid-word down to a lone “…”. Its tooltip
   still holds the whole path.
-- A tab's note in the pane header sits between muted "·" separators, so it no longer runs
+- A tab's note in the pane header sits between muted “·” separators, so it no longer runs
   into the name and the path.
 - A sleeping tab's pane header no longer has a status dot hanging after the path: the pane
   under it already says the tab is asleep.
@@ -245,7 +249,7 @@ Every change you can see or feel in kennel, newest first. The format follows
   its name in a pane without the keys, whose buttons wait for the pointer), instead of also
   in the middle of the pane, in a badge over its last screen and beside its path. It keeps
   saying so for as long as that last screen stands in, even once the program has printed.
-- "Undo changes…" in the tab menu shows only where undo keeps copies: not for a shell, and
+- “Undo Changes…” in the tab menu shows only where undo keeps copies: not for a shell, and
   not while undo is off. It sits below View now, and alt+shift+u still opens the timeline,
   which still lists and restores the copies kept before undo was turned off.
 - The pane header has fewer buttons: Open in editor left it (it stays in the tab menu under
@@ -256,33 +260,33 @@ Every change you can see or feel in kennel, newest first. The format follows
 - The pane and sidebar headers are 36 px tall instead of 44, so the terminal starts higher,
   and on a Mac the window's buttons sit in their middle.
 - A sleeping tab shows its last screen dimmed but readable, with one bar at the foot of the
-  pane that says "Asleep", or why kennel put it to sleep, and holds Wake and Close tab, in
+  pane that says “Asleep”, or why Kennel put it to sleep, and holds Wake and Close Tab, in
   place of a card that repeated the header, and a tab that exited with nothing to show gets
   the bar too.
 - A sleeping or exited tab in a pane without the keys shows the same bar as the pane with
   them, with a quieter button, in place of a smaller card of its own.
-- The card of a tab that exited or couldn't start leads with what happened ("Exited with
-  code 1"), without the tab's name and mark that the header and the sidebar already show.
+- The card of a tab that exited or couldn't start leads with what happened (“Exited with
+  code 1”), without the tab's name and mark that the header and the sidebar already show.
 - Panes without the keys sit under a faint veil that never moves, so the one you type into
   stands out.
-- A first launch says how to start once: the welcome no longer has an "All keys" link (the
+- A first launch says how to start once: the welcome no longer has an “All Keys” link (the
   key sheet keeps its key, settings and, on a Mac, the Help menu), and the empty sidebar no
-  longer says "No tabs yet".
+  longer says “No tabs yet”.
 
 ### Fixed
 
-- A new zsh tab no longer shows a highlighted "%" above its first prompt. A tab's program
-  now starts at the size of the pane it shows in, the first tab after kennel starts and each
+- A new zsh tab no longer shows a highlighted “%” above its first prompt. A tab's program
+  now starts at the size of the pane it shows in, the first tab after Kennel starts and each
   pane of a split or a race included, instead of at 120 by 40 until its first screen.
-- A claude or codex tab stops spinning when its turn ends and tells you it finished: newer
-  claude and codex versions end a turn with "done", or "error" when it failed, which kennel
+- A Claude or Codex tab stops spinning when its turn ends and tells you it finished: newer
+  Claude and Codex versions end a turn with “done”, or “error” when it failed, which Kennel
   didn't read as the end, so the tab stayed working and no finished notification came.
 - A tab dragged from the sidebar onto the pane showing another tab opens beside it, or in its
   place over its middle, as the preview shows. The press on its row had already put it in that
   pane, so letting go there changed nothing. Now, once the dragged tab is over the panes, the
   tab it replaced shows again until you let go; esc there leaves that tab showing, and carried
   back over the list the dragged tab is open again.
-- On Windows, "Undo this turn" removes the files the turn made again; it had read every file
+- On Windows, “Undo This Turn” removes the files the turn made again; it had read every file
   as there before the turn began and left them all in place.
 - On Windows, `in:~/coding/api` in the session search finds sessions whatever slash their
   folder is written with, and Tab in the new tab dialog's folder ends a completed folder with
@@ -293,44 +297,44 @@ Every change you can see or feel in kennel, newest first. The format follows
   and macOS.
 - Keeping a race's lane brings in an edit the lane made in the same second as its last commit,
   which it could leave behind when the edit kept the file's size.
-- `kennel-desktop open` and the other commands that ask the running kennel say it is busy
+- `kennel-desktop open` and the other commands that ask the running Kennel say it is busy
   answering others when it is, where they could say it didn't answer.
 - A turn a forked Claude session carried over counts for the same session in the brake and
   in the usage history whatever order the disk lists their transcripts in.
 - Undo's timeline puts each group's count at the right of its list, instead of
-  against its heading ("Deleted since3", "Brought back11").
+  against its heading (“Deleted since3”, “Brought back11”).
 - The toast offering to continue tabs a quit cut off mid-turn wraps its words across the
   toast, under its button, instead of a narrow column of a word or two a line.
-- With a submenu opened by the keys (the brake's, "Move", the accounts'), screen readers are
+- With a submenu opened by the keys (the brake's, “Move”, the accounts'), screen readers are
   told of one focused line, the submenu's, instead of that and the line that opened it.
-- Codex sessions you archived in codex are no longer missing: the picker, the library,
-  search, `why`, `log`, "Who wrote this?" and the usage figures read codex's
-  `archived_sessions/` folder too, and mark those sessions "Archived". Opening one says to
-  run `codex unarchive` first, since codex won't resume an archived session, instead of
+- Codex sessions you archived in Codex are no longer missing: the picker, the library,
+  search, `why`, `log`, “Who Wrote This?” and the usage figures read Codex's
+  `archived_sessions/` folder too, and mark those sessions “Archived”. Opening one says to
+  run `codex unarchive` first, since Codex won't resume an archived session, instead of
   starting a tab that only quits.
-- A new codex tab finds its session again under codex 0.157 and later, whose shared
-  background server writes every rollout: kennel goes by the tab's folder and start time
-  there, and two codex tabs started together in one folder never take each other's session.
-- Messages codex's agents send each other encrypted are never shown, searched, used as a
+- A new Codex tab finds its session again under Codex 0.157 and later, whose shared
+  background server writes every rollout: Kennel goes by the tab's folder and start time
+  there, and two Codex tabs started together in one folder never take each other's session.
+- Messages Codex's agents send each other encrypted are never shown, searched, used as a
   session's title or taken for your prompt. An edit made after one names no prompt, `log`
-  says it was asked in a message codex encrypted, and a sub-agent whose task is encrypted
+  says it was asked in a message Codex encrypted, and a sub-agent whose task is encrypted
   isn't credited to the session that started it.
-- Sleeping a new codex tab by hand before codex says which session it is leaves it running
+- Sleeping a new Codex tab by hand before Codex says which session it is leaves it running
   and says so, as sleeping idle tabs does; asleep, it would have woken on a new session.
-- Opening an old claude session no longer asks "may have it open" because of a claude tab of
-  kennel's in the same folder whose status line says it is on another session, as long as
+- Opening an old Claude session no longer asks “may have it open” because of a Claude tab of
+  Kennel's in the same folder whose status line says it is on another session, as long as
   nothing was typed into that tab since.
-- Opening a session you just quit in another terminal opens it, where kennel asked whenever a
+- Opening a session you just quit in another terminal opens it, where Kennel asked whenever a
   session was written in the last 2 minutes even though no program had it open.
-- A sleeping tab whose folder was deleted says "Folder missing" on its card, with how to bring
+- A sleeping tab whose folder was deleted says “Folder missing” on its card, with how to bring
   it back, instead of a normal Wake button that only then failed.
-- The new tab dialog's "More agents" row shows no "0" when no other agent is installed.
+- The new tab dialog's “More Agents” row shows no “0” when no other agent is installed.
 - A tab that is only starting no longer counts as working at the top of the sidebar.
-- The "N more" cue at the foot or top of a long sidebar counts the rows it covers too, sits
-  centered over a fade ("2 more ↓") instead of looking like a folded folder, turns amber
+- The “N more” cue at the foot or top of a long sidebar counts the rows it covers too, sits
+  centered over a fade (“2 more ↓”) instead of looking like a folded folder, turns amber
   with a ring when a tab out of sight waits on you, and lights under the pointer either way.
 - The ⎿ Claude hangs under every tool call draws as a bracket joining the line above, as
-  heavy as the text around it, instead of a small "L" sitting on the line. The scan lines
+  heavy as the text around it, instead of a small “L” sitting on the line. The scan lines
   ⎺ ⎻ ⎼ ⎽ and the corner ⎾ draw the same way.
 - With nothing typed, the find bar's field runs up to the arrows, instead of stopping
   short of a gap kept for the count. Once you type, the field keeps one width, so new

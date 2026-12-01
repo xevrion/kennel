@@ -1,13 +1,13 @@
 <p align="center">
-  <img src="desktop/assets/kennel.svg" alt="kennel" width="96" height="96" />
+  <img src="desktop/assets/kennel.svg" alt="Kennel" width="96" height="96" />
 </p>
 
-<h1 align="center">kennel</h1>
+<h1 align="center">Kennel</h1>
 
 <p align="center"><b>Every agent CLI you run, in one native window that brings every session back.</b></p>
 
 <p align="center">
-  kennel runs the real <code>claude</code>, <code>codex</code>, your shell or any other agent CLI
+  Kennel runs the real <code>claude</code>, <code>codex</code>, your shell or any other agent CLI
   in a sidebar of named tabs, on Linux, macOS and Windows. Quit, crash or reboot, and every tab
   comes back on its exact session. It reads the sessions already on your disk, so it knows what
   each agent did, with no hooks.
@@ -23,7 +23,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/media/hero-light.png" />
-    <img src="docs/media/hero-dark.png" alt="kennel with two folders of agent tabs: one working, one waiting on you, the rest asleep, and a claude session mid-turn in the pane" width="100%" />
+    <img src="docs/media/hero-dark.png" alt="Kennel with two folders of agent tabs: one working, one waiting on you, the rest asleep, and a Claude session mid-turn in the pane" width="100%" />
   </picture>
 </p>
 
@@ -48,25 +48,25 @@ The one-line installers check the download against the release's `SHA256SUMS` an
 your user, with no sudo. Read them first if you like:
 [`install.sh`](site/public/install.sh), [`install.ps1`](site/public/install.ps1).
 
-kennel runs on Linux (x86_64, X11 and Wayland), macOS (Apple silicon; Intel in testing) and
+Kennel runs on Linux (x86_64, X11 and Wayland), macOS (Apple silicon; Intel in testing) and
 Windows (x86_64; the basics have run on a real PC, and notifications, undo, who wrote this and
 the brake there are in testing). Agent tabs need `claude` or `codex` on your `PATH`; shell tabs
 work without them.
 
-**Unsigned builds.** kennel isn't signed yet. The one-line installers and Homebrew handle it; a
+**Unsigned builds.** Kennel isn't signed yet. The one-line installers and Homebrew handle it; a
 `kennel.app` unzipped from a browser download needs this once:
 `xattr -dr com.apple.quarantine /Applications/kennel.app`. On Windows, if SmartScreen warns,
 choose **More info**, then **Run anyway**.
 
 <details>
-<summary>Release files, AppImage, Arch, removing kennel, building from source</summary>
+<summary>Release files, AppImage, Arch, removing Kennel, building from source</summary>
 
 Each [release](https://github.com/xevrion/kennel/releases) carries:
 
-| system | file |
+| System | File |
 |---|---|
-| any distro | `kennel-desktop-<version>-linux-x86_64.tar.xz`: unpack it and run `./install.sh` |
-| any distro | `kennel-<version>-linux-x86_64.AppImage`: `chmod +x` it and run it (without FUSE, add `--appimage-extract-and-run`) |
+| Any distro | `kennel-desktop-<version>-linux-x86_64.tar.xz`: unpack it and run `./install.sh` |
+| Any distro | `kennel-<version>-linux-x86_64.AppImage`: `chmod +x` it and run it (without FUSE, add `--appimage-extract-and-run`) |
 | Debian, Ubuntu | `sudo apt install ./kennel_<version>_amd64.deb` |
 | Fedora | `sudo dnf install ./kennel-<version>-1.x86_64.rpm` |
 | openSUSE | `sudo zypper install --allow-unsigned-rpm ./kennel-<version>-1.x86_64.rpm` |
@@ -79,93 +79,93 @@ Vulkan driver. On Arch, until it is on the AUR, run `makepkg -si` in
 release's `.tar.xz` and checks its SHA-256. To keep the Nix package,
 `nix profile install github:xevrion/kennel#kennel`; it needs `hardware.graphics.enable`, and on
 other distros a Nix-built program may not load the system's Vulkan driver. Homebrew on Linux
-adds kennel to your app menu once you make the links `brew info --formula xevrion/tap/kennel`
+adds Kennel to your app menu once you make the links `brew info --formula xevrion/tap/kennel`
 prints.
 
-To remove kennel: `curl -fsSL https://getkennel.dev/uninstall.sh | bash` (Linux, macOS),
+To remove Kennel: `curl -fsSL https://getkennel.dev/uninstall.sh | bash` (Linux, macOS),
 `irm https://getkennel.dev/uninstall.ps1 | iex` (Windows), `brew uninstall --cask kennel`
 (`--formula` on Linux), `scoop uninstall kennel` or `nix profile remove kennel`. Your tabs and
-settings stay, and no Claude or Codex session is touched.
+settings stay, and no Claude Code or Codex CLI session is touched.
 
 From source, with Rust and GPUI's libraries ([CONTRIBUTING.md](CONTRIBUTING.md#building)):
 `git clone https://github.com/xevrion/kennel && kennel/desktop/packaging/install.sh`.
 
 </details>
 
-## What you'll use it for
+## What You'll Use It For
 
-Keys are Linux · macOS · Windows. All keys in the app (`alt+/` · `cmd+/` · `f1`) shows yours,
+Keys are Linux · macOS · Windows. “All Keys” in the app (`Alt+/` · `⌘/` · `F1`) shows yours,
 and every one can be changed.
 
-### Every session comes back
+### Every Session Comes Back
 
-Quit kennel, reboot, or lose the battery mid-run, and every tab comes back with its name and
-folder. claude and codex tabs pick up their exact session by id (`claude --resume <id>`,
+Quit Kennel, reboot, or lose the battery mid-run, and every tab comes back with its name and
+folder. Claude and Codex tabs pick up their exact session by id (`claude --resume <id>`,
 `codex resume <id>`), so there is no `cd` into each project and no guessing in a resume picker.
 
-Tabs come back asleep, apart from the one you were on; `enter` wakes one. The agent processes
-don't outlive a crash, their sessions do. When a claude turn was cut off halfway, its row says
-what it was doing ("Cut off while running cargo test") and one click continues it. The tab
+Tabs come back asleep, apart from the one you were on; `Enter` wakes one. The agent processes
+don't outlive a crash, their sessions do. When a Claude turn was cut off halfway, its row says
+what it was doing (“Cut off while running cargo test”) and one click continues it. The tab
 list is saved whole on every change, so a crash never leaves it half written. A tab you closed
-by mistake comes back with `ctrl+shift+t` · `shift+cmd+t` · `ctrl+shift+t`.
+by mistake comes back with `Ctrl+Shift+T` · `⇧⌘T` · `Ctrl+Shift+T`.
 
-<img src="docs/media/restore.gif" alt="Quitting kennel and opening it again: every tab comes back asleep, and waking one resumes its exact session" width="100%" />
+<img src="docs/media/restore.gif" alt="Quitting Kennel and opening it again: every tab comes back asleep, and waking one resumes its exact session" width="100%" />
 
-### One window for every agent CLI
+### One Window for Every Agent CLI
 
-Each tab runs the real CLI, exactly as it ships: claude, codex, a shell, or any other agent
-CLI. kennel draws no chat window of its own, so a new CLI feature works the day it ships. Tabs
+Each tab runs the real CLI, exactly as it ships: Claude Code, Codex CLI, a shell, or any other agent
+CLI. Kennel draws no chat window of its own, so a new CLI feature works the day it ships. Tabs
 sit in folders you can nest, drag and fold, and can be pinned to the top.
 
-Besides claude and codex, kennel knows 30 agent CLIs (opencode, gemini, aider, crush, goose and
-more) and offers the ones on your `PATH` in the new tab dialog (`alt+n` · `cmd+t` ·
-`ctrl+shift+n`), each with its own continue flag where its docs give one. Any other CLI can be
-added in Settings › Agents. Exact resume by id is for claude and codex; the presets were
-checked against each CLI's docs, not run against each one. `ctrl+shift+k` · `cmd+p` ·
-`ctrl+shift+k` jumps to any tab by a few letters of its name.
+Besides Claude and Codex, Kennel knows 30 agent CLIs (OpenCode, Gemini CLI, Aider, Crush, goose and
+more) and offers the ones on your `PATH` in the new tab dialog (`Alt+N` · `⌘T` ·
+`Ctrl+Shift+N`), each with its own continue flag where its docs give one. Any other CLI can be
+added in Settings › Agents. Exact resume by id is for Claude and Codex; the presets were
+checked against each CLI's docs, not run against each one. `Ctrl+Shift+K` · `⌘P` ·
+`Ctrl+Shift+K` jumps to any tab by a few letters of its name.
 
 <img src="docs/media/agents.gif" alt="The new tab dialog lists the agent CLIs installed, each with how it resumes" width="100%" />
 
-### Tabs sleep, and wake into the same session
+### Tabs Sleep, and Wake into the Same Session
 
 Fifteen agents open and you're using two? An idle tab can stop its agent and give its memory
-back, then wake into the same session on `enter`. Sleep one tab (`alt+z` · `alt+cmd+s` ·
-`ctrl+shift+z`), every idle tab at once (`alt+shift+z` · `alt+shift+cmd+s` · `ctrl+shift+x`),
-or let them sleep after 15 minutes, 1 hour or 4 hours. kennel never sleeps the tab you're on
+back, then wake into the same session on `Enter`. Sleep one tab (`Alt+Z` · `⌥⌘S` ·
+`Ctrl+Shift+Z`), every idle tab at once (`Alt+Shift+Z` · `⌥⇧⌘S` · `Ctrl+Shift+X`),
+or let them sleep after 15 minutes, 1 hour or 4 hours. Kennel never sleeps the tab you're on
 or one that is working, waiting on you or running a command.
 
-When the computer runs short of memory, kennel sleeps idle agent tabs one at a time, the one
+When the computer runs short of memory, Kennel sleeps idle agent tabs one at a time, the one
 idle longest first, and offers to wake them again. That one skips tabs with text you haven't
 sent. It has been tried on macOS and is in testing on Linux and Windows.
 
-<img src="docs/media/sleep.gif" alt="Idle tabs go to sleep and kennel says how much memory it freed; enter wakes one into the same session" width="100%" />
+<img src="docs/media/sleep.gif" alt="Idle tabs go to sleep and Kennel says how much memory it freed; Enter wakes one into the same session" width="100%" />
 
-### Find any session you ever ran
+### Find Any Session You Ever Ran
 
-`alt+g` · `cmd+o` · `ctrl+shift+p` lists every Claude Code and Codex session on the machine,
+`Alt+G` · `⌘O` · `Ctrl+Shift+P` lists every Claude Code and Codex session on the machine,
 started from any terminal on any date, with nothing to import, and opens the one you pick in a
-tab, in the right folder, on its exact id. Press `tab` in there to search inside them: what you
+tab, in the right folder, on its exact id. Press `Tab` in there to search inside them: what you
 said, what the agent answered and what your open tabs printed. The search runs in memory and
 writes nothing to disk.
 
-The session library (`alt+shift+g` · `shift+cmd+l` · `ctrl+shift+a`) shows them by project or
+The session library (`Alt+Shift+G` · `⇧⌘L` · `Ctrl+Shift+A`) shows them by project or
 by day, each with its first prompt, where it stopped, the files it changed and the commands it
-ran. Sessions written in the last 10 minutes that no tab has show dimmed under "Elsewhere" in
-the sidebar, so a claude you started in another terminal is one click from a tab. Before
-opening a session no tab has, kennel checks the running programs and asks first if another
-claude or codex may have it open. That check is covered by tests and not yet tried on a real
+ran. Sessions written in the last 10 minutes that no tab has show dimmed under “Elsewhere” in
+the sidebar, so a Claude session you started in another terminal is one click from a tab. Before
+opening a session no tab has, Kennel checks the running programs and asks first if another
+Claude Code or Codex may have it open. That check is covered by tests and not yet tried on a real
 screen.
 
-"Every session" means the default folders (`~/.claude` and `~/.codex`, or `CLAUDE_CONFIG_DIR`
-and `CODEX_HOME`) and the accounts you've added to kennel.
+“Every session” means the default folders (`~/.claude` and `~/.codex`, or `CLAUDE_CONFIG_DIR`
+and `CODEX_HOME`) and the accounts you've added to Kennel.
 
-### See which agent needs you
+### See Which Agent Needs You
 
-Each claude and codex tab shows whether its agent is working, waiting on you or finished, read
-from what those two CLIs report themselves, with no hooks installed. A waiting claude tab says
-what it asks ("Run git push --force", "Edit src/auth.rs"), and `alt+u` · `cmd+u` ·
-`ctrl+shift+y` jumps to the tab that has waited longest. The inbox (`alt+i` · `cmd+i` ·
-`ctrl+shift+m`) lists what finished, asked or failed while you were away.
+Each Claude and Codex tab shows whether its agent is working, waiting on you or finished, read
+from what those two CLIs report themselves, with no hooks installed. A waiting Claude tab says
+what it asks (“Run git push --force”, “Edit src/auth.rs”), and `Alt+U` · `⌘U` ·
+`Ctrl+Shift+Y` jumps to the tab that has waited longest. The inbox (`Alt+I` · `⌘I` ·
+`Ctrl+Shift+M`) lists what finished, asked or failed while you were away.
 
 Other agent CLIs get the same marks from their bell, desktop notifications and output, never
 from the words on screen; a question asked without a bell shows as finished. A desktop
@@ -173,40 +173,40 @@ notification comes when a background tab finishes or waits on you, and the tray 
 bar on a Mac) lists the tabs that need you. Notifications are tested on Linux and in testing on
 macOS and Windows.
 
-<img src="docs/media/needs.gif" alt="A tab turns amber when its agent waits on you, and alt+u jumps to it" width="100%" />
+<img src="docs/media/needs.gif" alt="A tab turns amber when its agent waits on you, and Alt+U jumps to it" width="100%" />
 
-## Also in kennel
+## Also in Kennel
 
-Because kennel reads every Claude Code and Codex session on the machine, it can answer a few
+Because Kennel reads every Claude Code and Codex session on the machine, it can answer a few
 questions about what the agents did. These are newer, and each says how far it has been tried.
 The [full guide](desktop/README.md) has how each works and what it leaves out.
 
-- **Undo what an agent did** (`alt+shift+u` · `shift+cmd+u` · `ctrl+shift+backspace`). kennel
+- **Undo what an agent did** (`Alt+Shift+U` · `⇧⌘U` · `Ctrl+Shift+Backspace`). Kennel
   keeps copies of an agent tab's folder in its own store before and while the agent works, and
   after an `rm -rf` or a `git reset --hard` shows what changed and brings the files back. Files
-  git doesn't ignore, up to 50 MB each; not databases or anything outside the folder. Used by
+  Git doesn't ignore, up to 50 MB each; not databases or anything outside the folder. Used by
   hand on Linux; in testing on macOS and Windows. Off until you turn it on in Settings ›
   Undo.
   [More](desktop/README.md#undo-what-an-agent-did)
-- **Who wrote this line** (`alt+shift+y` · `cmd+y` · `ctrl+shift+j`, or
+- **Who wrote this line** (`Alt+Shift+Y` · `⌘Y` · `Ctrl+Shift+J`, or
   `kennel-desktop why src/app.rs:42`). Names the Claude Code or Codex session that wrote a line,
   when and what you asked, and opens that session to ask why. It says unknown rather than
   guess. Used by hand on Linux; in testing on macOS and Windows.
   [More](desktop/README.md#who-wrote-this-line)
-- **Your limit, per tab, and a brake** (experimental). Each claude and codex tab shows an
-  estimate of its share of your 5-hour and weekly use (`alt+l` · `cmd+l` · `ctrl+shift+u`), and
+- **Your limit, per tab, and a brake** (experimental). Each Claude and Codex tab shows an
+  estimate of its share of your 5-hour and weekly use (`Alt+L` · `⌘L` · `Ctrl+Shift+U`), and
   a brake from the tab menu stops a tab at its share. Tested with stand-in agents that burn
-  tokens, not yet on a real claude run. [More](desktop/README.md#the-brake)
-- **Several accounts side by side.** A folder can run claude or codex on its own account, so
-  work and personal sit in one window. kennel never reads your login. Accounts by name, per
+  tokens, not yet on a real Claude run. [More](desktop/README.md#the-brake)
+- **Several accounts side by side.** A folder can run Claude or Codex on its own account, so
+  work and personal sit in one window. Kennel never reads your login. Accounts by name, per
   workspace and per tab are in testing. [More](desktop/README.md#accounts)
 
 Split view, workspaces, the mini window and more are in the guide too, all in testing.
 
-## How it's different
+## How It's Different
 
 - **It starts from the sessions you already have.** Agent IDEs and orchestrators want new
-  sessions started inside them; kennel opens any session on your disk, from any date.
+  sessions started inside them; Kennel opens any session on your disk, from any date.
 - **It runs the real CLI, untouched.** No chat window of its own and no wrapper.
 - **It installs nothing into your agents.** No hooks, no plugins.
 - **It is native.** Rust and [GPUI](https://www.gpui.rs), drawn on the GPU, with no browser
@@ -214,23 +214,23 @@ Split view, workspaces, the mini window and more are in the guide too, all in te
 
 ## Privacy
 
-kennel's own code opens no network connections and sends no telemetry; the agents in your tabs
+Kennel's own code opens no network connections and sends no telemetry; the agents in your tabs
 talk to their own servers as usual. It never writes to `~/.claude` or `~/.codex` and never reads
 your login. [PRIVACY.md](PRIVACY.md) lists everything it keeps and reads.
 
 ## Numbers
 
 Measured once with [`scripts/bench.sh`](scripts/bench.sh) on one Linux laptop, release build,
-five shell tabs, on 2026-10-17, and not measured again since: about 160 MB of memory for kennel
+five shell tabs, on 2026-10-17, and not measured again since: about 160 MB of memory for Kennel
 and its tabs (each agent CLI is its own process on top), about 1 second to the first window, and
 about 1% of one core when idle. [How, and how to measure yours](desktop/README.md#numbers).
 
-## Why it exists
+## Why It Exists
 
 After every restart I opened fifteen terminal tabs, `cd`-ed into each project, typed
-`claude --resume`, and scrolled a picker trying to remember which session was which. kennel
+`claude --resume`, and scrolled a picker trying to remember which session was which. Kennel
 starts from the sessions on your disk and remembers them for you from then on. It is built
-inside kennel, and it is what I use all day.
+inside Kennel, and it is what I use all day.
 
 ## More
 
@@ -244,5 +244,5 @@ inside kennel, and it is what I use all day.
 [MIT](LICENSE). The bundled Noto Color Emoji font is under the
 [SIL Open Font License 1.1](desktop/assets/fonts/).
 
-kennel is an independent project, not affiliated with Anthropic or OpenAI. Claude Code and Codex
+Kennel is an independent project, not affiliated with Anthropic or OpenAI. Claude Code and Codex
 are their trademarks.

@@ -45,9 +45,9 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
     <button
       type="button"
       onClick={flip}
-      aria-label="switch light and dark"
+      aria-label="Switch light and dark"
       aria-keyshortcuts="d"
-      title="Light or dark (d)"
+      title="Light or dark (D)"
       className={cn(
         "press inline-flex size-9 items-center justify-center rounded-full text-ash transition-colors duration-(--dur-hover) hover:bg-pane hover:text-chalk pointer-coarse:size-11",
         className,

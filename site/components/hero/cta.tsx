@@ -45,7 +45,7 @@ function InstallLine() {
         type="button"
         onClick={copy}
         whileTap={{ scale: 0.98 }}
-        aria-label="copy the install command"
+        aria-label="Copy the install command"
         style={{ borderRadius: 999 }}
         className="group mt-6 flex h-10 max-w-full items-center gap-3 bg-background/55 pr-1.5 pl-4 text-[13px] shadow-[inset_0_0_0_1px_var(--rule)] backdrop-blur-md transition-colors duration-(--dur-hover) hover:bg-background/75 max-sm:text-[11.5px]"
       >

@@ -280,9 +280,9 @@ export function WorkspacesArt() {
 // ---------- race ----------
 
 const LANES = [
-  { agent: "claude" as Agent, who: "claude", plus: 84, minus: 12, files: 3, done: 1300, keep: true },
-  { agent: "codex" as Agent, who: "codex", plus: 131, minus: 40, files: 5, done: 2300, keep: false },
-  { agent: "claude" as Agent, who: "claude · opus", plus: 62, minus: 9, files: 2, done: 3100, keep: false },
+  { agent: "claude" as Agent, who: "Claude", plus: 84, minus: 12, files: 3, done: 1300, keep: true },
+  { agent: "codex" as Agent, who: "Codex", plus: 131, minus: 40, files: 5, done: 2300, keep: false },
+  { agent: "claude" as Agent, who: "Claude · opus", plus: 62, minus: 9, files: 2, done: 3100, keep: false },
 ];
 
 // The compare view (alt+shift+r): one task, three lanes, each its own
@@ -324,11 +324,11 @@ export function RaceArt() {
                 <div className="mt-auto pt-3">
                   {l.keep ? (
                     <span className="kv-fade flex h-8 items-center justify-center rounded-[6px] bg-app-fg text-[13px] font-medium text-app-bg" style={d(3700)}>
-                      Keep this one
+                      Keep This One…
                     </span>
                   ) : (
                     <span className="flex h-8 items-center justify-center rounded-[6px] bg-app-fg/[0.07] text-[13px] text-app-muted">
-                      Keep this one
+                      Keep This One…
                     </span>
                   )}
                 </div>

@@ -1,6 +1,6 @@
 # kennel.dev design spec
 
-The flagship page of the kennel brand. BRAND.md says what the brand is and
+The flagship page of the Kennel brand. BRAND.md says what the brand is and
 why; this file says exactly how the page is built. When the two disagree,
 fix whichever is wrong; don't improvise a third answer.
 
@@ -10,7 +10,7 @@ A quiet house at night. The page is plain black (white in the light
 theme), ruled like a sheet, and each section's own light pools behind its
 drawing. Big, soft, tight Funnel
 Display headlines; plain Funnel Sans; Martian Mono for anything a machine
-would say. Each section is a tab of kennel, labelled like one, and each
+would say. Each section is a tab of Kennel, labelled like one, and each
 has one live drawing of the app that you can touch: a window you can use,
 a wall of sessions you can search, a plug you can pull, a house you can
 put to bed, a stack of notifications you can jump through. Amber appears
@@ -48,9 +48,9 @@ stops.
 | `Key`, `Keys` | keycaps: `<Keys keys="alt+shift+z" />`, `tone="porch"` inside a porch button |
 | `StatusMark` | working / waiting / running / asleep at sm 10, md 12, lg 16, xl 22; `halo` on waiting; `tone="page"` outside app drawings (running turns ash; in app drawings it is `app-muted`, as the app's running dot is gray) |
 | `Braille` | the braille spinner from the shared ticker, `active` from `useVisible` |
-| `AgentGlyph` | claude / codex / shell glyphs |
+| `AgentGlyph` | Claude / Codex / shell glyphs |
 | `AppWindow`, `Island`, `LAYER` | the frame every app drawing lives in (the chrome's plane), the pane as an island on it, and the class for what floats over it |
-| `Icon`, `UnseenPip`, `AppKeys` | inside app drawings: Lucide at kennel's 1.75 stroke and the app's sizes (16, 14, 12, 18), the finished-unseen pip, the app's one-chip keycap |
+| `Icon`, `UnseenPip`, `AppKeys` | inside app drawings: Lucide at Kennel's 1.75 stroke and the app's sizes (16, 14, 12, 18), the finished-unseen pip, the app's one-chip keycap |
 | `Marquee` | eases to a stop on hover/focus, back up on leave, runs only on screen, parks on a whole device pixel so its items' 1 px edges stay sharp; `held` stops it from outside with the same glide |
 | `useCopy`, `CopyIcon` | copy text and say so for 1.6 s; the copy icon crossfades to a check |
 | `Wordmark`, `PorchDot` | logo; the porch full stop (hero H1 and install H2 only) |
@@ -77,7 +77,7 @@ CSS variables on `:root`, mirrored as Tailwind colors (`bg-night`,
 | `--porch`, `--porch-hi`, `--ember` | same | waiting / the one action / focus |
 | `--lamp` | `lamp` | lit, working |
 | `--pilot`, `--flare` | same | app drawings only |
-| `--app-side` (chrome), `--app-bg` (pane), `--app-raised`, `--app-field`, `--app-overlay`, `--app-fg`, `--app-muted`, `--app-asleep`, `--app-line`, `--app-edge`, `--app-float-edge`, `--app-selected`, `--app-hover`, `--app-warn`, `--app-wash`, `--app-working`, `--app-unseen`, `--app-accent`, `--app-ok`, `--app-danger`, `--app-scrim`, `--app-shadow` | `app-*` | inside `AppWindow` only: kennel's own theme in the dark, kennel light in the light, from `desktop/src/ui/palettes.rs` through `theme.rs`'s derive; change them with the app's |
+| `--app-side` (chrome), `--app-bg` (pane), `--app-raised`, `--app-field`, `--app-overlay`, `--app-fg`, `--app-muted`, `--app-asleep`, `--app-line`, `--app-edge`, `--app-float-edge`, `--app-selected`, `--app-hover`, `--app-warn`, `--app-wash`, `--app-working`, `--app-unseen`, `--app-accent`, `--app-ok`, `--app-danger`, `--app-scrim`, `--app-shadow` | `app-*` | inside `AppWindow` only: Kennel's own theme in the dark, kennel light in the light, from `desktop/src/ui/palettes.rs` through `theme.rs`'s derive; change them with the app's |
 
 The old names (`bg-raised`, `text-subtle`, `--k-*`, ...) and the old
 classes (`.surface`, `.toast`, `.rise`, `.line-in`, `.flicker`) are gone;
@@ -307,11 +307,11 @@ marked "may improve"; keep it true.
   the left, install command on the right (as the stub). Then the live
   window, the full width of the content column, all four corners in view
   (container overflow visible, page overflow clipped by body).
-- **Eyebrow**: `LitMark lit` + `free and open source · for claude code
-  and codex` (`t-label`, ash). Not a pill.
+- **Eyebrow**: `LitMark lit` + `free and open source · for Claude code
+  and Codex` (`t-label`, ash). Not a pill.
 - **H1**: `Every coding agent, one window. / Close it, they come back` +
   `PorchDot` (delay 1100). `RiseLines now`.
-- **Lede**: "kennel runs claude, codex and any other agent CLI in native
+- **Lede**: "Kennel runs Claude Code, Codex and any other agent CLI in native
   tabs, and brings every session back after a quit, a crash or a reboot."
 - **Laptop heights (lg+)**: the space above the H1, above the buttons and
   above the window follows the screen's height (`svh` clamps in
@@ -319,7 +319,7 @@ marked "may improve"; keep it true.
   and the window's top third is on the first screen; from about 1100 px
   tall it has the full room.
 - **Announcement**: above the H1, a quiet pill (`bg-foreground/[0.07]`,
-  32 px, 44 under a finger): a porch dot, "kennel 0.1.0 is out", a
+  32 px, 44 under a finger): a porch dot, "Kennel 0.1.0 is out", a
   hairline, "Release notes" and an arrow, to the release on GitHub. Its
   words and link are `ANNOUNCEMENT` in `lib/release.ts`.
 - **Download** (`download/download.tsx`): the primary pill says
@@ -328,7 +328,7 @@ marked "may improve"; keep it true.
   `releases/latest/download/` (names from `release.yml` and
   `release.sh`, in `lib/release.ts`); on Linux it opens a small menu of
   .tar.xz, .AppImage, .deb and .rpm (Base UI `Menu`). The server renders "Download
-  kennel" to `#install` and two empty round slots, and the pill keeps one
+  Kennel" to `#install` and two empty round slots, and the pill keeps one
   width (15.5 rem), so nothing moves when the browser fills them in. Two
   round 44 px buttons beside it, with the other two systems' marks
   (`ui/os-marks.tsx`), then the GitHub pill with its stars. Under them
@@ -340,7 +340,7 @@ marked "may improve"; keep it true.
   with the day they were measured (the README's "Numbers") and the star
   count once GitHub says. No logos, no users.
 - **The window** (`window-demo.tsx`, `hero/parts.tsx`): an `AppWindow`
-  drawn as the app is now (desktop/src/ui), in its own theme: kennel in
+  drawn as the app is now (desktop/src/ui), in its own theme: Kennel in
   the dark, kennel light in the light (`--app-*` in `globals.css`, worked
   out from `palettes.rs` by `theme.rs`'s derive), set in the system's font
   (`font-app`), terminal in the mono. The window is the chrome's plane;
@@ -359,7 +359,7 @@ marked "may improve"; keep it true.
   The working tab opens mid-session (its first lines already on screen,
   the rest streaming in: tool calls, their output and a tinted diff), so
   the pane reads like a real one, not an empty terminal.
-  Icons are Lucide at kennel's 1.75 stroke (`ui/app-icons.tsx`), keys
+  Icons are Lucide at Kennel's 1.75 stroke (`ui/app-icons.tsx`), keys
   in the app's one-chip keycap (`AppKeys`).
   - **Scroll-linked settle (lg+ only, not under reduced motion)**: over
     the first 280 px of scroll, the window lifts from `translateY(40px)`
@@ -374,7 +374,7 @@ marked "may improve"; keep it true.
     clicks; you answer (`1`, enter) and it works again; the pointer wakes
     a sleeping tab into its exact session (`claude --resume <id>`), and
     the tab you left finishes with an unseen pip on its row. Then two
-    toasts stack ("Copied claude's last answer", "Slept 1 idle tab" with
+    toasts stack ("Copied Claude's last answer", "Slept 1 idle tab" with
     Wake), alt+g brings up the picker over the dimmed window and types
     "auth", and alt+l opens the usage popover (one line per limit: name,
     bar, %, reset). Loop.
@@ -386,13 +386,13 @@ marked "may improve"; keep it true.
     opens and closes the usage popover. The script resumes 4 s after the
     last interaction.
   - Under the window, `t-small` smoke: "A live copy of the app, not a
-    video. Click a sleeping tab to wake it. This page knows kennel's keys
+    video. Click a sleeping tab to wake it. This page knows Kennel's keys
     too: try alt+/" with keycaps.
   - Phone (below 640 px): the sidebar (no footer, fewer header icons,
     44 px rows) over a fixed 248 px pane, terminal at 12 px, so a woken tab's
     `claude --resume` line shows; no fake pointer on touch, "Tap" in the
     hint; the loop skips the picker. On touch the install command gives
-    way to `Handoff` ("kennel runs on your computer": share or copy the
+    way to `Handoff` ("Kennel runs on your computer": share or copy the
     link, star on GitHub).
 - **Reduced motion**: no settle, no fake pointer; states change every 3 s
   with 200 ms crossfades.
@@ -438,8 +438,8 @@ marked "may improve"; keep it true.
 
 - **Heading**: `Pull the plug. / Keep every session.` Lede: "Quit it,
   reboot or crash. Every tab comes back, and Claude and Codex resume their
-  exact session. A turn that was running stops; a claude tab says so,
-  and kennel usually offers to continue it."
+  exact session. A turn that was running stops; a Claude tab says so,
+  and Kennel usually offers to continue it."
 - **Drawing** (rebuild of `plug-demo.tsx`): a compact `AppWindow`
   (sidebar of 6 tabs + footer "3 awake · ... MB") with its power cord
   hanging from the window's bottom edge to a plug in a wall socket under
@@ -457,7 +457,7 @@ marked "may improve"; keep it true.
     back into the picture (620 ms).
   - **Plugged back** (drag, or the pane button "plug it back in"): boot.
     Window fades up (220 ms), every tab appears asleep (hollow rings),
-    then the active tab wakes: its row lights, the pane prints `$ claude
+    then the active tab wakes: its row lights, the pane prints `$ Claude
     --resume 0f4f834e-19a3-4c2e-…` one character per 12 ms, status
     working, then the same last lines it had. A `t-label` under the
     window shows "session 0f4f834e · resumed" with a lit mark.
@@ -474,9 +474,9 @@ marked "may improve"; keep it true.
   every project.** One you aren't using can stop its process and give
   its memory back, then wake into the same session when you press
   enter." / "Idle tabs can go to sleep on their own after 15 minutes, an
-  hour or four. kennel never puts one to sleep while its agent works,
+  hour or four. Kennel never puts one to sleep while its agent works,
   waits on you or runs a build."
-- **Drawing** (`sleep/lights.tsx`, a band like the others): the kennel at
+- **Drawing** (`sleep/lights.tsx`, a band like the others): the Kennel at
   night as an isometric line drawing, a house on a slab under a moon with
   sixteen windows on its gable front, one per tab. Lit: white, with a
   soft glow in dark mode, and the tab's mark (prompt, spinner, the
@@ -514,11 +514,11 @@ marked "may improve"; keep it true.
   - Until touched it answers by itself when three need you.
 - **Reduced motion**: no travel; flags and doors jump, the letter fades.
 
-### 06 Why kennel (`sections/why.tsx`, package C)
+### 06 Why Kennel (`sections/why.tsx`, package C)
 
 - **Heading**: `Built around the sessions / you already have.`
-- **Body**: a ledger, not cards: one `.panel` with two columns, "kennel
-  does" and "kennel doesn't", rows split by 1 px rules. "does" rows start
+- **Body**: a ledger, not cards: one `.panel` with two columns, "Kennel
+  does" and "Kennel doesn't", rows split by 1 px rules. "does" rows start
   with a lit mark (lamplight dot), "doesn't" rows with an asleep ring.
   - does: start from the sessions you have; run the real CLI, untouched;
     resume each tab by its exact session id; put idle tabs to sleep and
@@ -556,7 +556,7 @@ marked "may improve"; keep it true.
   the eight as a list on the left; the one picked, drawn large, on the
   right. They take turns (6.5 s, a bar filling under the name) while on
   screen; hovering a name shows it, clicking one stops the turns.
-- Each is a drawing of its own in kennel's real palette (kennel dark /
+- Each is a drawing of its own in Kennel's real palette (kennel dark /
   kennel light, following the page's theme), with real thickness and one
   live moment (`details/art/*`, `details/themes.tsx`): the limits panel's
   cells rising to 42% and 18%; a tab at night turning 02:00 as continue
@@ -570,7 +570,7 @@ marked "may improve"; keep it true.
 ### 09 Numbers (`sections/numbers.tsx`)
 
 - Four stats in dashed cells across the rails (2 x 2 on phones): `~1 s`
-  "to the first window", `160 MB` "for kennel and five shell tabs", `0` "hooks
+  "to the first window", `160 MB` "for Kennel and five shell tabs", `0` "hooks
   in your agents", `~1 %` "of one core when idle" (the two "~1" never
   touch). Each cell has a small isometric drawing over its number: the
   window off its footprint, a memory stick, an agent's block with a
@@ -582,9 +582,9 @@ marked "may improve"; keep it true.
 ### 10 Install (`sections/install.tsx`)
 
 - A band: `Bring your / agents home.`, the lede "Free and MIT licensed.
-  Needs claude or codex on your PATH.", `Handoff` under a finger, and a
+  Needs Claude or Codex on your PATH.", `Handoff` under a finger, and a
   note linking the README.
-- Beside it (`install/homecoming.tsx`): the kennel as a doghouse with its
+- Beside it (`install/homecoming.tsx`): the Kennel as a doghouse with its
   door open, and Claude, Codex, Gemini and a shell queued up the dashed
   path, hopping one slot nearer every 1.5 s until the front one goes in
   (on screen only; still in line with reduced motion), the band's light
@@ -605,7 +605,7 @@ marked "may improve"; keep it true.
   sits outside each details, which hides everything but its summary while
   closed). Plus turns into a cross; the answer fades up 4 px.
 
-### 12 Get kennel (`sections/get-kennel.tsx`)
+### 12 Get Kennel (`sections/get-kennel.tsx`)
 
 - The last word, centred: "Every agent, back where you left it" with the
   page's second porch dot, one lede line, and the download row with
@@ -647,7 +647,7 @@ marked "may improve"; keep it true.
 | Package | Owns | Heavy pieces |
 | --- | --- | --- |
 | A | `sections/hero.tsx`, `sections/sessions.tsx`, `components/page-keys.tsx`, `components/window-demo.tsx`, `components/session-wall.tsx`, new files under `components/hero/` and `components/sessions/` | live window + scripted session, session wall search |
-| B | `sections/restart.tsx`, `sections/sleep.tsx`, `sections/needs-you.tsx`, `components/plug-demo.tsx`, `components/night-demo.tsx`, `components/toast-stack.tsx`, new files under `components/restart/`, `components/sleep/`, `components/needs/` | drag-the-plug, kennel at night, notification stack |
+| B | `sections/restart.tsx`, `sections/sleep.tsx`, `sections/needs-you.tsx`, `components/plug-demo.tsx`, `components/night-demo.tsx`, `components/toast-stack.tsx`, new files under `components/restart/`, `components/sleep/`, `components/needs/` | drag-the-plug, Kennel at night, notification stack |
 | C | `sections/agents.tsx`, `sections/why.tsx`, `sections/details.tsx`, `sections/numbers.tsx`, `sections/install.tsx`, `sections/faq.tsx`, `sections/footer.tsx`, `components/install-tabs.tsx`, `components/copy-command.tsx` (delete), `components/theme-picker.tsx` (delete), new files under `components/agents/`, `components/details/`, `components/numbers/`, `components/install/`, `components/footer/` | odometer, tiles, carved footer |
 | foundation | `app/*`, `components/ui/*`, `components/site-nav.tsx`, `lib/sections.ts`, `lib/gpu.ts`, `lib/use-*.ts`, `lib/ticker.ts`, `lib/active-section.ts`, BRAND.md, DESIGN.md | |
 
