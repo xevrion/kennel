@@ -287,6 +287,9 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Fixed
 
+- Opening a Codex session no longer asks about Codex's shared server (`codex app-server
+  --managed-daemon`, from Codex 0.157), which runs until the account goes idle and has a
+  session open only for a Codex that Kennel sees for itself.
 - A new zsh tab no longer shows a highlighted “%” above its first prompt. A tab's program
   now starts at the size of the pane it shows in, the first tab after Kennel starts and each
   pane of a split or a race included, instead of at 120 by 40 until its first screen.

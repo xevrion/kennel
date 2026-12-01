@@ -1630,7 +1630,7 @@ pub fn holder(
     let mut found: Vec<(Kind, Holding)> = Vec::new();
     for p in running.iter().filter(|p| p.pid != own) {
         let runs = runs(p, program);
-        if runs == Some(false) {
+        if runs == Some(false) || shared_server(p) {
             continue;
         }
         if runs == Some(true)
@@ -1671,6 +1671,16 @@ pub fn holder(
         Some((Kind::Unreadable, _)) if unreadable > 1 => Holder::Unsure { maybe: None },
         Some((Kind::Unreadable, h)) => Holder::Unsure { maybe: Some(h) },
     }
+}
+
+// codex's shared server (`codex app-server --managed-daemon`, from 0.157,
+// src/launch.rs codex_served), started apart from any terminal. It writes
+// the rollouts of every codex the account runs, but it opens a session
+// only for one of them, a codex `holder` sees for itself, and it runs
+// until the account goes idle, so it never counts as having the session.
+fn shared_server(p: &Running) -> bool {
+    let args = p.args.as_deref().unwrap_or_default();
+    args.iter().any(|a| a == "app-server") && args.iter().any(|a| a == "--managed-daemon")
 }
 
 // How a claude or codex may have the session, None when it can't: its
@@ -2610,6 +2620,53 @@ mod tests {
             panic!("{found:?}");
         };
         assert_eq!(h.cwd.as_deref(), Some(Path::new("/other")));
+    }
+
+    // codex 0.157 and later run one shared server per account, apart from
+    // any terminal. It opens a session only for a codex client, which is
+    // seen for itself, so the server never holds one: once the client
+    // quits, the session is free, not held by a server that may never quit.
+    #[test]
+    fn codexs_shared_server_never_holds_a_session() {
+        let server = |pid, program: &str| {
+            proc(
+                pid,
+                1,
+                "codex",
+                Some(&[program, "app-server", "--managed-daemon"]),
+                Some("/"),
+            )
+        };
+        let client = proc(
+            102,
+            101,
+            "codex",
+            Some(&["codex", "resume", SESSION]),
+            Some("/elsewhere"),
+        );
+        let running = [
+            proc(100, 1, "ghostty", Some(&["ghostty"]), Some("/")),
+            proc(101, 100, "zsh", Some(&["-zsh"]), Some("/elsewhere")),
+            client,
+            server(200, "codex"),
+        ];
+        assert_eq!(held("codex", &running), Holder::Named(by(102)));
+        // The client quit.
+        let quit = [running[0].clone(), running[1].clone(), server(200, "codex")];
+        assert_eq!(held("codex", &quit), Holder::Free);
+        // npm's, node running codex.js.
+        let npm = server(201, "/usr/lib/node_modules/@openai/codex/bin/codex.js");
+        assert_eq!(held("codex", &[npm]), Holder::Free);
+        // A codex app-server an editor runs for itself is the editor's
+        // codex, which may resume any session.
+        let editor = proc(
+            202,
+            1,
+            "codex",
+            Some(&["codex", "app-server"]),
+            Some("/other"),
+        );
+        assert_eq!(held("codex", &[editor]), Holder::Reach(by(202)));
     }
 
     #[test]
