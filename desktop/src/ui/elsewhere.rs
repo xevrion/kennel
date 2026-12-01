@@ -1898,4 +1898,69 @@ mod tests {
              may have it open."
         );
     }
+
+    // A claude and a codex session started in a terminal, outside kennel:
+    // both show under Elsewhere, and once one is opened in a tab it wakes
+    // on that exact session, in its folder, and leaves the group.
+    #[test]
+    fn a_session_from_another_terminal_shows_here_and_opens_on_its_own_id() {
+        let home = tempfile::tempdir().unwrap();
+        let project = home.path().join("app");
+        fs::create_dir_all(&project).unwrap();
+        let claude_id = "7e3a1b2c-0000-4000-8000-00000000c1a0";
+        let codex_id = "019a7e3a-0000-7000-8000-00000000c0de";
+        let transcript = home
+            .path()
+            .join(format!(".claude/projects/-app/{claude_id}.jsonl"));
+        fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+        let line = serde_json::json!({
+            "type": "user", "cwd": project, "entrypoint": "cli", "version": "2.1.3",
+            "sessionId": claude_id, "message": {"role": "user", "content": "fix it"},
+        });
+        fs::write(&transcript, format!("{line}\n")).unwrap();
+        let rollout = home.path().join(format!(
+            ".codex/sessions/2026/11/30/rollout-2026-11-30T09-00-00-{codex_id}.jsonl"
+        ));
+        fs::create_dir_all(rollout.parent().unwrap()).unwrap();
+        let meta = serde_json::json!({
+            "type": "session_meta",
+            "payload": {"id": codex_id, "cwd": project, "originator": "codex_cli_rs"},
+        });
+        let prompt = serde_json::json!({
+            "type": "event_msg",
+            "payload": {"type": "user_message", "message": "add the docs", "images": []},
+        });
+        fs::write(&rollout, format!("{meta}\n{prompt}\n")).unwrap();
+
+        let roots = [Roots::home(home.path())];
+        let found = look(&roots, &Owners::default(), SystemTime::now());
+        let mut ids: Vec<&str> = found.iter().map(|s| s.session.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, [codex_id, claude_id]);
+        // Nothing else has them open: a click opens them.
+        assert_eq!(step(Holder::Free, true, false), Step::Open);
+
+        let state = home.path().join("state");
+        let (mut k, _) = crate::app::Kennel::load(state, home.path().into(), "/".into());
+        let sessions: Vec<Session> = found.into_iter().map(|s| s.session).collect();
+        assert_eq!(k.bring_back(&sessions).len(), 2);
+        for session in &sessions {
+            let index = k.with_session(&session.id).unwrap();
+            let launch = k.launch(index, false).unwrap();
+            let args = match session.provider {
+                Provider::Claude => ["--resume", claude_id],
+                _ => ["resume", codex_id],
+            };
+            assert_eq!(launch.args, args);
+            assert_eq!(launch.cwd, project);
+        }
+        // A tab has them now, so they are not elsewhere any more.
+        let owners = Owners {
+            sessions: (k.tabs.iter())
+                .filter_map(|t| t.spec.session.clone())
+                .collect(),
+            ..Owners::default()
+        };
+        assert!(look(&roots, &owners, SystemTime::now()).is_empty());
+    }
 }

@@ -4668,6 +4668,8 @@ pub use named::{AccountRow, Other};
 
 #[cfg(test)]
 mod accounts_tests;
+#[cfg(test)]
+mod daily_tests;
 
 #[cfg(test)]
 mod tests {
