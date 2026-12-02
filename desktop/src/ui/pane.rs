@@ -467,7 +467,7 @@ impl Workspace {
                 // The buttons (tab_buttons), S2 apart, a split's map, and
                 // "+2 hidden" when panes are left out for room.
                 let toggle = slot(self.header_shape(tab), tab.awake(), focused);
-                let count = (buttons(split).len() - usize::from(toggle.is_none())) as f32;
+                let count = drawn_buttons(split, toggle.is_some()).len() as f32;
                 let taken = count * BUTTON
                     + (count - 1.) * BUTTONS_GAP
                     + super::panes::hidden_room(frame, focused)
@@ -711,7 +711,9 @@ impl Workspace {
             _ => waits(toggle, focused),
         });
         let mut more = Some(waits(more, focused));
-        let order = buttons(split);
+        // The buttons as drawn, without the slot when it holds nothing, so
+        // a child's place in the row finds the button it is.
+        let order = drawn_buttons(split, toggle.is_some());
         let drawn = self.more_button.clone();
         let closes = self.panes.closes.clone();
         // The more button is the one its menu opens under. Open in editor
@@ -917,6 +919,11 @@ fn buttons(split: bool) -> &'static [Button] {
         true => &[Button::Toggle, Button::More, Button::Close],
         false => &[Button::Toggle, Button::More],
     }
+}
+
+fn drawn_buttons(split: bool, toggle: bool) -> Vec<Button> {
+    let all = buttons(split).iter().copied();
+    all.filter(|b| toggle || *b != Button::Toggle).collect()
 }
 
 // A tab that isn't awake has nothing there: the state bar or card in its
@@ -1364,12 +1371,13 @@ fn account_width(name: &str) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        Button, Says, Shape, Slot, UI_AVG, account_width, buttons, fit_path, keeps_crumb, says,
-        show_sidebar_label, slot,
+        BUTTONS_GAP, Button, Says, Shape, Slot, UI_AVG, account_width, buttons, fit_path,
+        keeps_crumb, says, show_sidebar_label, slot,
     };
     use crate::app::Status;
+    use crate::ui::headless::Headless;
     use crate::ui::theme;
-    use gpui::px;
+    use gpui::{Bounds, Pixels, px};
 
     // Starting shows once: in the focused pane's button slot, and beside
     // the name in a pane without the keys, whose buttons wait unseen.
@@ -1433,6 +1441,74 @@ mod tests {
     fn the_show_sidebar_button_names_what_waits() {
         assert_eq!(show_sidebar_label(0), "Show sidebar");
         assert_eq!(show_sidebar_label(2), "Show sidebar, 2 waiting on you");
+    }
+
+    // A window with two shell tabs that are asleep, as after a restart,
+    // added without waking either, so nothing runs.
+    fn two_asleep() -> Headless {
+        let mut h = Headless::new();
+        h.window.update(|this, _, _| {
+            for name in ["a", "b"] {
+                let spec = serde_json::from_value(serde_json::json!({
+                    "name": name, "cwd": "/", "provider": "shell", "session": null,
+                }));
+                this.kennel.insert(spec.unwrap(), None);
+            }
+        });
+        h.window.draw();
+        h
+    }
+
+    // What the header's buttons left for their menus and presses: the More
+    // button's bounds, for its menu to open under, and each pane's Close.
+    fn button_bounds(h: &mut Headless) -> (Option<Bounds<Pixels>>, Vec<Bounds<Pixels>>) {
+        h.read(|this, _, _| {
+            let closes = this.panes.closes.borrow();
+            let mut closes: Vec<_> = closes.values().copied().collect();
+            closes.sort_by(|a, b| a.origin.x.partial_cmp(&b.origin.x).unwrap());
+            (this.more_button.get(), closes)
+        })
+    }
+
+    // A tab that isn't awake has no button in the slot, and the buttons
+    // after it are still found where they are drawn: More's menu hangs
+    // from More, and a press on Close is known as one.
+    #[test]
+    fn more_and_close_are_found_without_the_slot() {
+        for exited in [false, true] {
+            let mut h = two_asleep();
+            if exited {
+                h.window.update(|this, _, _| {
+                    let id = this.kennel.tab().unwrap().id;
+                    this.kennel
+                        .exited(id, 1, vec!["error: lost connection".into()]);
+                });
+                h.window.draw();
+            }
+            let awake = h.read(|this, _, _| this.kennel.tabs.iter().any(|t| t.awake()));
+            assert!(!awake);
+            let (more, closes) = button_bounds(&mut h);
+            let more = more.expect("no bounds for More in a single pane");
+            assert!(closes.is_empty());
+            assert_eq!(more.size.width, more.size.height);
+
+            h.window.update(|this, window, cx| {
+                let tabs = [0, 1];
+                this.kennel.side_by_side(&tabs);
+                this.focus_active(window, cx);
+            });
+            h.window.draw();
+            let (more, closes) = button_bounds(&mut h);
+            let more = more.expect("no bounds for More in a split");
+            assert_eq!(closes.len(), 2, "a pane's Close went missing");
+            // The focused pane's More, then its Close right after it, the
+            // last button of its header.
+            let next = more.origin.x + more.size.width + px(BUTTONS_GAP);
+            let close = (closes.iter()).find(|close| f32::from(close.origin.x - next).abs() < 0.5);
+            let close = close.expect("More's bounds are not those of More");
+            assert_eq!(more.size, close.size);
+            assert_eq!(more.origin.y, close.origin.y);
+        }
     }
 
     // The dot is the only sign, so it reads against the header as a
