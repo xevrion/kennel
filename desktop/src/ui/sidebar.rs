@@ -42,9 +42,9 @@ pub const ROW_GAP: f32 = S2;
 // Added to the gap where a new group starts, which indent alone does not
 // make clear at a glance: 12 px between groups in all.
 pub const GROUP_GAP: f32 = S10;
-// Added again above a folder's header that opens onto its tabs or starts a
-// group, so a long list of folders scans by its headers. A run of folded
-// folders stays as close as the rows.
+// Added again above a folder's header that starts a group, after a tab,
+// so a long list of folders scans by its headers. A run of folders stays
+// as close as the rows, and folding one moves only the rows below it.
 pub const FOLDER_GAP: f32 = S4;
 
 // A tab's row: one line, or two while Settings › Tabs asks for its folder,
@@ -53,12 +53,14 @@ pub fn row_height(two_lines: bool) -> f32 {
     if two_lines { H_TAB_ROW } else { H_TAB_ROW_ONE }
 }
 
-// The room a folder's header gets above it besides the rows' gap: none at
-// the top of the list.
-fn folder_gap(first: bool, open: bool, starts_group: bool) -> f32 {
-    match !first && (open || starts_group) {
-        true => FOLDER_GAP,
-        false => 0.,
+// The room a row gets above it besides the rows' gap. It hangs on the row
+// above, never on the row's own state, so a folder's header stays under
+// the pointer as it folds.
+fn group_gap(folder: bool, starts_group: bool) -> f32 {
+    match (starts_group, folder) {
+        (true, true) => GROUP_GAP + FOLDER_GAP,
+        (true, false) => GROUP_GAP,
+        (false, _) => 0.,
     }
 }
 
@@ -692,13 +694,7 @@ impl Workspace {
                 after_pin = pin;
                 after_tab = matches!(row, Row::Tab(_)) && !pin;
                 after_folder = nested || matches!(row, Row::Folder(_));
-                if starts_group {
-                    top += px(GROUP_GAP);
-                }
-                if let Row::Folder(f) = row {
-                    let open = !k.folders[f].collapsed;
-                    top += px(folder_gap(top == px(LIST_PAD), open, starts_group));
-                }
+                top += px(group_gap(matches!(row, Row::Folder(_)), starts_group));
                 let placed = Placed { row, top, height };
                 top += height + px(ROW_GAP);
                 placed
@@ -2032,18 +2028,17 @@ mod tests {
         assert_eq!(super::ROW_GAP + super::GROUP_GAP, 12.);
     }
 
-    // A folder's header has a little more room above it when it opens onto
-    // its tabs or starts a group; folded folders in a run stay close, and
-    // the first row of the list gets nothing extra.
+    // A folder's header that starts a group, after a tab, has a little
+    // more room above it than the tabs in no folder get; folders in a run
+    // stay as close as the rows.
     #[test]
-    fn open_folders_get_room_above_and_folded_ones_stay_close() {
-        use super::{FOLDER_GAP, folder_gap};
-        assert_eq!(FOLDER_GAP, 4.);
-        assert_eq!(folder_gap(false, true, false), FOLDER_GAP);
-        assert_eq!(folder_gap(false, false, true), FOLDER_GAP);
-        assert_eq!(folder_gap(false, true, true), FOLDER_GAP);
-        assert_eq!(folder_gap(false, false, false), 0.);
-        assert_eq!(folder_gap(true, true, false), 0.);
+    fn a_folder_starting_a_group_gets_more_room_and_a_run_stays_close() {
+        use super::{FOLDER_GAP, GROUP_GAP, group_gap};
+        assert_eq!(super::ROW_GAP + GROUP_GAP + FOLDER_GAP, 16.);
+        assert_eq!(group_gap(true, true), GROUP_GAP + FOLDER_GAP);
+        assert_eq!(group_gap(false, true), GROUP_GAP);
+        assert_eq!(group_gap(true, false), 0.);
+        assert_eq!(group_gap(false, false), 0.);
     }
 
     #[test]

@@ -586,8 +586,10 @@ impl Workspace {
             "hide-asleep" => self.set_hide_asleep(true, false, cx),
             // The sidebar's rows with their second line, as Settings › Tabs
             // has them at first, or with one line, as it turns it off.
-            "two-line-rows" => self.prefs.two_line_rows = true,
-            "one-line-rows" => self.prefs.two_line_rows = false,
+            "two-line-rows" | "one-line-rows" => {
+                self.prefs.two_line_rows = name == "two-line-rows";
+                self.changes_shown(cx);
+            }
             // drop=/a/b:/c d pastes those paths the way a drop on the pane
             // does, for when a real drag can't be made.
             "drop" => {

@@ -704,8 +704,8 @@ impl Workspace {
             .then(|| self.row_actions(tab, two_lines, group.clone(), &t, cx));
         // The end of the first line: the unseen pip, and on one line
         // the timer and what needs you soon (a tab running away, a queued
-        // prompt or a limit stop, a dot for uncommitted changes); Settings ›
-        // Tabs brings back the second line with the rest. It keeps the room
+        // prompt or a limit stop); the second line, which Settings › Tabs
+        // can turn off, has the rest. It keeps the room
         // the actions take while you point at the row, the active one too,
         // so they swap in for it and the name is never covered.
         // A finished turn you haven't seen takes the status slot when the

@@ -26,7 +26,8 @@ import css from "./styles";
 
 // The pieces of the hero's window, drawn as the app draws them now
 // (desktop/src/ui: sidebar.rs, tab_row.rs, pane.rs, picker.rs, usage.rs,
-// toasts.rs): one-line rows 36 px tall with 14 px names, a status mark only
+// toasts.rs): rows as Settings › Tabs draws them with the second line
+// off, 36 px tall with 14 px names, a status mark only
 // when it says something, the pane as an island with its "folder / tab"
 // trail, and overlays as layers over a dimmed window.
 

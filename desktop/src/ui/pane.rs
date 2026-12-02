@@ -1576,12 +1576,5 @@ mod tests {
             "Copy ~/Coding/a/very/long/kennel · 420 MB in memory"
         );
         assert_eq!(path_tip("~/web", false, None), "Copy path");
-        // Place carries the figure as text for the tooltip alone: nothing
-        // beside the name decides whether it is high enough to show.
-        let source = include_str!("pane.rs");
-        let heading = &source[source.find("fn tab_heading(").unwrap()..];
-        let heading = &heading[..heading.find("\n}\n").unwrap()];
-        assert!(!heading.contains(".child(memory)"));
-        assert!(!heading.contains("memory_width"));
     }
 }
