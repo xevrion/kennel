@@ -462,7 +462,7 @@ impl Workspace {
         let active = index == self.kennel.active;
         // Its pane while the workspace on screen is split and the pane is
         // drawn: the row is on screen, which its fill says. A pane left out
-        // for room isn't; the "+2 hidden" chip says so. The pane header's
+        // for room isn't; the "+2 Hidden" chip says so. The pane header's
         // map says where.
         let place = (self.kennel.places() > 1)
             .then(|| self.kennel.place_of(index))

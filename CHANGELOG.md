@@ -40,7 +40,7 @@ Every change you can see or feel in Kennel, newest first. The format follows
   sounds, so you can hear them before you turn them on.
 - “Settings…” in the tray's menu (the menu bar's on a Mac), just above quitting, opens
   Kennel on its settings.
-- A split with more panes than the window has room for says “+2 hidden” in the focused
+- A split with more panes than the window has room for says “+2 Hidden” in the focused
   pane's header, and a click on it brings the next hidden pane in.
 - Waking a sleeping Claude or Codex tab, “Continue Them” for turns cut off, and the tab
   Kennel opens on when it starts first check that no other program has the session open,
@@ -417,6 +417,11 @@ Every change you can see or feel in Kennel, newest first. The format follows
 - The line under the pointer or the keys in a menu is lifted in the neutral selected fill,
   as in every other list, instead of a solid slab of the accent, in every theme and with any
   accent.
+- A tab dropped beside a pane shows beside it. A split too wide for the window used to show
+  only the pane with the keys; now it shows as many panes as have room, 360 px (40 columns)
+  each, keeping the tab you dropped, the pane you dropped it on and the one you were in, and
+  the drop's preview says how many panes will hide before you let go. A wider window brings
+  the rest back.
 - Picking Appearance in the settings nav after another section left its title 8 px higher than
   every other section's. Every section's title now lands at one height.
 - The keyboard's ring no longer fills a control with a clear face, such as a segment, a ghost
