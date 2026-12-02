@@ -252,6 +252,13 @@ impl Workspace {
                     self.open_overlay(Overlay::Menu(Menu::under(id, button)), window, cx);
                 }
             }
+            // brake-menu: the more menu with the active tab's brake choices
+            // open, as pointing at its brake line does.
+            "brake-menu" => {
+                if let Some(id) = active {
+                    self.demo_brake_menu(id, window, cx);
+                }
+            }
             "close" => {
                 if let Some(id) = active {
                     self.confirm(Confirm::Close(id), window, cx);
@@ -1194,7 +1201,8 @@ impl Workspace {
             // codex account of the open tab's place, and
             // codex-limits=12:53:plus:old the same from 2 hours ago;
             // share=N:12:3 gives the tab at place N those shares;
-            // brake=N:20 sets its brake, and braked=N trips it.
+            // brake=N:20 sets its brake, brake=N:20:weekly one on the week,
+            // and braked=N trips it.
             "limits" => self.demo_limits(arg, cx),
             "codex-limits" => self.demo_codex_limits(arg, cx),
             "share" | "brake" | "braked" => self.demo_brake(name, arg, cx),
@@ -1842,7 +1850,12 @@ impl Workspace {
         let Some(id) = tab else {
             return;
         };
-        let numbers: Vec<f64> = parts.filter_map(|p| p.parse().ok()).collect();
+        let parts: Vec<&str> = parts.collect();
+        let numbers: Vec<f64> = parts.iter().filter_map(|p| p.parse().ok()).collect();
+        let window = match parts.contains(&"weekly") {
+            true => kennel::state::BrakeWindow::Weekly,
+            false => kennel::state::BrakeWindow::FiveHour,
+        };
         match name {
             "share" => {
                 let shares = super::brake::Shares {
@@ -1855,19 +1868,23 @@ impl Workspace {
             }
             "brake" => {
                 if let Some(tab) = self.kennel.by_id_mut(id) {
-                    tab.spec.brake = numbers.first().map(|n| *n as u8);
+                    tab.spec.brake = numbers.first().map(|n| kennel::state::Brake {
+                        at: *n as u8,
+                        window,
+                    });
                 }
             }
             _ => {
-                let at = self
+                let brake = self
                     .kennel
                     .by_id(id)
                     .and_then(|t| t.spec.brake)
-                    .unwrap_or(20);
-                let share = self.watch.shares.get(&id).and_then(|s| s.five);
-                let limit = Some((at, crate::brake::Why::Tab));
+                    .unwrap_or(kennel::state::Brake::five_hour(20));
+                let share = self.watch.shares.get(&id).and_then(|s| s.of(brake.window));
+                let limit = Some((brake.at, crate::brake::Why::Tab));
                 let resets = crate::usage::now() + 3600;
-                let hit = crate::brake::over_share(share.or(Some(f64::from(at))), limit);
+                let share = share.or(Some(f64::from(brake.at)));
+                let hit = crate::brake::over_share(share, limit, brake.window);
                 self.watch.brakes.check(id, hit, true, resets);
             }
         }

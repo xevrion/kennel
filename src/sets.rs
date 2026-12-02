@@ -20,7 +20,7 @@ use serde_json::{Map, Value};
 use crate::git::{self, Checkout};
 use crate::paths::{expand_home, tilde};
 use crate::provider::Provider;
-use crate::state::{self, State, TabSpec, Trouble, lenient_percent};
+use crate::state::{self, Brake, State, TabSpec, Trouble, lenient_brake};
 
 const FILE: &str = "sets.json";
 const VERSION: u64 = 1;
@@ -72,9 +72,9 @@ pub struct SetTab {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "lenient_percent"
+        deserialize_with = "lenient_brake"
     )]
-    pub brake: Option<u8>,
+    pub brake: Option<Brake>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
     #[serde(flatten)]
@@ -431,7 +431,7 @@ mod tests {
         let mut claude = spec("/home/me/api", Provider::Claude, Some("f1"));
         claude.name = Some("server".into());
         claude.note = Some("the endpoints".into());
-        claude.brake = Some(40);
+        claude.brake = Some(Brake::five_hour(40));
         let mut codex = spec("/home/me/api/tests", Provider::Codex, Some("f1"));
         codex.pinned = true;
         let shell = spec("/home/me/api/web", Provider::Shell, Some("f1"));
@@ -464,7 +464,7 @@ mod tests {
         assert_eq!(rel, [Path::new(""), Path::new("tests"), Path::new("web")]);
         assert_eq!(set.tabs[0].name.as_deref(), Some("server"));
         assert_eq!(set.tabs[0].note.as_deref(), Some("the endpoints"));
-        assert_eq!(set.tabs[0].brake, Some(40));
+        assert_eq!(set.tabs[0].brake, Some(Brake::five_hour(40)));
         assert!(set.tabs[1].pinned);
         assert_eq!(set.tabs[2].provider, Provider::Shell);
     }
@@ -618,7 +618,7 @@ mod tests {
             tabs.iter()
                 .all(|t| t.session.is_none() && t.folder.is_none())
         );
-        assert_eq!(tabs[0].brake, Some(40));
+        assert_eq!(tabs[0].brake, Some(Brake::five_hour(40)));
         assert_eq!(tabs[0].note.as_deref(), Some("the endpoints"));
         assert!(tabs[1].pinned);
     }

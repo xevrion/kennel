@@ -886,11 +886,12 @@ pub fn derive(p: &Palette, accent: Option<AccentChoice>) -> Tokens {
     let (warn, warn_text, warn_soft) = status(p.warn);
     let (danger, danger_text, danger_soft) = status(p.danger);
     // A danger button's label sits on its own soft fill, a step deeper under
-    // the pointer, and still reads there.
+    // the pointer, and still reads there, as a closing menu line does lit.
     let danger_hover = danger.opacity(0.20);
     let danger_faces: Vec<Hsla> = [danger_soft, danger_hover]
         .iter()
         .flat_map(|&fill| reading.iter().map(move |&s| over(fill, s)))
+        .chain([over(selected, overlay)])
         .collect();
     let danger_text = ensure(danger_text, &danger_faces, 4.5, dark);
     // A waiting mini row's wash is lighter on dark, where the pale warn lifts
@@ -1783,10 +1784,9 @@ mod tests {
         }
     }
 
-    // A menu's highlighted line is a solid accent fill, or a solid red one
-    // for a line that closes or deletes, with its words, icon and keys in
-    // the color drawn on that fill: they read as text does, whichever
-    // accent was picked.
+    // A menu's highlighted line is the neutral selected fill over the menu,
+    // whichever accent was picked, with its words, icon and keys in their
+    // own colors: they read there as text does, and the line still shows.
     #[test]
     fn a_menus_highlighted_line_reads_in_every_theme_and_accent() {
         let accents = [None]
@@ -1796,13 +1796,25 @@ mod tests {
             for p in PALETTES {
                 let t = derive(p, accent);
                 let id = p.id;
-                let ratio = contrast(t.accent_fg, t.accent);
-                assert!(ratio >= 4.5, "{id} {accent:?}: line on accent {ratio:.2}");
-                let ratio = contrast(t.danger_fg, t.danger);
-                assert!(ratio >= 4.5, "{id} {accent:?}: line on danger {ratio:.2}");
-                assert!(
-                    t.accent.a >= 1. && t.danger.a >= 1.,
-                    "{id}: see-through fill"
+                let lit = over(t.selected, t.overlay);
+                assert_eq!(
+                    lit,
+                    over(derive(p, None).selected, t.overlay),
+                    "{id}: tinted"
+                );
+                for (what, ink, floor) in [
+                    ("line", t.text_primary, 4.5),
+                    ("closing line", t.danger_text, 4.5),
+                    ("icon", t.text_secondary, 3.),
+                    ("keys", t.text_muted, 3.),
+                ] {
+                    let ratio = contrast(ink, lit);
+                    assert!(ratio >= floor, "{id} {accent:?}: {what} {ratio:.2}");
+                }
+                assert_ne!(
+                    rgb_of(lit),
+                    rgb_of(t.overlay),
+                    "{id}: lit line can't be seen"
                 );
             }
         }

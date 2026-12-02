@@ -47,13 +47,13 @@ pub struct TabSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen: Option<String>,
     // The tab's brake: the desktop app stops its agent once it has used
-    // about this many percent of the account's 5-hour window.
+    // about this many percent of one of the account's windows (Brake).
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "lenient_percent"
+        deserialize_with = "lenient_brake"
     )]
-    pub brake: Option<u8>,
+    pub brake: Option<Brake>,
     // The claude session this tab's session was forked from. Kept until
     // claude has written the fork's own transcript, so a tab that quits or
     // closes before that forks again instead of starting empty under the
@@ -123,6 +123,72 @@ pub fn lenient_percent<'de, D: serde::Deserializer<'de>>(
         .and_then(|v| v.as_u64())
         .filter(|p| (1..=100).contains(p))
         .map(|p| p as u8))
+}
+
+// A tab's brake: a percent of one of its account's windows. One on the
+// 5-hour window is written as the bare number every kennel has written
+// since brakes came, so files stay as they were; one on the weekly window
+// as {"at": 20, "window": "weekly"}, which a kennel from before it reads
+// as no brake rather than as a brake on another window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Brake {
+    pub at: u8,
+    pub window: BrakeWindow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrakeWindow {
+    FiveHour,
+    Weekly,
+}
+
+impl Brake {
+    pub fn five_hour(at: u8) -> Brake {
+        Brake {
+            at,
+            window: BrakeWindow::FiveHour,
+        }
+    }
+}
+
+impl Serialize for Brake {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.window {
+            BrakeWindow::FiveHour => serializer.serialize_u8(self.at),
+            BrakeWindow::Weekly => {
+                use serde::ser::SerializeMap;
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("at", &self.at)?;
+                map.serialize_entry("window", &self.window)?;
+                map.end()
+            }
+        }
+    }
+}
+
+// A brake as lenient_percent reads one, or the weekly shape. Anything else
+// (a window no kennel writes, a percent out of range) turns the brake off
+// instead of costing the file.
+pub fn lenient_brake<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Brake>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    let percent = |v: &serde_json::Value| {
+        v.as_u64()
+            .filter(|p| (1..=100).contains(p))
+            .map(|p| p as u8)
+    };
+    Ok(value.and_then(|v| match &v {
+        serde_json::Value::Object(map) => {
+            let window = map.get("window").cloned()?;
+            Some(Brake {
+                at: percent(map.get("at")?)?,
+                window: serde_json::from_value(window).ok()?,
+            })
+        }
+        v => percent(v).map(Brake::five_hour),
+    }))
 }
 
 impl TabSpec {
@@ -953,7 +1019,7 @@ mod tests {
     fn brakes_round_trip_and_older_files_load_without_one() {
         let tmp = tempfile::tempdir().unwrap();
         let mut state = sample();
-        state.tabs[0].brake = Some(20);
+        state.tabs[0].brake = Some(Brake::five_hour(20));
         save(tmp.path(), &state).unwrap();
         let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
         let value: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -966,7 +1032,19 @@ mod tests {
         let (loaded, warning) = load(tmp.path());
         assert_eq!((loaded.tabs[0].brake, warning), (None, None));
         // A brake no kennel writes turns off, and the file still loads.
-        for odd in ["0", "250", "\"20\"", "-5", "null", "12.5"] {
+        let odds = [
+            "0",
+            "250",
+            "\"20\"",
+            "-5",
+            "null",
+            "12.5",
+            r#"{"at":20}"#,
+            r#"{"at":0,"window":"weekly"}"#,
+            r#"{"at":20,"window":"monthly"}"#,
+            r#"{"window":"weekly"}"#,
+        ];
+        for odd in odds {
             let text = old.replace(
                 r#""session":null"#,
                 &format!(r#""session":null,"brake":{odd}"#),
@@ -979,6 +1057,37 @@ mod tests {
                 "{odd}"
             );
         }
+    }
+
+    // A brake on the weekly window is written as an object, read back as
+    // it was, and the 5-hour one as the bare number it always was, so a
+    // file with one loads unchanged in this kennel and the ones before.
+    #[test]
+    fn a_weekly_brake_round_trips_beside_a_five_hour_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut state = sample();
+        state.tabs[0].brake = Some(Brake {
+            at: 30,
+            window: BrakeWindow::Weekly,
+        });
+        state.tabs[1].brake = Some(Brake::five_hour(20));
+        save(tmp.path(), &state).unwrap();
+        let text = fs::read_to_string(tmp.path().join(FILE)).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            value["tabs"][0]["brake"],
+            serde_json::json!({"at": 30, "window": "weekly"})
+        );
+        assert_eq!(value["tabs"][1]["brake"], 20);
+        assert_eq!(load(tmp.path()), (state, None));
+        // Written out by hand as an object, the 5-hour one loads too.
+        let old = r#"{"version":1,"active":0,"tabs":[{"name":null,"cwd":"/a","provider":"claude","session":null,"brake":{"at":40,"window":"five_hour"}}]}"#;
+        fs::write(tmp.path().join(FILE), old).unwrap();
+        let (loaded, warning) = load(tmp.path());
+        assert_eq!(
+            (loaded.tabs[0].brake, warning),
+            (Some(Brake::five_hour(40)), None)
+        );
     }
 
     // tabs.json as the kennel before workspaces knew it, field for field, to
@@ -1051,7 +1160,10 @@ mod tests {
                         note: t.note.clone(),
                         pinned: t.pinned,
                         screen: t.screen.clone(),
-                        brake: t.brake,
+                        brake: t
+                            .brake
+                            .filter(|b| b.window == BrakeWindow::FiveHour)
+                            .map(|b| b.at),
                         forked_from: t.forked_from.clone(),
                         not_run: t.not_run.clone(),
                     })

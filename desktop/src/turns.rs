@@ -145,14 +145,13 @@ pub fn braked(names: &[String]) -> String {
 // The toast when "Continue Them" leaves tabs alone because kennel can't
 // tell yet whether their brake holds (ui/brake.rs's brake_unread).
 pub fn unread(names: &[String]) -> String {
-    const WHY: &str = "until it has read the 5-hour window";
     match names {
         [one] => format!(
-            "{} not continued. Kennel can't check its brake {WHY}.",
+            "{} not continued. Kennel can't check its brake until it has read the window it goes by.",
             fit(one, NAME_CHARS)
         ),
         many => format!(
-            "{} tabs not continued. Kennel can't check their brakes {WHY}.",
+            "{} tabs not continued. Kennel can't check their brakes until it has read the windows they go by.",
             many.len()
         ),
     }
@@ -522,11 +521,11 @@ mod tests {
         );
         assert_eq!(
             unread(&["api".into()]),
-            "api not continued. Kennel can't check its brake until it has read the 5-hour window."
+            "api not continued. Kennel can't check its brake until it has read the window it goes by."
         );
         assert_eq!(
             unread(&["api".into(), "web".into()]),
-            "2 tabs not continued. Kennel can't check their brakes until it has read the 5-hour window."
+            "2 tabs not continued. Kennel can't check their brakes until it has read the windows they go by."
         );
     }
 
