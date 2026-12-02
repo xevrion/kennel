@@ -14,11 +14,12 @@ use super::controls::{
 use super::marks;
 use super::style::px;
 use super::style::{
-    H_FOOTER, H_SEARCH, H_SHEET, ICON, ICON_LG, ICON_SM, INSET_X, S6, S8, S10, S16, SHEET_VIEWPORT,
-    TOP_PALETTE, TOP_SHEET, Type, TypeExt, W_CONFIRM, W_DIALOG, W_PALETTE, W_SHEET,
+    H_FOOTER, H_SEARCH, H_SHEET, ICON, ICON_LG, ICON_SM, INSET_X, ISLAND_GAP, S6, S8, S10, S16,
+    S24, SHEET_VIEWPORT, TOP_PALETTE, TOP_SHEET, Type, TypeExt, W_CONFIRM, W_DIALOG, W_PALETTE,
+    W_SHEET,
 };
 use super::theme::{self, Tokens};
-use super::workspace::{Overlay, Workspace};
+use super::workspace::{Overlay, SidebarMode, Workspace};
 use crate::actions::{
     CONFIRM, INBOX, LIBRARY, NEW_TAB, OVERLAY, PICK_UP, PICKER, RACE, SPACES, TIMELINE,
 };
@@ -140,6 +141,16 @@ impl Kind {
         }
     }
 
+    // The palettes and the library, which list what the sidebar lists:
+    // beside a docked sidebar they sit over the panes, as the panes' own
+    // things do, and leave every row of the sidebar readable.
+    fn over_panes(self) -> bool {
+        matches!(
+            self,
+            Kind::Picker | Kind::Switcher | Kind::Inbox | Kind::Library
+        )
+    }
+
     // The menu and the usage popover: no scrim, no dialog frame, and the
     // keys stay with the popover's own focus.
     fn popover(self) -> bool {
@@ -193,13 +204,54 @@ pub(super) fn sheet_height(viewport: Size<Pixels>) -> Pixels {
     px(H_SHEET).min(viewport.height * SHEET_VIEWPORT).min(room)
 }
 
-// The palettes size their columns from this before layout.
-pub(super) fn picker_width(window: &Window) -> Pixels {
-    modal_width(Kind::Picker.frame().width, window)
+// Where an overlay that sits over the panes is centered, from the
+// window's left, and how wide it may be: the island's middle and its width
+// less S24, so S12 of pane shows each side. None when that leaves less than
+// the overlay's own width or W_PALETTE, whichever is less, where it centers
+// on the window as every other overlay does.
+fn pane_room(island: Option<(Pixels, Pixels)>, width: f32) -> Option<(Pixels, Pixels)> {
+    let (left, wide) = island?;
+    let room = wide - px(S24);
+    (room >= px(width.min(W_PALETTE))).then_some((left + wide / 2., room))
 }
 
-pub(super) fn switcher_width(window: &Window) -> Pixels {
-    modal_width(Kind::Switcher.frame().width, window)
+impl Workspace {
+    // The panes' island beside a docked sidebar: where it starts from the
+    // window's left and how wide it is. None with no sidebar docked, where
+    // the island is the window less its gaps.
+    fn island(&self, window: &Window) -> Option<(Pixels, Pixels)> {
+        let mode = self.sidebar_mode(window);
+        (mode == SidebarMode::Docked).then(|| {
+            let margin = crate::platform::window::margins(window);
+            let left = margin.left + px(self.sidebar.width + ISLAND_GAP);
+            (left, self.area_width(mode, window))
+        })
+    }
+
+    // How wide `kind` is drawn: its own width in the window, and no wider
+    // than the panes' island when it sits over them.
+    fn overlay_width(&self, kind: Kind, window: &Window) -> Pixels {
+        let width = modal_width(kind.frame().width, window);
+        match kind.over_panes() {
+            true => pane_room(self.island(window), kind.frame().width)
+                .map_or(width, |(_, room)| width.min(room)),
+            false => width,
+        }
+    }
+
+    // The palettes and the library size their columns from these before
+    // layout.
+    pub(super) fn picker_width(&self, window: &Window) -> Pixels {
+        self.overlay_width(Kind::Picker, window)
+    }
+
+    pub(super) fn switcher_width(&self, window: &Window) -> Pixels {
+        self.overlay_width(Kind::Switcher, window)
+    }
+
+    pub(super) fn library_width(&self, window: &Window) -> Pixels {
+        self.overlay_width(Kind::Library, window)
+    }
 }
 
 impl Workspace {
@@ -391,7 +443,7 @@ impl Workspace {
             .tab_group()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .flex_none()
-            .w(modal_width(frame.width, window))
+            .w(self.overlay_width(kind, window))
             .max_h(room)
             .when(frame.sheet, |el| el.h(sheet_height(size)))
             .child(content);
@@ -405,6 +457,14 @@ impl Workspace {
             true => t.bg_scrim.opacity(t.bg_scrim.a * self.fx.popover.opacity()),
             false => t.bg_scrim,
         };
+        // Over the panes: the scrim still covers the window, and the
+        // surface is centered on the island instead of on it.
+        let middle = kind
+            .over_panes()
+            .then(|| pane_room(self.island(window), frame.width))
+            .flatten()
+            .map(|(middle, _)| middle);
+        let shift = middle.map(|middle| middle * 2. - size.width);
         div()
             .id("scrim")
             .absolute()
@@ -413,6 +473,10 @@ impl Workspace {
             .flex_col()
             .items_center()
             .pt(top)
+            .when_some(shift, |el, shift| match shift > Pixels::ZERO {
+                true => el.pl(shift),
+                false => el.pr(-shift),
+            })
             .bg(scrim)
             .occlude()
             .on_mouse_down(
@@ -727,6 +791,30 @@ mod tests {
                 "{tall}"
             );
         }
+    }
+
+    // Beside a docked sidebar the palettes and the library are centered on
+    // the panes and kept S12 inside them; with too little room, or no
+    // sidebar docked, they center on the window.
+    #[test]
+    fn the_palettes_and_the_library_center_on_the_panes() {
+        use super::super::style::{S24, W_PALETTE};
+        use super::pane_room;
+        for kind in [Kind::Picker, Kind::Switcher, Kind::Inbox, Kind::Library] {
+            assert!(kind.over_panes(), "{}", kind.name());
+        }
+        for kind in [Kind::NewTab, Kind::Confirm, Kind::Help, Kind::Settings] {
+            assert!(!kind.over_panes(), "{}", kind.name());
+        }
+        // A 1280 px window with a 236 px sidebar: the island starts at 242.
+        let island = Some((px(242.), px(1032.)));
+        let (middle, room) = pane_room(island, W_SHEET).unwrap();
+        assert_eq!(middle, px(242. + 1032. / 2.));
+        assert_eq!(room, px(1032. - S24));
+        // Too narrow for a palette: the window's middle instead.
+        let narrow = Some((px(242.), px(W_PALETTE + S24 - 1.)));
+        assert!(pane_room(narrow, W_PALETTE).is_none());
+        assert!(pane_room(None, W_PALETTE).is_none());
     }
 
     #[test]

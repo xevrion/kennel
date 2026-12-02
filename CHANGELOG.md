@@ -373,6 +373,11 @@ Every change you can see or feel in Kennel, newest first. The format follows
 - A first launch says how to start once: the welcome no longer has an “All Keys” link (the
   key sheet keeps its key, settings and, on a Mac, the Help menu), and the empty sidebar no
   longer says “No tabs yet”.
+- The session picker, the quick switcher, the inbox and the library sit in the middle of the
+  panes beside a docked sidebar, and no wider than the panes, so every row of the sidebar
+  stays readable while one is open. In a window too narrow for that they keep to its middle.
+- The library's group headings (a project, a day) are in the settings' section type, a step
+  quieter than the sessions under them, so they read as headings.
 
 ### Fixed
 

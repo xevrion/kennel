@@ -30,7 +30,7 @@ use super::filters::{FileLookup, Owner, TITLES};
 use super::marks::{self, SessionTag, Shape};
 use super::overlay::{
     LIST_PAD, MARK, MARK_GAP, ROW_X, busy_line, emphasized, footer_hint, loading_state,
-    palette_empty, palette_footer, palette_list, picker_width, search_row, word_marks,
+    palette_empty, palette_footer, palette_list, search_row, word_marks,
 };
 use super::style::px;
 use super::style::{
@@ -1328,7 +1328,7 @@ impl Workspace {
         let list = self.sessions.as_deref().unwrap_or_default();
         // The path column, a share of the row inside its padding and the
         // list's, in the UI font's chars.
-        let row_width = picker_width(window) - px(2. * (LIST_PAD + INSET_X));
+        let row_width = self.picker_width(window) - px(2. * (LIST_PAD + INSET_X));
         let path_width = row_width * PATH_SHARE;
         let path_chars = (path_width / px(UI_AVG)).floor().max(6.) as usize;
         // Searching titles, the words typed show in bold where they matched.
