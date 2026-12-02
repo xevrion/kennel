@@ -29,7 +29,7 @@ use kennel::sessions::{self, Session};
 use kennel::text::{fit, short_path};
 use kennel::turn::{self, Turn};
 
-use super::controls::{icon, tooltip, tooltip_delay};
+use super::controls::{Named, icon, tooltip, tooltip_delay};
 use super::marks;
 use super::motion::{CLOSE, Enter, OPEN};
 // The space above the group is GROUP_GAP, as between the sidebar's own groups.
@@ -963,6 +963,15 @@ impl Workspace {
             .take(shown)
             .enumerate()
             .map(|(i, seen)| self.elsewhere_row(i, seen, t, cx));
+        // The rows are a list of their own for screen readers, after the
+        // header, which folds them.
+        let rows = div()
+            .id("elsewhere-rows")
+            .list_box("Elsewhere")
+            .flex()
+            .flex_col()
+            .gap(px(ROW_GAP))
+            .children(rows);
         let group = div()
             .absolute()
             .left(px(LIST_LEFT))
@@ -972,7 +981,7 @@ impl Workspace {
             .flex_col()
             .gap(px(ROW_GAP))
             .child(header)
-            .children(rows);
+            .when(shown > 0, |el| el.child(rows));
         Some((group, height))
     }
 
@@ -989,6 +998,13 @@ impl Workspace {
             .unwrap_or(if open { 1. } else { 0. });
         div()
             .id("elsewhere")
+            .role(Role::Button)
+            .aria_label("Elsewhere")
+            .aria_expanded(open)
+            .aria_description(match count {
+                1 => "1 session running outside Kennel".to_string(),
+                n => format!("{n} sessions running outside Kennel"),
+            })
             .flex()
             .flex_none()
             .items_center()
@@ -1065,8 +1081,16 @@ impl Workspace {
             (word, None)
         };
         let id = s.id.clone();
+        let said = format!(
+            "{}, in {}",
+            row_state(seen),
+            tilde(&s.cwd, &self.kennel.home)
+        );
         div()
             .id(("elsewhere-row", index))
+            .option(false)
+            .aria_label(s.title.clone())
+            .aria_description(said)
             .relative()
             .top(px(offset))
             .when(opacity < 1., |el| el.opacity(opacity))
@@ -1140,12 +1164,17 @@ fn shown(seen: &Seen) -> (String, String, Option<Turn>) {
 // "Working, from its transcript. Click to open it here if nothing else has
 // it open."
 fn row_tip(seen: &Seen) -> String {
-    let state = match seen.turn {
+    let state = row_state(seen);
+    format!("{state}. Click to open it here, after asking if something else may have it open.")
+}
+
+// What a row's mark and word say, for its tooltip and a screen reader.
+fn row_state(seen: &Seen) -> &'static str {
+    match seen.turn {
         Some(Turn::Working) => "Working, from its transcript",
         Some(Turn::Done) => "Finished its turn, from its transcript",
         None => "Running outside Kennel",
-    };
-    format!("{state}. Click to open it here, after asking if something else may have it open.")
+    }
 }
 
 #[cfg(test)]

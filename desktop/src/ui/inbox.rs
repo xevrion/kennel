@@ -411,8 +411,8 @@ impl Workspace {
     }
 
     // In the sidebar's header while anything is new: the inbox, with how
-    // many beside it. Only news that wants you, a question or a failure,
-    // takes the waiting color, as the header's "2 waiting" does; finishes
+    // many beside it. Only news that wants you, a question, a failure or a
+    // cut-off turn, takes the waiting color, as the header's "2 waiting" does; finishes
     // and the rest stay quiet. A narrow sidebar has no room for the
     // number, so a dot on the icon says it.
     // How wide that button is, in design pixels, for the header's budget:
@@ -493,11 +493,12 @@ impl Workspace {
 }
 
 // Whether any of this news wants you: an agent waiting on you, stopped by
-// its brake, or one that failed, stopped on an error or exited with an
-// error. A finish, a sleep or a clean exit can wait until you look.
+// its brake, cut off when Kennel last stopped (it waits for you to resume
+// it), or one that failed, stopped on an error or exited with an error. A
+// finish, a sleep or a clean exit can wait until you look.
 fn wants_you(news: impl IntoIterator<Item = What>) -> bool {
     news.into_iter().any(|what| match what {
-        What::Waiting | What::Failed | What::Errored | What::Braked { .. } => true,
+        What::Waiting | What::Failed | What::Errored | What::CutOff | What::Braked { .. } => true,
         What::Exited(code) => code != 0,
         _ => false,
     })
@@ -601,6 +602,7 @@ mod tests {
         assert!(wants_you([What::Exited(1)]));
         assert!(wants_you([What::Failed]));
         assert!(wants_you([What::Errored]));
+        assert!(wants_you([What::CutOff]));
         assert!(!wants_you([]));
     }
 
