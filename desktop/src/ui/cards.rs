@@ -21,7 +21,7 @@ use super::style::{
     H_BUTTON_MD, H_LIST_ROW, ICON, ICON_EMPTY, ICON_SM, R_LG, R_MD, S2, S4, S6, S8, S12, S16, S24,
     S32, Type, TypeExt, W_EMPTY_LINE, text_width,
 };
-use super::theme::{self, Elevation, Tokens, UI_AVG};
+use super::theme::{self, Elevation, Tokens, UI_AVG, UI_LABEL};
 use super::workspace::{SidebarMode, Workspace};
 use crate::actions::{RetryTab, WakeTab};
 use crate::app::{Slept, Status, Tab, folder_gone_text};
@@ -52,8 +52,13 @@ const COUNT_FROM: usize = 6;
 const LAST_LINES: usize = 8;
 // The age column on a recent session's row.
 const AGE: f32 = 40.;
-// The most of a recent session's row its title keeps from its path.
-const TITLE_SHARE: f32 = 0.55;
+// About how wide a character of the sans is at Small's 13 px, a step over
+// the 12 px label's average.
+const SMALL_AVG: f32 = UI_LABEL * 13. / 12.;
+// The share of a recent session's row its folder may take before it is cut:
+// a folder is short and says where, so it shows whole and the title gives
+// way, down to the rest of the row.
+const PATH_SHARE: f32 = 0.55;
 
 // The mark's size on the welcome.
 const MARK_SIZE: f32 = 40.;
@@ -781,9 +786,9 @@ impl Workspace {
         let now = SystemTime::now();
         // Title and path share what the card's padding, the row's, the
         // mark, the gaps and the age leave. The path is a place, so it is
-        // in the interface's sans, as in the picker; it takes what its
-        // title leaves, and is cut in the middle only when the title needs
-        // more than TITLE_SHARE of the row.
+        // in the interface's sans, as in the picker. It takes what its
+        // title leaves and at least PATH_SHARE of the row, and is cut in
+        // the middle only past that; the title gives way at its end.
         let text = width - px(2. * S6 + 2. * S12 + ICON + 3. * S8 + AGE);
         let reopen = keys::first("wake-tab");
         // The highlight shows once the arrow keys are in the list; before
@@ -793,8 +798,8 @@ impl Workspace {
             let selected = keyed && self.welcome.selected == Some(i);
             let path = tilde(&session.cwd, &self.kennel.home);
             let label = self.kennel.label(session).to_string();
-            let title = px(text_width(&label, UI_AVG)).min(text * TITLE_SHARE);
-            let path_chars = ((text - title) / px(UI_AVG)).floor().max(6.) as usize;
+            let room = (text - px(text_width(&label, UI_AVG))).max(text * PATH_SHARE);
+            let path_chars = (room / px(SMALL_AVG)).floor().max(6.) as usize;
             let row = row(("recent", i), selected, H_LIST_ROW, t)
                 .w_full()
                 .px(px(S12))
