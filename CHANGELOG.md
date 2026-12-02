@@ -54,11 +54,12 @@ Every change you can see or feel in Kennel, newest first. The format follows
 
 ### Changed
 
-- In settings each segmented choice is one `Tab` stop instead of one per segment: `Left` and
-  `Right` move along it, `Home` and `End` go to its ends, and `Space` or `Enter` picks.
-- Where the accent is the amber that means a tab is waiting on you, as in Kennel's own
-  themes, an on switch and a ticked checkbox are in the text color instead. Other themes and
-  accents keep the accent.
+- Each segmented choice is one `Tab` stop instead of one per segment, in settings, the
+  sidebar's workspaces, the library, the usage days and the new tab dialog's run choice: `Left`
+  and `Right` move along it, `Home` and `End` go to its ends, and `Space` or `Enter` picks.
+- Where the accent is close to the amber that means a tab is waiting on you, as Kennel's own
+  accent and the Yellow accent are, an on switch and a ticked checkbox are in the text color
+  instead. Other accents keep the accent.
 - The keyboard's ring goes round the outside of an on switch, so it stands out from the
   track, whatever its color.
 - The row the keys are on in the workspaces list, the account list and pop-up lists is lifted
